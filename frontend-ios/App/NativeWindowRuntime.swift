@@ -83,6 +83,9 @@ public final class NativeWindowRuntime: ObservableObject {
             AppFeature()
         } withDependencies: {
             $0.sessionClient = SessionClient.live(authority: sessionAuthority)
+            $0.assistantClient = AssistantFeature.Client.live(
+                service: CalCoAssistantServiceAdapter(client: sessionAuthority.client)
+            )
 
             $0.nutritionDetailsClient = NutritionDetailsFeature.Client.live(
                 service: CalCoNutritionDetailsServiceAdapter(client: sessionAuthority.client)

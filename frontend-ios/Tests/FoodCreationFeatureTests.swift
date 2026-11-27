@@ -117,6 +117,10 @@ final class FoodCreationFeatureTests: XCTestCase {
             id: "food-1", generation: generation,
             presentationID: store.state.presentationID
         ))))
+        await store.receive(.delegate(.foodSaved(
+            id: "food-1", generation: generation,
+            presentationID: store.state.presentationID
+        )))
         await store.receive(.delegate(.finished(
             generation: generation, presentationID: store.state.presentationID
         )))

@@ -272,4 +272,119 @@ final class LibraryFeatureTests: XCTestCase {
         XCTAssertEqual(listCalls, 1)
         XCTAssertNil(store.state.detail)
     }
+
+    /// Old create contract: a blank required macro still blocks Save; only
+    /// after the user enters the four known values does a single POST carry
+    /// exactly those amounts. No value is invented on load.
+    func testBlankRequiredNutrientsBlockCreateThenEnteredValuesPostOnce() async throws {
+        var createCount = 0
+        var capturedRequest: CustomFoodWriteRequest?
+        let context = FeatureRequestContext(
+            accountID: accountID, generation: generation, presentationID: presentationID
+        )
+        let store = TestStore(
+            initialState: CustomFoodEditorFeature.State(
+                mode: .create,
+                accountID: accountID,
+                generation: generation,
+                presentationID: presentationID
+            )
+        ) {
+            CustomFoodEditorFeature()
+        } withDependencies: {
+            $0.customFoodEditorClient = CustomFoodEditorFeature.Client(
+                definitions: { _ in LibraryTestFixtures.definitions },
+                customFood: { _, _ in throw CustomFoodServiceError.notFound("unexpected") },
+                create: { _, request in
+                    createCount += 1
+                    capturedRequest = request
+                    return "food-created"
+                },
+                update: { _, id, _ in id }
+            )
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.load) {
+            $0.loadPhase = .loading
+            $0.loadRequestID = UUID(0)
+            $0.submitError = nil
+        }
+        await store.receive(.loadCompleted(
+            requestID: UUID(0), context: context,
+            result: .success(CustomFoodEditorFeature.LoadPayload(
+                definitions: LibraryTestFixtures.definitions, food: nil
+            ))
+        )) {
+            $0.loadRequestID = nil
+            $0.nutrientEditor = NutrientEditorState(definitions: LibraryTestFixtures.definitions)
+            $0.isDirty = false
+            $0.hasAttemptedSubmit = false
+            $0.loadPhase = .loaded
+        }
+        for code in CustomFoodNutrientCodes.required {
+            XCTAssertEqual(store.state.nutrientEditor.amount(for: code), "",
+                           "The old blank create form must not invent a nutrient value.")
+        }
+
+        await store.send(.nameChanged("Manual QA Food")) {
+            $0.isDirty = true
+            $0.submitError = nil
+            $0.name = "Manual QA Food"
+        }
+
+        let blankForm = store.state.formValues()
+        let blankError: String
+        switch blankForm.validate() {
+        case let .failure(error):
+            blankError = blankForm.errorMessage(error, definitions: LibraryTestFixtures.definitions)
+        case .success:
+            XCTFail("Blank required nutrients must not validate.")
+            return
+        }
+        await store.send(.submit) {
+            $0.hasAttemptedSubmit = true
+            $0.submitError = blankError
+        }
+        XCTAssertEqual(createCount, 0, "A blank create form must not issue a POST.")
+
+        for (code, amount) in [("ENERGY_KCAL", "100"), ("PROTEIN_G", "4"),
+                               ("CARBS_G", "10"), ("FAT_G", "2")] {
+            await store.send(.nutrientAmountChanged(code: code, amount: amount)) {
+                $0.nutrientEditor.setAmount(amount, for: code)
+                $0.isDirty = true
+                $0.submitError = nil
+            }
+        }
+        await store.send(.submit) {
+            $0.hasAttemptedSubmit = true
+            $0.submitError = nil
+            $0.isSaving = true
+            $0.saveRequestID = UUID(1)
+        }
+        await store.receive(.saveCompleted(
+            requestID: UUID(1), context: context, generation: generation,
+            result: .success("food-created")
+        )) {
+            $0.saveRequestID = nil
+            $0.isSaving = false
+            $0.savedFoodID = "food-created"
+            $0.isDirty = false
+        }
+        await store.receive(.delegate(.saved(
+            id: "food-created", generation: generation, presentationID: presentationID
+        )))
+
+        XCTAssertEqual(createCount, 1)
+        let request = try XCTUnwrap(capturedRequest)
+        XCTAssertEqual(request.name, "Manual QA Food")
+        let amounts = Dictionary(uniqueKeysWithValues: request.nutrients.map {
+            ($0.code, $0.amountPer100g)
+        })
+        XCTAssertEqual(amounts.count, 4)
+        XCTAssertEqual(amounts["ENERGY_KCAL"], Decimal(100))
+        XCTAssertEqual(amounts["PROTEIN_G"], Decimal(4))
+        XCTAssertEqual(amounts["CARBS_G"], Decimal(10))
+        XCTAssertEqual(amounts["FAT_G"], Decimal(2))
+    }
 }

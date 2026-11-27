@@ -101,7 +101,9 @@ public struct AdHocLogFeatureView: View {
                 get: { store.amount },
                 set: { store.send(.amountChanged($0)) }
             ))
+#if os(iOS)
             .keyboardType(.decimalPad)
+#endif
             .disabled(store.isFormDisabled)
             Picker(String(localized: "library.adHoc.unit"), selection: Binding(
                 get: { store.unit },
@@ -116,7 +118,9 @@ public struct AdHocLogFeatureView: View {
                 get: { store.portionWeightText },
                 set: { store.send(.portionWeightChanged($0)) }
             ))
+#if os(iOS)
             .keyboardType(.decimalPad)
+#endif
             .disabled(store.isFormDisabled)
             TextField(String(localized: "library.adHoc.notes"), text: Binding(
                 get: { store.notes },
@@ -129,7 +133,7 @@ public struct AdHocLogFeatureView: View {
             title: String(localized: "library.adHoc.nutrients"),
             state: store.nutrientEditor,
             isDisabled: store.isFormDisabled,
-            onAmountChange: { code, amount in
+            onAmountChange: { amount, code in
                 store.send(.nutrientAmountChanged(code: code, amount: amount))
             },
             onAddOptional: { store.send(.nutrientAdded(code: $0)) },

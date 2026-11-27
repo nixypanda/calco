@@ -84,6 +84,7 @@ public struct SearchScreenFeature {
         )
         case sessionExpired(generation: UInt64)
         case diaryChanged(date: LocalDiaryDate, generation: UInt64)
+        case diaryMutated(drafts: [LogSubmissionDraft], logs: [FoodLog], generation: UInt64)
     }
 
     private let catalogReducer = SearchFeature()
@@ -615,14 +616,18 @@ public struct SearchScreenFeature {
         guard case .delegate(let delegate) = action else { return effect }
 
         switch delegate {
-        case .logged:
+        case .logged(_, _, _, _):
             return effect
 
-        case .refresh(let originDate, let sessionGeneration):
+        case .mutated(let drafts, let logs, let sessionGeneration):
             guard sessionGeneration == state.sessionGeneration else { return effect }
             var effects: [Effect<Action>] = [
                 effect,
-                .send(.delegate(.diaryChanged(date: originDate, generation: sessionGeneration)))
+                .send(.delegate(.diaryMutated(
+                    drafts: drafts,
+                    logs: logs,
+                    generation: sessionGeneration
+                )))
             ]
             if state.catalog.scope == .all || state.catalog.scope == .history {
                 effects.append(

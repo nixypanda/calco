@@ -192,7 +192,7 @@ public struct DiaryFeature {
         case sessionExpired(selectedDate: LocalDiaryDate, generation: UInt64)
         case addFood(slot: MealSlot, date: LocalDiaryDate, generation: UInt64)
         case openLogEditor(id: String, date: LocalDiaryDate, generation: UInt64)
-        case openMeals(date: LocalDiaryDate, generation: UInt64)
+        case openMeals(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
         /// Emitted only after a real authoritative read completion, with
         /// generation/date re-checked at completion time.
         case mutationNoticeReady(
@@ -374,7 +374,7 @@ public struct DiaryFeature {
             case .openMeals:
                 guard !state.isSessionExpired else { return .none }
                 guard !isChangingDate(state.phase) else { return .none }
-                return .send(.delegate(.openMeals(date: state.selectedDate, generation: state.sessionGeneration)))
+                return .send(.delegate(.openMeals(date: state.selectedDate, mealSlot: nil, generation: state.sessionGeneration)))
 
             case let .diaryReceived(generation, requestDate, token, day):
                 // Captured request identity must be validated before any cache or

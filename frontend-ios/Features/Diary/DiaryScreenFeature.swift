@@ -65,7 +65,7 @@ public struct DiaryScreenFeature {
         case sessionExpired(selectedDate: LocalDiaryDate, generation: UInt64)
         case addFood(slot: MealSlot, date: LocalDiaryDate, generation: UInt64)
         case openLogEditor(id: String, date: LocalDiaryDate, generation: UInt64)
-        case openMeals(date: LocalDiaryDate, generation: UInt64)
+        case openMeals(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
         case copied(requestID: UUID, destinationDate: LocalDiaryDate, destinationSlot: MealSlot, sessionGeneration: UInt64, logs: [FoodLog])
         /// Authoritative read settled; the parent may now show the held notice.
         case mutationNoticeReady(generation: UInt64, date: LocalDiaryDate, notice: DiaryMutationNotice)
@@ -110,10 +110,10 @@ public struct DiaryScreenFeature {
                         guard generation == state.sessionGeneration else { return .none }
                         guard !state.diary.isSessionExpired else { return .none }
                         return .send(.delegate(.openLogEditor(id: id, date: date, generation: generation)))
-                    case .openMeals(let date, let generation):
+                    case .openMeals(let date, let mealSlot, let generation):
                         guard generation == state.sessionGeneration else { return .none }
                         guard !state.diary.isSessionExpired else { return .none }
-                        return .send(.delegate(.openMeals(date: date, generation: generation)))
+                        return .send(.delegate(.openMeals(date: date, mealSlot: mealSlot, generation: generation)))
                     case let .mutationNoticeReady(generation, date, notice):
                         guard generation == state.sessionGeneration else { return .none }
                         guard date == state.diary.selectedDate else { return .none }

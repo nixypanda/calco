@@ -10,6 +10,7 @@ public struct SearchQuickAddFeature {
         public let originDate: LocalDiaryDate
         public let mealSlot: MealSlot?
         public let quantity: NutritionQuantity
+        public let draft: LogSubmissionDraft
     }
 
     public struct Receipt: Equatable, Sendable {
@@ -65,7 +66,7 @@ public struct SearchQuickAddFeature {
 
     public enum Delegate: Equatable, Sendable {
         case logged(itemID: String, originDate: LocalDiaryDate, mealSlot: MealSlot?, sessionGeneration: UInt64)
-        case refresh(originDate: LocalDiaryDate, sessionGeneration: UInt64)
+        case mutated(drafts: [LogSubmissionDraft], logs: [FoodLog], sessionGeneration: UInt64)
         case sessionExpired(generation: UInt64)
     }
 
@@ -133,7 +134,8 @@ public struct SearchQuickAddFeature {
                     itemName: item.name,
                     originDate: originDate,
                     mealSlot: mealSlot,
-                    quantity: chosen
+                    quantity: chosen,
+                    draft: draft
                 ))
 
                 return .run { send in
@@ -179,8 +181,9 @@ public struct SearchQuickAddFeature {
                             mealSlot: request.mealSlot,
                             sessionGeneration: state.sessionGeneration
                         ))),
-                        .send(.delegate(.refresh(
-                            originDate: request.originDate,
+                        .send(.delegate(.mutated(
+                            drafts: [request.draft],
+                            logs: logs,
                             sessionGeneration: state.sessionGeneration
                         )))
                     )

@@ -8,13 +8,22 @@ public struct LogEditorFeatureView: View {
 
     private var usesAccessibilityLayout: Bool { dynamicTypeSize.isAccessibilitySize }
 
+    /// iOS moves Save to the navigation bar while a field is focused so it stays
+    /// above the keyboard accessory. macOS keeps the original bottom action bar.
+    private var showsBottomSave: Bool {
+#if os(iOS)
+        focusedField == nil
+#else
+        true
+#endif
+    }
+
     public init(store: StoreOf<LogEditorFeature>) {
         self.store = store
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            List {
+        List {
                 errorSection
                 headerSection
                 LogFormView(
@@ -35,7 +44,8 @@ public struct LogEditorFeatureView: View {
                 if store.canEdit {
                     Section { deleteButton }
                 }
-            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             actionBar
         }
         .navigationTitle(String(localized: "diary.editor.title"))
@@ -47,6 +57,15 @@ public struct LogEditorFeatureView: View {
                     focusedField = nil
                 }
                 .accessibilityIdentifier("diary.editor.keyboardDone")
+            }
+            if focusedField != nil {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "diary.editor.save")) {
+                        save()
+                    }
+                    .disabled(!store.canSave)
+                    .accessibilityIdentifier("diary.editor.save")
+                }
             }
         }
 #endif
@@ -165,6 +184,14 @@ public struct LogEditorFeatureView: View {
         }
     }
 
+    /// One synchronous send. The store owns the effect lifecycle; clearing focus
+    /// afterwards must not race the action when the focused-only toolbar Save
+    /// disappears as part of the same SwiftUI update.
+    private func save() {
+        store.send(.saveTapped)
+        focusedField = nil
+    }
+
     /// Actions live outside the scrolling form so they stay reachable with the
     /// keyboard up and at accessibility text sizes on small phones/iPads.
     /// Saving and deleting replace the actions with an explicit progress row so
@@ -185,7 +212,7 @@ public struct LogEditorFeatureView: View {
             .background(.bar)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("diary.editor.progress")
-        } else if store.canEdit {
+        } else if store.canEdit && showsBottomSave {
             VStack(spacing: usesAccessibilityLayout ? 10 : 8) {
                 saveButton
             }
@@ -199,8 +226,7 @@ public struct LogEditorFeatureView: View {
 
     private var saveButton: some View {
         Button {
-            focusedField = nil
-            Task { await store.send(.saveTapped).finish() }
+            save()
         } label: {
             Text(String(localized: "diary.editor.save"))
                 .fixedSize(horizontal: false, vertical: true)

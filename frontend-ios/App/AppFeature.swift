@@ -244,7 +244,7 @@ public struct AppFeature {
                     origin: .diary,
                     presentationID: uuid()
                 )
-                return .send(.window(.pushDestination(.meals(context: context))))
+                return .send(.window(.present(.meals(context: context))))
 
             case .window(.delegate(.openLogEditor(let id, let date, let generation))):
                 // Root authority: captured generation must match both root and

@@ -237,7 +237,11 @@ private struct WindowScreen: View {
     }
 
     private func openMeals() {
-        store.send(.pushDestination(.meals(context: captureContext(origin: .diary))))
+        store.send(.openMeals(
+            date: store.search.originDate,
+            mealSlot: store.search.originMealSlot,
+            generation: store.sessionGeneration
+        ))
     }
 
     private func captureContext(origin: WindowNavOrigin) -> WindowCaptureContext {
@@ -312,7 +316,9 @@ private struct WindowScreen: View {
             )
         case .settings:
             if let child = store.scope(state: \.settings, action: \.settings) {
-                SettingsFeatureView(store: child)
+                NavigationStack {
+                    SettingsFeatureView(store: child)
+                }
             }
         case .barcode:
             if let child = store.scope(state: \.barcode, action: \.barcode) {
@@ -324,7 +330,13 @@ private struct WindowScreen: View {
             }
         case .foodCreation:
             if let child = store.scope(state: \.foodCreation, action: \.foodCreation) {
-                FoodCreationFeatureView(store: child)
+                NavigationStack {
+                    FoodCreationFeatureView(store: child)
+                }
+            }
+        case .meals:
+            if let child = store.scope(state: \.meals, action: \.meals) {
+                MealsFlowFeatureView(store: child, showsClose: true)
             }
         }
     }

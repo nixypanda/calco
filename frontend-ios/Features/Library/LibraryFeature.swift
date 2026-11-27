@@ -178,6 +178,7 @@ public struct LibraryFeature {
         case detailDismissed
         case detail(CustomFoodDetailFeature.Action)
         case removeFood(id: String)
+        case foodSaved(id: String)
         case openCustomFoodEditor
         case openCreation(entry: FoodCreationEntry)
         case delegate(Delegate)
@@ -306,6 +307,12 @@ public struct LibraryFeature {
                 state.foods.removeAll { $0.id == id }
                 if state.foods.isEmpty, case .loaded = state.phase { state.phase = .loaded }
                 return .none
+
+            case let .foodSaved(id):
+                if state.detail?.foodID == id {
+                    state.detail = nil
+                }
+                return .send(.refresh)
 
             case .openCustomFoodEditor:
                 return .send(.delegate(.openEditor(

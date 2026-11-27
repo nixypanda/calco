@@ -70,6 +70,9 @@ public struct FoodCreationFeature {
     }
 
     public enum Delegate: Equatable, Sendable {
+        /// Authoritative server-confirmed custom-food ID; typed propagation to
+        /// Library publication. Distinct from presentation cleanup.
+        case foodSaved(id: String, generation: UInt64, presentationID: UUID)
         /// The entire presentation is removed by the parent. Back retains the
         /// retained draft; only a completed save/log clears the whole task.
         case finished(generation: UInt64, presentationID: UUID)
@@ -138,13 +141,17 @@ public struct FoodCreationFeature {
                 let childEffect = CustomFoodEditorFeature().reduce(into: &child, action: childAction)
                 state.editor = child
                 switch childAction {
-                case let .delegate(.saved(_, generation, presentationID)):
+                case let .delegate(.saved(id, generation, presentationID)):
                     guard generation == state.sessionGeneration,
                           presentationID == state.presentationID else {
                         return childEffect.map(Action.editor)
                     }
-                    return .merge(
+                    return .concatenate(
                         childEffect.map(Action.editor),
+                        .send(.delegate(.foodSaved(
+                            id: id, generation: generation,
+                            presentationID: presentationID
+                        ))),
                         .send(.delegate(.finished(
                             generation: generation, presentationID: presentationID
                         )))

@@ -192,7 +192,8 @@ public struct SearchHistoryFeature: Sendable {
 
     private enum CancelID {
         case recents
-        case category
+        case categoryDebounce
+        case categorySearch
     }
 
     @Dependency(\.searchHistoryClient) var searchHistoryClient
@@ -284,7 +285,7 @@ public struct SearchHistoryFeature: Sendable {
                 if query.isEmpty {
                     guard state.categoryLookup != .idle else { return .none }
                     state.categoryLookup = .idle
-                    return .cancel(id: CancelID.category)
+                    return .merge(.cancel(id: CancelID.categoryDebounce), .cancel(id: CancelID.categorySearch))
                 }
                 if state.categoryLookup.currentQuery == query {
                     switch state.categoryLookup {
@@ -301,15 +302,18 @@ public struct SearchHistoryFeature: Sendable {
                     query: query,
                     visibleSuggestions: visibleSuggestions
                 )
-                return .run { [clock, debounceDuration, requestID, query] send in
-                    do {
-                        try await clock.sleep(for: debounceDuration)
-                    } catch {
-                        return
+                return .merge(
+                    .cancel(id: CancelID.categorySearch),
+                    .run { [clock, debounceDuration, requestID, query] send in
+                        do {
+                            try await clock.sleep(for: debounceDuration)
+                        } catch {
+                            return
+                        }
+                        await send(.categoryDebounceElapsed(requestID: requestID, query: query))
                     }
-                    await send(.categoryDebounceElapsed(requestID: requestID, query: query))
-                }
-                .cancellable(id: CancelID.category, cancelInFlight: true)
+                    .cancellable(id: CancelID.categoryDebounce, cancelInFlight: true)
+                )
 
             case let .categoryDebounceElapsed(requestID, query):
                 guard case .debouncing(let currentRequestID, let currentQuery, let visibleSuggestions) = state.categoryLookup,
@@ -352,7 +356,7 @@ public struct SearchHistoryFeature: Sendable {
                         }
                     }
                 }
-                .cancellable(id: CancelID.category, cancelInFlight: true)
+                .cancellable(id: CancelID.categorySearch, cancelInFlight: true)
 
             case let .categoryResponse(requestID, query, result):
                 guard case .loading(let currentRequestID, let currentQuery, let visibleSuggestions) = state.categoryLookup,

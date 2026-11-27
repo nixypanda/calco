@@ -7,6 +7,7 @@ public struct SearchScreenView: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @FocusState private var barcodeIsFocused: Bool
     /// Native header Meals control. The host wires this to a parent-level
     /// intent; this view never switches tabs or mutates navigation itself.
     private let onOpenMeals: (() -> Void)?
@@ -95,6 +96,18 @@ public struct SearchScreenView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task {
+            // A contextual host can inherit a scope that is not part of its
+            // picker (for example Barcode carried over from the full Search
+            // tab). Normalize such an inherited, invalid selection through the
+            // reducer's existing scope transition before the normal appearance
+            // load-if-needed pass. Full Search keeps every scope, so this only
+            // affects contextual hosts. Never normalize while a quick-add write
+            // is in flight, and never touch the current entry context.
+            if !store.quickAdd.isBusy,
+               !scopeOptions.contains(store.catalog.scope),
+               let initialScope = scopeOptions.first {
+                store.send(.scopeChanged(initialScope))
+            }
             // Appearance is an intent. The parent owns the load-if-needed
             // decision; the view never force-fetches on every appearance.
             store.send(.appeared)
@@ -224,10 +237,11 @@ public struct SearchScreenView: View {
             #endif
             .lineLimit(1)
             .submitLabel(.search)
-            .onSubmit { store.send(.barcode(.lookupSubmitted)) }
+            .focused($barcodeIsFocused)
+            .onSubmit { submitBarcodeLookup() }
             .accessibilityIdentifier("search.barcode.field")
             Button(String(localized: "search.barcode.lookup")) {
-                store.send(.barcode(.lookupSubmitted))
+                submitBarcodeLookup()
             }
             .buttonStyle(.borderedProminent)
             .disabled(barcodeChild.barcodeInput.isEmpty)
@@ -634,6 +648,13 @@ public struct SearchScreenView: View {
     /// this view never constructs a request or writes an API itself.
     private func createBarcodeCustomFood() {
         store.send(.createBarcodeDraft(origin: navigationOrigin))
+    }
+
+    /// Presentation-only helper: sends the lookup and synchronously clears focus
+    /// so the number-pad keyboard dismisses after an explicit Lookup submit.
+    private func submitBarcodeLookup() {
+        store.send(.barcode(.lookupSubmitted))
+        barcodeIsFocused = false
     }
 
     private func barcodeOriginText(_ meta: BarcodeLookupMeta) -> String {

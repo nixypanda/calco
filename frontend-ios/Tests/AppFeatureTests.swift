@@ -823,25 +823,27 @@ final class AppFeatureTests: XCTestCase {
         ))))
         await store.receive({ action in
             guard case let .window(childAction) = action else { return false }
-            guard case let .pushDestination(destination) = childAction else { return false }
-            guard case let .meals(context) = destination else { return false }
+            guard case let .present(presentation) = childAction else { return false }
+            guard case let .meals(context) = presentation else { return false }
             return context == captured
         }) {
-            self.appendDestination(
-                .meals(context: captured),
-                meals: MealsFlowFeature.State(
-                    context: MealsCaptureContext(
-                        id: self.presentationID, date: selectedDate, mealSlot: .breakfast,
-                        accountID: self.user.id, generation: generation, origin: .sheet
-                    )
-                ),
-                state: &$0
+            guard case .signedIn(var signedIn) = $0.phase else {
+                XCTFail("Expected signed-in root")
+                return
+            }
+            signedIn.window.presentation = .meals(context: captured)
+            signedIn.window.meals = MealsFlowFeature.State(
+                context: MealsCaptureContext(
+                    id: self.presentationID, date: selectedDate, mealSlot: .breakfast,
+                    accountID: self.user.id, generation: generation, origin: .sheet
+                )
             )
+            $0.phase = .signedIn(signedIn)
         }
 
         guard case .signedIn(let signedIn) = store.state.phase,
-              case let .meals(routeContext) = signedIn.window.destinationStack[0] else {
-            return XCTFail("Expected a typed meals destination")
+              case let .meals(routeContext) = signedIn.window.presentation else {
+            return XCTFail("Expected a typed meals presentation")
         }
         XCTAssertEqual(routeContext.date, selectedDate)
         XCTAssertEqual(routeContext.slot, .breakfast)
@@ -871,7 +873,24 @@ final class AppFeatureTests: XCTestCase {
         let captured = context(
             date: selectedDate, slot: .breakfast, generation: generation, origin: .diary
         )
-        let store = typedStore(generation: generation)
+        // A prior detail step left the one shared Search store on "apple" with
+        // History scope (results, not recents). A fresh contextual Add Food
+        // entry must clear that query via the existing child reducer while the
+        // immutable captured context survives unchanged.
+        var seededSearch = SearchScreenFeature.State(
+            date: today, mealSlot: nil, generation: generation
+        )
+        seededSearch.catalog.phase = .idle(query: "apple", scope: .history, results: [])
+        let seededWindow = WindowFeature.State(
+            sessionGeneration: generation,
+            today: today,
+            sessionAccountID: user.id,
+            search: seededSearch
+        )
+        let store = typedStore(
+            generation: generation,
+            phase: .signedIn(AppFeature.SignedInState(user: user, window: seededWindow))
+        )
 
         await store.send(.window(.delegate(.addFood(
             slot: .breakfast, date: selectedDate, generation: generation
@@ -899,6 +918,21 @@ final class AppFeatureTests: XCTestCase {
             signedIn.window.search.quickAdd.originMealSlot = .breakfast
             $0.phase = .signedIn(signedIn)
         }
+        // The fresh push emits exactly one `.search(.clearQuery)` child action,
+        // which clears the catalog query/phase through the existing reducer.
+        await store.receive({ action in
+            guard case let .window(childAction) = action else { return false }
+            guard case let .search(searchAction) = childAction else { return false }
+            guard case .clearQuery = searchAction else { return false }
+            return true
+        }) {
+            guard case .signedIn(var signedIn) = $0.phase else {
+                XCTFail("Expected signed-in root")
+                return
+            }
+            signedIn.window.search.catalog.phase = .idle(query: "", scope: .history, results: [])
+            $0.phase = .signedIn(signedIn)
+        }
 
         guard case .signedIn(let signedIn) = store.state.phase,
               let routeContext = signedIn.window.destinationStack.last.flatMap({ destination in
@@ -915,6 +949,15 @@ final class AppFeatureTests: XCTestCase {
         XCTAssertEqual(routeContext.presentationID, presentationID)
         XCTAssertEqual(signedIn.window.search.originDate, selectedDate)
         XCTAssertEqual(signedIn.window.search.originMealSlot, .breakfast)
+        XCTAssertEqual(signedIn.window.search.catalog.query, "")
+        XCTAssertEqual(
+            signedIn.window.search.catalog.phase,
+            .idle(query: "", scope: .history, results: [])
+        )
+        XCTAssertEqual(signedIn.window.search.history.contextDate, selectedDate)
+        XCTAssertEqual(signedIn.window.search.history.contextMealSlot, .breakfast)
+        XCTAssertEqual(signedIn.window.search.quickAdd.originDate, selectedDate)
+        XCTAssertEqual(signedIn.window.search.quickAdd.originMealSlot, .breakfast)
     }
 
     func testWindowDiaryAddFoodStaleGenerationIsIgnored() async {

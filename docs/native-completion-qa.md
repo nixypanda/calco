@@ -1,3 +1,14 @@
+> **Current (2026-11-28): whole-port TCA migration accepted.** The numbers in
+> the historical body below (601/601 units, 24/24 mini UI, 7/7 portable UI) are
+> pre-migration artifacts. The current coherent candidate passed **195/195
+> retained units** on both the pinned iPhone 13 mini simulator and native Mac,
+> **15/15 Python fixture contracts**, and **16/16 Critical+Smoke UI journeys**
+> (14 Critical + 2 Smoke, 0 skips) on simulator `18DD023D-9987-4B6C-9370-FF39B66325C0`
+> with bundle `dev.calco.CalCo.Test`; Mac unit gate is `CalCoTests` only (no Mac
+> UI). See `frontend-ios/TCA_MIGRATION.md` "Final accepted checkpoint" and
+> `frontend-ios/README.md` Status. Simulator/Mac-unit results only, not physical
+> device acceptance.
+
 # Native completion QA — iPhone 13 mini
 
 Status: **PASS for the current 24-test mini UI rollback gate.** The

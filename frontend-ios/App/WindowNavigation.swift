@@ -183,6 +183,7 @@ public enum WindowPresentation: Equatable, Identifiable, Sendable {
     case assistant(context: WindowCaptureContext)
     case foodCreation(context: WindowCaptureContext)
     case settings(context: WindowCaptureContext)
+    case meals(context: WindowCaptureContext)
 
     public var id: UUID {
         switch self {
@@ -191,7 +192,8 @@ public enum WindowPresentation: Equatable, Identifiable, Sendable {
              let .barcode(context),
              let .assistant(context),
              let .foodCreation(context),
-             let .settings(context):
+             let .settings(context),
+             let .meals(context):
             return context.presentationID
         }
     }
@@ -203,7 +205,8 @@ public enum WindowPresentation: Equatable, Identifiable, Sendable {
              let .barcode(context),
              let .assistant(context),
              let .foodCreation(context),
-             let .settings(context):
+             let .settings(context),
+             let .meals(context):
             return context
         }
     }

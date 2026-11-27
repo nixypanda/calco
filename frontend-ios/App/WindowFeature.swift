@@ -36,6 +36,7 @@ public struct SearchFoodCreationPresentation: Equatable, Identifiable, Sendable 
 /// not own services, closures, or legacy shell routing.
 @Reducer
 public struct WindowFeature {
+    public typealias PendingSettingsTab = State.PendingSettingsTab
     @ObservableState
     public struct State: Equatable {
         public let sessionGeneration: UInt64
@@ -77,6 +78,33 @@ public struct WindowFeature {
         /// A dirty/busy log editor defers navigation until the user confirms.
         public var pendingEditorDiscard: WindowNavigationIntent?
 
+        /// A dirty Settings form defers a tab switch until the user confirms
+        /// discard. Captures the exact target tab and the Settings instance that
+        /// prompted it so a stale dismissal cannot switch or clear a newer one.
+        public struct PendingSettingsTab: Equatable, Sendable {
+            public let targetTab: WindowTab
+            public let settingsID: UUID
+
+            public init(targetTab: WindowTab, settingsID: UUID) {
+                self.targetTab = targetTab
+                self.settingsID = settingsID
+            }
+        }
+
+        public var pendingSettingsTab: PendingSettingsTab?
+
+        public var pendingSettingsDiscard: PendingSettingsTab? {
+            get { pendingSettingsTab }
+            set { pendingSettingsTab = newValue }
+        }
+        public var pendingSettingsTabDiscard: PendingSettingsTab? {
+            get { pendingSettingsTab }
+            set { pendingSettingsTab = newValue }
+        }
+        public var pendingSettingsTabIntent: PendingSettingsTab? {
+            get { pendingSettingsTab }
+            set { pendingSettingsTab = newValue }
+        }
         public enum WindowNavigationIntent: Equatable, Sendable {
             case tab(WindowTab)
             case popDestination
@@ -144,6 +172,7 @@ public struct WindowFeature {
         case search(SearchScreenFeature.Action)
         case diary(DiaryScreenFeature.Action)
         case openNutrition(selectedDate: LocalDiaryDate, today: LocalDiaryDate)
+        case openMeals(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
         case closeNutrition
         case todayChanged(LocalDiaryDate)
         /// Typed replacement for the coordinator's `contextChanged` handler:
@@ -235,6 +264,7 @@ public struct WindowFeature {
     private static func clearAccountSettingsClipboard(_ state: inout State) -> Effect<Action> {
         guard var child = state.accountSettings else { return .none }
         let effect = AccountSettingsFeature().reduce(into: &child, action: .clearOnDismiss)
+        state.accountSettings = child
         return effect.map(Action.accountSettings)
     }
 
@@ -424,10 +454,20 @@ public struct WindowFeature {
                     generation: generation
                 )))
 
-            case .diary(.delegate(.openMeals(_, _))),
-                 .diary(.delegate(.copied(_, _, _, _, _))):
-                // Deferred destinations/copy remain owned by the legacy shell;
-                // Window does not refresh on them (no duplicate GET).
+            case let .diary(.delegate(.openMeals(date, mealSlot, generation))):
+                // Meals entry from Diary is a typed destination. Forward with the
+                // same authority checks as Add Food/Open Editor so the Meals
+                // child is created from the captured context.
+                guard generation == state.sessionGeneration else { return .none }
+                guard !state.diary.diary.isSessionExpired else { return .none }
+                return .send(.delegate(.openMeals(
+                    date: date,
+                    mealSlot: mealSlot,
+                    generation: generation
+                )))
+
+            case .diary(.delegate(.copied(_, _, _, _, _))):
+                // Deferred copy remains owned by the legacy shell; no refresh.
                 return .none
 
             case let .search(.delegate(.diaryChanged(_, generation))):
@@ -435,6 +475,16 @@ public struct WindowFeature {
                 // mutation; forwarding or refreshing here would double work.
                 guard generation == state.sessionGeneration else { return .none }
                 return .none
+
+            case let .search(.delegate(.diaryMutated(drafts, logs, generation))):
+                guard generation == state.sessionGeneration else { return .none }
+                return .send(.applyAuthoritativeMutation(
+                    DiaryMutationDelivery(
+                        generation: generation,
+                        drafts: drafts,
+                        logs: logs
+                    )
+                ))
 
             case let .syncSearchContext(date, mealSlot, generation):
                 Self.bindSearchEntryContext(
@@ -462,6 +512,7 @@ public struct WindowFeature {
 
             case let .selectTab(tab):
                 guard tab != state.selectedTab else { return .none }
+                state.pendingSettingsTab = nil
                 let clear = Self.clearAccountSettingsClipboard(&state)
                 state.selectedTab = tab
                 state.destinationStack = []
@@ -494,6 +545,19 @@ public struct WindowFeature {
                 }
                 return clear
 
+            case let .openMeals(date, mealSlot, generation):
+                guard generation == state.sessionGeneration else { return .none }
+                guard !state.diary.diary.isSessionExpired else { return .none }
+                let context = WindowCaptureContext(
+                    date: date,
+                    slot: mealSlot,
+                    accountID: state.sessionAccountID,
+                    generation: generation,
+                    origin: .diary,
+                    presentationID: uuid()
+                )
+                return .send(.present(.meals(context: context)))
+
             case let .pushDestination(destination):
                 // A stale or wrong-account destination can never navigate a
                 // newer session. Request identity dedup prevents double push.
@@ -518,6 +582,14 @@ public struct WindowFeature {
                         return .none
                     }
                 }
+                // A fresh contextual Search entry (Diary Add Food) must start
+                // with a clean catalog query so the recents/history quick-add
+                // chips render. The clear goes through the existing child
+                // reducer on the NEW route only — never through
+                // bindSearchEntryContext (which .selectTab(.search) also uses,
+                // so a full tab must keep its last query/scope) and never on
+                // a returning FoodDetail or an in-flight quick-add write.
+                var clearFreshSearchQuery = false
                 // Compose the child reducer state from the same typed payload;
                 // there is exactly one Store for the whole window.
                 switch destination {
@@ -548,6 +620,9 @@ public struct WindowFeature {
                         slot: context.slot,
                         generation: context.generation
                     )
+                    if !state.search.quickAdd.isBusy {
+                        clearFreshSearchQuery = true
+                    }
                 case .library:
                     // The Library hub creates and retains its scoped child on
                     // appearance; a typed destination must not mint a second one.
@@ -595,7 +670,7 @@ public struct WindowFeature {
                     break
                 }
                 state.destinationStack.append(destination)
-                return .none
+                return clearFreshSearchQuery ? .send(.search(.clearQuery)) : .none
 
             case .popDestination:
                 guard !state.destinationStack.isEmpty else { return .none }
@@ -695,6 +770,17 @@ public struct WindowFeature {
                     )
                 case .quickAdd:
                     break
+                case let .meals(context):
+                    state.meals = MealsFlowFeature.State(
+                        context: MealsCaptureContext(
+                            id: context.presentationID,
+                            date: context.date,
+                            mealSlot: context.slot,
+                            accountID: context.accountID,
+                            generation: context.generation,
+                            origin: .sheet
+                        )
+                    )
                 }
                 state.presentation = presentation
                 return .none
@@ -706,6 +792,7 @@ public struct WindowFeature {
                 case .barcode: state.barcode = nil
                 case .assistant: state.assistant = nil
                 case .settings: state.settings = nil
+                case .meals: state.meals = nil
                 default: break
                 }
                 state.presentation = nil
@@ -813,12 +900,28 @@ public struct WindowFeature {
                 ))
                 return .none
 
-            case let .settings(.delegate(.dismiss(settingsID))),
-                 let .settings(.delegate(.accountSettingsDismissed(settingsID))):
+            case let .settings(.delegate(.dismiss(settingsID))):
+                guard state.settings?.id == settingsID else { return .none }
                 state.settings = nil
                 let clear = Self.clearAccountSettingsClipboard(&state)
                 state.accountSettings = nil
                 state.presentation = nil
+                state.destinationStack.removeAll {
+                    if case .accountSettings(_, _, let id, _) = $0, id == settingsID { return true }
+                    return false
+                }
+                var effects: [Effect<Action>] = [clear]
+                if let pending = state.pendingSettingsTab, pending.settingsID == settingsID {
+                    let target = pending.targetTab
+                    state.pendingSettingsTab = nil
+                    effects.append(.send(.selectTab(target)))
+                }
+                return .merge(effects)
+
+            case let .settings(.delegate(.accountSettingsDismissed(settingsID))):
+                guard state.settings?.id == settingsID else { return .none }
+                let clear = Self.clearAccountSettingsClipboard(&state)
+                state.accountSettings = nil
                 state.destinationStack.removeAll {
                     if case .accountSettings(_, _, let id, _) = $0, id == settingsID { return true }
                     return false
@@ -883,8 +986,22 @@ public struct WindowFeature {
                 }
                 return .concatenate(effects)
 
+            case let .foodCreation(.delegate(.foodSaved(id, generation, presentationID))):
+                guard generation == state.sessionGeneration,
+                      state.foodCreation?.presentationID == presentationID else { return .none }
+                var effects: [Effect<Action>] = []
+                if state.library != nil {
+                    effects.append(.send(.library(.foodSaved(id: id))))
+                }
+                state.foodCreation = nil
+                state.presentation = nil
+                state.destinationStack.removeAll { $0.id == presentationID }
+                state.searchFoodCreation = nil
+                return effects.isEmpty ? .none : .merge(effects)
+
             case let .foodCreation(.delegate(.finished(generation, presentationID))):
-                guard generation == state.sessionGeneration else { return .none }
+                guard generation == state.sessionGeneration,
+                      state.foodCreation?.presentationID == presentationID else { return .none }
                 state.foodCreation = nil
                 state.presentation = nil
                 state.destinationStack.removeAll { $0.id == presentationID }
@@ -979,11 +1096,22 @@ public struct WindowFeature {
                 return .send(.pushDestination(.foodDetail(id: pending.draft.foodID, context: context)))
 
             case let .requestSelectTab(tab):
+                guard tab != state.selectedTab else { return .none }
                 if let editor = state.logEditor {
                     if editor.isBusy { return .none }
                     if editor.hasUnsavedChanges {
                         state.pendingEditorDiscard = .tab(tab)
                         return .none
+                    }
+                }
+                if state.selectedTab == .account, let settings = state.settings {
+                    if settings.isSaving { return .none }
+                    if settings.hasUnsavedChanges {
+                        state.pendingSettingsTab = WindowFeature.State.PendingSettingsTab(
+                            targetTab: tab,
+                            settingsID: settings.id
+                        )
+                        return .send(.settings(.requestDismiss))
                     }
                 }
                 return .send(.selectTab(tab))
@@ -1030,6 +1158,10 @@ public struct WindowFeature {
 
             case .cancelEditorDiscard:
                 state.pendingEditorDiscard = nil
+                return .none
+
+            case .settings(.cancelDiscard):
+                state.pendingSettingsTab = nil
                 return .none
 
             case .ensureLibraryChildren:

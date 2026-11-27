@@ -1,6 +1,10 @@
 import ComposableArchitecture
 import SwiftUI
 
+#if canImport(UIKit)
+import UIKit
+#endif
+
 public struct CustomFoodEditorFeatureView: View {
     @Bindable public var store: StoreOf<CustomFoodEditorFeature>
     public var body: some View {
@@ -19,7 +23,24 @@ public struct CustomFoodEditorFeatureView: View {
             }
         }
         .navigationTitle(Text(LocalizedStringKey(store.titleKey)))
-        .onAppear { store.send(.load) }
+        .toolbar {
+#if os(iOS)
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button(String(localized: "library.common.done")) {
+                    UIApplication.shared.sendAction(
+                        #selector(UIResponder.resignFirstResponder),
+                        to: nil, from: nil, for: nil
+                    )
+                }
+                .accessibilityIdentifier("library.editor.keyboard.done")
+            }
+#endif
+        }
+        .onAppear {
+            guard case .loading = store.loadPhase, store.loadRequestID == nil else { return }
+            store.send(.load)
+        }
         .accessibilityIdentifier("library.editor")
     }
 
@@ -89,7 +110,7 @@ public struct CustomFoodEditorFeatureView: View {
             title: String(localized: "library.editor.nutrients"),
             state: store.nutrientEditor,
             isDisabled: !store.isFormEditable,
-            onAmountChange: { code, amount in
+            onAmountChange: { amount, code in
                 store.send(.nutrientAmountChanged(code: code, amount: amount))
             },
             onAddOptional: { store.send(.nutrientAdded(code: $0)) },

@@ -516,4 +516,128 @@ final class SearchFeatureTests: XCTestCase {
         XCTAssertEqual(capture.queries, ["oat", "oat m"])
         await store.finish()
     }
+
+    /// Composed regression for the barcode -> history -> typed-query race.
+    /// The superseded in-flight catalog request is cancelled and cannot
+    /// overwrite the settled result of the newer query.
+    func testComposedBarcodeToHistoryTypedQuerySettles() async {
+        let clock = TestClock()
+        let date = self.date
+        let generation = self.generation
+        let apple = FoodSearchResult(id: "qa-apple", name: "QA Apple", brand: "CalCo")
+        let stale = FoodSearchResult(id: "qa-stale", name: "Stale", brand: "CalCo")
+        let gate = SearchGate()
+        let searched = LockIsolated<[(String, FoodSearchScope)]>([])
+        var initial = SearchScreenFeature.State(date: date, mealSlot: nil, generation: generation)
+        initial.catalog.phase = .idle(query: "", scope: .barcode, results: [])
+
+        let store = TestStore(initialState: initial) {
+            SearchScreenFeature()
+        } withDependencies: {
+            $0.foodSearchClient = makeClient { query, scope in
+                searched.withValue { $0.append((query, scope)) }
+                if query == "apple" { await gate.wait(); return [stale] }
+                return [apple]
+            }
+            $0.searchHistoryClient = SearchHistoryClient(
+                recentItems: { _, _, _ in [] },
+                categorySuggestions: { _, _ in [] }
+            )
+            $0.uuid = .incrementing
+            $0.continuousClock = clock
+        }
+
+        await store.send(.scopeChanged(.history)) {
+            $0.catalog.phase = .idle(query: "", scope: .history, results: [])
+            $0.history.recents = .loading(requestID: UUID(0), contextDate: date, contextMealSlot: nil, priorItems: [])
+        }
+        await store.receive({ action in
+            guard case .history(.recentsResponse(let id, let d, let slot, .success(let items))) = action else { return false }
+            return id == UUID(0) && d == date && slot == nil && items.isEmpty
+        }) {
+            $0.history.recents = .loaded(requestID: UUID(0), contextDate: date, contextMealSlot: nil, items: [])
+        }
+        await store.send(.appeared)
+
+        await store.send(.queryChanged("apple")) {
+            $0.catalog.phase = .debouncing(requestID: UUID(1), query: "apple", scope: .history, previousResults: [])
+            $0.history.categoryLookup = .debouncing(requestID: UUID(2), query: "apple", visibleSuggestions: [])
+        }
+        await clock.advance(by: .milliseconds(300))
+        await store.receive({ action in
+            guard case .catalog(.searchDebounced(let id, let q, let s)) = action else { return false }
+            return id == UUID(1) && q == "apple" && s == .history
+        }) {
+            $0.catalog.phase = .loading(requestID: UUID(1), query: "apple", scope: .history, previousResults: [])
+        }
+        await store.receive({ action in
+            guard case .history(.categoryDebounceElapsed(let id, let q)) = action else { return false }
+            return id == UUID(2) && q == "apple"
+        }) {
+            $0.history.categoryLookup = .loading(requestID: UUID(2), query: "apple", visibleSuggestions: [])
+        }
+        await store.receive({ action in
+            guard case .history(.categoryResponse(let id, let q, .success(let items))) = action else { return false }
+            return id == UUID(2) && q == "apple" && items.isEmpty
+        }) {
+            $0.history.categoryLookup = .loaded(requestID: UUID(2), query: "apple", suggestions: [])
+        }
+
+        // Second keystroke supersedes the still-gated catalog request.
+        await store.send(.queryChanged("apple pie")) {
+            $0.catalog.phase = .debouncing(requestID: UUID(3), query: "apple pie", scope: .history, previousResults: [])
+            $0.history.categoryLookup = .debouncing(requestID: UUID(4), query: "apple pie", visibleSuggestions: [])
+        }
+        await clock.advance(by: .milliseconds(300))
+        await store.receive({ action in
+            guard case .catalog(.searchDebounced(let id, let q, let s)) = action else { return false }
+            return id == UUID(3) && q == "apple pie" && s == .history
+        }) {
+            $0.catalog.phase = .loading(requestID: UUID(3), query: "apple pie", scope: .history, previousResults: [])
+        }
+        await store.receive({ action in
+            guard case .catalog(.resultReceived(let id, let q, let s, .success(let items))) = action else { return false }
+            return id == UUID(3) && q == "apple pie" && s == .history && items == [apple]
+        }) {
+            $0.catalog.phase = .loaded(requestID: UUID(3), query: "apple pie", scope: .history, results: [apple])
+        }
+        await store.receive({ action in
+            guard case .history(.categoryDebounceElapsed(let id, let q)) = action else { return false }
+            return id == UUID(4) && q == "apple pie"
+        }) {
+            $0.history.categoryLookup = .loading(requestID: UUID(4), query: "apple pie", visibleSuggestions: [])
+        }
+        await store.receive({ action in
+            guard case .history(.categoryResponse(let id, let q, .success(let items))) = action else { return false }
+            return id == UUID(4) && q == "apple pie" && items.isEmpty
+        }) {
+            $0.history.categoryLookup = .loaded(requestID: UUID(4), query: "apple pie", suggestions: [])
+        }
+
+        // Releasing the cancelled request must not emit a stale response.
+        await gate.open()
+        XCTAssertFalse(store.state.catalog.isSearching)
+        XCTAssertEqual(store.state.catalog.results, [apple])
+        XCTAssertEqual(searched.value.map { $0.0 }, ["apple", "apple pie"])
+        XCTAssertEqual(searched.value.map { $0.1 }, [.history, .history])
+        await store.finish()
+    }
+}
+
+/// Deterministic in-flight gate: holds the first catalog request open so a
+/// newer query can supersede it without any real-time sleep.
+private actor SearchGate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var isOpen = false
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { continuation = $0 }
+    }
+
+    func open() {
+        isOpen = true
+        continuation?.resume()
+        continuation = nil
+    }
 }

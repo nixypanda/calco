@@ -3,6 +3,15 @@ import SwiftUI
 
 public struct LibraryFeatureView: View {
     @Bindable public var store: StoreOf<LibraryFeature>
+
+    private var searchFieldPlacement: SearchFieldPlacement {
+#if os(iOS)
+        .navigationBarDrawer(displayMode: .always)
+#else
+        .automatic
+#endif
+    }
+
     public var body: some View {
         List {
             if let error = store.refreshError {
@@ -49,7 +58,7 @@ public struct LibraryFeatureView: View {
                 get: { store.searchText },
                 set: { store.send(.searchChanged($0)) }
             ),
-            placement: .navigationBarDrawer(displayMode: .always),
+            placement: searchFieldPlacement,
             prompt: Text(String(localized: "library.search.placeholder"))
         )
         .navigationTitle(String(localized: "library.title"))

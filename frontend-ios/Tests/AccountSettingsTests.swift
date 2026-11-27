@@ -579,12 +579,14 @@ final class AccountSettingsTests: XCTestCase {
             return context == self.request(UUID(0)) && id == self.key.id
         }) {
             $0.keys = []
+            $0.listPhase = .loaded([])
             $0.listNotice = nil
             $0.revokingKeyID = nil
             $0.revokeState = .idle
             $0.activeRevokeRequestID = nil
         }
         XCTAssertEqual(revokeCalls.value, ["key-1"])
+        XCTAssertEqual(store.state.listPhase.keys, [])
     }
 
     /// Old `testRevokeFailureKeepsKeyAndShowsError`.

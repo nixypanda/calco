@@ -32,29 +32,27 @@ public struct SettingsFeatureView: View {
     }
 
     public var body: some View {
-        NavigationStack {
-            Form {
-                goalSection
-                mealSlotSection
-                accountSection
-            }
-            .accessibilityIdentifier("settings.sheet")
-            .navigationTitle(String(localized: "settings.title"))
-#if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-#endif
-            #if os(iOS)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button(String(localized: "diary.editor.keyboardDone")) {
-                        focusedField = nil
-                    }
-                    .accessibilityIdentifier("settings.keyboard.done")
-                }
-            }
-            #endif
+        Form {
+            goalSection
+            mealSlotSection
+            accountSection
         }
+        .accessibilityIdentifier("settings.sheet")
+        .navigationTitle(String(localized: "settings.title"))
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
+        #if os(iOS)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button(String(localized: "diary.editor.keyboardDone")) {
+                    focusedField = nil
+                }
+                .accessibilityIdentifier("settings.keyboard.done")
+            }
+        }
+        #endif
         .interactiveDismissDisabled(store.isSaving || store.hasUnsavedChanges)
         .alert(
             String(localized: "settings.discard.title"),

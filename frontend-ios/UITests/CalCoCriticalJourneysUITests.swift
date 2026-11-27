@@ -920,13 +920,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertTrue(replaceAmount(with: "200"), "Could not set the editor amount to 200.")
 
-        let save = app.descendants(matching: .any)["diary.editor.save"]
+        // Native nav-bar Save and the bottom action-bar Save share the
+        // identifier; require one visible, enabled Button leaf with a Save
+        // label and tap that exact leaf through the existing unique-leaf
+        // helper (which fails if two real interactive leaves exist).
+        let saveButtons = app.buttons.matching(
+            NSPredicate(format: "identifier ==[c] %@", "diary.editor.save")
+        )
         XCTAssertTrue(
-            save.waitForExistence(timeout: Timeout.normal)
-                && save.label.localizedCaseInsensitiveContains("Save"),
+            CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                saveButtons.allElementsBoundByIndex.contains {
+                    $0.exists && $0.isHittable && $0.isEnabled
+                        && $0.label.localizedCaseInsensitiveContains("Save")
+                }
+            },
             "The editor Save control is not reachable by label."
         )
-        save.tap()
+        try tapFanoutButton("diary.editor.save")
 
         // The same server ID now carries 200 kcal: 8 historical rows x 100 +
         // 200 = 1000 logged, 1000 remaining. No second POST is expected.
@@ -2335,7 +2345,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func dismissFanoutLibraryKeyboard() throws {
-        guard app.keyboards.firstMatch.exists else { return }
+        guard app.keyboards.firstMatch.waitForExistence(timeout: Timeout.short) else {
+            XCTFail("The native keyboard is not up while editing a Library field.\n\(app.debugDescription)")
+            return
+        }
+        // The editor's native keyboard-toolbar Done accessory dismisses both the
+        // name QWERTY keyboard and the nutrient decimalPad (which has no Return).
+        // OLD HEAD shipped this exact identifier (CustomFoodEditorView.swift:62-75).
         try tapFanoutButton("library.editor.keyboard.done")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
                       "The manual Library editor keyboard did not dismiss.\n\(app.debugDescription)")
@@ -2747,7 +2763,26 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         manualName.typeText("Manual QA Food")
         XCTAssertEqual(beforeManual.foodCreates, try mockCounts().foodCreates,
                        "Typing a manual food wrote before Save.")
-        app.buttons["library.editor.save"].tap()
+        try dismissFanoutLibraryKeyboard()
+        // Old create UX required the four nutrients; a name alone was rejected.
+        // Enter real values through the stable required-row field identifiers.
+        for (code, value) in [("ENERGY_KCAL", "100"), ("PROTEIN_G", "4"),
+                              ("CARBS_G", "10"), ("FAT_G", "2")] {
+            let field = try revealFanoutControl("library.nutrient.\(code).field",
+                                                marker: "library.editor.name")
+            field.tap()
+            let existing = field.value as? String ?? ""
+            if !existing.isEmpty {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
+                                      count: existing.count))
+            }
+            field.typeText(value)
+            XCTAssertEqual(field.value as? String, value,
+                           "The required \(code) amount was not retained.")
+            try dismissFanoutLibraryKeyboard()
+        }
+        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
+        try tapFanoutButton("library.editor.save")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             (try? self.mockCounts())?.foodCreates == beforeManual.foodCreates + 1
         }, "Manual Save did not issue exactly one food POST.")
@@ -2778,7 +2813,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Accepting the draft must not write a food.")
         XCTAssertEqual(try mockCounts().logAttempts, beforeAccept.logAttempts,
                        "Accepting the draft must not write a log.")
-        app.buttons["library.editor.save"].tap()
+        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
+        try tapFanoutButton("library.editor.save")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             (try? self.mockCounts())?.foodCreates == beforeAccept.foodCreates + 1
         }, "Explicit review did not issue exactly one food POST.")
@@ -2793,7 +2829,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         let baseline = try mockCounts()
-        XCTAssertTrue(tap(Identifier.addFoodBreakfast), "Add Food is not reachable.")
+        // Barcode is a full Search-tab scope; the Diary push uses contextualScopes.
+        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
         XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: Timeout.normal))
 
         XCTAssertFalse(app.descendants(matching: .any)["search.recent.select.product:qa-apple"].exists)
@@ -2815,16 +2852,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         // Return to the product search and open authoritative nutrition detail.
         XCTAssertTrue(tapTab("Diary"))
-        XCTAssertTrue(tap(Identifier.addFoodBreakfast))
+        try revealFanoutControl(Identifier.addFoodBreakfast, marker: Identifier.calories).tap()
         let field = app.textFields["search.field"]
         field.tap()
         field.typeText("apple")
         let result = app.buttons["search.result.qa-apple"]
         XCTAssertTrue(result.waitForExistence(timeout: Timeout.long))
         result.tap()
+        // Food detail's real loaded-state control (not the old nonexistent
+        // "foodDetail.foodName" marker). Require the form to actually load.
+        XCTAssertTrue(app.textFields["foodDetail.amount.field"]
+            .waitForExistence(timeout: Timeout.long),
+            "Food detail did not load.\n\(app.debugDescription)")
         let energy = app.staticTexts["foodDetail.liveNutrition.energy"]
         XCTAssertNotNil(scrollToElement("foodDetail.liveNutrition.energy",
-                                        marker: "foodDetail.foodName", direction: .up))
+                                        marker: "foodDetail.amount.field", direction: .up))
         XCTAssertGreaterThan(energy.frame.height, 20, "The live nutrition figure is not readable.")
         XCTAssertTrue(app.staticTexts["Protein"].exists)
         XCTAssertTrue(app.staticTexts["Carbohydrates"].exists)
@@ -2832,7 +2874,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         // One recents quantity chip is exactly one individual log intent.
         XCTAssertTrue(tapTab("Diary"))
-        XCTAssertTrue(tap(Identifier.addFoodBreakfast))
+        try revealFanoutControl(Identifier.addFoodBreakfast, marker: Identifier.calories).tap()
         let quickAdd = app.buttons["search.quickAdd.product:qa-apple.100.g"]
         XCTAssertTrue(quickAdd.waitForExistence(timeout: Timeout.long))
         quickAdd.tap()
@@ -2868,8 +2910,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return
         }
         entry.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["settings.apiKeys.list"]
-            .waitForExistence(timeout: Timeout.normal))
+        let keysList = app.collectionViews["settings.apiKeys"]
+        XCTAssertTrue(keysList.waitForExistence(timeout: Timeout.normal),
+                      "The API Keys list is not visible.")
+        let seededKey = try revealFanoutControl("settings.apiKeys.row.qa-api-key-1",
+                                                marker: "settings.apiKeys.revoke.qa-api-key-1")
+        XCTAssertTrue(seededKey.exists && seededKey.isHittable,
+                      "The seeded API key row is not visible.")
         let beforeKey = try mockCounts()
         app.buttons["settings.apiKeys.create"].tap()
         let name = app.textFields["settings.apiKeys.create.name"]
@@ -2920,19 +2967,30 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // Dirty Settings draft: Back must ask, Cancel must keep the draft.
         XCTAssertTrue(tapTab("Diary"))
         XCTAssertTrue(tap(Identifier.editGoals))
+        // Settings Form may be scrolled to the API-keys section on return;
+        // reveal the real goal field through the existing bounded helper.
+        _ = try revealFanoutControl(Identifier.settingsCalories,
+                                    marker: "settings.apiKeys.entry")
         XCTAssertTrue(app.textFields[Identifier.settingsCalories]
             .waitForExistence(timeout: Timeout.normal))
         replaceGoalField(Identifier.settingsCalories, with: "2299")
+        try tapFanoutButton("settings.keyboard.done")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
+                      "The Settings keyboard did not dismiss.\n\(app.debugDescription)")
+        XCTAssertEqual(app.textFields[Identifier.settingsCalories].value as? String, "2299",
+                      "The dirty calories draft was not retained after closing the keyboard.")
         XCTAssertTrue(tapTab("Diary"))
-        let sheet = app.sheets.firstMatch
-        XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.normal),
+        let draftAlert = app.alerts.firstMatch
+        XCTAssertTrue(draftAlert.waitForExistence(timeout: Timeout.normal),
                       "Leaving a dirty Settings draft did not ask for confirmation.")
-        let keepDraft = app.buttons["settings.discard.cancel"]
-        XCTAssertTrue(keepDraft.waitForExistence(timeout: Timeout.normal),
-                      "The dirty-settings discard sheet has no typed Cancel.")
-        keepDraft.tap()
+        // The alert exposes a nested duplicate AX leaf for the same Cancel
+        // control; select the one unique hittable/enabled leaf with the
+        // existing strong helper (no firstMatch, no assertion drop).
+        try tapFanoutButton("settings.discard.cancel")
         XCTAssertTrue(app.textFields[Identifier.settingsCalories].exists,
                       "Cancel discarded the dirty draft.")
+        XCTAssertEqual(app.textFields[Identifier.settingsCalories].value as? String, "2299",
+                      "Cancel did not retain the dirty draft.")
     }
 
     // MARK: - Additional compact helpers

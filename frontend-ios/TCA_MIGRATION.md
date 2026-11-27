@@ -1,5 +1,41 @@
 # iOS TCA Migration Ledger
 
+# iOS TCA Migration Ledger
+
+## Final accepted checkpoint — whole-port TCA migration (2026-11-28)
+
+**Current authority: whole-port migration ACCEPTED on simulator units + full
+device UI + Mac units.** One production `AppFeature`/`WindowFeature` store owns
+the signed-in shell, typed Window tabs, typed destinations and presentations;
+all feature children compose from that single store. The legacy coordinator,
+routing clients, bridges, feature view-models, and QA ownership flags are
+retired; production Diary is the default TCA screen.
+
+- Final candidate source manifest
+  `e653b918e5c091a8875b3a868cfb53829399a254a6eb0455d27ec0cf3a405725`
+  (305 paths, code content unchanged across the final gates). Physical Swift +
+  Python test code **14,884** lines (<15,000).
+- Debug build and Debug `build-for-testing` SUCCEEDED. Retained units
+  **195 executed / 195 passed / 0 failed / 0 skipped** on pinned iPhone 13 mini
+  simulator `18DD023D-9987-4B6C-9370-FF39B66325C0`, with the two mandatory
+  journal-teardown selectors and the real held-GET bridge case present exactly
+  once. Python fixture contracts **15/15 OK**.
+- Fresh `Test` / CalCo-E2E build (configuration `Test`, `CALCO_TEST`, app bundle
+  `dev.calco.CalCo.Test`): **14 Critical + 2 Smoke = 16 executed / 16 passed /
+  0 skipped** on the pinned simulator with the clean owned loopback fixture.
+  Result: `lean-validation/logs/e2e/final-accepted/full/result.xcresult`.
+- Mac unit gate (`platform=macOS`, `CalCoTests` only, no Mac GUI): **195
+  executed / 195 passed / 0 skipped**. Two iOS-only SwiftUI modifiers received
+  `#if os(iOS)` availability guards (`.navigationBarDrawer` and two
+  `.keyboardType` sites); the iOS branch is byte-equivalent in behavior. Result:
+  `lean-validation/logs/mac-unit/result.xcresult`.
+- All results are simulator / Mac-unit results. No physical device, no Mac UI,
+  no skipped or weakened assertion, no new QA ownership flag, no replay/retry,
+  one writer and one authoritative mutation fanout preserved.
+- HEAD `8da396fc…` plus uncommitted post-commit migration fixes; no commit,
+  stage or push performed by the operator. Protected historical evidence,
+  `NEXT_AGENT_PROMPT.md`, and `frontend-web/public/version.json` are untouched.
+
 ## Latest accepted checkpoint — Latest Breakfast read 401 → durable root login → real relogin
 
 **Current authority: empty-Today latest-slots read-401 GUI coverage ACCEPTED, QA-only.**

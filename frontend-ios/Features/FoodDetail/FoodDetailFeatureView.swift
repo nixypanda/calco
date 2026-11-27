@@ -118,7 +118,6 @@ public struct FoodDetailFeatureView: View {
             } header: {
                 Text(String(localized: "foodDetail.nutrition.live"))
             }
-            .accessibilityIdentifier("foodDetail.liveNutrition")
         }
 
         if let preview = store.nutritionPreview, !preview.isEmpty {
@@ -214,17 +213,17 @@ public struct FoodDetailFeatureView: View {
     private func liveNutrition(_ summary: LogNutritionSummary) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
             ForEach([
-                (String(localized: "meals.nutrient.energy"), summary.energyDisplay),
-                (String(localized: "meals.nutrient.protein"), summary.proteinDisplay),
-                (String(localized: "meals.nutrient.carbs"), summary.carbsDisplay),
-                (String(localized: "meals.nutrient.fat"), summary.fatDisplay),
+                ("energy", String(localized: "meals.nutrient.energy"), summary.energyDisplay),
+                ("protein", String(localized: "meals.nutrient.protein"), summary.proteinDisplay),
+                ("carbs", String(localized: "meals.nutrient.carbs"), summary.carbsDisplay),
+                ("fat", String(localized: "meals.nutrient.fat"), summary.fatDisplay),
             ], id: \.0) { row in
                 GridRow {
-                    Text(row.0)
-                    Text(row.1).monospacedDigit().gridColumnAlignment(.trailing)
+                    Text(row.1)
+                    Text(row.2).monospacedDigit().gridColumnAlignment(.trailing)
+                        .accessibilityIdentifier("foodDetail.liveNutrition.\(row.0)")
                 }
             }
         }
-        .accessibilityIdentifier("foodDetail.liveNutrition.values")
     }
 }

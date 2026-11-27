@@ -423,6 +423,10 @@ public struct AccountSettingsFeature {
                       state.activeRevokeRequestID == request.requestID else { return .none }
                 state.activeRevokeRequestID = nil
                 state.keys.removeAll { $0.id == id }
+                // The list view renders `listPhase`, not `keys`. Keep the
+                // displayed phase in sync on revoke success exactly as
+                // `createReceived` does, or the revoked row stays on screen.
+                state.listPhase = .loaded(state.keys)
                 state.listNotice = nil
                 state.revokingKeyID = nil
                 state.revokeState = .idle

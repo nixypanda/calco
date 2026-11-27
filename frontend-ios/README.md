@@ -16,11 +16,11 @@ generated-symbol references; `Clocks` 1.1.1 is linked only to the unit-test targ
 UI uses native SwiftUI styling with Apple-default appearance and English-only
 copy.
 
-The TCA migration is partial: authentication and selected flows use TCA, while
-the signed-in shell and several feature families remain legacy. Store-backed
-Diary installation is QA-only (`CALCO_TEST` plus `CALCO_NATIVE_DIARY_QA=1`);
-production Diary defaults to `.legacy`. See [TCA_MIGRATION.md](TCA_MIGRATION.md)
-for accepted evidence and remaining work.
+The TCA migration is complete: one production `AppFeature`/`WindowFeature`
+store owns the signed-in shell, typed Window tabs/destinations/presentations,
+and all feature children. No legacy VMs, bridges, coordinator, or QA ownership
+flags remain; production Diary is the default TCA screen. See
+[TCA_MIGRATION.md](TCA_MIGRATION.md) for the accepted evidence trail.
 
 The normal-user workflows are implemented under the shared source directories:
 diary and food logging, Library, Meals, Nutrition Details, reviewed AI
@@ -34,14 +34,16 @@ release decision.
 
 ## Status and acceptance
 
-Current status: **no-replay rollback validation passed.** The post-rollback
-native suite passed on all three unit destinations and both available UI gates:
-**601/601 unit tests** (0 failures, 0 skips, 0 expected) on the exact iPhone 13
-mini, native Mac arm64 (`My Mac`), and iPad Air 11-inch (M4); **24/24 iPhone 13
-mini UI**; and **7/7 iPad Air portable UI**. Mac UI remains blocked by explicit
-user decision, and iPhone Duo is unavailable. The rollback removes only the new
-replay, capability, account-binding-header, and ledger infrastructure; ordinary
-native screens, validation, authentication, ownership, and atomicity remain.
+Current status: **whole-port TCA migration accepted.** The final coherent
+candidate passed the retained unit suite on both available unit destinations
+and the full device UI gate: **195/195 unit tests** (0 failures, 0 skips) on
+the pinned iPhone 13 mini and native Mac arm64 (`My Mac`), **195/195** for the
+same code on macOS, **15/15 Python mock-server contracts**, and **16/16
+Critical+Smoke UI journeys** (14 Critical, 2 Smoke; 0 failures, 0 skips) on the
+pinned iPhone 13 mini simulator `18DD023D-9987-4B6C-9370-FF39B66325C0` with the
+Test configuration and app bundle `dev.calco.CalCo.Test`. These are simulator
+and Mac unit results, not physical-device acceptance. The legacy feature VMs,
+bridges, coordinator, routing clients, and QA ownership flags are retired.
 
 - **Current backend:** **330 unit tests green, 0 failures; 4 existing ignored
   baseline tests visible; 62 integration tests green, 0 failures.** The backend
@@ -49,20 +51,24 @@ native screens, validation, authentication, ownership, and atomicity remain.
   operation-migration source files `20261119000000` and `20261119000001` are
   deleted and were confirmed unapplied; they are removed, not pending rollout.
   No DB schema, drop, or migration-history change was made.
-- **Current native unit:** **601/601 passed, 0 failures, 0 skips, 0 expected**
-  on the exact iPhone 13 mini (`90964888-D59F-41EC-8DA2-419C829F3A71`), native
-  Mac arm64 (`My Mac`), and iPad Air 11-inch (M4)
-  (`C9CE77F1-89E8-4DF5-B101-871105BCED9B`).
-- **Current iPhone 13 mini UI:** **24/24 passed, 0 failures, 0 skips, 0
-  expected** at 375 x 812 points.
-- **Current iPad Air 11-inch (M4) portable UI:** **7/7 passed, 0 failures, 0
-  skips, 0 expected.**
+- **Current native unit (iOS simulator):** **195/195 passed, 0 failures,
+  0 skips** (mandatory journal-teardown selectors and the held-GET bridge case
+  each present exactly once) on pinned iPhone 13 mini
+  `18DD023D-9987-4B6C-9370-FF39B66325C0`.
+- **Current native unit (macOS):** **195/195 passed, 0 failures, 0 skips** on
+  native Mac arm64 (`My Mac`), `CalCoTests` only (no Mac UI).
+- **Current iPhone 13 mini UI:** **16/16 passed** (14 Critical + 2 Smoke),
+  0 failures, 0 skips, Test configuration / bundle `dev.calco.CalCo.Test`,
+  pinned simulator `18DD023D-9987-4B6C-9370-FF39B66325C0` at 375 x 812 points.
+- **Current Python fixture contracts:** **15/15 OK**.
+- Earlier mini/portable UI suites (24/24, 7/7) and the 601/601 unit result are
+  historical pre-migration artifacts retained in the acceptance docs.
 - **Current ordinary 503 retry:** two explicit user attempts produced exactly
   one log after the user pressed retry. No capability endpoint was called and no
   account-binding header was sent; the mock rejects `X-CalCo-Account-ID` with
   `400`, and the runtime checks passed with that rejection in place.
-- **Current helper suites:** 11/11 Python mock, 11/11 driver, and 29/29 dev
-  helper tests passed.
+- **Current fixture contract suite:** 15/15 Python mock-server contract tests
+  passed against the clean loopback fixture.
 - **Historical pre-rollback results (not current):** the earlier **751/751**
   native unit result and **26/26** mini UI result are retained as historical
   artifacts. They predate the rollback and are not current verification.
