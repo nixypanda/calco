@@ -30,10 +30,10 @@ build: build-backend build-frontend build-cli
 test: test-backend test-frontend test-cli
 
 # Format all source files in place.
-format: format-backend format-frontend format-cli
+format: format-backend format-frontend format-cli format-frontend-ios
 
-# Check the backend, frontend, and CLI.
-check: check-backend check-frontend check-cli
+# Check the backend, web frontend, CLI, and native Swift formatting.
+check: check-backend check-frontend check-cli check-frontend-ios-format
 
 # Run all coverage reports.
 coverage: coverage-backend coverage-frontend
@@ -118,6 +118,14 @@ dev-frontend-macos:
 # Run the native dev-helper tests (device resolution, errors, dry-run).
 test-ios-scripts:
     python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py' -v
+
+# Format native Swift sources with SwiftFormat's default rules.
+format-frontend-ios:
+    swiftformat frontend-ios --config .swiftformat
+
+# Check native Swift formatting without changing files.
+check-frontend-ios-format:
+    swiftformat frontend-ios --config .swiftformat --lint
 
 # Capture the README light/dark screenshots (run `just dev` first).
 screenshots:

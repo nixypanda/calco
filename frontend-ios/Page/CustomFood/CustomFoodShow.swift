@@ -34,35 +34,51 @@ public struct CustomFoodShow {
             foodID: String,
             accountID: String,
             generation: UInt64,
-            presentationID: UUID = UUID()
+            presentationID: UUID = UUID(),
         ) {
             self.foodID = foodID
             self.accountID = accountID
-            self.sessionGeneration = generation
+            sessionGeneration = generation
             self.presentationID = presentationID
         }
 
         public var food: CustomFood? {
-            if case .loaded(let food) = phase { food } else { nil }
+            if case let .loaded(food) = phase {
+                food
+            } else {
+                nil
+            }
         }
 
         public var isDeleting: Bool {
-            if case .deleting = deletePhase { true } else { false }
+            if case .deleting = deletePhase {
+                true
+            } else {
+                false
+            }
         }
 
         public var isConfirmingDelete: Bool {
-            if case .confirming = deletePhase { true } else { false }
+            if case .confirming = deletePhase {
+                true
+            } else {
+                false
+            }
         }
 
         public var deleteErrorMessage: String? {
-            if case .failed(let message) = deletePhase { message } else { nil }
+            if case let .failed(message) = deletePhase {
+                message
+            } else {
+                nil
+            }
         }
 
         public var requestContext: RequestContext {
             RequestContext(
                 accountID: accountID,
                 generation: sessionGeneration,
-                presentationID: presentationID
+                presentationID: presentationID,
             )
         }
     }
@@ -100,19 +116,19 @@ public struct CustomFoodShow {
                 state.loadRequestID = requestID
                 state.phase = .loading
                 let context = state.requestContext
-                let client = self.client
+                let client = client
                 let id = state.foodID
                 return .run { send in
                     do {
                         let food = try await client.customFood(context, id)
                         await send(.loadCompleted(
-                            requestID: requestID, context: context, result: .success(food)
+                            requestID: requestID, context: context, result: .success(food),
                         ))
                     } catch {
                         await send(.loadCompleted(
                             requestID: requestID,
                             context: context,
-                            result: .failure(LibraryFailure.map(error))
+                            result: .failure(LibraryFailure.map(error)),
                         ))
                     }
                 }
@@ -120,7 +136,8 @@ public struct CustomFoodShow {
             case let .loadCompleted(requestID, context, result):
                 guard state.loadRequestID == requestID,
                       context == state.requestContext,
-                      case .loading = state.phase else {
+                      case .loading = state.phase
+                else {
                     return .none
                 }
                 state.loadRequestID = nil
@@ -159,7 +176,7 @@ public struct CustomFoodShow {
                 let requestID = uuid()
                 state.deleteRequestID = requestID
                 let context = state.requestContext
-                let client = self.client
+                let client = client
                 let id = state.foodID
                 let generation = state.sessionGeneration
                 return .run { send in
@@ -167,14 +184,14 @@ public struct CustomFoodShow {
                         try await client.delete(context, id)
                         await send(.deleteCompleted(
                             requestID: requestID, context: context,
-                            generation: generation, result: .success(LibraryDeleteSucceeded())
+                            generation: generation, result: .success(LibraryDeleteSucceeded()),
                         ))
                     } catch {
                         await send(.deleteCompleted(
                             requestID: requestID,
                             context: context,
                             generation: generation,
-                            result: .failure(LibraryFailure.map(error))
+                            result: .failure(LibraryFailure.map(error)),
                         ))
                     }
                 }
@@ -189,7 +206,7 @@ public struct CustomFoodShow {
                     // Retain `.deleting` until the delegate is processed; the
                     // cleared request ID already blocks stale/duplicate replies.
                     return .send(.delegate(.deleted(
-                        id: state.foodID, generation: state.sessionGeneration
+                        id: state.foodID, generation: state.sessionGeneration,
                     )))
                 case let .failure(failure):
                     switch failure {
@@ -200,14 +217,14 @@ public struct CustomFoodShow {
                         // A repeated DELETE after a lost success is a success;
                         // keep the busy lifecycle through the delegate too.
                         return .send(.delegate(.deleted(
-                            id: state.foodID, generation: state.sessionGeneration
+                            id: state.foodID, generation: state.sessionGeneration,
                         )))
                     case .uncertain:
                         // Refresh the authoritative list before offering another
                         // destructive action; never blindly retry the DELETE.
                         let resolutionID = uuid()
                         state.deleteRequestID = resolutionID
-                        let client = self.client
+                        let client = client
                         let resolvedContext = state.requestContext
                         let resolvedGeneration = state.sessionGeneration
                         return .run { send in
@@ -216,14 +233,14 @@ public struct CustomFoodShow {
                                 requestID: resolutionID,
                                 context: resolvedContext,
                                 generation: resolvedGeneration,
-                                foods: foods ?? []
+                                foods: foods ?? [],
                             ))
                         }
                     case let .failed(message), let .conflict(message):
                         state.deletePhase = .failed(message)
                     case .rateLimited:
                         state.deletePhase = .failed(
-                            String(localized: "foodDetail.error.rateLimited")
+                            String(localized: "foodDetail.error.rateLimited"),
                         )
                     }
                 }
@@ -239,27 +256,31 @@ public struct CustomFoodShow {
                 } else {
                     // Known success: stay busy until the delegate lands.
                     return .send(.delegate(.deleted(
-                        id: state.foodID, generation: state.sessionGeneration
+                        id: state.foodID, generation: state.sessionGeneration,
                     )))
                 }
                 return .none
 
             case .clearDeleteError:
-                if case .failed = state.deletePhase { state.deletePhase = .idle }
+                if case .failed = state.deletePhase {
+                    state.deletePhase = .idle
+                }
                 return .none
 
             case let .delegate(delegate):
                 // Terminal success is released only here, atomically with the
                 // parent consuming the deletion and removing this child.
-                if case .deleted = delegate { state.deletePhase = .idle }
+                if case .deleted = delegate {
+                    state.deletePhase = .idle
+                }
                 return .none
             }
         }
     }
 }
 
-extension CustomFoodShow {
-    public struct Content: View {
+public extension CustomFoodShow {
+    struct Content: View {
         @Bindable public var store: StoreOf<CustomFoodShow>
 
         public var body: some View {
@@ -285,7 +306,7 @@ extension CustomFoodShow {
                     if store.food != nil {
                         Button(String(localized: "library.detail.edit")) {
                             store.send(.delegate(.edit(
-                                id: store.foodID, generation: store.sessionGeneration
+                                id: store.foodID, generation: store.sessionGeneration,
                             )))
                         }
                         .accessibilityIdentifier("library.detail.edit")
@@ -296,8 +317,12 @@ extension CustomFoodShow {
                 String(localized: "library.detail.delete.confirmTitle"),
                 isPresented: Binding(
                     get: { store.isConfirmingDelete },
-                    set: { if !$0 { store.send(.cancelDelete) } }
-                )
+                    set: {
+                        if !$0 {
+                            store.send(.cancelDelete)
+                        }
+                    },
+                ),
             ) {
                 Button(String(localized: "library.detail.delete.confirmAction"), role: .destructive) {
                     store.send(.confirmDelete)
@@ -339,7 +364,7 @@ extension CustomFoodShow {
                             id: nutrient.code,
                             name: logNutritionLabel(for: nutrient.code),
                             amount: DisplayNumberFormat.decimal(nutrient.amountPer100g),
-                            unit: nutrient.unit
+                            unit: nutrient.unit,
                         )
                     })
                 } header: {
@@ -348,11 +373,12 @@ extension CustomFoodShow {
                 .accessibilityIdentifier("library.detail.nutrients")
             }
             if let quantity = food.defaultQuantity, let unit = food.defaultUnit,
-               !quantity.isEmpty, !unit.isEmpty {
+               !quantity.isEmpty, !unit.isEmpty
+            {
                 Section {
                     LabeledContent(
                         String(localized: "library.detail.defaultPortion"),
-                        value: "\(quantity) \(unit)"
+                        value: "\(quantity) \(unit)",
                     )
                 }
             }
@@ -363,8 +389,8 @@ extension CustomFoodShow {
                             serving.unit,
                             value: String(
                                 format: String(localized: "library.detail.gramsPerServing"),
-                                DisplayNumberFormat.decimal(serving.gramsPerUnit)
-                            )
+                                DisplayNumberFormat.decimal(serving.gramsPerUnit),
+                            ),
                         )
                     }
                 } header: {

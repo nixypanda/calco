@@ -1,7 +1,7 @@
 import SwiftUI
 
 public struct AdminUnsupported: View {
-    public var onDismiss: (() -> Void)? = nil
+    public var onDismiss: (() -> Void)?
 
     public var body: some View {
         VStack(spacing: 20) {
@@ -11,7 +11,7 @@ public struct AdminUnsupported: View {
 
             Text(
                 String(localized: "auth.admin.unsupported.title",
-                       comment: "Title shown when an admin tries to sign in to the personal app")
+                       comment: "Title shown when an admin tries to sign in to the personal app"),
             )
             .font(.title2)
             .fontWeight(.semibold)
@@ -19,14 +19,14 @@ public struct AdminUnsupported: View {
 
             Text(
                 String(localized: "auth.admin.unsupported.message",
-                       comment: "Explains that admin accounts are not supported in this app")
+                       comment: "Explains that admin accounts are not supported in this app"),
             )
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
 
             Button(
                 String(localized: "auth.common.ok",
-                       comment: "Generic confirmation button label")
+                       comment: "Generic confirmation button label"),
             ) {
                 onDismiss?()
             }

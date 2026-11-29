@@ -19,7 +19,9 @@ public struct ProductUnit: Codable, Equatable, Hashable, Identifiable, Sendable 
         self.kind = kind
     }
 
-    public var id: String { code }
+    public var id: String {
+        code
+    }
 }
 
 public struct ProductUnitListResponse: Codable, Equatable, Sendable {
@@ -57,7 +59,7 @@ public struct ProductNutrient: Codable, Equatable, Hashable, Sendable {
         amountPer100g: String,
         unit: String,
         source: String? = nil,
-        confidence: String? = nil
+        confidence: String? = nil,
     ) {
         self.code = code
         self.amountPer100g = amountPer100g
@@ -117,7 +119,7 @@ public struct ProductDetail: Codable, Equatable, Identifiable, Sendable {
         nutritionSummary: ProductNutritionSummary = ProductNutritionSummary(per100g: .empty),
         nutrients: [ProductNutrient] = [],
         servings: [ProductServing] = [],
-        allowedUnits: [ProductUnit] = []
+        allowedUnits: [ProductUnit] = [],
     ) {
         self.id = id
         self.source = source
@@ -140,7 +142,7 @@ public struct ProductDetail: Codable, Equatable, Identifiable, Sendable {
             NutrientAmountValue(
                 code: nutrient.code,
                 amount: nutrient.amountPer100g,
-                unit: nutrient.unit
+                unit: nutrient.unit,
             )
         }
     }
@@ -159,7 +161,7 @@ public struct ProductDetail: Codable, Equatable, Identifiable, Sendable {
         NutritionMath.nutrients(
             for: quantity,
             servings: servings,
-            nutrients: nutrientsPer100g
+            nutrients: nutrientsPer100g,
         )
     }
 
@@ -204,7 +206,7 @@ public struct FoodSearchItem: Codable, Equatable, Identifiable, Sendable {
         name: String,
         brand: String? = nil,
         categories: [String] = [],
-        nutritionSummary: ProductNutritionSummary
+        nutritionSummary: ProductNutritionSummary,
     ) {
         self.id = id
         self.source = source

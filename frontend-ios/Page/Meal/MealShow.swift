@@ -8,7 +8,6 @@ import SwiftUI
 // logging. Every RPC carries captured account/generation/owner/requestID; the
 // live client guards before transport and completions re-check authority.
 
-
 @Reducer
 public struct MealShow {
     @ObservableState
@@ -49,43 +48,65 @@ public struct MealShow {
             context: MealsCaptureContext,
             mealID: String,
             mealName: String? = nil,
-            initialPortion: NutritionQuantity? = nil
+            initialPortion: NutritionQuantity? = nil,
         ) {
             self.context = context
             self.mealID = mealID
-            self.fallbackName = mealName
-            self.preferredPortion = initialPortion
-            self.mealSlot = context.mealSlot
+            fallbackName = mealName
+            preferredPortion = initialPortion
+            mealSlot = context.mealSlot
         }
 
-        public var meal: Meal? { loadedMeal }
+        public var meal: Meal? {
+            loadedMeal
+        }
 
         public var displayName: String {
             loadedMeal?.name ?? fallbackName ?? String(localized: "meals.detail.title")
         }
 
         public var isLoading: Bool {
-            if case .loading = loadState { true } else { false }
+            if case .loading = loadState {
+                true
+            } else {
+                false
+            }
         }
 
-        public var supportsLogging: Bool { context.allowsLogging }
+        public var supportsLogging: Bool {
+            context.allowsLogging
+        }
 
         public var isLogging: Bool {
-            if case .submitting = logState { true } else { false }
+            if case .submitting = logState {
+                true
+            } else {
+                false
+            }
         }
 
         public var isDeleting: Bool {
-            if case .deleting = deleteState { true } else { false }
+            if case .deleting = deleteState {
+                true
+            } else {
+                false
+            }
         }
 
         /// `.submitting`/`.deleting` are retained through the queued delegate,
         /// so the log sheet's Cancel/interactive dismissal and the flow's
         /// native Back stay disabled across the terminal → delegate window.
         /// Failure/uncertain/cancelled paths still release immediately.
-        public var isWriteInFlight: Bool { isLogging || isDeleting }
+        public var isWriteInFlight: Bool {
+            isLogging || isDeleting
+        }
 
         public var didLog: Bool {
-            if case .succeeded = logState { true } else { false }
+            if case .succeeded = logState {
+                true
+            } else {
+                false
+            }
         }
 
         public var canLog: Bool {
@@ -106,12 +127,16 @@ public struct MealShow {
 
         public var amountValidationMessage: String? {
             let trimmedAmount = portionAmount.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmedAmount.isEmpty { return String(localized: "meals.error.amountRequired") }
+            if trimmedAmount.isEmpty {
+                return String(localized: "meals.error.amountRequired")
+            }
             guard MealQuantityRules.normalizedPositiveDecimal(trimmedAmount) != nil else {
                 return String(localized: "meals.error.amountInvalid")
             }
             let trimmedUnit = portionUnit.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmedUnit.isEmpty { return String(localized: "meals.error.unitRequired") }
+            if trimmedUnit.isEmpty {
+                return String(localized: "meals.error.unitRequired")
+            }
             if !MealQuantityRules.isMassUnit(trimmedUnit) {
                 return String(localized: "meals.error.portionUnit")
             }
@@ -119,11 +144,19 @@ public struct MealShow {
         }
 
         public var logErrorMessage: String? {
-            if case .failed(let message) = logState { message } else { nil }
+            if case let .failed(message) = logState {
+                message
+            } else {
+                nil
+            }
         }
 
         public var deleteErrorMessage: String? {
-            if case .failed(let message) = deleteState { message } else { nil }
+            if case let .failed(message) = deleteState {
+                message
+            } else {
+                nil
+            }
         }
 
         public var missingComponentsMessage: String? {
@@ -137,7 +170,9 @@ public struct MealShow {
             if missingComponentIDs.contains(component.item.id) {
                 return String(localized: "meals.editor.missingFood")
             }
-            if let name = componentNames[component.item.id], !name.isEmpty { return name }
+            if let name = componentNames[component.item.id], !name.isEmpty {
+                return name
+            }
             return String(localized: "meals.editor.unknownFood")
         }
     }
@@ -221,7 +256,7 @@ public struct MealShow {
                             token: token,
                             meal: meal,
                             units: units ?? [],
-                            unitsFallback: (units?.isEmpty ?? true)
+                            unitsFallback: (units?.isEmpty ?? true),
                         ))
                     } catch {
                         await Self.handleLoadError(error, request: request, token: token, send: send, client: client)
@@ -253,7 +288,7 @@ public struct MealShow {
                     effects.append(Self.lastUsedLookup(&state, client: client, uuid: uuid, token: token))
                 }
                 effects.append(contentsOf: Self.nameResolutions(
-                    &state, client: client, meal: meal, token: token, uuid: uuid
+                    &state, client: client, meal: meal, token: token, uuid: uuid,
                 ))
                 effects.append(Self.schedulePreview(&state, client: client, uuid: uuid, immediate: true))
                 return .merge(effects)
@@ -273,11 +308,11 @@ public struct MealShow {
                 state.activeLoadRequestID = nil
                 state.loadState = .failed(
                     message: String(localized: "meals.error.sessionExpired"),
-                    missingComponents: false
+                    missingComponents: false,
                 )
                 return .send(.delegate(.sessionExpired(
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case let .portionAmountChanged(value):
@@ -314,7 +349,7 @@ public struct MealShow {
                         await send(.previewReceived(context: request, token: token, nutrition: nutrition))
                     } catch {
                         await Self.handlePreviewError(
-                            error, request: request, token: token, send: send, client: client
+                            error, request: request, token: token, send: send, client: client,
                         )
                     }
                 }
@@ -336,10 +371,12 @@ public struct MealShow {
                     state.previewState = .failed(String(localized: "meals.error.sessionExpired"))
                     return .send(.delegate(.sessionExpired(
                         generation: state.context.generation,
-                        presentationID: state.context.id
+                        presentationID: state.context.id,
                     )))
                 }
-                if message?.isEmpty ?? true { return .none }
+                if message?.isEmpty ?? true {
+                    return .none
+                }
                 state.previewState = .failed(message ?? String(localized: "meals.error.previewFailed"))
                 return .none
 
@@ -351,9 +388,10 @@ public struct MealShow {
                 state.activeLastUsedRequestID = nil
                 guard !state.portionWasEdited, let portion else { return .none }
                 guard MealQuantityRules.isMassUnit(portion.unit),
-                      MealQuantityRules.normalizedPositiveDecimal(portion.amount) != nil else {
+                      MealQuantityRules.normalizedPositiveDecimal(portion.amount) != nil
+                else {
                     state.portionFallbackNotice = String(
-                        localized: "meals.detail.lastUsed.unavailableUnit"
+                        localized: "meals.detail.lastUsed.unavailableUnit",
                     )
                     return .none
                 }
@@ -367,7 +405,7 @@ public struct MealShow {
                 if unauthorized {
                     return .send(.delegate(.sessionExpired(
                         generation: state.context.generation,
-                        presentationID: state.context.id
+                        presentationID: state.context.id,
                     )))
                 }
                 if let product {
@@ -384,7 +422,7 @@ public struct MealShow {
                     meal,
                     context: state.context.loggingContext(),
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case .logMeal:
@@ -401,7 +439,7 @@ public struct MealShow {
                     amount: state.portionAmount,
                     unit: state.portionUnit,
                     notes: state.logNotes,
-                    timeZone: state.context.timeZone
+                    timeZone: state.context.timeZone,
                 ) else {
                     state.logState = .failed(String(localized: "meals.error.invalidPortion"))
                     return .none
@@ -425,7 +463,7 @@ public struct MealShow {
                         accountID: accountID,
                         generation: generation,
                         presentationID: presentationID,
-                        result: result
+                        result: result,
                     )
                     await send(.logSubmitted(payload))
                 }
@@ -446,15 +484,15 @@ public struct MealShow {
                     state.logState = .failed(String(localized: "foodDetail.error.sessionExpired"))
                     return .send(.delegate(.sessionExpired(
                         generation: state.context.generation,
-                        presentationID: state.context.id
+                        presentationID: state.context.id,
                     )))
                 case .failure(.uncertain):
                     state.logState = .failed(String(
                         localized: "meals.detail.log.uncertain",
-                        defaultValue: "CalCo couldn't confirm this log. Check the diary before retrying."
+                        defaultValue: "CalCo couldn't confirm this log. Check the diary before retrying.",
                     ))
                     return .none
-                case .failure(.failed(let message)):
+                case let .failure(.failed(message)):
                     state.logState = .failed(message)
                     return .none
                 }
@@ -484,7 +522,7 @@ public struct MealShow {
                         await send(.deleteSucceeded(context: request))
                     } catch {
                         await Self.handleDeleteError(
-                            error, request: request, send: send, client: client
+                            error, request: request, send: send, client: client,
                         )
                     }
                 }
@@ -497,7 +535,7 @@ public struct MealShow {
                 return .send(.delegate(.deleted(
                     mealID: state.mealID,
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case let .deleteNotFound(request):
@@ -508,7 +546,7 @@ public struct MealShow {
                 return .send(.delegate(.deleted(
                     mealID: state.mealID,
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case let .deleteCancelled(request):
@@ -532,7 +570,7 @@ public struct MealShow {
                 state.deleteState = .failed(String(localized: "meals.error.sessionExpired"))
                 return .send(.delegate(.sessionExpired(
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case let .delegate(delegate):
@@ -551,7 +589,7 @@ public struct MealShow {
 
     /// Pure identity comparison; live @MainActor authority is awaited in effects.
     private static func isAuthorized(
-        _ state: State, request: MealsRequestContext
+        _ state: State, request: MealsRequestContext,
     ) -> Bool {
         request.accountID == state.context.accountID
             && request.generation == state.context.generation
@@ -559,7 +597,7 @@ public struct MealShow {
     }
 
     private static func isCurrent(
-        _ request: MealsRequestContext, client: MealsClient
+        _ request: MealsRequestContext, client: MealsClient,
     ) async -> Bool {
         await MainActor.run {
             client.isCurrentSession(request.accountID, request.generation)
@@ -569,7 +607,8 @@ public struct MealShow {
     private static func applyDefaultPortion(_ state: inout State, for meal: Meal) {
         if let preferred = state.preferredPortion {
             if MealQuantityRules.isMassUnit(preferred.unit),
-               MealQuantityRules.normalizedPositiveDecimal(preferred.amount) != nil {
+               MealQuantityRules.normalizedPositiveDecimal(preferred.amount) != nil
+            {
                 setPortion(&state, preferred)
                 state.portionFallbackNotice = nil
                 return
@@ -588,7 +627,7 @@ public struct MealShow {
         _ state: inout State,
         client: MealsClient,
         uuid: UUIDGenerator,
-        token: Int
+        token: Int,
     ) -> Effect<Action> {
         state.lastUsedToken = token
         let request = state.context.requestContext(requestID: uuid())
@@ -615,7 +654,7 @@ public struct MealShow {
         client: MealsClient,
         meal: Meal,
         token: Int,
-        uuid: UUIDGenerator
+        uuid: UUIDGenerator,
     ) -> [Effect<Action>] {
         meal.components.compactMap { component in
             guard !component.missing,
@@ -628,7 +667,7 @@ public struct MealShow {
                     guard await isCurrent(request, client: client) else { return }
                     await send(.componentNameReceived(
                         context: request, token: token, id: id,
-                        product: product, unauthorized: false
+                        product: product, unauthorized: false,
                     ))
                 } catch {
                     guard await isCurrent(request, client: client) else { return }
@@ -637,7 +676,7 @@ public struct MealShow {
                         token: token,
                         id: id,
                         product: nil,
-                        unauthorized: isUnauthorizedMealError(error)
+                        unauthorized: isUnauthorizedMealError(error),
                     ))
                 }
             }
@@ -648,7 +687,7 @@ public struct MealShow {
         _ state: inout State,
         client: MealsClient,
         uuid: UUIDGenerator,
-        immediate: Bool
+        immediate: Bool,
     ) -> Effect<Action> {
         state.previewToken += 1
         let token = state.previewToken
@@ -671,7 +710,9 @@ public struct MealShow {
         state.activePreviewRequestID = request.requestID
         state.previewState = .loading
         return .run { send in
-            if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: delay)
+            }
             guard await isCurrent(request, client: client) else { return }
             await send(.previewTimerFired(context: request, token: token, amount: amount, unit: unit))
         }
@@ -682,17 +723,18 @@ public struct MealShow {
         request: MealsRequestContext,
         token: Int,
         send: Send<Action>,
-        client: MealsClient
+        client: MealsClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         if isUnauthorizedMealError(error) {
             await send(.loadUnauthorized(context: request, token: token))
         } else if let mealError = error as? MealServiceError,
-                  case .cancelled = mealError {
+                  case .cancelled = mealError
+        {
             await send(.loadFailed(
                 context: request, token: token,
                 message: String(localized: "meals.error.loadFailed"),
-                missingComponents: false
+                missingComponents: false,
             ))
         } else {
             let message = mealServiceMessage(error)
@@ -700,7 +742,7 @@ public struct MealShow {
                 context: request,
                 token: token,
                 message: message.isEmpty ? String(localized: "meals.error.loadFailed") : message,
-                missingComponents: isMissingComponentsMealError(error)
+                missingComponents: isMissingComponentsMealError(error),
             ))
         }
     }
@@ -710,14 +752,14 @@ public struct MealShow {
         request: MealsRequestContext,
         token: Int,
         send: Send<Action>,
-        client: MealsClient
+        client: MealsClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         await send(.previewFailed(
             context: request,
             token: token,
             message: mealServiceMessage(error),
-            unauthorized: isUnauthorizedMealError(error)
+            unauthorized: isUnauthorizedMealError(error),
         ))
     }
 
@@ -725,7 +767,7 @@ public struct MealShow {
         _ error: Error,
         request: MealsRequestContext,
         send: Send<Action>,
-        client: MealsClient
+        client: MealsClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         if isUnauthorizedMealError(error) {
@@ -738,22 +780,21 @@ public struct MealShow {
                 let message = mealServiceMessage(error)
                 await send(.deleteFailed(
                     context: request,
-                    message: message.isEmpty ? String(localized: "meals.error.deleteFailed") : message
+                    message: message.isEmpty ? String(localized: "meals.error.deleteFailed") : message,
                 ))
             }
         } else {
             let message = mealServiceMessage(error)
             await send(.deleteFailed(
                 context: request,
-                message: message.isEmpty ? String(localized: "meals.error.deleteFailed") : message
+                message: message.isEmpty ? String(localized: "meals.error.deleteFailed") : message,
             ))
         }
     }
 }
 
-
-extension MealShow {
-    public struct Content: View {
+public extension MealShow {
+    struct Content: View {
         @Bindable private var store: StoreOf<MealShow>
         @FocusState private var focusedField: LogFormField?
         @SwiftUI.State private var confirmDelete = false
@@ -769,7 +810,7 @@ extension MealShow {
                 case .loading:
                     ProgressView(String(localized: "meals.detail.loading"))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .failed(message: let message, missingComponents: let missingComponents):
+                case let .failed(message: message, missingComponents: missingComponents):
                     failedView(message: message, missingComponents: missingComponents)
                 case .loaded:
                     loadedView
@@ -777,64 +818,64 @@ extension MealShow {
                 }
             }
             .navigationTitle(store.displayName)
-    #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-    #endif
-            .toolbar {
-                if let meal = store.meal {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button(String(localized: "meals.detail.edit")) {
-                            store.send(.editTapped(meal))
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
+                .toolbar {
+                    if let meal = store.meal {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button(String(localized: "meals.detail.edit")) {
+                                store.send(.editTapped(meal))
+                            }
+                            .disabled(store.isDeleting || store.isLogging)
+                            .accessibilityIdentifier("meals.detail.edit")
                         }
-                        .disabled(store.isDeleting || store.isLogging)
-                        .accessibilityIdentifier("meals.detail.edit")
+                    }
+                    if focusedField != nil {
+                        ToolbarItemGroup(placement: .keyboard) {
+                            Spacer()
+                            Button(String(localized: "meals.detail.keyboardDone")) {
+                                focusedField = nil
+                            }
+                            .accessibilityIdentifier("meals.detail.keyboardDone")
+                        }
                     }
                 }
-                if focusedField != nil {
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button(String(localized: "meals.detail.keyboardDone")) {
-                            focusedField = nil
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if store.supportsLogging, store.meal?.isDegraded == false {
+                        Button {
+                            store.send(.dismissLogResult)
+                            isLoggingPresented = true
+                        } label: {
+                            Text(String(localized: "meals.detail.log"))
+                                .frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .accessibilityIdentifier("meals.detail.keyboardDone")
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!store.canLog)
+                        .accessibilityIdentifier("meals.detail.openLog")
+                        .padding()
+                        .background(.bar)
                     }
                 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if store.supportsLogging, store.meal?.isDegraded == false {
-                    Button {
-                        store.send(.dismissLogResult)
-                        isLoggingPresented = true
+                .sheet(isPresented: $isLoggingPresented) {
+                    MealLog(store: store)
+                }
+                .task { store.send(.loadIfNeeded) }
+                .alert(
+                    String(localized: "meals.detail.delete.confirmTitle"),
+                    isPresented: $confirmDelete,
+                ) {
+                    Button(role: .destructive) {
+                        store.send(.confirmDelete)
                     } label: {
-                        Text(String(localized: "meals.detail.log"))
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                        Text(String(localized: "meals.detail.delete.confirmAction"))
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!store.canLog)
-                    .accessibilityIdentifier("meals.detail.openLog")
-                    .padding()
-                    .background(.bar)
+                    Button(role: .cancel) {} label: {
+                        Text(String(localized: "meals.editor.cancel"))
+                    }
+                } message: {
+                    Text(String(localized: "meals.detail.delete.confirmMessage"))
                 }
-            }
-            .sheet(isPresented: $isLoggingPresented) {
-                MealLog(store: store)
-            }
-            .task { store.send(.loadIfNeeded) }
-            .alert(
-                String(localized: "meals.detail.delete.confirmTitle"),
-                isPresented: $confirmDelete
-            ) {
-                Button(role: .destructive) {
-                    store.send(.confirmDelete)
-                } label: {
-                    Text(String(localized: "meals.detail.delete.confirmAction"))
-                }
-                Button(role: .cancel) {} label: {
-                    Text(String(localized: "meals.editor.cancel"))
-                }
-            } message: {
-                Text(String(localized: "meals.detail.delete.confirmMessage"))
-            }
         }
 
         private func failedView(message: String, missingComponents: Bool) -> some View {
@@ -845,7 +886,7 @@ extension MealShow {
                             Text(
                                 missingComponents
                                     ? String(localized: "meals.detail.error.missingComponents")
-                                    : message
+                                    : message,
                             )
                             .fixedSize(horizontal: false, vertical: true)
                         } icon: {
@@ -903,7 +944,7 @@ extension MealShow {
                         if let total = MealNutrientDisplay.quantity(meal.totalQuantity) {
                             LabeledContent(
                                 String(localized: "meals.detail.total"),
-                                value: total
+                                value: total,
                             )
                         }
                     } header: {
@@ -942,7 +983,7 @@ extension MealShow {
                         } else {
                             Label(
                                 String(localized: "meals.detail.delete"),
-                                systemImage: "trash"
+                                systemImage: "trash",
                             )
                         }
                     }
@@ -962,14 +1003,14 @@ extension MealShow {
                     if component.missing {
                         Label(
                             String(localized: "meals.detail.missingBadge"),
-                            systemImage: "exclamationmark.triangle.fill"
+                            systemImage: "exclamationmark.triangle.fill",
                         )
                         .font(.caption)
                         .foregroundStyle(.orange)
                     }
                     Text(
                         MealNutrientDisplay.quantity(component.quantity)
-                            ?? String(localized: "meals.detail.unknownQuantity")
+                            ?? String(localized: "meals.detail.unknownQuantity"),
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -989,8 +1030,8 @@ extension MealShow {
                     MealNutrientDisplay.quantity(component.quantity),
                     MealNutrientDisplay.kcal(component.nutritionSummary),
                 ]
-                .compactMap { $0 }
-                .joined(separator: ", ")
+                .compactMap(\.self)
+                .joined(separator: ", "),
             )
         }
 
@@ -1036,7 +1077,7 @@ public struct MealLog: View {
                     Text(store.displayName).font(.headline)
                     LabeledContent(
                         String(localized: "library.adHoc.date"),
-                        value: store.context.date.diaryDisplayTitle()
+                        value: store.context.date.diaryDisplayTitle(),
                     )
                     if case .failed(message: let message, missingComponents: _) = store.loadState {
                         Label(message, systemImage: "exclamationmark.triangle")
@@ -1054,7 +1095,7 @@ public struct MealLog: View {
                     notes: notesBinding,
                     focusedField: $focusedField,
                     validationMessage: store.amountValidationMessage,
-                    isSubmitting: store.isLogging
+                    isSubmitting: store.isLogging,
                 )
                 previewSection
                 if let notice = store.portionFallbackNotice ?? store.unitFallbackNotice {
@@ -1070,38 +1111,42 @@ public struct MealLog: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(String(localized: "meals.detail.log"))
-#if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-#endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "diary.common.cancel")) { dismiss() }
-                        .disabled(store.isLogging)
-                        .accessibilityIdentifier("meals.log.cancel")
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button {
-                    focusedField = nil
-                    store.send(.logMeal)
-                } label: {
-                    HStack {
-                        if store.isLogging { ProgressView() }
-                        Text(String(localized: "meals.detail.log"))
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "diary.common.cancel")) { dismiss() }
+                            .disabled(store.isLogging)
+                            .accessibilityIdentifier("meals.log.cancel")
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(!store.canLog || store.amountValidationMessage != nil)
-                .accessibilityIdentifier("meals.detail.log")
-                .padding()
-                .background(.bar)
-            }
-            .interactiveDismissDisabled(store.isLogging)
-            .task { store.send(.loadIfNeeded) }
-            .onChange(of: store.didLog) { _, didLog in
-                if didLog { dismiss() }
-            }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    Button {
+                        focusedField = nil
+                        store.send(.logMeal)
+                    } label: {
+                        HStack {
+                            if store.isLogging {
+                                ProgressView()
+                            }
+                            Text(String(localized: "meals.detail.log"))
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!store.canLog || store.amountValidationMessage != nil)
+                    .accessibilityIdentifier("meals.detail.log")
+                    .padding()
+                    .background(.bar)
+                }
+                .interactiveDismissDisabled(store.isLogging)
+                .task { store.send(.loadIfNeeded) }
+                .onChange(of: store.didLog) { _, didLog in
+                    if didLog {
+                        dismiss()
+                    }
+                }
         }
         .presentationDetents([.large])
         .accessibilityIdentifier("meals.log.sheet")
@@ -1112,12 +1157,12 @@ public struct MealLog: View {
             switch store.previewState {
             case .idle, .loading:
                 ProgressView()
-            case .loaded(let response):
+            case let .loaded(response):
                 NutritionTable(rows: response.nutrients.map {
                     NutritionTableRow(id: $0.code, name: MealNutrientDisplay.label(for: $0.code),
                                       amount: $0.amount, unit: $0.unit)
                 })
-            case .failed(let message), .unavailable(let message):
+            case let .failed(message), let .unavailable(message):
                 Text(message).foregroundStyle(.secondary)
                 Button(String(localized: "diary.common.retry")) {
                     store.send(.refreshPreview)

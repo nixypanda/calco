@@ -13,7 +13,8 @@
 import Foundation
 
 public enum NutritionDetailsSection: String, Decodable, CaseIterable,
-    Equatable, Hashable, Sendable {
+    Equatable, Hashable, Sendable
+{
     case overview
     case carbohydrates
     case fats
@@ -57,7 +58,7 @@ public struct NutritionDetailsReference: Decodable, Equatable, Sendable {
         authority: String,
         jurisdiction: String,
         populationLabel: String,
-        sourceURL: String
+        sourceURL: String,
     ) {
         self.code = code
         self.name = name
@@ -123,7 +124,7 @@ public struct NutritionDetailsNutrient: Decodable, Equatable, Sendable {
         guidanceKind: NutritionDetailsGuidanceKind,
         itemsWithData: Int,
         coverage: NutritionDetailsCoverage,
-        status: NutritionDetailsStatus
+        status: NutritionDetailsStatus,
     ) {
         self.code = code
         self.name = name
@@ -143,7 +144,8 @@ public struct NutritionDetailsNutrient: Decodable, Equatable, Sendable {
         guard guidanceKind != .informational,
               let knownAmount,
               let referenceAmount,
-              referenceAmount > 0 else {
+              referenceAmount > 0
+        else {
             return nil
         }
         let percent = knownAmount / referenceAmount * 100
@@ -168,7 +170,7 @@ public struct NutritionDetailsNutrient: Decodable, Equatable, Sendable {
             return .currentAndReference(
                 current: known,
                 reference: reference,
-                unit: unit
+                unit: unit,
             )
         case let (nil, reference?):
             return .unknownOfReference(reference: reference, unit: unit)
@@ -236,11 +238,11 @@ public struct NutritionDetailsNutrient: Decodable, Equatable, Sendable {
         knownAmount = try container.decodeNutritionDetailsDecimalIfPresent(forKey: .knownAmount)
         unit = try container.decode(String.self, forKey: .unit)
         referenceAmount = try container.decodeNutritionDetailsDecimalIfPresent(
-            forKey: .referenceAmount
+            forKey: .referenceAmount,
         )
         guidanceKind = try container.decode(
             NutritionDetailsGuidanceKind.self,
-            forKey: .guidanceKind
+            forKey: .guidanceKind,
         )
         itemsWithData = try container.decode(Int.self, forKey: .itemsWithData)
         coverage = try container.decode(NutritionDetailsCoverage.self, forKey: .coverage)
@@ -266,7 +268,7 @@ public struct NutritionDetailsCoverageNotice: Equatable, Sendable {
 
     public init(
         severity: NutritionDetailsNoticeSeverity,
-        notice: NutritionDetailsNotice
+        notice: NutritionDetailsNotice,
     ) {
         self.severity = severity
         self.notice = notice
@@ -283,7 +285,7 @@ public struct NutritionDetailsReport: Decodable, Equatable, Sendable {
         date: LocalDiaryDate,
         reference: NutritionDetailsReference,
         loggedItems: Int,
-        nutrients: [NutritionDetailsNutrient]
+        nutrients: [NutritionDetailsNutrient],
     ) {
         self.date = date
         self.reference = reference
@@ -316,24 +318,24 @@ public struct NutritionDetailsReport: Decodable, Equatable, Sendable {
         guard loggedItems > 0 else {
             return NutritionDetailsCoverageNotice(
                 severity: .info,
-                notice: .noItemsLogged
+                notice: .noItemsLogged,
             )
         }
         if hasPartialCoverage {
             return NutritionDetailsCoverageNotice(
                 severity: .warning,
-                notice: .partialCoverage
+                notice: .partialCoverage,
             )
         }
         if hasNoCoverage {
             return NutritionDetailsCoverageNotice(
                 severity: .warning,
-                notice: .missingNutrients
+                notice: .missingNutrients,
             )
         }
         return NutritionDetailsCoverageNotice(
             severity: .info,
-            notice: .includedItems(loggedItems)
+            notice: .includedItems(loggedItems),
         )
     }
 
@@ -381,12 +383,12 @@ private extension KeyedDecodingContainer {
                 throw DecodingError.dataCorruptedError(
                     forKey: key,
                     in: self,
-                    debugDescription: "Expected a decimal string or number"
+                    debugDescription: "Expected a decimal string or number",
                 )
             }
             if let value = Decimal(
                 string: trimmed,
-                locale: Locale(identifier: "en_US_POSIX")
+                locale: Locale(identifier: "en_US_POSIX"),
             ) {
                 return value
             }
@@ -394,7 +396,7 @@ private extension KeyedDecodingContainer {
         throw DecodingError.dataCorruptedError(
             forKey: key,
             in: self,
-            debugDescription: "Expected a decimal string or number"
+            debugDescription: "Expected a decimal string or number",
         )
     }
 }

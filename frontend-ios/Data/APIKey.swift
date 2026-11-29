@@ -36,9 +36,9 @@ extension APIKeyScope: Codable {
 
     public var wireValue: String? {
         switch self {
-        case .read: return "read"
-        case .readWrite: return "read_write"
-        case .unknown: return nil
+        case .read: "read"
+        case .readWrite: "read_write"
+        case .unknown: nil
         }
     }
 }
@@ -67,7 +67,7 @@ public struct APIKey: Decodable, Identifiable, Equatable, Sendable {
         scope: APIKeyScope,
         createdAt: String,
         lastUsedAt: String? = nil,
-        expiresAt: String? = nil
+        expiresAt: String? = nil,
     ) {
         self.id = id
         self.name = name
@@ -94,7 +94,8 @@ public struct APIKey: Decodable, Identifiable, Equatable, Sendable {
 
     public func isExpired(at now: Date) -> Bool {
         guard let expiresAt,
-              let date = APIKeyTimestamp.date(from: expiresAt) else {
+              let date = APIKeyTimestamp.date(from: expiresAt)
+        else {
             return false
         }
         return date <= now
@@ -120,7 +121,7 @@ public struct APIKeyCreateRequest: Encodable, Equatable, Sendable {
     public init(
         name: String,
         scope: APIKeyCreatableScope,
-        expiresInDays: Int?
+        expiresInDays: Int?,
     ) {
         self.name = name
         self.scope = scope
@@ -162,7 +163,7 @@ public struct CreatedAPIKey: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         key = try APIKey(from: decoder)
-        secret = APIKeySecret(value: try container.decode(String.self, forKey: .token))
+        secret = try APIKeySecret(value: container.decode(String.self, forKey: .token))
     }
 }
 
@@ -178,8 +179,13 @@ public struct APIKeySecret: Equatable, Sendable, CustomStringConvertible,
         self.value = value
     }
 
-    public var description: String { "<redacted>" }
-    public var debugDescription: String { "<redacted>" }
+    public var description: String {
+        "<redacted>"
+    }
+
+    public var debugDescription: String {
+        "<redacted>"
+    }
 }
 
 // MARK: - Expiry choices
@@ -192,14 +198,14 @@ public enum APIKeyExpiryChoice: String, CaseIterable, Hashable, Sendable {
 
     public var expiresInDays: Int? {
         switch self {
-        case .days30: return 30
-        case .days90: return 90
-        case .days365: return 365
-        case .never: return nil
+        case .days30: 30
+        case .days90: 90
+        case .days365: 365
+        case .never: nil
         }
     }
 
-    public static let allowedDayRange = 1...3650
+    public static let allowedDayRange = 1 ... 3650
 
     public static func isValidExpiryDays(_ days: Int) -> Bool {
         allowedDayRange.contains(days)
@@ -224,7 +230,7 @@ public enum APIKeyNameValidator {
     public static let maximumScalarCount = 64
 
     public static func validatedName(
-        from raw: String
+        from raw: String,
     ) -> Result<String, APIKeyNameValidationError> {
         let scalars = Array(raw.unicodeScalars)
         let trimmed = trimWhitespace(scalars)
@@ -235,7 +241,8 @@ public enum APIKeyNameValidator {
             return .failure(.tooLong)
         }
         guard !trimmed.contains(where: isForbidden),
-              trimmed.contains(where: isVisible) else {
+              trimmed.contains(where: isVisible)
+        else {
             return .failure(.invalidCharacters)
         }
         return .success(String(String.UnicodeScalarView(trimmed)))
@@ -256,18 +263,18 @@ public enum APIKeyNameValidator {
         while upper > lower, isWhitespace(scalars[upper - 1]) {
             upper -= 1
         }
-        return Array(scalars[lower..<upper])
+        return Array(scalars[lower ..< upper])
     }
 
     /// Matches Rust `char::is_whitespace` (Unicode White_Space). Foundation's
     /// `whitespacesAndNewlines` set is not identical and includes U+200B.
     private static func isWhitespace(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.value {
-        case 0x0009...0x000D, 0x0020, 0x0085, 0x00A0, 0x1680,
-             0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000:
-            return true
+        case 0x0009 ... 0x000D, 0x0020, 0x0085, 0x00A0, 0x1680,
+             0x2000 ... 0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000:
+            true
         default:
-            return false
+            false
         }
     }
 
@@ -279,7 +286,7 @@ public enum APIKeyNameValidator {
         case 0x00AD, 0x061C, 0x180E, 0x200B, 0x200E, 0x200F,
              0x2028, 0x2029, 0xFEFF:
             return true
-        case 0x202A...0x202E, 0x2060...0x206F, 0xFFF9...0xFFFB:
+        case 0x202A ... 0x202E, 0x2060 ... 0x206F, 0xFFF9 ... 0xFFFB:
             return true
         default:
             return false
@@ -317,7 +324,7 @@ public enum APIKeyTimestamp {
     public static func displayString(
         from raw: String,
         locale: Locale = .current,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
     ) -> String {
         guard let date = date(from: raw) else {
             return String(raw.prefix(10))
@@ -351,9 +358,9 @@ public enum APIKeyServiceError: Error, Equatable, Sendable {
     public var isAmbiguousCreateFailure: Bool {
         switch self {
         case .networkUnavailable, .timedOut, .cancelled, .server, .invalidResponse:
-            return true
+            true
         case .unauthorized, .rateLimited, .limitReached, .notFound, .rejected, .unknown:
-            return false
+            false
         }
     }
 

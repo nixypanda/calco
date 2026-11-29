@@ -16,7 +16,7 @@ public struct MealProduct: Equatable, Identifiable, Sendable {
         name: String,
         brand: String? = nil,
         categories: [String] = [],
-        nutritionSummary: NutritionSummary? = nil
+        nutritionSummary: NutritionSummary? = nil,
     ) {
         self.id = id
         self.name = name
@@ -55,7 +55,7 @@ public protocol MealsServicing: Sendable {
     func mealNutrients(
         mealID: String,
         amount: String,
-        unit: String
+        unit: String,
     ) async throws -> MealNutritionResponse
     func fetchUnits() async throws -> [ProductUnit]
     /// Product-name search for the ingredient picker. Uses the existing
@@ -68,15 +68,15 @@ public protocol MealsServicing: Sendable {
     func lastUsedPortion(
         forMealID mealID: String,
         date: LocalDiaryDate,
-        mealSlot: MealSlot?
+        mealSlot: MealSlot?,
     ) async throws -> NutritionQuantity?
 }
 
 public extension MealsServicing {
     func lastUsedPortion(
-        forMealID mealID: String,
-        date: LocalDiaryDate,
-        mealSlot: MealSlot?
+        forMealID _: String,
+        date _: LocalDiaryDate,
+        mealSlot _: MealSlot?,
     ) async throws -> NutritionQuantity? {
         nil
     }
@@ -93,14 +93,14 @@ public func mealServiceMessage(_ error: Error) -> String {
         return ""
     case .notFound:
         return String(localized: "meals.error.notFound")
-    case .missingComponents(let message):
+    case let .missingComponents(message):
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty
             ? String(localized: "meals.error.missingComponents")
             : trimmed
     case .forbidden:
         return String(localized: "meals.error.forbidden")
-    case .validation(let message), .server(let message):
+    case let .validation(message), let .server(message):
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty
             ? String(localized: "meals.error.server")
@@ -124,7 +124,8 @@ public func isUnauthorizedMealError(_ error: Error) -> Bool {
 
 public func isMissingComponentsMealError(_ error: Error) -> Bool {
     if let serviceError = error as? MealServiceError,
-       case .missingComponents = serviceError {
+       case .missingComponents = serviceError
+    {
         return true
     }
     return false
@@ -141,7 +142,7 @@ public enum MealLogDraftBuilder {
         amount: String? = nil,
         unit: String? = nil,
         notes: String? = nil,
-        timeZone: String
+        timeZone: String,
     ) -> LogSubmissionDraft? {
         let portion = meal.defaultPortion
         let rawAmount = amount ?? portion.amount
@@ -161,7 +162,7 @@ public enum MealLogDraftBuilder {
             amount: normalizedAmount,
             unit: trimmedUnit,
             notes: trimmedNotes?.isEmpty == false ? trimmedNotes : nil,
-            timeZone: timeZone
+            timeZone: timeZone,
         )
     }
 }

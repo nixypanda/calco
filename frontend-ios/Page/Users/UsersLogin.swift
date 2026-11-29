@@ -19,7 +19,7 @@ public struct UsersLogin {
         public init(
             username: String = "",
             password: String = "",
-            phase: Phase = .editing
+            phase: Phase = .editing,
         ) {
             self.username = username
             self.password = password
@@ -27,7 +27,11 @@ public struct UsersLogin {
         }
 
         public var isSubmitting: Bool {
-            if case .submitting = phase { true } else { false }
+            if case .submitting = phase {
+                true
+            } else {
+                false
+            }
         }
     }
 
@@ -81,7 +85,7 @@ public struct UsersLogin {
                 return .run { send in
                     let result = await sessionClient.signIn(
                         trimmedUsername,
-                        password
+                        password,
                     )
                     await send(.submitResponse(requestID, result))
                 }
@@ -89,7 +93,8 @@ public struct UsersLogin {
 
             case let .submitResponse(requestID, result):
                 guard case let .submitting(currentRequestID) = state.phase,
-                      currentRequestID == requestID else {
+                      currentRequestID == requestID
+                else {
                     return .none
                 }
 
@@ -118,18 +123,17 @@ public struct UsersLogin {
         switch failure {
         case .invalidCredentials: .invalidCredentials
         case .networkUnavailable, .timedOut: .networkUnavailable
-        case .server(let message): .server(message)
+        case let .server(message): .server(message)
         case .cancelled, .unknown: .unknown
         }
     }
 }
 
-
-extension UsersLogin {
-    public struct Content: View {
+public extension UsersLogin {
+    struct Content: View {
         @Bindable var store: StoreOf<UsersLogin>
         private var failureMessage: String? {
-            guard case .failed(let failure) = store.phase else { return nil }
+            guard case let .failed(failure) = store.phase else { return nil }
             switch failure {
             case .validation(.usernameRequired):
                 return String(localized: "auth.login.usernameRequired",
@@ -143,7 +147,7 @@ extension UsersLogin {
             case .authentication(.networkUnavailable):
                 return String(localized: "auth.login.error.networkUnavailable",
                               comment: "Device is offline during sign in")
-            case .authentication(.server(let message)):
+            case let .authentication(.server(message)):
                 return message
             case .authentication(.unknown):
                 return String(localized: "auth.login.error.unknown",
@@ -160,30 +164,30 @@ extension UsersLogin {
                                    comment: "Login form username field label"),
                             text: Binding(
                                 get: { store.username },
-                                set: { store.send(.usernameChanged($0)) }
-                            )
+                                set: { store.send(.usernameChanged($0)) },
+                            ),
                         )
                         .textContentType(.username)
                         .autocorrectionDisabled()
-    #if os(iOS)
-                        .textInputAutocapitalization(.never)
-    #endif
-                        .accessibilityIdentifier("auth.login.username")
+                        #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                        #endif
+                            .accessibilityIdentifier("auth.login.username")
 
                         SecureField(
                             String(localized: "auth.login.password",
                                    comment: "Login form password field label"),
                             text: Binding(
                                 get: { store.password },
-                                set: { store.send(.passwordChanged($0)) }
-                            )
+                                set: { store.send(.passwordChanged($0)) },
+                            ),
                         )
                         .textContentType(.password)
                         .accessibilityIdentifier("auth.login.password")
                     } header: {
                         Text(
                             String(localized: "auth.login.title",
-                                   comment: "Login screen title / section header")
+                                   comment: "Login screen title / section header"),
                         )
                     } footer: {
                         if let message = failureMessage {
@@ -203,10 +207,10 @@ extension UsersLogin {
                                 }
                                 Text(
                                     store.isSubmitting
-                                    ? String(localized: "auth.login.submitting",
-                                             comment: "Submit button label while signing in")
-                                    : String(localized: "auth.login.submit",
-                                             comment: "Login submit button label")
+                                        ? String(localized: "auth.login.submitting",
+                                                 comment: "Submit button label while signing in")
+                                        : String(localized: "auth.login.submit",
+                                                 comment: "Login submit button label"),
                                 )
                             }
                             .frame(maxWidth: .infinity, minHeight: 44)
@@ -216,7 +220,7 @@ extension UsersLogin {
                         .accessibilityIdentifier("auth.login.submit")
                     }
                 }
-    #if os(iOS)
+                #if os(iOS)
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
@@ -227,10 +231,10 @@ extension UsersLogin {
                         .accessibilityIdentifier("auth.login.keyboard.submit")
                     }
                 }
-    #endif
+                #endif
                 .navigationTitle(
                     String(localized: "auth.login.title",
-                           comment: "Login screen title / section header")
+                           comment: "Login screen title / section header"),
                 )
             }
         }

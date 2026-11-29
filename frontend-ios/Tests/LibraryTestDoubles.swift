@@ -1,9 +1,8 @@
 // Shared fakes for Library feature tests. No network, database, or real
 // application-support files are used unless a test opts into a temporary dir.
 
-import Foundation
-
 @testable import CalCo
+import Foundation
 
 enum LibraryTestFixtures {
     static let definitions: [NutrientDefinition] = [
@@ -22,7 +21,7 @@ enum LibraryTestFixtures {
         energy: String = "100",
         protein: String = "4",
         carbs: String = "10",
-        fat: String = "2"
+        fat: String = "2",
     ) -> CustomFood {
         CustomFood(
             id: id,
@@ -36,7 +35,7 @@ enum LibraryTestFixtures {
                 CustomFoodNutrient(code: "PROTEIN_G", amountPer100g: protein, unit: "g"),
                 CustomFoodNutrient(code: "CARBS_G", amountPer100g: carbs, unit: "g"),
                 CustomFoodNutrient(code: "FAT_G", amountPer100g: fat, unit: "g"),
-            ]
+            ],
         )
     }
 
@@ -54,15 +53,15 @@ enum LibraryTestFixtures {
                 CustomFoodNutrient(
                     code: $0.code,
                     amountPer100g: NSDecimalNumber(decimal: $0.amountPer100g).stringValue,
-                    unit: $0.code == "ENERGY_KCAL" ? "kcal" : "g"
+                    unit: $0.code == "ENERGY_KCAL" ? "kcal" : "g",
                 )
             },
             servings: request.servings.map {
                 CustomFoodServing(
                     unit: $0.unit,
-                    gramsPerUnit: NSDecimalNumber(decimal: $0.gramsPerUnit).stringValue
+                    gramsPerUnit: NSDecimalNumber(decimal: $0.gramsPerUnit).stringValue,
                 )
-            }
+            },
         )
     }
 }
@@ -116,12 +115,29 @@ final class FakeLibraryService: LibraryServicing, @unchecked Sendable {
         lock.withLock { storedFoods[food.id] = food }
     }
 
-    var listCallCount: Int { lock.withLock { listCalls } }
-    var createCallCount: Int { lock.withLock { createCalls } }
-    var updateCallCount: Int { lock.withLock { updateCalls } }
-    var deleteCallCount: Int { lock.withLock { deleteCalls } }
-    var createdRequests: [CustomFoodWriteRequest] { lock.withLock { createBodies } }
-    var updatedRequests: [UpdateCall] { lock.withLock { updateBodies } }
+    var listCallCount: Int {
+        lock.withLock { listCalls }
+    }
+
+    var createCallCount: Int {
+        lock.withLock { createCalls }
+    }
+
+    var updateCallCount: Int {
+        lock.withLock { updateCalls }
+    }
+
+    var deleteCallCount: Int {
+        lock.withLock { deleteCalls }
+    }
+
+    var createdRequests: [CustomFoodWriteRequest] {
+        lock.withLock { createBodies }
+    }
+
+    var updatedRequests: [UpdateCall] {
+        lock.withLock { updateBodies }
+    }
 
     func listCustomFoods() async throws -> [CustomFood] {
         try lock.withLock {
@@ -163,7 +179,7 @@ final class FakeLibraryService: LibraryServicing, @unchecked Sendable {
 
     func updateCustomFood(
         id: String,
-        request: CustomFoodWriteRequest
+        request: CustomFoodWriteRequest,
     ) async throws -> String {
         try lock.withLock {
             updateCalls += 1
@@ -175,7 +191,7 @@ final class FakeLibraryService: LibraryServicing, @unchecked Sendable {
         }
     }
 
-    func deleteCustomFood(id: String) async throws {
+    func deleteCustomFood(id _: String) async throws {
         try lock.withLock {
             deleteCalls += 1
             guard !deleteQueue.isEmpty else {
@@ -211,15 +227,15 @@ final class FakeLibraryLogSubmissionService: LibraryLogSubmitting {
         drafts: [LogSubmissionDraft],
         itemNames: [String],
         summary: String,
-        baseURL: URL?
+        baseURL _: URL?,
     ) async -> LogSubmissionServiceResult {
         submissions.append(
             Submission(
                 accountID: accountID,
                 drafts: drafts,
                 itemNames: itemNames,
-                summary: summary
-            )
+                summary: summary,
+            ),
         )
         guard !results.isEmpty else {
             return .failure(.failed("no submission stub"))

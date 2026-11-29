@@ -15,7 +15,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .get,
             path: ["api", "ai", "food-assistant", "status"],
-            timeout: Self.assistantStatusTimeout
+            timeout: Self.assistantStatusTimeout,
         )
         return try await send(request, as: AssistantStatus.self)
     }
@@ -25,18 +25,18 @@ public extension CalCoAPIClient {
     /// Nothing is persisted server-side until a separate save/log action.
     func requestAssistantDraft(
         purpose: AssistantDraftPurpose,
-        conversation: AssistantConversation
+        conversation: AssistantConversation,
     ) async throws -> AssistantDraftTurn {
         let body = try AssistantMultipartBody(conversation: conversation, purpose: purpose)
         var request = try makeRequest(
             method: .post,
             path: ["api", "ai", "custom-food", "draft"],
-            timeout: Self.assistantDraftTimeout
+            timeout: Self.assistantDraftTimeout,
         )
         request.httpBody = body.data
         request.setValue(
             "multipart/form-data; boundary=\(body.boundary)",
-            forHTTPHeaderField: "Content-Type"
+            forHTTPHeaderField: "Content-Type",
         )
         let envelope = try await send(request, as: AssistantDraftResponseEnvelope.self)
         return try AssistantDraftTurn.decode(envelope: envelope, purpose: purpose)
@@ -53,7 +53,7 @@ struct AssistantMultipartBody {
     init(
         conversation: AssistantConversation,
         purpose: AssistantDraftPurpose,
-        boundary: String = "calco-boundary-\(UUID().uuidString)"
+        boundary: String = "calco-boundary-\(UUID().uuidString)",
     ) throws {
         self.boundary = boundary
         let encoder = JSONEncoder()
@@ -65,13 +65,13 @@ struct AssistantMultipartBody {
                     purpose: purpose.rawValue,
                     turns: conversation.turns.map {
                         ConversationTurnBody(role: $0.role.rawValue, text: $0.text)
-                    }
-                )
+                    },
+                ),
             )
         } catch {
             throw CalCoAPIError.encoding(error.localizedDescription)
         }
-        self.conversationJSON = json
+        conversationJSON = json
 
         var body = Data()
         body.appendUTF8("--\(boundary)\r\n")
@@ -80,7 +80,7 @@ struct AssistantMultipartBody {
         body.appendUTF8("\r\n")
         body.append(json)
         body.appendUTF8("\r\n--\(boundary)--\r\n")
-        self.data = body
+        data = body
     }
 
     private struct ConversationBody: Encodable {

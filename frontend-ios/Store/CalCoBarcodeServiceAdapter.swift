@@ -11,8 +11,8 @@ public struct CalCoBarcodeServiceAdapter: BarcodeServicing {
     }
 
     public func lookupBarcode(_ barcode: String) async throws -> BarcodeLookup {
-        guard case .success(let value) = BarcodeValidation.validated(barcode) else {
-            if case .failure(let error) = BarcodeValidation.validated(barcode) {
+        guard case let .success(value) = BarcodeValidation.validated(barcode) else {
+            if case let .failure(error) = BarcodeValidation.validated(barcode) {
                 throw BarcodeServiceError.invalidBarcode(error)
             }
             throw BarcodeServiceError.invalidBarcode(.empty)
@@ -30,34 +30,34 @@ public struct CalCoBarcodeServiceAdapter: BarcodeServicing {
 
     private static func map(
         _ error: CalCoAPIError,
-        barcode: String
+        barcode: String,
     ) -> BarcodeServiceError {
         switch error {
         case .cancelled:
-            return .cancelled
+            .cancelled
         case .unauthorized:
-            return .unauthorized
+            .unauthorized
         case .timeout:
-            return .timedOut
+            .timedOut
         case .network:
-            return .networkUnavailable
-        case .rateLimited(let seconds):
-            return .rateLimited(retryAfterSeconds: seconds)
-        case .badStatus(let statusCode, let payload):
+            .networkUnavailable
+        case let .rateLimited(seconds):
+            .rateLimited(retryAfterSeconds: seconds)
+        case let .badStatus(statusCode, payload):
             switch statusCode {
             case 404:
-                return .notFound(barcode: barcode)
+                .notFound(barcode: barcode)
             case 400:
-                return .server(payload.message)
+                .server(payload.message)
             case 502:
-                return .upstreamInvalidResponse
+                .upstreamInvalidResponse
             case 503:
-                return .upstreamUnavailable
+                .upstreamUnavailable
             default:
-                return .server(payload.message)
+                .server(payload.message)
             }
         case .invalidURL, .invalidResponse, .decoding, .encoding:
-            return .invalidResponse
+            .invalidResponse
         }
     }
 }

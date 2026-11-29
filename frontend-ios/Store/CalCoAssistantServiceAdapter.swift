@@ -22,12 +22,12 @@ public struct CalCoAssistantServiceAdapter: AssistantServicing {
 
     public func requestDraft(
         purpose: AssistantDraftPurpose,
-        conversation: AssistantConversation
+        conversation: AssistantConversation,
     ) async throws -> AssistantDraftTurn {
         do {
             return try await client.requestAssistantDraft(
                 purpose: purpose,
-                conversation: conversation
+                conversation: conversation,
             )
         } catch let error as CalCoAPIError {
             throw Self.map(error)
@@ -41,28 +41,28 @@ public struct CalCoAssistantServiceAdapter: AssistantServicing {
     private static func map(_ error: CalCoAPIError) -> AssistantServiceError {
         switch error {
         case .cancelled:
-            return .cancelled
+            .cancelled
         case .unauthorized:
-            return .sessionExpired
+            .sessionExpired
         case .timeout:
-            return .timedOut
+            .timedOut
         case .network:
-            return .networkUnavailable
-        case .rateLimited(let seconds):
-            return .rateLimited(retryAfterSeconds: seconds)
-        case .badStatus(let statusCode, let payload):
+            .networkUnavailable
+        case let .rateLimited(seconds):
+            .rateLimited(retryAfterSeconds: seconds)
+        case let .badStatus(statusCode, payload):
             switch statusCode {
             case 400, 413:
-                return .invalidInput(payload.message)
+                .invalidInput(payload.message)
             case 502:
-                return .providerUnavailable
+                .providerUnavailable
             case 503 where payload.code == "assistant_disabled":
-                return .disabled
+                .disabled
             default:
-                return .server(payload.message)
+                .server(payload.message)
             }
         case .invalidURL, .invalidResponse, .decoding, .encoding:
-            return .invalidResponse
+            .invalidResponse
         }
     }
 }

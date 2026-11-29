@@ -1,6 +1,5 @@
-import XCTest
-
 @testable import CalCo
+import XCTest
 
 @MainActor
 final class SessionClientTests: XCTestCase {
@@ -12,7 +11,7 @@ final class SessionClientTests: XCTestCase {
         return SessionCoordinator(
             service: service,
             cookieBaseURL: baseURL,
-            cookieClearer: clearer
+            cookieClearer: clearer,
         )
     }
 
@@ -218,7 +217,7 @@ final class SessionClientTests: XCTestCase {
         let coordinator = SessionCoordinator(
             service: service,
             cookieBaseURL: baseURL,
-            cookieClearer: clearer
+            cookieClearer: clearer,
         )
         let clientA = SessionClient.live(session: coordinator)
         let clientB = SessionClient.live(session: coordinator)
@@ -262,10 +261,14 @@ final class SessionClientTests: XCTestCase {
         private var restoreStarted: CheckedContinuation<Void, Never>?
         private var restoreGate: CheckedContinuation<SessionRestoreOutcome, Never>?
 
-        func restoreCallCount() -> Int { restoreCalls }
+        func restoreCallCount() -> Int {
+            restoreCalls
+        }
 
         func waitUntilRestoreStarted() async {
-            if restoreCalls > 0 { return }
+            if restoreCalls > 0 {
+                return
+            }
             await withCheckedContinuation { restoreStarted = $0 }
         }
 
@@ -283,11 +286,11 @@ final class SessionClientTests: XCTestCase {
             return await withCheckedContinuation { restoreGate = $0 }
         }
 
-        func login(username: String, password: String) async throws -> LoginSession {
+        func login(username _: String, password _: String) async throws -> LoginSession {
             throw CalCoAPIError.unauthorized(nil)
         }
 
-        func logout(sessionCookies: [HTTPCookie]) async throws {}
+        func logout(sessionCookies _: [HTTPCookie]) async throws {}
     }
 
     private final class FakeSessionService: SessionServicing, @unchecked Sendable {
@@ -295,15 +298,18 @@ final class SessionClientTests: XCTestCase {
             .unauthenticated(.signedOut)
         }
 
-        func login(username: String, password: String) async throws -> LoginSession {
+        func login(username _: String, password _: String) async throws -> LoginSession {
             throw CalCoAPIError.unauthorized(nil)
         }
 
-        func logout(sessionCookies: [HTTPCookie]) async throws {}
+        func logout(sessionCookies _: [HTTPCookie]) async throws {}
     }
 
     private final class RecordingCookieClearer: SessionCookieClearing, @unchecked Sendable {
-        func sessionCookies(for baseURL: URL) -> [HTTPCookie] { [] }
-        func clearCookies(for baseURL: URL) {}
+        func sessionCookies(for _: URL) -> [HTTPCookie] {
+            []
+        }
+
+        func clearCookies(for _: URL) {}
     }
 }

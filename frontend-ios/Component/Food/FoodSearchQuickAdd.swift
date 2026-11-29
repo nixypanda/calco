@@ -43,7 +43,7 @@ public struct FoodSearchQuickAdd {
             originDate: LocalDiaryDate,
             originMealSlot: MealSlot? = nil,
             sessionGeneration: UInt64,
-            phase: Phase = .idle
+            phase: Phase = .idle,
         ) {
             self.originDate = originDate
             self.originMealSlot = originMealSlot
@@ -52,7 +52,11 @@ public struct FoodSearchQuickAdd {
         }
 
         public var isBusy: Bool {
-            if case .submitting = phase { true } else { false }
+            if case .submitting = phase {
+                true
+            } else {
+                false
+            }
         }
     }
 
@@ -75,11 +79,11 @@ public struct FoodSearchQuickAdd {
             [LogSubmissionDraft],
             [String],
             String,
-            UInt64
+            UInt64,
         ) async -> LogSubmissionServiceResult
         public static func live(
             submissionHandler: SearchSubmissionHandler?,
-            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool
+            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool,
         ) -> Self {
             Self { drafts, itemNames, summary, expectedGeneration in
                 guard isCurrentGeneration(expectedGeneration) else {
@@ -108,115 +112,118 @@ public struct FoodSearchQuickAdd {
     }
 
     func handle(_ state: inout State, action: Action) -> Effect<Action> {
-            switch action {
-            case let .quickAdd(item, quantity):
-                guard !item.id.isEmpty else { return .none }
-                if case .submitting = state.phase { return .none }
-
-                let chosen = quantity ?? item.quantity
-                let requestID = uuid()
-                let originDate = state.originDate
-                let expectedGeneration = state.sessionGeneration
-                let mealSlot = state.originMealSlot ?? item.mealSlot
-                let timeZoneIdentifier = timeZone.identifier
-                let submissionItem = item.submissionItem
-                    ?? .adHoc(name: item.name, brand: item.brand)
-                let draft = LogSubmissionDraft(
-                    item: submissionItem,
-                    date: originDate,
-                    mealSlot: mealSlot,
-                    amount: chosen.amount,
-                    unit: chosen.unit,
-                    notes: nil,
-                    timeZone: timeZoneIdentifier
-                )
-
-                state.phase = .submitting(FoodSearchQuickAdd.Request(
-                    requestID: requestID,
-                    itemID: item.id,
-                    itemName: item.name,
-                    originDate: originDate,
-                    mealSlot: mealSlot,
-                    quantity: chosen,
-                    draft: draft
-                ))
-
-                return .run { send in
-                    let result = await searchQuickAddClient.submit(
-                        [draft],
-                        [item.name],
-                        item.name,
-                        expectedGeneration
-                    )
-                    await send(.submitCompleted(requestID: requestID, result: result))
-                }
-
-            case let .contextChanged(originDate, mealSlot):
-                state.originDate = originDate
-                state.originMealSlot = mealSlot
-                return .none
-
-            case .dismissMessage:
-                switch state.phase {
-                case .succeeded, .failed:
-                    state.phase = .idle
-                case .idle, .submitting:
-                    return .none
-                }
-                return .none
-
-            case let .submitCompleted(requestID, result):
-                guard case let .submitting(request) = state.phase,
-                      request.requestID == requestID else {
-                    return .none
-                }
-
-                switch result {
-                case let .success(logs):
-                    state.phase = .succeeded(FoodSearchQuickAdd.Receipt(
-                        itemName: request.itemName,
-                        createdLogCount: logs.count
-                    ))
-                    return .merge(
-                        .send(.delegate(.logged(
-                            itemID: request.itemID,
-                            originDate: request.originDate,
-                            mealSlot: request.mealSlot,
-                            sessionGeneration: state.sessionGeneration
-                        ))),
-                        .send(.delegate(.mutated(
-                            drafts: [request.draft],
-                            logs: logs,
-                            sessionGeneration: state.sessionGeneration
-                        )))
-                    )
-
-                case let .failure(failure):
-                    state.phase = .failed(
-                        FoodSearchQuickAdd.FailureContext(
-                            requestID: requestID,
-                            itemID: request.itemID,
-                            originDate: request.originDate,
-                            mealSlot: request.mealSlot
-                        ),
-                        failure
-                    )
-                    if case .unauthorized = failure {
-                        return .send(.delegate(.sessionExpired(
-                            generation: state.sessionGeneration
-                        )))
-                    }
-                    return .none
-                }
-
-            case .delegate:
+        switch action {
+        case let .quickAdd(item, quantity):
+            guard !item.id.isEmpty else { return .none }
+            if case .submitting = state.phase {
                 return .none
             }
+
+            let chosen = quantity ?? item.quantity
+            let requestID = uuid()
+            let originDate = state.originDate
+            let expectedGeneration = state.sessionGeneration
+            let mealSlot = state.originMealSlot ?? item.mealSlot
+            let timeZoneIdentifier = timeZone.identifier
+            let submissionItem = item.submissionItem
+                ?? .adHoc(name: item.name, brand: item.brand)
+            let draft = LogSubmissionDraft(
+                item: submissionItem,
+                date: originDate,
+                mealSlot: mealSlot,
+                amount: chosen.amount,
+                unit: chosen.unit,
+                notes: nil,
+                timeZone: timeZoneIdentifier,
+            )
+
+            state.phase = .submitting(FoodSearchQuickAdd.Request(
+                requestID: requestID,
+                itemID: item.id,
+                itemName: item.name,
+                originDate: originDate,
+                mealSlot: mealSlot,
+                quantity: chosen,
+                draft: draft,
+            ))
+
+            return .run { send in
+                let result = await searchQuickAddClient.submit(
+                    [draft],
+                    [item.name],
+                    item.name,
+                    expectedGeneration,
+                )
+                await send(.submitCompleted(requestID: requestID, result: result))
+            }
+
+        case let .contextChanged(originDate, mealSlot):
+            state.originDate = originDate
+            state.originMealSlot = mealSlot
+            return .none
+
+        case .dismissMessage:
+            switch state.phase {
+            case .succeeded, .failed:
+                state.phase = .idle
+            case .idle, .submitting:
+                return .none
+            }
+            return .none
+
+        case let .submitCompleted(requestID, result):
+            guard case let .submitting(request) = state.phase,
+                  request.requestID == requestID
+            else {
+                return .none
+            }
+
+            switch result {
+            case let .success(logs):
+                state.phase = .succeeded(FoodSearchQuickAdd.Receipt(
+                    itemName: request.itemName,
+                    createdLogCount: logs.count,
+                ))
+                return .merge(
+                    .send(.delegate(.logged(
+                        itemID: request.itemID,
+                        originDate: request.originDate,
+                        mealSlot: request.mealSlot,
+                        sessionGeneration: state.sessionGeneration,
+                    ))),
+                    .send(.delegate(.mutated(
+                        drafts: [request.draft],
+                        logs: logs,
+                        sessionGeneration: state.sessionGeneration,
+                    ))),
+                )
+
+            case let .failure(failure):
+                state.phase = .failed(
+                    FoodSearchQuickAdd.FailureContext(
+                        requestID: requestID,
+                        itemID: request.itemID,
+                        originDate: request.originDate,
+                        mealSlot: request.mealSlot,
+                    ),
+                    failure,
+                )
+                if case .unauthorized = failure {
+                    return .send(.delegate(.sessionExpired(
+                        generation: state.sessionGeneration,
+                    )))
+                }
+                return .none
+            }
+
+        case .delegate:
+            return .none
+        }
     }
 }
 
-extension DependencyValues {
-    public var searchQuickAddClient: FoodSearchQuickAdd.Client {
+public extension DependencyValues {
+    var searchQuickAddClient: FoodSearchQuickAdd.Client {
         get { self[SearchQuickAddClientKey.self] }
         set { self[SearchQuickAddClientKey.self] = newValue }
     }
@@ -226,6 +233,7 @@ private enum SearchQuickAddClientKey: DependencyKey {
     static let liveValue: FoodSearchQuickAdd.Client = .init { _, _, _, _ in
         .failure(.failed(String(localized: "foodDetail.error.saveFailed")))
     }
+
     static let testValue: FoodSearchQuickAdd.Client = .init { _, _, _, _ in
         .failure(.failed(String(localized: "foodDetail.error.saveFailed")))
     }

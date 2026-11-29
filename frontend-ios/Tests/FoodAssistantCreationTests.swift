@@ -1,7 +1,6 @@
+@testable import CalCo
 import ComposableArchitecture
 import XCTest
-
-@testable import CalCo
 
 /// The legacy global `foodCreationAssistantHandoff` dependency was removed:
 /// `FoodAssistantCreation` now emits typed parent delegates, and the
@@ -22,7 +21,7 @@ final class FoodAssistantCreationTests: XCTestCase {
                 AssistantDraftNutrient(code: NutrientCodes.carbsG, amountPer100g: "20"),
                 AssistantDraftNutrient(code: NutrientCodes.fatG, amountPer100g: "5"),
             ],
-            servings: [AssistantDraftServing(unit: "g", gramsPerUnit: "1")]
+            servings: [AssistantDraftServing(unit: "g", gramsPerUnit: "1")],
         )
     }
 
@@ -32,20 +31,20 @@ final class FoodAssistantCreationTests: XCTestCase {
             assistantMessage: "Draft ready",
             draft: corePayload(),
             suggestedLog: nil,
-            warnings: []
+            warnings: [],
         )
     }
 
     private func assistantClient() -> FoodAssistant.Client {
         FoodAssistant.Client(
             status: { AssistantStatus(enabled: true, supportsImages: false) },
-            requestDraft: { _, _ in .needsClarification(assistantMessage: "unused") }
+            requestDraft: { _, _ in .needsClarification(assistantMessage: "unused") },
         )
     }
 
     private func store(
         purpose: AssistantDraftPurpose = .customFood,
-        accepted: Bool = false
+        accepted: Bool = false,
     ) async throws -> TestStore<FoodAssistantCreation.State, FoodAssistantCreation.Action> {
         let reviewed = try reviewedDraft()
         return TestStore(
@@ -53,9 +52,9 @@ final class FoodAssistantCreationTests: XCTestCase {
                 assistant: FoodAssistant.State(
                     purpose: purpose,
                     sessionGeneration: generation,
-                    draft: .ready(reviewed, accepted: accepted)
-                )
-            )
+                    draft: .ready(reviewed, accepted: accepted),
+                ),
+            ),
         ) {
             FoodAssistantCreation()
         } withDependencies: {
@@ -75,15 +74,15 @@ final class FoodAssistantCreationTests: XCTestCase {
             .delegate(.acceptedReviewedDraft(
                 purpose: .customFood,
                 sessionGeneration: generation,
-                draft: reviewed
-            ))
+                draft: reviewed,
+            )),
         ))
         await store.receive(FoodAssistantCreation.Action.delegate(
             .acceptedReviewedDraft(
                 purpose: .customFood,
                 sessionGeneration: generation,
-                draft: reviewed
-            )
+                draft: reviewed,
+            ),
         ))
 
         // A second accept is blocked by the child's accepted flag: no further
@@ -101,8 +100,8 @@ final class FoodAssistantCreationTests: XCTestCase {
             .delegate(.acceptedReviewedDraft(
                 purpose: .customFood,
                 sessionGeneration: generation - 1,
-                draft: reviewed
-            ))
+                draft: reviewed,
+            )),
         ))
         await store.finish()
     }
@@ -112,13 +111,13 @@ final class FoodAssistantCreationTests: XCTestCase {
         let store = try await store(accepted: false)
 
         await store.send(FoodAssistantCreation.Action.assistant(
-            .delegate(.sessionExpired(generation: generation - 1))
+            .delegate(.sessionExpired(generation: generation - 1)),
         ))
         await store.send(FoodAssistantCreation.Action.assistant(
-            .delegate(.sessionExpired(generation: generation))
+            .delegate(.sessionExpired(generation: generation)),
         ))
         await store.receive(FoodAssistantCreation.Action.delegate(
-            .sessionExpired(generation: generation)
+            .sessionExpired(generation: generation),
         ))
         await store.finish()
     }
@@ -132,8 +131,8 @@ final class FoodAssistantCreationTests: XCTestCase {
             .delegate(.acceptedReviewedDraft(
                 purpose: .adHocLog,
                 sessionGeneration: generation,
-                draft: reviewed
-            ))
+                draft: reviewed,
+            )),
         ))
         await store.finish()
     }

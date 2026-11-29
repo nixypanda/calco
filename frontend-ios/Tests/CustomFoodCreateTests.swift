@@ -1,7 +1,6 @@
+@testable import CalCo
 import ComposableArchitecture
 import XCTest
-
-@testable import CalCo
 
 @MainActor
 final class CustomFoodCreateTests: XCTestCase {
@@ -20,17 +19,17 @@ final class CustomFoodCreateTests: XCTestCase {
                     .init(code: "PROTEIN_G", amountPer100g: "10"),
                     .init(code: "CARBS_G", amountPer100g: "70"),
                     .init(code: "FAT_G", amountPer100g: "3"),
-                ]
+                ],
             ),
             suggestedLog: purpose == .adHocLog
                 ? AssistantSuggestedLog(amount: "300", unit: "g", totalWeightGrams: "300")
                 : nil,
-            warnings: []
+            warnings: [],
         )
     }
 
     private func makeStore(
-        state: CustomFoodCreate.State
+        state: CustomFoodCreate.State,
     ) -> TestStore<CustomFoodCreate.State, CustomFoodCreate.Action> {
         TestStore(initialState: state) {
             CustomFoodCreate()
@@ -40,13 +39,13 @@ final class CustomFoodCreateTests: XCTestCase {
                 requestDraft: { _, _ in
                     XCTFail("assistant network must not run in this suite")
                     throw AssistantServiceError.disabled
-                }
+                },
             )
             $0.customFoodEditorClient = FoodEditor.Client(
                 definitions: { _ in LibraryTestFixtures.definitions },
                 customFood: { _, _ in LibraryTestFixtures.food(id: "food-1") },
                 create: { _, _ in "food-1" },
-                update: { _, id, _ in id }
+                update: { _, id, _ in id },
             )
             $0.adHocLogClient = FoodLogCreateAdHoc.Client(
                 definitions: { _ in LibraryTestFixtures.definitions },
@@ -56,8 +55,8 @@ final class CustomFoodCreateTests: XCTestCase {
                     submit: { _, _, _, _, _, completion in
                         completion(.failure(.failed("unused")))
                     },
-                    isCurrentOwner: { _, _ in false }
-                )
+                    isCurrentOwner: { _, _ in false },
+                ),
             )
             $0.uuid = .incrementing
         }
@@ -65,22 +64,22 @@ final class CustomFoodCreateTests: XCTestCase {
 
     private func initialState(
         entry: FoodCreationEntry,
-        accepted: AssistantReviewedDraft? = nil
+        accepted: AssistantReviewedDraft? = nil,
     ) throws -> CustomFoodCreate.State {
         var state = CustomFoodCreate.State(
             entry: entry,
             accountID: accountID,
             generation: generation,
             today: date,
-            logContext: LibraryLogContext(date: date, mealSlot: .lunch)
+            logContext: LibraryLogContext(date: date, mealSlot: .lunch),
         )
         if let accepted {
             state.assistant = FoodAssistantCreation.State(
                 assistant: FoodAssistant.State(
                     purpose: .customFood,
                     sessionGeneration: generation,
-                    draft: .ready(accepted, accepted: true)
-                )
+                    draft: .ready(accepted, accepted: true),
+                ),
             )
         }
         return state
@@ -88,8 +87,8 @@ final class CustomFoodCreateTests: XCTestCase {
 
     func testAcceptedAssistantDraftOpensEditorAndCompletionFinishesWholeTask() async throws {
         let reviewed = try draft()
-        let store = makeStore(state: try initialState(
-            entry: .assistant(purpose: .customFood, barcode: nil), accepted: reviewed
+        let store = try makeStore(state: initialState(
+            entry: .assistant(purpose: .customFood, barcode: nil), accepted: reviewed,
         ))
 
         let expectedEditor = FoodEditor.State(
@@ -97,12 +96,12 @@ final class CustomFoodCreateTests: XCTestCase {
             accountID: accountID,
             generation: generation,
             presentationID: store.state.presentationID,
-            assistantDraft: reviewed
+            assistantDraft: reviewed,
         )
         await store.send(.assistant(.delegate(.acceptedReviewedDraft(
             purpose: .customFood,
             sessionGeneration: generation,
-            draft: reviewed
+            draft: reviewed,
         )))) {
             $0.editor = expectedEditor
             $0.acceptedDraft = reviewed
@@ -115,19 +114,19 @@ final class CustomFoodCreateTests: XCTestCase {
 
         await store.send(.editor(.delegate(.saved(
             id: "food-1", generation: generation,
-            presentationID: store.state.presentationID
+            presentationID: store.state.presentationID,
         ))))
         await store.receive(.delegate(.foodSaved(
             id: "food-1", generation: generation,
-            presentationID: store.state.presentationID
+            presentationID: store.state.presentationID,
         )))
         await store.receive(.delegate(.finished(
-            generation: generation, presentationID: store.state.presentationID
+            generation: generation, presentationID: store.state.presentationID,
         )))
     }
 
-    func testBarcodeEntryCreatesEditorWithoutAssistantHost() async throws {
-        let store = makeStore(state: try initialState(entry: .barcode("0123456789012")))
+    func testBarcodeEntryCreatesEditorWithoutAssistantHost() throws {
+        let store = try makeStore(state: initialState(entry: .barcode("0123456789012")))
         XCTAssertNil(store.state.assistant)
         XCTAssertNotNil(store.state.editor)
         XCTAssertEqual(store.state.editor?.initialBarcode, "0123456789012")
@@ -136,20 +135,20 @@ final class CustomFoodCreateTests: XCTestCase {
 
     func testBackFromReviewRetainsTheEditedDraft() async throws {
         let reviewed = try draft()
-        let store = makeStore(state: try initialState(
-            entry: .assistant(purpose: .customFood, barcode: nil), accepted: reviewed
+        let store = try makeStore(state: initialState(
+            entry: .assistant(purpose: .customFood, barcode: nil), accepted: reviewed,
         ))
         let expectedEditor = FoodEditor.State(
             mode: .create,
             accountID: accountID,
             generation: generation,
             presentationID: store.state.presentationID,
-            assistantDraft: reviewed
+            assistantDraft: reviewed,
         )
         await store.send(.assistant(.delegate(.acceptedReviewedDraft(
             purpose: .customFood,
             sessionGeneration: generation,
-            draft: reviewed
+            draft: reviewed,
         )))) {
             $0.editor = expectedEditor
             $0.acceptedDraft = reviewed
@@ -174,13 +173,13 @@ final class CustomFoodCreateTests: XCTestCase {
 
     func testStaleGenerationAcceptCannotOpenAReview() async throws {
         let reviewed = try draft()
-        let store = makeStore(state: try initialState(
-            entry: .assistant(purpose: .customFood, barcode: nil), accepted: reviewed
+        let store = try makeStore(state: initialState(
+            entry: .assistant(purpose: .customFood, barcode: nil), accepted: reviewed,
         ))
         await store.send(.assistant(.delegate(.acceptedReviewedDraft(
             purpose: .customFood,
             sessionGeneration: generation + 1,
-            draft: reviewed
+            draft: reviewed,
         )))).finish()
         XCTAssertNil(store.state.editor)
         XCTAssertFalse(store.state.isReviewPresented)
@@ -189,14 +188,14 @@ final class CustomFoodCreateTests: XCTestCase {
     func testAdHocLoggedEventIsForwardedWithAuthoritativeRows() async throws {
         let reviewed = try draft(purpose: .adHocLog)
         var state = try initialState(
-            entry: .assistant(purpose: .adHocLog, barcode: nil), accepted: reviewed
+            entry: .assistant(purpose: .adHocLog, barcode: nil), accepted: reviewed,
         )
         state.assistant = FoodAssistantCreation.State(
             assistant: FoodAssistant.State(
                 purpose: .adHocLog,
                 sessionGeneration: generation,
-                draft: .ready(reviewed, accepted: true)
-            )
+                draft: .ready(reviewed, accepted: true),
+            ),
         )
         let store = makeStore(state: state)
         let expectedAdHoc = FoodLogCreateAdHoc.State(
@@ -205,12 +204,12 @@ final class CustomFoodCreateTests: XCTestCase {
             today: date,
             logContext: LibraryLogContext(date: date, mealSlot: .lunch),
             presentationID: store.state.presentationID,
-            assistantDraft: reviewed
+            assistantDraft: reviewed,
         )
         await store.send(.assistant(.delegate(.acceptedReviewedDraft(
             purpose: .adHocLog,
             sessionGeneration: generation,
-            draft: reviewed
+            draft: reviewed,
         )))) {
             $0.adHoc = expectedAdHoc
             $0.acceptedDraft = reviewed
@@ -224,18 +223,18 @@ final class CustomFoodCreateTests: XCTestCase {
             logs: [FoodLog(
                 id: "log-1", logDate: date, mealSlot: .lunch,
                 item: .adHoc(AdHocLogItemSnapshot(name: "Millet")),
-                quantity: NutritionQuantity(amount: "100", unit: "g")
+                quantity: NutritionQuantity(amount: "100", unit: "g"),
             )],
             accountID: accountID,
             generation: generation,
             date: date,
             slot: .lunch,
-            presentationID: state.presentationID
+            presentationID: state.presentationID,
         )
         await store.send(.adHoc(.delegate(.logged(event: event))))
         await store.receive(.delegate(.logged(event: event)))
         await store.receive(.delegate(.finished(
-            generation: generation, presentationID: state.presentationID
+            generation: generation, presentationID: state.presentationID,
         )))
     }
 }

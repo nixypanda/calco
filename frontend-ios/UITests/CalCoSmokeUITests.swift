@@ -1,8 +1,8 @@
 import XCTest
 
 #if os(iOS) && targetEnvironment(simulator)
-import UIKit
-import UniformTypeIdentifiers
+    import UIKit
+    import UniformTypeIdentifiers
 #endif
 
 private enum SmokePasteAttempt {
@@ -30,11 +30,11 @@ enum CalCoE2E {
     }
 
     static let supportsSecurePasswordEntry: Bool = {
-#if os(iOS) && targetEnvironment(simulator)
-        return true
-#else
-        return false
-#endif
+        #if os(iOS) && targetEnvironment(simulator)
+            return true
+        #else
+            return false
+        #endif
     }()
 
     struct Credentials {
@@ -47,7 +47,7 @@ enum CalCoE2E {
     }
 
     static func credentials(
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
     ) -> Credentials? {
         guard let json = environment[credentialsEnvironmentKey],
               let data = json.data(using: .utf8),
@@ -55,14 +55,15 @@ enum CalCoE2E {
               let username = object["username"] as? String,
               let password = object["password"] as? String,
               !username.isEmpty,
-              !password.isEmpty else {
+              !password.isEmpty
+        else {
             return nil
         }
         return Credentials(username: username, password: password)
     }
 
     static func makeApp(
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
     ) throws -> XCUIApplication {
         let baseURL = try resolvedBaseURL(environment: environment)
         let app = XCUIApplication(bundleIdentifier: appBundleIdentifier)
@@ -74,19 +75,20 @@ enum CalCoE2E {
     /// inject another isolated backend, but only on an explicit loopback host:
     /// credential-bearing tests must never be pointed at a LAN or Internet URL.
     static func resolvedBaseURL(
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
     ) throws -> URL {
         guard let override = environment[baseURLEnvironmentKey] else {
             return URL(string: defaultBaseURL)!
         }
         let trimmed = override.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
-              !trimmed.contains(where: { $0.isWhitespace }),
-              let url = validatedBaseURL(trimmed) else {
+              !trimmed.contains(where: \.isWhitespace),
+              let url = validatedBaseURL(trimmed)
+        else {
             throw ConfigurationError(
                 description: "\(baseURLEnvironmentKey) must be an explicit loopback "
                     + "http(s) base URL without user info, a query, or a fragment. "
-                    + "Allowed hosts: localhost, 127.0.0.1, ::1."
+                    + "Allowed hosts: localhost, 127.0.0.1, ::1.",
             )
         }
         return url
@@ -103,7 +105,8 @@ enum CalCoE2E {
               url.user == nil,
               url.password == nil,
               url.query == nil,
-              url.fragment == nil else {
+              url.fragment == nil
+        else {
             return nil
         }
         return url
@@ -115,7 +118,7 @@ enum CalCoE2E {
 
     static func waitUntil(
         timeout: TimeInterval,
-        condition: @escaping () -> Bool
+        condition: @escaping () -> Bool,
     ) -> Bool {
         let predicate = NSPredicate { _, _ in condition() }
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: NSObject())
@@ -144,7 +147,9 @@ enum CalCoE2E {
 
     static func requireFreshLogin(in app: XCUIApplication, timeout: TimeInterval = 20) throws {
         dismissSavePasswordPrompt(in: app)
-        if waitForLogin(in: app, timeout: timeout) { return }
+        if waitForLogin(in: app, timeout: timeout) {
+            return
+        }
 
         let signOut = app.buttons["auth.signOut"]
         if signOut.waitForExistence(timeout: 10) {
@@ -163,7 +168,7 @@ enum CalCoE2E {
         ].filter { app.descendants(matching: .any)[$0].exists }
         throw StateError(
             description: "No login form or signed-in shell after launch. Observed: "
-                + (observed.isEmpty ? "neither state" : observed.joined(separator: ", "))
+                + (observed.isEmpty ? "neither state" : observed.joined(separator: ", ")),
         )
     }
 
@@ -176,7 +181,7 @@ enum CalCoE2E {
 
     static func dismissSavePasswordPromptWhenPresent(
         in app: XCUIApplication,
-        timeout: TimeInterval = 5
+        timeout: TimeInterval = 5,
     ) {
         let notNow = app.buttons["Not Now"]
         if notNow.waitForExistence(timeout: timeout), notNow.isHittable {
@@ -191,7 +196,8 @@ enum CalCoE2E {
 
         guard username.waitForExistence(timeout: 20),
               password.waitForExistence(timeout: 20),
-              submit.waitForExistence(timeout: 20) else {
+              submit.waitForExistence(timeout: 20)
+        else {
             throw StateError(description: "The login form disappeared before credential entry.")
         }
 
@@ -225,7 +231,7 @@ enum CalCoE2E {
             guard pasteContext else { continue }
             for title in ["Allow Paste", "Allow"] {
                 let affirmative = container.buttons.matching(
-                    NSPredicate(format: "label ==[c] %@", title)
+                    NSPredicate(format: "label ==[c] %@", title),
                 ).firstMatch
                 if affirmative.exists, affirmative.isHittable {
                     affirmative.tap()
@@ -263,7 +269,7 @@ enum CalCoE2E {
     /// itself is never logged or attached.
     private static func passwordFieldDidPopulate(
         _ field: XCUIElement,
-        after before: String
+        after before: String,
     ) -> Bool {
         let masked = field.value as? String ?? ""
         return !masked.isEmpty && masked != before
@@ -272,117 +278,121 @@ enum CalCoE2E {
     static func pastePassword(
         _ password: String,
         into field: XCUIElement,
-        in app: XCUIApplication
+        in app: XCUIApplication,
     ) throws {
-#if os(iOS) && targetEnvironment(simulator)
-        let pasteboard = UIPasteboard.general
-        // An "owned receipt" is the pasteboard change count at our own write —
-        // the same verification production uses (SystemAPIKeySecretClipboard).
-        // It never reads pasteboard contents, so no paste permission is needed.
-        var ownedReceipt: Int?
-        defer {
-            if let receipt = ownedReceipt, pasteboard.changeCount == receipt {
-                pasteboard.items = []
+        #if os(iOS) && targetEnvironment(simulator)
+            let pasteboard = UIPasteboard.general
+            // An "owned receipt" is the pasteboard change count at our own write —
+            // the same verification production uses (SystemAPIKeySecretClipboard).
+            // It never reads pasteboard contents, so no paste permission is needed.
+            var ownedReceipt: Int?
+            defer {
+                if let receipt = ownedReceipt, pasteboard.changeCount == receipt {
+                    pasteboard.items = []
+                }
             }
-        }
 
-        field.tap()
+            field.tap()
 
-        // iPadOS may use a hardware/external keyboard with no on-screen
-        // keyboard. The proof is the masked field change verified below plus
-        // the signed-in screen postcondition, never software-keyboard presence.
+            // iPadOS may use a hardware/external keyboard with no on-screen
+            // keyboard. The proof is the masked field change verified below plus
+            // the signed-in screen postcondition, never software-keyboard presence.
 
-        /// Native gestures only; never types a secret and never reads/logs the
-        /// credential itself. Returns the refreshed masked baseline.
-        func clearFieldAndReadBaseline() -> String {
-            field.typeKey("a", modifierFlags: .command)
-            field.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
-            return field.value as? String ?? ""
-        }
+            /// Native gestures only; never types a secret and never reads/logs the
+            /// credential itself. Returns the refreshed masked baseline.
+            func clearFieldAndReadBaseline() -> String {
+                field.typeKey("a", modifierFlags: .command)
+                field.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
+                return field.value as? String ?? ""
+            }
 
-        /// Mirrors the app's API-key clipboard hardening: local-only plaintext
-        /// with a short expiry. The write is verified by an owned change-count
-        /// receipt, never by reading `pasteboard.string` back: reading general
-        /// pasteboard contents from the runner is gated by iOS paste permission
-        /// (PBErrorDomain Code=13 "Operation not authorized" on some devices)
-        /// and can stall until the bounded TTL expires, failing before any
-        /// native paste gesture. The expected token is verified privately by
-        /// the native paste, the masked field change and the signed-in diary
-        /// postcondition below — never logged, screenshotted or attached.
-        func writeVerifiedCredential() throws {
-            pasteboard.items = []
-            let options: [UIPasteboard.OptionsKey: Any] = [
-                .localOnly: true,
-                .expirationDate: Date().addingTimeInterval(30),
-            ]
-            let before = pasteboard.changeCount
-            pasteboard.setItems([[UTType.utf8PlainText.identifier: password]], options: options)
-            let after = pasteboard.changeCount
-            guard after > before else {
+            /// Mirrors the app's API-key clipboard hardening: local-only plaintext
+            /// with a short expiry. The write is verified by an owned change-count
+            /// receipt, never by reading `pasteboard.string` back: reading general
+            /// pasteboard contents from the runner is gated by iOS paste permission
+            /// (PBErrorDomain Code=13 "Operation not authorized" on some devices)
+            /// and can stall until the bounded TTL expires, failing before any
+            /// native paste gesture. The expected token is verified privately by
+            /// the native paste, the masked field change and the signed-in diary
+            /// postcondition below — never logged, screenshotted or attached.
+            func writeVerifiedCredential() throws {
+                pasteboard.items = []
+                let options: [UIPasteboard.OptionsKey: Any] = [
+                    .localOnly: true,
+                    .expirationDate: Date().addingTimeInterval(30),
+                ]
+                let before = pasteboard.changeCount
+                pasteboard.setItems([[UTType.utf8PlainText.identifier: password]], options: options)
+                let after = pasteboard.changeCount
+                guard after > before else {
+                    throw StateError(
+                        description: "The simulator pasteboard did not accept the fixture "
+                            + "credential write; refusing unverified password entry.",
+                    )
+                }
+                ownedReceipt = after
+            }
+
+            var baseline = clearFieldAndReadBaseline()
+            let attempts: [SmokePasteAttempt] = [.commandV, .editMenu, .commandV]
+
+            for attempt in attempts {
+                // Never paste blind: stop as soon as the field is already populated.
+                if passwordFieldDidPopulate(field, after: baseline) {
+                    break
+                }
+
+                // Re-clear with native gestures and refresh `before` for this try.
+                baseline = clearFieldAndReadBaseline()
+                // Renew the owned, local-only credential immediately before the
+                // native paste gesture, after the field is focused and cleared.
+                // The bounded 30s TTL now covers the gesture itself, not a blocked
+                // content read that used to consume the whole window.
+                try writeVerifiedCredential()
+
+                switch attempt {
+                case .commandV:
+                    field.typeKey("v", modifierFlags: .command)
+                case .editMenu:
+                    // A failed gesture must not consume a blind retry: move on only
+                    // after confirming the field is still unpopulated above.
+                    guard tapNativePasteMenu(in: field, app: app) else { continue }
+                }
+
+                // The prompt consumes its originating gesture, so approval means
+                // we wait for the settled post-prompt state before deciding.
+                let approved = approvePastePromptIfPresent(in: app)
+                let settled = waitUntil(timeout: approved ? 3 : 2) {
+                    passwordFieldDidPopulate(field, after: baseline)
+                }
+                if settled {
+                    break
+                }
+            }
+
+            guard waitUntil(timeout: 3, condition: { passwordFieldDidPopulate(field, after: baseline) }) else {
                 throw StateError(
-                    description: "The simulator pasteboard did not accept the fixture "
-                        + "credential write; refusing unverified password entry."
+                    description: "No native secure paste path populated the password "
+                        + "field (Cmd+V and Edit > Paste were each retried from a "
+                        + "verified empty field); refusing to typeText a secret.",
                 )
             }
-            ownedReceipt = after
-        }
 
-        var baseline = clearFieldAndReadBaseline()
-        let attempts: [SmokePasteAttempt] = [.commandV, .editMenu, .commandV]
-
-        for attempt in attempts {
-            // Never paste blind: stop as soon as the field is already populated.
-            if passwordFieldDidPopulate(field, after: baseline) { break }
-
-            // Re-clear with native gestures and refresh `before` for this try.
-            baseline = clearFieldAndReadBaseline()
-            // Renew the owned, local-only credential immediately before the
-            // native paste gesture, after the field is focused and cleared.
-            // The bounded 30s TTL now covers the gesture itself, not a blocked
-            // content read that used to consume the whole window.
-            try writeVerifiedCredential()
-
-            switch attempt {
-            case .commandV:
-                field.typeKey("v", modifierFlags: .command)
-            case .editMenu:
-                // A failed gesture must not consume a blind retry: move on only
-                // after confirming the field is still unpopulated above.
-                guard tapNativePasteMenu(in: field, app: app) else { continue }
+            // Final masked proof: the visible field changed and never exposes the
+            // plaintext credential. No masked-character count is assumed.
+            let masked = field.value as? String ?? ""
+            guard !masked.isEmpty, !masked.contains(password) else {
+                throw StateError(
+                    description: "The password field did not mask the pasted value; "
+                        + "refusing credentialed E2E.",
+                )
             }
-
-            // The prompt consumes its originating gesture, so approval means
-            // we wait for the settled post-prompt state before deciding.
-            let approved = approvePastePromptIfPresent(in: app)
-            let settled = waitUntil(timeout: approved ? 3 : 2) {
-                passwordFieldDidPopulate(field, after: baseline)
-            }
-            if settled { break }
-        }
-
-        guard waitUntil(timeout: 3, condition: { passwordFieldDidPopulate(field, after: baseline) }) else {
-            throw StateError(
-                description: "No native secure paste path populated the password "
-                    + "field (Cmd+V and Edit > Paste were each retried from a "
-                    + "verified empty field); refusing to typeText a secret."
+        #else
+            throw XCTSkip(
+                "Credentialed E2E requires the iOS Simulator shared pasteboard and "
+                    + "native paste path; macOS secure password entry is not supported/verified by this simulator-only E2E harness.",
             )
-        }
-
-        // Final masked proof: the visible field changed and never exposes the
-        // plaintext credential. No masked-character count is assumed.
-        let masked = field.value as? String ?? ""
-        guard !masked.isEmpty, !masked.contains(password) else {
-            throw StateError(
-                description: "The password field did not mask the pasted value; "
-                    + "refusing credentialed E2E."
-            )
-        }
-#else
-        throw XCTSkip(
-            "Credentialed E2E requires the iOS Simulator shared pasteboard and "
-                + "native paste path; macOS secure password entry is not supported/verified by this simulator-only E2E harness."
-        )
-#endif
+        #endif
     }
 }
 
@@ -398,7 +408,7 @@ final class CalCoSmokeUITests: XCTestCase {
         app = nil
     }
 
-    func testLaunchShowsLoginOrDiary() throws {
+    func testLaunchShowsLoginOrDiary() {
         app.launch()
 
         let reached = CalCoE2E.waitUntil(timeout: 20) {
@@ -416,7 +426,7 @@ final class CalCoSmokeUITests: XCTestCase {
             ].filter { app.descendants(matching: .any)[$0].exists }
             XCTFail(
                 "Expected the sign-in form or a loaded diary after launch. Observed: "
-                    + (observed.isEmpty ? "neither state" : observed.joined(separator: ", "))
+                    + (observed.isEmpty ? "neither state" : observed.joined(separator: ", ")),
             )
             return
         }
@@ -426,12 +436,12 @@ final class CalCoSmokeUITests: XCTestCase {
         guard CalCoE2E.supportsSecurePasswordEntry else {
             throw XCTSkip(
                 "Credentialed E2E requires the iOS Simulator secure paste path; "
-                    + "macOS secure password entry is not supported/verified by this simulator-only E2E harness."
+                    + "macOS secure password entry is not supported/verified by this simulator-only E2E harness.",
             )
         }
         guard let credentials = CalCoE2E.credentials() else {
             throw XCTSkip(
-                "No private E2E credentials were supplied; skipping the authenticated smoke."
+                "No private E2E credentials were supplied; skipping the authenticated smoke.",
             )
         }
 
@@ -449,7 +459,7 @@ final class CalCoSmokeUITests: XCTestCase {
             loaded,
             loginError.exists
                 ? "Login failed: \(loginError.label)"
-                : "Signed in but the diary did not load."
+                : "Signed in but the diary did not load.",
         )
     }
 }

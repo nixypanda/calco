@@ -52,7 +52,7 @@ public func nutritionDetailsErrorMessage(_ error: Error) -> String {
             return generic
         case .networkUnavailable:
             return String(localized: "nutrition.error.network")
-        case .server(let message):
+        case let .server(message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? generic : trimmed
         case .invalidResponse:
@@ -196,35 +196,35 @@ enum NutritionDetailsCopy {
     static func coverageNotice(_ notice: NutritionDetailsNotice) -> String {
         switch notice {
         case .noItemsLogged:
-            return String(localized: "nutrition.coverage.noItems")
+            String(localized: "nutrition.coverage.noItems")
         case .partialCoverage:
-            return String(localized: "nutrition.coverage.partial")
+            String(localized: "nutrition.coverage.partial")
         case .missingNutrients:
-            return String(localized: "nutrition.coverage.missing")
-        case .includedItems(let count):
-            return String(
+            String(localized: "nutrition.coverage.missing")
+        case let .includedItems(count):
+            String(
                 format: String(localized: "nutrition.coverage.includedCount"),
-                Int64(count)
+                Int64(count),
             )
         }
     }
 
     static func amountDisplay(
         _ display: NutritionDetailsAmountDisplay,
-        includeUnit: Bool = true
+        includeUnit: Bool = true,
     ) -> String {
         switch display {
         case .unknown:
-            return "\u{2014}"
-        case .value(let amount, let unit):
-            return NutritionDetailsFormat.amount(amount, unit: includeUnit ? unit : "")
-        case .currentAndReference(let current, let reference, let unit):
-            return "\(NutritionDetailsFormat.decimal(current)) / "
+            "\u{2014}"
+        case let .value(amount, unit):
+            NutritionDetailsFormat.amount(amount, unit: includeUnit ? unit : "")
+        case let .currentAndReference(current, reference, unit):
+            "\(NutritionDetailsFormat.decimal(current)) / "
                 + NutritionDetailsFormat.amount(reference, unit: includeUnit ? unit : "")
-        case .unknownOfReference(let reference, let unit):
-            return String(
+        case let .unknownOfReference(reference, unit):
+            String(
                 format: String(localized: "nutrition.unknownOfReference"),
-                NutritionDetailsFormat.amount(reference, unit: includeUnit ? unit : "")
+                NutritionDetailsFormat.amount(reference, unit: includeUnit ? unit : ""),
             )
         }
     }
@@ -232,46 +232,46 @@ enum NutritionDetailsCopy {
     static func accessibilityAmountDisplay(_ display: NutritionDetailsAmountDisplay) -> String {
         switch display {
         case .unknown:
-            return unknown
-        case .unknownOfReference(let reference, let unit):
-            return String(
+            unknown
+        case let .unknownOfReference(reference, unit):
+            String(
                 format: String(localized: "nutrition.unknownOfReferenceAccessibility"),
-                NutritionDetailsFormat.amount(reference, unit: unit)
+                NutritionDetailsFormat.amount(reference, unit: unit),
             )
         case .value, .currentAndReference:
-            return amountDisplay(display)
+            amountDisplay(display)
         }
     }
 
     static func guidance(_ guidance: NutritionDetailsGuidance, unit: String) -> String {
         switch guidance {
         case .noData:
-            return noData
+            noData
         case .noKnownAmount:
-            return noKnownAmount
-        case .knownMinimum(let amount):
-            return String(
+            noKnownAmount
+        case let .knownMinimum(amount):
+            String(
                 format: String(localized: "nutrition.knownMinimumAmount"),
-                NutritionDetailsFormat.amount(amount, unit: unit)
+                NutritionDetailsFormat.amount(amount, unit: unit),
             )
         case .noDailyReference:
-            return noDailyReference
+            noDailyReference
         case .referenceReached:
-            return referenceReached
-        case .toReference(let amount):
-            return String(
+            referenceReached
+        case let .toReference(amount):
+            String(
                 format: String(localized: "nutrition.toReference"),
-                NutritionDetailsFormat.amount(amount, unit: unit)
+                NutritionDetailsFormat.amount(amount, unit: unit),
             )
-        case .overLimit(let amount):
-            return String(
+        case let .overLimit(amount):
+            String(
                 format: String(localized: "nutrition.overLimit"),
-                NutritionDetailsFormat.amount(amount, unit: unit)
+                NutritionDetailsFormat.amount(amount, unit: unit),
             )
-        case .withinLimit(let amount):
-            return String(
+        case let .withinLimit(amount):
+            String(
                 format: String(localized: "nutrition.remaining"),
-                NutritionDetailsFormat.amount(amount, unit: unit)
+                NutritionDetailsFormat.amount(amount, unit: unit),
             )
         }
     }
@@ -287,35 +287,35 @@ enum NutritionDetailsCopy {
     static func advice(for code: String) -> String {
         switch code {
         case "FIBER_G":
-            return String(localized: "nutrition.advice.fiber")
+            String(localized: "nutrition.advice.fiber")
         case "SUGAR_G":
-            return String(localized: "nutrition.advice.sugar")
+            String(localized: "nutrition.advice.sugar")
         case "ADDED_SUGAR_G":
-            return String(localized: "nutrition.advice.addedSugar")
+            String(localized: "nutrition.advice.addedSugar")
         case "SATURATED_FAT_G":
-            return String(localized: "nutrition.advice.saturatedFat")
+            String(localized: "nutrition.advice.saturatedFat")
         case "TRANS_FAT_G":
-            return String(localized: "nutrition.advice.transFat")
+            String(localized: "nutrition.advice.transFat")
         case "MONOUNSATURATED_FAT_G", "POLYUNSATURATED_FAT_G":
-            return String(localized: "nutrition.advice.unsaturatedFats")
+            String(localized: "nutrition.advice.unsaturatedFats")
         case "SODIUM_MG":
-            return String(localized: "nutrition.advice.sodium")
+            String(localized: "nutrition.advice.sodium")
         case "CHOLESTEROL_MG":
-            return String(localized: "nutrition.advice.cholesterol")
+            String(localized: "nutrition.advice.cholesterol")
         case "POTASSIUM_MG":
-            return String(localized: "nutrition.advice.potassium")
+            String(localized: "nutrition.advice.potassium")
         case "CALCIUM_MG":
-            return String(localized: "nutrition.advice.calcium")
+            String(localized: "nutrition.advice.calcium")
         case "IRON_MG":
-            return String(localized: "nutrition.advice.iron")
+            String(localized: "nutrition.advice.iron")
         case "MAGNESIUM_MG":
-            return String(localized: "nutrition.advice.magnesium")
+            String(localized: "nutrition.advice.magnesium")
         case "VITAMIN_D_UG":
-            return String(localized: "nutrition.advice.vitaminD")
+            String(localized: "nutrition.advice.vitaminD")
         case "VITAMIN_B12_UG":
-            return String(localized: "nutrition.advice.vitaminB12")
+            String(localized: "nutrition.advice.vitaminB12")
         default:
-            return String(localized: "nutrition.advice.default")
+            String(localized: "nutrition.advice.default")
         }
     }
 
@@ -325,14 +325,14 @@ enum NutritionDetailsCopy {
             reference.name,
             reference.authority,
             reference.jurisdiction,
-            reference.populationLabel
+            reference.populationLabel,
         )
     }
 
     static func progressAccessibility(percent: Double) -> String {
         guard percent.isFinite else { return unknown }
         let formatted = (percent / 100).formatted(
-            .percent.precision(.fractionLength(2))
+            .percent.precision(.fractionLength(2)),
         )
         return "\(formatted) \(progressOfReference)"
     }

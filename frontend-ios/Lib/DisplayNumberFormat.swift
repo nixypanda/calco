@@ -9,7 +9,9 @@ public enum DisplayNumberFormat {
         NSDecimalRound(&rounded, &source, 2, .plain)
         var text = rounded == 0 ? "0" : NSDecimalNumber(decimal: rounded).stringValue
         if fixed {
-            if !text.contains(".") { text += "." }
+            if !text.contains(".") {
+                text += "."
+            }
             let fractionCount = text.split(separator: ".", omittingEmptySubsequences: false)
                 .last?.count ?? 0
             text += String(repeating: "0", count: max(0, 2 - fractionCount))

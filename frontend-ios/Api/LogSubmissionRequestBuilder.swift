@@ -10,9 +10,9 @@ public enum LogSubmissionRoute: String, Equatable, Sendable {
 
     public var requestPath: String {
         switch self {
-        case .single: return "/api/logs"
-        case .batch: return "/api/logs/batch"
-        case .adHoc: return "/api/logs/ad-hoc"
+        case .single: "/api/logs"
+        case .batch: "/api/logs/batch"
+        case .adHoc: "/api/logs/ad-hoc"
         }
     }
 
@@ -43,10 +43,10 @@ public struct LogCreateItemRef: Encodable, Equatable, Sendable {
 
     public init(_ item: LogSubmissionItem) {
         switch item {
-        case .product(let id):
+        case let .product(id):
             type = "product"
             self.id = id
-        case .meal(let id):
+        case let .meal(id):
             type = "meal"
             self.id = id
         case .adHoc:
@@ -139,7 +139,7 @@ public struct AdHocLogSubmissionRequest: Encodable, Equatable, Sendable {
     public let notes: String?
 
     public init(draft: LogSubmissionDraft) throws {
-        guard case .adHoc(let name, let brand) = draft.item else {
+        guard case let .adHoc(name, brand) = draft.item else {
             throw LogCreateRequestBuilderError.invalidItem
         }
         logDate = draft.date
@@ -201,7 +201,7 @@ public enum LogSubmissionRequestBuilder {
     public static let maxDrafts = 50
 
     public static func prepare(
-        drafts: [LogSubmissionDraft]
+        drafts: [LogSubmissionDraft],
     ) throws -> (route: LogSubmissionRoute, request: LogSubmissionRequest) {
         guard !drafts.isEmpty, drafts.count <= maxDrafts else {
             throw LogCreateRequestBuilderError.invalidItem
@@ -233,7 +233,7 @@ public enum LogSubmissionRequestBuilder {
         }
         return (
             route,
-            LogSubmissionRequest(requestPath: route.requestPath, body: data)
+            LogSubmissionRequest(requestPath: route.requestPath, body: data),
         )
     }
 
@@ -241,15 +241,14 @@ public enum LogSubmissionRequestBuilder {
     /// data is only valid on its dedicated route, which carries nutrients.
     private static func routeMatches(
         route: LogSubmissionRoute,
-        drafts: [LogSubmissionDraft]
+        drafts: [LogSubmissionDraft],
     ) -> Bool {
         guard drafts.allSatisfy({
-            let validIdentity: Bool
-            switch $0.item {
-            case .product(let id), .meal(let id):
-                validIdentity = !id.isEmpty
-            case .adHoc(let name, _):
-                validIdentity = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let validIdentity: Bool = switch $0.item {
+            case let .product(id), let .meal(id):
+                !id.isEmpty
+            case let .adHoc(name, _):
+                !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
             return validIdentity
                 && !$0.unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -261,12 +260,16 @@ public enum LogSubmissionRequestBuilder {
             guard drafts.count == 1, let item = drafts.first?.item else {
                 return false
             }
-            if case .adHoc = item { return false }
+            if case .adHoc = item {
+                return false
+            }
             return true
         case .batch:
             guard drafts.count >= 2 else { return false }
             return drafts.allSatisfy {
-                if case .adHoc = $0.item { return false }
+                if case .adHoc = $0.item {
+                    return false
+                }
                 return true
             }
         case .adHoc:

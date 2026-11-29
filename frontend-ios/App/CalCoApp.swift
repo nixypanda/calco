@@ -21,11 +21,11 @@ public final class CalCoSessionAuthority: ObservableObject {
 
     public init(
         client: CalCoAPIClient? = nil,
-        session: SessionCoordinator? = nil
+        session: SessionCoordinator? = nil,
     ) {
         let resolvedClient = client ?? CalCoAPIClient(
             baseURL: CalCoRuntimeConfiguration.baseURL
-                ?? URL(string: "https://calco.invalid")!
+                ?? URL(string: "https://calco.invalid")!,
         )
         self.client = resolvedClient
         self.session = session ?? SessionCoordinator(client: resolvedClient)
@@ -64,14 +64,16 @@ enum CalCoRuntimeConfiguration {
 
         static var current: Environment {
             #if DEBUG
-            return .debug
+                return .debug
             #else
-            return .release
+                return .release
             #endif
         }
     }
 
-    static var currentEnvironment: Environment { Environment.current }
+    static var currentEnvironment: Environment {
+        Environment.current
+    }
 
     static var baseURL: URL? {
         resolveBaseURL(environment: currentEnvironment)
@@ -79,11 +81,11 @@ enum CalCoRuntimeConfiguration {
 
     static var startupConfigurationError: String? {
         #if DEBUG
-        return nil
+            return nil
         #else
-        return baseURL == nil
-            ? "CalCo is not configured with a valid HTTPS API base URL."
-            : nil
+            return baseURL == nil
+                ? "CalCo is not configured with a valid HTTPS API base URL."
+                : nil
         #endif
     }
 
@@ -92,7 +94,7 @@ enum CalCoRuntimeConfiguration {
     static func resolveBaseURL(
         environmentOverride: String? = ProcessInfo.processInfo.environment[baseURLEnvironmentKey],
         configured: String? = Bundle.main.object(forInfoDictionaryKey: "CALCOAPIBaseURL") as? String,
-        environment: Environment = currentEnvironment
+        environment: Environment = currentEnvironment,
     ) -> URL? {
         if let override = environmentOverride, !override.isEmpty {
             return validatedBaseURL(override, environment: environment)
@@ -105,7 +107,7 @@ enum CalCoRuntimeConfiguration {
 
     static func validatedBaseURL(
         _ candidate: String?,
-        environment: Environment = currentEnvironment
+        environment: Environment = currentEnvironment,
     ) -> URL? {
         guard let candidate else { return nil }
         let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -115,7 +117,7 @@ enum CalCoRuntimeConfiguration {
 
     static func validatedBaseURL(
         _ candidate: URL?,
-        environment: Environment = currentEnvironment
+        environment: Environment = currentEnvironment,
     ) -> URL? {
         guard let url = candidate else { return nil }
         guard let scheme = url.scheme?.lowercased(), !scheme.isEmpty else { return nil }
@@ -123,7 +125,8 @@ enum CalCoRuntimeConfiguration {
         guard url.user == nil, url.password == nil else { return nil }
         guard url.query == nil else { return nil }
         if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-           let queryItems = components.queryItems, !queryItems.isEmpty {
+           let queryItems = components.queryItems, !queryItems.isEmpty
+        {
             return nil
         }
         guard url.fragment == nil else { return nil }
@@ -141,7 +144,8 @@ enum CalCoRuntimeConfiguration {
                 let lowerHost = host.lowercased()
                 guard lowerHost == "localhost"
                     || lowerHost == "127.0.0.1"
-                    || lowerHost == "::1" else {
+                    || lowerHost == "::1"
+                else {
                     return nil
                 }
             } else if scheme != "https" {
@@ -153,28 +157,28 @@ enum CalCoRuntimeConfiguration {
 
     static func validatedURL(
         _ candidate: String,
-        environment: Environment = currentEnvironment
+        environment: Environment = currentEnvironment,
     ) -> URL? {
         validatedBaseURL(candidate, environment: environment)
     }
 
     static func validatedURL(
         _ candidate: URL,
-        environment: Environment = currentEnvironment
+        environment: Environment = currentEnvironment,
     ) -> URL? {
         validatedBaseURL(candidate, environment: environment)
     }
 
     static func isValidBaseURL(
         _ candidate: String,
-        environment: Environment = currentEnvironment
+        environment: Environment = currentEnvironment,
     ) -> Bool {
         validatedBaseURL(candidate, environment: environment) != nil
     }
 
     static func isValidBaseURL(
         _ candidate: URL,
-        environment: Environment = currentEnvironment
+        environment: Environment = currentEnvironment,
     ) -> Bool {
         validatedBaseURL(candidate, environment: environment) != nil
     }

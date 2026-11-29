@@ -42,7 +42,7 @@ public enum MealEditorMode: Equatable, Sendable {
     case edit(id: String)
 
     public var mealID: String? {
-        guard case .edit(let id) = self else { return nil }
+        guard case let .edit(id) = self else { return nil }
         return id
     }
 }
@@ -71,7 +71,7 @@ public enum MealComponentSearchState: Equatable, Sendable {
 public struct MealComponentRow: Identifiable, Equatable, Sendable {
     public let id: Int
     public var productID: String = ""
-    public var productName: String? = nil
+    public var productName: String?
     public var query: String = ""
     public var amount: String = "100"
     public var unit: String = "g"
@@ -134,7 +134,8 @@ public enum MealNutrientDisplay {
 
     public static func kcal(_ summary: NutritionSummary?) -> String? {
         guard let amount = summary?.energyKcal,
-              let value = Double(amount.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+              let value = Double(amount.trimmingCharacters(in: .whitespacesAndNewlines))
+        else {
             return nil
         }
         return String(format: String(localized: "meals.value.kcal"), Int(value.rounded()))

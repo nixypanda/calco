@@ -152,7 +152,14 @@ just dev-frontend-ios duo          # iPhone Duo — needs a newer Xcode/runtime
 just dev-frontend-ipados mini      # iPad mini (A17 Pro)
 just dev-frontend-ipados air       # iPad Air 11-inch (M4)
 just dev-frontend-macos            # native macOS build, then open the app
+
+just format-frontend-ios           # SwiftFormat default formatting and cleanup
+just check-frontend-ios-format     # read-only SwiftFormat lint
 ```
+
+SwiftFormat is included in `nix develop` and uses the default style rules.
+The root `.swiftformat` specifies the compiler version and excludes build
+products. Native formatting is also included in `just format` and `just check`.
 
 Labels are exact; an unknown or unavailable label fails with a clear error
 instead of falling back to another model. Point `CALCO_XCODE_DEVELOPER_DIR` at

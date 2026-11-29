@@ -29,7 +29,7 @@ public struct MealsCaptureContext: Equatable, Identifiable, Sendable {
         accountID: String,
         generation: UInt64,
         origin: MealsPresentationOrigin,
-        timeZone: String = TimeZone.current.identifier
+        timeZone: String = TimeZone.current.identifier,
     ) {
         self.id = id
         self.date = date
@@ -44,8 +44,8 @@ public struct MealsCaptureContext: Equatable, Identifiable, Sendable {
     /// controls. Logging deliveries always carry this immutable context.
     public var allowsLogging: Bool {
         switch origin {
-        case .library: return false
-        case .sheet, .embedded, .logSheet: return true
+        case .library: false
+        case .sheet, .embedded, .logSheet: true
         }
     }
 
@@ -59,7 +59,7 @@ public struct MealsCaptureContext: Equatable, Identifiable, Sendable {
             accountID: accountID,
             generation: generation,
             ownerID: id,
-            requestID: requestID
+            requestID: requestID,
         )
     }
 }
@@ -93,7 +93,9 @@ public struct MealsLoggedPayload: Equatable, Sendable {
     public let presentationID: UUID
     public let result: LogSubmissionServiceResult
 
-    public var logs: [FoodLog] { result.createdLogs }
+    public var logs: [FoodLog] {
+        result.createdLogs
+    }
 }
 
 public struct MealsClient: Sendable {
@@ -103,13 +105,13 @@ public struct MealsClient: Sendable {
     public var updateMeal: @Sendable (String, MealWriteRequest, MealsRequestContext) async throws -> Meal
     public var deleteMeal: @Sendable (String, MealsRequestContext) async throws -> Void
     public var mealNutrients: @Sendable (
-        String, String, String, MealsRequestContext
+        String, String, String, MealsRequestContext,
     ) async throws -> MealNutritionResponse
     public var fetchUnits: @Sendable (MealsRequestContext) async throws -> [ProductUnit]
     public var searchProducts: @Sendable (String, MealsRequestContext) async throws -> [MealProduct]
     public var fetchProduct: @Sendable (String, MealsRequestContext) async throws -> MealProduct
     public var lastUsedPortion: @Sendable (
-        String, LocalDiaryDate, MealSlot?, MealsRequestContext
+        String, LocalDiaryDate, MealSlot?, MealsRequestContext,
     ) async throws -> NutritionQuantity?
 
     /// Wraps the existing writer with an async result; the captured session is
@@ -118,7 +120,7 @@ public struct MealsClient: Sendable {
         _ drafts: [LogSubmissionDraft],
         _ itemNames: [String],
         _ summary: String,
-        _ context: MealsRequestContext
+        _ context: MealsRequestContext,
     ) async -> LogSubmissionServiceResult
 
     /// Current authority. Host wires this against the live window/root session;
@@ -134,20 +136,20 @@ public struct MealsClient: Sendable {
         updateMeal: @escaping @Sendable (String, MealWriteRequest, MealsRequestContext) async throws -> Meal,
         deleteMeal: @escaping @Sendable (String, MealsRequestContext) async throws -> Void,
         mealNutrients: @escaping @Sendable (
-            String, String, String, MealsRequestContext
+            String, String, String, MealsRequestContext,
         ) async throws -> MealNutritionResponse,
         fetchUnits: @escaping @Sendable (MealsRequestContext) async throws -> [ProductUnit],
         searchProducts: @escaping @Sendable (String, MealsRequestContext) async throws -> [MealProduct],
         fetchProduct: @escaping @Sendable (String, MealsRequestContext) async throws -> MealProduct,
         lastUsedPortion: @escaping @Sendable (
-            String, LocalDiaryDate, MealSlot?, MealsRequestContext
+            String, LocalDiaryDate, MealSlot?, MealsRequestContext,
         ) async throws -> NutritionQuantity?,
         submitDraft: @escaping @MainActor @Sendable (
-            [LogSubmissionDraft], [String], String, MealsRequestContext
+            [LogSubmissionDraft], [String], String, MealsRequestContext,
         ) async -> LogSubmissionServiceResult,
         isCurrentSession: @escaping @MainActor @Sendable (String, UInt64) -> Bool,
         timezoneIdentifier: @escaping @Sendable () -> String = { TimeZone.current.identifier },
-        debounceNanoseconds: UInt64 = 300_000_000
+        debounceNanoseconds: UInt64 = 300_000_000,
     ) {
         self.listMeals = listMeals
         self.getMeal = getMeal
@@ -173,9 +175,9 @@ public struct MealsClient: Sendable {
         submissionHandler: LogSubmissionHandler?,
         isCurrentSession: @escaping @MainActor @Sendable (String, UInt64) -> Bool,
         timezoneIdentifier: @escaping @Sendable () -> String = { TimeZone.current.identifier },
-        debounceNanoseconds: UInt64 = 300_000_000
+        debounceNanoseconds: UInt64 = 300_000_000,
     ) -> Self {
-        return Self(
+        Self(
             listMeals: { context in
                 try await Self.guardCurrent(context, isCurrentSession: isCurrentSession)
                 return try await service.listMeals()
@@ -231,14 +233,14 @@ public struct MealsClient: Sendable {
             },
             isCurrentSession: isCurrentSession,
             timezoneIdentifier: timezoneIdentifier,
-            debounceNanoseconds: debounceNanoseconds
+            debounceNanoseconds: debounceNanoseconds,
         )
     }
 
     /// Main-actor-safe guard; no `MainActor.assumeIsolated` and no cached result.
     private static func guardCurrent(
         _ context: MealsRequestContext,
-        isCurrentSession: @MainActor @Sendable (String, UInt64) -> Bool
+        isCurrentSession: @MainActor @Sendable (String, UInt64) -> Bool,
     ) async throws {
         let current = await MainActor.run {
             isCurrentSession(context.accountID, context.generation)
@@ -255,7 +257,7 @@ public extension DependencyValues {
 }
 
 private enum MealsClientKey: DependencyKey {
-    // Fail closed: a host that forgets to wire the client must never send an RPC.
+    /// Fail closed: a host that forgets to wire the client must never send an RPC.
     static let liveValue: MealsClient = .init(
         listMeals: { _ in throw MealServiceError.unauthorized },
         getMeal: { _, _ in throw MealServiceError.unauthorized },
@@ -269,7 +271,7 @@ private enum MealsClientKey: DependencyKey {
         lastUsedPortion: { _, _, _, _ in throw MealServiceError.unauthorized },
         submitDraft: { _, _, _, _ in .failure(.unauthorized) },
         isCurrentSession: { _, _ in false },
-        timezoneIdentifier: { "UTC" }
+        timezoneIdentifier: { "UTC" },
     )
     static let testValue: MealsClient = liveValue
 }

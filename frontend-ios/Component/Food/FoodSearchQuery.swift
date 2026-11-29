@@ -12,7 +12,7 @@ public struct FoodSearchClient: Sendable {
     public static let unimplemented = Self(
         search: { _, _ in
             fatalError("Unimplemented: FoodSearchClient.search")
-        }
+        },
     )
 }
 
@@ -39,35 +39,35 @@ public struct FoodSearchQuery {
 
         public var query: String {
             switch self {
-            case .idle(let query, _, _),
-                 .debouncing(_, let query, _, _),
-                 .loading(_, let query, _, _),
-                 .loaded(_, let query, _, _),
-                 .failed(_, let query, _, _, _):
-                return query
+            case let .idle(query, _, _),
+                 let .debouncing(_, query, _, _),
+                 let .loading(_, query, _, _),
+                 let .loaded(_, query, _, _),
+                 let .failed(_, query, _, _, _):
+                query
             }
         }
 
         public var scope: SearchScopeOption {
             switch self {
-            case .idle(_, let scope, _),
-                 .debouncing(_, _, let scope, _),
-                 .loading(_, _, let scope, _),
-                 .loaded(_, _, let scope, _),
-                 .failed(_, _, let scope, _, _):
-                return scope
+            case let .idle(_, scope, _),
+                 let .debouncing(_, _, scope, _),
+                 let .loading(_, _, scope, _),
+                 let .loaded(_, _, scope, _),
+                 let .failed(_, _, scope, _, _):
+                scope
             }
         }
 
         public var results: [FoodSearchResult] {
             switch self {
-            case .idle(_, _, let results),
-                 .loaded(_, _, _, let results):
-                return results
-            case .debouncing(_, _, _, let previousResults),
-                 .loading(_, _, _, let previousResults),
-                 .failed(_, _, _, _, let previousResults):
-                return previousResults
+            case let .idle(_, _, results),
+                 let .loaded(_, _, _, results):
+                results
+            case let .debouncing(_, _, _, previousResults),
+                 let .loading(_, _, _, previousResults),
+                 let .failed(_, _, _, _, previousResults):
+                previousResults
             }
         }
     }
@@ -80,9 +80,18 @@ public struct FoodSearchQuery {
         public var phase: Phase
         public var selectedResultID: String?
 
-        public var query: String { phase.query }
-        public var scope: SearchScopeOption { phase.scope }
-        public var results: [FoodSearchResult] { phase.results }
+        public var query: String {
+            phase.query
+        }
+
+        public var scope: SearchScopeOption {
+            phase.scope
+        }
+
+        public var results: [FoodSearchResult] {
+            phase.results
+        }
+
         public var isSearching: Bool {
             switch phase {
             case .debouncing, .loading: true
@@ -95,21 +104,21 @@ public struct FoodSearchQuery {
             originMealSlot: MealSlot? = nil,
             query: String = "",
             scope: SearchScopeOption = .all,
-            sessionGeneration: UInt64
+            sessionGeneration: UInt64,
         ) {
             self.originDate = originDate
             self.originMealSlot = originMealSlot
             self.sessionGeneration = sessionGeneration
-            self.phase = .idle(query: query, scope: scope, results: [])
-            self.selectedResultID = nil
+            phase = .idle(query: query, scope: scope, results: [])
+            selectedResultID = nil
         }
 
-        internal init(
+        init(
             originDate: LocalDiaryDate,
             originMealSlot: MealSlot? = nil,
             phase: Phase,
             sessionGeneration: UInt64 = 0,
-            selectedResultID: String? = nil
+            selectedResultID: String? = nil,
         ) {
             self.originDate = originDate
             self.originMealSlot = originMealSlot
@@ -153,296 +162,298 @@ public struct FoodSearchQuery {
     }
 
     func handle(_ state: inout State, action: Action) -> Effect<Action> {
-            switch action {
-            case .queryChanged(let newQuery):
-                let trimmed = newQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard state.query != newQuery else { return .none }
+        switch action {
+        case let .queryChanged(newQuery):
+            let trimmed = newQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard state.query != newQuery else { return .none }
 
-                if state.scope == .barcode {
-                    state.phase = .idle(query: newQuery, scope: .barcode, results: [])
-                    state.selectedResultID = nil
-                    return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
-                }
-
-                if trimmed.isEmpty {
-                    state.phase = .idle(query: newQuery, scope: state.scope, results: [])
-                    state.selectedResultID = nil
-                    return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
-                }
-
-                let requestID = uuid()
-                let requestScope = state.scope
-                let previousResults = state.phase.results
-                state.phase = .debouncing(
-                    requestID: requestID,
-                    query: newQuery,
-                    scope: requestScope,
-                    previousResults: previousResults
-                )
+            if state.scope == .barcode {
+                state.phase = .idle(query: newQuery, scope: .barcode, results: [])
                 state.selectedResultID = nil
+                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+            }
 
-                return .merge(
-                    .cancel(id: CancelID.search),
-                    .run { send in
-                        do {
-                            try await clock.sleep(for: .nanoseconds(Self.debounceNanoseconds))
-                        } catch {
-                            return
-                        }
-                        await send(.searchDebounced(requestID: requestID, query: newQuery, scope: requestScope))
+            if trimmed.isEmpty {
+                state.phase = .idle(query: newQuery, scope: state.scope, results: [])
+                state.selectedResultID = nil
+                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+            }
+
+            let requestID = uuid()
+            let requestScope = state.scope
+            let previousResults = state.phase.results
+            state.phase = .debouncing(
+                requestID: requestID,
+                query: newQuery,
+                scope: requestScope,
+                previousResults: previousResults,
+            )
+            state.selectedResultID = nil
+
+            return .merge(
+                .cancel(id: CancelID.search),
+                .run { send in
+                    do {
+                        try await clock.sleep(for: .nanoseconds(Self.debounceNanoseconds))
+                    } catch {
+                        return
                     }
-                    .cancellable(id: CancelID.debounce, cancelInFlight: true)
-                )
-
-            case .searchSubmitted:
-                if state.scope == .barcode {
-                    state.phase = .idle(query: state.query, scope: .barcode, results: [])
-                    state.selectedResultID = nil
-                    return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+                    await send(.searchDebounced(requestID: requestID, query: newQuery, scope: requestScope))
                 }
+                .cancellable(id: CancelID.debounce, cancelInFlight: true),
+            )
 
-                let rawQuery = state.query
-                let normalizedQuery = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !normalizedQuery.isEmpty else {
-                    state.phase = .idle(query: state.query, scope: state.scope, results: [])
-                    state.selectedResultID = nil
-                    return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
-                }
-                guard let apiScope = state.scope.foodSearchScope else {
-                    state.phase = .idle(query: state.query, scope: state.scope, results: [])
-                    state.selectedResultID = nil
-                    return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
-                }
-
-                let requestID = uuid()
-                let requestScope = state.scope
-                let previousResults = state.phase.results
-                state.phase = .loading(
-                    requestID: requestID,
-                    query: rawQuery,
-                    scope: requestScope,
-                    previousResults: previousResults
-                )
+        case .searchSubmitted:
+            if state.scope == .barcode {
+                state.phase = .idle(query: state.query, scope: .barcode, results: [])
                 state.selectedResultID = nil
+                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+            }
 
-                return .merge(
-                    .cancel(id: CancelID.debounce),
-                    .run { send in
-                        do {
-                            let items = try await foodSearchClient.search(normalizedQuery, apiScope)
-                            await send(.resultReceived(
-                                requestID: requestID,
-                                query: rawQuery,
-                                scope: requestScope,
-                                result: .success(items)
-                            ))
-                        } catch let error as FoodSearchServiceError {
-                            await send(.resultReceived(
-                                requestID: requestID,
-                                query: rawQuery,
-                                scope: requestScope,
-                                result: .failure(error)
-                            ))
-                        } catch {
-                            await send(.resultReceived(
-                                requestID: requestID,
-                                query: rawQuery,
-                                scope: requestScope,
-                                result: .failure(FoodSearchServiceError(foodSearchErrorMessage(error)))
-                            ))
-                        }
-                    }
-                    .cancellable(id: CancelID.search, cancelInFlight: true)
-                )
-
-            case .scopeChanged(let newScope):
-                guard newScope != state.scope else { return .none }
-
+            let rawQuery = state.query
+            let normalizedQuery = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !normalizedQuery.isEmpty else {
+                state.phase = .idle(query: state.query, scope: state.scope, results: [])
                 state.selectedResultID = nil
-                state.phase = .idle(query: state.query, scope: newScope, results: [])
-
-                if newScope == .barcode {
-                    return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
-                }
-
-                let rawQuery = state.query
-                let normalizedQuery = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !normalizedQuery.isEmpty else {
-                    if newScope == .all || newScope == .history {
-                        // Recents are owned by a separate component; catalog state
-                        // simply becomes idle for an empty query.
-                    }
-                    return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
-                }
-                guard let apiScope = newScope.foodSearchScope else {
-                    return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
-                }
-
-                let requestID = uuid()
-                let previousResults = state.phase.results
-                state.phase = .loading(
-                    requestID: requestID,
-                    query: rawQuery,
-                    scope: newScope,
-                    previousResults: previousResults
-                )
-
-                return .merge(
-                    .cancel(id: CancelID.debounce),
-                    .run { send in
-                        do {
-                            let items = try await foodSearchClient.search(normalizedQuery, apiScope)
-                            await send(.resultReceived(
-                                requestID: requestID,
-                                query: rawQuery,
-                                scope: newScope,
-                                result: .success(items)
-                            ))
-                        } catch let error as FoodSearchServiceError {
-                            await send(.resultReceived(
-                                requestID: requestID,
-                                query: rawQuery,
-                                scope: newScope,
-                                result: .failure(error)
-                            ))
-                        } catch {
-                            await send(.resultReceived(
-                                requestID: requestID,
-                                query: rawQuery,
-                                scope: newScope,
-                                result: .failure(FoodSearchServiceError(foodSearchErrorMessage(error)))
-                            ))
-                        }
-                    }
-                    .cancellable(id: CancelID.search, cancelInFlight: true)
-                )
-
-            case .updateContext(let date, let mealSlot):
-                guard state.originDate != date || state.originMealSlot != mealSlot else {
-                    return .none
-                }
-                state.originDate = date
-                state.originMealSlot = mealSlot
+                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+            }
+            guard let apiScope = state.scope.foodSearchScope else {
+                state.phase = .idle(query: state.query, scope: state.scope, results: [])
                 state.selectedResultID = nil
-                if state.scope != .barcode, state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    state.phase = .idle(query: state.query, scope: state.scope, results: [])
-                }
-                return .none
+                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+            }
 
-            case .selectResult(let id):
-                guard state.results.contains(where: { $0.id == id }) else { return .none }
-                state.selectedResultID = id
-                return .send(.delegate(.selectedFood(
-                    id: id,
-                    date: state.originDate,
-                    mealSlot: state.originMealSlot,
-                    generation: state.sessionGeneration
-                )))
+            let requestID = uuid()
+            let requestScope = state.scope
+            let previousResults = state.phase.results
+            state.phase = .loading(
+                requestID: requestID,
+                query: rawQuery,
+                scope: requestScope,
+                previousResults: previousResults,
+            )
+            state.selectedResultID = nil
 
-            case .searchDebounced(let requestID, let query, let scope):
-                guard case .debouncing(let currentRequestID, let currentQuery, let currentScope, _) = state.phase,
-                      currentRequestID == requestID,
-                      currentQuery == query,
-                      currentScope == scope else {
-                    return .none
-                }
-                guard scope != .barcode else {
-                    state.phase = .idle(query: query, scope: .barcode, results: [])
-                    return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
-                }
-                let rawQuery = query
-                let normalizedQuery = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !normalizedQuery.isEmpty else {
-                    state.phase = .idle(query: query, scope: scope, results: [])
-                    return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
-                }
-                guard let apiScope = scope.foodSearchScope else {
-                    state.phase = .idle(query: query, scope: scope, results: [])
-                    return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
-                }
-
-                let previousResults = state.phase.results
-                state.phase = .loading(
-                    requestID: requestID,
-                    query: rawQuery,
-                    scope: scope,
-                    previousResults: previousResults
-                )
-                state.selectedResultID = nil
-
-                return .run { send in
+            return .merge(
+                .cancel(id: CancelID.debounce),
+                .run { send in
                     do {
                         let items = try await foodSearchClient.search(normalizedQuery, apiScope)
                         await send(.resultReceived(
                             requestID: requestID,
                             query: rawQuery,
-                            scope: scope,
-                            result: .success(items)
+                            scope: requestScope,
+                            result: .success(items),
                         ))
                     } catch let error as FoodSearchServiceError {
                         await send(.resultReceived(
                             requestID: requestID,
                             query: rawQuery,
-                            scope: scope,
-                            result: .failure(error)
+                            scope: requestScope,
+                            result: .failure(error),
                         ))
                     } catch {
                         await send(.resultReceived(
                             requestID: requestID,
                             query: rawQuery,
-                            scope: scope,
-                            result: .failure(FoodSearchServiceError(foodSearchErrorMessage(error)))
+                            scope: requestScope,
+                            result: .failure(FoodSearchServiceError(foodSearchErrorMessage(error))),
                         ))
                     }
                 }
-                .cancellable(id: CancelID.search, cancelInFlight: true)
+                .cancellable(id: CancelID.search, cancelInFlight: true),
+            )
 
-            case .resultReceived(let requestID, let query, let scope, let result):
-                guard case .loading(let loadingRequestID, let loadingQuery, let loadingScope, let previousResults) = state.phase,
-                      loadingRequestID == requestID,
-                      loadingQuery == query,
-                      loadingScope == scope else {
-                    return .none
+        case let .scopeChanged(newScope):
+            guard newScope != state.scope else { return .none }
+
+            state.selectedResultID = nil
+            state.phase = .idle(query: state.query, scope: newScope, results: [])
+
+            if newScope == .barcode {
+                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+            }
+
+            let rawQuery = state.query
+            let normalizedQuery = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !normalizedQuery.isEmpty else {
+                if newScope == .all || newScope == .history {
+                    // Recents are owned by a separate component; catalog state
+                    // simply becomes idle for an empty query.
                 }
+                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+            }
+            guard let apiScope = newScope.foodSearchScope else {
+                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+            }
 
-                switch result {
-                case .success(let items):
-                    state.phase = .loaded(
-                        requestID: requestID,
-                        query: query,
-                        scope: scope,
-                        results: items
-                    )
-                    state.selectedResultID = nil
-                    return .none
+            let requestID = uuid()
+            let previousResults = state.phase.results
+            state.phase = .loading(
+                requestID: requestID,
+                query: rawQuery,
+                scope: newScope,
+                previousResults: previousResults,
+            )
 
-                case .failure(let error):
-                    if isCancelledFoodSearchError(error as Error) {
-                        state.phase = .idle(query: query, scope: scope, results: [])
-                        state.selectedResultID = nil
-                        return .none
+            return .merge(
+                .cancel(id: CancelID.debounce),
+                .run { send in
+                    do {
+                        let items = try await foodSearchClient.search(normalizedQuery, apiScope)
+                        await send(.resultReceived(
+                            requestID: requestID,
+                            query: rawQuery,
+                            scope: newScope,
+                            result: .success(items),
+                        ))
+                    } catch let error as FoodSearchServiceError {
+                        await send(.resultReceived(
+                            requestID: requestID,
+                            query: rawQuery,
+                            scope: newScope,
+                            result: .failure(error),
+                        ))
+                    } catch {
+                        await send(.resultReceived(
+                            requestID: requestID,
+                            query: rawQuery,
+                            scope: newScope,
+                            result: .failure(FoodSearchServiceError(foodSearchErrorMessage(error))),
+                        ))
                     }
-
-                    if isUnauthorizedFoodSearchError(error as Error) {
-                        state.phase = .idle(query: "", scope: scope, results: [])
-                        state.selectedResultID = nil
-                        return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
-                    }
-
-                    let message = foodSearchErrorMessage(error as Error)
-                    state.phase = .failed(
-                        requestID: requestID,
-                        query: query,
-                        scope: scope,
-                        message: message.isEmpty ? String(localized: "search.error.generic") : message,
-                        previousResults: previousResults
-                    )
-                    state.selectedResultID = nil
-                    return .none
                 }
+                .cancellable(id: CancelID.search, cancelInFlight: true),
+            )
 
-            case .delegate:
+        case let .updateContext(date, mealSlot):
+            guard state.originDate != date || state.originMealSlot != mealSlot else {
                 return .none
             }
+            state.originDate = date
+            state.originMealSlot = mealSlot
+            state.selectedResultID = nil
+            if state.scope != .barcode, state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                state.phase = .idle(query: state.query, scope: state.scope, results: [])
+            }
+            return .none
+
+        case let .selectResult(id):
+            guard state.results.contains(where: { $0.id == id }) else { return .none }
+            state.selectedResultID = id
+            return .send(.delegate(.selectedFood(
+                id: id,
+                date: state.originDate,
+                mealSlot: state.originMealSlot,
+                generation: state.sessionGeneration,
+            )))
+
+        case let .searchDebounced(requestID, query, scope):
+            guard case let .debouncing(currentRequestID, currentQuery, currentScope, _) = state.phase,
+                  currentRequestID == requestID,
+                  currentQuery == query,
+                  currentScope == scope
+            else {
+                return .none
+            }
+            guard scope != .barcode else {
+                state.phase = .idle(query: query, scope: .barcode, results: [])
+                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+            }
+            let rawQuery = query
+            let normalizedQuery = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !normalizedQuery.isEmpty else {
+                state.phase = .idle(query: query, scope: scope, results: [])
+                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+            }
+            guard let apiScope = scope.foodSearchScope else {
+                state.phase = .idle(query: query, scope: scope, results: [])
+                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
+            }
+
+            let previousResults = state.phase.results
+            state.phase = .loading(
+                requestID: requestID,
+                query: rawQuery,
+                scope: scope,
+                previousResults: previousResults,
+            )
+            state.selectedResultID = nil
+
+            return .run { send in
+                do {
+                    let items = try await foodSearchClient.search(normalizedQuery, apiScope)
+                    await send(.resultReceived(
+                        requestID: requestID,
+                        query: rawQuery,
+                        scope: scope,
+                        result: .success(items),
+                    ))
+                } catch let error as FoodSearchServiceError {
+                    await send(.resultReceived(
+                        requestID: requestID,
+                        query: rawQuery,
+                        scope: scope,
+                        result: .failure(error),
+                    ))
+                } catch {
+                    await send(.resultReceived(
+                        requestID: requestID,
+                        query: rawQuery,
+                        scope: scope,
+                        result: .failure(FoodSearchServiceError(foodSearchErrorMessage(error))),
+                    ))
+                }
+            }
+            .cancellable(id: CancelID.search, cancelInFlight: true)
+
+        case let .resultReceived(requestID, query, scope, result):
+            guard case let .loading(loadingRequestID, loadingQuery, loadingScope, previousResults) = state.phase,
+                  loadingRequestID == requestID,
+                  loadingQuery == query,
+                  loadingScope == scope
+            else {
+                return .none
+            }
+
+            switch result {
+            case let .success(items):
+                state.phase = .loaded(
+                    requestID: requestID,
+                    query: query,
+                    scope: scope,
+                    results: items,
+                )
+                state.selectedResultID = nil
+                return .none
+
+            case let .failure(error):
+                if isCancelledFoodSearchError(error as Error) {
+                    state.phase = .idle(query: query, scope: scope, results: [])
+                    state.selectedResultID = nil
+                    return .none
+                }
+
+                if isUnauthorizedFoodSearchError(error as Error) {
+                    state.phase = .idle(query: "", scope: scope, results: [])
+                    state.selectedResultID = nil
+                    return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
+                }
+
+                let message = foodSearchErrorMessage(error as Error)
+                state.phase = .failed(
+                    requestID: requestID,
+                    query: query,
+                    scope: scope,
+                    message: message.isEmpty ? String(localized: "search.error.generic") : message,
+                    previousResults: previousResults,
+                )
+                state.selectedResultID = nil
+                return .none
+            }
+
+        case .delegate:
+            return .none
+        }
     }
 }

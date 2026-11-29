@@ -16,7 +16,7 @@ public struct FoodSearchResult: Equatable, Identifiable, Sendable {
         barcode: String? = nil,
         name: String,
         brand: String? = nil,
-        categories: [String] = []
+        categories: [String] = [],
     ) {
         self.id = id
         self.source = source
@@ -27,7 +27,9 @@ public struct FoodSearchResult: Equatable, Identifiable, Sendable {
         self.categories = categories
     }
 
-    public var displayName: String { name }
+    public var displayName: String {
+        name
+    }
 }
 
 public struct FoodSearchResults: Equatable, Sendable {
@@ -49,7 +51,7 @@ public enum SearchLoadState: Equatable, Sendable {
 
 public extension SearchLoadState {
     var results: [FoodSearchResult] {
-        guard case .loaded(let loaded) = self else { return [] }
+        guard case let .loaded(loaded) = self else { return [] }
         return loaded.items
     }
 }
@@ -70,19 +72,19 @@ public enum SearchScopeOption: String, CaseIterable, Sendable {
 
     public var foodSearchScope: FoodSearchScope? {
         switch self {
-        case .all: return .all
-        case .history: return .history
-        case .custom: return .custom
-        case .barcode: return nil
+        case .all: .all
+        case .history: .history
+        case .custom: .custom
+        case .barcode: nil
         }
     }
 
     public var title: String {
         switch self {
-        case .all: return String(localized: "search.scope.all")
-        case .history: return String(localized: "search.scope.history")
-        case .custom: return String(localized: "search.scope.custom")
-        case .barcode: return String(localized: "search.scope.barcode")
+        case .all: String(localized: "search.scope.all")
+        case .history: String(localized: "search.scope.history")
+        case .custom: String(localized: "search.scope.custom")
+        case .barcode: String(localized: "search.scope.barcode")
         }
     }
 }
@@ -91,14 +93,14 @@ public protocol FoodSearchHistoryServicing: Sendable {
     func recentItems(
         from: LocalDiaryDate,
         to: LocalDiaryDate,
-        mealSlot: MealSlot?
+        mealSlot: MealSlot?,
     ) async throws -> [RecentLogItem]
     func categorySuggestions(query: String, limit: Int) async throws -> [CategorySuggestion]
     func lookupBarcode(_ barcode: String) async throws -> BarcodeLookup
 }
 
 public extension FoodSearchHistoryServicing {
-    func categorySuggestions(query: String, limit: Int) async throws -> [CategorySuggestion] {
+    func categorySuggestions(query _: String, limit _: Int) async throws -> [CategorySuggestion] {
         []
     }
 }
@@ -141,14 +143,14 @@ public func isCancelledFoodSearchError(_ error: Error) -> Bool {
 }
 
 public func foodSearchErrorMessage(_ error: Error) -> String {
-    let rawMessage: String
-    if let serviceError = error as? FoodSearchServiceError {
-        rawMessage = serviceError.message
+    let rawMessage: String = if let serviceError = error as? FoodSearchServiceError {
+        serviceError.message
     } else if let apiError = error as? CalCoAPIError,
-              let message = apiError.payload?.message {
-        rawMessage = message
+              let message = apiError.payload?.message
+    {
+        message
     } else {
-        rawMessage = (error as NSError).localizedDescription
+        (error as NSError).localizedDescription
     }
     return rawMessage.trimmingCharacters(in: .whitespacesAndNewlines)
 }

@@ -34,7 +34,7 @@ public struct FileLogSubmissionPersistence: LogSubmissionPersisting {
         } else {
             let support = FileManager.default.urls(
                 for: .applicationSupportDirectory,
-                in: .userDomainMask
+                in: .userDomainMask,
             ).first ?? FileManager.default.temporaryDirectory
             self.directoryURL = support
                 .appendingPathComponent("CalCo", isDirectory: true)
@@ -53,14 +53,14 @@ public struct FileLogSubmissionPersistence: LogSubmissionPersisting {
         let url = fileURL(accountID: accountID)
         try data.write(to: url, options: [.atomic])
         #if os(iOS)
-        try? FileManager.default.setAttributes(
-            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-            ofItemAtPath: url.path
-        )
+            try? FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                ofItemAtPath: url.path,
+            )
         #endif
     }
 
-    public func quarantine(accountID: String, reason: String) {
+    public func quarantine(accountID: String, reason _: String) {
         let url = fileURL(accountID: accountID)
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         let suffix = UUID().uuidString.lowercased()
@@ -72,7 +72,7 @@ public struct FileLogSubmissionPersistence: LogSubmissionPersisting {
     private func createDirectoryIfNeeded() throws {
         try FileManager.default.createDirectory(
             at: directoryURL,
-            withIntermediateDirectories: true
+            withIntermediateDirectories: true,
         )
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -130,7 +130,7 @@ public final class LogSubmissionStore: ObservableObject {
 
     public init(
         persistence: any LogSubmissionPersisting = FileLogSubmissionPersistence(),
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
     ) {
         self.persistence = persistence
         self.now = now
@@ -158,7 +158,7 @@ public final class LogSubmissionStore: ObservableObject {
     public func unresolved(
         accountID: String,
         foodID: String,
-        date: LocalDiaryDate
+        date: LocalDiaryDate,
     ) -> [PendingLogSubmission] {
         entries(accountID: accountID).filter {
             guard !retryBlockedIDs.contains($0.id) else { return false }
@@ -202,7 +202,7 @@ public final class LogSubmissionStore: ObservableObject {
         foodName: String,
         draft: LogSubmissionDraft,
         request: FoodLogCreateRequest,
-        body: Data
+        body: Data,
     ) throws -> PendingLogSubmission {
         guard !accountID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw LogSubmissionStoreError.invalidAccount
@@ -233,7 +233,7 @@ public final class LogSubmissionStore: ObservableObject {
             state: .inFlight,
             attemptCount: 0,
             createdAt: timestamp,
-            updatedAt: timestamp
+            updatedAt: timestamp,
         )
         entries.append(entry)
         try persistAndCache(entries, accountID: accountID)
@@ -273,7 +273,7 @@ public final class LogSubmissionStore: ObservableObject {
         accountID: String,
         status: Int?,
         message: String,
-        retryAfterSeconds: Int? = nil
+        retryAfterSeconds: Int? = nil,
     ) throws {
         defer { liveSubmissionIDs.remove(id) }
         try update(id: id, accountID: accountID) { entry in
@@ -296,7 +296,7 @@ public final class LogSubmissionStore: ObservableObject {
         logID: String?,
         date: LocalDiaryDate,
         mealSlot: MealSlot?,
-        replayed: Bool
+        replayed: Bool,
     ) throws {
         defer { liveSubmissionIDs.remove(id) }
         try update(id: id, accountID: accountID) { entry in
@@ -320,7 +320,7 @@ public final class LogSubmissionStore: ObservableObject {
         id: String,
         accountID: String,
         status: Int?,
-        message: String
+        message: String,
     ) throws {
         defer { liveSubmissionIDs.remove(id) }
         try update(id: id, accountID: accountID) { entry in
@@ -368,7 +368,7 @@ public final class LogSubmissionStore: ObservableObject {
         accountID: String,
         foodID: String,
         date: LocalDiaryDate,
-        reason: String
+        reason: String,
     ) throws -> [PendingLogSubmission] {
         guard !accountID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw LogSubmissionStoreError.invalidAccount
@@ -390,7 +390,7 @@ public final class LogSubmissionStore: ObservableObject {
         accountID: String,
         foodID: String,
         date: LocalDiaryDate,
-        reason: String
+        reason: String,
     ) throws -> [PendingLogSubmission] {
         guard !accountID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw LogSubmissionStoreError.invalidAccount
@@ -407,7 +407,7 @@ public final class LogSubmissionStore: ObservableObject {
     private static func unresolvedMatches(
         in entries: [PendingLogSubmission],
         foodID: String,
-        date: LocalDiaryDate
+        date: LocalDiaryDate,
     ) -> [PendingLogSubmission] {
         entries.filter { entry in
             entry.draft.foodID == foodID
@@ -422,7 +422,7 @@ public final class LogSubmissionStore: ObservableObject {
         entries: [PendingLogSubmission],
         matching: [PendingLogSubmission],
         accountID: String,
-        reason: String
+        reason: String,
     ) throws -> [PendingLogSubmission] {
         guard !matching.isEmpty else { return [] }
         let matchingIDs = Set(matching.map(\.id))
@@ -479,7 +479,7 @@ public final class LogSubmissionStore: ObservableObject {
             data = try persistence.load(accountID: accountID)
         } catch {
             let failure = LogSubmissionStoreError.unreadableJournal(
-                error.localizedDescription
+                error.localizedDescription,
             )
             unreadableAccounts[accountID] = failure
             throw failure
@@ -489,13 +489,14 @@ public final class LogSubmissionStore: ObservableObject {
             return []
         }
         if let probe = try? JSONDecoder().decode(EnvelopeSchemaProbe.self, from: data),
-           probe.schemaVersion > 1 {
+           probe.schemaVersion > 1
+        {
             // A journal written by a newer build may contain multi-item
             // operations that cannot be replayed by this legacy single-log
             // journal. Quarantine it instead of replaying or overwriting it.
             persistence.quarantine(
                 accountID: accountID,
-                reason: "unsupported-newer-schema-\(probe.schemaVersion)"
+                reason: "unsupported-newer-schema-\(probe.schemaVersion)",
             )
             cache[accountID] = []
             return []
@@ -508,7 +509,7 @@ public final class LogSubmissionStore: ObservableObject {
         else {
             persistence.quarantine(accountID: accountID, reason: "invalid-envelope")
             let failure = LogSubmissionStoreError.unreadableJournal(
-                "The pending submission journal was quarantined."
+                "The pending submission journal was quarantined.",
             )
             unreadableAccounts[accountID] = failure
             throw failure
@@ -536,7 +537,7 @@ public final class LogSubmissionStore: ObservableObject {
     private func update(
         id: String,
         accountID: String,
-        mutate: (inout PendingLogSubmission) -> Void
+        mutate: (inout PendingLogSubmission) -> Void,
     ) throws {
         var entries = try loadEntries(accountID: accountID)
         guard let index = entries.firstIndex(where: { $0.id == id }) else {
@@ -550,7 +551,7 @@ public final class LogSubmissionStore: ObservableObject {
     /// notification so observers never read the previous entry state.
     private func persistAndCache(
         _ entries: [PendingLogSubmission],
-        accountID: String
+        accountID: String,
     ) throws {
         let previous = cache[accountID]
         cache[accountID] = entries
@@ -580,7 +581,7 @@ public final class LogSubmissionStore: ObservableObject {
               !entry.idempotencyKey.isEmpty,
               entry.idempotencyKey.count <= 128,
               !entry.idempotencyKey.unicodeScalars.contains(
-                where: CharacterSet.controlCharacters.contains
+                  where: CharacterSet.controlCharacters.contains,
               ),
               entry.requestPath == "/api/logs"
         else { return false }

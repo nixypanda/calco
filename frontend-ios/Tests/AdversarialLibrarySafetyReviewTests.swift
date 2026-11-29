@@ -1,7 +1,6 @@
+@testable import CalCo
 import ComposableArchitecture
 import XCTest
-
-@testable import CalCo
 
 /// Migration of the retired `AdHocLogViewModel` adversarial-safety harness.
 /// The same three invariants are now exercised on `FoodLogCreateAdHoc` with the
@@ -18,7 +17,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
         RequestContext(
             accountID: accountID,
             generation: generation,
-            presentationID: presentationID
+            presentationID: presentationID,
         )
     }
 
@@ -52,7 +51,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
     private func draft(
         unit: String = "plate",
         grams: String = "350",
-        kcalPer100g: String = "100"
+        kcalPer100g: String = "100",
     ) throws -> AssistantReviewedDraft {
         try AssistantReviewedDraft(
             purpose: .adHocLog,
@@ -65,20 +64,20 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
                     .init(code: "CARBS_G", amountPer100g: "10"),
                     .init(code: "FAT_G", amountPer100g: "2"),
                 ],
-                servings: [.init(unit: unit, gramsPerUnit: grams)]
+                servings: [.init(unit: unit, gramsPerUnit: grams)],
             ),
             suggestedLog: AssistantSuggestedLog(
-                amount: "1", unit: unit, totalWeightGrams: grams
+                amount: "1", unit: unit, totalWeightGrams: grams,
             ),
-            warnings: []
+            warnings: [],
         )
     }
 
     private func store(
-        draft: AssistantReviewedDraft
+        draft: AssistantReviewedDraft,
     ) -> TestStore<FoodLogCreateAdHoc.State, FoodLogCreateAdHoc.Action> {
         let definitions = LibraryTestFixtures.definitions
-        let reviewID = self.reviewID
+        let reviewID = reviewID
         return TestStore(
             initialState: FoodLogCreateAdHoc.State(
                 accountID: accountID,
@@ -86,8 +85,8 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
                 today: date,
                 logContext: LibraryLogContext(date: date, mealSlot: .lunch),
                 presentationID: presentationID,
-                assistantDraft: draft
-            )
+                assistantDraft: draft,
+            ),
         ) {
             FoodLogCreateAdHoc()
         } withDependencies: {
@@ -97,10 +96,10 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
                 create: { _, _ in "new-food" },
                 log: LibraryLogClient(
                     submit: { _, _, _, _, _, completion in completion(.success([])) },
-                    isCurrentOwner: { _, _ in true }
+                    isCurrentOwner: { _, _ in true },
                 ),
                 timeZoneIdentifier: { "Asia/Kolkata" },
-                makeID: { reviewID }
+                makeID: { reviewID },
             )
             $0.uuid = .incrementing
         }
@@ -111,7 +110,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
         unit: String,
         weightText: String,
         weight: Decimal,
-        nutrients: [NutrientAmountValue]
+        nutrients: [NutrientAmountValue],
     ) async throws {
         let definitions = LibraryTestFixtures.definitions
         await store.send(.load) {
@@ -127,8 +126,8 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
             context: reviewContext,
             result: .success(FoodLogCreateAdHoc.LoadPayload(
                 definitions: definitions,
-                units: [ProductUnit(code: "g", name: "Gram", kind: "mass")]
-            ))
+                units: [ProductUnit(code: "g", name: "Gram", kind: "mass")],
+            )),
         )) {
             $0.loadRequestID = nil
             $0.loadPhase = .loaded
@@ -139,7 +138,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
             ]
             $0.nutrientEditor = NutrientEditorState(
                 definitions: definitions,
-                initial: nutrients
+                initial: nutrients,
             )
             $0.name = "Curry"
             $0.brand = ""
@@ -167,7 +166,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
                 NutrientAmountValue(code: "ENERGY_KCAL", amount: "350", unit: "kcal"),
                 NutrientAmountValue(code: "FAT_G", amount: "7", unit: "g"),
                 NutrientAmountValue(code: "PROTEIN_G", amount: "14", unit: "g"),
-            ]
+            ],
         )
         let customFood = CustomFoodWriteRequest(
             name: "Curry",
@@ -183,7 +182,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
                 CustomFoodNutrientWrite(code: "CARBS_G", amountPer100g: 10),
                 CustomFoodNutrientWrite(code: "FAT_G", amountPer100g: 2),
             ],
-            servings: []
+            servings: [],
         )
         let intent = SavedFoodLogIntent(
             date: date,
@@ -191,7 +190,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
             amount: "350",
             unit: "g",
             notes: nil,
-            timeZone: "Asia/Kolkata"
+            timeZone: "Asia/Kolkata",
         )
         return AdHocReview(
             id: reviewID,
@@ -203,37 +202,37 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
             mealSlot: .lunch,
             draft: draft,
             customFood: customFood,
-            logIntent: intent
+            logIntent: intent,
         )
     }
 
     /// Old `testAssistantSuggestedServingUnitIsSelectableInAdHocEditor`.
     func testAssistantSuggestedServingUnitIsSelectableInAdHocEditor() async throws {
-        let store = store(draft: try draft(unit: "plate"))
+        let store = try store(draft: draft(unit: "plate"))
         try await finishLoad(
             store,
             unit: "plate",
             weightText: "350",
             weight: Decimal(350),
-            nutrients: plateNutrients
+            nutrients: plateNutrients,
         )
 
         XCTAssertEqual(store.state.unit, "plate")
         XCTAssertTrue(
             store.state.units.contains { $0.code == "plate" },
-            "the unit picker must represent the assistant's serving unit"
+            "the unit picker must represent the assistant's serving unit",
         )
     }
 
     /// Old `testAssistantUnitChangeToGramsMustNotCorruptPer100g`.
     func testAssistantUnitChangeToGramsPreservesPer100g() async throws {
-        let store = store(draft: try draft(unit: "plate"))
+        let store = try store(draft: draft(unit: "plate"))
         try await finishLoad(
             store,
             unit: "plate",
             weightText: "350",
             weight: Decimal(350),
-            nutrients: plateNutrients
+            nutrients: plateNutrients,
         )
 
         await store.send(.unitChanged("g")) {
@@ -264,13 +263,13 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
 
     /// Old `testAssistantAmountChangeScalesAbsoluteNutrients`.
     func testAssistantAmountChangeScalesAbsoluteNutrients() async throws {
-        let store = store(draft: try draft(unit: "bowl", grams: "300"))
+        let store = try store(draft: draft(unit: "bowl", grams: "300"))
         try await finishLoad(
             store,
             unit: "bowl",
             weightText: "300",
             weight: Decimal(300),
-            nutrients: bowlNutrients
+            nutrients: bowlNutrients,
         )
 
         XCTAssertEqual(store.state.nutrientEditor.amount(for: "ENERGY_KCAL"), "300")
@@ -281,7 +280,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
             $0.assistantServingGrams = ["bowl": Decimal(300)]
             $0.nutrientEditor = NutrientEditorState(
                 definitions: LibraryTestFixtures.definitions,
-                initial: self.doubledBowlNutrients
+                initial: self.doubledBowlNutrients,
             )
             $0.isDirty = true
             $0.formError = nil

@@ -9,7 +9,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .get,
             path: ["api", "diary-preferences"],
-            timeout: Self.diaryPreferencesTimeout
+            timeout: Self.diaryPreferencesTimeout,
         )
         return try await send(request, as: DiaryPreferences.self)
     }
@@ -20,7 +20,7 @@ public extension CalCoAPIClient {
             method: .put,
             path: ["api", "diary-preferences"],
             body: body,
-            timeout: Self.diaryPreferencesTimeout
+            timeout: Self.diaryPreferencesTimeout,
         )
         return try await send(request, as: DiaryPreferences.self)
     }

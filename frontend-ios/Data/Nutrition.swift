@@ -38,7 +38,7 @@ public struct NutritionSummary: Codable, Equatable, Hashable, Sendable {
         proteinG: String? = nil,
         carbsG: String? = nil,
         fatG: String? = nil,
-        fiberG: String? = nil
+        fiberG: String? = nil,
     ) {
         self.energyKcal = energyKcal
         self.proteinG = proteinG
@@ -79,26 +79,26 @@ public struct NutritionSummary: Codable, Equatable, Hashable, Sendable {
 
     public func amount(for code: String) -> String? {
         switch code {
-        case NutrientCodes.energyKcal: return energyKcal
-        case NutrientCodes.proteinG: return proteinG
-        case NutrientCodes.carbsG: return carbsG
-        case NutrientCodes.fatG: return fatG
-        case NutrientCodes.fiberG: return fiberG
-        default: return nil
+        case NutrientCodes.energyKcal: energyKcal
+        case NutrientCodes.proteinG: proteinG
+        case NutrientCodes.carbsG: carbsG
+        case NutrientCodes.fatG: fatG
+        case NutrientCodes.fiberG: fiberG
+        default: nil
         }
     }
 
     public static func from(nutrients: [NutrientAmountValue]) -> NutritionSummary {
         let byCode = Dictionary(
             nutrients.map { ($0.code, $0.amount) },
-            uniquingKeysWith: { first, _ in first }
+            uniquingKeysWith: { first, _ in first },
         )
         return NutritionSummary(
             energyKcal: byCode[NutrientCodes.energyKcal],
             proteinG: byCode[NutrientCodes.proteinG],
             carbsG: byCode[NutrientCodes.carbsG],
             fatG: byCode[NutrientCodes.fatG],
-            fiberG: byCode[NutrientCodes.fiberG]
+            fiberG: byCode[NutrientCodes.fiberG],
         )
     }
 
@@ -149,14 +149,15 @@ public enum NutritionMath {
 
     public static func servingGrams(
         quantity: NutritionQuantity,
-        servings: [ProductServing]
+        servings: [ProductServing],
     ) -> Double? {
         guard let amount = positiveAmount(quantity.amount) else { return nil }
         if quantity.unit == "g" {
             return amount
         }
         guard let serving = servings.first(where: { $0.unit == quantity.unit }),
-              let gramsPerUnit = positiveAmount(serving.gramsPerUnit) else {
+              let gramsPerUnit = positiveAmount(serving.gramsPerUnit)
+        else {
             return nil
         }
         return amount * gramsPerUnit
@@ -164,14 +165,14 @@ public enum NutritionMath {
 
     public static func scalePer100g(
         grams: Double,
-        nutrients: [NutrientAmountValue]
+        nutrients: [NutrientAmountValue],
     ) -> [NutrientAmountValue] {
         let factor = grams / 100
         return nutrients.map { nutrient in
             NutrientAmountValue(
                 code: nutrient.code,
                 amount: String(NutritionMath.safeAmount(nutrient.amount) * factor),
-                unit: nutrient.unit
+                unit: nutrient.unit,
             )
         }
     }
@@ -179,7 +180,7 @@ public enum NutritionMath {
     public static func nutrients(
         for quantity: NutritionQuantity,
         servings: [ProductServing],
-        nutrients: [NutrientAmountValue]
+        nutrients: [NutrientAmountValue],
     ) -> [NutrientAmountValue]? {
         guard let grams = servingGrams(quantity: quantity, servings: servings) else {
             return nil
@@ -190,11 +191,12 @@ public enum NutritionMath {
     public static func scaledSnapshot(
         savedQuantity: NutritionQuantity,
         currentQuantity: NutritionQuantity,
-        nutrients: [NutrientAmountValue]
+        nutrients: [NutrientAmountValue],
     ) -> [NutrientAmountValue]? {
         guard savedQuantity.unit == currentQuantity.unit,
               let savedAmount = positiveAmount(savedQuantity.amount),
-              let currentAmount = positiveAmount(currentQuantity.amount) else {
+              let currentAmount = positiveAmount(currentQuantity.amount)
+        else {
             return nil
         }
         let factor = currentAmount / savedAmount
@@ -202,7 +204,7 @@ public enum NutritionMath {
             NutrientAmountValue(
                 code: nutrient.code,
                 amount: String(NutritionMath.safeAmount(nutrient.amount) * factor),
-                unit: nutrient.unit
+                unit: nutrient.unit,
             )
         }
     }

@@ -18,7 +18,7 @@ public struct FoodAssistant {
             requestID: UUID,
             conversation: AssistantConversation,
             pendingUserMessageID: Int?,
-            pendingComposerText: String?
+            pendingComposerText: String?,
         )
         case failed(AssistantServiceError)
     }
@@ -31,7 +31,7 @@ public struct FoodAssistant {
     public enum StartOverConfirmation: Equatable, Sendable {
         case pending(
             messages: [AssistantTranscriptMessage],
-            draft: AssistantReviewedDraft?
+            draft: AssistantReviewedDraft?,
         )
     }
 
@@ -61,7 +61,7 @@ public struct FoodAssistant {
             composerText: String = "",
             composerError: String? = nil,
             startOverConfirmation: StartOverConfirmation? = nil,
-            nextMessageID: Int = 0
+            nextMessageID: Int = 0,
         ) {
             self.purpose = purpose
             self.initialBarcode = initialBarcode
@@ -77,19 +77,35 @@ public struct FoodAssistant {
         }
 
         public var isSending: Bool {
-            if case .sending = request { true } else { false }
+            if case .sending = request {
+                true
+            } else {
+                false
+            }
         }
 
         public var isEnabled: Bool {
-            if case .enabled = status { true } else { false }
+            if case .enabled = status {
+                true
+            } else {
+                false
+            }
         }
 
         public var reviewedDraft: AssistantReviewedDraft? {
-            if case .ready(let draft, _) = draft { draft } else { nil }
+            if case let .ready(draft, _) = draft {
+                draft
+            } else {
+                nil
+            }
         }
 
         public var isDraftAccepted: Bool {
-            if case .ready(_, let accepted) = draft { accepted } else { false }
+            if case let .ready(_, accepted) = draft {
+                accepted
+            } else {
+                false
+            }
         }
 
         public var isStartOverConfirmationPresented: Bool {
@@ -107,7 +123,7 @@ public struct FoodAssistant {
         }
 
         public var canRetryRequest: Bool {
-            guard case .failed(let error) = request else { return false }
+            guard case let .failed(error) = request else { return false }
             switch error {
             case .rateLimited, .providerUnavailable, .networkUnavailable, .timedOut, .server:
                 return true
@@ -141,7 +157,7 @@ public struct FoodAssistant {
         case acceptedReviewedDraft(
             purpose: AssistantDraftPurpose,
             sessionGeneration: UInt64,
-            draft: AssistantReviewedDraft
+            draft: AssistantReviewedDraft,
         )
         case sessionExpired(generation: UInt64)
     }
@@ -150,15 +166,15 @@ public struct FoodAssistant {
         public var status: @Sendable () async throws -> AssistantStatus
         public var requestDraft: @Sendable (
             _ purpose: AssistantDraftPurpose,
-            _ conversation: AssistantConversation
+            _ conversation: AssistantConversation,
         ) async throws -> AssistantDraftTurn
 
         public init(
             status: @escaping @Sendable () async throws -> AssistantStatus,
             requestDraft: @escaping @Sendable (
                 _ purpose: AssistantDraftPurpose,
-                _ conversation: AssistantConversation
-            ) async throws -> AssistantDraftTurn
+                _ conversation: AssistantConversation,
+            ) async throws -> AssistantDraftTurn,
         ) {
             self.status = status
             self.requestDraft = requestDraft
@@ -169,7 +185,7 @@ public struct FoodAssistant {
                 status: { try await service.assistantStatus() },
                 requestDraft: { purpose, conversation in
                     try await service.requestDraft(purpose: purpose, conversation: conversation)
-                }
+                },
             )
         }
     }
@@ -181,403 +197,414 @@ public struct FoodAssistant {
 
     public var body: some Reducer<State, Action> {
         Reduce { state, action in
-            self.handle(&state, action: action)
+            handle(&state, action: action)
         }
     }
 
     private func handle(_ state: inout State, action: Action) -> Effect<Action> {
         switch action {
-            case .loadStatus:
-                if case .loading = state.status { return .none }
-                let requestID = uuid()
-                state.status = .loading(requestID: requestID)
-                return .run { send in
-                    do {
-                        let status = try await assistantClient.status()
-                        await send(.statusCompleted(requestID, .success(status)))
-                    } catch {
-                        await send(.statusCompleted(
-                            requestID,
-                            .failure(Self.map(error))
-                        ))
-                    }
-                }
-                .cancellable(id: CancelID.status, cancelInFlight: true)
-
-            case .retryStatus:
-                if case .loading = state.status {
-                    state.status = .idle
-                }
-                return .send(.loadStatus)
-
-            case let .composerChanged(value):
-                state.composerText = value
-                state.composerError = nil
+        case .loadStatus:
+            if case .loading = state.status {
                 return .none
-
-            case .send:
-                guard state.canSend else { return .none }
-
-                let text = state.composerText
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else {
-                    state.composerError = AssistantConversationError.empty.message
-                    return .none
-                }
-                guard text.count <= AssistantConversationTurn.maximumMessageCharacters else {
-                    state.composerError = AssistantConversationError.messageTooLong.message
-                    return .none
-                }
-
-                let userTurn: AssistantConversationTurn
+            }
+            let requestID = uuid()
+            state.status = .loading(requestID: requestID)
+            return .run { send in
                 do {
-                    userTurn = try AssistantConversationTurn(role: .user, text: text)
-                } catch let error as AssistantConversationError {
-                    state.composerError = error.message
-                    return .none
+                    let status = try await assistantClient.status()
+                    await send(.statusCompleted(requestID, .success(status)))
                 } catch {
-                    state.composerError = AssistantConversationError.emptyMessage.message
-                    return .none
+                    await send(.statusCompleted(
+                        requestID,
+                        .failure(Self.map(error)),
+                    ))
                 }
+            }
+            .cancellable(id: CancelID.status, cancelInFlight: true)
 
-                var nextMessages = state.messages
-                let message = AssistantTranscriptMessage(
-                    id: state.nextMessageID,
-                    role: userTurn.role,
-                    text: userTurn.text
+        case .retryStatus:
+            if case .loading = state.status {
+                state.status = .idle
+            }
+            return .send(.loadStatus)
+
+        case let .composerChanged(value):
+            state.composerText = value
+            state.composerError = nil
+            return .none
+
+        case .send:
+            guard state.canSend else { return .none }
+
+            let text = state.composerText
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else {
+                state.composerError = AssistantConversationError.empty.message
+                return .none
+            }
+            guard text.count <= AssistantConversationTurn.maximumMessageCharacters else {
+                state.composerError = AssistantConversationError.messageTooLong.message
+                return .none
+            }
+
+            let userTurn: AssistantConversationTurn
+            do {
+                userTurn = try AssistantConversationTurn(role: .user, text: text)
+            } catch let error as AssistantConversationError {
+                state.composerError = error.message
+                return .none
+            } catch {
+                state.composerError = AssistantConversationError.emptyMessage.message
+                return .none
+            }
+
+            var nextMessages = state.messages
+            let message = AssistantTranscriptMessage(
+                id: state.nextMessageID,
+                role: userTurn.role,
+                text: userTurn.text,
+            )
+            nextMessages.append(message)
+
+            let conversation: AssistantConversation
+            do {
+                conversation = try AssistantConversation(
+                    turns: nextMessages.map {
+                        try AssistantConversationTurn(role: $0.role, text: $0.text)
+                    },
                 )
-                nextMessages.append(message)
+            } catch {
+                state.composerError = AssistantConversationError.tooManyTurns.message
+                return .none
+            }
 
-                let conversation: AssistantConversation
+            state.messages = nextMessages
+            state.composerText = ""
+            state.composerError = nil
+            state.draft = .none
+            state.nextMessageID += 1
+
+            let requestID = uuid()
+            let purpose = state.purpose
+            state.request = .sending(
+                requestID: requestID,
+                conversation: conversation,
+                pendingUserMessageID: message.id,
+                pendingComposerText: text,
+            )
+
+            return .run { send in
                 do {
-                    conversation = try AssistantConversation(
-                        turns: nextMessages.map {
-                            try AssistantConversationTurn(role: $0.role, text: $0.text)
-                        }
+                    let turn = try await assistantClient.requestDraft(
+                        purpose,
+                        conversation,
                     )
+                    await send(.requestCompleted(requestID, .success(turn)))
                 } catch {
-                    state.composerError = AssistantConversationError.tooManyTurns.message
+                    await send(.requestCompleted(
+                        requestID,
+                        .failure(Self.map(error)),
+                    ))
+                }
+            }
+            .cancellable(id: CancelID.request, cancelInFlight: true)
+
+        case .cancelRequest:
+            guard case let .sending(
+                _,
+                _,
+                pendingUserMessageID,
+                pendingComposerText,
+            ) = state.request else {
+                return .none
+            }
+            Self.restorePendingUserTurn(
+                state: &state,
+                pendingUserMessageID: pendingUserMessageID,
+                pendingComposerText: pendingComposerText,
+            )
+            state.request = .idle
+            return .cancel(id: CancelID.request)
+
+        case .retryRequest:
+            guard state.canRetryRequest, !state.isSending else { return .none }
+            guard let conversation = Self.currentConversation(state.messages) else {
+                state.request = .failed(.invalidInput(
+                    AssistantConversationError.tooManyTurns.message,
+                ))
+                return .none
+            }
+            let requestID = uuid()
+            let purpose = state.purpose
+            state.request = .sending(
+                requestID: requestID,
+                conversation: conversation,
+                pendingUserMessageID: nil,
+                pendingComposerText: nil,
+            )
+            return .run { send in
+                do {
+                    let turn = try await assistantClient.requestDraft(
+                        purpose,
+                        conversation,
+                    )
+                    await send(.requestCompleted(requestID, .success(turn)))
+                } catch {
+                    await send(.requestCompleted(
+                        requestID,
+                        .failure(Self.map(error)),
+                    ))
+                }
+            }
+            .cancellable(id: CancelID.request, cancelInFlight: true)
+
+        case let .requestCompleted(requestID, result):
+            guard case let .sending(
+                currentRequestID,
+                conversation,
+                pendingUserMessageID,
+                pendingComposerText,
+            ) = state.request,
+                currentRequestID == requestID
+            else {
+                return .none
+            }
+
+            state.request = .idle
+
+            switch result {
+            case let .success(turn):
+                Self.handleTurn(turn, state: &state)
+
+            case let .failure(error):
+                if case .sessionExpired = error {
+                    state.request = .failed(error)
+                    return .send(.delegate(.sessionExpired(
+                        generation: state.sessionGeneration,
+                    )))
+                }
+                if case .disabled = error {
+                    state.status = .disabled
                     return .none
                 }
+                state.request = .failed(error)
+            }
 
-                state.messages = nextMessages
-                state.composerText = ""
-                state.composerError = nil
-                state.draft = .none
-                state.nextMessageID += 1
+            _ = pendingUserMessageID
+            _ = pendingComposerText
+            _ = conversation
+            return .none
 
-                let requestID = uuid()
-                let purpose = state.purpose
-                state.request = .sending(
-                    requestID: requestID,
-                    conversation: conversation,
-                    pendingUserMessageID: message.id,
-                    pendingComposerText: text
-                )
+        case let .statusCompleted(requestID, result):
+            guard case let .loading(currentRequestID) = state.status,
+                  currentRequestID == requestID
+            else {
+                return .none
+            }
 
-                return .run { send in
-                    do {
-                        let turn = try await assistantClient.requestDraft(
-                            purpose,
-                            conversation
-                        )
-                        await send(.requestCompleted(requestID, .success(turn)))
-                    } catch {
-                        await send(.requestCompleted(
-                            requestID,
-                            .failure(Self.map(error))
-                        ))
+            switch result {
+            case let .success(status):
+                state.status = status.enabled ? .enabled(status) : .disabled
+
+            case let .failure(error):
+                if error.isCancelled {
+                    state.status = .idle
+                    return .none
+                }
+                if case .sessionExpired = error {
+                    state.status = .failed(error)
+                    var cancelRequest = false
+                    if case .sending = state.request {
+                        state.request = .failed(.sessionExpired)
+                        cancelRequest = true
                     }
+                    if cancelRequest {
+                        return .merge(
+                            .send(.delegate(.sessionExpired(
+                                generation: state.sessionGeneration,
+                            ))),
+                            .cancel(id: CancelID.request),
+                        )
+                    }
+                    return .send(.delegate(.sessionExpired(
+                        generation: state.sessionGeneration,
+                    )))
                 }
-                .cancellable(id: CancelID.request, cancelInFlight: true)
-
-            case .cancelRequest:
-                guard case let .sending(
-                    _,
-                    _,
-                    pendingUserMessageID,
-                    pendingComposerText
-                ) = state.request else {
+                if case .disabled = error {
+                    state.status = .disabled
                     return .none
                 }
+                state.status = .failed(error)
+            }
+
+            return .none
+
+        case .beginChanges:
+            guard case .ready = state.draft else { return .none }
+            state.draft = .none
+            var cancelRequest = false
+            if case .sending = state.request {
+                state.request = .idle
+                cancelRequest = true
+            } else {
+                state.request = .idle
+            }
+            return cancelRequest ? .cancel(id: CancelID.request) : .none
+
+        case .acceptDraft:
+            guard case .ready(let draft, false) = state.draft else { return .none }
+            state.draft = .ready(draft, accepted: true)
+            return .send(.delegate(.acceptedReviewedDraft(
+                purpose: state.purpose,
+                sessionGeneration: state.sessionGeneration,
+                draft: draft,
+            )))
+
+        case .resumeDraftReview:
+            if case .ready(let draft, true) = state.draft {
+                state.draft = .ready(draft, accepted: false)
+            }
+            return .none
+
+        case .requestStartOver:
+            guard state.canStartOver else { return .none }
+            state.startOverConfirmation = .pending(
+                messages: state.messages,
+                draft: state.reviewedDraft,
+            )
+            return .none
+
+        case .cancelStartOver:
+            state.startOverConfirmation = nil
+            return .none
+
+        case .confirmStartOver:
+            guard case let .pending(messages, draft) = state.startOverConfirmation else {
+                return .none
+            }
+            guard messages == state.messages, draft == state.reviewedDraft else {
+                state.startOverConfirmation = nil
+                return .none
+            }
+            state.startOverConfirmation = nil
+
+            var cancelRequest = false
+            if case let .sending(
+                _,
+                _,
+                pendingUserMessageID,
+                pendingComposerText,
+            ) = state.request {
                 Self.restorePendingUserTurn(
                     state: &state,
                     pendingUserMessageID: pendingUserMessageID,
-                    pendingComposerText: pendingComposerText
+                    pendingComposerText: pendingComposerText,
                 )
                 state.request = .idle
-                return .cancel(id: CancelID.request)
+                cancelRequest = true
+            }
 
-            case .retryRequest:
-                guard state.canRetryRequest, !state.isSending else { return .none }
-                guard let conversation = Self.currentConversation(state.messages) else {
-                    state.request = .failed(.invalidInput(
-                        AssistantConversationError.tooManyTurns.message
-                    ))
-                    return .none
-                }
-                let requestID = uuid()
-                let purpose = state.purpose
-                state.request = .sending(
-                    requestID: requestID,
-                    conversation: conversation,
-                    pendingUserMessageID: nil,
-                    pendingComposerText: nil
+            state.messages = []
+            state.composerText = ""
+            state.composerError = nil
+            state.draft = .none
+            state.nextMessageID = 0
+
+            return cancelRequest ? .cancel(id: CancelID.request) : .none
+
+        case .shutdown:
+            state.startOverConfirmation = nil
+
+            var cancelRequest = false
+            if case let .sending(
+                _,
+                _,
+                pendingUserMessageID,
+                pendingComposerText,
+            ) = state.request {
+                Self.restorePendingUserTurn(
+                    state: &state,
+                    pendingUserMessageID: pendingUserMessageID,
+                    pendingComposerText: pendingComposerText,
                 )
-                return .run { send in
-                    do {
-                        let turn = try await assistantClient.requestDraft(
-                            purpose,
-                            conversation
-                        )
-                        await send(.requestCompleted(requestID, .success(turn)))
-                    } catch {
-                        await send(.requestCompleted(
-                            requestID,
-                            .failure(Self.map(error))
-                        ))
-                    }
-                }
-                .cancellable(id: CancelID.request, cancelInFlight: true)
-
-            case let .requestCompleted(requestID, result):
-                guard case let .sending(
-                    currentRequestID,
-                    conversation,
-                    pendingUserMessageID,
-                    pendingComposerText
-                ) = state.request,
-                currentRequestID == requestID else {
-                    return .none
-                }
-
                 state.request = .idle
+                cancelRequest = true
+            }
 
-                switch result {
-                case let .success(turn):
-                    Self.handleTurn(turn, state: &state)
-
-                case let .failure(error):
-                    if case .sessionExpired = error {
-                        state.request = .failed(error)
-                        return .send(.delegate(.sessionExpired(
-                            generation: state.sessionGeneration
-                        )))
-                    }
-                    if case .disabled = error {
-                        state.status = .disabled
-                        return .none
-                    }
-                    state.request = .failed(error)
-                }
-
-                _ = pendingUserMessageID
-                _ = pendingComposerText
-                _ = conversation
-                return .none
-
-            case let .statusCompleted(requestID, result):
-                guard case .loading(let currentRequestID) = state.status,
-                      currentRequestID == requestID else {
-                    return .none
-                }
-
-                switch result {
-                case let .success(status):
-                    state.status = status.enabled ? .enabled(status) : .disabled
-
-                case let .failure(error):
-                    if error.isCancelled {
-                        state.status = .idle
-                        return .none
-                    }
-                    if case .sessionExpired = error {
-                        state.status = .failed(error)
-                        var cancelRequest = false
-                        if case .sending = state.request {
-                            state.request = .failed(.sessionExpired)
-                            cancelRequest = true
-                        }
-                        if cancelRequest {
-                            return .merge(
-                                .send(.delegate(.sessionExpired(
-                                    generation: state.sessionGeneration
-                                ))),
-                                .cancel(id: CancelID.request)
-                            )
-                        }
-                        return .send(.delegate(.sessionExpired(
-                            generation: state.sessionGeneration
-                        )))
-                    }
-                    if case .disabled = error {
-                        state.status = .disabled
-                        return .none
-                    }
-                    state.status = .failed(error)
-                }
-
-                return .none
-
-            case .beginChanges:
-                guard case .ready = state.draft else { return .none }
-                state.draft = .none
-                var cancelRequest = false
-                if case .sending = state.request {
-                    state.request = .idle
-                    cancelRequest = true
-                } else {
-                    state.request = .idle
-                }
-                return cancelRequest ? .cancel(id: CancelID.request) : .none
-
-            case .acceptDraft:
-                guard case .ready(let draft, false) = state.draft else { return .none }
-                state.draft = .ready(draft, accepted: true)
-                return .send(.delegate(.acceptedReviewedDraft(
-                    purpose: state.purpose,
-                    sessionGeneration: state.sessionGeneration,
-                    draft: draft
-                )))
-
-            case .resumeDraftReview:
-                if case .ready(let draft, true) = state.draft {
-                    state.draft = .ready(draft, accepted: false)
-                }
-                return .none
-
-            case .requestStartOver:
-                guard state.canStartOver else { return .none }
-                state.startOverConfirmation = .pending(
-                    messages: state.messages,
-                    draft: state.reviewedDraft
-                )
-                return .none
-
-            case .cancelStartOver:
-                state.startOverConfirmation = nil
-                return .none
-
-            case .confirmStartOver:
-                guard case let .pending(messages, draft) = state.startOverConfirmation else {
-                    return .none
-                }
-                guard messages == state.messages, draft == state.reviewedDraft else {
-                    state.startOverConfirmation = nil
-                    return .none
-                }
-                state.startOverConfirmation = nil
-
-                var cancelRequest = false
-                if case let .sending(
-                    _,
-                    _,
-                    pendingUserMessageID,
-                    pendingComposerText
-                ) = state.request {
-                    Self.restorePendingUserTurn(
-                        state: &state,
-                        pendingUserMessageID: pendingUserMessageID,
-                        pendingComposerText: pendingComposerText
-                    )
-                    state.request = .idle
-                    cancelRequest = true
-                }
-
-                state.messages = []
-                state.composerText = ""
-                state.composerError = nil
-                state.draft = .none
-                state.nextMessageID = 0
-
-                return cancelRequest ? .cancel(id: CancelID.request) : .none
-
-            case .shutdown:
-                state.startOverConfirmation = nil
-
-                var cancelRequest = false
-                if case let .sending(
-                    _,
-                    _,
-                    pendingUserMessageID,
-                    pendingComposerText
-                ) = state.request {
-                    Self.restorePendingUserTurn(
-                        state: &state,
-                        pendingUserMessageID: pendingUserMessageID,
-                        pendingComposerText: pendingComposerText
-                    )
-                    state.request = .idle
-                    cancelRequest = true
-                }
-
-                var cancelStatus = false
-                if case .loading = state.status {
-                    state.status = .idle
-                    cancelStatus = true
-                }
-
-                var effects: [Effect<Action>] = []
-                if cancelRequest { effects.append(.cancel(id: CancelID.request)) }
-                if cancelStatus { effects.append(.cancel(id: CancelID.status)) }
-                if effects.isEmpty { return .none }
-                if effects.count == 1 { return effects[0] }
-                return .merge(effects[0], effects[1])
-
-            case .resetForSessionChange:
-                state.startOverConfirmation = nil
-
-                if case let .sending(
-                    _,
-                    _,
-                    pendingUserMessageID,
-                    pendingComposerText
-                ) = state.request {
-                    Self.restorePendingUserTurn(
-                        state: &state,
-                        pendingUserMessageID: pendingUserMessageID,
-                        pendingComposerText: pendingComposerText
-                    )
-                }
-
-                let cancelStatus: Bool
-                if case .loading = state.status {
-                    cancelStatus = true
-                } else {
-                    cancelStatus = false
-                }
-
+            var cancelStatus = false
+            if case .loading = state.status {
                 state.status = .idle
-                state.request = .idle
-                state.draft = .none
-                state.messages = []
-                state.composerText = ""
-                state.composerError = nil
-                state.nextMessageID = 0
+                cancelStatus = true
+            }
 
-                if cancelStatus {
-                    return .merge(
-                        .cancel(id: CancelID.request),
-                        .cancel(id: CancelID.status)
-                    )
-                }
-                return .cancel(id: CancelID.request)
-
-            case .delegate:
+            var effects: [Effect<Action>] = []
+            if cancelRequest {
+                effects.append(.cancel(id: CancelID.request))
+            }
+            if cancelStatus {
+                effects.append(.cancel(id: CancelID.status))
+            }
+            if effects.isEmpty {
                 return .none
             }
+            if effects.count == 1 {
+                return effects[0]
+            }
+            return .merge(effects[0], effects[1])
+
+        case .resetForSessionChange:
+            state.startOverConfirmation = nil
+
+            if case let .sending(
+                _,
+                _,
+                pendingUserMessageID,
+                pendingComposerText,
+            ) = state.request {
+                Self.restorePendingUserTurn(
+                    state: &state,
+                    pendingUserMessageID: pendingUserMessageID,
+                    pendingComposerText: pendingComposerText,
+                )
+            }
+
+            let cancelStatus = if case .loading = state.status {
+                true
+            } else {
+                false
+            }
+
+            state.status = .idle
+            state.request = .idle
+            state.draft = .none
+            state.messages = []
+            state.composerText = ""
+            state.composerError = nil
+            state.nextMessageID = 0
+
+            if cancelStatus {
+                return .merge(
+                    .cancel(id: CancelID.request),
+                    .cancel(id: CancelID.status),
+                )
+            }
+            return .cancel(id: CancelID.request)
+
+        case .delegate:
+            return .none
+        }
     }
 
     private static func handleTurn(
         _ turn: AssistantDraftTurn,
-        state: inout State
+        state: inout State,
     ) {
         switch turn {
-        case .needsClarification(let message):
+        case let .needsClarification(message):
             appendAssistant(message, state: &state)
             state.draft = .none
 
-        case .draftReady(let assistantMessage, let payload, let suggestedLog, let warnings):
+        case let .draftReady(assistantMessage, payload, suggestedLog, warnings):
             do {
                 let reviewed = try AssistantReviewedDraft(
                     purpose: state.purpose,
@@ -585,7 +612,7 @@ public struct FoodAssistant {
                     draft: payload,
                     suggestedLog: suggestedLog,
                     warnings: warnings,
-                    barcode: state.purpose == .customFood ? state.initialBarcode : nil
+                    barcode: state.purpose == .customFood ? state.initialBarcode : nil,
                 )
                 appendAssistant(assistantMessage, state: &state)
                 state.draft = .ready(reviewed, accepted: false)
@@ -599,11 +626,11 @@ public struct FoodAssistant {
 
     private static func appendAssistant(
         _ text: String,
-        state: inout State
+        state: inout State,
     ) {
         guard let turn = try? AssistantConversationTurn(
             role: .assistant,
-            text: text
+            text: text,
         ) else {
             return
         }
@@ -611,33 +638,34 @@ public struct FoodAssistant {
             AssistantTranscriptMessage(
                 id: state.nextMessageID,
                 role: turn.role,
-                text: turn.text
-            )
+                text: turn.text,
+            ),
         )
         state.nextMessageID += 1
     }
 
     private static func currentConversation(
-        _ messages: [AssistantTranscriptMessage]
+        _ messages: [AssistantTranscriptMessage],
     ) -> AssistantConversation? {
         try? AssistantConversation(
             turns: messages.map {
                 try AssistantConversationTurn(role: $0.role, text: $0.text)
-            }
+            },
         )
     }
 
     private static func restorePendingUserTurn(
         state: inout State,
         pendingUserMessageID: Int?,
-        pendingComposerText: String?
+        pendingComposerText: String?,
     ) {
         guard let pendingUserMessageID else { return }
         if let index = state.messages.firstIndex(where: { $0.id == pendingUserMessageID }) {
             state.messages.remove(at: index)
         }
         if state.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           let pendingComposerText {
+           let pendingComposerText
+        {
             state.composerText = pendingComposerText
         }
     }
@@ -656,9 +684,9 @@ public struct FoodAssistant {
                 return .timedOut
             case .network:
                 return .networkUnavailable
-            case .rateLimited(let seconds):
+            case let .rateLimited(seconds):
                 return .rateLimited(retryAfterSeconds: seconds)
-            case .badStatus(let statusCode, let payload):
+            case let .badStatus(statusCode, payload):
                 switch statusCode {
                 case 400, 413:
                     return .invalidInput(payload.message)
@@ -686,8 +714,8 @@ public struct FoodAssistant {
     }
 }
 
-extension DependencyValues {
-    public var assistantClient: FoodAssistant.Client {
+public extension DependencyValues {
+    var assistantClient: FoodAssistant.Client {
         get { self[AssistantClientKey.self] }
         set { self[AssistantClientKey.self] = newValue }
     }
@@ -696,17 +724,16 @@ extension DependencyValues {
 private enum AssistantClientKey: DependencyKey {
     static let liveValue: FoodAssistant.Client = .init(
         status: { throw AssistantServiceError.disabled },
-        requestDraft: { _, _ in throw AssistantServiceError.disabled }
+        requestDraft: { _, _ in throw AssistantServiceError.disabled },
     )
     static let testValue: FoodAssistant.Client = .init(
         status: { throw AssistantServiceError.disabled },
-        requestDraft: { _, _ in throw AssistantServiceError.disabled }
+        requestDraft: { _, _ in throw AssistantServiceError.disabled },
     )
 }
 
-
-extension FoodAssistant {
-    public struct Content: View {
+public extension FoodAssistant {
+    struct Content: View {
         @Bindable var store: StoreOf<FoodAssistant>
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -726,7 +753,7 @@ extension FoodAssistant {
                     statusLoading
                 case .disabled:
                     statusDisabled
-                case .failed(let error):
+                case let .failed(error):
                     statusFailed(error)
                 case .enabled:
                     draftingContent
@@ -743,9 +770,13 @@ extension FoodAssistant {
                 String(localized: "assistant.startOver.confirm"),
                 isPresented: Binding(
                     get: { store.isStartOverConfirmationPresented },
-                    set: { if !$0 { store.send(.cancelStartOver) } }
+                    set: {
+                        if !$0 {
+                            store.send(.cancelStartOver)
+                        }
+                    },
                 ),
-                titleVisibility: .visible
+                titleVisibility: .visible,
             ) {
                 Button(String(localized: "assistant.discard"), role: .destructive) {
                     store.send(.confirmStartOver)
@@ -775,7 +806,7 @@ extension FoodAssistant {
             VStack(alignment: .leading, spacing: 12) {
                 Label(
                     String(localized: "assistant.status.disabled.title"),
-                    systemImage: "sparkles"
+                    systemImage: "sparkles",
                 )
                 .font(.headline)
                 Text(String(localized: "assistant.status.disabled.message"))
@@ -792,7 +823,7 @@ extension FoodAssistant {
             VStack(alignment: .leading, spacing: 12) {
                 Label(
                     String(localized: "assistant.status.failed"),
-                    systemImage: "exclamationmark.triangle"
+                    systemImage: "exclamationmark.triangle",
                 )
                 .font(.headline)
                 Text(error.message)
@@ -824,13 +855,14 @@ extension FoodAssistant {
                                 .accessibilityIdentifier("assistant.intro")
 
                             if let barcode = store.initialBarcode,
-                               store.purpose == .customFood {
+                               store.purpose == .customFood
+                            {
                                 Label {
                                     Text(
                                         String(
                                             format: String(localized: "assistant.barcodeNote"),
-                                            barcode
-                                        )
+                                            barcode,
+                                        ),
                                     )
                                     .font(.caption)
                                 } icon: {
@@ -856,10 +888,12 @@ extension FoodAssistant {
                     }
                     .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { old, new in
                         guard old.contentOffset != new.contentOffset
-                                || old.containerSize != new.containerSize else { return }
+                            || old.containerSize != new.containerSize else { return }
                         isNearBottom = new.contentOffset.y + new.containerSize.height
                             >= new.contentSize.height + new.contentInsets.bottom - 80
-                        if isNearBottom { hasUnreadResponse = false }
+                        if isNearBottom {
+                            hasUnreadResponse = false
+                        }
                     }
                     .onScrollPhaseChange { _, phase in
                         if phase == .tracking || phase == .interacting {
@@ -920,7 +954,7 @@ extension FoodAssistant {
                     Text(
                         message.role == .user
                             ? String(localized: "assistant.transcript.you")
-                            : String(localized: "assistant.transcript.assistant")
+                            : String(localized: "assistant.transcript.assistant"),
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -931,13 +965,13 @@ extension FoodAssistant {
                 .padding(10)
                 .frame(
                     maxWidth: .infinity,
-                    alignment: message.role == .user ? .trailing : .leading
+                    alignment: message.role == .user ? .trailing : .leading,
                 )
                 .background(
                     message.role == .user
                         ? AnyShapeStyle(Color.accentColor.opacity(0.12))
                         : AnyShapeStyle(.quaternary.opacity(0.4)),
-                    in: RoundedRectangle(cornerRadius: 10)
+                    in: RoundedRectangle(cornerRadius: 10),
                 )
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("assistant.message.\(message.id)")
@@ -958,30 +992,30 @@ extension FoodAssistant {
 
                         labeledValue(
                             String(localized: "assistant.draft.name"),
-                            draft.name
+                            draft.name,
                         )
                         if let brand = draft.brand {
                             labeledValue(
                                 String(localized: "assistant.draft.brand"),
-                                brand
+                                brand,
                             )
                         }
                         if let barcode = draft.barcode {
                             labeledValue(
                                 String(localized: "assistant.draft.barcode"),
-                                barcode
+                                barcode,
                             )
                         }
                         if !draft.categories.isEmpty {
                             labeledValue(
                                 String(localized: "assistant.draft.categories"),
-                                draft.categories.joined(separator: ", ")
+                                draft.categories.joined(separator: ", "),
                             )
                         }
                         if let quantity = draft.defaultQuantity, let unit = draft.defaultUnit {
                             labeledValue(
                                 String(localized: "assistant.draft.defaultPortion"),
-                                "\(DisplayNumberFormat.decimal(quantity)) \(unit)"
+                                "\(DisplayNumberFormat.decimal(quantity)) \(unit)",
                             )
                         }
 
@@ -993,7 +1027,7 @@ extension FoodAssistant {
                                     id: nutrient.code,
                                     name: nutrientLabel(nutrient.code),
                                     amount: nutrient.amountPer100g,
-                                    unit: nutrientUnit(nutrient)
+                                    unit: nutrientUnit(nutrient),
                                 )
                             })
                             .font(.caption)
@@ -1014,7 +1048,7 @@ extension FoodAssistant {
                             labeledValue(
                                 String(localized: "assistant.draft.suggestedLog"),
                                 "\(DisplayNumberFormat.decimal(suggested.amount)) \(suggested.unit) "
-                                    + "(\(DisplayNumberFormat.decimal(suggested.totalWeightGrams)) g)"
+                                    + "(\(DisplayNumberFormat.decimal(suggested.totalWeightGrams)) g)",
                             )
                         }
 
@@ -1072,12 +1106,12 @@ extension FoodAssistant {
 
         @ViewBuilder
         private var requestFailure: some View {
-            if case .failed(let error) = store.request {
+            if case let .failed(error) = store.request {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 10) {
                         Label(
                             String(localized: "assistant.error.title"),
-                            systemImage: "exclamationmark.triangle"
+                            systemImage: "exclamationmark.triangle",
                         )
                         .font(.headline)
                         Text(error.message)
@@ -1125,12 +1159,12 @@ extension FoodAssistant {
                         String(localized: "assistant.composer.placeholder"),
                         text: Binding(
                             get: { store.composerText },
-                            set: { store.send(.composerChanged($0)) }
+                            set: { store.send(.composerChanged($0)) },
                         ),
-                        axis: .vertical
+                        axis: .vertical,
                     )
                     .textFieldStyle(.roundedBorder)
-                    .lineLimit(2...6)
+                    .lineLimit(2 ... 6)
                     .focused($isComposerFocused)
                     .disabled(store.isSending)
                     .accessibilityIdentifier("assistant.composer")
@@ -1181,27 +1215,27 @@ extension FoodAssistant {
         private func nutrientLabel(_ code: String) -> String {
             switch code {
             case NutrientCodes.energyKcal:
-                return String(localized: "barcode.nutrient.energy")
+                String(localized: "barcode.nutrient.energy")
             case NutrientCodes.proteinG:
-                return String(localized: "barcode.nutrient.protein")
+                String(localized: "barcode.nutrient.protein")
             case NutrientCodes.carbsG:
-                return String(localized: "barcode.nutrient.carbs")
+                String(localized: "barcode.nutrient.carbs")
             case NutrientCodes.fatG:
-                return String(localized: "barcode.nutrient.fat")
+                String(localized: "barcode.nutrient.fat")
             default:
-                return code
+                code
             }
         }
 
         private func nutrientUnit(_ nutrient: AssistantDraftNutrient) -> String {
             switch nutrient.code {
             case NutrientCodes.energyKcal:
-                return "kcal"
+                "kcal"
             case NutrientCodes.proteinG, NutrientCodes.carbsG,
                  NutrientCodes.fatG, NutrientCodes.fiberG:
-                return "g"
+                "g"
             default:
-                return ""
+                ""
             }
         }
     }

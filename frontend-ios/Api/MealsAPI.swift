@@ -6,7 +6,7 @@ public extension CalCoAPIClient {
     func listMeals() async throws -> [Meal] {
         let request = try makeRequest(
             method: .get,
-            path: ["api", "meals"]
+            path: ["api", "meals"],
         )
         let response = try await send(request, as: MealListResponse.self)
         return response.items
@@ -15,7 +15,7 @@ public extension CalCoAPIClient {
     func getMeal(id: String) async throws -> Meal {
         let request = try makeRequest(
             method: .get,
-            path: ["api", "meals", id]
+            path: ["api", "meals", id],
         )
         return try await send(request, as: Meal.self)
     }
@@ -25,7 +25,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .post,
             path: ["api", "meals"],
-            body: data
+            body: data,
         )
         return try await send(request, as: Meal.self)
     }
@@ -35,7 +35,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .put,
             path: ["api", "meals", id],
-            body: data
+            body: data,
         )
         return try await send(request, as: Meal.self)
     }
@@ -43,7 +43,7 @@ public extension CalCoAPIClient {
     func deleteMeal(id: String) async throws {
         let request = try makeRequest(
             method: .delete,
-            path: ["api", "meals", id]
+            path: ["api", "meals", id],
         )
         // DELETE /api/meals/{id} returns 204 with no body.
         try await sendVoidWithoutRedirects(request)
@@ -52,7 +52,7 @@ public extension CalCoAPIClient {
     func getMealNutrients(
         mealID: String,
         amount: String,
-        unit: String
+        unit: String,
     ) async throws -> MealNutritionResponse {
         let request = try makeRequest(
             method: .get,
@@ -60,7 +60,7 @@ public extension CalCoAPIClient {
             queryItems: [
                 URLQueryItem(name: "amount", value: amount),
                 URLQueryItem(name: "unit", value: unit),
-            ]
+            ],
         )
         return try await send(request, as: MealNutritionResponse.self)
     }

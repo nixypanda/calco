@@ -1,7 +1,6 @@
+@testable import CalCo
 import ComposableArchitecture
 import XCTest
-
-@testable import CalCo
 
 /// Focused lifecycle regression coverage for the Window ↔ FoodCreation terminal
 /// handoff. Each test drives the *natural* child delegate through a real
@@ -17,7 +16,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
 
     private func capture(
         _ presentationID: UUID,
-        origin: WindowNavOrigin = .library
+        origin: WindowNavOrigin = .library,
     ) -> WindowCaptureContext {
         WindowCaptureContext(
             date: date,
@@ -25,7 +24,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             accountID: accountID,
             generation: generation,
             origin: origin,
-            presentationID: presentationID
+            presentationID: presentationID,
         )
     }
 
@@ -35,7 +34,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             generation: generation,
             logContext: LibraryLogContext(date: date, mealSlot: .lunch),
             today: today,
-            presentationID: UUID(2)
+            presentationID: UUID(2),
         )
         // A retained food keeps `.refresh` from changing `phase`; only the
         // request identity is asserted below.
@@ -47,12 +46,12 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
     private func windowState(
         presentationID: UUID,
         includeLibrary: Bool,
-        includeSearchOrigin: Bool
+        includeSearchOrigin: Bool,
     ) -> WindowRoot.State {
         var state = WindowRoot.State(
             sessionGeneration: generation,
             today: today,
-            sessionAccountID: accountID
+            sessionAccountID: accountID,
         )
         state.foodCreation = CustomFoodCreate.State(
             entry: .barcode("0123456789012"),
@@ -60,7 +59,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             generation: generation,
             today: today,
             logContext: LibraryLogContext(date: date, mealSlot: .lunch),
-            presentationID: presentationID
+            presentationID: presentationID,
         )
         state.presentation = .foodCreation(context: capture(presentationID))
         if includeLibrary {
@@ -73,14 +72,14 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
                 date: date,
                 mealSlot: .lunch,
                 generation: generation,
-                origin: .searchTab
+                origin: .searchTab,
             )
         }
         return state
     }
 
     private func makeStore(
-        _ state: WindowRoot.State
+        _ state: WindowRoot.State,
     ) -> TestStore<WindowRoot.State, WindowRoot.Action> {
         TestStore(initialState: state) {
             WindowRoot()
@@ -89,7 +88,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             $0.libraryClient = Library.Client(
                 list: { _ in [] },
                 customFood: { _, _ in LibraryTestFixtures.food(id: "food-extra") },
-                delete: { _, _ in }
+                delete: { _, _ in },
             )
         }
     }
@@ -98,7 +97,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
         _ action: WindowRoot.Action,
         id: String,
         generation: UInt64,
-        presentationID: UUID
+        presentationID: UUID,
     ) -> Bool {
         guard case let .foodCreation(.delegate(.foodSaved(receivedID, receivedGeneration, receivedID2))) = action else {
             return false
@@ -109,7 +108,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
     private func isFinished(
         _ action: WindowRoot.Action,
         generation: UInt64,
-        presentationID: UUID
+        presentationID: UUID,
     ) -> Bool {
         guard case let .foodCreation(.delegate(.finished(receivedGeneration, receivedID))) = action else {
             return false
@@ -119,7 +118,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
 
     private func isLibraryAction(
         _ action: WindowRoot.Action,
-        _ predicate: (Library.Action) -> Bool
+        _ predicate: (Library.Action) -> Bool,
     ) -> Bool {
         guard case let .library(childAction) = action else { return false }
         return predicate(childAction)
@@ -137,25 +136,25 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             windowState(
                 presentationID: presentationID,
                 includeLibrary: true,
-                includeSearchOrigin: true
-            )
+                includeSearchOrigin: true,
+            ),
         )
 
         await store.send(.foodCreation(.editor(.delegate(.saved(
             id: savedFoodID,
             generation: generation,
-            presentationID: presentationID
+            presentationID: presentationID,
         )))))
 
         // Publish-only: no child/presentation teardown on `.foodSaved`.
-        await store.receive({ action in
+        await store.receive { action in
             self.isFoodSaved(
                 action,
                 id: self.savedFoodID,
                 generation: self.generation,
-                presentationID: presentationID
+                presentationID: presentationID,
             )
-        })
+        }
         XCTAssertNotNil(store.state.foodCreation)
         XCTAssertNotNil(store.state.presentation)
         XCTAssertNotNil(store.state.searchFoodCreation)
@@ -167,7 +166,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             self.isFinished(
                 action,
                 generation: self.generation,
-                presentationID: presentationID
+                presentationID: presentationID,
             )
         }) {
             $0.foodCreation = nil
@@ -176,12 +175,12 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
         }
 
         // Exactly one Library publication and its one guarded refresh.
-        await store.receive({ action in
+        await store.receive { action in
             self.isLibraryAction(action) {
                 guard case let .foodSaved(id) = $0 else { return false }
                 return id == self.savedFoodID
             }
-        })
+        }
         await store.receive({ action in
             self.isLibraryAction(action) {
                 guard case .refresh = $0 else { return false }
@@ -198,7 +197,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
                     && context == RequestContext(
                         accountID: self.accountID,
                         generation: self.generation,
-                        presentationID: UUID(2)
+                        presentationID: UUID(2),
                     )
                     && foods.isEmpty
             }
@@ -224,13 +223,13 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             windowState(
                 presentationID: presentationID,
                 includeLibrary: false,
-                includeSearchOrigin: true
-            )
+                includeSearchOrigin: true,
+            ),
         )
 
         await store.send(.foodCreation(.delegate(.finished(
             generation: generation,
-            presentationID: presentationID
+            presentationID: presentationID,
         )))) {
             $0.foodCreation = nil
             $0.presentation = nil
@@ -247,14 +246,14 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
         var state = windowState(
             presentationID: presentationID,
             includeLibrary: false,
-            includeSearchOrigin: false
+            includeSearchOrigin: false,
         )
         state.foodCreation?.adHoc = FoodLogCreateAdHoc.State(
             accountID: accountID,
             generation: generation,
             today: today,
             logContext: LibraryLogContext(date: date, mealSlot: .lunch),
-            presentationID: presentationID
+            presentationID: presentationID,
         )
         let store = makeStore(state)
         let event = LibraryLoggedEvent(
@@ -265,21 +264,21 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             generation: generation,
             date: date,
             slot: .lunch,
-            presentationID: presentationID
+            presentationID: presentationID,
         )
 
         await store.send(.foodCreation(.adHoc(.delegate(.logged(event: event)))))
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .foodCreation(.delegate(.logged(received))) = action else { return false }
             return received == event
-        })
+        }
         XCTAssertNotNil(store.state.foodCreation)
 
         await store.receive({ action in
             self.isFinished(
                 action,
                 generation: self.generation,
-                presentationID: presentationID
+                presentationID: presentationID,
             )
         }) {
             $0.foodCreation = nil
@@ -289,13 +288,13 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
         // Window's `.logged` delegate emits the one authoritative Diary
         // mutation delivery. The empty delivery yields no Diary child actions,
         // but the parent action itself must be received exhaustively.
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
             return delivery.generation == self.generation
                 && delivery.logs.isEmpty
                 && delivery.affectedDates.isEmpty
                 && delivery.editor == nil
-        })
+        }
 
         await store.finish()
     }

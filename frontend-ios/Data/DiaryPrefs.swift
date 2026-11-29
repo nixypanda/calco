@@ -10,7 +10,7 @@ public struct DiaryPreferences: Codable, Equatable, Sendable {
     }
 
     public init(enabledSlots: Set<MealSlot>) {
-        self.enabledMealSlots = MealSlot.allCases.filter { enabledSlots.contains($0) }
+        enabledMealSlots = MealSlot.allCases.filter { enabledSlots.contains($0) }
     }
 
     public var enabledSlots: Set<MealSlot> {

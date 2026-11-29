@@ -10,7 +10,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .get,
             path: ["api", "nutrition", "details"],
-            queryItems: [URLQueryItem(name: "date", value: date.formatted)]
+            queryItems: [URLQueryItem(name: "date", value: date.formatted)],
         )
         return try await send(request, as: NutritionDetailsReport.self)
     }

@@ -5,7 +5,6 @@ import SwiftUI
 // Real TCA custom-food create/edit feature. Validation reuses the existing
 // pure form logic; catalogue writes go through the injected existing service.
 
-
 @Reducer
 public struct FoodEditor {
     public struct LoadPayload: Equatable, Sendable {
@@ -48,31 +47,45 @@ public struct FoodEditor {
             generation: UInt64,
             presentationID: UUID = UUID(),
             assistantDraft: AssistantReviewedDraft? = nil,
-            initialBarcode: String? = nil
+            initialBarcode: String? = nil,
         ) {
             self.mode = mode
             self.accountID = accountID
-            self.sessionGeneration = generation
+            sessionGeneration = generation
             self.presentationID = presentationID
-            self.initialAssistantDraft = assistantDraft
+            initialAssistantDraft = assistantDraft
             self.initialBarcode = initialBarcode
         }
 
-        public var foodID: String? { mode.foodID }
-        public var titleKey: String { mode.isCreate ? "library.editor.create.title" : "library.editor.edit.title" }
-
-        public var isFormEditable: Bool {
-            if case .loaded = loadPhase { !isSaving && savedFoodID == nil } else { false }
+        public var foodID: String? {
+            mode.foodID
         }
 
-        public var hasUnsavedChanges: Bool { isDirty && savedFoodID == nil && !isSaving }
-        public var canSubmit: Bool { isFormEditable && !isSaving }
+        public var titleKey: String {
+            mode.isCreate ? "library.editor.create.title" : "library.editor.edit.title"
+        }
+
+        public var isFormEditable: Bool {
+            if case .loaded = loadPhase {
+                !isSaving && savedFoodID == nil
+            } else {
+                false
+            }
+        }
+
+        public var hasUnsavedChanges: Bool {
+            isDirty && savedFoodID == nil && !isSaving
+        }
+
+        public var canSubmit: Bool {
+            isFormEditable && !isSaving
+        }
 
         public var requestContext: RequestContext {
             RequestContext(
                 accountID: accountID,
                 generation: sessionGeneration,
-                presentationID: presentationID
+                presentationID: presentationID,
             )
         }
 
@@ -86,7 +99,7 @@ public struct FoodEditor {
                 servings: servings.map {
                     CustomFoodServingInput(unit: $0.unit, gramsPerUnit: $0.gramsPerUnit)
                 },
-                nutrientEditor: nutrientEditor
+                nutrientEditor: nutrientEditor,
             )
         }
     }
@@ -124,7 +137,7 @@ public struct FoodEditor {
         public var update: @Sendable (RequestContext, String, CustomFoodWriteRequest) async throws -> String
         public static func live(
             service: any LibraryServicing,
-            isCurrent: @escaping RequestContextGuard
+            isCurrent: @escaping RequestContextGuard,
         ) -> Self {
             @Sendable func guardContext(_ context: RequestContext) async throws {
                 guard await isCurrent(context) else { throw RequestContextError.stale }
@@ -145,7 +158,7 @@ public struct FoodEditor {
                 update: { context, id, request in
                     try await guardContext(context)
                     return try await service.updateCustomFood(id: id, request: request)
-                }
+                },
             )
         }
     }
@@ -164,34 +177,32 @@ public struct FoodEditor {
                 state.loadPhase = .loading
                 state.submitError = nil
                 let context = state.requestContext
-                let client = self.client
+                let client = client
                 let foodID = state.foodID
                 return .run { send in
                     do {
                         async let definitions = client.definitions(context)
-                        let food: CustomFood?
-                        if let foodID {
-                            food = try await client.customFood(context, foodID)
+                        let food: CustomFood? = if let foodID {
+                            try await client.customFood(context, foodID)
                         } else {
-                            food = nil
+                            nil
                         }
                         let payload = try await (definitions, food)
                         await send(.loadCompleted(
                             requestID: requestID,
                             context: context,
                             result: .success(LoadPayload(
-                                definitions: payload.0, food: payload.1
-                            ))
+                                definitions: payload.0, food: payload.1,
+                            )),
                         ))
                     } catch {
                         await send(.loadCompleted(
                             requestID: requestID,
                             context: context,
-                            result: .failure(LibraryFailure.map(error))
+                            result: .failure(LibraryFailure.map(error)),
                         ))
                     }
                 }
-
             case let .loadCompleted(requestID, context, result):
                 guard state.loadRequestID == requestID,
                       context == state.requestContext else { return .none }
@@ -208,16 +219,16 @@ public struct FoodEditor {
                             ServingEditorRow(
                                 id: uuid().uuidString.lowercased(),
                                 unit: $0.unit,
-                                gramsPerUnit: $0.gramsPerUnit
+                                gramsPerUnit: $0.gramsPerUnit,
                             )
                         }
                         state.nutrientEditor = NutrientEditorState(
                             definitions: payload.definitions,
-                            initial: food.nutrientsPer100g
+                            initial: food.nutrientsPer100g,
                         )
                     } else {
                         state.nutrientEditor = NutrientEditorState(
-                            definitions: payload.definitions
+                            definitions: payload.definitions,
                         )
                     }
                     state.isDirty = false
@@ -226,18 +237,20 @@ public struct FoodEditor {
 
                     if let draft = state.initialAssistantDraft,
                        draft.purpose == .customFood,
-                       !state.hasAppliedInitialAssistantDraft {
+                       !state.hasAppliedInitialAssistantDraft
+                    {
                         state.hasAppliedInitialAssistantDraft = true
                         if !applyAssistantDraft(draft, state: &state) {
                             state.submitError = String(localized: "library.assistant.prefillFailed")
                         }
                     } else if state.mode.isCreate,
                               let barcode = state.initialBarcode,
-                              !state.hasAppliedInitialBarcode {
+                              !state.hasAppliedInitialBarcode
+                    {
                         state.hasAppliedInitialBarcode = true
                         state.barcodeNotice = String(
                             format: String(localized: "library.assistant.barcodeNotPersisted"),
-                            barcode
+                            barcode,
                         )
                     }
 
@@ -248,7 +261,6 @@ public struct FoodEditor {
                     state.loadPhase = .failed(failure.message)
                 }
                 return .none
-
             case .submit:
                 guard state.canSubmit, case .loaded = state.loadPhase else { return .none }
                 state.hasAttemptedSubmit = true
@@ -258,7 +270,7 @@ public struct FoodEditor {
                 switch values.validate() {
                 case let .failure(error):
                     state.submitError = values.errorMessage(
-                        error, definitions: state.nutrientEditor.definitions
+                        error, definitions: state.nutrientEditor.definitions,
                     )
                     return .none
                 case let .success(validated):
@@ -269,31 +281,29 @@ public struct FoodEditor {
                 let requestID = uuid()
                 state.saveRequestID = requestID
                 let context = state.requestContext
-                let client = self.client
+                let client = client
                 let foodID = state.foodID
                 let generation = state.sessionGeneration
                 return .run { send in
                     do {
-                        let id: String
-                        if let foodID {
-                            id = try await client.update(context, foodID, request)
+                        let id: String = if let foodID {
+                            try await client.update(context, foodID, request)
                         } else {
-                            id = try await client.create(context, request)
+                            try await client.create(context, request)
                         }
                         await send(.saveCompleted(
                             requestID: requestID, context: context,
-                            generation: generation, result: .success(id)
+                            generation: generation, result: .success(id),
                         ))
                     } catch {
                         await send(.saveCompleted(
                             requestID: requestID,
                             context: context,
                             generation: generation,
-                            result: .failure(LibraryFailure.map(error))
+                            result: .failure(LibraryFailure.map(error)),
                         ))
                     }
                 }
-
             case let .saveCompleted(requestID, context, generation, result):
                 guard requestID == state.saveRequestID,
                       context == state.requestContext,
@@ -309,7 +319,7 @@ public struct FoodEditor {
                     // presentation. A stale reply emits nothing.
                     savedDelegate = .delegate(.saved(
                         id: id, generation: generation,
-                        presentationID: state.presentationID
+                        presentationID: state.presentationID,
                     ))
                 case let .failure(failure):
                     if case .unauthorized = failure {
@@ -318,14 +328,13 @@ public struct FoodEditor {
                     if case .uncertain = failure, state.mode.isCreate {
                         state.submitError = String(
                             localized: "library.editor.create.uncertain",
-                            defaultValue: "CalCo couldn't confirm whether this food was saved. Check the library before trying again."
+                            defaultValue: "CalCo couldn't confirm whether this food was saved. Check the library before trying again.",
                         )
                     } else {
                         state.submitError = failure.message
                     }
                 }
                 return savedDelegate.map { .send($0) } ?? .none
-
             case let .nameChanged(value):
                 markDirty(&state)
                 state.name = value
@@ -351,8 +360,12 @@ public struct FoodEditor {
                 guard state.isFormEditable,
                       let index = state.servings.firstIndex(where: { $0.id == id })
                 else { return .none }
-                if let unit { state.servings[index].unit = unit }
-                if let gramsPerUnit { state.servings[index].gramsPerUnit = gramsPerUnit }
+                if let unit {
+                    state.servings[index].unit = unit
+                }
+                if let gramsPerUnit {
+                    state.servings[index].gramsPerUnit = gramsPerUnit
+                }
             case let .nutrientAmountChanged(code, amount):
                 guard state.isFormEditable else { return .none }
                 state.nutrientEditor.setAmount(amount, for: code)
@@ -366,7 +379,9 @@ public struct FoodEditor {
                 state.nutrientEditor.remove(code: code)
                 markDirty(&state)
             case .clearSubmitError:
-                if case .failed = state.loadPhase { state.loadPhase = .loaded }
+                if case .failed = state.loadPhase {
+                    state.loadPhase = .loaded
+                }
                 state.submitError = nil
             case .delegate:
                 return .none
@@ -380,14 +395,14 @@ public struct FoodEditor {
     @discardableResult
     private func applyAssistantDraft(
         _ draft: AssistantReviewedDraft,
-        state: inout State
+        state: inout State,
     ) -> Bool {
         guard state.mode.isCreate,
               draft.purpose == .customFood,
               state.isFormEditable else { return false }
         let unitsByCode = Dictionary(
             state.nutrientEditor.definitions.map { ($0.code, $0.unit) },
-            uniquingKeysWith: { first, _ in first }
+            uniquingKeysWith: { first, _ in first },
         )
         guard let nutrients = draft.per100gNutrients(unitsByCode: unitsByCode) else {
             return false
@@ -401,12 +416,12 @@ public struct FoodEditor {
             ServingEditorRow(
                 id: uuid().uuidString.lowercased(),
                 unit: $0.unit,
-                gramsPerUnit: $0.gramsPerUnit
+                gramsPerUnit: $0.gramsPerUnit,
             )
         }
         state.nutrientEditor = NutrientEditorState(
             definitions: state.nutrientEditor.definitions,
-            initial: nutrients
+            initial: nutrients,
         )
         state.barcodeNotice = draft.barcode.map {
             String(format: String(localized: "library.assistant.barcodeNotPersisted"), $0)
@@ -422,8 +437,8 @@ public struct FoodEditor {
     }
 }
 
-extension DependencyValues {
-    public var customFoodEditorClient: FoodEditor.Client {
+public extension DependencyValues {
+    var customFoodEditorClient: FoodEditor.Client {
         get { self[CustomFoodEditorClientKey.self] }
         set { self[CustomFoodEditorClientKey.self] = newValue }
     }
@@ -434,18 +449,17 @@ private enum CustomFoodEditorClientKey: DependencyKey {
         definitions: { _ in [] },
         customFood: { _, _ in throw CustomFoodServiceError.notFound("unimplemented") },
         create: { _, _ in throw CustomFoodServiceError.failed("unimplemented") },
-        update: { _, _, _ in throw CustomFoodServiceError.failed("unimplemented") }
+        update: { _, _, _ in throw CustomFoodServiceError.failed("unimplemented") },
     )
     static let testValue = liveValue
 }
 
-
 #if canImport(UIKit)
-import UIKit
+    import UIKit
 #endif
 
-extension FoodEditor {
-    public struct Content: View {
+public extension FoodEditor {
+    struct Content: View {
         @Bindable public var store: StoreOf<FoodEditor>
         public var body: some View {
             Form {
@@ -464,18 +478,18 @@ extension FoodEditor {
             }
             .navigationTitle(Text(LocalizedStringKey(store.titleKey)))
             .toolbar {
-    #if os(iOS)
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button(String(localized: "library.common.done")) {
-                        UIApplication.shared.sendAction(
-                            #selector(UIResponder.resignFirstResponder),
-                            to: nil, from: nil, for: nil
-                        )
+                #if os(iOS)
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button(String(localized: "library.common.done")) {
+                            UIApplication.shared.sendAction(
+                                #selector(UIResponder.resignFirstResponder),
+                                to: nil, from: nil, for: nil,
+                            )
+                        }
+                        .accessibilityIdentifier("library.editor.keyboard.done")
                     }
-                    .accessibilityIdentifier("library.editor.keyboard.done")
-                }
-    #endif
+                #endif
             }
             .onAppear {
                 guard case .loading = store.loadPhase, store.loadRequestID == nil else { return }
@@ -489,18 +503,18 @@ extension FoodEditor {
             Section {
                 TextField(String(localized: "library.editor.name"), text: Binding(
                     get: { store.name },
-                    set: { store.send(.nameChanged($0)) }
+                    set: { store.send(.nameChanged($0)) },
                 ))
                 .disabled(!store.isFormEditable)
                 .accessibilityIdentifier("library.editor.name")
                 TextField(String(localized: "library.editor.brand"), text: Binding(
                     get: { store.brand },
-                    set: { store.send(.brandChanged($0)) }
+                    set: { store.send(.brandChanged($0)) },
                 ))
                 .disabled(!store.isFormEditable)
                 TextField(String(localized: "library.editor.categories"), text: Binding(
                     get: { store.categoriesText },
-                    set: { store.send(.categoriesChanged($0)) }
+                    set: { store.send(.categoriesChanged($0)) },
                 ))
                 .disabled(!store.isFormEditable)
             }
@@ -508,12 +522,12 @@ extension FoodEditor {
             Section {
                 TextField(String(localized: "library.editor.quantity"), text: Binding(
                     get: { store.defaultQuantity },
-                    set: { store.send(.defaultQuantityChanged($0)) }
+                    set: { store.send(.defaultQuantityChanged($0)) },
                 ))
                 .disabled(!store.isFormEditable)
                 TextField(String(localized: "library.editor.unit"), text: Binding(
                     get: { store.defaultUnit },
-                    set: { store.send(.defaultUnitChanged($0)) }
+                    set: { store.send(.defaultUnitChanged($0)) },
                 ))
                 .disabled(!store.isFormEditable)
             }
@@ -524,11 +538,11 @@ extension FoodEditor {
                         HStack {
                             TextField(String(localized: "library.editor.serving.unit"), text: Binding(
                                 get: { row.unit },
-                                set: { store.send(.servingUpdated(id: row.id, unit: $0, gramsPerUnit: nil)) }
+                                set: { store.send(.servingUpdated(id: row.id, unit: $0, gramsPerUnit: nil)) },
                             ))
                             TextField(String(localized: "library.editor.serving.grams"), text: Binding(
                                 get: { row.gramsPerUnit },
-                                set: { store.send(.servingUpdated(id: row.id, unit: nil, gramsPerUnit: $0)) }
+                                set: { store.send(.servingUpdated(id: row.id, unit: nil, gramsPerUnit: $0)) },
                             ))
                             Button(role: .destructive) {
                                 store.send(.servingRemoved(id: row.id))
@@ -554,7 +568,7 @@ extension FoodEditor {
                     store.send(.nutrientAmountChanged(code: code, amount: amount))
                 },
                 onAddOptional: { store.send(.nutrientAdded(code: $0)) },
-                onRemove: { store.send(.nutrientRemoved(code: $0)) }
+                onRemove: { store.send(.nutrientRemoved(code: $0)) },
             )
 
             if let notice = store.barcodeNotice {

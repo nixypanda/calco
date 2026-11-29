@@ -13,38 +13,38 @@ public enum LogSubmissionItem: Equatable, Hashable, Sendable {
 
     public var itemType: String {
         switch self {
-        case .product: return "product"
-        case .meal: return "meal"
-        case .adHoc: return "ad_hoc"
+        case .product: "product"
+        case .meal: "meal"
+        case .adHoc: "ad_hoc"
         }
     }
 
     public var identifier: String? {
         switch self {
-        case .product(let id), .meal(let id): return id
-        case .adHoc: return nil
+        case let .product(id), let .meal(id): id
+        case .adHoc: nil
         }
     }
 
     public var displayName: String {
         switch self {
-        case .product, .meal: return identifier ?? ""
-        case .adHoc(let name, _): return name
+        case .product, .meal: identifier ?? ""
+        case let .adHoc(name, _): name
         }
     }
 
     public var productID: String? {
-        guard case .product(let id) = self else { return nil }
+        guard case let .product(id) = self else { return nil }
         return id
     }
 
     public init?(logItem: FoodLogItem) {
         switch logItem {
-        case .product(let product):
+        case let .product(product):
             self = .product(id: product.id)
-        case .meal(let meal):
+        case let .meal(meal):
             self = .meal(id: meal.id)
-        case .adHoc(let adHoc):
+        case let .adHoc(adHoc):
             self = .adHoc(name: adHoc.name, brand: adHoc.brand)
         }
     }
@@ -63,19 +63,19 @@ extension LogSubmissionItem: Codable {
         let type = try container.decode(String.self, forKey: .type)
         switch type {
         case "product":
-            self = .product(id: try container.decode(String.self, forKey: .id))
+            self = try .product(id: container.decode(String.self, forKey: .id))
         case "meal":
-            self = .meal(id: try container.decode(String.self, forKey: .id))
+            self = try .meal(id: container.decode(String.self, forKey: .id))
         case "ad_hoc":
-            self = .adHoc(
-                name: try container.decode(String.self, forKey: .name),
-                brand: try container.decodeIfPresent(String.self, forKey: .brand)
+            self = try .adHoc(
+                name: container.decode(String.self, forKey: .name),
+                brand: container.decodeIfPresent(String.self, forKey: .brand),
             )
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .type,
                 in: container,
-                debugDescription: "Unknown submission item type: \(type)"
+                debugDescription: "Unknown submission item type: \(type)",
             )
         }
     }
@@ -83,13 +83,13 @@ extension LogSubmissionItem: Codable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case .product(let id):
+        case let .product(id):
             try container.encode("product", forKey: .type)
             try container.encode(id, forKey: .id)
-        case .meal(let id):
+        case let .meal(id):
             try container.encode("meal", forKey: .type)
             try container.encode(id, forKey: .id)
-        case .adHoc(let name, let brand):
+        case let .adHoc(name, brand):
             try container.encode("ad_hoc", forKey: .type)
             try container.encode(name, forKey: .name)
             try container.encodeIfPresent(brand, forKey: .brand)
@@ -119,7 +119,7 @@ public struct LogSubmissionDraft: Equatable, Sendable {
         unit: String,
         notes: String?,
         timeZone: String,
-        nutrients: [NutrientAmountValue]? = nil
+        nutrients: [NutrientAmountValue]? = nil,
     ) {
         self.item = item
         self.date = date
@@ -140,7 +140,7 @@ public struct LogSubmissionDraft: Equatable, Sendable {
         amount: String,
         unit: String,
         notes: String?,
-        timeZone: String
+        timeZone: String,
     ) {
         self.init(
             item: .product(id: foodID),
@@ -149,19 +149,21 @@ public struct LogSubmissionDraft: Equatable, Sendable {
             amount: amount,
             unit: unit,
             notes: notes,
-            timeZone: timeZone
+            timeZone: timeZone,
         )
     }
 
     /// Product or meal ID for legacy product matching. Ad-hoc logs have no ID.
     public var foodID: String {
         switch item {
-        case .product(let id), .meal(let id): return id
-        case .adHoc(let name, _): return name
+        case let .product(id), let .meal(id): id
+        case let .adHoc(name, _): name
         }
     }
 
-    public var productID: String? { item.productID }
+    public var productID: String? {
+        item.productID
+    }
 }
 
 extension LogSubmissionDraft: Codable {
@@ -183,7 +185,7 @@ extension LogSubmissionDraft: Codable {
             self.item = item
         } else {
             // The preexisting journal stored only a product ID.
-            self.item = .product(id: try container.decode(String.self, forKey: .foodID))
+            item = try .product(id: container.decode(String.self, forKey: .foodID))
         }
         date = try container.decode(LocalDiaryDate.self, forKey: .date)
         mealSlot = try container.decodeIfPresent(MealSlot.self, forKey: .mealSlot)
@@ -193,7 +195,7 @@ extension LogSubmissionDraft: Codable {
         timeZone = try container.decode(String.self, forKey: .timeZone)
         nutrients = try container.decodeIfPresent(
             [NutrientAmountValue].self,
-            forKey: .nutrients
+            forKey: .nutrients,
         )
     }
 
@@ -268,7 +270,7 @@ public struct PendingLogSubmission: Codable, Equatable, Identifiable, Sendable {
         resultLogID: String? = nil,
         resultDate: LocalDiaryDate? = nil,
         resultMealSlot: MealSlot? = nil,
-        replayed: Bool = false
+        replayed: Bool = false,
     ) {
         self.id = id
         self.accountID = accountID
@@ -305,7 +307,7 @@ public struct PendingLogSubmission: Codable, Equatable, Identifiable, Sendable {
             notes: draft.notes,
             idempotencyKey: idempotencyKey,
             encodedBody: body,
-            baseURLString: baseURLString.isEmpty ? nil : baseURLString
+            baseURLString: baseURLString.isEmpty ? nil : baseURLString,
         )
     }
 }
@@ -328,7 +330,7 @@ public struct FoodLogSubmissionSuccess: Equatable, Sendable {
         date: LocalDiaryDate,
         mealSlot: MealSlot?,
         logID: String?,
-        replayed: Bool
+        replayed: Bool,
     ) {
         self.submissionID = submissionID
         self.accountID = accountID

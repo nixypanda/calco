@@ -13,7 +13,8 @@ public enum LogFormValidationError: Equatable, Sendable {
 public func parsePositiveLogAmount(_ raw: String) -> Decimal? {
     guard let value = CatalogDecimal.parseNonNegative(raw),
           value > 0,
-          value <= Decimal(1_000_000) else {
+          value <= Decimal(1_000_000)
+    else {
         return nil
     }
     return value
@@ -39,7 +40,6 @@ public func validateLogAmount(_ amount: String) -> LogFormValidationError? {
     return nil
 }
 
-
 public enum LogFormField: Hashable, Sendable {
     case amount
     case notes
@@ -53,7 +53,7 @@ public struct FoodLogForm: View {
     @Binding public var notes: String
 
     public var focusedField: FocusState<LogFormField?>.Binding
-    public var validationMessage: String? = nil
+    public var validationMessage: String?
     public var isSubmitting = false
     public var mealSlotIdentifier = "foodDetail.mealSlot.picker"
     public var amountIdentifier = "foodDetail.amount.field"
@@ -88,14 +88,14 @@ public struct FoodLogForm: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 TextField(String(localized: "foodDetail.amount"), text: $amount)
-#if os(iOS)
+                #if os(iOS)
                     .keyboardType(.decimalPad)
                     // A decimal pad has no Return key; when a keyboard variant
                     // does offer one, finishing only clears focus. No binding
                     // or store/domain state is changed here.
                     .submitLabel(.done)
                     .onSubmit { focusedField.wrappedValue = nil }
-#endif
+                #endif
                     .focused(focusedField, equals: .amount)
                     .disabled(isSubmitting)
                     .labelsHidden()
@@ -129,7 +129,7 @@ public struct FoodLogForm: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 TextField(String(localized: "foodDetail.notes"), text: $notes, axis: .vertical)
-                    .lineLimit(3...6)
+                    .lineLimit(3 ... 6)
                     .focused(focusedField, equals: .notes)
                     .disabled(isSubmitting)
                     .labelsHidden()
@@ -138,5 +138,4 @@ public struct FoodLogForm: View {
             }
         }
     }
-
 }

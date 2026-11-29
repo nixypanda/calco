@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 #if os(macOS)
-import AppKit
+    import AppKit
 #endif
 
 // Critical native end-to-end acceptance journeys.
@@ -56,7 +56,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         static let sheetLatestError = "diary.latest.error"
         static let inlineLatestError = "diary.latestError"
 
-        static let historicalLogIDs = (1...8).map { String(format: "diary.log.hist-log-%03d", $0) }
+        static let historicalLogIDs = (1 ... 8).map { String(format: "diary.log.hist-log-%03d", $0) }
         static let historicalItemIDs = ["diary.latest.item.hist-log-001", "diary.latest.item.hist-log-002"]
 
         // Settings surface (11th test only; old cases keep their bodies).
@@ -100,87 +100,87 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func captureVisual(_ name: String) {
         guard ProcessInfo.processInfo.environment["CALCO_VISUAL_QA"] == "1" else { return }
         #if os(macOS)
-        // XCUIScreenshotProviding does not bypass occlusion: an unrelated front
-        // window would be captured. Bound the WHOLE attempt to 5s. Pre-capture
-        // require public frontmost/state plus a real, positive-frame app window;
-        // post-capture require ONLY public frontmost/state because screenshot()
-        // can transiently invalidate app.windows queries. Window isHittable is
-        // event-synthesis readiness, not occlusion, so it is not a gate either.
-        // These gates do NOT prove pixel content: final images need manual check.
-        // No writes, TCC, window-closing, NSScreen guessing, or nested long waits.
-        let deadline = Date().addingTimeInterval(5)
-        let bundle = "dev.calco.CalCo.Test"
-        func frameKey(_ frame: CGRect) -> String {
-            "\(Int(frame.origin.x)),\(Int(frame.origin.y)),\(Int(frame.width)),\(Int(frame.height))"
-        }
-        func captureReady() -> Bool {
-            app.state == .runningForeground
-                && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundle
-                && app.windows.firstMatch.exists
-                && app.windows.firstMatch.frame.width > 0
-                && app.windows.firstMatch.frame.height > 0
-        }
-        var captured: XCUIScreenshot?
-        var iterations = 0
-        var lastReadyDirect = false
-        var lastReadyWait = false
-        var lastStage = "start"
-        var lastPreFrontmost = "none"
-        var lastPreState = "unknown"
-        var lastPostFrontmost = "none"
-        var lastPostState = "unknown"
-        var lastBefore = "none"
-        while Date() < deadline {
-            iterations += 1
-            let remaining = max(0, deadline.timeIntervalSinceNow)
-            app.activate()
-            // The 1s XCTest expectation can miss an already-true predicate on
-            // its first poll boundary. Evaluate synchronously first, then use
-            // the same predicate in a bounded fallback — no widening or skip.
-            let direct = captureReady()
-            let waited = direct ? true
-                : CalCoE2E.waitUntil(timeout: min(1, remaining), condition: captureReady)
-            lastReadyDirect = direct
-            lastReadyWait = waited
-            let ready = direct || waited
-            lastPreFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
-            lastPreState = String(describing: app.state)
-            let beforeWindow = app.windows.firstMatch
-            lastBefore = "id=\(beforeWindow.identifier),frame=\(frameKey(beforeWindow.frame))"
-            guard ready, lastPreFrontmost == bundle, app.state == .runningForeground else {
-                lastStage = "pre-not-ready"
-                continue
+            // XCUIScreenshotProviding does not bypass occlusion: an unrelated front
+            // window would be captured. Bound the WHOLE attempt to 5s. Pre-capture
+            // require public frontmost/state plus a real, positive-frame app window;
+            // post-capture require ONLY public frontmost/state because screenshot()
+            // can transiently invalidate app.windows queries. Window isHittable is
+            // event-synthesis readiness, not occlusion, so it is not a gate either.
+            // These gates do NOT prove pixel content: final images need manual check.
+            // No writes, TCC, window-closing, NSScreen guessing, or nested long waits.
+            let deadline = Date().addingTimeInterval(5)
+            let bundle = "dev.calco.CalCo.Test"
+            func frameKey(_ frame: CGRect) -> String {
+                "\(Int(frame.origin.x)),\(Int(frame.origin.y)),\(Int(frame.width)),\(Int(frame.height))"
             }
-            let image = app.screenshot()
-            // app.screenshot() can transiently invalidate app.windows queries.
-            // Post-capture acceptance requires only public app frontmost/state.
-            lastPostFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
-            lastPostState = String(describing: app.state)
-            if lastPostFrontmost == bundle, app.state == .runningForeground {
-                lastStage = "attached"
-                captured = image
-                break
+            func captureReady() -> Bool {
+                app.state == .runningForeground
+                    && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundle
+                    && app.windows.firstMatch.exists
+                    && app.windows.firstMatch.frame.width > 0
+                    && app.windows.firstMatch.frame.height > 0
             }
-            lastStage = "post-frontness-failed"
-        }
-        guard let image = captured else {
-            // Compact geometry/state diagnostic only: no window values/text,
-            // credentials, images, or secret content.
-            let windows = app.windows
-            let first = windows.firstMatch
-            XCTFail("CalCo was not frontmost for a trustworthy screenshot \(name); "
-                      + "stage=\(lastStage), iterations=\(iterations), "
-                      + "directReady=\(lastReadyDirect), waitReady=\(lastReadyWait), "
-                      + "preFrontmost=\(lastPreFrontmost), preState=\(lastPreState), "
-                      + "postFrontmost=\(lastPostFrontmost), postState=\(lastPostState), "
-                      + "windowCount=\(windows.count), exists=\(first.exists), "
-                      + "frame=\(frameKey(first.frame)), enabled=\(first.isEnabled), "
-                      + "hittable=\(first.isHittable), before=[\(lastBefore)].")
-            return
-        }
-        let attachment = XCTAttachment(screenshot: image)
+            var captured: XCUIScreenshot?
+            var iterations = 0
+            var lastReadyDirect = false
+            var lastReadyWait = false
+            var lastStage = "start"
+            var lastPreFrontmost = "none"
+            var lastPreState = "unknown"
+            var lastPostFrontmost = "none"
+            var lastPostState = "unknown"
+            var lastBefore = "none"
+            while Date() < deadline {
+                iterations += 1
+                let remaining = max(0, deadline.timeIntervalSinceNow)
+                app.activate()
+                // The 1s XCTest expectation can miss an already-true predicate on
+                // its first poll boundary. Evaluate synchronously first, then use
+                // the same predicate in a bounded fallback — no widening or skip.
+                let direct = captureReady()
+                let waited = direct ? true
+                    : CalCoE2E.waitUntil(timeout: min(1, remaining), condition: captureReady)
+                lastReadyDirect = direct
+                lastReadyWait = waited
+                let ready = direct || waited
+                lastPreFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+                lastPreState = String(describing: app.state)
+                let beforeWindow = app.windows.firstMatch
+                lastBefore = "id=\(beforeWindow.identifier),frame=\(frameKey(beforeWindow.frame))"
+                guard ready, lastPreFrontmost == bundle, app.state == .runningForeground else {
+                    lastStage = "pre-not-ready"
+                    continue
+                }
+                let image = app.screenshot()
+                // app.screenshot() can transiently invalidate app.windows queries.
+                // Post-capture acceptance requires only public app frontmost/state.
+                lastPostFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+                lastPostState = String(describing: app.state)
+                if lastPostFrontmost == bundle, app.state == .runningForeground {
+                    lastStage = "attached"
+                    captured = image
+                    break
+                }
+                lastStage = "post-frontness-failed"
+            }
+            guard let image = captured else {
+                // Compact geometry/state diagnostic only: no window values/text,
+                // credentials, images, or secret content.
+                let windows = app.windows
+                let first = windows.firstMatch
+                XCTFail("CalCo was not frontmost for a trustworthy screenshot \(name); "
+                    + "stage=\(lastStage), iterations=\(iterations), "
+                    + "directReady=\(lastReadyDirect), waitReady=\(lastReadyWait), "
+                    + "preFrontmost=\(lastPreFrontmost), preState=\(lastPreState), "
+                    + "postFrontmost=\(lastPostFrontmost), postState=\(lastPostState), "
+                    + "windowCount=\(windows.count), exists=\(first.exists), "
+                    + "frame=\(frameKey(first.frame)), enabled=\(first.isEnabled), "
+                    + "hittable=\(first.isHittable), before=[\(lastBefore)].")
+                return
+            }
+            let attachment = XCTAttachment(screenshot: image)
         #else
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+            let attachment = XCTAttachment(screenshot: app.screenshot())
         #endif
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -202,7 +202,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.short) {
                 self.isDiarySummaryFrameInViewport()
             },
-            "The Diary summary card was not visibly inside the app viewport for \(name)."
+            "The Diary summary card was not visibly inside the app viewport for \(name).",
         )
         captureVisual(name)
     }
@@ -214,7 +214,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func uniqueNutritionOverviewLabel(_ identifier: String) throws -> String {
         let predicate = NSPredicate(format: "identifier ==[c] %@", identifier)
         let matches = app.descendants(matching: .any).matching(predicate)
-            .allElementsBoundByIndex.filter { $0.exists }
+            .allElementsBoundByIndex.filter(\.exists)
         XCTAssertFalse(matches.isEmpty, "\(identifier) is missing from the report.")
         let labels = Set(matches.compactMap { element -> String? in
             let raw = element.label.isEmpty ? (element.value as? String ?? "") : element.label
@@ -259,7 +259,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.short) {
                 self.app.descendants(matching: .any)["nutrition.coverage"].isHittable
             },
-            "The Nutrition report coverage banner was not in view for \(name)."
+            "The Nutrition report coverage banner was not in view for \(name).",
         )
         captureVisual(name)
     }
@@ -395,22 +395,22 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         #if os(iOS)
-        // Opt-in visual-QA orientation only. Unset means the simulator's
-        // existing orientation is never touched; an unknown value is a hard
-        // setup failure, never a silent fallback. Applied before the fixture
-        // check and therefore before any app launch in the test body.
-        if let requested = ProcessInfo.processInfo.environment["CALCO_VISUAL_ORIENTATION"] {
-            switch requested {
-            case "portrait":
-                XCUIDevice.shared.orientation = .portrait
-            case "landscape":
-                XCUIDevice.shared.orientation = .landscapeLeft
-            default:
-                throw HarnessError(description:
-                    "Unsupported CALCO_VISUAL_ORIENTATION '\(requested)': "
-                        + "expected exactly 'portrait' or 'landscape'.")
+            // Opt-in visual-QA orientation only. Unset means the simulator's
+            // existing orientation is never touched; an unknown value is a hard
+            // setup failure, never a silent fallback. Applied before the fixture
+            // check and therefore before any app launch in the test body.
+            if let requested = ProcessInfo.processInfo.environment["CALCO_VISUAL_ORIENTATION"] {
+                switch requested {
+                case "portrait":
+                    XCUIDevice.shared.orientation = .portrait
+                case "landscape":
+                    XCUIDevice.shared.orientation = .landscapeLeft
+                default:
+                    throw HarnessError(description:
+                        "Unsupported CALCO_VISUAL_ORIENTATION '\(requested)': "
+                            + "expected exactly 'portrait' or 'landscape'.")
+                }
             }
-        }
         #endif
         try requireMockFixture()
     }
@@ -440,7 +440,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.nativeMarker].exists,
-            "The native screen marker is missing; the QA host is not active."
+            "The native screen marker is missing; the QA host is not active.",
         )
 
         let summary = try XCTUnwrap(readCalorieSummary(), "The calorie summary was not readable.")
@@ -481,165 +481,167 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         ] {
             XCTAssertTrue(
                 app.descendants(matching: .any)[identifier].exists,
-                "Stable control \(identifier) is missing from the native diary."
+                "Stable control \(identifier) is missing from the native diary.",
             )
         }
         captureVisual("diary-today-initial")
 
         #if os(iOS)
-        // Expanded contract on iOS only: a real UIRefreshControl drag parks the
-        // authoritative today LOG GET on the fixture gate. The test name stays
-        // unchanged to preserve the 21-selector runner contract.
-        try requireLogsGetHoldCapability()
-        let refreshBaseline = try fixtureState()
-        let attemptsBase = try XCTUnwrap(refreshBaseline.logsGetAttempts,
-                                         "The logs_get_attempts diagnostic is absent.")
-        let commitsBase = try XCTUnwrap(refreshBaseline.logsGetCommits,
-                                        "The logs_get_commits diagnostic is absent.")
-        XCTAssertEqual(refreshBaseline.logsGetInFlight, 0,
-                       "A logs GET was already parked before the gesture.")
-        XCTAssertEqual(refreshBaseline.logsGetHoldArmed, false,
-                       "The logs GET hold was already armed.")
-        let preRefreshFetch = try XCTUnwrap(fetchCount(),
-                                            "The authoritative fetch counter was not visible.")
-        let calendarBefore = app.descendants(matching: .any)[Identifier.calendar].label
-        XCTAssertTrue(isTodaySelected(), "Today was not selected before pull refresh.")
-        XCTAssertTrue(waitForDiaryCounterVisible(),
-                      "The summary/counter band was not visible before pull refresh.")
-        XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
-                      "The top date control was not visible before pull refresh.")
+            // Expanded contract on iOS only: a real UIRefreshControl drag parks the
+            // authoritative today LOG GET on the fixture gate. The test name stays
+            // unchanged to preserve the 21-selector runner contract.
+            try requireLogsGetHoldCapability()
+            let refreshBaseline = try fixtureState()
+            let attemptsBase = try XCTUnwrap(refreshBaseline.logsGetAttempts,
+                                             "The logs_get_attempts diagnostic is absent.")
+            let commitsBase = try XCTUnwrap(refreshBaseline.logsGetCommits,
+                                            "The logs_get_commits diagnostic is absent.")
+            XCTAssertEqual(refreshBaseline.logsGetInFlight, 0,
+                           "A logs GET was already parked before the gesture.")
+            XCTAssertEqual(refreshBaseline.logsGetHoldArmed, false,
+                           "The logs GET hold was already armed.")
+            let preRefreshFetch = try XCTUnwrap(fetchCount(),
+                                                "The authoritative fetch counter was not visible.")
+            let calendarBefore = app.descendants(matching: .any)[Identifier.calendar].label
+            XCTAssertTrue(isTodaySelected(), "Today was not selected before pull refresh.")
+            XCTAssertTrue(waitForDiaryCounterVisible(),
+                          "The summary/counter band was not visible before pull refresh.")
+            XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
+                          "The top date control was not visible before pull refresh.")
 
-        let arm = try mockRequest(
-            method: "POST", path: "/__qa/logs-get/arm",
-            json: ["log_date": refreshBaseline.today]
-        )
-        XCTAssertEqual(arm.status, 200, "The logs GET gate could not be armed.")
-        ownedLogsGetHold = true
-        let externalRelease = ProcessInfo.processInfo.environment["CALCO_REFRESH_EXTERNAL_RELEASE"] == "1"
-        func parked(_ state: FixtureState) -> Bool {
-            state.logsGetInFlight == 1 && state.logsGetAttempts == attemptsBase + 1
-        }
-        let heldLock = NSLock()
-        var observedHeld: FixtureState?
-        let proof = DispatchSemaphore(value: 0)
-        let cancelLock = NSLock()
-        var observerCancelled = false
-        defer {
-            cancelLock.lock(); observerCancelled = true; cancelLock.unlock()
-            if ownedLogsGetHold {
-                try? mockRequest(method: "POST", path: "/__qa/logs-get/release")
-                ownedLogsGetHold = false
+            let arm = try mockRequest(
+                method: "POST", path: "/__qa/logs-get/arm",
+                json: ["log_date": refreshBaseline.today],
+            )
+            XCTAssertEqual(arm.status, 200, "The logs GET gate could not be armed.")
+            ownedLogsGetHold = true
+            let externalRelease = ProcessInfo.processInfo.environment["CALCO_REFRESH_EXTERNAL_RELEASE"] == "1"
+            func parked(_ state: FixtureState) -> Bool {
+                state.logsGetInFlight == 1 && state.logsGetAttempts == attemptsBase + 1
             }
-        }
-        // NETWORK-ONLY observer starts before the gesture. XCTest gesture
-        // synthesis keeps the test thread in app-idle waits longer than the
-        // 15s fixture hold, so a same-thread fixture read is not a valid
-        // pending proof. This poller never touches UI or XCTest APIs.
-        DispatchQueue(label: "calco.refresh.fixture.observer").async {
-            let deadline = Date().addingTimeInterval(14)
-            while Date() < deadline {
-                cancelLock.lock(); let stop = observerCancelled; cancelLock.unlock()
-                if stop { break }
-                if let state = self.fixtureStateBackground(), parked(state) {
-                    heldLock.lock(); observedHeld = state; heldLock.unlock()
-                    proof.signal()
-                    return
+            let heldLock = NSLock()
+            var observedHeld: FixtureState?
+            let proof = DispatchSemaphore(value: 0)
+            let cancelLock = NSLock()
+            var observerCancelled = false
+            defer {
+                cancelLock.lock(); observerCancelled = true; cancelLock.unlock()
+                if ownedLogsGetHold {
+                    try? mockRequest(method: "POST", path: "/__qa/logs-get/release")
+                    ownedLogsGetHold = false
                 }
-                Thread.sleep(forTimeInterval: 0.1)
             }
-            proof.signal()
-        }
+            // NETWORK-ONLY observer starts before the gesture. XCTest gesture
+            // synthesis keeps the test thread in app-idle waits longer than the
+            // 15s fixture hold, so a same-thread fixture read is not a valid
+            // pending proof. This poller never touches UI or XCTest APIs.
+            DispatchQueue(label: "calco.refresh.fixture.observer").async {
+                let deadline = Date().addingTimeInterval(14)
+                while Date() < deadline {
+                    cancelLock.lock(); let stop = observerCancelled; cancelLock.unlock()
+                    if stop {
+                        break
+                    }
+                    if let state = self.fixtureStateBackground(), parked(state) {
+                        heldLock.lock(); observedHeld = state; heldLock.unlock()
+                        proof.signal()
+                        return
+                    }
+                    Thread.sleep(forTimeInterval: 0.1)
+                }
+                proof.signal()
+            }
 
-        // Anchor the public press-drag to the actually rendered, non-interactive
-        // summary identifier's centre inside the real Diary scroll view, and
-        // end at the live bottom safe area derived from the visible tab bar's
-        // AX frame (never a hardcoded device height). Hold at the end so the
-        // native refresh control can commit before release.
-        let container = try XCTUnwrap(scrollContainer(marker: Identifier.calories))
-        let caloriesNode = app.descendants(matching: .any)[Identifier.calories]
-        XCTAssertTrue(caloriesNode.exists, "The summary node for the pull anchor is missing.")
-        let containerFrame = container.frame
-        let tabLeaves = canonicalTabElements(Identifier.diaryTab)
-        XCTAssertEqual(tabLeaves.count, 1,
-                       "Expected one unique Diary tab leaf for gesture geometry.")
-        let tabFrame = tabLeaves.count == 1 ? tabLeaves[0].frame : .zero
-        let visibleFrame = containerFrame.intersection(app.frame)
-        let startY = caloriesNode.frame.midY
-        // Only trust a tab-frame bottom when it is genuinely BELOW the anchor;
-        // split-view/popover aliases can report a top or narrow frame. Native
-        // pull needs a bounded point travel (~80pt), not a fraction of a tall
-        // iPad screen; 120pt is conservative and device-scale invariant.
-        let safeBottom = tabFrame.minY > startY + 120
-            ? tabFrame.minY - 8
-            : visibleFrame.maxY - 8
-        let endY = min(safeBottom, visibleFrame.maxY - 8)
-        XCTAssertTrue(endY > startY && endY - startY >= 120,
-                      "Insufficient real vertical travel for a native pull gesture: "
-                        + "start=\(startY), end=\(endY), visible=\(visibleFrame), tab=\(tabFrame).")
-        let start = caloriesNode.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let endDy = max(0, min(1, (endY - containerFrame.minY) / max(1, containerFrame.height)))
-        let end = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endDy))
-        start.press(forDuration: 0.05, thenDragTo: end,
-                    withVelocity: .slow, thenHoldForDuration: 1.0)
+            // Anchor the public press-drag to the actually rendered, non-interactive
+            // summary identifier's centre inside the real Diary scroll view, and
+            // end at the live bottom safe area derived from the visible tab bar's
+            // AX frame (never a hardcoded device height). Hold at the end so the
+            // native refresh control can commit before release.
+            let container = try XCTUnwrap(scrollContainer(marker: Identifier.calories))
+            let caloriesNode = app.descendants(matching: .any)[Identifier.calories]
+            XCTAssertTrue(caloriesNode.exists, "The summary node for the pull anchor is missing.")
+            let containerFrame = container.frame
+            let tabLeaves = canonicalTabElements(Identifier.diaryTab)
+            XCTAssertEqual(tabLeaves.count, 1,
+                           "Expected one unique Diary tab leaf for gesture geometry.")
+            let tabFrame = tabLeaves.count == 1 ? tabLeaves[0].frame : .zero
+            let visibleFrame = containerFrame.intersection(app.frame)
+            let startY = caloriesNode.frame.midY
+            // Only trust a tab-frame bottom when it is genuinely BELOW the anchor;
+            // split-view/popover aliases can report a top or narrow frame. Native
+            // pull needs a bounded point travel (~80pt), not a fraction of a tall
+            // iPad screen; 120pt is conservative and device-scale invariant.
+            let safeBottom = tabFrame.minY > startY + 120
+                ? tabFrame.minY - 8
+                : visibleFrame.maxY - 8
+            let endY = min(safeBottom, visibleFrame.maxY - 8)
+            XCTAssertTrue(endY > startY && endY - startY >= 120,
+                          "Insufficient real vertical travel for a native pull gesture: "
+                              + "start=\(startY), end=\(endY), visible=\(visibleFrame), tab=\(tabFrame).")
+            let start = caloriesNode.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let endDy = max(0, min(1, (endY - containerFrame.minY) / max(1, containerFrame.height)))
+            let end = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endDy))
+            start.press(forDuration: 0.05, thenDragTo: end,
+                        withVelocity: .slow, thenHoldForDuration: 1.0)
 
-        let observed = proof.wait(timeout: .now() + 12) == .success
-        heldLock.lock(); let heldSnapshot = observedHeld; heldLock.unlock()
-        let held = try XCTUnwrap(heldSnapshot,
-                                 "The background observer never captured the held logs GET state.")
-        XCTAssertTrue(observed && parked(held),
-                      "The recorded held state is not exactly one parked authoritative logs GET.")
-        XCTAssertEqual(held.logsGetCommits, commitsBase,
-                       "The held GET committed before release.")
-        // An uncommitted authoritative GET proves the adapter cannot complete
-        // its authoritative fetch while held; do not run AX fetch/queries here.
-        XCTAssertEqual(held.logPostAttempts, refreshBaseline.logPostAttempts,
-                       "Pull refresh wrote a log while held.")
-        XCTAssertEqual(held.batchCommits, refreshBaseline.batchCommits,
-                       "Pull refresh committed a batch while held.")
-        XCTAssertEqual(held.mealCreateCount, refreshBaseline.mealCreateCount,
-                       "Pull refresh wrote meal metadata while held.")
-        XCTAssertEqual(held.logCount, refreshBaseline.logCount,
-                       "Pull refresh changed logs while held.")
-        XCTAssertEqual(held.today, refreshBaseline.today,
-                       "Pull refresh changed the fixture today.")
+            let observed = proof.wait(timeout: .now() + 12) == .success
+            heldLock.lock(); let heldSnapshot = observedHeld; heldLock.unlock()
+            let held = try XCTUnwrap(heldSnapshot,
+                                     "The background observer never captured the held logs GET state.")
+            XCTAssertTrue(observed && parked(held),
+                          "The recorded held state is not exactly one parked authoritative logs GET.")
+            XCTAssertEqual(held.logsGetCommits, commitsBase,
+                           "The held GET committed before release.")
+            // An uncommitted authoritative GET proves the adapter cannot complete
+            // its authoritative fetch while held; do not run AX fetch/queries here.
+            XCTAssertEqual(held.logPostAttempts, refreshBaseline.logPostAttempts,
+                           "Pull refresh wrote a log while held.")
+            XCTAssertEqual(held.batchCommits, refreshBaseline.batchCommits,
+                           "Pull refresh committed a batch while held.")
+            XCTAssertEqual(held.mealCreateCount, refreshBaseline.mealCreateCount,
+                           "Pull refresh wrote meal metadata while held.")
+            XCTAssertEqual(held.logCount, refreshBaseline.logCount,
+                           "Pull refresh changed logs while held.")
+            XCTAssertEqual(held.today, refreshBaseline.today,
+                           "Pull refresh changed the fixture today.")
 
-        if externalRelease {
-            // The external runner captures the native pending pixels with
-            // public `simctl io screenshot` while held, rechecks in-flight, and
-            // releases. No XCTAttachment is fabricated from an expired state.
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
-                self.fixtureStateBackground()?.logsGetInFlight == 0
-            }), "The external runner did not release the held logs GET.")
-            if ownedLogsGetHold {
-                try? mockRequest(method: "POST", path: "/__qa/logs-get/release")
+            if externalRelease {
+                // The external runner captures the native pending pixels with
+                // public `simctl io screenshot` while held, rechecks in-flight, and
+                // releases. No XCTAttachment is fabricated from an expired state.
+                XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
+                    self.fixtureStateBackground()?.logsGetInFlight == 0
+                }), "The external runner did not release the held logs GET.")
+                if ownedLogsGetHold {
+                    try? mockRequest(method: "POST", path: "/__qa/logs-get/release")
+                    ownedLogsGetHold = false
+                }
+            } else {
+                let release = try mockRequest(method: "POST", path: "/__qa/logs-get/release")
+                XCTAssertEqual(release.status, 200, "The logs GET gate could not be released.")
                 ownedLogsGetHold = false
             }
-        } else {
-            let release = try mockRequest(method: "POST", path: "/__qa/logs-get/release")
-            XCTAssertEqual(release.status, 200, "The logs GET gate could not be released.")
-            ownedLogsGetHold = false
-        }
-        XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label,
-                       calendarBefore, "Pull refresh changed the selected day.")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            self.fetchCount() == preRefreshFetch + 1
-        }, "The authoritative fetch did not complete exactly once after release.")
-        let settled = try fixtureState()
-        XCTAssertEqual(try XCTUnwrap(fetchCount()), preRefreshFetch + 1,
-                       "The final fetch count is not exactly one above baseline.")
-        XCTAssertEqual(settled.logsGetAttempts, attemptsBase + 1,
-                       "Pull refresh did not issue exactly one authoritative logs GET.")
-        XCTAssertEqual(settled.logsGetCommits, commitsBase + 1,
-                       "The held GET did not commit exactly once after release.")
-        XCTAssertEqual(settled.logsGetInFlight, 0, "A logs GET is still parked.")
-        XCTAssertEqual(settled.logPostAttempts, refreshBaseline.logPostAttempts,
-                       "Pull refresh wrote a log after release.")
-        XCTAssertEqual(settled.batchCommits, refreshBaseline.batchCommits,
-                       "Pull refresh committed a batch after release.")
-        XCTAssertEqual(settled.logCount, refreshBaseline.logCount,
-                       "Pull refresh changed logs after release.")
-        XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
-                      "The stable top date control was not visible after refresh.")
+            XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label,
+                           calendarBefore, "Pull refresh changed the selected day.")
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                self.fetchCount() == preRefreshFetch + 1
+            }, "The authoritative fetch did not complete exactly once after release.")
+            let settled = try fixtureState()
+            XCTAssertEqual(try XCTUnwrap(fetchCount()), preRefreshFetch + 1,
+                           "The final fetch count is not exactly one above baseline.")
+            XCTAssertEqual(settled.logsGetAttempts, attemptsBase + 1,
+                           "Pull refresh did not issue exactly one authoritative logs GET.")
+            XCTAssertEqual(settled.logsGetCommits, commitsBase + 1,
+                           "The held GET did not commit exactly once after release.")
+            XCTAssertEqual(settled.logsGetInFlight, 0, "A logs GET is still parked.")
+            XCTAssertEqual(settled.logPostAttempts, refreshBaseline.logPostAttempts,
+                           "Pull refresh wrote a log after release.")
+            XCTAssertEqual(settled.batchCommits, refreshBaseline.batchCommits,
+                           "Pull refresh committed a batch after release.")
+            XCTAssertEqual(settled.logCount, refreshBaseline.logCount,
+                           "Pull refresh changed logs after release.")
+            XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
+                          "The stable top date control was not visible after refresh.")
         #endif
     }
 
@@ -662,19 +664,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         assertHistoricalReviewItems()
         XCTAssertEqual(
             try fixtureState().canonical, before.canonical,
-            "Opening the review wrote to the fixture."
+            "Opening the review wrote to the fixture.",
         )
         captureVisual("diary-review-breakfast-items")
 
         XCTAssertTrue(submitLatest(), "The review Log all button is not reachable.")
         XCTAssertTrue(
             waitForFixtureState { $0.batchInFlight == 1 },
-            "The batch POST never parked on the fixture gate."
+            "The batch POST never parked on the fixture gate.",
         )
         XCTAssertTrue(waitForSubmitBusy(), "Both review buttons stayed enabled while busy.")
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.latestReview].exists,
-            "The review sheet closed before the write completed."
+            "The review sheet closed before the write completed.",
         )
         assertHistoricalReviewItems()
 
@@ -691,21 +693,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
                 !self.app.descendants(matching: .any)[Identifier.latestReview].exists
             },
-            "The review sheet did not dismiss after the batch committed."
+            "The review sheet did not dismiss after the batch committed.",
         )
         XCTAssertTrue(
             waitForFixtureState {
                 $0.batchCommits == 1 && $0.batchInFlight == 0
                     && $0.logPostAttempts == 1 && $0.logCount == 10
             },
-            "The fixture did not settle at one commit and ten logs."
+            "The fixture did not settle at one commit and ten logs.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 200, remaining: 1800, goal: 2000),
-            "The reconciled summary is not 200 / 1800 / 2000."
+            "The reconciled summary is not 200 / 1800 / 2000.",
         )
         assertExactMacroTotals(protein: 2, carbs: 40, fat: 1)
-        assertCreatedBatchLogs(try fixtureState(), day: before.today)
+        try assertCreatedBatchLogs(fixtureState(), day: before.today)
         captureDiarySummaryVisual("diary-today-after-batch-commit")
     }
 
@@ -729,18 +731,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.sheetLatestError]
                 .waitForExistence(timeout: Timeout.normal),
-            "The failed batch did not surface the review error."
+            "The failed batch did not surface the review error.",
         )
         let message = try XCTUnwrap(readSheetError(), "The review error has no text.")
         XCTAssertFalse(message.isEmpty, "The review error text is empty.")
         XCTAssertEqual(
             message, expectedMessage,
-            "A 503 must surface the API/LogSubmissionService mapped message."
+            "A 503 must surface the API/LogSubmissionService mapped message.",
         )
         XCTAssertTrue(waitForSubmitEnabled(), "The review stayed busy after the failure.")
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.latestReview].exists,
-            "The failed review was discarded; explicit retry is impossible."
+            "The failed review was discarded; explicit retry is impossible.",
         )
         assertHistoricalReviewItems()
 
@@ -758,20 +760,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
                 !self.app.descendants(matching: .any)[Identifier.latestReview].exists
             },
-            "The review sheet did not dismiss after the explicit retry."
+            "The review sheet did not dismiss after the explicit retry.",
         )
         XCTAssertTrue(
             waitForFixtureState {
                 $0.batchCommits == 1 && $0.logPostAttempts == 2 && $0.logCount == 10
             },
-            "The retry did not commit exactly one batch of two logs."
+            "The retry did not commit exactly one batch of two logs.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 200, remaining: 1800, goal: 2000),
-            "The retried summary is not 200 / 1800 / 2000."
+            "The retried summary is not 200 / 1800 / 2000.",
         )
         assertExactMacroTotals(protein: 2, carbs: 40, fat: 1)
-        assertCreatedBatchLogs(try fixtureState(), day: before.today)
+        try assertCreatedBatchLogs(fixtureState(), day: before.today)
     }
 
     /// 11. Settings goal writeback in the store-backed host. The fixture default
@@ -784,7 +786,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.nativeMarker].exists,
-            "The native screen marker is missing; the QA host is not active."
+            "The native screen marker is missing; the QA host is not active.",
         )
         let baselineCount = try XCTUnwrap(fetchCount(), "The fetch counter marker is missing.")
         XCTAssertGreaterThanOrEqual(baselineCount, 1, "No initial fetch was counted.")
@@ -796,20 +798,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // using the summary marker), then keep the original hittable tap gate.
         XCTAssertNotNil(
             scrollToElement(Identifier.editGoals, marker: Identifier.calories, direction: .up),
-            "Edit Goals was not revealed by bounded diary scrolling."
+            "Edit Goals was not revealed by bounded diary scrolling.",
         )
         XCTAssertTrue(tap(Identifier.editGoals), "Edit Goals is not reachable.")
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.settingsSheet]
                 .waitForExistence(timeout: Timeout.normal),
-            "settings.sheet is missing."
+            "settings.sheet is missing.",
         )
         let caloriesField = app.textFields.matching(
-            NSPredicate(format: "identifier ==[c] %@", Identifier.settingsCalories)
+            NSPredicate(format: "identifier ==[c] %@", Identifier.settingsCalories),
         ).firstMatch
         XCTAssertTrue(
             caloriesField.waitForExistence(timeout: Timeout.normal),
-            "settings.goals.calories is missing."
+            "settings.goals.calories is missing.",
         )
         // Macros stay at the loaded 150/250/70; 2230 is the only valid calorie
         // value for that formula, so validation is exercised, not bypassed.
@@ -818,7 +820,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(goalFieldValue(Identifier.settingsFat), "70")
         XCTAssertTrue(
             replaceGoalField(Identifier.settingsCalories, with: "2230"),
-            "The exact 2230 calorie draft was not typed."
+            "The exact 2230 calorie draft was not typed.",
         )
         captureVisual("settings-goals-2230")
 
@@ -829,11 +831,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.settingsSaved]
                 .waitForExistence(timeout: Timeout.long),
-            "The settings save barrier never settled."
+            "The settings save barrier never settled.",
         )
         XCTAssertTrue(
             waitForFixtureState(timeout: Timeout.long) { $0.typedGoalCalories == 2230 },
-            "The fixture did not persist goal_calories 2230."
+            "The fixture did not persist goal_calories 2230.",
         )
 
         // Dismiss the settings surface itself, then require the Diary summary
@@ -843,19 +845,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
                 !self.app.descendants(matching: .any)[Identifier.settingsSheet].exists
             },
-            "settings.sheet was not dismissed."
+            "settings.sheet was not dismissed.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 0, remaining: 2230, goal: 2230),
-            "Today did not settle at 0 logged / 2230 remaining / 2230 goal."
+            "Today did not settle at 0 logged / 2230 remaining / 2230 goal.",
         )
         assertExactMacroTotals(protein: 0, carbs: 0, fat: 0)
         XCTAssertFalse(
             app.descendants(matching: .any)[Identifier.mutationNotice].exists,
-            "A goal save must not show a mutation notice."
+            "A goal save must not show a mutation notice.",
         )
         let afterSaveCount = try requireVisibleFetchCount(
-            "The fetch counter was not readable after the goal save."
+            "The fetch counter was not readable after the goal save.",
         )
         XCTAssertEqual(afterSaveCount, baselineCount, "The local goal save must not fetch.")
         let stateAfterSave = try fixtureState()
@@ -863,42 +865,42 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(stateAfterSave.logCount, stateBefore.logCount, "Goal save appended logs.")
         XCTAssertEqual(
             stateAfterSave.logPostAttempts, stateBefore.logPostAttempts,
-            "Goal save posted logs."
+            "Goal save posted logs.",
         )
 
         // Historical day keeps its own 2000 goal; one real read is added.
         let beforePrevious = try requireVisibleFetchCount(
-            "The fetch counter was not readable before Previous Day."
+            "The fetch counter was not readable before Previous Day.",
         )
         XCTAssertTrue(revealDiaryTopControl(Identifier.previousDay),
                       "Previous Day was not revealed by bounded diary scrolling.")
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(
             waitForFetchCount(greaterThan: beforePrevious),
-            "Previous Day did not complete a real fetch."
+            "Previous Day did not complete a real fetch.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
-            "The historical day did not keep its 2000 goal."
+            "The historical day did not keep its 2000 goal.",
         )
         captureVisual("diary-history-goal-2000")
         // Separate baseline captured AFTER the previous-day read, so the next
         // day's single read is measured exactly (+1), not against the launch.
         let counterAfterPrevious = try requireVisibleFetchCount(
-            "The fetch counter was not readable on the historical day."
+            "The fetch counter was not readable on the historical day.",
         )
         XCTAssertTrue(tap(Identifier.nextDay), "Next Day is not reachable.")
         XCTAssertTrue(
             waitForFetchCount(greaterThan: counterAfterPrevious),
-            "Next Day did not complete a real fetch."
+            "Next Day did not complete a real fetch.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 0, remaining: 2230, goal: 2230),
-            "Returning to Today did not show the saved 2230 goal."
+            "Returning to Today did not show the saved 2230 goal.",
         )
         captureVisual("diary-today-goal-2230")
         let counterAfterNext = try requireVisibleFetchCount(
-            "The fetch counter was not readable after Next Day."
+            "The fetch counter was not readable after Next Day.",
         )
         XCTAssertEqual(counterAfterNext, counterAfterPrevious + 1, "Next Day added more than one read.")
     }
@@ -917,14 +919,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.nativeMarker].exists,
-            "The native screen marker is missing; the QA host is not active."
+            "The native screen marker is missing; the QA host is not active.",
         )
 
         // Historical day with the fixture's exact 800/1200/2000 summary.
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
-            "The historical day did not settle at 800/1200/2000."
+            "The historical day did not settle at 800/1200/2000.",
         )
 
         // Macro mode is a global UI setting; switch to Percent here and require
@@ -935,7 +937,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(selectMenuOption("Percent"), "The Percent option was not selectable.")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) { self.assertMacroModePercent() },
-            "Macro mode did not switch to Percent."
+            "Macro mode did not switch to Percent.",
         )
 
         // Capture the visible counter BEFORE opening settings. A nil read is a
@@ -950,14 +952,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.settingsSheet]
                 .waitForExistence(timeout: Timeout.normal),
-            "settings.sheet is missing."
+            "settings.sheet is missing.",
         )
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.long) {
                 self.settingsRow(Identifier.settingsCalories) != nil
                     && self.settingsRow(Identifier.settingsBreakfast) != nil
             },
-            "Settings did not load both the goal and meal-slot sections."
+            "Settings did not load both the goal and meal-slot sections.",
         )
 
         // Disable breakfast and lunch; leave dinner, snack and late-night on.
@@ -977,7 +979,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.settingsSlotsSaved]
                 .waitForExistence(timeout: Timeout.long),
-            "The preferences save barrier never settled."
+            "The preferences save barrier never settled.",
         )
 
         // Return through the real Diary tab (there is no fabricated Cancel).
@@ -986,44 +988,44 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
                 !self.app.descendants(matching: .any)[Identifier.settingsSheet].exists
             },
-            "settings.sheet was not dismissed."
+            "settings.sheet was not dismissed.",
         )
 
         // History is unchanged: same summary/date, all eight log rows, and the
         // logged breakfast section still renders with its Add Food control.
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
-            "The historical summary changed after the preference save."
+            "The historical summary changed after the preference save.",
         )
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) { self.assertMacroModePercent() },
-            "Macro mode did not survive on history."
+            "Macro mode did not survive on history.",
         )
         captureVisual("diary-history-percent")
         XCTAssertFalse(
             app.descendants(matching: .any)[Identifier.mutationNotice].exists,
-            "A preference save must not show a mutation notice."
+            "A preference save must not show a mutation notice.",
         )
         let afterSaveCount = try requireVisibleFetchCount(
-            "The fetch counter was not readable after the save."
+            "The fetch counter was not readable after the save.",
         )
         XCTAssertEqual(afterSaveCount, baselineCount, "The save must not issue a diary GET.")
         XCTAssertEqual(
             collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs),
-            "The historical log rows were not all retained."
+            "The historical log rows were not all retained.",
         )
         // Start at the summary after collecting all rows, then visit both
         // disabled-but-logged slots in their rendered order. Latest buttons
         // belong only to empty sections; retained log rows prove these sections.
         XCTAssertTrue(
-            revealDiaryTopControl(Identifier.calendar), "The historical date control is unreachable."
+            revealDiaryTopControl(Identifier.calendar), "The historical date control is unreachable.",
         )
         for identifier in [
             "diary.log.hist-log-001", Identifier.addFoodBreakfast,
             "diary.log.hist-log-003", Identifier.addFoodLunch,
         ] {
             guard let control = scrollToElement(
-                identifier, marker: Identifier.calories, direction: .up
+                identifier, marker: Identifier.calories, direction: .up,
             ) else {
                 XCTFail("The retained historical control \(identifier) was hidden.")
                 return
@@ -1036,46 +1038,46 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tap(Identifier.nextDay), "Next Day is not reachable.")
         XCTAssertTrue(
             waitForFetchCount(greaterThan: afterSaveCount),
-            "Today did not complete a real fetch."
+            "Today did not complete a real fetch.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 0, remaining: 2000, goal: 2000),
-            "Today did not settle at 0/2000/2000."
+            "Today did not settle at 0/2000/2000.",
         )
         let todayCount = try requireVisibleFetchCount("Today's fetch counter was not readable.")
         XCTAssertEqual(todayCount, afterSaveCount + 1, "Today added more than one read.")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) { self.assertMacroModePercent() },
-            "Macro mode did not survive on Today."
+            "Macro mode did not survive on Today.",
         )
         XCTAssertFalse(
             app.descendants(matching: .any)[Identifier.mutationNotice].exists,
-            "A date change must not show a mutation notice."
+            "A date change must not show a mutation notice.",
         )
         // Disabled *empty* sections are not rendered; an enabled section still
         // is. The bounded absence check runs on the loaded viewport.
         XCTAssertTrue(
             assertDisabledEmptySectionsAbsentOnToday(),
-            "A disabled empty breakfast/lunch section was rendered on Today."
+            "A disabled empty breakfast/lunch section was rendered on Today.",
         )
         captureVisual("diary-today-slots-hidden")
 
         // Persistence is proved by reopening Settings (a real GET), not by a
         // QA state field.
         XCTAssertTrue(
-            revealDiaryTopControl(Identifier.manageSlots), "Today's Manage Slots could not be revealed."
+            revealDiaryTopControl(Identifier.manageSlots), "Today's Manage Slots could not be revealed.",
         )
         XCTAssertTrue(tap(Identifier.manageSlots), "Manage Slots is not reachable on Today.")
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.settingsSheet]
                 .waitForExistence(timeout: Timeout.normal),
-            "settings.sheet did not reopen."
+            "settings.sheet did not reopen.",
         )
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.long) {
                 self.settingsRow(Identifier.settingsBreakfast) != nil
             },
-            "The meal-slot section did not reload."
+            "The meal-slot section did not reload.",
         )
         XCTAssertEqual(slotToggleIsOn(Identifier.settingsBreakfast), false, "Breakfast did not persist OFF.")
         XCTAssertEqual(slotToggleIsOn(Identifier.settingsLunch), false, "Lunch did not persist OFF.")
@@ -1089,7 +1091,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
                 !self.app.descendants(matching: .any)[Identifier.settingsSheet].exists
             },
-            "settings.sheet was not dismissed after the persistence check."
+            "settings.sheet was not dismissed after the persistence check.",
         )
         let afterReturn = try requireVisibleFetchCount("The counter was not readable after return.")
         XCTAssertEqual(afterReturn, todayCount, "Returning from Settings fetched the diary.")
@@ -1123,13 +1125,17 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// only by journey 8, immediately before its pre/post-write reads.
     private func waitForDiaryCounterVisible() -> Bool {
         let marker = app.descendants(matching: .any)[Identifier.fetchCount]
-        if marker.exists, marker.frame.width > 0, marker.frame.height > 0 { return true }
+        if marker.exists, marker.frame.width > 0, marker.frame.height > 0 {
+            return true
+        }
         guard let container = scrollContainer(marker: Identifier.calories) else {
             return marker.waitForExistence(timeout: Timeout.normal)
         }
-        for _ in 0..<8 {
+        for _ in 0 ..< 8 {
             container.swipeDown()
-            if marker.exists, marker.frame.width > 0, marker.frame.height > 0 { return true }
+            if marker.exists, marker.frame.width > 0, marker.frame.height > 0 {
+                return true
+            }
         }
         return marker.waitForExistence(timeout: Timeout.normal)
     }
@@ -1149,18 +1155,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(
             waitForFetchCount(greaterThan: beforePrevious),
-            "Previous Day did not complete a real fetch."
+            "Previous Day did not complete a real fetch.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
-            "The historical day did not settle at 800 logged / 1200 remaining."
+            "The historical day did not settle at 800 logged / 1200 remaining.",
         )
 
         // Capture the pre-write counter HERE, while the Diary summary is still
         // on screen. It is absent once Add Food scrolls/navigates to Search, so
         // a later `fetchCount() ?? -1` would fabricate a baseline of -1.
         guard waitForDiaryCounterVisible(),
-              let prewriteCount = fetchCount() else {
+              let prewriteCount = fetchCount()
+        else {
             XCTFail("The diary fetch counter was not readable before Add Food")
             return
         }
@@ -1175,7 +1182,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard let addFood = scrollToElement(
             Identifier.addFoodBreakfast,
             marker: Identifier.calories,
-            direction: .up
+            direction: .up,
         ) else {
             XCTFail("The historical Breakfast Add Food control is not reachable.")
             return
@@ -1185,7 +1192,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let context = app.descendants(matching: .any)["search.loggingContext"]
         XCTAssertTrue(
             context.waitForExistence(timeout: Timeout.long),
-            "Add Food did not open the shared Search screen."
+            "Add Food did not open the shared Search screen.",
         )
         // Mirrors the app's own `LocalDiaryDate.diaryDisplayTitle()` used by
         // `FoodSearch.Content.contextSubtitle`: a gregorian calendar formatted
@@ -1198,7 +1205,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard let displayDate = displayCalendar.date(from: DateComponents(
             year: components.year,
             month: components.month,
-            day: components.day
+            day: components.day,
         )) else {
             XCTFail("Could not build the expected diary display date")
             return
@@ -1208,30 +1215,30 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 .weekday(.wide)
                 .month(.wide)
                 .day(.defaultDigits)
-                .locale(.current)
+                .locale(.current),
         )
         XCTAssertTrue(
             context.label.localizedCaseInsensitiveContains(expectedContextDate),
-            "The Search logging context did not carry the captured historical date: \(context.label), expected \(expectedContextDate)"
+            "The Search logging context did not carry the captured historical date: \(context.label), expected \(expectedContextDate)",
         )
         captureVisual("search-logging-context")
 
         let chip = app.buttons["search.quickAdd.product:qa-apple.100.g"]
         XCTAssertTrue(
             chip.waitForExistence(timeout: Timeout.long),
-            "The existing Search recents quick-add chip did not appear."
+            "The existing Search recents quick-add chip did not appear.",
         )
         chip.tap()
         XCTAssertTrue(
             app.descendants(matching: .any)["search.quickAdd.added"]
                 .waitForExistence(timeout: Timeout.long),
-            "Quick add did not report success."
+            "Quick add did not report success.",
         )
 
         // Return through the system Back affordance, selected by its semantic
         // label rather than an AX index/order assumption.
         let back = app.navigationBars.buttons.matching(
-            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary")
+            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary"),
         ).firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: Timeout.normal), "No Back affordance reached Diary.")
         back.tap()
@@ -1239,7 +1246,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let after = try fixtureState()
         XCTAssertEqual(
             after.logPostAttempts, baseline.logPostAttempts + 1,
-            "One quick-add chip must be exactly one POST."
+            "One quick-add chip must be exactly one POST.",
         )
         XCTAssertEqual(after.logCount, baseline.logCount + 1, "Quick add must create exactly one row.")
         guard let created = after.logs.last else {
@@ -1251,23 +1258,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)["diary.log.\(created.id)"]
                 .waitForExistence(timeout: Timeout.long),
-            "The new row is not visible on the returned historical diary."
+            "The new row is not visible on the returned historical diary.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 900, remaining: 1100, goal: 2000),
-            "The historical summary did not include the newly logged 100 kcal."
+            "The historical summary did not include the newly logged 100 kcal.",
         )
         captureDiarySummaryVisual("diary-history-after-quickadd")
         XCTAssertTrue(
             waitForDiaryCounterVisible(),
-            "The diary fetch counter was not readable after returning from Search"
+            "The diary fetch counter was not readable after returning from Search",
         )
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.long) {
                 guard let count = self.fetchCount() else { return false }
                 return count == prewriteCount + 1
             },
-            "The post-write read did not settle at exactly one above the pre-write count"
+            "The post-write read did not settle at exactly one above the pre-write count",
         )
         guard let postwriteCount = fetchCount() else {
             XCTFail("The diary fetch counter vanished after the write")
@@ -1275,7 +1282,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         XCTAssertEqual(
             postwriteCount, prewriteCount + 1,
-            "The store-backed owner must issue exactly one read after the write."
+            "The store-backed owner must issue exactly one read after the write.",
         )
     }
 
@@ -1294,7 +1301,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let created = try quickAddHistoricalBreakfastApple(baseline: seed)
         XCTAssertTrue(
             created.id.contains("new-log-"),
-            "The accepted quick-add path did not create a fresh row."
+            "The accepted quick-add path did not create a fresh row.",
         )
 
         // Capture the visible counter after the quick-add read settled, while
@@ -1308,7 +1315,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard scrollToElement(
             "diary.log.\(created.id)",
             marker: Identifier.calories,
-            direction: .up
+            direction: .up,
         ) != nil else {
             XCTFail("The fresh quick-added row is not visible on the diary.")
             return
@@ -1319,11 +1326,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let amount = app.descendants(matching: .textField)["diary.editor.amount"]
         XCTAssertTrue(
             amount.waitForExistence(timeout: Timeout.long),
-            "The legacy editor amount field did not open."
+            "The legacy editor amount field did not open.",
         )
         XCTAssertTrue(
             amount.label.localizedCaseInsensitiveContains("Amount"),
-            "The amount field lost its AX label."
+            "The amount field lost its AX label.",
         )
         XCTAssertTrue(replaceAmount(with: "200"), "Could not set the editor amount to 200.")
         captureVisual("diary-editor-amount-200")
@@ -1333,7 +1340,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // label and tap that exact leaf through the existing unique-leaf
         // helper (which fails if two real interactive leaves exist).
         let saveButtons = app.buttons.matching(
-            NSPredicate(format: "identifier ==[c] %@", "diary.editor.save")
+            NSPredicate(format: "identifier ==[c] %@", "diary.editor.save"),
         )
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
@@ -1342,7 +1349,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                         && $0.label.localizedCaseInsensitiveContains("Save")
                 }
             },
-            "The editor Save control is not reachable by label."
+            "The editor Save control is not reachable by label.",
         )
         try tapFanoutButton("diary.editor.save")
 
@@ -1350,13 +1357,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // 200 = 1000 logged, 1000 remaining. No second POST is expected.
         XCTAssertTrue(
             waitForSummary(logged: 1000, remaining: 1000, goal: 2000),
-            "The saved row did not reconcile to 1000 / 1000 / 2000."
+            "The saved row did not reconcile to 1000 / 1000 / 2000.",
         )
         captureDiarySummaryVisual("diary-today-after-editor-save")
         let after = try fixtureState()
         XCTAssertEqual(
             after.logPostAttempts, seed.logPostAttempts + 1,
-            "Editing must not add a POST."
+            "Editing must not add a POST.",
         )
         XCTAssertEqual(after.logCount, seed.logCount + 1, "Editing must not add a row.")
         guard let savedRow = after.logs.first(where: { $0.id == created.id }) else {
@@ -1370,7 +1377,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // reading either the notice or the counter.
         XCTAssertTrue(
             waitForDiaryCounterVisible(),
-            "The summary/notice band did not return into view after Save."
+            "The summary/notice band did not return into view after Save.",
         )
         assertNotice(message: "Food saved", title: "Native QA Apple")
 
@@ -1382,7 +1389,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         XCTAssertEqual(
             postSaveCount, preSaveCount + 1,
-            "The store-backed editor must issue exactly one visible read after Save."
+            "The store-backed editor must issue exactly one visible read after Save.",
         )
     }
 
@@ -1403,11 +1410,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(
             waitForFetchCount(greaterThan: beforePrevious),
-            "Previous Day did not complete a real fetch."
+            "Previous Day did not complete a real fetch.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
-            "The historical day did not settle at 800 / 1200 / 2000."
+            "The historical day did not settle at 800 / 1200 / 2000.",
         )
 
         guard waitForDiaryCounterVisible(), let preDeleteCount = fetchCount() else {
@@ -1417,7 +1424,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         let rowID = "diary.log.hist-log-001"
         guard scrollToElement(
-            rowID, marker: Identifier.calories, direction: .up
+            rowID, marker: Identifier.calories, direction: .up,
         ) != nil else {
             XCTFail("The historical row hist-log-001 is not visible.")
             return
@@ -1429,12 +1436,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let amount = app.textFields["diary.editor.amount"]
         XCTAssertTrue(
             amount.waitForExistence(timeout: Timeout.long),
-            "The editor amount field did not open for the historical row."
+            "The editor amount field did not open for the historical row.",
         )
         XCTAssertEqual(
             (amount.value as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
             "100",
-            "The historical row's amount was expected to remain 100 before Delete."
+            "The historical row's amount was expected to remain 100 before Delete.",
         )
         captureVisual("diary-editor-history")
 
@@ -1452,7 +1459,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         XCTAssertEqual(
             delete.label, "Delete Food",
-            "The editor Delete button label is not the exact English Delete Food string."
+            "The editor Delete button label is not the exact English Delete Food string.",
         )
         delete.tap()
 
@@ -1467,15 +1474,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         XCTAssertTrue(
             confirm.waitForExistence(timeout: Timeout.normal),
-            "The destructive Delete confirmation did not appear."
+            "The destructive Delete confirmation did not appear.",
         )
         XCTAssertTrue(
             confirm.isHittable,
-            "The destructive Delete confirmation leaf is not hittable."
+            "The destructive Delete confirmation leaf is not hittable.",
         )
         XCTAssertTrue(
             confirm.label.localizedCaseInsensitiveContains("Delete"),
-            "The confirm action lost its AX label: \(confirm.label)"
+            "The confirm action lost its AX label: \(confirm.label)",
         )
         confirm.tap()
 
@@ -1483,24 +1490,24 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.long) {
                 !self.app.descendants(matching: .any)[rowID].exists
             },
-            "The deleted row is still visible."
+            "The deleted row is still visible.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 700, remaining: 1300, goal: 2000),
-            "The historical day did not settle at 700 / 1300 / 2000."
+            "The historical day did not settle at 700 / 1300 / 2000.",
         )
         XCTAssertTrue(
             waitForFixtureState { $0.logCount == 7 && !$0.logs.contains { $0.id == "hist-log-001" } },
-            "The fixture still contains the deleted row."
+            "The fixture still contains the deleted row.",
         )
         XCTAssertEqual(
             try fixtureState().logPostAttempts, seed.logPostAttempts,
-            "A delete must not issue a POST."
+            "A delete must not issue a POST.",
         )
 
         XCTAssertTrue(
             waitForDiaryCounterVisible(),
-            "The summary/notice band did not return into view after Delete."
+            "The summary/notice band did not return into view after Delete.",
         )
         assertNotice(message: "Food deleted", title: "Historical Oats")
 
@@ -1510,7 +1517,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         XCTAssertEqual(
             postDeleteCount, preDeleteCount + 1,
-            "The store-backed editor must issue exactly one visible read after Delete."
+            "The store-backed editor must issue exactly one visible read after Delete.",
         )
     }
 
@@ -1524,17 +1531,17 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(
             waitForFetchCount(greaterThan: beforePrevious),
-            "Previous Day did not complete a real fetch."
+            "Previous Day did not complete a real fetch.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
-            "The historical day did not settle at 800 / 1200 / 2000."
+            "The historical day did not settle at 800 / 1200 / 2000.",
         )
 
         guard let addFood = scrollToElement(
             Identifier.addFoodBreakfast,
             marker: Identifier.calories,
-            direction: .up
+            direction: .up,
         ) else {
             throw HarnessError(description: "The historical Breakfast Add Food control is missing.")
         }
@@ -1549,12 +1556,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         chip.tap()
         guard app.descendants(matching: .any)["search.quickAdd.added"]
-            .waitForExistence(timeout: Timeout.long) else {
+            .waitForExistence(timeout: Timeout.long)
+        else {
             throw HarnessError(description: "Quick add did not report success.")
         }
 
         let back = app.navigationBars.buttons.matching(
-            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary")
+            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary"),
         ).firstMatch
         guard back.waitForExistence(timeout: Timeout.normal) else {
             throw HarnessError(description: "No Back affordance reached Diary.")
@@ -1563,7 +1571,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         XCTAssertTrue(
             waitForSummary(logged: 900, remaining: 1100, goal: 2000),
-            "The quick-added row did not reconcile to 900 / 1100 / 2000."
+            "The quick-added row did not reconcile to 900 / 1100 / 2000.",
         )
         let after = try fixtureState()
         XCTAssertEqual(after.logPostAttempts, baseline.logPostAttempts + 1)
@@ -1580,15 +1588,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// hardware ⌘A. Callers keep their exact persisted-value assertions.
     private func replaceFieldText(_ field: XCUIElement, with value: String) -> Bool {
         #if os(iOS)
-        field.tap()
-        guard let rendered = field.value as? String else { return false }
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
-                              count: rendered.count))
-        let cleared = field.value as? String ?? ""
-        guard cleared.isEmpty || cleared == field.placeholderValue else { return false }
+            field.tap()
+            guard let rendered = field.value as? String else { return false }
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
+                                  count: rendered.count))
+            let cleared = field.value as? String ?? ""
+            guard cleared.isEmpty || cleared == field.placeholderValue else { return false }
         #else
-        field.click()
-        field.typeKey("a", modifierFlags: .command)
+            field.click()
+            field.typeKey("a", modifierFlags: .command)
         #endif
         field.typeText(value)
         return (field.value as? String ?? "") == value
@@ -1600,8 +1608,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let field = app.textFields.matching(
             NSPredicate(
                 format: "identifier ==[c] %@ AND label ==[c] %@",
-                "diary.editor.amount", "Amount"
-            )
+                "diary.editor.amount", "Amount",
+            ),
         ).firstMatch
         guard field.waitForExistence(timeout: Timeout.normal), field.isHittable else {
             return false
@@ -1615,13 +1623,17 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// absent marker yields nil so the caller fails fast.
     private func editorCollectionView() -> XCUIElement? {
         let byAmount = app.collectionViews.containing(
-            .textField, identifier: "diary.editor.amount"
+            .textField, identifier: "diary.editor.amount",
         )
-        if byAmount.count == 1, byAmount.element.exists { return byAmount.element }
+        if byAmount.count == 1, byAmount.element.exists {
+            return byAmount.element
+        }
         let byHeader = app.collectionViews.containing(
-            .staticText, identifier: "diary.editor.header"
+            .staticText, identifier: "diary.editor.header",
         )
-        if byHeader.count == 1, byHeader.element.exists { return byHeader.element }
+        if byHeader.count == 1, byHeader.element.exists {
+            return byHeader.element
+        }
         return nil
     }
 
@@ -1631,10 +1643,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// touched; no arbitrary "any container" fallback is used.
     private func revealEditorDeleteButton(in editorList: XCUIElement) -> XCUIElement? {
         let delete = app.buttons["diary.editor.delete"]
-        if delete.exists, delete.isHittable { return delete }
-        for _ in 0..<8 {
+        if delete.exists, delete.isHittable {
+            return delete
+        }
+        for _ in 0 ..< 8 {
             editorList.swipeUp()
-            if delete.exists, delete.isHittable { return delete }
+            if delete.exists, delete.isHittable {
+                return delete
+            }
         }
         return nil
     }
@@ -1680,18 +1696,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.long) {
                 messageQuery.count == 1 && messageQuery.element.exists
             },
-            "The mutation notice message did not appear as a unique static text."
+            "The mutation notice message did not appear as a unique static text.",
         )
         XCTAssertEqual(
             messageQuery.count, 1,
-            "Expected exactly one mutation notice message static text."
+            "Expected exactly one mutation notice message static text.",
         )
         let messageText = messageQuery.element.label.isEmpty
             ? (messageQuery.element.value as? String ?? "")
             : messageQuery.element.label
         XCTAssertTrue(
             messageText.localizedCaseInsensitiveContains(message),
-            "The notice is not the localized \(message) message: \(messageText)"
+            "The notice is not the localized \(message) message: \(messageText)",
         )
 
         let titleQuery = app.otherElements
@@ -1701,15 +1717,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.long) {
                 titleQuery.count == 1 && titleQuery.element.exists
             },
-            "The mutation notice title did not appear as a unique parent value."
+            "The mutation notice title did not appear as a unique parent value.",
         )
         XCTAssertEqual(
             titleQuery.count, 1,
-            "Expected exactly one mutation notice parent with title \(title)."
+            "Expected exactly one mutation notice parent with title \(title).",
         )
         XCTAssertEqual(
             titleQuery.element.value as? String ?? "", title,
-            "The notice title is not \(title)."
+            "The notice title is not \(title).",
         )
     }
 
@@ -1739,7 +1755,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         CalCoE2E.dismissSavePasswordPromptWhenPresent(in: app, timeout: Timeout.short)
         guard CalCoE2E.waitForLoadedDiary(in: app, timeout: Timeout.long) else {
             XCTFail(
-                "Fixture sign-in did not reach the diary. \(app.debugDescription)"
+                "Fixture sign-in did not reach the diary. \(app.debugDescription)",
             )
             return false
         }
@@ -1747,7 +1763,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // the shared immediate query, then require its absence as a hard gate.
         CalCoE2E.dismissSavePasswordPrompt(in: app)
         guard app.descendants(matching: .any)[Identifier.nativeMarker]
-            .waitForExistence(timeout: Timeout.normal) else {
+            .waitForExistence(timeout: Timeout.normal)
+        else {
             XCTFail("The native diary marker is absent on the production UX.")
             return false
         }
@@ -1755,7 +1772,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.short) {
                 !self.app.buttons["Not Now"].exists
             },
-            "The Save Password sheet still covers the Diary after Not Now."
+            "The Save Password sheet still covers the Diary after Not Now.",
         )
         guard waitForFetchCount(atLeast: 1) else {
             XCTFail("The diary never completed its initial fixture fetch.")
@@ -1770,24 +1787,25 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let username = app.textFields["auth.login.username"]
         let password = app.secureTextFields["auth.login.password"]
         guard username.waitForExistence(timeout: Timeout.normal),
-              password.waitForExistence(timeout: Timeout.normal) else {
+              password.waitForExistence(timeout: Timeout.normal)
+        else {
             throw HarnessError(description: "The fixture login form did not appear.")
         }
         #if os(iOS)
-        username.tap()
+            username.tap()
         #else
-        // macOS has no touch events: activate the app and use the native click
-        // so the hardware keyboard targets this field, then prove the value.
-        app.activate()
-        username.click()
+            // macOS has no touch events: activate the app and use the native click
+            // so the hardware keyboard targets this field, then prove the value.
+            app.activate()
+            username.click()
         #endif
         username.typeText(QA.username)
         XCTAssertEqual(username.value as? String ?? "", QA.username,
                        "The fixture username did not populate the login field.")
         #if os(iOS)
-        password.tap()
+            password.tap()
         #else
-        password.click()
+            password.click()
         #endif
         // iPadOS can use a hardware/keyboard-less external input path where no
         // on-screen keyboard is ever exposed. Do not gate on its appearance:
@@ -1796,25 +1814,25 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         password.typeText(QA.password)
         XCTAssertFalse(
             (password.value as? String ?? "").isEmpty,
-            "The fixture password did not populate the secure field."
+            "The fixture password did not populate the secure field.",
         )
         #if os(iOS)
-        let keyboardSubmit = app.buttons["auth.login.keyboard.submit"]
-        if keyboardSubmit.exists, keyboardSubmit.isHittable {
-            keyboardSubmit.tap()
-        } else {
-            app.buttons["auth.login.submit"].tap()
-        }
+            let keyboardSubmit = app.buttons["auth.login.keyboard.submit"]
+            if keyboardSubmit.exists, keyboardSubmit.isHittable {
+                keyboardSubmit.tap()
+            } else {
+                app.buttons["auth.login.submit"].tap()
+            }
         #else
-        app.buttons["auth.login.submit"].click()
+            app.buttons["auth.login.submit"].click()
         #endif
         #if !os(iOS)
-        // macOS uses a hardware keyboard: prove the real screen postcondition
-        // instead of an on-screen keyboard that can never exist there.
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            !self.app.textFields["auth.login.username"].isHittable
-                || self.app.descendants(matching: .any)[Identifier.nativeMarker].exists
-        }, "Hardware-keyboard fixture login did not leave the login form.")
+            // macOS uses a hardware keyboard: prove the real screen postcondition
+            // instead of an on-screen keyboard that can never exist there.
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+                !self.app.textFields["auth.login.username"].isHittable
+                    || self.app.descendants(matching: .any)[Identifier.nativeMarker].exists
+            }, "Hardware-keyboard fixture login did not leave the login form.")
         #endif
     }
 
@@ -1861,10 +1879,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             // the remaining node and macro readers.
             let raw = text.label.isEmpty ? (text.value as? String ?? "") : text.label
             let label = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if text.identifier == Identifier.remaining { continue }
-            if let frame = remainingFrame, frame.contains(text.frame) { continue }
+            if text.identifier == Identifier.remaining {
+                continue
+            }
+            if let frame = remainingFrame, frame.contains(text.frame) {
+                continue
+            }
             if label.localizedCaseInsensitiveContains("kcal"),
-               label.localizedCaseInsensitiveContains("of ") {
+               label.localizedCaseInsensitiveContains("of ")
+            {
                 goalCandidates.append(contentsOf: Self.formattedIntegers(in: label))
                 continue
             }
@@ -1880,7 +1903,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return CalorieSummary(
             logged: loggedCandidates[0],
             remaining: remaining,
-            goal: goalCandidates[0]
+            goal: goalCandidates[0],
         )
     }
 
@@ -1905,14 +1928,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         var result: [Int] = []
         var current = ""
         for character in text {
-            if ("0"..."9").contains(character) || separators.contains(character) {
+            if ("0" ... "9").contains(character) || separators.contains(character) {
                 current.append(character)
             } else {
-                if let value = parseFormattedInteger(current) { result.append(value) }
+                if let value = parseFormattedInteger(current) {
+                    result.append(value)
+                }
                 current = ""
             }
         }
-        if let value = parseFormattedInteger(current) { result.append(value) }
+        if let value = parseFormattedInteger(current) {
+            result.append(value)
+        }
         return result
     }
 
@@ -1923,10 +1950,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let separators: Set<Character> = [",", ".", " ", "\u{00A0}", "\u{202F}", "'"]
-        guard trimmed.allSatisfy({ ("0"..."9").contains($0) || separators.contains($0) }) else {
+        guard trimmed.allSatisfy({ ("0" ... "9").contains($0) || separators.contains($0) }) else {
             return nil
         }
-        let digits = trimmed.filter { ("0"..."9").contains($0) }
+        let digits = trimmed.filter { ("0" ... "9").contains($0) }
         guard !digits.isEmpty else { return nil }
         return Int(digits)
     }
@@ -1958,7 +1985,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func selectMenuOption(_ label: String) -> Bool {
         let option = app.buttons.matching(
-            NSPredicate(format: "label ==[c] %@", label)
+            NSPredicate(format: "label ==[c] %@", label),
         ).firstMatch
         guard option.waitForExistence(timeout: Timeout.short), option.isHittable else {
             return false
@@ -1973,13 +2000,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard let latest = scrollToElement(
             Identifier.latestBreakfast,
             marker: Identifier.calories,
-            direction: .up
+            direction: .up,
         ) else {
             throw HarnessError(description: "The Breakfast Log latest control is not reachable.")
         }
         latest.tap()
         guard app.descendants(matching: .any)[Identifier.latestReview]
-            .waitForExistence(timeout: Timeout.long) else {
+            .waitForExistence(timeout: Timeout.long)
+        else {
             throw HarnessError(description: "Log latest did not open its review step.")
         }
     }
@@ -1988,7 +2016,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         for identifier in Identifier.historicalItemIDs {
             XCTAssertTrue(
                 app.descendants(matching: .any)[identifier].exists,
-                "The review is missing source item \(identifier)."
+                "The review is missing source item \(identifier).",
             )
         }
     }
@@ -1996,7 +2024,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func submitLatest() -> Bool {
         let button = app.buttons[Identifier.latestSubmit]
         guard button.waitForExistence(timeout: Timeout.normal),
-              button.isHittable, button.isEnabled else {
+              button.isHittable, button.isEnabled
+        else {
             return false
         }
         button.tap()
@@ -2026,7 +2055,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let matches = app.staticTexts.matching(identifier: Identifier.sheetLatestError)
         XCTAssertEqual(
             matches.count, 1,
-            "Expected exactly one review-error static text, not an inherited ID."
+            "Expected exactly one review-error static text, not an inherited ID.",
         )
         guard matches.count == 1 else { return nil }
         let node = matches.element
@@ -2038,7 +2067,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func waitForFixtureState(
         timeout: TimeInterval = Timeout.normal,
-        condition: @escaping (FixtureState) -> Bool
+        condition: @escaping (FixtureState) -> Bool,
     ) -> Bool {
         CalCoE2E.waitUntil(timeout: timeout) {
             guard let state = try? self.fixtureState() else { return false }
@@ -2058,7 +2087,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                     guard let macro = self.readMacroNumbers(identifier) else { return false }
                     return macro.current == current && macro.target == target
                 },
-                "\(identifier) did not settle at \(current)/\(target) g."
+                "\(identifier) did not settle at \(current)/\(target) g.",
             )
         }
     }
@@ -2070,7 +2099,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         for identifier in expectedIDs {
             XCTAssertTrue(
                 state.logs.contains { $0.id == identifier },
-                "\(identifier) was not created by the batch."
+                "\(identifier) was not created by the batch.",
             )
         }
         let created = state.logs.filter { expectedIDs.contains($0.id) }
@@ -2097,19 +2126,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         _ identifier: String,
         marker: String,
         direction: ScrollDirection,
-        maxSwipes: Int = 14
+        maxSwipes: Int = 14,
     ) -> XCUIElement? {
         let element = app.descendants(matching: .any)[identifier]
-        if element.exists, element.isHittable { return element }
+        if element.exists, element.isHittable {
+            return element
+        }
         guard let container = scrollContainer(marker: marker) else {
             return element.exists ? element : nil
         }
-        for _ in 0..<maxSwipes {
+        for _ in 0 ..< maxSwipes {
             switch direction {
             case .up: container.swipeUp()
             case .down: container.swipeDown()
             }
-            if element.exists, element.isHittable { return element }
+            if element.exists, element.isHittable {
+                return element
+            }
         }
         return element.exists ? element : nil
     }
@@ -2118,13 +2151,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let wanted = Set(Identifier.historicalLogIDs)
         var found: Set<String> = []
         guard let container = scrollContainer(marker: Identifier.calories) else { return found }
-        for _ in 0..<maxSwipes {
+        for _ in 0 ..< maxSwipes {
             for identifier in wanted where !found.contains(identifier) {
                 if app.descendants(matching: .any)[identifier].exists {
                     found.insert(identifier)
                 }
             }
-            if found == wanted { break }
+            if found == wanted {
+                break
+            }
             container.swipeUp()
         }
         return found
@@ -2141,7 +2176,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func goalFieldValue(_ identifier: String) -> String? {
         let field = app.textFields.matching(
-            NSPredicate(format: "identifier ==[c] %@", identifier)
+            NSPredicate(format: "identifier ==[c] %@", identifier),
         ).firstMatch
         guard field.exists else { return nil }
         let value = (field.value as? String ?? field.label)
@@ -2165,11 +2200,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// control and accidentally trigger pull-to-refresh.
     private func revealDiaryTopControl(_ identifier: String) -> Bool {
         let control = app.descendants(matching: .any)[identifier]
-        if control.exists, control.isHittable { return true }
+        if control.exists, control.isHittable {
+            return true
+        }
         guard let container = scrollContainer(marker: Identifier.calories) else { return false }
-        for _ in 0..<14 {
+        for _ in 0 ..< 14 {
             container.swipeDown()
-            if control.exists, control.isHittable { return true }
+            if control.exists, control.isHittable {
+                return true
+            }
         }
         return false
     }
@@ -2194,7 +2233,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let matches = app.descendants(matching: .any)
             .matching(predicate)
             .allElementsBoundByIndex
-            .filter { $0.exists }
+            .filter(\.exists)
         guard !matches.isEmpty else { return nil }
         if let valued = matches.first(where: { slotToggleValue($0) != nil && $0.isHittable }) {
             return valued
@@ -2204,8 +2243,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func slotToggleValue(_ element: XCUIElement) -> Bool? {
         let value = (element.value as? String ?? "").lowercased()
-        if value == "1" || value == "true" || value == "on" { return true }
-        if value == "0" || value == "false" || value == "off" { return false }
+        if value == "1" || value == "true" || value == "on" {
+            return true
+        }
+        if value == "0" || value == "false" || value == "off" {
+            return false
+        }
         return nil
     }
 
@@ -2235,9 +2278,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func settingsBarTop() -> CGFloat {
         var frames: [CGRect] = []
         let tabBar = app.tabBars.firstMatch
-        if tabBar.exists { frames.append(tabBar.frame) }
+        if tabBar.exists {
+            frames.append(tabBar.frame)
+        }
         for identifier in ["app.tab.settings", Identifier.diaryTab,
-                           "app.tab.library", "app.tab.search"] {
+                           "app.tab.library", "app.tab.search"]
+        {
             frames.append(contentsOf: canonicalTabElements(identifier).map(\.frame))
         }
         let valid = frames.filter {
@@ -2256,15 +2302,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     @discardableResult
     private func scrollSettingsTo(_ identifier: String) -> XCUIElement? {
-        if let row = settingsRow(identifier), settingsRowIsReachable(row) { return row }
-        guard let form = settingsForm() else { return settingsRow(identifier) }
-        for _ in 0..<12 {
-            form.swipeUp()
-            if let row = settingsRow(identifier), settingsRowIsReachable(row) { return row }
+        if let row = settingsRow(identifier), settingsRowIsReachable(row) {
+            return row
         }
-        for _ in 0..<12 {
+        guard let form = settingsForm() else { return settingsRow(identifier) }
+        for _ in 0 ..< 12 {
+            form.swipeUp()
+            if let row = settingsRow(identifier), settingsRowIsReachable(row) {
+                return row
+            }
+        }
+        for _ in 0 ..< 12 {
             form.swipeDown()
-            if let row = settingsRow(identifier), settingsRowIsReachable(row) { return row }
+            if let row = settingsRow(identifier), settingsRowIsReachable(row) {
+                return row
+            }
         }
         return settingsRow(identifier)
     }
@@ -2274,7 +2326,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func uniqueSettingsSwitch(_ identifier: String) -> XCUIElement? {
         _ = scrollSettingsTo(identifier)
         let candidates = app.switches.matching(identifier: identifier)
-            .allElementsBoundByIndex.filter { $0.exists }
+            .allElementsBoundByIndex.filter(\.exists)
         let leaves = candidates.filter {
             $0.descendants(matching: .switch).matching(identifier: identifier).count == 0
         }
@@ -2329,7 +2381,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             let barTop = settingsBarTop()
             guard app.frame.contains(point), point.y <= barTop - 8, target.isHittable else {
                 XCTFail("The native switch point for \(identifier) is not reachable above the tab bar: "
-                          + "point=\(point), barTop=\(barTop).")
+                    + "point=\(point), barTop=\(barTop).")
                 return
             }
             target.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)).tap()
@@ -2338,7 +2390,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
                 self.slotToggleIsOn(identifier) == desired
             },
-            "The settings row \(identifier) did not reach \(desired)."
+            "The settings row \(identifier) did not reach \(desired).",
         )
     }
 
@@ -2370,15 +2422,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             Identifier.addFoodDinner, Identifier.addFoodSnack, Identifier.addFoodLateNightSnack,
         ])
         var found: Set<String> = []
-        for _ in 0..<14 {
+        for _ in 0 ..< 14 {
             for identifier in disabled where app.descendants(matching: .any)[identifier].exists {
                 return false
             }
             for identifier in enabled {
                 let control = app.descendants(matching: .any)[identifier]
-                if control.exists, control.isHittable { found.insert(identifier) }
+                if control.exists, control.isHittable {
+                    found.insert(identifier)
+                }
             }
-            if found == enabled { return true }
+            if found == enabled {
+                return true
+            }
             container.swipeUp()
         }
         return false
@@ -2397,8 +2453,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         guard response.status == 200,
               let object = try? JSONSerialization.jsonObject(with: response.data)
-                as? [String: Any],
-              object["fixture"] as? String == QA.fixtureMarker else {
+              as? [String: Any],
+              object["fixture"] as? String == QA.fixtureMarker
+        else {
             throw HarnessError(description:
                 "MANDATORY fixture mismatch: a service at \(QA.baseURL) is not the "
                     + "NativeCompletionQAMockServer fixture.")
@@ -2415,7 +2472,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
               health.fixture == QA.fixtureMarker,
               health.capabilities["fail_batch_once"] == true,
               health.capabilities["log_post_hold"] == true,
-              !health.injectedTransientMessage.isEmpty else {
+              !health.injectedTransientMessage.isEmpty
+        else {
             throw HarnessError(description:
                 "MANDATORY fixture capability missing: fail_batch_once and "
                     + "log_post_hold write capabilities were not advertised.")
@@ -2429,7 +2487,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard response.status == 200,
               let health = try? JSONDecoder().decode(FixtureHealth.self, from: response.data),
               health.fixture == QA.fixtureMarker,
-              health.capabilities["logs_get_hold"] == true else {
+              health.capabilities["logs_get_hold"] == true
+        else {
             throw HarnessError(description:
                 "MANDATORY fixture capability missing: logs_get_hold for native pull refresh.")
         }
@@ -2450,7 +2509,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         failBatchOnce: Bool = false,
         holdBatchPost: Bool = false,
         assistantEnabled: Bool = false,
-        trackNutritionReads: Bool = false
+        trackNutritionReads: Bool = false,
     ) throws {
         var body: [String: Any] = [
             "today": Self.isoDay(Date()),
@@ -2458,9 +2517,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "seed_logs": true,
             "assistant_enabled": assistantEnabled,
         ]
-        if failBatchOnce { body["fail_batch_once"] = true }
-        if holdBatchPost { body["log_post_hold"] = true }
-        if trackNutritionReads { body["track_nutrition_reads"] = true }
+        if failBatchOnce {
+            body["fail_batch_once"] = true
+        }
+        if holdBatchPost {
+            body["log_post_hold"] = true
+        }
+        if trackNutritionReads {
+            body["track_nutrition_reads"] = true
+        }
         ownedBatchHold = holdBatchPost
         let response = try mockRequest(method: "POST", path: "/__qa/reset", json: body)
         XCTAssertEqual(response.status, 200, "The native QA fixture rejected its reset.")
@@ -2480,7 +2545,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func parseFixtureState(_ data: Data) throws -> FixtureState {
         guard let object = try JSONSerialization.jsonObject(with: data)
-                as? [String: Any] else {
+            as? [String: Any]
+        else {
             throw HarnessError(description: "The fixture returned malformed state.")
         }
         // Pull-refresh read diagnostics change on every legitimate GET. Remove
@@ -2488,14 +2554,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // snapshot; every preexisting field is compared exactly as before.
         var canonicalObject = object
         for key in ["logs_get_attempts", "logs_get_in_flight",
-                    "logs_get_hold_armed", "logs_get_commits"] {
+                    "logs_get_hold_armed", "logs_get_commits"]
+        {
             canonicalObject.removeValue(forKey: key)
         }
         guard let canonicalData = try? JSONSerialization.data(
-                  withJSONObject: canonicalObject,
-                  options: [.sortedKeys]
-              ),
-              let canonical = String(data: canonicalData, encoding: .utf8) else {
+            withJSONObject: canonicalObject,
+            options: [.sortedKeys],
+        ),
+            let canonical = String(data: canonicalData, encoding: .utf8)
+        else {
             throw HarnessError(description: "The fixture returned malformed state.")
         }
         // The preexisting three fields keep their original JSONSerialization
@@ -2522,15 +2590,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             logsGetAttempts: payload?.logsGetAttempts,
             logsGetInFlight: payload?.logsGetInFlight,
             logsGetHoldArmed: payload?.logsGetHoldArmed,
-            logsGetCommits: payload?.logsGetCommits
+            logsGetCommits: payload?.logsGetCommits,
         )
     }
 
     private final class FixtureDataBox: @unchecked Sendable {
         private let lock = NSLock()
         private var stored: Data?
-        func store(_ value: Data?) { lock.lock(); stored = value; lock.unlock() }
-        func read() -> Data? { lock.lock(); defer { lock.unlock() }; return stored }
+        func store(_ value: Data?) {
+            lock.lock(); stored = value; lock.unlock()
+        }
+
+        func read() -> Data? {
+            lock.lock(); defer { lock.unlock() }; return stored
+        }
     }
 
     /// Network-only fixture read for a background observer. No XCTest APIs and
@@ -2558,7 +2631,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func mockRequest(
         method: String,
         path: String,
-        json: [String: Any]? = nil
+        json: [String: Any]? = nil,
     ) throws -> MockResponse {
         guard let url = URL(string: QA.baseURL + path) else {
             throw HarnessError(description: "Invalid QA fixture URL: \(QA.baseURL + path)")
@@ -2579,7 +2652,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             expectation.fulfill()
         }.resume()
         wait(for: [expectation], timeout: 15)
-        if let error = box.error { throw error }
+        if let error = box.error {
+            throw error
+        }
         return MockResponse(status: box.status, data: box.data)
     }
 
@@ -2635,7 +2710,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             }
         }
         let container = try XCTUnwrap(scrollContainer(marker: "foodDetail.amount.field"))
-        for _ in 0..<6 where !previewVisible() { container.swipeUp() }
+        for _ in 0 ..< 6 where !previewVisible() {
+            container.swipeUp()
+        }
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { previewVisible() },
                       "The four exact meal preview nutrients are missing.")
         captureVisual("meals-log-editor-preview")
@@ -2643,18 +2720,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Opening the Meals preview must not write.")
         try tapFanoutButton("meals.detail.log")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists },
-                       "The meal log task did not dismiss after submission.")
+                      "The meal log task did not dismiss after submission.")
         // Successful logging dismisses only the task sheet. Close belongs to
         // the Meals list root, so first leave the recipe via its semantic Back.
         let recipeBacks = app.navigationBars.buttons.matching(
-            NSPredicate(format: "label == %@", "My Meals")
+            NSPredicate(format: "label == %@", "My Meals"),
         ).allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
         XCTAssertEqual(recipeBacks.count, 1,
                        "Expected one recipe Back action labelled My Meals.\n\(app.debugDescription)")
         try XCTUnwrap(recipeBacks.count == 1 ? recipeBacks.first : nil).tap()
         XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
             .waitForExistence(timeout: Timeout.normal),
-                      "Recipe Back did not reach the Meals list root.\n\(app.debugDescription)")
+            "Recipe Back did not reach the Meals list root.\n\(app.debugDescription)")
         captureVisual("meals-list")
         try tapFanoutButton("meals.close")
         try returnFromFanoutSearch()
@@ -2684,9 +2761,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try dismissFanoutLibraryKeyboard()
         captureVisual("library-editor")
         for (code, value) in [("ENERGY_KCAL", "175"), ("PROTEIN_G", "10"),
-                              ("CARBS_G", "20"), ("FAT_G", "5")] {
+                              ("CARBS_G", "20"), ("FAT_G", "5")]
+        {
             let field = try revealFanoutControl("library.nutrient.\(code).field",
-                                               marker: "library.editor.name")
+                                                marker: "library.editor.name")
             field.tap()
             let oldValue = try XCTUnwrap(field.value as? String)
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: oldValue.count) + value)
@@ -2731,7 +2809,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             self.settingsRow(Identifier.settingsBreakfast) != nil
         })
         for identifier in [Identifier.settingsBreakfast, Identifier.settingsLunch,
-                           Identifier.settingsDinner, Identifier.settingsSnack] {
+                           Identifier.settingsDinner, Identifier.settingsSnack]
+        {
             setSlotToggle(identifier, on: true)
         }
         setSlotToggle(Identifier.settingsLateNightSnack, on: false)
@@ -2768,7 +2847,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func returnFromFanoutSearch() throws {
         XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: Timeout.normal))
         let backs = app.navigationBars.buttons.matching(
-            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary")
+            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary"),
         ).allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
         XCTAssertEqual(backs.count, 1, "Expected one semantic Search Back action.")
         try XCTUnwrap(backs.count == 1 ? backs.first : nil).tap()
@@ -2779,7 +2858,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             .waitForExistence(timeout: Timeout.long))
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         XCTAssertTrue(waitForSummary(logged: 800 + addedCalories,
-                                    remaining: 1200 - addedCalories, goal: 2000))
+                                     remaining: 1200 - addedCalories, goal: 2000))
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, baseline.calendarLabel)
         XCTAssertTrue(assertMacroModePercent(), "The mutation reset Percent macro mode.")
         let count = try requireVisibleFetchCount("Missing post-mutation Diary fetch count.")
@@ -2812,7 +2891,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let row = try revealFanoutControl("diary.log.\(log.id)", marker: Identifier.calories)
         XCTAssertTrue(row.exists && row.isHittable, "The authoritative new row is missing.")
         try assertFanoutSettingsPreserved(baseline, addedCalories: addedCalories,
-                                         expectedFetches: baseline.fetches + 1, state: after)
+                                          expectedFetches: baseline.fetches + 1, state: after)
     }
 
     private func assertHistoricalMetadataUnchanged(_ baseline: FanoutBaseline) throws {
@@ -2844,11 +2923,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs),
                        "Metadata Save did not retain all eight rendered historical rows.")
         try assertFanoutSettingsPreserved(baseline, addedCalories: 0,
-                                         expectedFetches: baseline.fetches, state: after)
+                                          expectedFetches: baseline.fetches, state: after)
     }
 
     private func assertFanoutSettingsPreserved(
-        _ baseline: FanoutBaseline, addedCalories: Int, expectedFetches: Int, state: FixtureState
+        _ baseline: FanoutBaseline, addedCalories: Int, expectedFetches: Int, state: FixtureState,
     ) throws {
         XCTAssertTrue(revealDiaryTopControl(Identifier.manageSlots))
         XCTAssertTrue(tap(Identifier.manageSlots))
@@ -2862,7 +2941,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             (Identifier.settingsCarbs, "250"), (Identifier.settingsFat, "70"),
         ] {
             let field = try XCTUnwrap(scrollSettingsTo(identifier),
-                                     "Cannot reveal goal \(identifier).\n\(app.debugDescription)")
+                                      "Cannot reveal goal \(identifier).\n\(app.debugDescription)")
             XCTAssertTrue(field.exists && field.isHittable,
                           "Goal \(identifier) is not reachable.\n\(app.debugDescription)")
             XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
@@ -2873,7 +2952,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                            "Goal \(identifier) changed.\n\(app.debugDescription)")
         }
         for identifier in [Identifier.settingsBreakfast, Identifier.settingsLunch,
-                           Identifier.settingsDinner, Identifier.settingsSnack] {
+                           Identifier.settingsDinner, Identifier.settingsSnack]
+        {
             XCTAssertEqual(slotToggleIsOn(identifier), true)
         }
         XCTAssertEqual(slotToggleIsOn(Identifier.settingsLateNightSnack), false)
@@ -2883,7 +2963,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         })
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         XCTAssertTrue(waitForSummary(logged: 800 + addedCalories,
-                                    remaining: 1200 - addedCalories, goal: 2000))
+                                     remaining: 1200 - addedCalories, goal: 2000))
         XCTAssertEqual(try requireVisibleFetchCount("Missing final Diary fetch count."), expectedFetches,
                        "Inspecting persisted Settings changed the expected Diary fetch count.")
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, baseline.calendarLabel)
@@ -2949,55 +3029,61 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { leaves().count == 1 },
                       "Expected one actionable leaf button: \(identifier); "
-                        + "matches=\(query.count), actionableLeaves=\(leaves().count).\n"
-                        + app.debugDescription)
+                          + "matches=\(query.count), actionableLeaves=\(leaves().count).\n"
+                          + app.debugDescription)
         let buttons = leaves()
         try XCTUnwrap(buttons.count == 1 ? buttons.first : nil).tap()
     }
 
     private func revealFanoutControl(_ identifier: String, marker: String) throws -> XCUIElement {
         let element = app.descendants(matching: .any)[identifier]
-        if element.exists && element.isHittable { return element }
-        let container = try XCTUnwrap(scrollContainer(marker: marker))
-        for _ in 0..<14 {
-            container.swipeUp()
-            if element.exists && element.isHittable { return element }
+        if element.exists, element.isHittable {
+            return element
         }
-        for _ in 0..<14 {
+        let container = try XCTUnwrap(scrollContainer(marker: marker))
+        for _ in 0 ..< 14 {
+            container.swipeUp()
+            if element.exists, element.isHittable {
+                return element
+            }
+        }
+        for _ in 0 ..< 14 {
             container.swipeDown()
-            if element.exists && element.isHittable { return element }
+            if element.exists, element.isHittable {
+                return element
+            }
         }
         throw HarnessError(description: "Control \(identifier) is not reachable.")
     }
 
     private func dismissFanoutLibraryKeyboard() throws {
         #if os(iOS)
-        if app.keyboards.firstMatch.exists {
-            // iPad can expose the Done accessory with a real on-screen frame yet
-            // not hittable behind the popover dismiss region. Use it when it is
-            // genuinely actionable; otherwise leave focus alone. Callers prove
-            // exact field values and the Save/counter postconditions, so this
-            // helper is not a domain gate.
-            if CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
-                self.app.buttons["library.editor.keyboard.done"].isHittable
-                    && self.app.buttons["library.editor.keyboard.done"].isEnabled
-            }) {
-                try tapFanoutButton("library.editor.keyboard.done")
-                XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-                    !self.app.keyboards.firstMatch.exists
-                }, "The manual Library editor keyboard did not dismiss.\n\(app.debugDescription)")
+            if app.keyboards.firstMatch.exists {
+                // iPad can expose the Done accessory with a real on-screen frame yet
+                // not hittable behind the popover dismiss region. Use it when it is
+                // genuinely actionable; otherwise leave focus alone. Callers prove
+                // exact field values and the Save/counter postconditions, so this
+                // helper is not a domain gate.
+                if CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
+                    self.app.buttons["library.editor.keyboard.done"].isHittable
+                        && self.app.buttons["library.editor.keyboard.done"].isEnabled
+                }) {
+                    try tapFanoutButton("library.editor.keyboard.done")
+                    XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                        !self.app.keyboards.firstMatch.exists
+                    }, "The manual Library editor keyboard did not dismiss.\n\(app.debugDescription)")
+                }
+            } else {
+                // iPadOS with hardware/external input has no software keyboard and
+                // no Done accessory; callers still prove exact field values.
+                XCTAssertFalse(app.keyboards.firstMatch.exists,
+                               "An unexpected on-screen keyboard is present.\n\(app.debugDescription)")
             }
-        } else {
-            // iPadOS with hardware/external input has no software keyboard and
-            // no Done accessory; callers still prove exact field values.
-            XCTAssertFalse(app.keyboards.firstMatch.exists,
-                           "An unexpected on-screen keyboard is present.\n\(app.debugDescription)")
-        }
         #else
-        // macOS has a hardware keyboard and no keyboard-toolbar Done accessory.
-        // Assert the platform truth; callers still prove exact field values.
-        XCTAssertFalse(app.keyboards.firstMatch.exists,
-                       "macOS must not present an on-screen keyboard.\n\(app.debugDescription)")
+            // macOS has a hardware keyboard and no keyboard-toolbar Done accessory.
+            // Assert the platform truth; callers still prove exact field values.
+            XCTAssertFalse(app.keyboards.firstMatch.exists,
+                           "macOS must not present an on-screen keyboard.\n\(app.debugDescription)")
         #endif
     }
 
@@ -3064,7 +3150,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
               let health = try? JSONDecoder().decode(FixtureHealth.self, from: response.data),
               health.fixture == QA.fixtureMarker,
               health.capabilities["latest_slots_read_401"] == true,
-              !health.injectedTransientMessage.isEmpty else {
+              !health.injectedTransientMessage.isEmpty
+        else {
             let message = "The QA fixture does not advertise the required "
                 + "latest_slots_read_401 diagnostic capability."
             XCTFail(message)
@@ -3080,13 +3167,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let payload: LatestSlotsDiagnosticPayload
         do {
             payload = try JSONDecoder().decode(
-                LatestSlotsDiagnosticPayload.self, from: response.data
+                LatestSlotsDiagnosticPayload.self, from: response.data,
             )
         } catch {
             throw HarnessError(description: "The opt-in latest-slot diagnostics are absent: \(error)")
         }
         guard let object = try JSONSerialization.jsonObject(with: response.data)
-                as? [String: Any] else {
+            as? [String: Any]
+        else {
             throw HarnessError(description: "The fixture returned malformed state for diagnostics.")
         }
         var domain = object
@@ -3096,13 +3184,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // Pull-refresh read diagnostics are not domain state; legitimate GETs
         // change them between samples.
         for key in ["logs_get_attempts", "logs_get_in_flight",
-                    "logs_get_hold_armed", "logs_get_commits"] {
+                    "logs_get_hold_armed", "logs_get_commits"]
+        {
             domain.removeValue(forKey: key)
         }
         guard let data = try? JSONSerialization.data(
-                withJSONObject: domain, options: [.sortedKeys]
-              ),
-              let canonical = String(data: data, encoding: .utf8) else {
+            withJSONObject: domain, options: [.sortedKeys],
+        ),
+            let canonical = String(data: data, encoding: .utf8)
+        else {
             throw HarnessError(description: "The fixture domain state could not be canonicalized.")
         }
         return LatestSlotsDiagnostics(
@@ -3116,13 +3206,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             logs: payload.logs,
             latestSlotsReadAttempts: payload.latestSlotsReadAttempts,
             latestSlots401Armed: payload.latestSlots401Armed,
-            latestSlots401Consumed: payload.latestSlots401Consumed
+            latestSlots401Consumed: payload.latestSlots401Consumed,
         )
     }
 
     private func waitForLatestSlotsDiagnostics(
         timeout: TimeInterval = Timeout.long,
-        condition: @escaping (LatestSlotsDiagnostics) -> Bool
+        condition: @escaping (LatestSlotsDiagnostics) -> Bool,
     ) -> Bool {
         CalCoE2E.waitUntil(timeout: timeout) {
             guard let state = try? self.latestSlotsDiagnostics() else { return false }
@@ -3147,7 +3237,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         XCTAssertTrue(
             menu.label.localizedCaseInsensitiveContains("Grams"),
-            "The default macro mode must be Grams."
+            "The default macro mode must be Grams.",
         )
         for (identifier, target) in [
             (Identifier.protein, 150),
@@ -3164,7 +3254,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                     guard let macro = self.readMacroNumbers(identifier) else { return false }
                     return macro.current == 0 && macro.target == target
                 },
-                "\(identifier) did not retain the default 0/\(target) g target."
+                "\(identifier) did not retain the default 0/\(target) g target.",
             )
         }
     }
@@ -3174,20 +3264,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func assertDefaultGoalAndSlots() throws {
         XCTAssertTrue(
             revealDiaryTopControl(Identifier.manageSlots),
-            "Today's Manage Slots control was not reachable."
+            "Today's Manage Slots control was not reachable.",
         )
         XCTAssertTrue(tap(Identifier.manageSlots), "Manage Slots is not reachable.")
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.settingsSheet]
                 .waitForExistence(timeout: Timeout.normal),
-            "settings.sheet is missing."
+            "settings.sheet is missing.",
         )
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.long) {
                 self.settingsRow(Identifier.settingsCalories) != nil
                     && self.settingsRow(Identifier.settingsBreakfast) != nil
             },
-            "Settings did not load both the goal and meal-slot sections."
+            "Settings did not load both the goal and meal-slot sections.",
         )
         // Bounded-reveal EACH goal immediately before its exact value read;
         // no offscreen assumption is permitted for any field.
@@ -3199,7 +3289,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         ] {
             XCTAssertNotNil(
                 scrollSettingsTo(identifier),
-                "The settings goal field \(identifier) was not bounded-revealed."
+                "The settings goal field \(identifier) was not bounded-revealed.",
             )
             XCTAssertEqual(goalFieldValue(identifier), expected,
                            "\(identifier) did not retain its exact default value.")
@@ -3217,12 +3307,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
                 !self.app.descendants(matching: .any)[Identifier.settingsSheet].exists
             },
-            "settings.sheet was not dismissed."
+            "settings.sheet was not dismissed.",
         )
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.nativeMarker]
                 .waitForExistence(timeout: Timeout.normal),
-            "The native Diary did not return after Settings."
+            "The native Diary did not return after Settings.",
         )
     }
 
@@ -3246,7 +3336,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         guard let todayDate = Self.dateFromISODay(baseline.today),
               let historicalDate = Calendar(identifier: .gregorian)
-                .date(byAdding: .day, value: -1, to: todayDate) else {
+              .date(byAdding: .day, value: -1, to: todayDate)
+        else {
             throw HarnessError(description: "The fixture today is not an ISO local date.")
         }
         let historicalDay = Self.isoDay(historicalDate)
@@ -3280,7 +3371,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.nativeMarker].exists,
-            "The native screen marker is missing; the QA host is not active."
+            "The native screen marker is missing; the QA host is not active.",
         )
         XCTAssertTrue(isTodaySelected(), "Today was not the selected date at baseline.")
         let baselineSummary = try XCTUnwrap(readCalorieSummary(),
@@ -3294,7 +3385,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard let latest = scrollToElement(
             Identifier.latestBreakfast,
             marker: Identifier.calories,
-            direction: .up
+            direction: .up,
         ) else {
             XCTFail("The Breakfast Log latest control is not reachable.")
             return
@@ -3305,7 +3396,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             waitForLatestSlotsDiagnostics {
                 $0.latestSlots401Consumed == 1 && $0.latestSlotsReadAttempts == 1
             },
-            "The latest read 401 was not consumed exactly once."
+            "The latest read 401 was not consumed exactly once.",
         )
         let after401 = try latestSlotsDiagnostics()
         XCTAssertEqual(after401.latestSlots401Consumed, 1,
@@ -3337,14 +3428,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.nativeMarker]
                 .waitForExistence(timeout: Timeout.normal),
-            "The native diary marker is absent after relogin."
+            "The native diary marker is absent after relogin.",
         )
         CalCoE2E.dismissSavePasswordPrompt(in: app)
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) {
                 !self.app.buttons["Not Now"].exists
             },
-            "The Save Password sheet still covers the Diary after relogin."
+            "The Save Password sheet still covers the Diary after relogin.",
         )
 
         let afterRelogin = try latestSlotsDiagnostics()
@@ -3358,7 +3449,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(isTodaySelected(), "Today was not selected after relogin.")
         XCTAssertTrue(
             waitForSummary(logged: 0, remaining: 2000, goal: 2000),
-            "Today did not restore to 0 / 2000 / 2000 after relogin."
+            "Today did not restore to 0 / 2000 / 2000 after relogin.",
         )
         try assertDefaultGramModeAndTargets()
         try assertDefaultGoalAndSlots()
@@ -3402,7 +3493,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         createWithAI.tap()
         XCTAssertTrue(app.descendants(matching: .any)["assistant.status.disabled"]
             .waitForExistence(timeout: Timeout.long),
-                      "The disabled assistant gate did not render.")
+            "The disabled assistant gate did not render.")
         XCTAssertFalse(app.buttons["assistant.send"].exists,
                        "A disabled assistant exposed a draft-send control.")
 
@@ -3425,7 +3516,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // Old create UX required the four nutrients; a name alone was rejected.
         // Enter real values through the stable required-row field identifiers.
         for (code, value) in [("ENERGY_KCAL", "100"), ("PROTEIN_G", "4"),
-                              ("CARBS_G", "10"), ("FAT_G", "2")] {
+                              ("CARBS_G", "10"), ("FAT_G", "2")]
+        {
             let field = try revealFanoutControl("library.nutrient.\(code).field",
                                                 marker: "library.editor.name")
             field.tap()
@@ -3507,7 +3599,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
 
         guard let addFood = scrollToElement(
-            Identifier.addFoodBreakfast, marker: Identifier.calories, direction: .up
+            Identifier.addFoodBreakfast, marker: Identifier.calories, direction: .up,
         ) else {
             XCTFail("The historical Breakfast Add Food control is not reachable.")
             return
@@ -3544,10 +3636,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // a hardware keyboard and no Done control, so only iOS taps it. The
         // whole Log flow and its one-POST proof still run on every platform.
         #if os(iOS)
-        try tapFanoutButton("logForm.keyboard.done")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-            !self.app.keyboards.firstMatch.exists
-        }, "The LogForm Done control did not dismiss the decimal keyboard.")
+            try tapFanoutButton("logForm.keyboard.done")
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                !self.app.keyboards.firstMatch.exists
+            }, "The LogForm Done control did not dismiss the decimal keyboard.")
         #endif
         XCTAssertFalse(app.keyboards.firstMatch.exists,
                        "An on-screen keyboard is still covering the Log form.")
@@ -3594,7 +3686,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try tapSemanticBack(labels: ["Back", "Search", "Diary"])
         XCTAssertTrue(app.textFields["search.field"]
             .waitForExistence(timeout: Timeout.long),
-                      "The first Back did not return to the visible Search screen.")
+            "The first Back did not return to the visible Search screen.")
         XCTAssertTrue(app.textFields["search.field"].isHittable,
                       "Search is not genuinely on top after the first Back.")
         XCTAssertFalse(app.descendants(matching: .any)[Identifier.nativeMarker].isHittable,
@@ -3646,15 +3738,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // The name field still owns the keyboard. Dismiss it natively BEFORE
         // focusing the total field — the total sits under the active keyboard.
         #if os(iOS)
-        try tapFanoutButton("meals.editor.keyboard.done")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-            !self.app.keyboards.firstMatch.exists
-        }, "The meals name Done control did not dismiss the keyboard.")
+            try tapFanoutButton("meals.editor.keyboard.done")
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                !self.app.keyboards.firstMatch.exists
+            }, "The meals name Done control did not dismiss the keyboard.")
         #endif
         XCTAssertFalse(app.keyboards.firstMatch.exists,
                        "An on-screen keyboard is still covering the recipe name field.")
         let total = try revealFanoutControl(
-            "meals.editor.total.amount", marker: "meals.editor.name"
+            "meals.editor.total.amount", marker: "meals.editor.name",
         )
         XCTAssertTrue(total.isHittable,
                       "The recipe total amount field is not hittable after keyboard dismissal.")
@@ -3667,10 +3759,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // (iOS only), then require the keyboard to be gone before revealing the
         // real Add Component CTA by bounded scroll — no coordinate hack.
         #if os(iOS)
-        try tapFanoutButton("meals.editor.keyboard.done")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-            !self.app.keyboards.firstMatch.exists
-        }, "The meals editor Done control did not dismiss the keyboard.")
+            try tapFanoutButton("meals.editor.keyboard.done")
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                !self.app.keyboards.firstMatch.exists
+            }, "The meals editor Done control did not dismiss the keyboard.")
         #endif
         XCTAssertFalse(app.keyboards.firstMatch.exists,
                        "An on-screen keyboard is still covering the recipe editor.")
@@ -3680,7 +3772,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         let chooserPredicate = NSPredicate(
             format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@",
-            "meals.editor.component.", ".choose"
+            "meals.editor.component.", ".choose",
         )
         func uniqueChooserCount() -> Int {
             app.buttons.matching(chooserPredicate)
@@ -3699,18 +3791,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["meals.editor.ingredientPicker"]
             .waitForExistence(timeout: Timeout.normal), "The ingredient picker did not open.")
         let pickerField = try revealFanoutControl(
-            componentPrefix + ".search", marker: "meals.editor.ingredientPicker"
+            componentPrefix + ".search", marker: "meals.editor.ingredientPicker",
         )
         captureVisual("meals-ingredient-picker")
         pickerField.tap()
         pickerField.typeText("apple")
         let ingredientResult = try revealFanoutControl(
-            componentPrefix + ".result.qa-apple", marker: "meals.editor.ingredientPicker"
+            componentPrefix + ".result.qa-apple", marker: "meals.editor.ingredientPicker",
         )
         ingredientResult.tap()
 
         let quantity = try revealFanoutControl(
-            componentPrefix + ".quantity", marker: "meals.editor.name"
+            componentPrefix + ".quantity", marker: "meals.editor.name",
         )
         quantity.tap()
         // The component row ships with a native "100" value. A double tap does
@@ -3718,7 +3810,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // empty/placeholder state before typing the replacement.
         let oldQuantity = try XCTUnwrap(quantity.value as? String)
         quantity.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
-                                  count: oldQuantity.count))
+                                 count: oldQuantity.count))
         XCTAssertEqual(quantity.value as? String ?? "", quantity.placeholderValue ?? "",
                        "The ingredient quantity was not cleared before replacement.")
         quantity.typeText("100")
@@ -3728,12 +3820,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // Selecting a product focuses this component's quantity field; the same
         // native editor Done control dismisses its decimalPad before the CTA.
         #if os(iOS)
-        if app.keyboards.firstMatch.exists {
-            try tapFanoutButton("meals.editor.keyboard.done")
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-                !self.app.keyboards.firstMatch.exists
-            }, "The meals quantity Done control did not dismiss the keyboard.")
-        }
+            if app.keyboards.firstMatch.exists {
+                try tapFanoutButton("meals.editor.keyboard.done")
+                XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                    !self.app.keyboards.firstMatch.exists
+                }, "The meals quantity Done control did not dismiss the keyboard.")
+            }
         #endif
         XCTAssertFalse(app.keyboards.firstMatch.exists,
                        "An on-screen keyboard is still covering the recipe editor before Save.")
@@ -3755,7 +3847,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         editName.tap()
         let oldRecipeName = try XCTUnwrap(editName.value as? String)
         editName.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
-                                  count: oldRecipeName.count))
+                                 count: oldRecipeName.count))
         XCTAssertEqual(editName.value as? String ?? "", editName.placeholderValue ?? "",
                        "The recipe name was not cleared before editing.")
         editName.typeText("Native QA Recipe Edited")
@@ -3790,8 +3882,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Recipe metadata changed the log set.")
         let addControl = app.buttons["meals.list.add"]
         XCTAssertTrue(addControl.waitForExistence(timeout: Timeout.normal)
-                      && addControl.isHittable && addControl.isEnabled,
-                      "The Meals root Add control is not reachable after delete.")
+            && addControl.isHittable && addControl.isEnabled,
+            "The Meals root Add control is not reachable after delete.")
         captureVisual("meals-library-root")
 
         // LibraryHub embeds MealFlow.Content with showsClose=false, so there
@@ -3802,14 +3894,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             NSCompoundPredicate(orPredicateWithSubpredicates: [
                 NSPredicate(format: "label ==[c] %@", "Back"),
                 NSPredicate(format: "label ==[c] %@", "Library"),
-            ])
+            ]),
         ).allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
         XCTAssertEqual(hubBacks.count, 1,
                        "Expected one semantic Back to the Library hub.\n\(app.debugDescription)")
         try XCTUnwrap(hubBacks.count == 1 ? hubBacks.first : nil).tap()
         XCTAssertTrue(app.descendants(matching: .any)["library.foods"]
             .waitForExistence(timeout: Timeout.normal),
-                      "Back did not return to the Library hub Foods link.")
+            "Back did not return to the Library hub Foods link.")
         XCTAssertTrue(app.descendants(matching: .any)["library.foods"].isHittable,
                       "The Library hub Foods link is not hittable after Back.")
         XCTAssertTrue(app.descendants(matching: .any)["library.meals"].isHittable,
@@ -3992,12 +4084,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             // ancestor, so prove the rendered row by geometry: shared vertical
             // band, left-to-right column order and bounded column gaps.
             XCTAssertTrue(verticalOverlap(nameLeaf.frame, amountLeaf.frame)
-                          && verticalOverlap(amountLeaf.frame, unitLeaf.frame),
-                          "\(expectedRow.name) name/amount/unit do not share one visible row band.")
+                && verticalOverlap(amountLeaf.frame, unitLeaf.frame),
+                "\(expectedRow.name) name/amount/unit do not share one visible row band.")
             XCTAssertTrue(nameLeaf.frame.minX < amountLeaf.frame.minX
-                          && amountLeaf.frame.minX < unitLeaf.frame.minX
-                          && amountLeaf.frame.maxX <= unitLeaf.frame.minX + 1,
-                          "\(expectedRow.name) columns are not ordered name -> amount -> unit.")
+                && amountLeaf.frame.minX < unitLeaf.frame.minX
+                && amountLeaf.frame.maxX <= unitLeaf.frame.minX + 1,
+                "\(expectedRow.name) columns are not ordered name -> amount -> unit.")
             // SwiftUI places a flexible spacer between the name and trailing
             // columns. Bound it by the ACTUAL rendered nutrient section frame
             // (which adapts to iPad/split layouts), not a fraction of the app
@@ -4007,7 +4099,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 x: frames.map(\.minX).min() ?? 0,
                 y: frames.map(\.minY).min() ?? 0,
                 width: (frames.map(\.maxX).max() ?? 0) - (frames.map(\.minX).min() ?? 0),
-                height: (frames.map(\.maxY).max() ?? 0) - (frames.map(\.minY).min() ?? 0)
+                height: (frames.map(\.maxY).max() ?? 0) - (frames.map(\.minY).min() ?? 0),
             )
             guard presentationFrame.width > 0, presentationFrame.height > 0 else {
                 XCTFail("The nutrient section has no rendered frame.")
@@ -4019,24 +4111,24 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 width: max(nameLeaf.frame.maxX, amountLeaf.frame.maxX, unitLeaf.frame.maxX)
                     - min(nameLeaf.frame.minX, amountLeaf.frame.minX, unitLeaf.frame.minX),
                 height: max(nameLeaf.frame.maxY, amountLeaf.frame.maxY, unitLeaf.frame.maxY)
-                    - min(nameLeaf.frame.minY, amountLeaf.frame.minY, unitLeaf.frame.minY)
+                    - min(nameLeaf.frame.minY, amountLeaf.frame.minY, unitLeaf.frame.minY),
             )
             XCTAssertTrue(rowSpan.minX >= presentationFrame.minX - 1
-                          && rowSpan.maxX <= presentationFrame.maxX + 1,
-                          "\(expectedRow.name) row span is outside the rendered nutrient section.")
+                && rowSpan.maxX <= presentationFrame.maxX + 1,
+                "\(expectedRow.name) row span is outside the rendered nutrient section.")
             let nameToAmount = amountLeaf.frame.minX - nameLeaf.frame.maxX
             let amountToUnit = unitLeaf.frame.minX - amountLeaf.frame.maxX
             XCTAssertTrue(nameLeaf.frame.maxX <= amountLeaf.frame.minX + 1,
                           "\(expectedRow.name) name and amount columns overlap.")
             XCTAssertTrue(nameToAmount >= -1 && nameToAmount <= presentationFrame.width
-                          && amountToUnit >= -1 && amountToUnit <= presentationFrame.width,
-                          "\(expectedRow.name) columns are not within one rendered nutrient row span.")
+                && amountToUnit >= -1 && amountToUnit <= presentationFrame.width,
+                "\(expectedRow.name) columns are not within one rendered nutrient row span.")
             provenRowFrames.append(nameLeaf.frame)
         }
         // Distinct nutrient rows must occupy distinct vertical bands; a global
         // bag of numbers/units or a swapped row cannot satisfy this.
-        for i in 0..<provenRowFrames.count {
-            for j in (i + 1)..<provenRowFrames.count {
+        for i in 0 ..< provenRowFrames.count {
+            for j in (i + 1) ..< provenRowFrames.count {
                 XCTAssertFalse(verticalOverlap(provenRowFrames[i], provenRowFrames[j]),
                                "Two nutrient rows share the same visible row band.")
             }
@@ -4102,7 +4194,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return unique.min { lhs, rhs in
             let lhsArea = lhs.frame.width * lhs.frame.height
             let rhsArea = rhs.frame.width * rhs.frame.height
-            if lhsArea != rhsArea { return lhsArea < rhsArea }
+            if lhsArea != rhsArea {
+                return lhsArea < rhsArea
+            }
             let lhsKey = "\(lhs.elementType.rawValue)|" + lhs.identifier + "|"
                 + libraryDeleteFrameKey(lhs.frame)
             let rhsKey = "\(rhs.elementType.rawValue)|" + rhs.identifier + "|"
@@ -4157,13 +4251,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         func pick(_ identifier: String, label: String, role: String) throws -> XCUIElement {
             let byID = buttons.filter { $0.identifier == identifier }
             XCTAssertTrue(byID.count <= 1, "Ambiguous \(role) identifier: \(byID.count).")
-            if byID.count == 1 { return byID[0] }
+            if byID.count == 1 {
+                return byID[0]
+            }
             let byLabel = buttons.filter {
                 $0.label.localizedCaseInsensitiveCompare(label) == .orderedSame
             }
             XCTAssertEqual(byLabel.count, 1,
                            "Expected exactly one \(role) button by semantic label; "
-                             + "ids=\(byID.count), labels=\(byLabel.count).")
+                               + "ids=\(byID.count), labels=\(byLabel.count).")
             guard byLabel.count == 1, let button = byLabel.first else {
                 throw HarnessError(description: "No unique \(role) button in the delete confirmation.")
             }
@@ -4175,7 +4271,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func libraryDeleteCancelButton() -> XCUIElement? {
         let buttons = libraryDeleteDialogButtons()
         let byID = buttons.filter { $0.identifier == "library.detail.delete.confirm.cancel" }
-        if byID.count == 1 { return byID[0] }
+        if byID.count == 1 {
+            return byID[0]
+        }
         guard byID.isEmpty else { return nil }
         let byLabel = buttons.filter {
             $0.label.localizedCaseInsensitiveCompare("Cancel") == .orderedSame
@@ -4220,7 +4318,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(name.value as? String, "CRUD QA Food", "The food name was not retained.")
         try dismissFanoutLibraryKeyboard()
         for (code, value) in [("ENERGY_KCAL", "175"), ("PROTEIN_G", "10"),
-                              ("CARBS_G", "20"), ("FAT_G", "5")] {
+                              ("CARBS_G", "20"), ("FAT_G", "5")]
+        {
             let field = try revealFanoutControl("library.nutrient.\(code).field",
                                                 marker: "library.editor.name")
             field.tap()
@@ -4258,7 +4357,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         editName.tap()
         let oldName = try XCTUnwrap(editName.value as? String)
         editName.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
-                                  count: oldName.count))
+                                 count: oldName.count))
         // SwiftUI reports the placeholder ("Name") as the empty text field's
         // AX value, not an empty string.
         XCTAssertEqual(editName.placeholderValue, "Name",
@@ -4277,7 +4376,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // the list, so the real post-Save surface is the renamed row on Foods.
         let editedRowPredicate = NSPredicate(
             format: "identifier BEGINSWITH %@ AND label ==[c] %@",
-            "library.row.", "CRUD QA Food Edited"
+            "library.row.", "CRUD QA Food Edited",
         )
         func hittableEditedRowCount() -> Int {
             app.buttons.matching(editedRowPredicate)
@@ -4302,7 +4401,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         editedRow.tap()
         XCTAssertTrue(app.descendants(matching: .any)["library.detail"]
             .waitForExistence(timeout: Timeout.long),
-                      "Reopening the edited row did not show the food detail.")
+            "Reopening the edited row did not show the food detail.")
         assertVisibleLibraryDetailName("CRUD QA Food Edited")
         assertLibraryDetailNutrition()
 
@@ -4352,8 +4451,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }, "The stale food detail is still on top after the confirmed delete.")
         let foodsAdd = app.buttons["library.add"]
         XCTAssertTrue(foodsAdd.waitForExistence(timeout: Timeout.normal)
-                      && foodsAdd.isHittable && foodsAdd.isEnabled,
-                      "The Library Foods root Add control is not reachable after delete.")
+            && foodsAdd.isHittable && foodsAdd.isEnabled,
+            "The Library Foods root Add control is not reachable after delete.")
         XCTAssertTrue(app.descendants(matching: .any)["library.empty"].exists,
                       "The Library Foods empty state is not published after the last food was deleted.")
         captureVisual("library-after-delete")
@@ -4372,11 +4471,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.nativeMarker].exists,
-            "The native diary marker is missing."
+            "The native diary marker is missing.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 0, remaining: 2000, goal: 2000),
-            "Today must start at 0 / 2000 / 2000."
+            "Today must start at 0 / 2000 / 2000.",
         )
         XCTAssertTrue(isTodaySelected(), "Today was not selected at baseline.")
         let calendarLabel = app.descendants(matching: .any)[Identifier.calendar].label
@@ -4391,7 +4490,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.datePicker]
                 .waitForExistence(timeout: Timeout.normal),
-            "The date-picker sheet did not open."
+            "The date-picker sheet did not open.",
         )
         let cancel = app.buttons[Identifier.datePickerCancel]
         let done = app.buttons[Identifier.datePickerDone]
@@ -4410,11 +4509,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
                 !self.app.descendants(matching: .any)[Identifier.datePicker].exists
             },
-            "Cancel did not dismiss the date-picker sheet."
+            "Cancel did not dismiss the date-picker sheet.",
         )
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.nativeMarker].exists,
-            "Cancel did not return the native Diary."
+            "Cancel did not return the native Diary.",
         )
         XCTAssertTrue(isTodaySelected(), "Cancel changed the selected date.")
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, calendarLabel,
@@ -4432,7 +4531,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.datePicker]
                 .waitForExistence(timeout: Timeout.normal),
-            "The date-picker sheet did not reopen."
+            "The date-picker sheet did not reopen.",
         )
         let doneAgain = app.buttons[Identifier.datePickerDone]
         XCTAssertTrue(doneAgain.waitForExistence(timeout: Timeout.normal),
@@ -4444,11 +4543,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
                 !self.app.descendants(matching: .any)[Identifier.datePicker].exists
             },
-            "Done did not dismiss the date-picker sheet."
+            "Done did not dismiss the date-picker sheet.",
         )
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.nativeMarker].exists,
-            "Done did not return the native Diary."
+            "Done did not return the native Diary.",
         )
         XCTAssertTrue(isTodaySelected(), "Done changed the selected date.")
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, calendarLabel,
@@ -4474,21 +4573,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try resetFixture(trackNutritionReads: true)
         let seededState = try fixtureState()
         let expectedHistoricalDay = Self.isoDay(
-            historicalDayDate(fromFixtureToday: seededState.today)
+            historicalDayDate(fromFixtureToday: seededState.today),
         )
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
-            "The historical day did not settle at 800 / 1200 / 2000."
+            "The historical day did not settle at 800 / 1200 / 2000.",
         )
         XCTAssertEqual(
             collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs),
-            "The historical log rows were not all retained before the report."
+            "The historical log rows were not all retained before the report.",
         )
         XCTAssertTrue(
             revealDiaryTopControl("diary.nutrition"),
-            "The historical Nutrition card control is unreachable before the report."
+            "The historical Nutrition card control is unreachable before the report.",
         )
         XCTAssertFalse(isTodaySelected(), "Today was selected instead of the historical day.")
         let calendarBefore = app.descendants(matching: .any)[Identifier.calendar].label
@@ -4499,27 +4598,27 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)["nutrition.details"]
                 .waitForExistence(timeout: Timeout.long),
-            "The dedicated Nutrition details report did not open.\n\(app.debugDescription)"
+            "The dedicated Nutrition details report did not open.\n\(app.debugDescription)",
         )
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.long) {
                 !self.app.descendants(matching: .any)["nutrition.loading"].exists
             },
-            "The Nutrition details report never left its loading phase."
+            "The Nutrition details report never left its loading phase.",
         )
         XCTAssertFalse(
             app.descendants(matching: .any)["nutrition.error"].exists,
-            "The Nutrition details report surfaced an error."
+            "The Nutrition details report surfaced an error.",
         )
         XCTAssertFalse(
             app.descendants(matching: .any)["nutrition.sessionExpired"].exists,
-            "The Nutrition details report expired the session."
+            "The Nutrition details report expired the session.",
         )
 
         XCTAssertTrue(
             app.descendants(matching: .any)["nutrition.overview"]
                 .waitForExistence(timeout: Timeout.normal),
-            "nutrition.overview is missing from the report."
+            "nutrition.overview is missing from the report.",
         )
         XCTAssertTrue(app.descendants(matching: .any)["nutrition.coverage"].exists,
                       "nutrition.coverage is missing from the report.")
@@ -4533,14 +4632,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "The energy overview row lost its name.")
         XCTAssertTrue(
             energyLabel.range(of: "(?:^|\\D)800(?:\\D|$)", options: .regularExpression) != nil,
-            "The report did not show the historical day's 800 kcal total: \(energyLabel)"
+            "The report did not show the historical day's 800 kcal total: \(energyLabel)",
         )
         let proteinLabel = try uniqueNutritionOverviewLabel("nutrition.overview.PROTEIN_G")
         XCTAssertTrue(proteinLabel.localizedCaseInsensitiveContains("Protein"),
                       "The protein overview row lost its name.")
         XCTAssertTrue(
             proteinLabel.range(of: "(?:^|\\D)8(?:\\D|$)", options: .regularExpression) != nil,
-            "The report did not show the fixture's known minimum 8 g: \(proteinLabel)"
+            "The report did not show the fixture's known minimum 8 g: \(proteinLabel)",
         )
         XCTAssertTrue(proteinLabel.localizedCaseInsensitiveContains("Known minimum"),
                       "The partial protein coverage lost its known-minimum semantics.")
@@ -4549,17 +4648,17 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "The coverage banner did not report partial coverage.")
         // The opt-in diagnostic records the app's real parsed `date` query.
         let recordedDates = try XCTUnwrap(
-            (try fixtureState()).nutritionDetailsRequestedDates,
-            "The opt-in nutrition read diagnostic is absent from QA state."
+            try (fixtureState()).nutritionDetailsRequestedDates,
+            "The opt-in nutrition read diagnostic is absent from QA state.",
         )
         XCTAssertEqual(
             recordedDates, [expectedHistoricalDay],
-            "The app did not request exactly one report for the captured historical day."
+            "The app did not request exactly one report for the captured historical day.",
         )
         captureNutritionReportVisual("nutrition-details-report")
 
         let backs = app.navigationBars.buttons.matching(
-            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary")
+            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary"),
         ).allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
         XCTAssertEqual(backs.count, 1,
                        "Expected one semantic Back affordance from Nutrition details.\n\(app.debugDescription)")
@@ -4568,7 +4667,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.nativeMarker]
                 .waitForExistence(timeout: Timeout.long),
-            "Back did not restore the native Diary."
+            "Back did not restore the native Diary.",
         )
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
                       "The returned historical calendar is unreachable.")
@@ -4576,7 +4675,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, calendarBefore,
                        "Back changed the historical date.")
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000),
-                       "Back changed the historical summary.")
+                      "Back changed the historical summary.")
         XCTAssertEqual(collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs),
                        "Back dropped or changed a historical log row.")
         XCTAssertFalse(app.descendants(matching: .any)[Identifier.mutationNotice].exists,
@@ -4611,7 +4710,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         app.buttons["search.barcode.lookupButton"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["search.barcode.notFound"]
             .waitForExistence(timeout: Timeout.long),
-                      "The 404 did not show a reviewed not-found state.")
+            "The 404 did not show a reviewed not-found state.")
 
         captureVisual("search-barcode-not-found")
 
@@ -4672,7 +4771,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             .waitForExistence(timeout: Timeout.normal))
         guard let entry = scrollToElement("settings.apiKeys.entry",
                                           marker: Identifier.settingsSheet,
-                                          direction: .up) else {
+                                          direction: .up)
+        else {
             XCTFail("The API-key entry is not reachable in Settings.")
             return
         }
@@ -4693,10 +4793,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         var submit = app.buttons["settings.apiKeys.create.submit"]
         if !submit.isHittable {
             submit = app.buttons.matching(
-                NSPredicate(format: "label CONTAINS[c] %@", "Create API Key")
+                NSPredicate(format: "label CONTAINS[c] %@", "Create API Key"),
             ).firstMatch
         }
-        for _ in 0..<5 where !submit.isHittable {
+        for _ in 0 ..< 5 where !submit.isHittable {
             let forms = app.collectionViews.allElementsBoundByIndex
             guard let createForm = forms.last, createForm.exists else { break }
             createForm.swipeUp()
@@ -4705,12 +4805,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         submit.tap()
         XCTAssertTrue(app.descendants(matching: .any)["settings.apiKeys.secret"]
             .waitForExistence(timeout: Timeout.long),
-                      "The one-time secret reveal did not appear.")
+            "The one-time secret reveal did not appear.")
         XCTAssertTrue(app.descendants(matching: .any)["settings.apiKeys.secret.warning"].exists)
         app.buttons["settings.apiKeys.secret.copy"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["settings.apiKeys.secret.copied"]
             .waitForExistence(timeout: Timeout.normal),
-                      "Copy did not confirm the secret copy.")
+            "Copy did not confirm the secret copy.")
         app.buttons["settings.apiKeys.secret.done"].tap()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             (try? self.mockCounts())?.apiKeys == beforeKey.apiKeys + 1
@@ -4742,15 +4842,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             .waitForExistence(timeout: Timeout.normal))
         replaceGoalField(Identifier.settingsCalories, with: "2299")
         #if os(iOS)
-        try tapFanoutButton("settings.keyboard.done")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
-                      "The Settings keyboard did not dismiss.\n\(app.debugDescription)")
+            try tapFanoutButton("settings.keyboard.done")
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
+                          "The Settings keyboard did not dismiss.\n\(app.debugDescription)")
         #else
-        XCTAssertFalse(app.keyboards.firstMatch.exists,
-                       "macOS must not present an on-screen keyboard in Settings.\n\(app.debugDescription)")
+            XCTAssertFalse(app.keyboards.firstMatch.exists,
+                           "macOS must not present an on-screen keyboard in Settings.\n\(app.debugDescription)")
         #endif
         XCTAssertEqual(app.textFields[Identifier.settingsCalories].value as? String, "2299",
-                      "The dirty calories draft was not retained after closing the keyboard.")
+                       "The dirty calories draft was not retained after closing the keyboard.")
         XCTAssertTrue(tapTab("Diary"))
         let draftAlert = app.alerts.firstMatch
         XCTAssertTrue(draftAlert.waitForExistence(timeout: Timeout.normal),
@@ -4762,7 +4862,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.textFields[Identifier.settingsCalories].exists,
                       "Cancel discarded the dirty draft.")
         XCTAssertEqual(app.textFields[Identifier.settingsCalories].value as? String, "2299",
-                      "Cancel did not retain the dirty draft.")
+                       "Cancel did not retain the dirty draft.")
     }
 
     // MARK: - Additional compact helpers
@@ -4807,15 +4907,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func tapTab(_ label: String) -> Bool {
-        let typedIdentifier: String? = {
-            switch label {
-            case "Diary": return Identifier.diaryTab
-            case "Search": return "app.tab.search"
-            case "Library": return "app.tab.library"
-            case "Settings": return "app.tab.settings"
-            default: return nil
-            }
-        }()
+        let typedIdentifier: String? = switch label {
+        case "Diary": Identifier.diaryTab
+        case "Search": "app.tab.search"
+        case "Library": "app.tab.library"
+        case "Settings": "app.tab.settings"
+        default: nil
+        }
         func actionableLeaf(_ query: XCUIElementQuery, identifier: String?) -> XCUIElement? {
             let candidates = query.allElementsBoundByIndex.filter {
                 $0.exists && $0.isHittable && $0.isEnabled
@@ -4846,7 +4944,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return true
         }
         guard let element = actionableLeaf(
-            app.descendants(matching: .any).matching(labelPredicate), identifier: nil
+            app.descendants(matching: .any).matching(labelPredicate), identifier: nil,
         ) else { return false }
         element.tap()
         return true

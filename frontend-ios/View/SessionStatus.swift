@@ -7,7 +7,7 @@ public enum AuthSessionStatus: Equatable, Sendable {
 
 public struct SessionStatus: View {
     public let status: AuthSessionStatus
-    public var onRetry: (() -> Void)? = nil
+    public var onRetry: (() -> Void)?
 
     public var body: some View {
         switch status {
@@ -16,17 +16,17 @@ public struct SessionStatus: View {
                 ProgressView()
                 Text(
                     String(localized: "auth.session.restoring",
-                           comment: "Shown while a stored session is being restored")
+                           comment: "Shown while a stored session is being restored"),
                 )
                 .foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("auth.session.restoring")
 
-        case .unavailable(let reason):
+        case let .unavailable(reason):
             VStack(spacing: 16) {
                 Text(
                     String(localized: "auth.session.unavailable.title",
-                           comment: "Title shown when there is no usable session")
+                           comment: "Title shown when there is no usable session"),
                 )
                 .font(.title2)
                 .fontWeight(.semibold)
@@ -39,8 +39,8 @@ public struct SessionStatus: View {
                 if let onRetry {
                     Button(
                         String(localized: "auth.session.signInAgain",
-                               comment: "Button that returns the user to the login screen")
-                        , action: onRetry
+                               comment: "Button that returns the user to the login screen"),
+                        action: onRetry,
                     )
                     .buttonStyle(.borderedProminent)
                 }
@@ -53,14 +53,14 @@ public struct SessionStatus: View {
     private func message(for reason: SessionUnavailableReason) -> String {
         switch reason {
         case .expired:
-            return String(localized: "auth.session.expired.message",
-                          comment: "Explains that the session expired")
+            String(localized: "auth.session.expired.message",
+                   comment: "Explains that the session expired")
         case .signedOut:
-            return String(localized: "auth.session.signedOut.message",
-                          comment: "Explains that the user has been signed out")
+            String(localized: "auth.session.signedOut.message",
+                   comment: "Explains that the user has been signed out")
         case .notFound:
-            return String(localized: "auth.session.notFound.message",
-                          comment: "Explains that no stored session was found")
+            String(localized: "auth.session.notFound.message",
+                   comment: "Explains that no stored session was found")
         }
     }
 }

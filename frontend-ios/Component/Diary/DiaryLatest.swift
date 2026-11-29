@@ -23,12 +23,12 @@ public struct DiaryLatest {
 
         public var destinationDate: LocalDiaryDate {
             switch self {
-            case .idle(let destinationDate),
-                 .loading(let destinationDate, _, _),
-                 .loaded(let destinationDate, _, _, _),
-                 .failed(let destinationDate, _, _),
-                 .sessionExpired(let destinationDate):
-                return destinationDate
+            case let .idle(destinationDate),
+                 let .loading(destinationDate, _, _),
+                 let .loaded(destinationDate, _, _, _),
+                 let .failed(destinationDate, _, _),
+                 let .sessionExpired(destinationDate):
+                destinationDate
             }
         }
     }
@@ -48,11 +48,11 @@ public struct DiaryLatest {
             [LogSubmissionDraft],
             [String],
             String,
-            UInt64
+            UInt64,
         ) async -> LogSubmissionServiceResult
         public static func live(
             submissionHandler: LogSubmissionHandler?,
-            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool
+            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool,
         ) -> Self {
             Self { drafts, itemNames, summary, expectedGeneration in
                 guard isCurrentGeneration(expectedGeneration) else {
@@ -86,8 +86,13 @@ public struct DiaryLatest {
         public var copyErrorMessage: String?
         public var copySucceeded: Bool
 
-        public var selectedDate: LocalDiaryDate { destinationDate }
-        public var isSessionExpired: Bool { phase.isSessionExpired }
+        public var selectedDate: LocalDiaryDate {
+            destinationDate
+        }
+
+        public var isSessionExpired: Bool {
+            phase.isSessionExpired
+        }
 
         public init(
             destinationDate: LocalDiaryDate,
@@ -101,7 +106,7 @@ public struct DiaryLatest {
             copyRequest: CopyRequest? = nil,
             isSubmitting: Bool = false,
             copyErrorMessage: String? = nil,
-            copySucceeded: Bool = false
+            copySucceeded: Bool = false,
         ) {
             self.destinationDate = destinationDate
             self.today = today
@@ -117,7 +122,7 @@ public struct DiaryLatest {
             self.copySucceeded = copySucceeded
         }
 
-        internal init(
+        init(
             today: LocalDiaryDate,
             phase: Phase,
             sessionGeneration: UInt64 = 0,
@@ -128,9 +133,9 @@ public struct DiaryLatest {
             copyRequest: CopyRequest? = nil,
             isSubmitting: Bool = false,
             copyErrorMessage: String? = nil,
-            copySucceeded: Bool = false
+            copySucceeded: Bool = false,
         ) {
-            self.destinationDate = phase.destinationDate
+            destinationDate = phase.destinationDate
             self.today = today
             self.sessionGeneration = sessionGeneration
             self.cache = cache
@@ -165,14 +170,14 @@ public struct DiaryLatest {
             destinationDate: LocalDiaryDate,
             slot: MealSlot?,
             token: Token,
-            result: Result<[DiaryLatestSlot], DiaryServiceError>
+            result: Result<[DiaryLatestSlot], DiaryServiceError>,
         )
         case latestReceived(
             generation: UInt64,
             destinationDate: LocalDiaryDate,
             slot: MealSlot?,
             token: Token,
-            result: Result<[DiaryLatestSlot], DiaryServiceError>
+            result: Result<[DiaryLatestSlot], DiaryServiceError>,
         )
         case contextChanged(date: LocalDiaryDate, today: LocalDiaryDate)
         case invalidateCachedSuggestions(generation: UInt64)
@@ -211,9 +216,9 @@ public struct DiaryLatest {
         /// underlying read. Stale generations surface as `.cancelled` (never
         /// `.unauthorized`) so a stale read cannot trigger session expiry.
         public func guarded(
-            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool
+            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool,
         ) -> Self {
-            let base = self.latestSlots
+            let base = latestSlots
             return Self { before, lookbackDays, expectedGeneration in
                 let currentBefore = await MainActor.run { isCurrentGeneration(expectedGeneration) }
                 guard currentBefore else { throw DiaryServiceError.cancelled }
@@ -223,7 +228,9 @@ public struct DiaryLatest {
                     guard currentAfter else { throw DiaryServiceError.cancelled }
                     return slots
                 } catch {
-                    if error is CancellationError { throw error }
+                    if error is CancellationError {
+                        throw error
+                    }
                     let currentAfter = await MainActor.run { isCurrentGeneration(expectedGeneration) }
                     guard currentAfter else { throw DiaryServiceError.cancelled }
                     throw error
@@ -236,11 +243,10 @@ public struct DiaryLatest {
         /// coordinator is captured long-term.
         public static func guarded(
             base: @escaping @Sendable (LocalDiaryDate, Int, UInt64) async throws -> [DiaryLatestSlot],
-            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool
+            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool,
         ) -> Self {
             Self(latestSlots: base).guarded(isCurrentGeneration: isCurrentGeneration)
         }
-
     }
 
     @Dependency(\.diaryLatestClient) private var diaryLatestClient
@@ -267,12 +273,12 @@ public struct DiaryLatest {
                         return .none
                     }
                 case .idle, .failed:
-                    if case .settled(.success(let cachedSlots)) = state.cache.entry(for: state.destinationDate) {
+                    if case let .settled(.success(cachedSlots)) = state.cache.entry(for: state.destinationDate) {
                         state.phase = .loaded(
                             destinationDate: state.destinationDate,
                             slots: cachedSlots,
                             loadedForDate: state.destinationDate,
-                            activity: .settled
+                            activity: .settled,
                         )
                         state.loadingSlot = nil
                         state.errorMessage = nil
@@ -328,7 +334,7 @@ public struct DiaryLatest {
                     state: &state,
                     requestID: requestID,
                     generation: generation,
-                    result: result
+                    result: result,
                 )
 
             case let .latestSlotsReceived(generation, requestDate, slot, token, result),
@@ -339,7 +345,7 @@ public struct DiaryLatest {
                     requestDate: requestDate,
                     slot: slot,
                     token: token,
-                    result: result
+                    result: result,
                 )
 
             case let .contextChanged(date, today):
@@ -368,16 +374,18 @@ public struct DiaryLatest {
     private func prepareLatest(state: inout State, slot: MealSlot) -> Effect<Action> {
         guard !state.isSubmitting else { return .none }
         guard !state.phase.isSessionExpired else { return .none }
-        if case .loading = state.phase { return .none }
+        if case .loading = state.phase {
+            return .none
+        }
 
         let destinationDate = state.destinationDate
 
-        if case .settled(.success(let cachedSlots)) = state.cache.entry(for: destinationDate) {
+        if case let .settled(.success(cachedSlots)) = state.cache.entry(for: destinationDate) {
             state.phase = .loaded(
                 destinationDate: destinationDate,
                 slots: cachedSlots,
                 loadedForDate: destinationDate,
-                activity: .settled
+                activity: .settled,
             )
             state.loadingSlot = nil
             state.errorMessage = nil
@@ -391,10 +399,12 @@ public struct DiaryLatest {
     private func startRead(
         state: inout State,
         slot: MealSlot?,
-        mode: RequestMode
+        mode: RequestMode,
     ) -> Effect<Action> {
         guard !state.phase.isSessionExpired else { return .none }
-        if case .loading = state.phase { return .none }
+        if case .loading = state.phase {
+            return .none
+        }
 
         let destinationDate = state.destinationDate
 
@@ -411,7 +421,7 @@ public struct DiaryLatest {
         state.cache = newCache
 
         let retainedSlots: [DiaryLatestSlot]? = {
-            if case .loaded(let dd, let slots, _, _) = state.phase, dd == destinationDate {
+            if case let .loaded(dd, slots, _, _) = state.phase, dd == destinationDate {
                 return slots
             }
             return nil
@@ -424,7 +434,7 @@ public struct DiaryLatest {
                     destinationDate: destinationDate,
                     slots: retainedSlots,
                     loadedForDate: destinationDate,
-                    activity: .refreshing(token: token)
+                    activity: .refreshing(token: token),
                 )
             } else {
                 state.phase = .loading(destinationDate: destinationDate, slot: slot, token: token)
@@ -448,25 +458,24 @@ public struct DiaryLatest {
                     destinationDate: destinationDate,
                     slot: slot,
                     token: token,
-                    result: .success(slots)
+                    result: .success(slots),
                 ))
             } catch {
-                let serviceError: DiaryServiceError
-                if let typed = error as? DiaryServiceError {
-                    serviceError = typed
+                let serviceError: DiaryServiceError = if let typed = error as? DiaryServiceError {
+                    typed
                 } else if isUnauthorizedDiaryError(error) {
-                    serviceError = .unauthorized
+                    .unauthorized
                 } else if isCancelledDiaryError(error) || error is CancellationError {
-                    serviceError = .cancelled
+                    .cancelled
                 } else {
-                    serviceError = .server(diaryErrorMessage(error))
+                    .server(diaryErrorMessage(error))
                 }
                 await send(.latestSlotsReceived(
                     generation: generation,
                     destinationDate: destinationDate,
                     slot: slot,
                     token: token,
-                    result: .failure(serviceError)
+                    result: .failure(serviceError),
                 ))
             }
         }
@@ -476,36 +485,39 @@ public struct DiaryLatest {
     private func cancelUnderlyingRead(state: inout State) {
         let destinationDate = state.destinationDate
         switch state.phase {
-        case .loading(let requestDate, _, let token):
+        case let .loading(requestDate, _, token):
             if requestDate == destinationDate,
-               case .inFlight(let pendingToken) = state.cache.entry(for: requestDate),
-               pendingToken == token {
+               case let .inFlight(pendingToken) = state.cache.entry(for: requestDate),
+               pendingToken == token
+            {
                 state.cache = state.cache.invalidate(requestDate)
             }
             state.phase = .idle(destinationDate: requestDate)
-        case .loaded(let requestDate, let slots, let loadedForDate, .refreshing(let token)):
+        case let .loaded(requestDate, slots, loadedForDate, .refreshing(token)):
             if requestDate == destinationDate,
-               case .inFlight(let pendingToken) = state.cache.entry(for: requestDate),
-               pendingToken == token {
+               case let .inFlight(pendingToken) = state.cache.entry(for: requestDate),
+               pendingToken == token
+            {
                 state.cache = state.cache.invalidate(requestDate)
             }
             state.phase = .loaded(
                 destinationDate: requestDate,
                 slots: slots,
                 loadedForDate: loadedForDate,
-                activity: .settled
+                activity: .settled,
             )
-        case .loaded(let requestDate, let slots, let loadedForDate, .failed(let token, _)):
+        case let .loaded(requestDate, slots, loadedForDate, .failed(token, _)):
             if requestDate == destinationDate,
-               case .inFlight(let pendingToken) = state.cache.entry(for: requestDate),
-               pendingToken == token {
+               case let .inFlight(pendingToken) = state.cache.entry(for: requestDate),
+               pendingToken == token
+            {
                 state.cache = state.cache.invalidate(requestDate)
             }
             state.phase = .loaded(
                 destinationDate: requestDate,
                 slots: slots,
                 loadedForDate: loadedForDate,
-                activity: .settled
+                activity: .settled,
             )
         default:
             break
@@ -530,12 +542,12 @@ public struct DiaryLatest {
         state.loadingSlot = nil
         state.errorMessage = nil
         switch state.cache.entry(for: date) {
-        case .settled(.success(let cachedSlots)):
+        case let .settled(.success(cachedSlots)):
             state.phase = .loaded(
                 destinationDate: date,
                 slots: cachedSlots,
                 loadedForDate: date,
-                activity: .settled
+                activity: .settled,
             )
         default:
             state.phase = .idle(destinationDate: date)
@@ -586,7 +598,7 @@ public struct DiaryLatest {
             destinationSlot: review.destinationSlot,
             review: review,
             timeZone: timeZoneIdentifier,
-            drafts: drafts
+            drafts: drafts,
         )
         state.isSubmitting = true
         state.copyErrorMessage = nil
@@ -607,7 +619,7 @@ public struct DiaryLatest {
         state: inout State,
         requestID: UUID,
         generation: UInt64,
-        result: LogSubmissionServiceResult
+        result: LogSubmissionServiceResult,
     ) -> Effect<Action> {
         guard let copyRequest = state.copyRequest, copyRequest.requestID == requestID else {
             return .none
@@ -618,18 +630,19 @@ public struct DiaryLatest {
         state.isSubmitting = false
 
         switch result {
-        case .success(let logs):
+        case let .success(logs):
             state.cache = state.cache.clearAll()
             cancelUnderlyingRead(state: &state)
 
             if state.phase.destinationDate == copyRequest.destinationDate,
-               case .loaded(let loadedDate, let slots, let loadedForDate, _) = state.phase {
+               case let .loaded(loadedDate, slots, loadedForDate, _) = state.phase
+            {
                 let filteredSlots = slots.filter { $0.mealSlot != copyRequest.destinationSlot }
                 state.phase = .loaded(
                     destinationDate: loadedDate,
                     slots: filteredSlots,
                     loadedForDate: loadedForDate,
-                    activity: .settled
+                    activity: .settled,
                 )
             }
 
@@ -646,10 +659,10 @@ public struct DiaryLatest {
                 destinationDate: copyRequest.destinationDate,
                 destinationSlot: copyRequest.destinationSlot,
                 sessionGeneration: generation,
-                logs: logs
+                logs: logs,
             )))
 
-        case .failure(let failure):
+        case let .failure(failure):
             switch failure {
             case .unauthorized:
                 state.cache = state.cache.reset()
@@ -662,10 +675,10 @@ public struct DiaryLatest {
                 state.phase = .sessionExpired(destinationDate: copyRequest.destinationDate)
                 return .send(.delegate(.sessionExpired(
                     destinationDate: copyRequest.destinationDate,
-                    generation: generation
+                    generation: generation,
                 )))
 
-            case .failed(let message), .uncertain(let message):
+            case let .failed(message), let .uncertain(message):
                 state.copyRequest = copyRequest
                 state.copyErrorMessage = message
                 state.copySucceeded = false
@@ -680,14 +693,14 @@ public struct DiaryLatest {
         requestDate: LocalDiaryDate,
         slot: MealSlot?,
         token: Token,
-        result: Result<[DiaryLatestSlot], DiaryServiceError>
+        result: Result<[DiaryLatestSlot], DiaryServiceError>,
     ) -> Effect<Action> {
         guard generation == state.sessionGeneration else { return .none }
         guard requestDate == state.destinationDate else { return .none }
         guard isTokenActive(state.phase, requestDate: requestDate, token: token) else { return .none }
 
         switch result {
-        case .success(let slots):
+        case let .success(slots):
             guard let newCache = state.cache.settling(requestDate, token: token, result: .success(slots)) else {
                 return .none
             }
@@ -696,7 +709,7 @@ public struct DiaryLatest {
                 destinationDate: requestDate,
                 slots: slots,
                 loadedForDate: requestDate,
-                activity: .settled
+                activity: .settled,
             )
             state.loadingSlot = nil
             state.errorMessage = nil
@@ -706,30 +719,32 @@ public struct DiaryLatest {
             }
             return .none
 
-        case .failure(let error):
+        case let .failure(error):
             if isCancelledDiaryError(error) || error == .cancelled {
                 state.loadingSlot = nil
                 switch state.phase {
                 case .loading:
                     state.phase = .idle(destinationDate: requestDate)
-                case .loaded(let loadedDate, let slots, let loadedForDate, .refreshing(let pendingToken)):
+                case let .loaded(loadedDate, slots, loadedForDate, .refreshing(pendingToken)):
                     if pendingToken == token {
-                        if case .inFlight(let cacheToken) = state.cache.entry(for: requestDate),
-                           cacheToken == token {
+                        if case let .inFlight(cacheToken) = state.cache.entry(for: requestDate),
+                           cacheToken == token
+                        {
                             state.cache = state.cache.invalidate(requestDate)
                         }
                         state.phase = .loaded(
                             destinationDate: loadedDate,
                             slots: slots,
                             loadedForDate: loadedForDate,
-                            activity: .settled
+                            activity: .settled,
                         )
                     }
                 default:
                     break
                 }
-                if case .inFlight(let pendingToken) = state.cache.entry(for: requestDate),
-                   pendingToken == token {
+                if case let .inFlight(pendingToken) = state.cache.entry(for: requestDate),
+                   pendingToken == token
+                {
                     state.cache = state.cache.invalidate(requestDate)
                 }
                 return .none
@@ -753,12 +768,12 @@ public struct DiaryLatest {
             let message = diaryErrorMessage(error)
             state.errorMessage = message
 
-            if case .loaded(let dd, let retainedSlots, let loadedForDate, _) = state.phase, dd == requestDate {
+            if case let .loaded(dd, retainedSlots, loadedForDate, _) = state.phase, dd == requestDate {
                 state.phase = .loaded(
                     destinationDate: requestDate,
                     slots: retainedSlots,
                     loadedForDate: loadedForDate,
-                    activity: .failed(token: token, message: message)
+                    activity: .failed(token: token, message: message),
                 )
             } else {
                 state.phase = .failed(destinationDate: requestDate, message: message, token: token)
@@ -771,7 +786,7 @@ public struct DiaryLatest {
         state: inout State,
         slot: MealSlot,
         slots: [DiaryLatestSlot],
-        destinationDate: LocalDiaryDate
+        destinationDate: LocalDiaryDate,
     ) {
         var bySlot: [MealSlot: DiaryLatestSlot] = [:]
         for source in slots {
@@ -781,7 +796,7 @@ public struct DiaryLatest {
             state.review = nil
             state.errorMessage = String(
                 format: String(localized: "diary.latest.empty"),
-                DiaryLabels.mealSlotName(slot)
+                DiaryLabels.mealSlotName(slot),
             )
             return
         }
@@ -789,7 +804,7 @@ public struct DiaryLatest {
             state.review = nil
             state.errorMessage = String(
                 format: String(localized: "diary.latest.tooMany"),
-                LogSubmissionRequestBuilder.maxDrafts
+                LogSubmissionRequestBuilder.maxDrafts,
             )
             return
         }
@@ -797,40 +812,44 @@ public struct DiaryLatest {
             destinationDate: destinationDate,
             destinationSlot: slot,
             sourceDate: source.sourceDate,
-            items: source.logs
+            items: source.logs,
         )
         state.errorMessage = nil
     }
 
     private func isTokenActive(_ phase: Phase, requestDate: LocalDiaryDate, token: Token) -> Bool {
         switch phase {
-        case .loading(let rd, _, let tk):
-            return rd == requestDate && tk == token
-        case .loaded(let rd, _, _, .refreshing(let tk)):
-            return rd == requestDate && tk == token
-        case .loaded(let rd, _, _, .failed(let tk, _)):
-            return rd == requestDate && tk == token
-        case .failed(let rd, _, let tk?):
-            return rd == requestDate && tk == token
+        case let .loading(rd, _, tk):
+            rd == requestDate && tk == token
+        case let .loaded(rd, _, _, .refreshing(tk)):
+            rd == requestDate && tk == token
+        case let .loaded(rd, _, _, .failed(tk, _)):
+            rd == requestDate && tk == token
+        case let .failed(rd, _, tk?):
+            rd == requestDate && tk == token
         default:
-            return false
+            false
         }
     }
 }
 
 extension DiaryLatest.Phase {
     var isSessionExpired: Bool {
-        if case .sessionExpired = self { true } else { false }
+        if case .sessionExpired = self {
+            true
+        } else {
+            false
+        }
     }
 }
 
-extension DependencyValues {
-    public var diaryLatestClient: DiaryLatest.Client {
+public extension DependencyValues {
+    var diaryLatestClient: DiaryLatest.Client {
         get { self[DiaryLatestClientKey.self] }
         set { self[DiaryLatestClientKey.self] = newValue }
     }
 
-    public var diaryLatestSubmissionClient: DiaryLatest.SubmissionClient {
+    var diaryLatestSubmissionClient: DiaryLatest.SubmissionClient {
         get { self[DiaryLatestSubmissionClientKey.self] }
         set { self[DiaryLatestSubmissionClientKey.self] = newValue }
     }
@@ -840,6 +859,7 @@ private enum DiaryLatestClientKey: DependencyKey {
     static let liveValue: DiaryLatest.Client = .init { _, _, _ in
         throw DiaryServiceError.unknown
     }
+
     static let testValue: DiaryLatest.Client = .init { _, _, _ in
         throw DiaryServiceError.unknown
     }
@@ -849,6 +869,7 @@ private enum DiaryLatestSubmissionClientKey: DependencyKey {
     static let liveValue: DiaryLatest.SubmissionClient = .init { _, _, _, _ in
         .failure(.failed(String(localized: "diary.error.generic")))
     }
+
     static let testValue: DiaryLatest.SubmissionClient = .init { _, _, _, _ in
         .failure(.failed(String(localized: "diary.error.generic")))
     }

@@ -1,6 +1,6 @@
-import SwiftUI
 import ComposableArchitecture
 import Foundation
+import SwiftUI
 
 /// Small root reducer for authentication/session projection.
 ///
@@ -36,7 +36,7 @@ public struct AppRoot {
 
         public init(
             phase: Phase = .restoring,
-            sessionGeneration: UInt64 = 0
+            sessionGeneration: UInt64 = 0,
         ) {
             self.phase = phase
             self.sessionGeneration = sessionGeneration
@@ -49,16 +49,16 @@ public struct AppRoot {
         public var login: UsersLogin.State? {
             get {
                 switch phase {
-                case .signedOut(_, let loginState), .signingIn(let loginState):
-                    return loginState
+                case let .signedOut(_, loginState), let .signingIn(loginState):
+                    loginState
                 default:
-                    return nil
+                    nil
                 }
             }
             set {
                 guard let newValue else { return }
                 switch phase {
-                case .signedOut(let reason, _):
+                case let .signedOut(reason, _):
                     phase = .signedOut(reason, newValue)
                 case .signingIn:
                     phase = .signingIn(newValue)
@@ -74,12 +74,13 @@ public struct AppRoot {
         /// `.signedIn`; it is never an independent property.
         public var window: WindowRoot.State? {
             get {
-                guard case .signedIn(let signedIn) = phase else { return nil }
+                guard case let .signedIn(signedIn) = phase else { return nil }
                 return signedIn.window
             }
             set {
                 guard let newValue,
-                      case .signedIn(let signedIn) = phase else {
+                      case let .signedIn(signedIn) = phase
+                else {
                     return
                 }
                 phase = .signedIn(SignedInState(user: signedIn.user, window: newValue))
@@ -152,28 +153,29 @@ public struct AppRoot {
                     state.phase = .restoring
 
                 case .signingIn:
-                    if case .signedOut(_, let loginState) = state.phase {
+                    if case let .signedOut(_, loginState) = state.phase {
                         state.phase = .signingIn(loginState)
-                    } else if case .signingIn(let loginState) = state.phase {
+                    } else if case let .signingIn(loginState) = state.phase {
                         state.phase = .signingIn(loginState)
                     } else {
                         state.phase = .restoring
                     }
 
-                case .signedOut(let reason):
-                    if case .signedOut(_, let loginState) = state.phase {
+                case let .signedOut(reason):
+                    if case let .signedOut(_, loginState) = state.phase {
                         state.phase = .signedOut(reason, loginState)
-                    } else if case .signingIn(let loginState) = state.phase {
+                    } else if case let .signingIn(loginState) = state.phase {
                         state.phase = .signedOut(reason, loginState)
                     } else {
                         state.phase = .signedOut(reason, UsersLogin.State())
                     }
 
-                case .signedIn(let user):
+                case let .signedIn(user):
                     if user.role == .user {
-                        if case .signedIn(let signedIn) = state.phase,
+                        if case let .signedIn(signedIn) = state.phase,
                            signedIn.user == user,
-                           signedIn.window.sessionGeneration == snapshot.generation {
+                           signedIn.window.sessionGeneration == snapshot.generation
+                        {
                             state.phase = .signedIn(signedIn)
                         } else {
                             state.phase = .signedIn(SignedInState(
@@ -181,18 +183,18 @@ public struct AppRoot {
                                 window: WindowRoot.State(
                                     sessionGeneration: snapshot.generation,
                                     today: today(),
-                                    sessionAccountID: user.id
-                                )
+                                    sessionAccountID: user.id,
+                                ),
                             ))
                         }
                     } else {
                         state.phase = .unsupportedAccount(user)
                     }
 
-                case .unsupportedAccount(let user):
+                case let .unsupportedAccount(user):
                     state.phase = .unsupportedAccount(user)
 
-                case .restoreFailed(let failure):
+                case let .restoreFailed(failure):
                     state.phase = .restoreFailed(failure)
                 }
 
@@ -201,29 +203,29 @@ public struct AppRoot {
             case .login:
                 return .none
 
-            case .window(.delegate(.sessionExpired(_, let generation, _))):
+            case let .window(.delegate(.sessionExpired(_, generation, _))):
                 guard generation == state.sessionGeneration else { return .none }
                 return .run { _ in
                     _ = await sessionClient.handleUnauthorized(
                         generation,
-                        .expired
+                        .expired,
                     )
                 }
 
-            case .window(.delegate(.selectedFood(let id, let date, let mealSlot, let generation, let origin))):
-                guard let signedIn = self.signedInWindow(for: generation, in: state) else { return .none }
+            case let .window(.delegate(.selectedFood(id, date, mealSlot, generation, origin))):
+                guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
                 let context = WindowCaptureContext(
                     date: date,
                     slot: mealSlot,
                     accountID: signedIn.user.id,
                     generation: generation,
                     origin: Self.windowOrigin(origin),
-                    presentationID: uuid()
+                    presentationID: uuid(),
                 )
                 return .send(.window(.pushDestination(.foodDetail(id: id, context: context))))
 
-            case .window(.delegate(.selectedMeal(let id, let date, let mealSlot, let quantity, let generation, let origin))):
-                guard let signedIn = self.signedInWindow(for: generation, in: state) else { return .none }
+            case let .window(.delegate(.selectedMeal(id, date, mealSlot, quantity, generation, origin))):
+                guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
                 let context = WindowCaptureContext(
                     date: date,
                     slot: mealSlot,
@@ -232,7 +234,7 @@ public struct AppRoot {
                     origin: Self.windowOrigin(origin),
                     presentationID: uuid(),
                     initialMealID: id,
-                    initialPortion: quantity
+                    initialPortion: quantity,
                 )
                 // A selected meal is a temporary logging task, so it opens as
                 // the native Meals sheet with the detail already pushed on the
@@ -241,41 +243,41 @@ public struct AppRoot {
                 // tab's NavigationStack and break the sheet contract.
                 return .send(.window(.present(.meals(context: context))))
 
-            case .window(.delegate(.openMeals(let date, let mealSlot, let generation))):
-                guard let signedIn = self.signedInWindow(for: generation, in: state) else { return .none }
+            case let .window(.delegate(.openMeals(date, mealSlot, generation))):
+                guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
                 let context = WindowCaptureContext(
                     date: date,
                     slot: mealSlot,
                     accountID: signedIn.user.id,
                     generation: generation,
                     origin: .diary,
-                    presentationID: uuid()
+                    presentationID: uuid(),
                 )
                 return .send(.window(.present(.meals(context: context))))
 
-            case .window(.delegate(.openLogEditor(let id, let date, let generation))):
+            case let .window(.delegate(.openLogEditor(id, date, generation))):
                 // Root authority: captured generation must match both root and
                 // signed-in window before any editor destination is pushed.
-                guard let signedIn = self.signedInWindow(for: generation, in: state) else { return .none }
+                guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
                 let context = WindowCaptureContext(
                     date: date,
                     slot: nil,
                     accountID: signedIn.user.id,
                     generation: generation,
                     origin: .diary,
-                    presentationID: uuid()
+                    presentationID: uuid(),
                 )
                 return .send(.window(.pushDestination(.logEditor(id: id, context: context))))
 
-            case .window(.delegate(.addFood(let slot, let date, let generation))):
-                guard let signedIn = self.signedInWindow(for: generation, in: state) else { return .none }
+            case let .window(.delegate(.addFood(slot, date, generation))):
+                guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
                 let context = WindowCaptureContext(
                     date: date,
                     slot: slot,
                     accountID: signedIn.user.id,
                     generation: generation,
                     origin: .diary,
-                    presentationID: uuid()
+                    presentationID: uuid(),
                 )
                 return .send(.window(.pushDestination(.search(context: context))))
 
@@ -303,7 +305,7 @@ public struct AppRoot {
 
             case .retryRestore:
                 state.phase = .restoring
-                return .run { send in
+                return .run { _ in
                     _ = await sessionClient.restore()
                 }
             }
@@ -324,17 +326,17 @@ public struct AppRoot {
     /// signed-in window before any typed destination/presentation is created.
     private func signedInWindow(for generation: UInt64, in state: State) -> SignedInState? {
         guard generation == state.sessionGeneration,
-              case .signedIn(let signedIn) = state.phase,
+              case let .signedIn(signedIn) = state.phase,
               signedIn.window.sessionGeneration == generation else { return nil }
         return signedIn
     }
 
     private static func windowOrigin(
-        _ origin: FoodSearch.NavigationOrigin
+        _ origin: FoodSearch.NavigationOrigin,
     ) -> WindowNavOrigin {
         switch origin {
-        case .diaryPush: return .diary
-        case .searchTab: return .search
+        case .diaryPush: .diary
+        case .searchTab: .search
         }
     }
 
@@ -344,7 +346,7 @@ public struct AppRoot {
         return LocalDiaryDate(
             year: components.year ?? 1970,
             month: components.month ?? 1,
-            day: components.day ?? 1
+            day: components.day ?? 1,
         )
     }
 }
@@ -362,7 +364,7 @@ extension AppRoot {
         init(sessionAuthority: CalCoSessionAuthority) {
             self.sessionAuthority = sessionAuthority
             _runtime = StateObject(
-                wrappedValue: NativeWindowRuntime(sessionAuthority: sessionAuthority)
+                wrappedValue: NativeWindowRuntime(sessionAuthority: sessionAuthority),
             )
         }
 
@@ -386,10 +388,10 @@ extension AppRoot {
                         store.send(.dismissUnsupportedAccount)
                     }
 
-                case .restoreFailed(let failure):
+                case let .restoreFailed(failure):
                     AuthRestoreFailure(
                         failure: failure,
-                        onRetry: { store.send(.retryRestore) }
+                        onRetry: { store.send(.retryRestore) },
                     )
 
                 case .signedIn:
@@ -415,17 +417,15 @@ extension AppRoot {
     struct SignedInContent: View {
         private let store: StoreOf<AppRoot>
 
-        public init(store: StoreOf<AppRoot>) {
+        init(store: StoreOf<AppRoot>) {
             self.store = store
         }
 
-        public var body: some View {
-            Group {
-                if let windowStore = store.scope(state: \.window, action: \.window) {
-                    WindowRoot.Content(store: windowStore)
-                } else {
-                    SessionStatus(status: .restoring)
-                }
+        var body: some View {
+            if let windowStore = store.scope(state: \.window, action: \.window) {
+                WindowRoot.Content(store: windowStore)
+            } else {
+                SessionStatus(status: .restoring)
             }
         }
     }

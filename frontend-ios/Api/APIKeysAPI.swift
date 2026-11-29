@@ -12,7 +12,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .get,
             path: ["api", "auth", "api-keys"],
-            timeout: Self.apiKeyManagementTimeout
+            timeout: Self.apiKeyManagementTimeout,
         )
         return try await send(request, as: APIKeyListResponse.self).items
     }
@@ -23,7 +23,7 @@ public extension CalCoAPIClient {
             method: .post,
             path: ["api", "auth", "api-keys"],
             body: data,
-            timeout: Self.apiKeyManagementTimeout
+            timeout: Self.apiKeyManagementTimeout,
         )
         return try await send(request, as: CreatedAPIKey.self)
     }
@@ -32,7 +32,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .delete,
             path: ["api", "auth", "api-keys", id],
-            timeout: Self.apiKeyManagementTimeout
+            timeout: Self.apiKeyManagementTimeout,
         )
         // 204 has no response body; redirects are rejected by the client.
         try await sendVoidWithoutRedirects(request)

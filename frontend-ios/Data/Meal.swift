@@ -28,7 +28,7 @@ public struct MealComponent: Codable, Equatable, Hashable, Identifiable, Sendabl
         nutritionSummary: NutritionSummary? = nil,
         missing: Bool = false,
         missingReason: String? = nil,
-        name: String? = nil
+        name: String? = nil,
     ) {
         self.id = id
         self.item = item
@@ -61,7 +61,7 @@ public struct MealComponent: Codable, Equatable, Hashable, Identifiable, Sendabl
         quantity = try container.decode(NutritionQuantity.self, forKey: .quantity)
         nutritionSummary = try container.decodeIfPresent(
             NutritionSummary.self,
-            forKey: .nutritionSummary
+            forKey: .nutritionSummary,
         )
         missing = try container.decodeIfPresent(Bool.self, forKey: .missing) ?? false
         missingReason = try container.decodeIfPresent(String.self, forKey: .missingReason)
@@ -91,7 +91,7 @@ public struct Meal: Codable, Equatable, Identifiable, Sendable {
         components: [MealComponent] = [],
         hasMissingComponents: Bool = false,
         createdAt: String = "",
-        updatedAt: String = ""
+        updatedAt: String = "",
     ) {
         self.id = id
         self.name = name
@@ -123,7 +123,8 @@ public struct Meal: Codable, Equatable, Identifiable, Sendable {
     public var defaultPortion: NutritionQuantity {
         if let totalQuantity,
            MealQuantityRules.isMassUnit(totalQuantity.unit),
-           MealQuantityRules.normalizedPositiveDecimal(totalQuantity.amount) != nil {
+           MealQuantityRules.normalizedPositiveDecimal(totalQuantity.amount) != nil
+        {
             return totalQuantity
         }
         return NutritionQuantity(amount: "100", unit: "g")
@@ -148,16 +149,16 @@ public struct Meal: Codable, Equatable, Identifiable, Sendable {
         notes = try container.decodeIfPresent(String.self, forKey: .notes)
         totalQuantity = try container.decodeIfPresent(
             NutritionQuantity.self,
-            forKey: .totalQuantity
+            forKey: .totalQuantity,
         )
         nutritionSummary = try container.decodeIfPresent(
             NutritionSummary.self,
-            forKey: .nutritionSummary
+            forKey: .nutritionSummary,
         )
         components = try container.decode([MealComponent].self, forKey: .components)
         hasMissingComponents = try container.decodeIfPresent(
             Bool.self,
-            forKey: .hasMissingComponents
+            forKey: .hasMissingComponents,
         ) ?? false
         createdAt = try container.decode(String.self, forKey: .createdAt)
         updatedAt = try container.decode(String.self, forKey: .updatedAt)
@@ -182,7 +183,7 @@ public struct MealNutritionResponse: Codable, Equatable, Sendable {
         mealID: String,
         quantity: NutritionQuantity,
         nutritionSummary: NutritionSummary,
-        nutrients: [NutrientAmountValue]
+        nutrients: [NutrientAmountValue],
     ) {
         self.mealID = mealID
         self.quantity = quantity
@@ -210,7 +211,7 @@ public struct MealComponentWriteRequest: Codable, Equatable, Sendable {
     public init(productID: String, quantity: NutritionQuantity) {
         self.init(
             item: ItemReference(itemType: .product, id: productID),
-            quantity: quantity
+            quantity: quantity,
         )
     }
 
@@ -230,7 +231,7 @@ public struct MealWriteRequest: Codable, Equatable, Sendable {
         name: String,
         notes: String? = nil,
         totalQuantity: NutritionQuantity? = nil,
-        components: [MealComponentWriteRequest]
+        components: [MealComponentWriteRequest],
     ) {
         self.name = name
         self.notes = notes
@@ -251,11 +252,11 @@ public struct MealWriteRequest: Codable, Equatable, Sendable {
         notes = try container.decodeIfPresent(String.self, forKey: .notes)
         totalQuantity = try container.decodeIfPresent(
             NutritionQuantity.self,
-            forKey: .totalQuantity
+            forKey: .totalQuantity,
         )
         components = try container.decode(
             [MealComponentWriteRequest].self,
-            forKey: .components
+            forKey: .components,
         )
     }
 
@@ -301,7 +302,8 @@ public enum MealQuantityRules {
             normalized = "0" + normalized
         }
         guard let value = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")),
-              value > 0 else {
+              value > 0
+        else {
             return nil
         }
         return normalized

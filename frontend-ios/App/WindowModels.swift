@@ -11,25 +11,25 @@ public enum DiaryEditorMutation: Equatable, Sendable {
         originalID: String,
         date: LocalDiaryDate,
         log: DiaryLog,
-        notice: DiaryMutationNotice
+        notice: DiaryMutationNotice,
     )
     case deleted(
         id: String,
         date: LocalDiaryDate,
-        notice: DiaryMutationNotice
+        notice: DiaryMutationNotice,
     )
 
     public var date: LocalDiaryDate {
         switch self {
-        case .saved(_, let date, _, _), .deleted(_, let date, _):
-            return date
+        case let .saved(_, date, _, _), let .deleted(_, date, _):
+            date
         }
     }
 
     public var notice: DiaryMutationNotice {
         switch self {
-        case .saved(_, _, _, let notice), .deleted(_, _, let notice):
-            return notice
+        case let .saved(_, _, _, notice), let .deleted(_, _, notice):
+            notice
         }
     }
 }
@@ -47,30 +47,30 @@ public struct DiaryMutationDelivery: Equatable, Sendable {
 
     public init(generation: UInt64, drafts: [LogSubmissionDraft], logs: [FoodLog]) {
         self.generation = generation
-        self.editor = nil
+        editor = nil
         var dates: [LocalDiaryDate] = []
         var seen: Set<LocalDiaryDate> = []
         for date in drafts.map(\.date) + logs.map(\.logDate) where seen.insert(date).inserted {
             dates.append(date)
         }
-        self.affectedDates = dates
+        affectedDates = dates
         self.logs = logs
     }
 
     public init(generation: UInt64, editor: DiaryEditorMutation) {
         self.generation = generation
         self.editor = editor
-        self.affectedDates = [editor.date]
-        self.logs = []
+        affectedDates = [editor.date]
+        logs = []
     }
 
     /// FoodDetail's frozen journal callback has no full server row; the owner
     /// invalidates the captured date and refreshes only if it is visible.
     public init(generation: UInt64, invalidating date: LocalDiaryDate) {
         self.generation = generation
-        self.affectedDates = [date]
-        self.logs = []
-        self.editor = nil
+        affectedDates = [date]
+        logs = []
+        editor = nil
     }
 }
 
@@ -97,7 +97,7 @@ public struct AssistantFoodDraft: Equatable, Sendable {
         brand: String? = nil,
         barcode: String? = nil,
         quantity: NutritionQuantity? = nil,
-        nutrients: [NutrientAmountValue] = []
+        nutrients: [NutrientAmountValue] = [],
     ) {
         self.purpose = purpose
         self.name = name

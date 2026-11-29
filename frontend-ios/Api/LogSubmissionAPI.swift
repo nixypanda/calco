@@ -6,7 +6,7 @@ public extension CalCoAPIClient {
     func recentItems(
         from fromDate: LocalDiaryDate,
         to toDate: LocalDiaryDate,
-        mealSlot: MealSlot?
+        mealSlot: MealSlot?,
     ) async throws -> [RecentLogItem] {
         var query = [
             URLQueryItem(name: "from_date", value: fromDate.formatted),
@@ -18,7 +18,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .get,
             path: ["api", "logs", "recent-items"],
-            queryItems: query
+            queryItems: query,
         )
         return try await send(request, as: RecentItemsResponse.self).items
     }
@@ -28,14 +28,14 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .post,
             path: ["api", "logs", "last-used"],
-            body: data
+            body: data,
         )
         return try await send(request, as: RecentItemsResponse.self).items
     }
 
     func latestSlots(
         before date: LocalDiaryDate,
-        lookbackDays: Int
+        lookbackDays: Int,
     ) async throws -> [LatestSlotLogs] {
         let request = try makeRequest(
             method: .get,
@@ -43,7 +43,7 @@ public extension CalCoAPIClient {
             queryItems: [
                 URLQueryItem(name: "before", value: date.formatted),
                 URLQueryItem(name: "lookback_days", value: String(lookbackDays)),
-            ]
+            ],
         )
         return try await send(request, as: LatestSlotsResponse.self).slots
     }
@@ -51,7 +51,7 @@ public extension CalCoAPIClient {
     /// Sends one plain request body. The path allowlist keeps this seam limited
     /// to the three existing log-create endpoints.
     func createSubmissionRaw(
-        _ submission: LogSubmissionRequest
+        _ submission: LogSubmissionRequest,
     ) async throws -> (logs: [FoodLog], statusCode: Int) {
         guard let route = Self.submissionRoute(for: submission.requestPath) else {
             throw CalCoAPIError.invalidURL
@@ -59,7 +59,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .post,
             path: ["api", "logs"] + (route == .single ? [] : [route.pathSuffix]),
-            body: submission.body
+            body: submission.body,
         )
         switch route {
         case .single, .adHoc:
@@ -68,20 +68,20 @@ public extension CalCoAPIClient {
         case .batch:
             let (response, status) = try await sendWithStatus(
                 request,
-                as: BatchLogResponse.self
+                as: BatchLogResponse.self,
             )
             return (response.items, status)
         }
     }
 
     private static func submissionRoute(
-        for path: String
+        for path: String,
     ) -> LogSubmissionRoute? {
         switch path {
-        case LogSubmissionRoute.single.requestPath: return .single
-        case LogSubmissionRoute.batch.requestPath: return .batch
-        case LogSubmissionRoute.adHoc.requestPath: return .adHoc
-        default: return nil
+        case LogSubmissionRoute.single.requestPath: .single
+        case LogSubmissionRoute.batch.requestPath: .batch
+        case LogSubmissionRoute.adHoc.requestPath: .adHoc
+        default: nil
         }
     }
 }
@@ -89,9 +89,9 @@ public extension CalCoAPIClient {
 private extension LogSubmissionRoute {
     var pathSuffix: String {
         switch self {
-        case .single: return ""
-        case .batch: return "batch"
-        case .adHoc: return "ad-hoc"
+        case .single: ""
+        case .batch: "batch"
+        case .adHoc: "ad-hoc"
         }
     }
 }

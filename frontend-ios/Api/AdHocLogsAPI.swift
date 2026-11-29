@@ -10,13 +10,13 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .post,
             path: ["api", "logs", "ad-hoc"],
-            body: body
+            body: body,
         )
         return try await sendWithStatus(request, as: FoodLog.self)
     }
 
     func createAdHocLog(
-        _ body: AdHocLogWriteRequest
+        _ body: AdHocLogWriteRequest,
     ) async throws -> (FoodLog, Int) {
         let data = try encodeBody(body)
         return try await createAdHocLogRaw(data)

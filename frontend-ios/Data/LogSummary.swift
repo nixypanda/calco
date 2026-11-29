@@ -14,7 +14,7 @@ public struct DaySummary: Codable, Equatable, Hashable, Sendable {
         energyKcal: Double,
         proteinG: Double,
         carbsG: Double,
-        fatG: Double
+        fatG: Double,
     ) {
         self.date = date
         self.energyKcal = energyKcal

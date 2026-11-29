@@ -24,8 +24,8 @@ public enum CatalogDecimal {
               text.contains(where: { $0.isASCII && $0.isNumber }),
               text.allSatisfy({ $0 == "." || ($0.isASCII && $0.isNumber) }),
               let value = Decimal(
-                string: text,
-                locale: Locale(identifier: "en_US_POSIX")
+                  string: text,
+                  locale: Locale(identifier: "en_US_POSIX"),
               )
         else { return nil }
         return value
@@ -49,6 +49,7 @@ public enum CatalogDecimal {
         value.map { canonical($0, scale: scale) }
     }
 }
+
 public enum CustomFoodNutrientCodes {
     /// Required by the catalog for every custom food, in display order.
     public static let required = [
@@ -67,7 +68,9 @@ public struct NutrientDefinition: Codable, Equatable, Hashable, Identifiable, Se
     public let unit: String
     public let category: String
 
-    public var id: String { code }
+    public var id: String {
+        code
+    }
 
     public init(code: String, name: String, unit: String, category: String) {
         self.code = code
@@ -92,7 +95,9 @@ public struct CustomFoodNutrient: Codable, Equatable, Hashable, Identifiable, Se
     public let amountPer100g: String
     public let unit: String
 
-    public var id: String { code }
+    public var id: String {
+        code
+    }
 
     public init(code: String, amountPer100g: String, unit: String) {
         self.code = code
@@ -104,7 +109,7 @@ public struct CustomFoodNutrient: Codable, Equatable, Hashable, Identifiable, Se
         self.init(
             code: productNutrient.code,
             amountPer100g: productNutrient.amountPer100g,
-            unit: productNutrient.unit
+            unit: productNutrient.unit,
         )
     }
 
@@ -117,7 +122,9 @@ public struct CustomFoodServing: Codable, Equatable, Hashable, Identifiable, Sen
     public let unit: String
     public let gramsPerUnit: String
 
-    public var id: String { unit }
+    public var id: String {
+        unit
+    }
 
     public init(unit: String, gramsPerUnit: String) {
         self.unit = unit
@@ -153,7 +160,7 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
         defaultUnit: String? = nil,
         nutrients: [CustomFoodNutrient] = [],
         servings: [CustomFoodServing] = [],
-        allowedUnits: [ProductUnit] = []
+        allowedUnits: [ProductUnit] = [],
     ) {
         self.id = id
         self.name = name
@@ -176,7 +183,7 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
             defaultUnit: product.defaultUnit,
             nutrients: product.nutrients.map(CustomFoodNutrient.init),
             servings: product.servings.map(CustomFoodServing.init),
-            allowedUnits: product.allowedUnits
+            allowedUnits: product.allowedUnits,
         )
     }
 
@@ -270,7 +277,7 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
         defaultQuantity: Decimal? = nil,
         defaultUnit: String? = nil,
         nutrients: [CustomFoodNutrientWrite] = [],
-        servings: [CustomFoodServingWrite] = []
+        servings: [CustomFoodServingWrite] = [],
     ) {
         self.name = name
         self.brand = brand
@@ -311,11 +318,11 @@ public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
         defaultUnit = try container.decodeIfPresent(String.self, forKey: .defaultUnit)
         nutrients = try container.decodeIfPresent(
             [CustomFoodNutrientWrite].self,
-            forKey: .nutrients
+            forKey: .nutrients,
         ) ?? []
         servings = try container.decodeIfPresent(
             [CustomFoodServingWrite].self,
-            forKey: .servings
+            forKey: .servings,
         ) ?? []
     }
 }

@@ -6,14 +6,13 @@ import SwiftUI
 // can compose one `StoreOf<MealFlow>` inside the window store. All
 // cross-feature coordination is delegated with the captured context/generation.
 
-
 @Reducer
 public enum MealsPath {
     case detail(MealShow)
     case editor(MealForm)
 
-    // Use CasePathable's Sendable closure-based paths instead of the reducer
-    // macro's enum-constructor function references.
+    /// Use CasePathable's Sendable closure-based paths instead of the reducer
+    /// macro's enum-constructor function references.
     @CasePathable
     @dynamicMemberLookup
     public enum CaseScope: ComposableArchitecture._CaseScopeProtocol {
@@ -43,35 +42,41 @@ public struct MealFlow {
         public init(
             context: MealsCaptureContext,
             initialMealID: String? = nil,
-            initialPortion: NutritionQuantity? = nil
+            initialPortion: NutritionQuantity? = nil,
         ) {
             self.context = context
-            self.list = MealList.State(context: context)
+            list = MealList.State(context: context)
             if let initialMealID {
                 path.append(.detail(MealShow.State(
                     context: context,
                     mealID: initialMealID,
-                    initialPortion: initialPortion
+                    initialPortion: initialPortion,
                 )))
             }
         }
 
-        public var isAtRoot: Bool { path.isEmpty }
+        public var isAtRoot: Bool {
+            path.isEmpty
+        }
 
         /// True while any write owned by this flow can still deliver a Diary
         /// fanout (list quick-add, meal detail log/delete, meal editor save).
         /// The view uses this to block user-driven dismissal; a dirty editor is
         /// handled by its own discard guard and is deliberately not a write.
         public var isWriteInFlight: Bool {
-            if hasPendingMutationDelivery { return true }
+            if hasPendingMutationDelivery {
+                return true
+            }
             // Child latches stay set from the raw terminal response through
             // their delegate, so the handoff here has no idle window.
-            if list.isWriteInFlight { return true }
+            if list.isWriteInFlight {
+                return true
+            }
             for entry in path {
                 switch entry {
-                case .detail(let detail) where detail.isWriteInFlight:
+                case let .detail(detail) where detail.isWriteInFlight:
                     return true
-                case .editor(let editor) where editor.isWriteInFlight:
+                case let .editor(editor) where editor.isWriteInFlight:
                     return true
                 default:
                     break
@@ -109,13 +114,13 @@ public struct MealFlow {
             case .close:
                 return .send(.delegate(.close(
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case .back:
                 return .send(.delegate(.back(
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case let .list(.delegate(.openDetail(mealID, _, generation, presentationID))):
@@ -124,7 +129,7 @@ public struct MealFlow {
                 }
                 state.path.append(.detail(MealShow.State(
                     context: state.context,
-                    mealID: mealID
+                    mealID: mealID,
                 )))
                 return .none
 
@@ -135,7 +140,7 @@ public struct MealFlow {
                 let mode: MealEditorMode = id.isEmpty ? .create : .edit(id: id)
                 state.path.append(.editor(MealForm.State(
                     context: state.context,
-                    mode: mode
+                    mode: mode,
                 )))
                 return .none
 
@@ -143,7 +148,7 @@ public struct MealFlow {
                 guard Self.isAuthorized(
                     state,
                     generation: payload.generation,
-                    presentationID: payload.presentationID
+                    presentationID: payload.presentationID,
                 ) else { return .none }
                 state.hasPendingMutationDelivery = true
                 return .send(.delegate(.logged(payload)))
@@ -153,7 +158,7 @@ public struct MealFlow {
                     return .none
                 }
                 return .send(.delegate(.sessionExpired(
-                    generation: generation, presentationID: presentationID
+                    generation: generation, presentationID: presentationID,
                 )))
 
             case let .path(.element(id: _, action: .detail(.delegate(.edit(meal, _, generation, presentationID))))):
@@ -162,7 +167,7 @@ public struct MealFlow {
                 }
                 state.path.append(.editor(MealForm.State(
                     context: state.context,
-                    mode: .edit(id: meal.id)
+                    mode: .edit(id: meal.id),
                 )))
                 return .none
 
@@ -170,19 +175,21 @@ public struct MealFlow {
                 guard Self.isAuthorized(state, generation: generation, presentationID: presentationID) else {
                     return .none
                 }
-                if !state.path.isEmpty { state.path.removeLast() }
+                if !state.path.isEmpty {
+                    state.path.removeLast()
+                }
                 return .merge(
                     .send(.list(.refresh)),
                     .send(.delegate(.deleted(
-                        mealID: mealID, generation: generation, presentationID: presentationID
-                    )))
+                        mealID: mealID, generation: generation, presentationID: presentationID,
+                    ))),
                 )
 
             case let .path(.element(id: _, action: .detail(.delegate(.logged(payload))))):
                 guard Self.isAuthorized(
                     state,
                     generation: payload.generation,
-                    presentationID: payload.presentationID
+                    presentationID: payload.presentationID,
                 ) else { return .none }
                 state.hasPendingMutationDelivery = true
                 return .send(.delegate(.logged(payload)))
@@ -192,30 +199,31 @@ public struct MealFlow {
                     return .none
                 }
                 return .send(.delegate(.sessionExpired(
-                    generation: generation, presentationID: presentationID
+                    generation: generation, presentationID: presentationID,
                 )))
 
             case let .path(.element(id: _, action: .editor(.delegate(.saved(meal, generation, presentationID))))):
                 guard Self.isAuthorized(state, generation: generation, presentationID: presentationID) else {
                     return .none
                 }
-                let wasEditing: Bool
-                if let last = state.path.last {
+                let wasEditing: Bool = if let last = state.path.last {
                     switch last {
-                    case .editor(let editor): wasEditing = editor.mode.mealID != nil
-                    default: wasEditing = true
+                    case let .editor(editor): editor.mode.mealID != nil
+                    default: true
                     }
                 } else {
-                    wasEditing = true
+                    true
                 }
-                if !state.path.isEmpty { state.path.removeLast() }
+                if !state.path.isEmpty {
+                    state.path.removeLast()
+                }
                 state.hasDirtyEditor = false
                 if wasEditing {
                     return .send(.list(.refresh))
                 }
                 state.path.append(.detail(MealShow.State(
                     context: state.context,
-                    mealID: meal.id
+                    mealID: meal.id,
                 )))
                 return .send(.list(.refresh))
 
@@ -223,7 +231,9 @@ public struct MealFlow {
                 guard Self.isAuthorized(state, generation: generation, presentationID: presentationID) else {
                     return .none
                 }
-                if !state.path.isEmpty { state.path.removeLast() }
+                if !state.path.isEmpty {
+                    state.path.removeLast()
+                }
                 state.hasDirtyEditor = false
                 return .none
 
@@ -232,7 +242,7 @@ public struct MealFlow {
                 return .send(.delegate(.dirtyChanged(
                     dirty,
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case let .path(.element(id: _, action: .editor(.delegate(.sessionExpired(generation, presentationID))))):
@@ -240,13 +250,15 @@ public struct MealFlow {
                     return .none
                 }
                 return .send(.delegate(.sessionExpired(
-                    generation: generation, presentationID: presentationID
+                    generation: generation, presentationID: presentationID,
                 )))
 
             case let .delegate(delegate):
                 // Release the dismissal latch only after the final flow-level
                 // fanout action has been processed by this reducer.
-                if case .logged = delegate { state.hasPendingMutationDelivery = false }
+                if case .logged = delegate {
+                    state.hasPendingMutationDelivery = false
+                }
                 return .none
 
             case .list, .path:
@@ -261,9 +273,8 @@ public struct MealFlow {
     }
 }
 
-
-extension MealFlow {
-    public struct Content: View {
+public extension MealFlow {
+    struct Content: View {
         @Bindable private var store: StoreOf<MealFlow>
         /// A modal sheet root owns Close; pushed Library pages keep only system Back.
         private let showsClose: Bool
@@ -274,16 +285,16 @@ extension MealFlow {
 
         private var libraryBackPlacement: ToolbarItemPlacement {
             #if os(iOS)
-            .navigationBarLeading
+                .navigationBarLeading
             #else
-            .navigation
+                .navigation
             #endif
         }
 
         public init(
             store: StoreOf<MealFlow>,
             showsClose: Bool = false,
-            onRootBack: (() -> Void)? = nil
+            onRootBack: (() -> Void)? = nil,
         ) {
             self.store = store
             self.showsClose = showsClose
@@ -295,7 +306,7 @@ extension MealFlow {
                 MealList.Content(
                     store: store.scope(state: \.list, action: \.list),
                     showsAddButton: store.isAtRoot,
-                    dismissalLocked: store.isWriteInFlight
+                    dismissalLocked: store.isWriteInFlight,
                 )
                 .toolbar {
                     if showsClose, store.isAtRoot {
@@ -329,13 +340,13 @@ extension MealFlow {
                 }
             } destination: { store in
                 switch store.case {
-                case .detail(let detailStore):
+                case let .detail(detailStore):
                     MealShow.Content(store: detailStore)
                         // The detail is pushed inside this stack. A delete (or a
                         // held log) must not be interrupted by native Back before
                         // its delegate reaches the parent.
                         .navigationBarBackButtonHidden(detailStore.isWriteInFlight)
-                case .editor(let editorStore):
+                case let .editor(editorStore):
                     // MealForm.Content already hides the system Back and shows
                     // its own custom Back for `hasUnsavedChanges || isSaving` (its
                     // full busy set). Applying an outer

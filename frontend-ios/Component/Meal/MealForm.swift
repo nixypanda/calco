@@ -7,7 +7,6 @@ import SwiftUI
 // quantity/unit validation, dirty tracking and one-shot save. Every RPC carries
 // captured account/generation/owner/requestID and is guarded before transport.
 
-
 @Reducer
 public struct MealForm {
     @ObservableState
@@ -42,38 +41,62 @@ public struct MealForm {
         }
 
         public var isSaving: Bool {
-            if case .saving = saveState { true } else { false }
+            if case .saving = saveState {
+                true
+            } else {
+                false
+            }
         }
 
         /// The `.saving` lifecycle is retained through the dequeued delegate,
         /// so every child-level guard (Back, interactive dismissal, buttons)
         /// stays latched across the terminal-response → delegate window.
-        public var isWriteInFlight: Bool { isSaving }
+        public var isWriteInFlight: Bool {
+            isSaving
+        }
 
         public var isReady: Bool {
-            if case .ready = loadState { true } else { false }
+            if case .ready = loadState {
+                true
+            } else {
+                false
+            }
         }
 
         public var didSave: Bool {
-            if case .saved = saveState { true } else { false }
+            if case .saved = saveState {
+                true
+            } else {
+                false
+            }
         }
 
-        public var isSaveBlocked: Bool { didSave }
+        public var isSaveBlocked: Bool {
+            didSave
+        }
 
-        public var hasUnsavedChanges: Bool { isReady && currentSnapshot != baseline }
+        public var hasUnsavedChanges: Bool {
+            isReady && currentSnapshot != baseline
+        }
 
         public var editorTitle: String {
             switch mode {
-            case .create: return String(localized: "meals.editor.createTitle")
-            case .edit: return String(localized: "meals.editor.editTitle")
+            case .create: String(localized: "meals.editor.createTitle")
+            case .edit: String(localized: "meals.editor.editTitle")
             }
         }
 
         public var saveErrorMessage: String? {
-            if case .failed(let message) = saveState { message } else { nil }
+            if case let .failed(message) = saveState {
+                message
+            } else {
+                nil
+            }
         }
 
-        public var displayErrorMessage: String? { validationMessage ?? saveErrorMessage }
+        public var displayErrorMessage: String? {
+            validationMessage ?? saveErrorMessage
+        }
 
         public var totalQuantityHelperText: String? {
             guard !totalAmount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -95,29 +118,43 @@ public struct MealForm {
             }
             let selected = components.filter(\.hasSelection)
             let unresolved = components.filter { !$0.hasSelection && !$0.trimmedQuery.isEmpty }
-            if selected.isEmpty && unresolved.isEmpty { errors.append(.componentsRequired) }
-            if !unresolved.isEmpty { errors.append(.componentUnselected) }
-            if components.contains(where: \.isMissing) { errors.append(.componentMissing) }
+            if selected.isEmpty, unresolved.isEmpty {
+                errors.append(.componentsRequired)
+            }
+            if !unresolved.isEmpty {
+                errors.append(.componentUnselected)
+            }
+            if components.contains(where: \.isMissing) {
+                errors.append(.componentMissing)
+            }
             if selected.contains(where: {
                 MealQuantityRules.normalizedPositiveDecimal($0.amount) == nil
-            }) { errors.append(.quantityInvalid) }
+            }) {
+                errors.append(.quantityInvalid)
+            }
             if selected.contains(where: {
                 $0.unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }) { errors.append(.unitRequired) }
+            }) {
+                errors.append(.unitRequired)
+            }
             let trimmedTotal = totalAmount.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmedTotal.isEmpty,
-               MealQuantityRules.normalizedPositiveDecimal(trimmedTotal) == nil {
+               MealQuantityRules.normalizedPositiveDecimal(trimmedTotal) == nil
+            {
                 errors.append(.totalQuantityInvalid)
             }
             if !trimmedTotal.isEmpty,
-               totalUnit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+               totalUnit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            {
                 errors.append(.unitRequired)
             }
             return errors
         }
 
         public var defaultUnitCode: String {
-            if units.contains(where: { $0.code == "g" }) { return "g" }
+            if units.contains(where: { $0.code == "g" }) {
+                return "g"
+            }
             return units.first?.code ?? "g"
         }
 
@@ -133,7 +170,7 @@ public struct MealForm {
                             productID: row.productID,
                             query: "",
                             amount: row.amount.trimmingCharacters(in: .whitespacesAndNewlines),
-                            unit: row.unit.trimmingCharacters(in: .whitespacesAndNewlines)
+                            unit: row.unit.trimmingCharacters(in: .whitespacesAndNewlines),
                         )
                     }
                     guard !row.trimmedQuery.isEmpty else { return nil }
@@ -141,15 +178,17 @@ public struct MealForm {
                         productID: "",
                         query: row.trimmedQuery,
                         amount: row.amount.trimmingCharacters(in: .whitespacesAndNewlines),
-                        unit: row.unit.trimmingCharacters(in: .whitespacesAndNewlines)
+                        unit: row.unit.trimmingCharacters(in: .whitespacesAndNewlines),
                     )
-                }
+                },
             )
         }
 
         mutating func clearTransientMessages() {
             validationMessage = nil
-            if case .failed = saveState { saveState = .idle }
+            if case .failed = saveState {
+                saveState = .idle
+            }
         }
 
         mutating func incrementSearchToken(rowID: Int) -> Int {
@@ -162,7 +201,9 @@ public struct MealForm {
             return resolutionTokens[rowID] ?? 0
         }
 
-        func index(for rowID: Int) -> Int? { components.firstIndex { $0.id == rowID } }
+        func index(for rowID: Int) -> Int? {
+            components.firstIndex { $0.id == rowID }
+        }
 
         func makeRequest() -> MealWriteRequest? {
             var writeComponents: [MealComponentWriteRequest] = []
@@ -175,8 +216,8 @@ public struct MealForm {
                 writeComponents.append(
                     MealComponentWriteRequest(
                         productID: row.productID,
-                        quantity: NutritionQuantity(amount: amount, unit: unit)
-                    )
+                        quantity: NutritionQuantity(amount: amount, unit: unit),
+                    ),
                 )
             }
             guard !writeComponents.isEmpty else { return nil }
@@ -199,7 +240,7 @@ public struct MealForm {
                 name: trimmedName,
                 notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
                 totalQuantity: total,
-                components: writeComponents
+                components: writeComponents,
             )
         }
     }
@@ -285,7 +326,8 @@ public struct MealForm {
                         if isUnauthorizedMealError(error) {
                             await Self.sendUnauthorized(request, token: token, send: send, client: client)
                         } else if let mealError = error as? MealServiceError,
-                                  case .cancelled = mealError {
+                                  case .cancelled = mealError
+                        {
                             await Self.sendCancelled(request, token: token, send: send, client: client)
                         } else {
                             guard await Self.isCurrent(request, client: client) else { return }
@@ -298,19 +340,19 @@ public struct MealForm {
                         guard await Self.isCurrent(request, client: client) else { return }
                         await send(.mealReceived(
                             context: request, token: token, meal: nil,
-                            units: units, fallback: units.isEmpty
+                            units: units, fallback: units.isEmpty,
                         ))
-                    case .edit(let id):
+                    case let .edit(id):
                         do {
                             let meal = try await client.getMeal(id, request)
                             guard await Self.isCurrent(request, client: client) else { return }
                             await send(.mealReceived(
                                 context: request, token: token, meal: meal,
-                                units: units, fallback: units.isEmpty
+                                units: units, fallback: units.isEmpty,
                             ))
                         } catch {
                             await Self.handleLoadError(
-                                error, request: request, token: token, send: send, client: client
+                                error, request: request, token: token, send: send, client: client,
                             )
                         }
                     }
@@ -355,7 +397,7 @@ public struct MealForm {
                     let rowIDs = Self.apply(meal, to: &state)
                     effects.append(contentsOf: Self.nameResolutions(
                         state: &state, client: client, meal: meal,
-                        rowIDs: rowIDs, token: token, uuid: uuid
+                        rowIDs: rowIDs, token: token, uuid: uuid,
                     ))
                 }
                 state.baseline = state.currentSnapshot
@@ -378,7 +420,7 @@ public struct MealForm {
                 state.loadState = .failed(String(localized: "meals.error.sessionExpired"))
                 return .send(.delegate(.sessionExpired(
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case let .loadCancelled(request, token):
@@ -416,7 +458,7 @@ public struct MealForm {
             case .addComponent:
                 guard state.isReady, !state.isSaving else { return .none }
                 state.components.append(
-                    MealComponentRow(id: state.nextRowID, unit: state.defaultUnitCode)
+                    MealComponentRow(id: state.nextRowID, unit: state.defaultUnitCode),
                 )
                 state.nextRowID += 1
                 state.clearTransientMessages()
@@ -430,7 +472,9 @@ public struct MealForm {
                     let unit = state.components.first?.unit ?? state.defaultUnitCode
                     let id = state.components.first?.id ?? state.nextRowID
                     state.components = [MealComponentRow(id: id, unit: unit)]
-                    if id == state.nextRowID { state.nextRowID += 1 }
+                    if id == state.nextRowID {
+                        state.nextRowID += 1
+                    }
                 } else {
                     state.components.removeAll { $0.id == rowID }
                 }
@@ -458,10 +502,12 @@ public struct MealForm {
                 let delay = client.debounceNanoseconds
                 let request = state.context.requestContext(requestID: uuid())
                 return .run { send in
-                    if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+                    if delay > 0 {
+                        try? await Task.sleep(nanoseconds: delay)
+                    }
                     guard await Self.isCurrent(request, client: client) else { return }
                     await send(.searchTimerFired(
-                        context: request, rowID: rowID, token: token, query: trimmed
+                        context: request, rowID: rowID, token: token, query: trimmed,
                     ))
                 }
 
@@ -476,12 +522,12 @@ public struct MealForm {
                         guard await Self.isCurrent(request, client: client) else { return }
                         await send(.searchReceived(
                             context: request, rowID: rowID, token: token,
-                            query: query, products: products
+                            query: query, products: products,
                         ))
                     } catch {
                         await Self.handleSearchError(
                             error, request: request, rowID: rowID,
-                            token: token, send: send, client: client
+                            token: token, send: send, client: client,
                         )
                     }
                 }
@@ -500,12 +546,12 @@ public struct MealForm {
                 if unauthorized {
                     return .send(.delegate(.sessionExpired(
                         generation: state.context.generation,
-                        presentationID: state.context.id
+                        presentationID: state.context.id,
                     )))
                 }
                 guard let index = state.index(for: rowID) else { return .none }
                 state.components[index].searchState = .failed(
-                    message.isEmpty ? String(localized: "meals.editor.searchFailed") : message
+                    message.isEmpty ? String(localized: "meals.editor.searchFailed") : message,
                 )
                 return .none
 
@@ -566,7 +612,7 @@ public struct MealForm {
                 if unauthorized {
                     return .send(.delegate(.sessionExpired(
                         generation: state.context.generation,
-                        presentationID: state.context.id
+                        presentationID: state.context.id,
                     )))
                 }
                 state.components[index].isResolvingName = false
@@ -594,16 +640,15 @@ public struct MealForm {
                 let mode = state.mode
                 return .run { send in
                     do {
-                        let saved: Meal
-                        switch mode {
-                        case .create: saved = try await client.createMeal(writeRequest, request)
-                        case .edit(let id): saved = try await client.updateMeal(id, writeRequest, request)
+                        let saved: Meal = switch mode {
+                        case .create: try await client.createMeal(writeRequest, request)
+                        case let .edit(id): try await client.updateMeal(id, writeRequest, request)
                         }
                         guard await Self.isCurrent(request, client: client) else { return }
                         await send(.saved(saved, context: request))
                     } catch {
                         await Self.handleSaveError(
-                            error, request: request, mode: mode, send: send, client: client
+                            error, request: request, mode: mode, send: send, client: client,
                         )
                     }
                 }
@@ -618,7 +663,7 @@ public struct MealForm {
                 return .send(.delegate(.saved(
                     meal,
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case let .saveFailed(message):
@@ -631,13 +676,13 @@ public struct MealForm {
                 state.pendingSaveRequestID = nil
                 return .send(.delegate(.sessionExpired(
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case .saveUncertain:
                 state.saveState = .failed(String(
                     localized: "meals.editor.createUncertain",
-                    defaultValue: "CalCo couldn't confirm whether this meal was saved. Refresh the list before trying again."
+                    defaultValue: "CalCo couldn't confirm whether this meal was saved. Refresh the list before trying again.",
                 ))
                 state.pendingSaveRequestID = nil
                 return .none
@@ -654,14 +699,16 @@ public struct MealForm {
             case .cancelTapped:
                 return .send(.delegate(.cancelled(
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case let .dirtyChanged(dirty):
                 return .send(.delegate(.dirtyChanged(dirty)))
 
             case let .delegate(delegate):
-                if case .saved = delegate { state.saveState = .saved }
+                if case .saved = delegate {
+                    state.saveState = .saved
+                }
                 return .none
             }
         }
@@ -669,7 +716,7 @@ public struct MealForm {
 
     /// Pure identity comparison; live @MainActor authority is awaited in effects.
     private static func isAuthorized(
-        _ state: State, request: MealsRequestContext
+        _ state: State, request: MealsRequestContext,
     ) -> Bool {
         request.accountID == state.context.accountID
             && request.generation == state.context.generation
@@ -677,7 +724,7 @@ public struct MealForm {
     }
 
     private static func isCurrent(
-        _ request: MealsRequestContext, client: MealsClient
+        _ request: MealsRequestContext, client: MealsClient,
     ) async -> Bool {
         await MainActor.run {
             client.isCurrentSession(request.accountID, request.generation)
@@ -686,7 +733,7 @@ public struct MealForm {
 
     private static func sendUnauthorized(
         _ request: MealsRequestContext, token: Int,
-        send: Send<Action>, client: MealsClient
+        send: Send<Action>, client: MealsClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         await send(.loadUnauthorized(context: request, token: token))
@@ -694,7 +741,7 @@ public struct MealForm {
 
     private static func sendCancelled(
         _ request: MealsRequestContext, token: Int,
-        send: Send<Action>, client: MealsClient
+        send: Send<Action>, client: MealsClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         await send(.loadCancelled(context: request, token: token))
@@ -702,26 +749,27 @@ public struct MealForm {
 
     private static func handleLoadError(
         _ error: Error, request: MealsRequestContext, token: Int,
-        send: Send<Action>, client: MealsClient
+        send: Send<Action>, client: MealsClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         if isUnauthorizedMealError(error) {
             await send(.loadUnauthorized(context: request, token: token))
         } else if let mealError = error as? MealServiceError,
-                  case .cancelled = mealError {
+                  case .cancelled = mealError
+        {
             await send(.loadCancelled(context: request, token: token))
         } else {
             let message = mealServiceMessage(error)
             await send(.loadFailed(
                 context: request, token: token,
-                message: message.isEmpty ? String(localized: "meals.error.loadFailed") : message
+                message: message.isEmpty ? String(localized: "meals.error.loadFailed") : message,
             ))
         }
     }
 
     private static func handleSearchError(
         _ error: Error, request: MealsRequestContext, rowID: Int, token: Int,
-        send: Send<Action>, client: MealsClient
+        send: Send<Action>, client: MealsClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         await send(.searchFailed(
@@ -729,33 +777,39 @@ public struct MealForm {
             rowID: rowID,
             token: token,
             message: mealServiceMessage(error),
-            unauthorized: isUnauthorizedMealError(error)
+            unauthorized: isUnauthorizedMealError(error),
         ))
     }
 
     private static func handleSaveError(
         _ error: Error, request: MealsRequestContext, mode: MealEditorMode,
-        send: Send<Action>, client: MealsClient
+        send: Send<Action>, client: MealsClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         if isUnauthorizedMealError(error) {
             await send(.saveUnauthorized)
         } else if let mealError = error as? MealServiceError,
-                  case .cancelled = mealError {
+                  case .cancelled = mealError
+        {
             await send(.saveCancelled)
         } else if case .create = mode,
                   let mealError = error as? MealServiceError,
-                  mealError == .network || Self.isUncertainServerFailure(mealError) {
+                  mealError == .network || Self.isUncertainServerFailure(mealError)
+        {
             await send(.saveUncertain)
         } else {
             let message = mealServiceMessage(error)
             await send(.saveFailed(message: message.isEmpty
-                ? String(localized: "meals.error.saveFailed") : message))
+                    ? String(localized: "meals.error.saveFailed") : message))
         }
     }
 
     private static func isUncertainServerFailure(_ error: MealServiceError) -> Bool {
-        if case .server = error { true } else { false }
+        if case .server = error {
+            true
+        } else {
+            false
+        }
     }
 
     @discardableResult
@@ -763,7 +817,8 @@ public struct MealForm {
         state.name = meal.name
         state.notes = meal.notes ?? ""
         if let total = meal.totalQuantity,
-           !total.amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+           !total.amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
             state.totalAmount = total.amount
             state.totalUnit = total.unit.isEmpty ? state.defaultUnitCode : total.unit
         } else {
@@ -790,7 +845,7 @@ public struct MealForm {
                 amount: component.quantity.amount,
                 unit: unit,
                 isMissing: missing,
-                isResolvingName: !productID.isEmpty
+                isResolvingName: !productID.isEmpty,
             )
             rowIDs.append(state.nextRowID)
             state.nextRowID += 1
@@ -809,8 +864,8 @@ public struct MealForm {
         client: MealsClient,
         meal: Meal,
         rowIDs: [Int],
-        token: Int,
-        uuid: UUIDGenerator
+        token _: Int,
+        uuid: UUIDGenerator,
     ) -> [Effect<Action>] {
         meal.components.enumerated().compactMap { position, component in
             guard case .product = component.item.itemType,
@@ -825,7 +880,7 @@ public struct MealForm {
                     guard await isCurrent(request, client: client) else { return }
                     await send(.nameResolved(
                         context: request, rowID: rowID, productID: productID,
-                        token: resolutionToken, name: product.name
+                        token: resolutionToken, name: product.name,
                     ))
                 } catch {
                     guard await isCurrent(request, client: client) else { return }
@@ -835,7 +890,7 @@ public struct MealForm {
                         productID: productID,
                         token: resolutionToken,
                         isMissing: Self.isMissingProduct(error),
-                        unauthorized: isUnauthorizedMealError(error)
+                        unauthorized: isUnauthorizedMealError(error),
                     ))
                 }
             }
@@ -859,7 +914,7 @@ struct MealFormSnapshot: Equatable {
     let components: [MealComponentSnapshot]
 
     static let empty = MealFormSnapshot(
-        name: "", notes: "", totalAmount: "", totalUnit: "", components: []
+        name: "", notes: "", totalAmount: "", totalUnit: "", components: [],
     )
 }
 
@@ -870,7 +925,6 @@ struct MealComponentSnapshot: Equatable {
     let unit: String
 }
 
-
 private enum MealEditorViewField: Hashable {
     case name
     case notes
@@ -878,8 +932,8 @@ private enum MealEditorViewField: Hashable {
     case componentAmount(Int)
 }
 
-extension MealForm {
-    public struct Content: View {
+public extension MealForm {
+    struct Content: View {
         @Bindable private var store: StoreOf<MealForm>
         @FocusState private var focusedField: MealEditorViewField?
         @SwiftUI.State private var confirmDiscard = false
@@ -887,9 +941,9 @@ extension MealForm {
 
         private var backPlacement: ToolbarItemPlacement {
             #if os(iOS)
-            .topBarLeading
+                .topBarLeading
             #else
-            .navigation
+                .navigation
             #endif
         }
 
@@ -903,7 +957,7 @@ extension MealForm {
                 case .loading:
                     ProgressView(String(localized: "meals.editor.loading"))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .failed(let message):
+                case let .failed(message):
                     failedView(message)
                 case .ready:
                     readyView
@@ -912,88 +966,90 @@ extension MealForm {
                 }
             }
             .navigationTitle(store.editorTitle)
-    #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-    #endif
-            .navigationBarBackButtonHidden(
-                selectingIngredient == nil && (store.hasUnsavedChanges || store.isSaving)
-            )
-            .navigationDestination(isPresented: ingredientPickerPresented) {
-                if let rowID = selectingIngredient {
-                    ingredientPicker(rowID: rowID)
-                }
-            }
-            .toolbar {
-    #if os(iOS)
-                // One focus-conditional Done for the whole editor, including the
-                // component amount rows. The picker destination hides this toolbar
-                // while open, so parent and child can never both contribute Done.
-                if focusedField != nil, selectingIngredient == nil {
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button(String(localized: "library.common.done")) {
-                            focusedField = nil
-                        }
-                        .accessibilityIdentifier("meals.editor.keyboard.done")
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
+                .navigationBarBackButtonHidden(
+                    selectingIngredient == nil && (store.hasUnsavedChanges || store.isSaving),
+                )
+                .navigationDestination(isPresented: ingredientPickerPresented) {
+                    if let rowID = selectingIngredient {
+                        ingredientPicker(rowID: rowID)
                     }
                 }
-    #endif
-                if selectingIngredient == nil, store.hasUnsavedChanges || store.isSaving {
-                    ToolbarItem(placement: backPlacement) {
-                        Button {
-                            requestClose()
-                        } label: {
-                            Label(String(localized: "library.common.back"), systemImage: "chevron.left")
-                        }
-                        .disabled(store.isSaving)
-                        .accessibilityIdentifier("meals.editor.back")
-                    }
-                }
-                if selectingIngredient == nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button {
-                            focusedField = nil
-                            store.send(.save)
-                        } label: {
-                            if store.isSaving {
-                                HStack(spacing: 6) {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                    Text(String(localized: "meals.editor.saving"))
+                .toolbar {
+                    #if os(iOS)
+                        // One focus-conditional Done for the whole editor, including the
+                        // component amount rows. The picker destination hides this toolbar
+                        // while open, so parent and child can never both contribute Done.
+                        if focusedField != nil, selectingIngredient == nil {
+                            ToolbarItemGroup(placement: .keyboard) {
+                                Spacer()
+                                Button(String(localized: "library.common.done")) {
+                                    focusedField = nil
                                 }
-                            } else {
-                                Text(String(localized: "meals.editor.save"))
+                                .accessibilityIdentifier("meals.editor.keyboard.done")
                             }
                         }
-                        .disabled(!store.isReady || store.isSaving || store.isSaveBlocked)
-                        .accessibilityIdentifier("meals.editor.save")
+                    #endif
+                    if selectingIngredient == nil, store.hasUnsavedChanges || store.isSaving {
+                        ToolbarItem(placement: backPlacement) {
+                            Button {
+                                requestClose()
+                            } label: {
+                                Label(String(localized: "library.common.back"), systemImage: "chevron.left")
+                            }
+                            .disabled(store.isSaving)
+                            .accessibilityIdentifier("meals.editor.back")
+                        }
+                    }
+                    if selectingIngredient == nil {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button {
+                                focusedField = nil
+                                store.send(.save)
+                            } label: {
+                                if store.isSaving {
+                                    HStack(spacing: 6) {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                        Text(String(localized: "meals.editor.saving"))
+                                    }
+                                } else {
+                                    Text(String(localized: "meals.editor.save"))
+                                }
+                            }
+                            .disabled(!store.isReady || store.isSaving || store.isSaveBlocked)
+                            .accessibilityIdentifier("meals.editor.save")
+                        }
                     }
                 }
-            }
-            .interactiveDismissDisabled(store.hasUnsavedChanges || store.isSaving)
-            .onAppear { store.send(.dirtyChanged(store.hasUnsavedChanges)) }
-            .onChange(of: store.hasUnsavedChanges) { _, dirty in
-                store.send(.dirtyChanged(dirty))
-            }
-            .onDisappear {
-                if selectingIngredient == nil { store.send(.dirtyChanged(false)) }
-            }
-            .alert(
-                String(localized: "meals.editor.discard.title"),
-                isPresented: $confirmDiscard
-            ) {
-                Button(role: .destructive) {
-                    store.send(.cancelTapped)
-                } label: {
-                    Text(String(localized: "meals.editor.discard.confirm"))
+                .interactiveDismissDisabled(store.hasUnsavedChanges || store.isSaving)
+                .onAppear { store.send(.dirtyChanged(store.hasUnsavedChanges)) }
+                .onChange(of: store.hasUnsavedChanges) { _, dirty in
+                    store.send(.dirtyChanged(dirty))
                 }
-                Button(role: .cancel) {} label: {
-                    Text(String(localized: "meals.editor.discard.keepEditing"))
+                .onDisappear {
+                    if selectingIngredient == nil {
+                        store.send(.dirtyChanged(false))
+                    }
                 }
-            } message: {
-                Text(String(localized: "meals.editor.discard.message"))
-            }
-            .task { store.send(.loadIfNeeded) }
+                .alert(
+                    String(localized: "meals.editor.discard.title"),
+                    isPresented: $confirmDiscard,
+                ) {
+                    Button(role: .destructive) {
+                        store.send(.cancelTapped)
+                    } label: {
+                        Text(String(localized: "meals.editor.discard.confirm"))
+                    }
+                    Button(role: .cancel) {} label: {
+                        Text(String(localized: "meals.editor.discard.keepEditing"))
+                    }
+                } message: {
+                    Text(String(localized: "meals.editor.discard.message"))
+                }
+                .task { store.send(.loadIfNeeded) }
         }
 
         private func failedView(_ message: String) -> some View {
@@ -1054,9 +1110,9 @@ extension MealForm {
                     TextField(
                         String(localized: "meals.editor.notes.placeholder"),
                         text: notesBinding,
-                        axis: .vertical
+                        axis: .vertical,
                     )
-                    .lineLimit(2...5)
+                    .lineLimit(2 ... 5)
                     .focused($focusedField, equals: .notes)
                     .labelsHidden()
                     .accessibilityLabel(String(localized: "meals.editor.notes"))
@@ -1067,7 +1123,6 @@ extension MealForm {
             }
         }
 
-        @ViewBuilder
         private var recipeTotalSection: some View {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1077,13 +1132,13 @@ extension MealForm {
                         .accessibilityHidden(true)
                     TextField(
                         String(localized: "meals.editor.total.amount"),
-                        text: totalAmountBinding
+                        text: totalAmountBinding,
                     )
-    #if os(iOS)
+                    #if os(iOS)
                     .keyboardType(.decimalPad)
                     .submitLabel(.done)
                     .onSubmit { focusedField = nil }
-    #endif
+                    #endif
                     .focused($focusedField, equals: .totalAmount)
                     .labelsHidden()
                     .accessibilityLabel(String(localized: "meals.editor.total.amount"))
@@ -1092,7 +1147,7 @@ extension MealForm {
 
                 Picker(
                     String(localized: "meals.editor.total.unit"),
-                    selection: totalUnitBinding
+                    selection: totalUnitBinding,
                 ) {
                     ForEach(store.units, id: \.code) { unit in
                         Text(unit.name).tag(unit.code)
@@ -1126,7 +1181,7 @@ extension MealForm {
                 } label: {
                     Label(
                         String(localized: "meals.editor.addComponent"),
-                        systemImage: "plus.circle"
+                        systemImage: "plus.circle",
                     )
                 }
                 .accessibilityIdentifier("meals.editor.addComponent")
@@ -1206,13 +1261,13 @@ extension MealForm {
                     .accessibilityHidden(true)
                 TextField(
                     String(localized: "meals.editor.quantity"),
-                    text: componentAmountBinding(rowID: rowID)
+                    text: componentAmountBinding(rowID: rowID),
                 )
-    #if os(iOS)
+                #if os(iOS)
                 .keyboardType(.decimalPad)
                 .submitLabel(.done)
                 .onSubmit { focusedField = nil }
-    #endif
+                #endif
                 .focused($focusedField, equals: .componentAmount(rowID))
                 .labelsHidden()
                 .accessibilityLabel(String(localized: "meals.editor.quantity"))
@@ -1223,7 +1278,7 @@ extension MealForm {
         private func componentUnitPicker(rowID: Int) -> some View {
             Picker(
                 String(localized: "meals.editor.unit"),
-                selection: componentUnitBinding(rowID: rowID)
+                selection: componentUnitBinding(rowID: rowID),
             ) {
                 ForEach(store.units, id: \.code) { unit in
                     Text(unit.name).tag(unit.code)
@@ -1263,7 +1318,7 @@ extension MealForm {
                 Text(String(localized: "meals.editor.searchEmpty"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-            case .failed(let message):
+            case let .failed(message):
                 Label {
                     Text(message)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1272,7 +1327,7 @@ extension MealForm {
                 }
                 .font(.footnote)
                 .foregroundStyle(.red)
-            case .results(let products):
+            case let .results(products):
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(products.prefix(8)) { product in
                         Button {
@@ -1304,7 +1359,7 @@ extension MealForm {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier(
-                            "meals.editor.component.\(row.id).result.\(product.id)"
+                            "meals.editor.component.\(row.id).result.\(product.id)",
                         )
                         Divider()
                     }
@@ -1342,7 +1397,11 @@ extension MealForm {
 
         private var ingredientPickerPresented: Binding<Bool> {
             Binding(get: { selectingIngredient != nil },
-                    set: { if !$0 { selectingIngredient = nil } })
+                    set: {
+                        if !$0 {
+                            selectingIngredient = nil
+                        }
+                    })
         }
 
         private func ingredientPicker(rowID: Int) -> some View {
@@ -1350,9 +1409,9 @@ extension MealForm {
                 TextField(String(localized: "meals.editor.searchFood"),
                           text: componentQueryBinding(rowID: rowID))
                     .autocorrectionDisabled()
-    #if os(iOS)
+                #if os(iOS)
                     .textInputAutocapitalization(.never)
-    #endif
+                #endif
                     .accessibilityIdentifier("meals.editor.component.\(rowID).search")
                 if let row = store.components.first(where: { $0.id == rowID }) {
                     searchResults(for: row)
@@ -1392,21 +1451,21 @@ extension MealForm {
         private func componentQueryBinding(rowID: Int) -> Binding<String> {
             Binding(
                 get: { store.components.first(where: { $0.id == rowID })?.query ?? "" },
-                set: { store.send(.queryChanged(rowID: rowID, query: $0)) }
+                set: { store.send(.queryChanged(rowID: rowID, query: $0)) },
             )
         }
 
         private func componentAmountBinding(rowID: Int) -> Binding<String> {
             Binding(
                 get: { store.components.first(where: { $0.id == rowID })?.amount ?? "" },
-                set: { store.send(.componentAmountChanged(rowID: rowID, amount: $0)) }
+                set: { store.send(.componentAmountChanged(rowID: rowID, amount: $0)) },
             )
         }
 
         private func componentUnitBinding(rowID: Int) -> Binding<String> {
             Binding(
                 get: { store.components.first(where: { $0.id == rowID })?.unit ?? "g" },
-                set: { store.send(.componentUnitChanged(rowID: rowID, unit: $0)) }
+                set: { store.send(.componentUnitChanged(rowID: rowID, unit: $0)) },
             )
         }
     }

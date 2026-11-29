@@ -1,8 +1,7 @@
+@testable import CalCo
 import ComposableArchitecture
 import Dependencies
 import XCTest
-
-@testable import CalCo
 
 /// Migration of the retired Meals VM harness (C deleted MealsListViewModel,
 /// MealDetailViewModel, MealEditorViewModel and their views). The VM flow
@@ -19,11 +18,15 @@ private actor MealsCreateGate {
         didEnter = true
         let pending = enteredWaiters
         enteredWaiters = []
-        for waiter in pending { waiter.resume() }
+        for waiter in pending {
+            waiter.resume()
+        }
     }
 
     func entered() async {
-        if didEnter { return }
+        if didEnter {
+            return
+        }
         await withCheckedContinuation { enteredWaiters.append($0) }
     }
 
@@ -34,7 +37,9 @@ private actor MealsCreateGate {
     func release() {
         let pending = waiters
         waiters = []
-        for waiter in pending { waiter.resume() }
+        for waiter in pending {
+            waiter.resume()
+        }
     }
 }
 
@@ -48,33 +53,35 @@ final class MealsTests: XCTestCase {
     private var context: MealsCaptureContext {
         MealsCaptureContext(
             id: presentationID, date: date, accountID: accountID,
-            generation: generation, origin: .sheet
+            generation: generation, origin: .sheet,
         )
     }
 
     private func request(_ id: UUID) -> MealsRequestContext {
         MealsRequestContext(
             accountID: accountID, generation: generation,
-            ownerID: presentationID, requestID: id
+            ownerID: presentationID, requestID: id,
         )
     }
 
-    private var gram: ProductUnit { ProductUnit(code: "g", name: "Gram", kind: "mass") }
+    private var gram: ProductUnit {
+        ProductUnit(code: "g", name: "Gram", kind: "mass")
+    }
 
     private var createdMeal: Meal {
         Meal(id: "new-meal", name: "Soup", components: [MealComponent(
             id: "c-1", item: ItemReference(itemType: .product, id: "p-1"),
-            quantity: NutritionQuantity(amount: "100", unit: "g")
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
         )])
     }
 
     private func makeClient(
         createError: (any Error & Sendable)? = nil,
         createCalls: LockIsolated<Int>? = nil,
-        createGate: MealsCreateGate? = nil
+        createGate: MealsCreateGate? = nil,
     ) -> MealsClient {
-        let created = self.createdMeal
-        let gramUnit = self.gram
+        let created = createdMeal
+        let gramUnit = gram
         return MealsClient(
             listMeals: { _ in [] },
             getMeal: { _, _ in fatalError("unused") },
@@ -87,7 +94,9 @@ final class MealsTests: XCTestCase {
                 XCTAssertEqual(context.accountID, self.accountID)
                 XCTAssertEqual(context.generation, self.generation)
                 XCTAssertEqual(context.ownerID, self.presentationID)
-                if let createError { throw createError }
+                if let createError {
+                    throw createError
+                }
                 return created
             },
             updateMeal: { _, _, _ in fatalError("unused") },
@@ -98,7 +107,7 @@ final class MealsTests: XCTestCase {
             fetchProduct: { id, _ in MealProduct(id: id, name: "Base") },
             lastUsedPortion: { _, _, _, _ in nil },
             submitDraft: { _, _, _, _ in .success([]) },
-            isCurrentSession: { _, _ in true }
+            isCurrentSession: { _, _ in true },
         )
     }
 
@@ -109,7 +118,7 @@ final class MealsTests: XCTestCase {
         state.name = name
         state.totalUnit = "g"
         state.components = [MealComponentRow(
-            id: 1, productID: "p-1", productName: "Base", query: "Base", unit: "g"
+            id: 1, productID: "p-1", productName: "Base", query: "Base", unit: "g",
         )]
         return state
     }
@@ -135,7 +144,7 @@ final class MealsTests: XCTestCase {
         // The create RPC is genuinely in flight; a second tap must be a no-op.
         await store.send(.save)
         await gate.release()
-        let created = self.createdMeal
+        let created = createdMeal
         await store.receive({ action in
             guard case let .saved(meal, context) = action else { return false }
             return meal == created && context == self.request(UUID(0))
@@ -167,7 +176,7 @@ final class MealsTests: XCTestCase {
             MealForm()
         } withDependencies: {
             $0.mealsClient = makeClient(
-                createError: MealServiceError.network, createCalls: createCalls
+                createError: MealServiceError.network, createCalls: createCalls,
             )
             $0.uuid = .incrementing
         }
@@ -177,12 +186,14 @@ final class MealsTests: XCTestCase {
             $0.pendingSaveRequestID = UUID(0)
         }
         await store.receive({ action in
-            if case .saveUncertain = action { return true }
+            if case .saveUncertain = action {
+                return true
+            }
             return false
         }) {
             $0.saveState = .failed(String(
                 localized: "meals.editor.createUncertain",
-                defaultValue: "CalCo couldn't confirm whether this meal was saved. Refresh the list before trying again."
+                defaultValue: "CalCo couldn't confirm whether this meal was saved. Refresh the list before trying again.",
             ))
             $0.pendingSaveRequestID = nil
         }
@@ -200,8 +211,8 @@ final class MealsTests: XCTestCase {
         state.pendingSubmissionID = requestID
         let draft = try XCTUnwrap(
             MealLogDraftBuilder.makeDraft(
-                meal: createdMeal, date: date, mealSlot: nil, timeZone: context.timeZone
-            )
+                meal: createdMeal, date: date, mealSlot: nil, timeZone: context.timeZone,
+            ),
         )
         let payload = MealsLoggedPayload(
             requestID: requestID,
@@ -210,7 +221,7 @@ final class MealsTests: XCTestCase {
             accountID: accountID,
             generation: generation,
             presentationID: presentationID,
-            result: .success([])
+            result: .success([]),
         )
         let store = TestStore(initialState: state) {
             MealShow()
@@ -310,13 +321,13 @@ final class MealsTests: XCTestCase {
             $0.mealsClient = makeClient()
         }
         await store.send(.close)
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .delegate(delegate) = action,
                   case let .close(receivedGeneration, receivedPresentationID) = delegate
             else { return false }
             return receivedGeneration == generation
                 && receivedPresentationID == presentationID
-        })
+        }
     }
 
     /// A list quick-add must hold the sheet together until its fanout reaches
@@ -350,8 +361,8 @@ final class MealsTests: XCTestCase {
 
         let draft = try XCTUnwrap(
             MealLogDraftBuilder.makeDraft(
-                meal: createdMeal, date: date, mealSlot: nil, timeZone: context.timeZone
-            )
+                meal: createdMeal, date: date, mealSlot: nil, timeZone: context.timeZone,
+            ),
         )
         let payload = MealsLoggedPayload(
             requestID: requestID,
@@ -360,7 +371,7 @@ final class MealsTests: XCTestCase {
             accountID: accountID,
             generation: generation,
             presentationID: presentationID,
-            result: .success([])
+            result: .success([]),
         )
         await gate.release()
         await store.receive({ action in
@@ -411,7 +422,7 @@ final class MealsTests: XCTestCase {
         notes: String? = "Morning meal",
         total: NutritionQuantity? = NutritionQuantity(amount: "250", unit: "g"),
         componentProducts: [String] = ["oats", "milk"],
-        componentAmounts: [String] = ["50", "200"]
+        componentAmounts: [String] = ["50", "200"],
     ) -> Meal {
         Meal(
             id: id,
@@ -423,9 +434,9 @@ final class MealsTests: XCTestCase {
                 MealComponent(
                     id: "component-\(index + 1)",
                     item: ItemReference(itemType: .product, id: pair.0),
-                    quantity: NutritionQuantity(amount: pair.1, unit: "g")
+                    quantity: NutritionQuantity(amount: pair.1, unit: "g"),
                 )
-            }
+            },
         )
     }
 
@@ -450,7 +461,7 @@ final class MealsTests: XCTestCase {
             amount: "1.5",
             unit: "kg",
             notes: "  ",
-            timeZone: "UTC"
+            timeZone: "UTC",
         )
         XCTAssertEqual(draft?.item, .meal(id: "meal-1"))
         XCTAssertEqual(draft?.amount, "1.5")
@@ -463,8 +474,8 @@ final class MealsTests: XCTestCase {
                 mealSlot: nil,
                 amount: "1",
                 unit: "serving",
-                timeZone: "UTC"
-            )
+                timeZone: "UTC",
+            ),
         )
     }
 }

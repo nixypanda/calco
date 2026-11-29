@@ -1,7 +1,6 @@
+@testable import CalCo
 import ComposableArchitecture
 import XCTest
-
-@testable import CalCo
 
 /// Deterministic gate for the metadata read; no sleeps or polling.
 private actor LastUsedGate {
@@ -14,16 +13,22 @@ private actor LastUsedGate {
         didEnter = true
         let pending = enteredWaiters
         enteredWaiters = []
-        for waiter in pending { waiter.resume() }
+        for waiter in pending {
+            waiter.resume()
+        }
     }
 
     func entered() async {
-        if didEnter { return }
+        if didEnter {
+            return
+        }
         await withCheckedContinuation { enteredWaiters.append($0) }
     }
 
     func wait() async {
-        if released { return }
+        if released {
+            return
+        }
         await withCheckedContinuation { waiters.append($0) }
     }
 
@@ -31,7 +36,9 @@ private actor LastUsedGate {
         released = true
         let pending = waiters
         waiters = []
-        for waiter in pending { waiter.resume() }
+        for waiter in pending {
+            waiter.resume()
+        }
     }
 }
 
@@ -50,7 +57,7 @@ private final class LastUsedServiceFake: @unchecked Sendable {
     func lastUsed(
         _ item: LogSubmissionItem,
         _ date: LocalDiaryDate,
-        _ slot: MealSlot?
+        _ slot: MealSlot?,
     ) async throws -> RecentLogItem? {
         calls.append(Call(item: item, date: date, mealSlot: slot))
         if let gate {
@@ -77,7 +84,7 @@ private final class EmptyJournal: @unchecked Sendable {
             remove: { _, _ in },
             isRetryBlocked: { _ in false },
             isLiveSubmission: { _ in false },
-            revisionUpdates: { AsyncStream { $0.finish() } }
+            revisionUpdates: { AsyncStream { $0.finish() } },
         )
     }
 }
@@ -89,18 +96,20 @@ final class FoodDetailLastUsedTests: XCTestCase {
     private let accountID = "account-a"
     private let presentationID = UUID(uuidString: "00000000-0000-0000-0000-000000000003")!
 
-    private func unit(_ code: String) -> FoodUnit { FoodUnit(code: code, name: code) }
+    private func unit(_ code: String) -> FoodUnit {
+        FoodUnit(code: code, name: code)
+    }
 
     private func recent(amount: String, unit: String) -> RecentLogItem {
         RecentLogItem(
             item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
             lastUsedDate: date.addingDays(-1),
             mealSlot: .lunch,
-            quantity: NutritionQuantity(amount: amount, unit: unit)
+            quantity: NutritionQuantity(amount: amount, unit: unit),
         )
     }
 
-    private func makeService(allowedUnits: [FoodUnit]) -> LastUsedServiceFake {
+    private func makeService(allowedUnits _: [FoodUnit]) -> LastUsedServiceFake {
         let service = LastUsedServiceFake()
         service.result = .success(nil)
         return service
@@ -111,20 +120,20 @@ final class FoodDetailLastUsedTests: XCTestCase {
         allowedUnits: [FoodUnit],
         slot: MealSlot? = nil,
         requestID: UUID = UUID(),
-        presentationID: UUID? = nil
+        presentationID: UUID? = nil,
     ) -> TestStore<FoodShow.State, FoodShow.Action> {
         let food = FoodDetail(
             id: "food-1", name: "Oats",
             defaultQuantity: "100", defaultUnit: "g",
-            allowedUnits: allowedUnits
+            allowedUnits: allowedUnits,
         )
         let capturedDate = date
         return TestStore(
             initialState: FoodShow.State(
                 foodID: "food-1", date: date, slot: slot,
                 generation: generation, accountID: accountID,
-                presentationID: presentationID ?? self.presentationID
-            )
+                presentationID: presentationID ?? self.presentationID,
+            ),
         ) {
             FoodShow()
         } withDependencies: {
@@ -134,7 +143,7 @@ final class FoodDetailLastUsedTests: XCTestCase {
                 lastUsed: { _, item, day, slot in
                     try await service.lastUsed(item, day, slot)
                 },
-                createLog: { _, _ in CreatedFoodLog(id: "log-1", date: capturedDate) }
+                createLog: { _, _ in CreatedFoodLog(id: "log-1", date: capturedDate) },
             )
             $0.foodDetailJournalClient = EmptyJournal().client()
             $0.uuid = .constant(requestID)
@@ -143,14 +152,14 @@ final class FoodDetailLastUsedTests: XCTestCase {
 
     private var expectedContext: RequestContext {
         RequestContext(
-            accountID: accountID, generation: generation, presentationID: presentationID
+            accountID: accountID, generation: generation, presentationID: presentationID,
         )
     }
 
     /// Explicit load-start state diff; no post-action store introspection.
     private func sendLoad(
         _ store: TestStore<FoodShow.State, FoodShow.Action>,
-        requestID: UUID
+        requestID: UUID,
     ) async {
         await store.send(FoodShow.Action.load) {
             $0.load = .loading
@@ -172,23 +181,25 @@ final class FoodDetailLastUsedTests: XCTestCase {
         _ store: TestStore<FoodShow.State, FoodShow.Action>,
         allowedUnits: [FoodUnit],
         requestID: UUID,
-        slot: MealSlot? = nil
+        slot: MealSlot? = nil,
     ) async throws {
         let food = FoodDetail(
             id: "food-1", name: "Oats",
             defaultQuantity: "100", defaultUnit: "g",
-            allowedUnits: allowedUnits
+            allowedUnits: allowedUnits,
         )
         await store.receive(.loadCompleted(
             requestID: requestID,
-            context: self.expectedContext,
-            result: .success(FoodShow.LoadPayload(food: food, units: allowedUnits))
+            context: expectedContext,
+            result: .success(FoodShow.LoadPayload(food: food, units: allowedUnits)),
         )) {
             $0.units = allowedUnits
             let defaults = food.defaultLogQuantity
             $0.amount = defaults.amount
             $0.unit = defaults.unit
-            if $0.mealSlot == nil { $0.mealSlot = slot }
+            if $0.mealSlot == nil {
+                $0.mealSlot = slot
+            }
             $0.loadedFood = food
             $0.load = .loaded
             $0.lastUsedRequestID = requestID
@@ -199,15 +210,15 @@ final class FoodDetailLastUsedTests: XCTestCase {
         _ store: TestStore<FoodShow.State, FoodShow.Action>,
         result: Result<RecentLogItem?, FoodDetailLoadFailure>,
         requestID: UUID,
-        mutation: ((inout FoodShow.State) -> Void)? = nil
+        mutation: ((inout FoodShow.State) -> Void)? = nil,
     ) async {
         if let mutation {
             await store.receive(.lastUsedCompleted(
-                requestID: requestID, context: self.expectedContext, result: result
+                requestID: requestID, context: expectedContext, result: result,
             )) { mutation(&$0) }
         } else {
             await store.receive(.lastUsedCompleted(
-                requestID: requestID, context: self.expectedContext, result: result
+                requestID: requestID, context: expectedContext, result: result,
             ))
         }
     }
@@ -252,7 +263,7 @@ final class FoodDetailLastUsedTests: XCTestCase {
         XCTAssertEqual(store.state.unit, "g")
         XCTAssertEqual(
             store.state.lastUsedNotice,
-            String(localized: "foodDetail.lastUsed.unavailableUnit")
+            String(localized: "foodDetail.lastUsed.unavailableUnit"),
         )
     }
 
@@ -266,7 +277,7 @@ final class FoodDetailLastUsedTests: XCTestCase {
         await sendLoad(store, requestID: requestID)
         try await receiveLoad(store, allowedUnits: units, requestID: requestID)
         await receiveLastUsed(
-            store, result: .failure(.message(service.result.failureDescription)), requestID: requestID
+            store, result: .failure(.message(service.result.failureDescription)), requestID: requestID,
         )
 
         XCTAssertEqual(store.state.load, .loaded)
@@ -373,8 +384,8 @@ final class FoodDetailLastUsedTests: XCTestCase {
 private extension Result where Failure == Error {
     var failureDescription: String {
         switch self {
-        case let .failure(error): return error.localizedDescription
-        case .success: return ""
+        case let .failure(error): error.localizedDescription
+        case .success: ""
         }
     }
 }

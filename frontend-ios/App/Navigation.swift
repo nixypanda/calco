@@ -45,15 +45,15 @@ public struct LocalDiaryDate: Equatable, Hashable, Codable, Sendable {
     }
 
     private static func isValid(year: Int, month: Int, day: Int) -> Bool {
-        guard (1...12).contains(month), day >= 1 else { return false }
+        guard (1 ... 12).contains(month), day >= 1 else { return false }
         return day <= daysInMonth(year: year, month: month)
     }
 
     private static func daysInMonth(year: Int, month: Int) -> Int {
         switch month {
-        case 2: return isLeapYear(year) ? 29 : 28
-        case 4, 6, 9, 11: return 30
-        default: return 31
+        case 2: isLeapYear(year) ? 29 : 28
+        case 4, 6, 9, 11: 30
+        default: 31
         }
     }
 
@@ -108,7 +108,7 @@ public enum AppShellLayout {
 
     public static func resolve(
         isCompactSizeClass: Bool,
-        width: Double
+        width: Double,
     ) -> PaneLayout {
         if isCompactSizeClass {
             return .compact
@@ -140,9 +140,9 @@ public struct NavigationState: Equatable, Codable, Sendable {
     private var panesStorage: [Pane]
 
     public init(date: LocalDiaryDate, mealSlot: MealSlot? = nil, panes: [Pane] = [.diary]) {
-        self.selectedDate = date
+        selectedDate = date
         self.mealSlot = mealSlot
-        self.panesStorage = Self.normalized(panes)
+        panesStorage = Self.normalized(panes)
     }
 
     private static func normalized(_ panes: [Pane]) -> [Pane] {
@@ -157,10 +157,10 @@ public struct NavigationState: Equatable, Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.selectedDate = try container.decode(LocalDiaryDate.self, forKey: .selectedDate)
-        self.mealSlot = try container.decodeIfPresent(MealSlot.self, forKey: .mealSlot)
+        selectedDate = try container.decode(LocalDiaryDate.self, forKey: .selectedDate)
+        mealSlot = try container.decodeIfPresent(MealSlot.self, forKey: .mealSlot)
         let decodedPanes = try container.decodeIfPresent([Pane].self, forKey: .panes) ?? [.diary]
-        self.panesStorage = Self.normalized(decodedPanes)
+        panesStorage = Self.normalized(decodedPanes)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -172,23 +172,29 @@ public struct NavigationState: Equatable, Codable, Sendable {
 
     // MARK: Inspection
 
-    public var paneStack: [Pane] { panesStorage }
+    public var paneStack: [Pane] {
+        panesStorage
+    }
 
-    public var activePane: Pane { panesStorage.last! }
+    public var activePane: Pane {
+        panesStorage.last!
+    }
 
-    public var hasDetail: Bool { panesStorage.count > 1 }
+    public var hasDetail: Bool {
+        panesStorage.count > 1
+    }
 
     public var editingLogID: String? {
         switch activePane {
-        case .logEditor(let logID): return logID
-        default: return nil
+        case let .logEditor(logID): logID
+        default: nil
         }
     }
 
     public var primarySection: PrimarySection {
         switch activePane {
-        case .diary, .logEditor: return .diary
-        case .foodSearch, .foodDetail, .foodLog: return .search
+        case .diary, .logEditor: .diary
+        case .foodSearch, .foodDetail, .foodLog: .search
         }
     }
 
@@ -230,7 +236,9 @@ public struct NavigationState: Equatable, Codable, Sendable {
     // MARK: Flow transitions
 
     public mutating func startLogging(mealSlot slot: MealSlot? = nil) {
-        if let slot { mealSlot = slot }
+        if let slot {
+            mealSlot = slot
+        }
         panesStorage = [.diary, .foodSearch]
     }
 

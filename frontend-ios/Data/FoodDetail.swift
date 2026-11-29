@@ -39,7 +39,9 @@ public struct FoodUnit: Equatable, Hashable, Identifiable, Sendable {
         self.kind = kind
     }
 
-    public var id: String { code }
+    public var id: String {
+        code
+    }
 }
 
 public struct FoodServing: Equatable, Hashable, Sendable {
@@ -84,7 +86,7 @@ public struct FoodDetail: Equatable, Identifiable, Sendable {
         defaultUnit: String? = nil,
         nutrients: [FoodNutrient] = [],
         servings: [FoodServing] = [],
-        allowedUnits: [FoodUnit] = []
+        allowedUnits: [FoodUnit] = [],
     ) {
         self.id = id
         self.name = name
@@ -141,7 +143,7 @@ public struct FoodLogCreateRequest: Equatable, Sendable {
         notes: String? = nil,
         idempotencyKey: String? = nil,
         encodedBody: Data? = nil,
-        baseURLString: String? = nil
+        baseURLString: String? = nil,
     ) {
         self.date = date
         self.timeZone = timeZone
@@ -166,7 +168,7 @@ public struct FoodLogCreateRequest: Equatable, Sendable {
             notes: notes,
             idempotencyKey: idempotencyKey,
             encodedBody: body,
-            baseURLString: baseURLString
+            baseURLString: baseURLString,
         )
     }
 }
@@ -182,7 +184,7 @@ public struct CreatedFoodLog: Equatable, Sendable {
         id: String? = nil,
         date: LocalDiaryDate,
         mealSlot: MealSlot? = nil,
-        replayed: Bool = false
+        replayed: Bool = false,
     ) {
         self.id = id
         self.date = date
@@ -220,7 +222,8 @@ public func servingGrams(amount: String, unit: String, servings: [FoodServing]) 
         return amountValue
     }
     guard let serving = servings.first(where: { $0.unit == unit }),
-          let gramsPerUnit = positiveAmount(serving.gramsPerUnit) else {
+          let gramsPerUnit = positiveAmount(serving.gramsPerUnit)
+    else {
         return nil
     }
     return amountValue * gramsPerUnit
@@ -231,14 +234,13 @@ public func makeNutritionPreview(for food: FoodDetail, amount: String, unit: Str
         return nil
     }
     let factor = grams / 100.0
-    let nutrients = food.nutrients.map { nutrient in
+    return food.nutrients.map { nutrient in
         NutrientAmount(
             code: nutrient.code,
             amount: String((Double(nutrient.amountPer100g) ?? 0) * factor),
-            unit: nutrient.unit
+            unit: nutrient.unit,
         )
     }
-    return nutrients
 }
 
 // MARK: - Log screen nutrition display
@@ -256,11 +258,22 @@ public struct LogNutritionSummary: Equatable, Sendable {
     /// All scaled nutrients, kept for the secondary "full nutrition" list.
     public let nutrients: [NutrientAmount]
 
-    // A missing measurement is not a measured zero.
-    public var energyDisplay: String { energy ?? "—" }
-    public var proteinDisplay: String { protein ?? "—" }
-    public var carbsDisplay: String { carbs ?? "—" }
-    public var fatDisplay: String { fat ?? "—" }
+    /// A missing measurement is not a measured zero.
+    public var energyDisplay: String {
+        energy ?? "—"
+    }
+
+    public var proteinDisplay: String {
+        protein ?? "—"
+    }
+
+    public var carbsDisplay: String {
+        carbs ?? "—"
+    }
+
+    public var fatDisplay: String {
+        fat ?? "—"
+    }
 }
 
 public func makeLogNutritionSummary(from nutrients: [NutrientAmount]?) -> LogNutritionSummary? {
@@ -281,7 +294,7 @@ public func makeLogNutritionSummary(from nutrients: [NutrientAmount]?) -> LogNut
         carbs: displayed(NutrientCodes.carbsG),
         fat: displayed(NutrientCodes.fatG),
         fiber: displayed(NutrientCodes.fiberG),
-        nutrients: nutrients
+        nutrients: nutrients,
     )
 }
 
@@ -290,17 +303,17 @@ public func makeLogNutritionSummary(from nutrients: [NutrientAmount]?) -> LogNut
 public func logNutritionLabel(for code: String) -> String {
     switch code.uppercased() {
     case NutrientCodes.energyKcal:
-        return String(localized: "meals.nutrient.energy")
+        String(localized: "meals.nutrient.energy")
     case NutrientCodes.proteinG:
-        return String(localized: "meals.nutrient.protein")
+        String(localized: "meals.nutrient.protein")
     case NutrientCodes.carbsG:
-        return String(localized: "meals.nutrient.carbs")
+        String(localized: "meals.nutrient.carbs")
     case NutrientCodes.fatG:
-        return String(localized: "meals.nutrient.fat")
+        String(localized: "meals.nutrient.fat")
     case NutrientCodes.fiberG:
-        return String(localized: "meals.nutrient.fiber")
+        String(localized: "meals.nutrient.fiber")
     default:
-        return code
+        code
     }
 }
 
@@ -315,17 +328,22 @@ public protocol FoodDetailServicing: Sendable {
     func lastUsed(
         for item: LogSubmissionItem,
         date: LocalDiaryDate,
-        mealSlot: MealSlot?
+        mealSlot: MealSlot?,
     ) async throws -> RecentLogItem?
 }
 
 public extension FoodDetailServicing {
-    func fetchUnits() async throws -> [FoodUnit] { [] }
+    func fetchUnits() async throws -> [FoodUnit] {
+        []
+    }
+
     func lastUsed(
-        for item: LogSubmissionItem,
-        date: LocalDiaryDate,
-        mealSlot: MealSlot?
-    ) async throws -> RecentLogItem? { nil }
+        for _: LogSubmissionItem,
+        date _: LocalDiaryDate,
+        mealSlot _: MealSlot?,
+    ) async throws -> RecentLogItem? {
+        nil
+    }
 }
 
 public func isUnauthorizedFoodDetailError(_ error: Error) -> Bool {
@@ -341,7 +359,7 @@ public func foodDetailErrorMessage(_ error: Error) -> String {
         switch serviceError {
         case .unauthorized:
             return String(localized: "foodDetail.error.sessionExpired")
-        case .failed(let message), .uncertain(let message), .conflict(let message):
+        case let .failed(message), let .uncertain(message), let .conflict(message):
             return message
         case .rateLimited:
             return String(localized: "foodDetail.error.rateLimited")

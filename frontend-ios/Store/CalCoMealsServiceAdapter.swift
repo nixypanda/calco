@@ -53,13 +53,13 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
     public func mealNutrients(
         mealID: String,
         amount: String,
-        unit: String
+        unit: String,
     ) async throws -> MealNutritionResponse {
         do {
             return try await client.getMealNutrients(
                 mealID: mealID,
                 amount: amount,
-                unit: unit
+                unit: unit,
             )
         } catch {
             throw Self.map(error)
@@ -83,7 +83,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
                     name: item.name,
                     brand: item.brand,
                     categories: item.categories,
-                    nutritionSummary: item.nutritionSummary.per100g
+                    nutritionSummary: item.nutritionSummary.per100g,
                 )
             }
         } catch {
@@ -99,7 +99,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
                 name: product.name,
                 brand: product.brand,
                 categories: product.categories,
-                nutritionSummary: product.nutritionSummary.per100g
+                nutritionSummary: product.nutritionSummary.per100g,
             )
         } catch {
             throw Self.map(error)
@@ -109,7 +109,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
     public func lastUsedPortion(
         forMealID mealID: String,
         date: LocalDiaryDate,
-        mealSlot: MealSlot?
+        mealSlot: MealSlot?,
     ) async throws -> NutritionQuantity? {
         do {
             let items = try await client.lastUsedItems(
@@ -117,8 +117,8 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
                     fromDate: date.addingDays(-30),
                     toDate: date,
                     mealSlot: mealSlot,
-                    items: [.meal(id: mealID)]
-                )
+                    items: [.meal(id: mealID)],
+                ),
             )
             return items.first {
                 $0.submissionItem == .meal(id: mealID)
@@ -146,9 +146,9 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
             return .cancelled
         case .timeout, .network:
             return .network
-        case .rateLimited(let retryAfter):
+        case let .rateLimited(retryAfter):
             return .rateLimited(retryAfterSeconds: retryAfter)
-        case .badStatus(let statusCode, let payload):
+        case let .badStatus(statusCode, payload):
             let message = Self.nonEmpty(payload.message)
                 ?? String(localized: "meals.error.server")
             switch statusCode {

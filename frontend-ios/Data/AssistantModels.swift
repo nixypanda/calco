@@ -32,17 +32,17 @@ public enum AssistantConversationError: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .empty, .emptyMessage:
-            return String(localized: "assistant.error.conversationEmpty")
+            String(localized: "assistant.error.conversationEmpty")
         case .tooManyTurns:
-            return String(localized: "assistant.error.conversationFull")
+            String(localized: "assistant.error.conversationFull")
         case .messageTooLong:
-            return String(localized: "assistant.error.conversationTooLong")
+            String(localized: "assistant.error.conversationTooLong")
         }
     }
 }
 
 public struct AssistantConversationTurn: Codable, Equatable, Sendable {
-    public static let maximumMessageCharacters = 4_000
+    public static let maximumMessageCharacters = 4000
 
     public let role: AssistantConversationRole
     public let text: String
@@ -156,7 +156,7 @@ public struct AssistantFoodDraftPayload: Decodable, Equatable, Sendable {
         defaultQuantity: String? = nil,
         defaultUnit: String? = nil,
         nutrients: [AssistantDraftNutrient] = [],
-        servings: [AssistantDraftServing] = []
+        servings: [AssistantDraftServing] = [],
     ) {
         self.name = name
         self.brand = brand
@@ -184,15 +184,15 @@ public enum AssistantDraftTurn: Equatable, Sendable {
         assistantMessage: String,
         draft: AssistantFoodDraftPayload,
         suggestedLog: AssistantSuggestedLog?,
-        warnings: [String]
+        warnings: [String],
     )
 
     public var assistantMessage: String {
         switch self {
-        case .needsClarification(let message):
-            return message
-        case .draftReady(let message, _, _, _):
-            return message
+        case let .needsClarification(message):
+            message
+        case let .draftReady(message, _, _, _):
+            message
         }
     }
 }
@@ -228,7 +228,7 @@ extension AssistantDraftTurn {
     /// documented by the web client and backend handler.
     public static func decodeResponse(
         _ data: Data,
-        purpose: AssistantDraftPurpose
+        purpose: AssistantDraftPurpose,
     ) throws -> AssistantDraftTurn {
         let envelope: AssistantDraftResponseEnvelope
         do {
@@ -241,18 +241,20 @@ extension AssistantDraftTurn {
 
     static func decode(
         envelope: AssistantDraftResponseEnvelope,
-        purpose: AssistantDraftPurpose
+        purpose: AssistantDraftPurpose,
     ) throws -> AssistantDraftTurn {
         let message = envelope.assistantMessage.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty,
-              message.count <= AssistantConversationTurn.maximumMessageCharacters else {
+              message.count <= AssistantConversationTurn.maximumMessageCharacters
+        else {
             throw AssistantDraftResponseError.invalidResponse
         }
         let warnings = envelope.warnings.map {
             $0.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         guard warnings.count <= 20,
-              warnings.allSatisfy({ $0.count <= 500 }) else {
+              warnings.allSatisfy({ $0.count <= 500 })
+        else {
             throw AssistantDraftResponseError.invalidResponse
         }
 
@@ -286,7 +288,7 @@ extension AssistantDraftTurn {
                 assistantMessage: message,
                 draft: draft,
                 suggestedLog: envelope.suggestedLog,
-                warnings: warnings.filter { !$0.isEmpty }
+                warnings: warnings.filter { !$0.isEmpty },
             )
         default:
             throw AssistantDraftResponseError.unsupportedStatus
@@ -311,9 +313,9 @@ public enum AssistantDraftValidationError: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .missingCoreNutrients:
-            return String(localized: "assistant.draft.missingNutrients")
+            String(localized: "assistant.draft.missingNutrients")
         default:
-            return String(localized: "assistant.draft.invalid")
+            String(localized: "assistant.draft.invalid")
         }
     }
 }
@@ -350,27 +352,27 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
         draft: AssistantFoodDraftPayload,
         suggestedLog: AssistantSuggestedLog?,
         warnings: [String],
-        barcode: String? = nil
+        barcode: String? = nil,
     ) throws {
         self.purpose = purpose
         self.assistantMessage = assistantMessage
-        self.name = try Self.validatedName(draft.name)
-        self.brand = try Self.validatedBrand(draft.brand)
+        name = try Self.validatedName(draft.name)
+        brand = try Self.validatedBrand(draft.brand)
         self.barcode = try Self.validatedBarcode(barcode)
-        self.categories = try Self.validatedCategories(draft.categories)
-        self.nutrientsPer100g = try Self.validatedNutrients(draft.nutrients)
-        self.servings = try Self.validatedServings(draft.servings)
+        categories = try Self.validatedCategories(draft.categories)
+        nutrientsPer100g = try Self.validatedNutrients(draft.nutrients)
+        servings = try Self.validatedServings(draft.servings)
         let portion = try Self.validatedDefaultPortion(
             quantity: draft.defaultQuantity,
             unit: draft.defaultUnit,
-            servings: servings
+            servings: servings,
         )
-        self.defaultQuantity = portion?.quantity
-        self.defaultUnit = portion?.unit
+        defaultQuantity = portion?.quantity
+        defaultUnit = portion?.unit
         self.suggestedLog = try Self.validatedSuggestedLog(
             purpose: purpose,
             suggestedLog: suggestedLog,
-            servings: servings
+            servings: servings,
         )
         self.warnings = Self.validatedWarnings(warnings)
     }
@@ -384,7 +386,7 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
     /// Per-100 g values with units resolved from the caller's nutrient catalog.
     /// Missing units return nil rather than guessing one.
     public func per100gNutrients(
-        unitsByCode: [String: String]
+        unitsByCode: [String: String],
     ) -> [NutrientAmountValue]? {
         var values: [NutrientAmountValue] = []
         values.reserveCapacity(nutrientsPer100g.count)
@@ -394,8 +396,8 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
                 NutrientAmountValue(
                     code: nutrient.code,
                     amount: nutrient.amountPer100g,
-                    unit: unit
-                )
+                    unit: unit,
+                ),
             )
         }
         return values
@@ -408,7 +410,7 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
         guard let suggestedLog else { return nil }
         return NutritionQuantity(
             amount: suggestedLog.amount,
-            unit: suggestedLog.unit
+            unit: suggestedLog.unit,
         )
     }
 
@@ -416,7 +418,7 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
     /// Units must come from the caller's nutrient catalog; missing units return
     /// nil rather than guessing a unit.
     public func scaledNutrientsForSuggestedLog(
-        unitsByCode: [String: String]
+        unitsByCode: [String: String],
     ) -> [NutrientAmountValue]? {
         guard let suggestedLog,
               let grams = Self.decimal(suggestedLog.totalWeightGrams),
@@ -431,8 +433,8 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
                 NutrientAmountValue(
                     code: nutrient.code,
                     amount: Self.scaledString(amount * factor),
-                    unit: unit
-                )
+                    unit: unit,
+                ),
             )
         }
         return values
@@ -465,7 +467,7 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
             brand: brand,
             barcode: barcode,
             quantity: quantity,
-            nutrients: nutrients
+            nutrients: nutrients,
         )
     }
 
@@ -480,14 +482,16 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
     private static func validatedBrand(_ raw: String?) throws -> String? {
         guard let raw else { return nil }
         let brand = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if brand.isEmpty { return nil }
+        if brand.isEmpty {
+            return nil
+        }
         guard brand.count <= 200 else { throw AssistantDraftValidationError.invalidBrand }
         return brand
     }
 
     private static func validatedBarcode(_ raw: String?) throws -> String? {
         guard let raw, !raw.isEmpty else { return nil }
-        guard case .success(let barcode) = BarcodeValidation.validated(raw) else {
+        guard case let .success(barcode) = BarcodeValidation.validated(raw) else {
             throw AssistantDraftValidationError.invalidBarcode
         }
         return barcode
@@ -508,7 +512,7 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
     }
 
     private static func validatedNutrients(
-        _ raw: [AssistantDraftNutrient]
+        _ raw: [AssistantDraftNutrient],
     ) throws -> [AssistantDraftNutrient] {
         guard raw.count <= 100 else { throw AssistantDraftValidationError.invalidNutrient }
         var codes = Set<String>()
@@ -534,7 +538,7 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
     }
 
     private static func validatedServings(
-        _ raw: [AssistantDraftServing]
+        _ raw: [AssistantDraftServing],
     ) throws -> [AssistantDraftServing] {
         guard raw.count <= 20 else { throw AssistantDraftValidationError.invalidServing }
         var units = Set<String>()
@@ -559,7 +563,7 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
     private static func validatedDefaultPortion(
         quantity: String?,
         unit: String?,
-        servings: [AssistantDraftServing]
+        servings: [AssistantDraftServing],
     ) throws -> (quantity: String, unit: String)? {
         switch (quantity, unit) {
         case (nil, nil):
@@ -568,7 +572,8 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
             let quantityValue = quantity.trimmingCharacters(in: .whitespacesAndNewlines)
             let unitValue = unit.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let value = decimal(quantityValue), value > 0, value <= 100_000,
-                  !unitValue.isEmpty, unitValue.count <= 100 else {
+                  !unitValue.isEmpty, unitValue.count <= 100
+            else {
                 throw AssistantDraftValidationError.invalidDefaultPortion
             }
             guard unitValue == "g" || servings.contains(where: { $0.unit == unitValue }) else {
@@ -583,7 +588,7 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
     private static func validatedSuggestedLog(
         purpose: AssistantDraftPurpose,
         suggestedLog: AssistantSuggestedLog?,
-        servings: [AssistantDraftServing]
+        servings: [AssistantDraftServing],
     ) throws -> AssistantSuggestedLog? {
         guard purpose == .adHocLog else { return nil }
         guard let suggestedLog else { throw AssistantDraftValidationError.missingSuggestedLog }
@@ -594,7 +599,8 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard let amount = decimal(amountText), amount > 0, amount <= 100_000,
               !unit.isEmpty, unit.count <= 100,
-              let total = decimal(totalText), total > 0, total <= 100_000 else {
+              let total = decimal(totalText), total > 0, total <= 100_000
+        else {
             throw AssistantDraftValidationError.invalidSuggestedLog
         }
 
@@ -602,7 +608,8 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
         if unit == "g" {
             expected = amount
         } else if let serving = servings.first(where: { $0.unit == unit }),
-                  let gramsPerUnit = decimal(serving.gramsPerUnit) {
+                  let gramsPerUnit = decimal(serving.gramsPerUnit)
+        {
             expected = amount * gramsPerUnit
         } else {
             throw AssistantDraftValidationError.invalidSuggestedLog
@@ -613,7 +620,7 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
         return AssistantSuggestedLog(
             amount: amountText,
             unit: unit,
-            totalWeightGrams: totalText
+            totalWeightGrams: totalText,
         )
     }
 
@@ -622,7 +629,7 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && $0.count <= 500 }
             .prefix(20)
-            .map { $0 }
+            .map(\.self)
     }
 
     private static func decimal(_ raw: String) -> Decimal? {
@@ -659,11 +666,11 @@ public enum AssistantServiceError: Error, Equatable, Sendable {
         switch self {
         case .disabled:
             return String(localized: "assistant.status.disabled.message")
-        case .rateLimited(let seconds):
+        case let .rateLimited(seconds):
             if let seconds {
                 return String(
                     format: String(localized: "assistant.error.rateLimited"),
-                    seconds
+                    seconds,
                 )
             }
             return String(localized: "assistant.error.rateLimitedShort")
@@ -687,7 +694,9 @@ public enum AssistantServiceError: Error, Equatable, Sendable {
     }
 
     public var isCancelled: Bool {
-        if case .cancelled = self { return true }
+        if case .cancelled = self {
+            return true
+        }
         return false
     }
 }

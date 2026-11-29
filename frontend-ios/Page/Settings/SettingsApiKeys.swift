@@ -12,7 +12,6 @@ import SwiftUI
 // Every RPC carries captured account/generation/requestID; the live client
 // guards before transport and completions re-check identity.
 
-
 public enum APIKeyListPhase: Equatable, Sendable {
     case idle
     case loading
@@ -24,13 +23,17 @@ public enum APIKeyListPhase: Equatable, Sendable {
 
     public var keys: [APIKey] {
         switch self {
-        case .loaded(let keys), .refreshing(previous: let keys): return keys
-        case .idle, .loading, .failed: return []
+        case let .loaded(keys), let .refreshing(previous: keys): keys
+        case .idle, .loading, .failed: []
         }
     }
 
     public var isRefreshing: Bool {
-        if case .refreshing = self { true } else { false }
+        if case .refreshing = self {
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -80,33 +83,63 @@ public struct SettingsApiKeys {
         }
 
         public var isMetadataReady: Bool {
-            if case .loaded = listPhase { true } else { false }
+            if case .loaded = listPhase {
+                true
+            } else {
+                false
+            }
         }
 
-        public var activeKeyCount: Int { keys.filter { !$0.isExpired(at: now) }.count }
+        public var activeKeyCount: Int {
+            keys.filter { !$0.isExpired(at: now) }.count
+        }
 
         public var hasReachedActiveKeyLimit: Bool {
             activeKeyCount >= Self.maximumActiveKeys
         }
 
         public var isLoadingFirstPage: Bool {
-            if case .loading = listPhase { true } else { false }
+            if case .loading = listPhase {
+                true
+            } else {
+                false
+            }
         }
 
-        public var isSessionExpired: Bool { sessionExpired }
-        public var isRevoking: Bool { revokingKeyID != nil }
-        public var isBusy: Bool { createState == .submitting || isRevoking }
+        public var isSessionExpired: Bool {
+            sessionExpired
+        }
+
+        public var isRevoking: Bool {
+            revokingKeyID != nil
+        }
+
+        public var isBusy: Bool {
+            createState == .submitting || isRevoking
+        }
 
         public var revokeErrorMessage: String? {
-            if case .failed(let message) = revokeState { message } else { nil }
+            if case let .failed(message) = revokeState {
+                message
+            } else {
+                nil
+            }
         }
 
         public var createErrorMessage: String? {
-            if case .failed(let message) = createState { message } else { nil }
+            if case let .failed(message) = createState {
+                message
+            } else {
+                nil
+            }
         }
 
         public var createUncertainMessage: String? {
-            if case .uncertain(let message) = createState { message } else { nil }
+            if case let .uncertain(message) = createState {
+                message
+            } else {
+                nil
+            }
         }
 
         public var isCreateFormEnabled: Bool {
@@ -134,17 +167,24 @@ public struct SettingsApiKeys {
             }
         }
 
-        public var isSecretRevealed: Bool { createdKey != nil && !isSecretObscured }
-        public var canCopySecret: Bool { createdKey != nil && !isSecretObscured }
+        public var isSecretRevealed: Bool {
+            createdKey != nil && !isSecretObscured
+        }
+
+        public var canCopySecret: Bool {
+            createdKey != nil && !isSecretObscured
+        }
 
         func requestContext(requestID: UUID) -> APIKeyRequestContext {
             APIKeyRequestContext(
-                accountID: accountID, generation: generation, requestID: requestID
+                accountID: accountID, generation: generation, requestID: requestID,
             )
         }
 
         mutating func clearTransientCreateError() {
-            if case .failed = createState { createState = .editing }
+            if case .failed = createState {
+                createState = .editing
+            }
         }
     }
 
@@ -218,7 +258,8 @@ public struct SettingsApiKeys {
                 state.isUncertainRefresh = false
                 state.uncertainMetadataRefreshFailed = false
                 if let target = state.revokeTarget,
-                   !keys.contains(where: { $0.id == target.id }) {
+                   !keys.contains(where: { $0.id == target.id })
+                {
                     state.revokeTarget = nil
                 }
                 return .none
@@ -227,7 +268,9 @@ public struct SettingsApiKeys {
                 guard Self.isAuthorized(state, request: request),
                       state.activeListRequestID == request.requestID else { return .none }
                 state.activeListRequestID = nil
-                if unauthorized { return Self.expireSession(&state, client: client) }
+                if unauthorized {
+                    return Self.expireSession(&state, client: client)
+                }
                 let hadKeys = !state.keys.isEmpty
                 if hadKeys {
                     state.listPhase = .loaded(state.keys)
@@ -288,12 +331,12 @@ public struct SettingsApiKeys {
                       !state.sessionExpired,
                       state.isMetadataReady else { return .none }
                 state.hasAttemptedCreate = true
-                guard case .success(let name) = APIKeyNameValidator.validatedName(from: state.draftName) else {
+                guard case let .success(name) = APIKeyNameValidator.validatedName(from: state.draftName) else {
                     return .none
                 }
                 let requestModel = APIKeyCreateRequest(
                     name: name, scope: state.draftScope,
-                    expiresInDays: state.draftExpiry.expiresInDays
+                    expiresInDays: state.draftExpiry.expiresInDays,
                 )
                 let request = state.requestContext(requestID: uuid())
                 state.activeCreateRequestID = request.requestID
@@ -306,7 +349,7 @@ public struct SettingsApiKeys {
                         await send(.createReceived(context: request, created: created))
                     } catch {
                         await Self.handleCreateError(
-                            error, request: request, send: send, client: client
+                            error, request: request, send: send, client: client,
                         )
                     }
                 }
@@ -334,10 +377,12 @@ public struct SettingsApiKeys {
                 guard Self.isAuthorized(state, request: request),
                       state.activeCreateRequestID == request.requestID else { return .none }
                 state.activeCreateRequestID = nil
-                if error.isUnauthorized { return Self.expireSession(&state, client: client) }
+                if error.isUnauthorized {
+                    return Self.expireSession(&state, client: client)
+                }
                 if error.isAmbiguousCreateFailure {
                     state.createState = .uncertain(
-                        String(localized: "apiKeys.create.uncertain.message")
+                        String(localized: "apiKeys.create.uncertain.message"),
                     )
                     state.uncertainMetadataRefreshFailed = false
                     return Self.startUncertainRefresh(&state, client: client, uuid: uuid)
@@ -371,7 +416,7 @@ public struct SettingsApiKeys {
                 let receipt = client.copySecret(
                     secret.value,
                     state.accountID,
-                    state.generation
+                    state.generation,
                 )
                 state.clipboardReceipt = receipt
                 state.copyState = receipt == nil ? .failed : .copied
@@ -415,7 +460,7 @@ public struct SettingsApiKeys {
                         await send(.revokeReceived(context: request, id: target.id))
                     } catch {
                         await Self.handleRevokeError(
-                            error, request: request, send: send, client: client
+                            error, request: request, send: send, client: client,
                         )
                     }
                 }
@@ -439,7 +484,9 @@ public struct SettingsApiKeys {
                       state.activeRevokeRequestID == request.requestID else { return .none }
                 state.activeRevokeRequestID = nil
                 state.revokingKeyID = nil
-                if error.isUnauthorized { return Self.expireSession(&state, client: client) }
+                if error.isUnauthorized {
+                    return Self.expireSession(&state, client: client)
+                }
                 state.revokeState = .failed(Self.message(for: error))
                 return .none
 
@@ -450,7 +497,7 @@ public struct SettingsApiKeys {
             case let .accountChanged(newAccountID):
                 guard newAccountID != state.accountID else { return .none }
                 return .send(.delegate(.accountChanged(
-                    id: newAccountID, generation: state.generation
+                    id: newAccountID, generation: state.generation,
                 )))
 
             case .signOut:
@@ -477,14 +524,14 @@ public struct SettingsApiKeys {
 
     /// Pure identity comparison; live @MainActor authority is awaited in effects.
     private static func isAuthorized(
-        _ state: State, request: APIKeyRequestContext
+        _ state: State, request: APIKeyRequestContext,
     ) -> Bool {
         request.accountID == state.accountID
             && request.generation == state.generation
     }
 
     private static func isCurrent(
-        _ request: APIKeyRequestContext, client: APIKeyClient
+        _ request: APIKeyRequestContext, client: APIKeyClient,
     ) async -> Bool {
         await MainActor.run {
             client.isCurrentSession(request.accountID, request.generation)
@@ -492,7 +539,7 @@ public struct SettingsApiKeys {
     }
 
     private static func startLoad(
-        _ state: inout State, client: APIKeyClient, uuid: UUIDGenerator
+        _ state: inout State, client: APIKeyClient, uuid: UUIDGenerator,
     ) -> Effect<Action> {
         guard !state.sessionExpired else { return .none }
         let request = state.requestContext(requestID: uuid())
@@ -511,7 +558,7 @@ public struct SettingsApiKeys {
     }
 
     private static func startUncertainRefresh(
-        _ state: inout State, client: APIKeyClient, uuid: UUIDGenerator
+        _ state: inout State, client: APIKeyClient, uuid: UUIDGenerator,
     ) -> Effect<Action> {
         guard case .uncertain = state.createState, !state.sessionExpired else { return .none }
         state.uncertainMetadataRefreshFailed = false
@@ -521,39 +568,39 @@ public struct SettingsApiKeys {
 
     private static func handleLoadError(
         _ error: Error, request: APIKeyRequestContext,
-        send: Send<Action>, client: APIKeyClient
+        send: Send<Action>, client: APIKeyClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         let serviceError = (error as? APIKeyServiceError) ?? .unknown
         await send(.loadFailed(
             context: request,
             message: message(for: serviceError),
-            unauthorized: serviceError.isUnauthorized
+            unauthorized: serviceError.isUnauthorized,
         ))
     }
 
     private static func handleCreateError(
         _ error: Error, request: APIKeyRequestContext,
-        send: Send<Action>, client: APIKeyClient
+        send: Send<Action>, client: APIKeyClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         await send(.createFailed(
-            context: request, error: (error as? APIKeyServiceError) ?? .unknown
+            context: request, error: (error as? APIKeyServiceError) ?? .unknown,
         ))
     }
 
     private static func handleRevokeError(
         _ error: Error, request: APIKeyRequestContext,
-        send: Send<Action>, client: APIKeyClient
+        send: Send<Action>, client: APIKeyClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         await send(.revokeFailed(
-            context: request, error: (error as? APIKeyServiceError) ?? .unknown
+            context: request, error: (error as? APIKeyServiceError) ?? .unknown,
         ))
     }
 
     private static func expireSession(
-        _ state: inout State, client: APIKeyClient
+        _ state: inout State, client: APIKeyClient,
     ) -> Effect<Action> {
         guard !state.sessionExpired else { return .none }
         state.sessionExpired = true
@@ -574,7 +621,7 @@ public struct SettingsApiKeys {
     }
 
     private static func clearSessionScopedState(
-        _ state: inout State, client: APIKeyClient
+        _ state: inout State, client: APIKeyClient,
     ) {
         state.activeListRequestID = nil
         state.activeCreateRequestID = nil
@@ -592,7 +639,7 @@ public struct SettingsApiKeys {
     }
 
     private static func resetCreateDraft(
-        _ state: inout State, client: APIKeyClient
+        _ state: inout State, client: APIKeyClient,
     ) {
         clearOwnedClipboardSecret(&state, client: client)
         state.activeCreateRequestID = nil
@@ -613,7 +660,7 @@ public struct SettingsApiKeys {
     }
 
     private static func clearOwnedClipboardSecret(
-        _ state: inout State, client: APIKeyClient
+        _ state: inout State, client: APIKeyClient,
     ) {
         guard let receipt = state.clipboardReceipt else { return }
         state.clipboardReceipt = nil
@@ -629,7 +676,7 @@ public struct SettingsApiKeys {
         case .rateLimited: return String(localized: "apiKeys.error.rateLimited")
         case .limitReached: return String(localized: "apiKeys.limit.message")
         case .notFound: return String(localized: "apiKeys.error.notFound")
-        case .rejected(let message):
+        case let .rejected(message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? String(localized: "apiKeys.error.rejected") : trimmed
         case .server: return String(localized: "apiKeys.error.server")
@@ -639,9 +686,8 @@ public struct SettingsApiKeys {
     }
 }
 
-
-extension SettingsApiKeys {
-    public struct Content: View {
+public extension SettingsApiKeys {
+    struct Content: View {
         @Bindable private var store: StoreOf<SettingsApiKeys>
         @Environment(\.scenePhase) private var scenePhase
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -651,25 +697,25 @@ extension SettingsApiKeys {
 
         public init(store: StoreOf<SettingsApiKeys>, onClose: @escaping () -> Void) {
             self.store = store
-            self.observedAccountID = store.accountID
+            observedAccountID = store.accountID
             self.onClose = onClose
         }
 
         private var backPlacement: ToolbarItemPlacement {
-    #if os(iOS)
-            .navigationBarLeading
-    #else
-            .navigation
-    #endif
+            #if os(iOS)
+                .navigationBarLeading
+            #else
+                .navigation
+            #endif
         }
 
         public var body: some View {
             Group {
                 list
                     .navigationTitle(String(localized: "apiKeys.title"))
-    #if os(iOS)
+                #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
-    #endif
+                #endif
                     .toolbar {
                         ToolbarItem(placement: .primaryAction) {
                             Button {
@@ -682,7 +728,7 @@ extension SettingsApiKeys {
                                     || store.isLoadingFirstPage
                                     || store.isSessionExpired
                                     || store.isBusy
-                                    || !store.isMetadataReady
+                                    || !store.isMetadataReady,
                             )
                             .accessibilityLabel(String(localized: "apiKeys.create"))
                             .accessibilityIdentifier("settings.apiKeys.create")
@@ -702,8 +748,8 @@ extension SettingsApiKeys {
                     .alert(
                         String(localized: "apiKeys.revoke.title"),
                         isPresented: revokeAlertBinding,
-                        presenting: store.revokeTarget
-                    ) { key in
+                        presenting: store.revokeTarget,
+                    ) { _ in
                         Button(String(localized: "apiKeys.revoke.confirm"), role: .destructive) {
                             store.send(.confirmRevoke)
                         }
@@ -715,18 +761,18 @@ extension SettingsApiKeys {
                             String(
                                 format: String(localized: "apiKeys.revoke.message"),
                                 key.name,
-                                key.tokenHint
-                            )
+                                key.tokenHint,
+                            ),
                         )
                     }
                     .interactiveDismissDisabled(store.isCreatePresented || store.isRevoking)
             }
             .navigationBarBackButtonHidden(store.isBusy)
             .accessibilityIdentifier("settings.apiKeys")
-    #if os(macOS)
-            .frame(minWidth: 440, idealWidth: 540, maxWidth: 680)
-    #endif
-            .onDisappear { store.send(.clearOnDismiss) }
+            #if os(macOS)
+                .frame(minWidth: 440, idealWidth: 540, maxWidth: 680)
+            #endif
+                .onDisappear { store.send(.clearOnDismiss) }
         }
 
         private func close() {
@@ -766,7 +812,7 @@ extension SettingsApiKeys {
                     if store.hasReachedActiveKeyLimit {
                         Label(
                             String(localized: "apiKeys.limit.message"),
-                            systemImage: "exclamationmark.circle"
+                            systemImage: "exclamationmark.circle",
                         )
                         .font(.footnote)
                         .foregroundStyle(.orange)
@@ -783,7 +829,6 @@ extension SettingsApiKeys {
             .accessibilityIdentifier("settings.apiKeys.list")
         }
 
-        @ViewBuilder
         private var keysSection: some View {
             Section {
                 switch store.listPhase {
@@ -803,7 +848,7 @@ extension SettingsApiKeys {
                     }
                     .accessibilityIdentifier("settings.apiKeys.loading")
 
-                case .failed(let message):
+                case let .failed(message):
                     VStack(alignment: .leading, spacing: 10) {
                         Text(message)
                             .foregroundStyle(.red)
@@ -816,12 +861,12 @@ extension SettingsApiKeys {
                         .accessibilityIdentifier("settings.apiKeys.retry")
                     }
 
-                case .loaded(let keys), .refreshing(previous: let keys):
+                case let .loaded(keys), let .refreshing(previous: keys):
                     if keys.isEmpty {
                         ContentUnavailableView {
                             Label(
                                 String(localized: "apiKeys.empty.title"),
-                                systemImage: "key"
+                                systemImage: "key",
                             )
                         } description: {
                             Text(String(localized: "apiKeys.empty.message"))
@@ -856,7 +901,7 @@ extension SettingsApiKeys {
                     .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityValue(
-                        dynamicTypeSize.isAccessibilitySize ? metadataLabel(for: key) : ""
+                        dynamicTypeSize.isAccessibilitySize ? metadataLabel(for: key) : "",
                     )
 
                 Text(scopeLabel(key.scope))
@@ -867,8 +912,8 @@ extension SettingsApiKeys {
                 Text(
                     String(
                         format: String(localized: "apiKeys.hint"),
-                        key.tokenHint
-                    )
+                        key.tokenHint,
+                    ),
                 )
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -884,7 +929,7 @@ extension SettingsApiKeys {
                 if key.isExpired(at: store.now) {
                     Label(
                         String(localized: "apiKeys.expired"),
-                        systemImage: "clock.badge.exclamationmark"
+                        systemImage: "clock.badge.exclamationmark",
                     )
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.red)
@@ -904,7 +949,7 @@ extension SettingsApiKeys {
                         .buttonStyle(.borderless)
                         .disabled(store.isBusy || store.isCreatePresented)
                         .accessibilityLabel(
-                            String(format: String(localized: "apiKeys.revoke.named"), key.name)
+                            String(format: String(localized: "apiKeys.revoke.named"), key.name),
                         )
                         .accessibilityIdentifier("settings.apiKeys.revoke.\(key.id)")
                     }
@@ -917,9 +962,9 @@ extension SettingsApiKeys {
 
         private func scopeLabel(_ scope: APIKeyScope) -> String {
             switch scope {
-            case .read: return String(localized: "apiKeys.scope.read")
-            case .readWrite: return String(localized: "apiKeys.scope.readWrite")
-            case .unknown: return String(localized: "apiKeys.scope.unknown")
+            case .read: String(localized: "apiKeys.scope.read")
+            case .readWrite: String(localized: "apiKeys.scope.readWrite")
+            case .unknown: String(localized: "apiKeys.scope.unknown")
             }
         }
 
@@ -927,15 +972,15 @@ extension SettingsApiKeys {
             var parts = [
                 String(
                     format: String(localized: "apiKeys.created"),
-                    APIKeyTimestamp.displayString(from: key.createdAt)
-                )
+                    APIKeyTimestamp.displayString(from: key.createdAt),
+                ),
             ]
             if let lastUsedAt = key.lastUsedAt {
                 parts.append(
                     String(
                         format: String(localized: "apiKeys.lastUsed"),
-                        APIKeyTimestamp.displayString(from: lastUsedAt)
-                    )
+                        APIKeyTimestamp.displayString(from: lastUsedAt),
+                    ),
                 )
             } else {
                 parts.append(String(localized: "apiKeys.neverUsed"))
@@ -944,8 +989,8 @@ extension SettingsApiKeys {
                 parts.append(
                     String(
                         format: String(localized: "apiKeys.expires"),
-                        APIKeyTimestamp.displayString(from: expiresAt)
-                    )
+                        APIKeyTimestamp.displayString(from: expiresAt),
+                    ),
                 )
             } else {
                 parts.append(String(localized: "apiKeys.neverExpires"))
@@ -959,8 +1004,10 @@ extension SettingsApiKeys {
             Binding(
                 get: { store.isCreatePresented },
                 set: { isPresented in
-                    if !isPresented { store.send(.createSheetDidDisappear) }
-                }
+                    if !isPresented {
+                        store.send(.createSheetDidDisappear)
+                    }
+                },
             )
         }
 
@@ -976,11 +1023,11 @@ extension SettingsApiKeys {
                 .navigationTitle(
                     store.createdKey == nil
                         ? String(localized: "apiKeys.create.title")
-                        : String(localized: "apiKeys.secret.title")
+                        : String(localized: "apiKeys.secret.title"),
                 )
-    #if os(iOS)
+                #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
-    #endif
+                #endif
                 .toolbar {
                     if store.createdKey == nil {
                         ToolbarItem(placement: backPlacement) {
@@ -1001,13 +1048,13 @@ extension SettingsApiKeys {
                 }
                 .onDisappear { store.send(.createSheetDidDisappear) }
             }
-    #if os(iOS)
+            #if os(iOS)
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
-    #endif
-    #if os(macOS)
+            #endif
+            #if os(macOS)
             .frame(minWidth: 440, idealWidth: 540, maxWidth: 680)
-    #endif
+            #endif
         }
 
         private var createForm: some View {
@@ -1036,7 +1083,7 @@ extension SettingsApiKeys {
                 Section {
                     Picker(
                         String(localized: "apiKeys.create.scope"),
-                        selection: scopeBinding
+                        selection: scopeBinding,
                     ) {
                         Text(String(localized: "apiKeys.scope.read"))
                             .tag(APIKeyCreatableScope.read)
@@ -1058,7 +1105,7 @@ extension SettingsApiKeys {
                 Section {
                     Picker(
                         String(localized: "apiKeys.create.expiry"),
-                        selection: expiryBinding
+                        selection: expiryBinding,
                     ) {
                         ForEach(APIKeyExpiryChoice.allCases, id: \.self) { choice in
                             Text(expiryLabel(choice)).tag(choice)
@@ -1084,7 +1131,7 @@ extension SettingsApiKeys {
                     Section {
                         Label(
                             String(localized: "apiKeys.create.uncertain.title"),
-                            systemImage: "questionmark.circle"
+                            systemImage: "questionmark.circle",
                         )
                         .font(.headline)
                         .foregroundStyle(.orange)
@@ -1123,7 +1170,9 @@ extension SettingsApiKeys {
             .disabled(store.createState == .submitting)
             .accessibilityHidden(store.createState == .submitting)
             .overlay {
-                if store.createState == .submitting { submittingOverlay }
+                if store.createState == .submitting {
+                    submittingOverlay
+                }
             }
         }
 
@@ -1140,7 +1189,7 @@ extension SettingsApiKeys {
                         Text(
                             store.createState == .submitting
                                 ? String(localized: "apiKeys.create.submitting")
-                                : String(localized: "apiKeys.create.submit")
+                                : String(localized: "apiKeys.create.submit"),
                         )
                         .frame(maxWidth: .infinity)
                     }
@@ -1176,17 +1225,17 @@ extension SettingsApiKeys {
 
         private func scopeDescription(_ scope: APIKeyCreatableScope) -> String {
             switch scope {
-            case .read: return String(localized: "apiKeys.create.scope.readDescription")
-            case .readWrite: return String(localized: "apiKeys.create.scope.readWriteDescription")
+            case .read: String(localized: "apiKeys.create.scope.readDescription")
+            case .readWrite: String(localized: "apiKeys.create.scope.readWriteDescription")
             }
         }
 
         private func expiryLabel(_ choice: APIKeyExpiryChoice) -> String {
             switch choice {
-            case .days30: return String(localized: "apiKeys.create.expiry.30Days")
-            case .days90: return String(localized: "apiKeys.create.expiry.90Days")
-            case .days365: return String(localized: "apiKeys.create.expiry.365Days")
-            case .never: return String(localized: "apiKeys.create.expiry.never")
+            case .days30: String(localized: "apiKeys.create.expiry.30Days")
+            case .days90: String(localized: "apiKeys.create.expiry.90Days")
+            case .days365: String(localized: "apiKeys.create.expiry.365Days")
+            case .never: String(localized: "apiKeys.create.expiry.never")
             }
         }
 
@@ -1197,7 +1246,7 @@ extension SettingsApiKeys {
                 VStack(alignment: .leading, spacing: 16) {
                     Label(
                         String(localized: "apiKeys.secret.warning"),
-                        systemImage: "exclamationmark.triangle.fill"
+                        systemImage: "exclamationmark.triangle.fill",
                     )
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.orange)
@@ -1241,7 +1290,7 @@ extension SettingsApiKeys {
                         } label: {
                             Label(
                                 String(localized: "apiKeys.secret.copy"),
-                                systemImage: "doc.on.doc"
+                                systemImage: "doc.on.doc",
                             )
                         }
                         .buttonStyle(.bordered)
@@ -1254,7 +1303,7 @@ extension SettingsApiKeys {
                         case .copied:
                             Label(
                                 String(localized: "apiKeys.secret.copied"),
-                                systemImage: "checkmark.circle.fill"
+                                systemImage: "checkmark.circle.fill",
                             )
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.green)
@@ -1302,8 +1351,10 @@ extension SettingsApiKeys {
             Binding(
                 get: { store.revokeTarget != nil },
                 set: { isPresented in
-                    if !isPresented { store.send(.cancelRevoke) }
-                }
+                    if !isPresented {
+                        store.send(.cancelRevoke)
+                    }
+                },
             )
         }
 

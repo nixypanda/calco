@@ -2,12 +2,12 @@ import ComposableArchitecture
 import Foundation
 import os
 
-// Static, payload-free observability for the authoritative refresh path.
-// Shares the DiaryRefresh category with the view callback logger; the message
-// labels below distinguish reducer/effect checkpoints without any data values.
+/// Static, payload-free observability for the authoritative refresh path.
+/// Shares the DiaryRefresh category with the view callback logger; the message
+/// labels below distinguish reducer/effect checkpoints without any data values.
 private let diaryFeatureRefreshLogger = Logger(
     subsystem: "dev.calco.CalCo",
-    category: "DiaryRefresh"
+    category: "DiaryRefresh",
 )
 
 @Reducer
@@ -48,19 +48,19 @@ public struct DiaryEntries {
 
         public var requestDate: LocalDiaryDate {
             switch self {
-            case .idle(let requestDate),
-                 .initialLoading(let requestDate, _),
-                 .initialFailed(let requestDate, _, _),
-                 .sessionExpired(let requestDate):
-                return requestDate
-            case .loaded(let day, let activity):
+            case let .idle(requestDate),
+                 let .initialLoading(requestDate, _),
+                 let .initialFailed(requestDate, _, _),
+                 let .sessionExpired(requestDate):
+                requestDate
+            case let .loaded(day, activity):
                 switch activity {
                 case .settled:
-                    return day.date
-                case .refreshing(let requestDate, _),
-                     .changingDate(_, let requestDate, _),
-                     .failure(let requestDate, _, _):
-                    return requestDate
+                    day.date
+                case let .refreshing(requestDate, _),
+                     let .changingDate(_, requestDate, _),
+                     let .failure(requestDate, _, _):
+                    requestDate
                 }
             }
         }
@@ -75,40 +75,48 @@ public struct DiaryEntries {
         public var macroMode: DiaryMacroDisplayMode
         public var savedLogOverrides: [LocalDiaryDate: [String: DiaryLog]] = [:]
         public var deletedIDs: [LocalDiaryDate: Set<String>] = [:]
-        public var pendingGoalOverride: PendingGoalOverride? = nil
-        public var pendingPrefsOverride: PendingPrefsOverride? = nil
-        public var mutationNotice: DiaryMutationNotice? = nil
+        public var pendingGoalOverride: PendingGoalOverride?
+        public var pendingPrefsOverride: PendingPrefsOverride?
+        public var mutationNotice: DiaryMutationNotice?
         /// Held until the authoritative read for `date` actually settles.
-        public var pendingMutationNotice: PendingMutationNotice? = nil
+        public var pendingMutationNotice: PendingMutationNotice?
         /// Number of accepted diary reads for this state's lifetime. Incremented
         /// once per authoritative `.diaryReceived` settle; never reset locally.
         public var completedFetchCount: Int = 0
 
         public var selectedDate: LocalDiaryDate {
             switch phase {
-            case .idle(let requestDate),
-                 .initialLoading(let requestDate, _),
-                 .initialFailed(let requestDate, _, _),
-                 .sessionExpired(let requestDate):
-                return requestDate
-            case .loaded(let day, let activity):
+            case let .idle(requestDate),
+                 let .initialLoading(requestDate, _),
+                 let .initialFailed(requestDate, _, _),
+                 let .sessionExpired(requestDate):
+                requestDate
+            case let .loaded(day, activity):
                 switch activity {
                 case .settled:
-                    return day.date
-                case .refreshing(let requestDate, _),
-                     .changingDate(_, let requestDate, _),
-                     .failure(let requestDate, _, _):
-                    return requestDate
+                    day.date
+                case let .refreshing(requestDate, _),
+                     let .changingDate(_, requestDate, _),
+                     let .failure(requestDate, _, _):
+                    requestDate
                 }
             }
         }
 
         public var visibleDay: DiaryDaySnapshot? {
-            if case .loaded(let day, _) = phase { day } else { nil }
+            if case let .loaded(day, _) = phase {
+                day
+            } else {
+                nil
+            }
         }
 
         public var isSessionExpired: Bool {
-            if case .sessionExpired = phase { true } else { false }
+            if case .sessionExpired = phase {
+                true
+            } else {
+                false
+            }
         }
 
         public var canGoNext: Bool {
@@ -125,10 +133,10 @@ public struct DiaryEntries {
             deletedIDs: [LocalDiaryDate: Set<String>] = [:],
             pendingGoalOverride: PendingGoalOverride? = nil,
             pendingPrefsOverride: PendingPrefsOverride? = nil,
-            mutationNotice: DiaryMutationNotice? = nil
+            mutationNotice: DiaryMutationNotice? = nil,
         ) {
             self.today = today
-            self.phase = .idle(requestDate: min(date, today))
+            phase = .idle(requestDate: min(date, today))
             self.sessionGeneration = sessionGeneration
             self.macroMode = macroMode
             self.cache = cache
@@ -139,7 +147,7 @@ public struct DiaryEntries {
             self.mutationNotice = mutationNotice
         }
 
-        internal init(
+        init(
             today: LocalDiaryDate,
             phase: Phase,
             sessionGeneration: UInt64 = 0,
@@ -149,7 +157,7 @@ public struct DiaryEntries {
             deletedIDs: [LocalDiaryDate: Set<String>] = [:],
             pendingGoalOverride: PendingGoalOverride? = nil,
             pendingPrefsOverride: PendingPrefsOverride? = nil,
-            mutationNotice: DiaryMutationNotice? = nil
+            mutationNotice: DiaryMutationNotice? = nil,
         ) {
             self.today = today
             self.phase = phase
@@ -207,7 +215,7 @@ public struct DiaryEntries {
         case mutationNoticeReady(
             generation: UInt64,
             date: LocalDiaryDate,
-            notice: DiaryMutationNotice
+            notice: DiaryMutationNotice,
         )
     }
 
@@ -231,9 +239,9 @@ public struct DiaryEntries {
         /// underlying read. Stale generations surface as `.cancelled` (never
         /// `.unauthorized`) so a stale read cannot trigger session expiry.
         public func guarded(
-            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool
+            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool,
         ) -> Self {
-            let base = self.fetchDay
+            let base = fetchDay
             return Self { date, expectedGeneration in
                 let currentBefore = await MainActor.run { isCurrentGeneration(expectedGeneration) }
                 guard currentBefore else {
@@ -265,7 +273,9 @@ public struct DiaryEntries {
                     } else {
                         diaryFeatureRefreshLogger.notice("DiaryClient guarded caught otherError")
                     }
-                    if error is CancellationError { throw error }
+                    if error is CancellationError {
+                        throw error
+                    }
                     let currentAfter = await MainActor.run { isCurrentGeneration(expectedGeneration) }
                     guard currentAfter else {
                         diaryFeatureRefreshLogger.notice("DiaryClient guarded catchpost generationRejected")
@@ -281,11 +291,10 @@ public struct DiaryEntries {
         /// coordinator is captured long-term.
         public static func guarded(
             base: @escaping @Sendable (LocalDiaryDate, UInt64) async throws -> DiaryDaySnapshot,
-            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool
+            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool,
         ) -> Self {
             Self(fetchDay: base).guarded(isCurrentGeneration: isCurrentGeneration)
         }
-
     }
 
     @Dependency(\.diaryClient) private var diaryClient
@@ -309,7 +318,7 @@ public struct DiaryEntries {
                 guard !state.isSessionExpired else { return .none }
                 let requestDate = state.selectedDate
                 // If we are in an inline failure activity, keep retained content.
-                if case .loaded(let day, .failure) = state.phase {
+                if case let .loaded(day, .failure) = state.phase {
                     _ = day
                 }
                 return startRequest(state: &state, requestDate: requestDate, mode: .retry)
@@ -353,7 +362,7 @@ public struct DiaryEntries {
 
                 // Retire any in-flight request for the date we are leaving so a
                 // later revisit can issue a fresh request.
-                if case .inFlight(_) = state.cache.entry(for: current) {
+                if case .inFlight = state.cache.entry(for: current) {
                     state.cache = state.cache.invalidate(current)
                 }
 
@@ -390,7 +399,7 @@ public struct DiaryEntries {
 
                 return .none
 
-            case .toggleMacroMode:                state.macroMode = (state.macroMode == .grams) ? .percent : .grams
+            case .toggleMacroMode: state.macroMode = (state.macroMode == .grams) ? .percent : .grams
                 return .none
 
             case let .addFood(slot):
@@ -431,7 +440,7 @@ public struct DiaryEntries {
                     guard let newCache = state.cache.settling(
                         requestDate,
                         token: token,
-                        result: .failure(.server(""))
+                        result: .failure(.server("")),
                     ) else {
                         return .none
                     }
@@ -440,7 +449,7 @@ public struct DiaryEntries {
                         state: &state,
                         requestDate: requestDate,
                         token: token,
-                        message: String(localized: "diary.error.generic")
+                        message: String(localized: "diary.error.generic"),
                     )
                 }
 
@@ -484,7 +493,7 @@ public struct DiaryEntries {
                     date: day.date,
                     logs: resolvedLogs,
                     goal: resolvedGoal,
-                    prefs: resolvedPrefs
+                    prefs: resolvedPrefs,
                 )
 
                 guard let newCache = state.cache.settling(requestDate, token: token, result: .success(reconciledDay)) else {
@@ -509,7 +518,7 @@ public struct DiaryEntries {
                 switch state.phase {
                 case .initialLoading, .idle:
                     state.phase = .loaded(day: reconciledDay, activity: .settled)
-                case .loaded(let retainedDay, .refreshing):
+                case let .loaded(retainedDay, .refreshing):
                     state.phase = .loaded(day: reconciledDay, activity: .settled)
                     _ = retainedDay
                 case .loaded(_, .changingDate):
@@ -527,14 +536,15 @@ public struct DiaryEntries {
                 guard let pending = state.pendingMutationNotice,
                       pending.generation == generation,
                       pending.date == requestDate,
-                      state.selectedDate == requestDate else {
+                      state.selectedDate == requestDate
+                else {
                     return .none
                 }
                 state.pendingMutationNotice = nil
                 return .send(.delegate(.mutationNoticeReady(
                     generation: generation,
                     date: pending.date,
-                    notice: pending.notice
+                    notice: pending.notice,
                 )))
 
             case let .diaryFailed(generation, requestDate, token, error):
@@ -550,10 +560,11 @@ public struct DiaryEntries {
                     // a user pull never reaches the service. Release only the
                     // exact token that failed; a newer in-flight request keeps
                     // its entry and cannot be settled by this stale completion.
-                    if case .inFlight(let pending) = state.cache.entry(for: requestDate),
-                       pending == token {
+                    if case let .inFlight(pending) = state.cache.entry(for: requestDate),
+                       pending == token
+                    {
                         state.cache = state.cache.invalidate(requestDate)
-                        if case .loaded(let day, _) = state.phase {
+                        if case let .loaded(day, _) = state.phase {
                             state.phase = .loaded(day: day, activity: .settled)
                         }
                     }
@@ -594,12 +605,13 @@ public struct DiaryEntries {
                     state: &state,
                     requestDate: requestDate,
                     token: token,
-                    message: message
+                    message: message,
                 )
                 guard let pending = state.pendingMutationNotice,
                       pending.generation == generation,
                       pending.date == requestDate,
-                      state.selectedDate == requestDate else {
+                      state.selectedDate == requestDate
+                else {
                     return failureEffect
                 }
                 state.pendingMutationNotice = nil
@@ -608,8 +620,8 @@ public struct DiaryEntries {
                     .send(.delegate(.mutationNoticeReady(
                         generation: generation,
                         date: pending.date,
-                        notice: pending.notice
-                    )))
+                        notice: pending.notice,
+                    ))),
                 )
 
             case let .applySavedLog(generation, log, replacingID, onDate):
@@ -630,7 +642,8 @@ public struct DiaryEntries {
 
                 if state.selectedDate == onDate,
                    let visible = state.visibleDay,
-                   visible.date == onDate {
+                   visible.date == onDate
+                {
                     var logs = visible.logs
                     if let index = logs.firstIndex(where: { $0.id == replacingID || $0.id == effectiveID }) {
                         logs[index] = log
@@ -638,13 +651,13 @@ public struct DiaryEntries {
                         logs.append(log)
                     }
                     let updatedDay = DiaryDaySnapshot(date: visible.date, logs: logs, goal: visible.goal, prefs: visible.prefs)
-                    if case .loaded(_, let activity) = state.phase {
+                    if case let .loaded(_, activity) = state.phase {
                         state.phase = .loaded(day: updatedDay, activity: activity)
                     }
                 }
 
                 switch state.cache.entry(for: onDate) {
-                case .settled(.success(let cachedDay)):
+                case let .settled(.success(cachedDay)):
                     var logs = cachedDay.logs
                     if let index = logs.firstIndex(where: { $0.id == replacingID || $0.id == effectiveID }) {
                         logs[index] = log
@@ -674,16 +687,17 @@ public struct DiaryEntries {
 
                 if state.selectedDate == onDate,
                    let visible = state.visibleDay,
-                   visible.date == onDate {
+                   visible.date == onDate
+                {
                     let logs = visible.logs.filter { $0.id != id }
                     let updatedDay = DiaryDaySnapshot(date: visible.date, logs: logs, goal: visible.goal, prefs: visible.prefs)
-                    if case .loaded(_, let activity) = state.phase {
+                    if case let .loaded(_, activity) = state.phase {
                         state.phase = .loaded(day: updatedDay, activity: activity)
                     }
                 }
 
                 switch state.cache.entry(for: onDate) {
-                case .settled(.success(let cachedDay)):
+                case let .settled(.success(cachedDay)):
                     let logs = cachedDay.logs.filter { $0.id != id }
                     let updatedCacheDay = DiaryDaySnapshot(date: cachedDay.date, logs: logs, goal: cachedDay.goal, prefs: cachedDay.prefs)
                     state.cache = state.cache.invalidate(onDate)
@@ -708,30 +722,28 @@ public struct DiaryEntries {
                 guard !state.isSessionExpired else { return .none }
                 guard state.selectedDate == effectiveDate else { return .none }
 
-                let activeToken: Token? = {
-                    switch state.phase {
-                    case .initialLoading(let rd, let tk) where rd == effectiveDate:
-                        return tk
-                    case .loaded(_, .refreshing(let rd, let tk)) where rd == effectiveDate:
-                        return tk
-                    case .loaded(_, .changingDate(_, let rd, let tk)) where rd == effectiveDate:
-                        return tk
-                    default:
-                        return nil
-                    }
-                }()
+                let activeToken: Token? = switch state.phase {
+                case let .initialLoading(rd, tk) where rd == effectiveDate:
+                    tk
+                case let .loaded(_, .refreshing(rd, tk)) where rd == effectiveDate:
+                    tk
+                case let .loaded(_, .changingDate(_, rd, tk)) where rd == effectiveDate:
+                    tk
+                default:
+                    nil
+                }
 
                 if let token = activeToken {
                     state.pendingGoalOverride = PendingGoalOverride(
                         targets: targets,
                         date: effectiveDate,
-                        activeToken: token
+                        activeToken: token,
                     )
                 }
 
                 if let visible = state.visibleDay, visible.date == effectiveDate {
                     let updatedDay = DiaryDaySnapshot(date: visible.date, logs: visible.logs, goal: targets, prefs: visible.prefs)
-                    if case .loaded(_, let activity) = state.phase {
+                    if case let .loaded(_, activity) = state.phase {
                         state.phase = .loaded(day: updatedDay, activity: activity)
                     }
                 }
@@ -743,22 +755,20 @@ public struct DiaryEntries {
                 guard !state.isSessionExpired else { return .none }
                 guard !prefs.enabledSlots.isEmpty else { return .none }
 
-                let activeToken: Token? = {
-                    switch state.phase {
-                    case .initialLoading(let rd, let tk) where rd == state.selectedDate:
-                        return tk
-                    case .loaded(_, .refreshing(let rd, let tk)) where rd == state.selectedDate:
-                        return tk
-                    case .loaded(_, .changingDate(_, let rd, let tk)) where rd == state.selectedDate:
-                        return tk
-                    default:
-                        return nil
-                    }
-                }()
+                let activeToken: Token? = switch state.phase {
+                case let .initialLoading(rd, tk) where rd == state.selectedDate:
+                    tk
+                case let .loaded(_, .refreshing(rd, tk)) where rd == state.selectedDate:
+                    tk
+                case let .loaded(_, .changingDate(_, rd, tk)) where rd == state.selectedDate:
+                    tk
+                default:
+                    nil
+                }
 
                 if let visible = state.visibleDay {
                     let updatedDay = DiaryDaySnapshot(date: visible.date, logs: visible.logs, goal: visible.goal, prefs: prefs)
-                    if case .loaded(_, let activity) = state.phase {
+                    if case let .loaded(_, activity) = state.phase {
                         state.phase = .loaded(day: updatedDay, activity: activity)
                     }
                 }
@@ -785,7 +795,7 @@ public struct DiaryEntries {
                 state.pendingMutationNotice = PendingMutationNotice(
                     generation: generation,
                     date: date,
-                    notice: notice
+                    notice: notice,
                 )
                 return .none
 
@@ -822,7 +832,7 @@ public struct DiaryEntries {
     private func startRequest(
         state: inout State,
         requestDate: LocalDiaryDate,
-        mode: RequestMode
+        mode: RequestMode,
     ) -> Effect<Action> {
         diaryFeatureRefreshLogger.notice("DiaryEntries startRequest invoked")
         guard !state.isSessionExpired else {
@@ -837,7 +847,7 @@ public struct DiaryEntries {
 
         // Retire previous in-flight request on the target key if needed is handled
         // by callers; here ensure we can issue (suppress duplicates).
-        if case .inFlight(_) = state.cache.entry(for: requestDate) {
+        if case .inFlight = state.cache.entry(for: requestDate) {
             diaryFeatureRefreshLogger.notice("DiaryEntries startRequest skipped cacheInFlight")
             return .none
         }
@@ -849,9 +859,11 @@ public struct DiaryEntries {
         }
         state.cache = newCache
 
-        let retainedDay: DiaryDaySnapshot? = {
-            if case .loaded(let day, _) = state.phase { day } else { nil }
-        }()
+        let retainedDay: DiaryDaySnapshot? = if case let .loaded(day, _) = state.phase {
+            day
+        } else {
+            nil
+        }
 
         switch mode {
         case .initial:
@@ -868,7 +880,7 @@ public struct DiaryEntries {
             } else {
                 state.phase = .initialLoading(requestDate: requestDate, token: token)
             }
-        case .change(let from):
+        case let .change(from):
             if let day = retainedDay {
                 state.phase = .loaded(day: day, activity: .changingDate(from: from, requestDate: requestDate, token: token))
             } else {
@@ -890,15 +902,14 @@ public struct DiaryEntries {
                 } else {
                     diaryFeatureRefreshLogger.notice("DiaryEntries refresh effect client failed")
                 }
-                let serviceError: DiaryServiceError
-                if let typed = error as? DiaryServiceError {
-                    serviceError = typed
+                let serviceError: DiaryServiceError = if let typed = error as? DiaryServiceError {
+                    typed
                 } else if isUnauthorizedDiaryError(error) {
-                    serviceError = .unauthorized
+                    .unauthorized
                 } else if isCancelledDiaryError(error) {
-                    serviceError = .cancelled
+                    .cancelled
                 } else {
-                    serviceError = .server(diaryErrorMessage(error))
+                    .server(diaryErrorMessage(error))
                 }
                 await send(.diaryFailed(generation: generation, requestDate: requestDate, token: token, error: serviceError))
             }
@@ -910,10 +921,10 @@ public struct DiaryEntries {
         state: inout State,
         requestDate: LocalDiaryDate,
         token: Token,
-        message: String
+        message: String,
     ) -> Effect<Action> {
         switch state.phase {
-        case .loaded(let day, _):
+        case let .loaded(day, _):
             state.phase = .loaded(day: day, activity: .failure(requestDate: requestDate, token: token, message: message))
         case .initialLoading:
             state.phase = .initialFailed(requestDate: requestDate, token: token, message: message)
@@ -926,29 +937,33 @@ public struct DiaryEntries {
     }
 
     private func isChangingDate(_ phase: Phase) -> Bool {
-        if case .loaded(_, .changingDate) = phase { true } else { false }
+        if case .loaded(_, .changingDate) = phase {
+            true
+        } else {
+            false
+        }
     }
 
     private func isTokenActive(_ phase: Phase, requestDate: LocalDiaryDate, token: Token) -> Bool {
         switch phase {
-        case .initialLoading(let rd, let tk):
-            return rd == requestDate && tk == token
-        case .initialFailed(let rd, let tk, _):
-            return rd == requestDate && tk == token
-        case .loaded(_, .refreshing(let rd, let tk)):
-            return rd == requestDate && tk == token
-        case .loaded(_, .changingDate(_, let rd, let tk)):
-            return rd == requestDate && tk == token
-        case .loaded(_, .failure(let rd, let tk, _)):
-            return rd == requestDate && tk == token
+        case let .initialLoading(rd, tk):
+            rd == requestDate && tk == token
+        case let .initialFailed(rd, tk, _):
+            rd == requestDate && tk == token
+        case let .loaded(_, .refreshing(rd, tk)):
+            rd == requestDate && tk == token
+        case let .loaded(_, .changingDate(_, rd, tk)):
+            rd == requestDate && tk == token
+        case let .loaded(_, .failure(rd, tk, _)):
+            rd == requestDate && tk == token
         default:
-            return false
+            false
         }
     }
 }
 
-extension DependencyValues {
-    public var diaryClient: DiaryEntries.Client {
+public extension DependencyValues {
+    var diaryClient: DiaryEntries.Client {
         get { self[DiaryClientKey.self] }
         set { self[DiaryClientKey.self] = newValue }
     }
@@ -958,6 +973,7 @@ private enum DiaryClientKey: DependencyKey {
     static let liveValue: DiaryEntries.Client = .init { _, _ in
         throw DiaryServiceError.unknown
     }
+
     static let testValue: DiaryEntries.Client = .init { _, _ in
         throw DiaryServiceError.unknown
     }

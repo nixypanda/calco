@@ -6,7 +6,6 @@ import SwiftUI
 // this reducer only owns decision state and calls the existing store/service
 // through value clients. No new writer, replay, idempotency, or auto-retry.
 
-
 public enum FoodDetailLoadFailure: Error, Equatable, Sendable {
     case unauthorized
     case stale
@@ -101,44 +100,60 @@ public struct FoodShow {
             accountID: String,
             presentationID: UUID = UUID(),
             baseURL: URL? = nil,
-            foodName: String? = nil
+            foodName: String? = nil,
         ) {
             self.foodID = foodID
-            self.originDate = date
-            self.originMealSlot = slot
-            self.sessionGeneration = generation
+            originDate = date
+            originMealSlot = slot
+            sessionGeneration = generation
             self.accountID = accountID
             self.presentationID = presentationID
             self.baseURL = baseURL
             self.foodName = foodName
-            self.mealSlot = slot
+            mealSlot = slot
         }
 
-        public var food: FoodDetail? { loadedFood }
+        public var food: FoodDetail? {
+            loadedFood
+        }
 
         public var availableUnits: [FoodUnit] {
             sourceUnits(food: food, units: units)
         }
 
-        public var amountValidationMessage: String? { validateLogAmount(amount)?.message }
+        public var amountValidationMessage: String? {
+            validateLogAmount(amount)?.message
+        }
 
         public var submitErrorMessage: String? {
-            if case .failed(let message) = submit { message } else { nil }
+            if case let .failed(message) = submit {
+                message
+            } else {
+                nil
+            }
         }
 
         public var submitWarningMessage: String? {
             switch submit {
-            case .uncertain(let message), .conflict(let message), .rateLimited(let message): message
+            case let .uncertain(message), let .conflict(message), let .rateLimited(message): message
             case .idle, .submitting, .failed, .succeeded: nil
             }
         }
 
         public var isSubmitting: Bool {
-            if case .submitting = submit { true } else { false }
+            if case .submitting = submit {
+                true
+            } else {
+                false
+            }
         }
 
         public var isRetryingPending: Bool {
-            if case .retrying = recovery { true } else { false }
+            if case .retrying = recovery {
+                true
+            } else {
+                false
+            }
         }
 
         public var isBusy: Bool {
@@ -146,27 +161,39 @@ public struct FoodShow {
         }
 
         public var didSubmitSuccessfully: Bool {
-            if case .succeeded = submit { true } else { false }
+            if case .succeeded = submit {
+                true
+            } else {
+                false
+            }
         }
 
-        public var isFormEditable: Bool { !isBusy && !didSubmitSuccessfully }
+        public var isFormEditable: Bool {
+            !isBusy && !didSubmitSuccessfully
+        }
 
-        public var requiresNewSubmissionConfirmation: Bool { newSubmissionConfirmationID != nil }
+        public var requiresNewSubmissionConfirmation: Bool {
+            newSubmissionConfirmationID != nil
+        }
 
-        public var pendingRecoverySubmission: PendingLogSubmission? { visiblePending.first }
+        public var pendingRecoverySubmission: PendingLogSubmission? {
+            visiblePending.first
+        }
 
         public var nutritionPreview: [NutrientAmount]? {
             guard let food else { return nil }
             return makeNutritionPreview(for: food, amount: amount, unit: unit)
         }
 
-        public var displayName: String { food?.name ?? foodName ?? foodID }
+        public var displayName: String {
+            food?.name ?? foodName ?? foodID
+        }
 
         public var requestContext: RequestContext {
             RequestContext(
                 accountID: accountID,
                 generation: sessionGeneration,
-                presentationID: presentationID
+                presentationID: presentationID,
             )
         }
     }
@@ -210,7 +237,7 @@ public struct FoodShow {
             date: LocalDiaryDate,
             slot: MealSlot?,
             generation: UInt64,
-            submission: FoodLogSubmissionSuccess
+            submission: FoodLogSubmissionSuccess,
         )
         case sessionExpired(generation: UInt64)
         case checkDiary(date: LocalDiaryDate, generation: UInt64)
@@ -231,7 +258,7 @@ public struct FoodShow {
             lastUsed: @escaping @Sendable (RequestContext, LogSubmissionItem, LocalDiaryDate, MealSlot?) async throws -> RecentLogItem?,
             createLog: @escaping @Sendable (RequestContext, FoodLogCreateRequest) async throws -> CreatedFoodLog,
             makeID: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
-            timeZoneIdentifier: @escaping @Sendable () -> String = { TimeZone.current.identifier }
+            timeZoneIdentifier: @escaping @Sendable () -> String = { TimeZone.current.identifier },
         ) {
             self.fetchFood = fetchFood
             self.fetchUnits = fetchUnits
@@ -245,7 +272,7 @@ public struct FoodShow {
         /// transport is entered unless the captured owner is still current.
         public static func live(
             service: any FoodDetailServicing,
-            isCurrent: @escaping RequestContextGuard
+            isCurrent: @escaping RequestContextGuard,
         ) -> Self {
             @Sendable func guardContext(_ context: RequestContext) async throws {
                 guard await isCurrent(context) else { throw RequestContextError.stale }
@@ -266,7 +293,7 @@ public struct FoodShow {
                 createLog: { context, request in
                     try await guardContext(context)
                     return try await service.createLog(request)
-                }
+                },
             )
         }
     }
@@ -282,12 +309,12 @@ public struct FoodShow {
         public var entry: @Sendable (String, String) -> PendingLogSubmission?
         public var requireEntry: @Sendable (String, String) throws -> PendingLogSubmission
         public var reserve: @Sendable (
-            String, String, LogSubmissionDraft, FoodLogCreateRequest, Data
+            String, String, LogSubmissionDraft, FoodLogCreateRequest, Data,
         ) throws -> PendingLogSubmission
         public var markInFlight: @Sendable (String, String) throws -> Void
         public var markUncertain: @Sendable (String, String, Int?, String, Int?) throws -> Void
         public var markSucceeded: @Sendable (
-            String, String, String?, LocalDiaryDate, MealSlot?, Bool
+            String, String, String?, LocalDiaryDate, MealSlot?, Bool,
         ) throws -> Void
         public var markRejected: @Sendable (String, String, Int, String) throws -> Void
         public var markConflicted: @Sendable (String, String, String) throws -> Void
@@ -323,7 +350,7 @@ public struct FoodShow {
                             foodName: name,
                             draft: draft,
                             request: request,
-                            body: body
+                            body: body,
                         )
                     }
                 },
@@ -339,7 +366,7 @@ public struct FoodShow {
                             accountID: account,
                             status: status,
                             message: message,
-                            retryAfterSeconds: retryAfter
+                            retryAfterSeconds: retryAfter,
                         )
                     }
                 },
@@ -351,7 +378,7 @@ public struct FoodShow {
                             logID: logID,
                             date: date,
                             mealSlot: slot,
-                            replayed: replayed
+                            replayed: replayed,
                         )
                     }
                 },
@@ -361,7 +388,7 @@ public struct FoodShow {
                             id: id,
                             accountID: account,
                             status: status,
-                            message: message
+                            message: message,
                         )
                     }
                 },
@@ -390,7 +417,7 @@ public struct FoodShow {
                         }
                         continuation.onTermination = { _ in task.cancel() }
                     }
-                }
+                },
             )
         }
     }
@@ -425,8 +452,8 @@ public struct FoodShow {
                 state.loadRequestID = requestID
                 let foodID = state.foodID
                 let context = state.requestContext
-                let client = self.client
-                let journal = self.journal
+                let client = client
+                let journal = journal
                 return .merge(
                     .run { send in
                         do {
@@ -436,13 +463,13 @@ public struct FoodShow {
                             await send(.loadCompleted(
                                 requestID: requestID,
                                 context: context,
-                                result: .success(LoadPayload(food: payload.0, units: payload.1))
+                                result: .success(LoadPayload(food: payload.0, units: payload.1)),
                             ))
                         } catch {
                             await send(.loadCompleted(
                                 requestID: requestID,
                                 context: context,
-                                result: .failure(Self.mapLoadError(error))
+                                result: .failure(Self.mapLoadError(error)),
                             ))
                         }
                     },
@@ -451,7 +478,7 @@ public struct FoodShow {
                             await send(.journalRevision)
                         }
                     }
-                    .cancellable(id: CancelID.revision, cancelInFlight: true)
+                    .cancellable(id: CancelID.revision, cancelInFlight: true),
                 )
 
             case let .loadCompleted(requestID, context, result):
@@ -463,7 +490,9 @@ public struct FoodShow {
                     let defaults = payload.food.defaultLogQuantity
                     state.amount = defaults.amount
                     state.unit = defaults.unit
-                    if state.mealSlot == nil { state.mealSlot = state.originMealSlot }
+                    if state.mealSlot == nil {
+                        state.mealSlot = state.originMealSlot
+                    }
                     state.loadedFood = payload.food
                     state.load = .loaded
                     let lastUsedID = uuid()
@@ -471,25 +500,25 @@ public struct FoodShow {
                     let lastUsedFoodID = payload.food.id
                     let lastUsedDate = state.originDate
                     let lastUsedSlot = state.originMealSlot
-                    let client = self.client
+                    let client = client
                     return .run { send in
                         do {
                             let lastUsed = try await client.lastUsed(
                                 context,
                                 .product(id: lastUsedFoodID),
                                 lastUsedDate,
-                                lastUsedSlot
+                                lastUsedSlot,
                             )
                             await send(.lastUsedCompleted(
                                 requestID: lastUsedID,
                                 context: context,
-                                result: .success(lastUsed)
+                                result: .success(lastUsed),
                             ))
                         } catch {
                             await send(.lastUsedCompleted(
                                 requestID: lastUsedID,
                                 context: context,
-                                result: .failure(Self.mapLoadError(error))
+                                result: .failure(Self.mapLoadError(error)),
                             ))
                         }
                     }
@@ -502,7 +531,7 @@ public struct FoodShow {
                         return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
                     case .stale:
                         break
-                    case .message(let message):
+                    case let .message(message):
                         state.load = .failed(message)
                     }
                 }
@@ -519,7 +548,7 @@ public struct FoodShow {
                     switch failure {
                     case .unauthorized:
                         return .send(.delegate(.sessionExpired(
-                            generation: state.sessionGeneration
+                            generation: state.sessionGeneration,
                         )))
                     case .stale, .message:
                         break
@@ -579,10 +608,16 @@ public struct FoodShow {
                     state.recovery = .failed(String(localized: "foodDetail.error.saveFailed"))
                     return .none
                 }
-                if state.currentAttemptID == id { state.currentAttemptID = nil }
-                if state.newSubmissionConfirmationID == id { state.newSubmissionConfirmationID = nil }
+                if state.currentAttemptID == id {
+                    state.currentAttemptID = nil
+                }
+                if state.newSubmissionConfirmationID == id {
+                    state.newSubmissionConfirmationID = nil
+                }
                 state.pending.removeAll { $0.id == id }
-                if case .conflict = state.submit { state.submit = .idle }
+                if case .conflict = state.submit {
+                    state.submit = .idle
+                }
                 refreshRecovery(&state)
                 return .none
 
@@ -614,18 +649,20 @@ public struct FoodShow {
                         attempt: entry ?? settlement.attempt,
                         created: created,
                         recovery: settlement.recovery,
-                        state: &state
+                        state: &state,
                     )
                 case let .failed(failure, _):
                     return applySettledFailure(
-                        failure, recovery: settlement.recovery, state: &state
+                        failure, recovery: settlement.recovery, state: &state,
                     )
                 }
 
             case let .delegate(delegate):
                 // The queued `.logged` action has now been processed; release
                 // the view-level dismissal latch only at that exact point.
-                if case .logged = delegate { state.hasPendingMutationDelivery = false }
+                if case .logged = delegate {
+                    state.hasPendingMutationDelivery = false
+                }
                 return .none
             }
         }
@@ -678,10 +715,11 @@ public struct FoodShow {
             amount: state.amount,
             unit: state.unit,
             notes: state.notes,
-            timeZoneIdentifier: timeZone
+            timeZoneIdentifier: timeZone,
         )
         if !authorizingNewLogicalSubmission,
-           let matching = state.pending.first(where: { draftFieldsMatch($0.draft, draft) }) {
+           let matching = state.pending.first(where: { draftFieldsMatch($0.draft, draft) })
+        {
             blockForUnresolved(matching, state: &state)
             return .none
         }
@@ -701,7 +739,7 @@ public struct FoodShow {
                 notes: draft.notes,
                 timeZoneIdentifier: timeZone,
                 baseURL: state.baseURL,
-                idempotencyKey: key
+                idempotencyKey: key,
             )
             let entry = try journal.reserve(state.accountID, state.displayName, prepared.draft, prepared.request, prepared.body)
             state.currentAttemptID = entry.id
@@ -751,7 +789,7 @@ public struct FoodShow {
             state.submit = .conflict(message)
             return .none
         }
-        if attempt.state == .inFlight && journal.isLiveSubmission(id) {
+        if attempt.state == .inFlight, journal.isLiveSubmission(id) {
             state.recovery = .failed(String(localized: "foodDetail.error.saveFailed"))
             return .none
         }
@@ -769,7 +807,7 @@ public struct FoodShow {
     private func startSend(
         _ entry: PendingLogSubmission,
         recovery: Bool,
-        state: inout State
+        state: inout State,
     ) -> Effect<Action> {
         do {
             try journal.markInFlight(entry.id, state.accountID)
@@ -778,7 +816,9 @@ public struct FoodShow {
                 let message = blockedDeletionMessage(attempt)
                 state.currentAttemptID = nil
                 state.submit = .failed(message)
-                if recovery { state.recovery = .failed(message) }
+                if recovery {
+                    state.recovery = .failed(message)
+                }
                 refreshRecovery(&state)
                 return .none
             }
@@ -787,11 +827,15 @@ public struct FoodShow {
                 let message = String(localized: "foodDetail.error.saveFailed")
                 try? journal.markUncertain(attempt.id, state.accountID, nil, message, nil)
                 state.submit = .failed(message)
-                if recovery { state.recovery = .failed(message) }
+                if recovery {
+                    state.recovery = .failed(message)
+                }
                 refreshRecovery(&state)
                 return .none
             }
-            if !recovery { state.submit = .submitting }
+            if !recovery {
+                state.submit = .submitting
+            }
             let generation = state.sessionGeneration
             let context = state.requestContext
             let ownerAccountID = state.accountID
@@ -809,7 +853,7 @@ public struct FoodShow {
                     let settledEntry = await MainActor.run { () -> PendingLogSubmission? in
                         try? journal.markSucceeded(
                             attempt.id, ownerAccountID, created.id,
-                            created.date, created.mealSlot, created.replayed
+                            created.date, created.mealSlot, created.replayed,
                         )
                         return journal.entry(attempt.id, ownerAccountID)
                     }
@@ -820,7 +864,7 @@ public struct FoodShow {
                         generation: generation,
                         context: context,
                         recovery: recovery,
-                        outcome: .succeeded(created: created, entry: settledEntry)
+                        outcome: .succeeded(created: created, entry: settledEntry),
                     )
                 } catch {
                     let failure = Self.mapSubmitError(error)
@@ -830,7 +874,7 @@ public struct FoodShow {
                             attempt: attempt,
                             ownerAccountID: ownerAccountID,
                             capturedBaseURL: capturedBaseURL,
-                            journal: journal
+                            journal: journal,
                         )
                     }
                     settlement = FoodDetailSettlement(
@@ -840,7 +884,7 @@ public struct FoodShow {
                         generation: generation,
                         context: context,
                         recovery: recovery,
-                        outcome: .failed(failure: failure, entry: settledEntry)
+                        outcome: .failed(failure: failure, entry: settledEntry),
                     )
                 }
                 // Only UI delivery is scope-aware. The journal is durable now.
@@ -851,7 +895,9 @@ public struct FoodShow {
         } catch {
             let message = String(localized: "foodDetail.error.saveFailed")
             state.submit = .failed(message)
-            if recovery { state.recovery = .failed(message) }
+            if recovery {
+                state.recovery = .failed(message)
+            }
             refreshRecovery(&state)
             return .none
         }
@@ -866,7 +912,7 @@ public struct FoodShow {
     private func deliverStoredSuccess(
         _ entry: PendingLogSubmission,
         recovery: Bool,
-        state: inout State
+        state: inout State,
     ) -> Effect<Action> {
         guard entry.accountID == state.accountID,
               let date = entry.resultDate else { return .none }
@@ -878,14 +924,16 @@ public struct FoodShow {
             date: date,
             mealSlot: entry.resultMealSlot ?? entry.draft.mealSlot,
             logID: entry.resultLogID,
-            replayed: entry.replayed
+            replayed: entry.replayed,
         )
         let alreadyDelivered = state.lastSubmissionSuccess?.submissionID == entry.id
         state.currentAttemptID = nil
         state.newSubmissionConfirmationID = nil
         state.lastSubmissionSuccess = success
         state.submit = .succeeded
-        if recovery { state.recovery = .succeeded(entry.id) }
+        if recovery {
+            state.recovery = .succeeded(entry.id)
+        }
         refreshRecovery(&state)
         guard !alreadyDelivered else { return .none }
         state.hasPendingMutationDelivery = true
@@ -893,7 +941,7 @@ public struct FoodShow {
             date: success.date,
             slot: success.mealSlot,
             generation: state.sessionGeneration,
-            submission: success
+            submission: success,
         )))
     }
 
@@ -901,7 +949,7 @@ public struct FoodShow {
         attempt: PendingLogSubmission,
         created: CreatedFoodLog,
         recovery: Bool,
-        state: inout State
+        state: inout State,
     ) -> Effect<Action> {
         let success = FoodLogSubmissionSuccess(
             submissionID: attempt.id,
@@ -911,27 +959,29 @@ public struct FoodShow {
             date: attempt.resultDate ?? attempt.draft.date,
             mealSlot: created.mealSlot ?? attempt.resultMealSlot ?? attempt.draft.mealSlot,
             logID: created.id,
-            replayed: created.replayed
+            replayed: created.replayed,
         )
         state.currentAttemptID = nil
         state.newSubmissionConfirmationID = nil
         state.lastSubmissionSuccess = success
         state.submit = .succeeded
-        if recovery { state.recovery = .succeeded(attempt.id) }
+        if recovery {
+            state.recovery = .succeeded(attempt.id)
+        }
         refreshRecovery(&state)
         state.hasPendingMutationDelivery = true
         return .send(.delegate(.logged(
             date: success.date,
             slot: success.mealSlot,
             generation: state.sessionGeneration,
-            submission: success
+            submission: success,
         )))
     }
 
     private func applySettledFailure(
         _ failure: FoodDetailSubmitFailure,
         recovery: Bool,
-        state: inout State
+        state: inout State,
     ) -> Effect<Action> {
         var expireSession = false
         switch failure {
@@ -940,23 +990,33 @@ public struct FoodShow {
         case .unauthorized:
             let message = String(localized: "foodDetail.error.sessionExpired")
             state.submit = .failed(message)
-            if recovery { state.recovery = .failed(message) }
+            if recovery {
+                state.recovery = .failed(message)
+            }
             state.currentAttemptID = nil
             expireSession = true
         case let .uncertain(message):
             state.submit = .uncertain(message)
-            if recovery { state.recovery = .failed(message) }
+            if recovery {
+                state.recovery = .failed(message)
+            }
         case let .conflict(message):
             state.submit = .conflict(message)
-            if recovery { state.recovery = .conflicted(message) }
+            if recovery {
+                state.recovery = .conflicted(message)
+            }
         case let .rateLimited(retryAfter):
             _ = retryAfter
             let message = String(localized: "foodDetail.error.rateLimited")
             state.submit = .rateLimited(message)
-            if recovery { state.recovery = .failed(message) }
+            if recovery {
+                state.recovery = .failed(message)
+            }
         case let .failed(message):
             state.submit = .failed(message)
-            if recovery { state.recovery = .failed(message) }
+            if recovery {
+                state.recovery = .failed(message)
+            }
             state.currentAttemptID = nil
         }
         refreshRecovery(&state)
@@ -973,7 +1033,7 @@ public struct FoodShow {
         attempt: PendingLogSubmission,
         ownerAccountID: String,
         capturedBaseURL: URL?,
-        journal: FoodShow.JournalClient
+        journal: FoodShow.JournalClient,
     ) -> PendingLogSubmission? {
         switch failure {
         case .stale:
@@ -981,7 +1041,7 @@ public struct FoodShow {
         case .unauthorized:
             try? journal.markUncertain(
                 attempt.id, ownerAccountID, 401,
-                String(localized: "foodDetail.error.sessionExpired"), nil
+                String(localized: "foodDetail.error.sessionExpired"), nil,
             )
         case let .uncertain(message):
             try? journal.markUncertain(attempt.id, ownerAccountID, nil, message, nil)
@@ -990,12 +1050,13 @@ public struct FoodShow {
         case let .rateLimited(retryAfter):
             try? journal.markUncertain(
                 attempt.id, ownerAccountID, 429,
-                String(localized: "foodDetail.error.rateLimited"), retryAfter
+                String(localized: "foodDetail.error.rateLimited"), retryAfter,
             )
         case let .failed(message):
             if !attempt.baseURLString.isEmpty,
                let capturedBaseURL,
-               attempt.baseURLString != capturedBaseURL.absoluteString {
+               attempt.baseURLString != capturedBaseURL.absoluteString
+            {
                 try? journal.markUncertain(attempt.id, ownerAccountID, nil, message, nil)
             } else {
                 try? journal.markRejected(attempt.id, ownerAccountID, 400, message)
@@ -1041,7 +1102,8 @@ public struct FoodShow {
         var entries = journal.unresolved(state.accountID, state.foodID, state.originDate)
         if let id = state.currentAttemptID,
            let stored = journal.entry(id, state.accountID),
-           stored.state == .inFlight || stored.state == .uncertain || stored.state == .conflicted {
+           stored.state == .inFlight || stored.state == .uncertain || stored.state == .conflicted
+        {
             if !journal.isRetryBlocked(id) {
                 state.currentAttemptID = stored.id
                 if !entries.contains(where: { $0.id == stored.id }) {
@@ -1057,7 +1119,8 @@ public struct FoodShow {
             state.lastPendingIDs = ids
         }
         if let id = state.newSubmissionConfirmationID,
-           !entries.contains(where: { $0.id == id }) {
+           !entries.contains(where: { $0.id == id })
+        {
             state.newSubmissionConfirmationID = nil
         }
         state.pending = entries
@@ -1094,7 +1157,8 @@ public struct FoodShow {
     private func blockedDeletionMessage(_ entry: PendingLogSubmission) -> String {
         if entry.state == .invalidated,
            let stored = entry.lastMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !stored.isEmpty {
+           !stored.isEmpty
+        {
             return stored
         }
         return String(localized: "foodDetail.pending.invalidated")
@@ -1103,27 +1167,35 @@ public struct FoodShow {
     // MARK: - Error mapping
 
     private static func mapLoadError(_ error: Error) -> FoodDetailLoadFailure {
-        if error is RequestContextError { return .stale }
-        if isUnauthorizedFoodDetailError(error) { return .unauthorized }
+        if error is RequestContextError {
+            return .stale
+        }
+        if isUnauthorizedFoodDetailError(error) {
+            return .unauthorized
+        }
         return .message(foodDetailErrorMessage(error))
     }
 
     private static func mapSubmitError(_ error: Error) -> FoodDetailSubmitFailure {
-        if error is RequestContextError { return .stale }
-        if isUnauthorizedFoodDetailError(error) { return .unauthorized }
+        if error is RequestContextError {
+            return .stale
+        }
+        if isUnauthorizedFoodDetailError(error) {
+            return .unauthorized
+        }
         guard let serviceError = error as? FoodDetailServiceError else {
             return .uncertain(error.localizedDescription)
         }
         switch serviceError {
         case .unauthorized:
             return .unauthorized
-        case .failed(let message):
+        case let .failed(message):
             return .failed(message)
-        case .uncertain(let message):
+        case let .uncertain(message):
             return .uncertain(message)
-        case .conflict(let message):
+        case let .conflict(message):
             return .conflict(message)
-        case .rateLimited(let retryAfter):
+        case let .rateLimited(retryAfter):
             return .rateLimited(retryAfter)
         }
     }
@@ -1131,10 +1203,10 @@ public struct FoodShow {
     private static func storeFailureMessage(_ error: LogSubmissionStoreError) -> String {
         switch error {
         case .unreadableJournal:
-            return String(localized: "foodDetail.error.journalUnavailable")
+            String(localized: "foodDetail.error.journalUnavailable")
         case .missingEntry, .submissionInFlight, .invalidAccount, .invalidRequest,
              .bodyTooLarge, .tooManyEntries, .persistence:
-            return String(localized: "foodDetail.error.saveFailed")
+            String(localized: "foodDetail.error.saveFailed")
         }
     }
 
@@ -1148,16 +1220,18 @@ public struct FoodShow {
 
 private final class UncheckedJournal: @unchecked Sendable {
     let store: LogSubmissionStore
-    init(store: LogSubmissionStore) { self.store = store }
+    init(store: LogSubmissionStore) {
+        self.store = store
+    }
 }
 
-extension DependencyValues {
-    public var foodDetailClient: FoodShow.Client {
+public extension DependencyValues {
+    var foodDetailClient: FoodShow.Client {
         get { self[FoodDetailClientKey.self] }
         set { self[FoodDetailClientKey.self] = newValue }
     }
 
-    public var foodDetailJournalClient: FoodShow.JournalClient {
+    var foodDetailJournalClient: FoodShow.JournalClient {
         get { self[FoodDetailJournalClientKey.self] }
         set { self[FoodDetailJournalClientKey.self] = newValue }
     }
@@ -1168,22 +1242,24 @@ private enum FoodDetailClientKey: DependencyKey {
         fetchFood: { _, _ in throw FoodDetailServiceError.failed(String(localized: "foodDetail.error.saveFailed")) },
         fetchUnits: { _ in [] },
         lastUsed: { _, _, _, _ in nil },
-        createLog: { _, _ in throw FoodDetailServiceError.failed(String(localized: "foodDetail.error.saveFailed")) }
+        createLog: { _, _ in throw FoodDetailServiceError.failed(String(localized: "foodDetail.error.saveFailed")) },
     )
     static let testValue = liveValue
 }
 
 private enum FoodDetailJournalClientKey: DependencyKey {
-    // This synchronous journal seam is consumed by main-actor Store reductions.
+    /// This synchronous journal seam is consumed by main-actor Store reductions.
     static var liveValue: FoodShow.JournalClient {
         MainActor.assumeIsolated { .live(store: .shared) }
     }
-    static var testValue: FoodShow.JournalClient { liveValue }
+
+    static var testValue: FoodShow.JournalClient {
+        liveValue
+    }
 }
 
-
-extension FoodShow {
-    public struct Content: View {
+public extension FoodShow {
+    struct Content: View {
         @Bindable public var store: StoreOf<FoodShow>
         @FocusState private var focusedField: LogFormField?
         @SwiftUI.State private var discardCandidateID: String?
@@ -1212,59 +1288,69 @@ extension FoodShow {
                 }
             }
             .navigationTitle(store.displayName)
-    #if os(iOS)
-            // Only the view that owns the focused LogForm field contributes a
-            // keyboard Done, so an inactive host cannot add a duplicate. The
-            // action clears focus only: no binding or store/domain mutation.
-            .toolbar {
-                if focusedField != nil {
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button(String(localized: "library.common.done")) {
-                            focusedField = nil
+            #if os(iOS)
+                // Only the view that owns the focused LogForm field contributes a
+                // keyboard Done, so an inactive host cannot add a duplicate. The
+                // action clears focus only: no binding or store/domain mutation.
+                .toolbar {
+                    if focusedField != nil {
+                        ToolbarItemGroup(placement: .keyboard) {
+                            Spacer()
+                            Button(String(localized: "library.common.done")) {
+                                focusedField = nil
+                            }
+                            .accessibilityIdentifier("logForm.keyboard.done")
                         }
-                        .accessibilityIdentifier("logForm.keyboard.done")
                     }
                 }
-            }
-    #endif
-            // This detail is a pushed destination. The journal settles durably in
-            // the write effect, but the single `.logged` fanout is delivered only
-            // while this child scope is alive. Hide the native Back affordance for
-            // the in-flight window so UI-driven removal cannot race that delivery.
-            // Session teardown stays reducer-driven and is unaffected.
-            .navigationBarBackButtonHidden(store.isBusy)
-            .onAppear { store.send(.load) }
-            .alert(String(localized: "foodDetail.pending.discard.title"), isPresented: .init(
-                get: { discardCandidateID != nil },
-                set: { if !$0 { discardCandidateID = nil } }
-            )) {
-                Button(String(localized: "foodDetail.pending.discard.action"), role: .destructive) {
-                    if let id = discardCandidateID { store.send(.discardPending(id: id)) }
-                    discardCandidateID = nil
-                }
-                Button(String(localized: "diary.common.cancel"), role: .cancel) { discardCandidateID = nil }
-            }
-            .alert(String(localized: "foodDetail.pending.resolve.title"), isPresented: .init(
-                get: { store.requiresNewSubmissionConfirmation },
-                set: { if !$0 { store.send(.dismissPendingNotice) } }
-            )) {
-                Button(String(localized: "foodDetail.pending.resolve.retry")) {
-                    if let id = store.newSubmissionConfirmationID {
-                        store.send(.retryPending(id: id))
+            #endif
+                // This detail is a pushed destination. The journal settles durably in
+                // the write effect, but the single `.logged` fanout is delivered only
+                // while this child scope is alive. Hide the native Back affordance for
+                // the in-flight window so UI-driven removal cannot race that delivery.
+                // Session teardown stays reducer-driven and is unaffected.
+                .navigationBarBackButtonHidden(store.isBusy)
+                .onAppear { store.send(.load) }
+                .alert(String(localized: "foodDetail.pending.discard.title"), isPresented: .init(
+                    get: { discardCandidateID != nil },
+                    set: {
+                        if !$0 {
+                            discardCandidateID = nil
+                        }
+                    },
+                )) {
+                    Button(String(localized: "foodDetail.pending.discard.action"), role: .destructive) {
+                        if let id = discardCandidateID {
+                            store.send(.discardPending(id: id))
+                        }
+                        discardCandidateID = nil
                     }
+                    Button(String(localized: "diary.common.cancel"), role: .cancel) { discardCandidateID = nil }
                 }
-                .accessibilityIdentifier("foodDetail.pending.resolve.retry")
-                Button(String(localized: "foodDetail.pending.resolve.new")) {
-                    store.send(.submitConfirmedNew)
+                .alert(String(localized: "foodDetail.pending.resolve.title"), isPresented: .init(
+                    get: { store.requiresNewSubmissionConfirmation },
+                    set: {
+                        if !$0 {
+                            store.send(.dismissPendingNotice)
+                        }
+                    },
+                )) {
+                    Button(String(localized: "foodDetail.pending.resolve.retry")) {
+                        if let id = store.newSubmissionConfirmationID {
+                            store.send(.retryPending(id: id))
+                        }
+                    }
+                    .accessibilityIdentifier("foodDetail.pending.resolve.retry")
+                    Button(String(localized: "foodDetail.pending.resolve.new")) {
+                        store.send(.submitConfirmedNew)
+                    }
+                    .accessibilityIdentifier("foodDetail.pending.resolve.new")
                 }
-                .accessibilityIdentifier("foodDetail.pending.resolve.new")
-            }
         }
 
         @ViewBuilder
         private var content: some View {
-            if !store.visiblePending.isEmpty && !store.hidesPendingNotice {
+            if !store.visiblePending.isEmpty, !store.hidesPendingNotice {
                 recoverySection
             }
             if let notice = store.lastUsedNotice {
@@ -1284,24 +1370,24 @@ extension FoodShow {
                 FoodLogForm(
                     amount: Binding(
                         get: { store.amount },
-                        set: { store.send(.amountChanged($0)) }
+                        set: { store.send(.amountChanged($0)) },
                     ),
                     unit: Binding(
                         get: { store.unit },
-                        set: { store.send(.unitChanged($0)) }
+                        set: { store.send(.unitChanged($0)) },
                     ),
                     units: store.availableUnits,
                     mealSlot: Binding(
                         get: { store.mealSlot },
-                        set: { store.send(.mealSlotChanged($0)) }
+                        set: { store.send(.mealSlotChanged($0)) },
                     ),
                     notes: Binding(
                         get: { store.notes },
-                        set: { store.send(.notesChanged($0)) }
+                        set: { store.send(.notesChanged($0)) },
                     ),
                     focusedField: $focusedField,
                     validationMessage: store.amountValidationMessage,
-                    isSubmitting: store.isSubmitting
+                    isSubmitting: store.isSubmitting,
                 )
                 .disabled(!store.isFormEditable)
             } header: {
@@ -1330,7 +1416,7 @@ extension FoodShow {
                             id: $0.code,
                             name: logNutritionLabel(for: $0.code),
                             amount: $0.amount,
-                            unit: $0.unit
+                            unit: $0.unit,
                         )
                     })
                 } header: {
@@ -1369,7 +1455,7 @@ extension FoodShow {
                 .accessibilityLabel(
                     store.isBusy
                         ? String(localized: "foodDetail.logging")
-                        : String(localized: "foodDetail.log")
+                        : String(localized: "foodDetail.log"),
                 )
             }
         }
@@ -1412,7 +1498,6 @@ extension FoodShow {
             .accessibilityIdentifier("foodDetail.pending.notice")
         }
 
-        @ViewBuilder
         private func liveNutrition(_ summary: LogNutritionSummary) -> some View {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                 ForEach([

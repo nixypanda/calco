@@ -7,7 +7,7 @@ public protocol AssistantServicing: Sendable {
     func assistantStatus() async throws -> AssistantStatus
     func requestDraft(
         purpose: AssistantDraftPurpose,
-        conversation: AssistantConversation
+        conversation: AssistantConversation,
     ) async throws -> AssistantDraftTurn
 }
 

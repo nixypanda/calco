@@ -1,6 +1,5 @@
-import XCTest
-
 @testable import CalCo
+import XCTest
 
 final class LogCreateRequestBuilderTests: XCTestCase {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
@@ -9,7 +8,7 @@ final class LogCreateRequestBuilderTests: XCTestCase {
     private func prepare(notes: String?) throws -> (
         draft: LogSubmissionDraft,
         request: FoodLogCreateRequest,
-        body: Data
+        body: Data,
     ) {
         try LogCreateRequestBuilder.prepare(
             foodID: "food-1",
@@ -21,7 +20,7 @@ final class LogCreateRequestBuilderTests: XCTestCase {
             notes: notes,
             timeZoneIdentifier: "America/New_York",
             baseURL: URL(string: "https://calco.example.com")!,
-            idempotencyKey: key
+            idempotencyKey: key,
         )
     }
 
@@ -36,7 +35,7 @@ final class LogCreateRequestBuilderTests: XCTestCase {
     func testBodyEmbedsTheSameKeyAndRequestCarriesExactBytes() throws {
         let prepared = try prepare(notes: "note")
         let object = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: prepared.body) as? [String: Any]
+            JSONSerialization.jsonObject(with: prepared.body) as? [String: Any],
         )
 
         XCTAssertEqual(object["idempotency_key"] as? String, key)
@@ -44,7 +43,7 @@ final class LogCreateRequestBuilderTests: XCTestCase {
         XCTAssertEqual(prepared.request.encodedBody, prepared.body)
         XCTAssertEqual(
             prepared.request.baseURLString,
-            "https://calco.example.com"
+            "https://calco.example.com",
         )
     }
 
@@ -75,8 +74,8 @@ final class LogCreateRequestBuilderTests: XCTestCase {
                     notes: nil,
                     timeZoneIdentifier: "UTC",
                     baseURL: nil,
-                    idempotencyKey: key
-                )
+                    idempotencyKey: key,
+                ),
             )
         }
     }

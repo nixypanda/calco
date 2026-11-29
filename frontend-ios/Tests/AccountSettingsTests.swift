@@ -1,8 +1,7 @@
+@testable import CalCo
 import ComposableArchitecture
 import Dependencies
 import XCTest
-
-@testable import CalCo
 
 /// Migration of the retired `AccountSettingsViewModel` harness (C deleted the
 /// VM/view). Every safety scenario is now driven through `SettingsApiKeys`
@@ -29,7 +28,7 @@ final class AccountSettingsTests: XCTestCase {
         CreatedAPIKey(
             key: APIKey(id: "key-2", name: "New key", tokenHint: "1234…9876",
                         scope: .readWrite, createdAt: "2026-11-26T00:00:00Z"),
-            secret: APIKeySecret(value: "super-secret-value")
+            secret: APIKeySecret(value: "super-secret-value"),
         )
     }
 
@@ -50,26 +49,36 @@ final class AccountSettingsTests: XCTestCase {
         copyCalls: LockIsolated<[(String, String, UInt64)]>? = nil,
         listGate: AsyncGate? = nil,
         createGate: AsyncGate? = nil,
-        isCurrent: @escaping @Sendable (String, UInt64) -> Bool = { _, _ in true }
+        isCurrent: @escaping @Sendable (String, UInt64) -> Bool = { _, _ in true },
     ) -> APIKeyClient {
-        let created = self.created
+        let created = created
         return APIKeyClient(
             listKeys: { _ in
-                if let listGate { await listGate.wait() }
-                if let listError { throw listError }
+                if let listGate {
+                    await listGate.wait()
+                }
+                if let listError {
+                    throw listError
+                }
                 return keys
             },
             createKey: { model, context in
                 createCalls?.withValue { $0 += 1 }
                 createNames?.withValue { $0.append(model.name) }
                 _ = context
-                if let createError { throw createError }
-                if let createGate { await createGate.wait() }
+                if let createError {
+                    throw createError
+                }
+                if let createGate {
+                    await createGate.wait()
+                }
                 return created
             },
             revokeKey: { id, _ in
                 revokeCalls?.withValue { $0.append(id) }
-                if let revokeError { throw revokeError }
+                if let revokeError {
+                    throw revokeError
+                }
             },
             copySecret: { secret, accountID, generation in
                 copyCalls?.withValue { $0.append((secret, accountID, generation)) }
@@ -77,7 +86,7 @@ final class AccountSettingsTests: XCTestCase {
             },
             clearSecret: { receipt in cleared?.withValue { $0.append(receipt) } },
             now: { self.now },
-            isCurrentSession: isCurrent
+            isCurrentSession: isCurrent,
         )
     }
 
@@ -98,7 +107,7 @@ final class AccountSettingsTests: XCTestCase {
             $0.listPhase = .loading
             $0.activeListRequestID = UUID(0)
         }
-        await store.send(.keysReceived(context: request(UUID(9)), keys: [self.key]))
+        await store.send(.keysReceived(context: request(UUID(9)), keys: [key]))
         XCTAssertEqual(store.state.listPhase.keys, [])
         await gate.open()
         await store.receive({ action in
@@ -117,8 +126,8 @@ final class AccountSettingsTests: XCTestCase {
     func testAccountUncertainCreateMetadataFailureKeepsFormAndRetriesOnlyMetadata() async {
         let createCalls = LockIsolated(0)
         var initial = state
-        initial.keys = [self.key]
-        initial.listPhase = .loaded([self.key])
+        initial.keys = [key]
+        initial.listPhase = .loaded([key])
         initial.isCreatePresented = true
         initial.draftName = "CI"
         let store = TestStore(initialState: initial) {
@@ -128,7 +137,7 @@ final class AccountSettingsTests: XCTestCase {
                 keys: [self.key],
                 listError: APIKeyServiceError.networkUnavailable,
                 createError: APIKeyServiceError.networkUnavailable,
-                createCalls: createCalls
+                createCalls: createCalls,
             )
             $0.uuid = .incrementing
         }
@@ -175,7 +184,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.isCreatePresented = true
         initial.draftName = "CI"
         let shouldFail = LockedBool(true)
-        let created = self.created
+        let created = created
         let store = TestStore(initialState: initial) {
             SettingsApiKeys()
         } withDependencies: {
@@ -185,14 +194,16 @@ final class AccountSettingsTests: XCTestCase {
                     createCalls.withValue { $0 += 1 }
                     // A definitive rejection is retryable; `.server` is an
                     // ambiguous transport failure and must NOT be retried.
-                    if shouldFail.current { throw APIKeyServiceError.rejected("busy") }
+                    if shouldFail.current {
+                        throw APIKeyServiceError.rejected("busy")
+                    }
                     return created
                 },
                 revokeKey: { _, _ in },
                 copySecret: { _, _, _ in nil },
                 clearSecret: { _ in },
                 now: { self.now },
-                isCurrentSession: { _, _ in true }
+                isCurrentSession: { _, _ in true },
             )
             $0.uuid = .incrementing
         }
@@ -322,7 +333,7 @@ final class AccountSettingsTests: XCTestCase {
         var initial = state
         initial.isCreatePresented = true
         initial.draftName = "CI"
-        initial.listPhase = .loaded([self.key])
+        initial.listPhase = .loaded([key])
         let store = TestStore(initialState: initial) {
             SettingsApiKeys()
         } withDependencies: {
@@ -425,8 +436,8 @@ final class AccountSettingsTests: XCTestCase {
         let receipt = APIKeyClipboardReceipt(changeCount: 9)
         let cleared = LockIsolated<[APIKeyClipboardReceipt]>([])
         var initial = state
-        initial.keys = [self.key]
-        initial.listPhase = .loaded([self.key])
+        initial.keys = [key]
+        initial.listPhase = .loaded([key])
         initial.createdKey = created
         initial.clipboardReceipt = receipt
         initial.copyState = .copied
@@ -467,8 +478,8 @@ final class AccountSettingsTests: XCTestCase {
     /// Old `testHeldPostAccountSwitchKeepsOldAccountClearedAndAllowsFreshCreate`
     /// and `testAccountChangeDuringCreateIgnoresLateSecret`.
     func testAccountLateSecretFromOldAccountIsIgnored() async {
-        let generation = self.generation
-        let created = self.created
+        let generation = generation
+        let created = created
         // Hold the genuine POST reply; inject a late secret attributed to a
         // different account while it is in flight, then release the real reply.
         let gate = AsyncGate()
@@ -489,7 +500,7 @@ final class AccountSettingsTests: XCTestCase {
             $0.hasAttemptedCreate = true
         }
         let oldAccountContext = APIKeyRequestContext(
-            accountID: "acct-6", generation: generation, requestID: UUID(0)
+            accountID: "acct-6", generation: generation, requestID: UUID(0),
         )
         await store.send(.createReceived(context: oldAccountContext, created: created))
         XCTAssertNil(store.state.createdKey)
@@ -526,7 +537,7 @@ final class AccountSettingsTests: XCTestCase {
             SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(
-                createGate: gate, isCurrent: { _, _ in current.current }
+                createGate: gate, isCurrent: { _, _ in current.current },
             )
             $0.uuid = .incrementing
         }
@@ -549,8 +560,8 @@ final class AccountSettingsTests: XCTestCase {
     func testAccountRevokeRequiresExplicitConfirmation() async {
         let revokeCalls = LockIsolated<[String]>([])
         var initial = state
-        initial.keys = [self.key]
-        initial.listPhase = .loaded([self.key])
+        initial.keys = [key]
+        initial.listPhase = .loaded([key])
         let store = TestStore(initialState: initial) {
             SettingsApiKeys()
         } withDependencies: {
@@ -592,8 +603,8 @@ final class AccountSettingsTests: XCTestCase {
     /// Old `testRevokeFailureKeepsKeyAndShowsError`.
     func testAccountRevokeFailureKeepsKeyAndShowsError() async {
         var initial = state
-        initial.keys = [self.key]
-        initial.listPhase = .loaded([self.key])
+        initial.keys = [key]
+        initial.listPhase = .loaded([key])
         initial.revokeTarget = key
         let store = TestStore(initialState: initial) {
             SettingsApiKeys()
@@ -616,13 +627,13 @@ final class AccountSettingsTests: XCTestCase {
             $0.revokingKeyID = nil
             $0.revokeState = .failed(String(localized: "apiKeys.error.server"))
         }
-        XCTAssertEqual(store.state.keys, [self.key])
+        XCTAssertEqual(store.state.keys, [key])
     }
 
     /// Old `testActiveKeyLimitDisablesCreateButExpiredKeysDoNot`.
     func testAccountActiveKeyLimitCountsOnlyUnexpiredKeys() {
         var initial = state
-        initial.keys = (0..<10).map { index in
+        initial.keys = (0 ..< 10).map { index in
             APIKey(id: "key-\(index)", name: "Key \(index)", tokenHint: "abcd",
                    scope: .read, createdAt: "2026-11-01T00:00:00Z")
         }
@@ -667,7 +678,10 @@ final class AccountSettingsTests: XCTestCase {
 private final class LockedBool: @unchecked Sendable {
     private let lock = NSLock()
     private var value: Bool
-    init(_ value: Bool) { self.value = value }
+    init(_ value: Bool) {
+        self.value = value
+    }
+
     var current: Bool {
         get { lock.withLock { value } }
         set { lock.withLock { value = newValue } }

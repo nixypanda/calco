@@ -11,7 +11,7 @@ public struct NutritionDetailsReportContent: View {
     public init(
         report: NutritionDetailsReport,
         expandedCodes: Set<String>,
-        onToggle: @escaping (String) -> Void
+        onToggle: @escaping (String) -> Void,
     ) {
         self.report = report
         self.expandedCodes = expandedCodes
@@ -24,7 +24,7 @@ public struct NutritionDetailsReportContent: View {
             overviewSection(report)
             ForEach(
                 NutritionDetailsSection.allCases.filter { $0 != .overview },
-                id: \.self
+                id: \.self,
             ) { section in
                 nutrientSection(section, report: report)
             }
@@ -38,7 +38,7 @@ public struct NutritionDetailsReportContent: View {
             Image(
                 systemName: isWarning
                     ? "exclamationmark.triangle.fill"
-                    : "info.circle.fill"
+                    : "info.circle.fill",
             )
             .foregroundStyle(isWarning ? Color.orange : Color.blue)
             .accessibilityHidden(true)
@@ -51,7 +51,7 @@ public struct NutritionDetailsReportContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             (isWarning ? Color.orange : Color.blue).opacity(0.1),
-            in: RoundedRectangle(cornerRadius: 12)
+            in: RoundedRectangle(cornerRadius: 12),
         )
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("nutrition.coverage")
@@ -74,10 +74,10 @@ public struct NutritionDetailsReportContent: View {
 
     private func overviewAccessibilityLabel(
         _ nutrient: NutritionDetailsNutrient,
-        caption: String?
+        caption: String?,
     ) -> String {
         let amount = NutritionDetailsCopy.accessibilityAmountDisplay(
-            nutrient.overviewAmountDisplay
+            nutrient.overviewAmountDisplay,
         )
         guard let caption else { return "\(nutrient.name), \(amount)" }
         return "\(nutrient.name), \(amount), \(caption)"
@@ -85,7 +85,7 @@ public struct NutritionDetailsReportContent: View {
 
     private func nutrientSection(
         _ section: NutritionDetailsSection,
-        report: NutritionDetailsReport
+        report: NutritionDetailsReport,
     ) -> some View {
         let nutrients = report.nutrients(in: section)
         return GroupBox {
@@ -114,7 +114,7 @@ public struct NutritionDetailsReportContent: View {
     /// rather than aligning the trailing edge of combined "amount unit" labels.
     private func nutrientTable(
         _ nutrients: [NutritionDetailsNutrient],
-        overview: Bool = false
+        overview: Bool = false,
     ) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
             ForEach(nutrients, id: \.code) { nutrient in
@@ -127,15 +127,15 @@ public struct NutritionDetailsReportContent: View {
                             overview
                                 ? overviewAccessibilityLabel(
                                     nutrient,
-                                    caption: NutritionDetailsCopy.overviewCaption(for: nutrient.coverage)
+                                    caption: NutritionDetailsCopy.overviewCaption(for: nutrient.coverage),
                                 )
                                 : "\(nutrient.name), "
-                                    + NutritionDetailsCopy.accessibilityAmountDisplay(display)
+                                + NutritionDetailsCopy.accessibilityAmountDisplay(display),
                         )
                         .accessibilityIdentifier(
                             overview
                                 ? "nutrition.overview.\(nutrient.code)"
-                                : "nutrition.amount.\(nutrient.code)"
+                                : "nutrition.amount.\(nutrient.code)",
                         )
                     Text(NutritionDetailsCopy.amountDisplay(display, includeUnit: false))
                         .monospacedDigit()
@@ -189,8 +189,8 @@ public struct NutritionDetailsReportContent: View {
                     if newValue != expandedCodes.contains(nutrient.code) {
                         onToggle(nutrient.code)
                     }
-                }
-            )
+                },
+            ),
         ) {
             Text(NutritionDetailsCopy.advice(for: nutrient.code))
                 .font(.footnote)
@@ -200,7 +200,7 @@ public struct NutritionDetailsReportContent: View {
                 .padding(10)
                 .background(
                     Color.secondary.opacity(0.07),
-                    in: RoundedRectangle(cornerRadius: 8)
+                    in: RoundedRectangle(cornerRadius: 8),
                 )
                 .accessibilityIdentifier("nutrition.advice.\(nutrient.code)")
         } label: {
@@ -228,17 +228,17 @@ public struct NutritionDetailsReportContent: View {
 
     private func progressView(
         _ nutrient: NutritionDetailsNutrient,
-        percent: Double
+        percent: Double,
     ) -> some View {
         ProgressView(
-            value: min(max(percent / 100, 0), 1)
+            value: min(max(percent / 100, 0), 1),
         )
         .tint(progressColor(nutrient))
         .accessibilityLabel(
-            "\(nutrient.name), \(NutritionDetailsCopy.progressLabel)"
+            "\(nutrient.name), \(NutritionDetailsCopy.progressLabel)",
         )
         .accessibilityValue(
-            NutritionDetailsCopy.progressAccessibility(percent: percent)
+            NutritionDetailsCopy.progressAccessibility(percent: percent),
         )
         .accessibilityIdentifier("nutrition.progress.\(nutrient.code)")
     }
@@ -247,7 +247,7 @@ public struct NutritionDetailsReportContent: View {
     private func guidanceView(_ nutrient: NutritionDetailsNutrient) -> some View {
         let guidance = NutritionDetailsCopy.guidance(
             nutrient.guidance,
-            unit: nutrient.unit
+            unit: nutrient.unit,
         )
         let color = guidanceColor(nutrient)
 
@@ -295,7 +295,8 @@ public struct NutritionDetailsReportContent: View {
             return .red
         }
         if nutrient.coverage == .complete,
-           nutrient.status == .metReference || nutrient.status == .withinLimit {
+           nutrient.status == .metReference || nutrient.status == .withinLimit
+        {
             return .green
         }
         return .accentColor
@@ -306,7 +307,8 @@ public struct NutritionDetailsReportContent: View {
             return .red
         }
         if nutrient.coverage == .complete,
-           nutrient.status == .metReference || nutrient.status == .withinLimit {
+           nutrient.status == .metReference || nutrient.status == .withinLimit
+        {
             return .green
         }
         return .secondary
@@ -326,7 +328,7 @@ public struct NutritionDetailsReportContent: View {
                     Link(destination: url) {
                         Label(
                             NutritionDetailsCopy.viewReferenceSource,
-                            systemImage: "arrow.up.right.square"
+                            systemImage: "arrow.up.right.square",
                         )
                     }
                     .accessibilityIdentifier("nutrition.reference.source")
@@ -350,7 +352,8 @@ public struct NutritionDetailsReportContent: View {
               let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(),
               scheme == "https" || scheme == "http",
-              url.host != nil else {
+              url.host != nil
+        else {
             return nil
         }
         return url

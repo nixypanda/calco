@@ -1,7 +1,6 @@
+@testable import CalCo
 import ComposableArchitecture
 import XCTest
-
-@testable import CalCo
 
 /// Migration of the retired `AdHocLogViewModel` safety regressions. The
 /// per-100g truth invariant is retargeted to `FoodLogCreateAdHoc` below; the
@@ -24,16 +23,16 @@ final class SafetyRepairRegressionTests: XCTestCase {
                 .init(code: "CARBS_G", amountPer100g: "10"),
                 .init(code: "FAT_G", amountPer100g: "2"),
             ],
-            servings: [.init(unit: "plate", gramsPerUnit: "350")]
+            servings: [.init(unit: "plate", gramsPerUnit: "350")],
         )
         return try AssistantReviewedDraft(
             purpose: .adHocLog,
             assistantMessage: "draft",
             draft: payload,
             suggestedLog: AssistantSuggestedLog(
-                amount: "1", unit: "plate", totalWeightGrams: "350"
+                amount: "1", unit: "plate", totalWeightGrams: "350",
             ),
-            warnings: []
+            warnings: [],
         )
     }
 
@@ -48,8 +47,8 @@ final class SafetyRepairRegressionTests: XCTestCase {
                 today: date,
                 logContext: LibraryLogContext(date: date, mealSlot: .lunch),
                 presentationID: presentationID,
-                assistantDraft: draft
-            )
+                assistantDraft: draft,
+            ),
         ) {
             FoodLogCreateAdHoc()
         } withDependencies: {
@@ -59,10 +58,10 @@ final class SafetyRepairRegressionTests: XCTestCase {
                 create: { _, _ in "new-food" },
                 log: LibraryLogClient(
                     submit: { _, _, _, _, _, completion in completion(.success([])) },
-                    isCurrentOwner: { _, _ in true }
+                    isCurrentOwner: { _, _ in true },
                 ),
                 timeZoneIdentifier: { "Asia/Kolkata" },
-                makeID: { "safety-review" }
+                makeID: { "safety-review" },
             )
             $0.uuid = .incrementing
         }
@@ -80,12 +79,12 @@ final class SafetyRepairRegressionTests: XCTestCase {
             context: RequestContext(
                 accountID: accountID,
                 generation: generation,
-                presentationID: presentationID
+                presentationID: presentationID,
             ),
             result: .success(FoodLogCreateAdHoc.LoadPayload(
                 definitions: definitions,
-                units: [ProductUnit(code: "g", name: "Gram", kind: "mass")]
-            ))
+                units: [ProductUnit(code: "g", name: "Gram", kind: "mass")],
+            )),
         )) {
             $0.loadRequestID = nil
             $0.loadPhase = .loaded
@@ -101,7 +100,7 @@ final class SafetyRepairRegressionTests: XCTestCase {
                     NutrientAmountValue(code: "PROTEIN_G", amount: "14", unit: "g"),
                     NutrientAmountValue(code: "CARBS_G", amount: "35", unit: "g"),
                     NutrientAmountValue(code: "FAT_G", amount: "7", unit: "g"),
-                ]
+                ],
             )
             $0.name = "Curry"
             $0.brand = ""

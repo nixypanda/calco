@@ -1,6 +1,5 @@
 import Foundation
 
-
 public struct DiaryLog: Equatable, Identifiable, Sendable {
     public let id: String
     public let mealSlot: MealSlot?
@@ -33,7 +32,7 @@ public struct DiaryLog: Equatable, Identifiable, Sendable {
         notes: String? = nil,
         brand: String? = nil,
         itemReference: ItemReference? = nil,
-        logItem: LogSubmissionItem? = nil
+        logItem: LogSubmissionItem? = nil,
     ) {
         self.id = id
         self.mealSlot = mealSlot
@@ -56,7 +55,9 @@ public struct DiaryLog: Equatable, Identifiable, Sendable {
 
     /// Full typed identity, falling back to the legacy product/meal reference.
     public var submissionItem: LogSubmissionItem? {
-        if let logItem { return logItem }
+        if let logItem {
+            return logItem
+        }
         guard let itemReference else { return nil }
         switch itemReference.itemType {
         case .product: return .product(id: itemReference.id)
@@ -75,7 +76,7 @@ public struct DiaryGoalTargets: Equatable, Sendable {
         calorieTarget: Double = 0,
         proteinTargetG: Double = 0,
         carbsTargetG: Double = 0,
-        fatTargetG: Double = 0
+        fatTargetG: Double = 0,
     ) {
         self.calorieTarget = calorieTarget
         self.proteinTargetG = proteinTargetG
@@ -106,7 +107,7 @@ public struct DiaryDaySnapshot: Equatable, Sendable {
         date: LocalDiaryDate,
         logs: [DiaryLog] = [],
         goal: DiaryGoalTargets = DiaryGoalTargets(),
-        prefs: DiaryPrefs = DiaryPrefs()
+        prefs: DiaryPrefs = DiaryPrefs(),
     ) {
         self.date = date
         self.logs = logs
@@ -147,7 +148,8 @@ public struct DiaryLatestReview: Equatable, Identifiable, Sendable {
         for item in items {
             guard let quantity = item.quantity,
                   positiveAmount(quantity.amount) != nil,
-                  let submissionItem = item.submissionItem else {
+                  let submissionItem = item.submissionItem
+            else {
                 return nil
             }
             drafts.append(
@@ -158,8 +160,8 @@ public struct DiaryLatestReview: Equatable, Identifiable, Sendable {
                     amount: quantity.amount,
                     unit: quantity.unit,
                     notes: item.notes,
-                    timeZone: timeZone
-                )
+                    timeZone: timeZone,
+                ),
             )
         }
         return drafts.isEmpty ? nil : drafts
@@ -173,7 +175,6 @@ public enum DiaryServiceError: Error, Equatable, Sendable {
     case server(String)
     case unknown
 }
-
 
 public protocol DiaryServicing: Sendable {
     func fetchDiary(for date: LocalDiaryDate) async throws -> DiaryDaySnapshot
@@ -189,23 +190,34 @@ public protocol DiaryServicing: Sendable {
     /// to none so existing lightweight fakes keep compiling.
     func latestSlots(
         before date: LocalDiaryDate,
-        lookbackDays: Int
+        lookbackDays: Int,
     ) async throws -> [DiaryLatestSlot]
 }
 
 public extension DiaryServicing {
-    func getLog(id: String) async throws -> DiaryLog { throw DiaryServiceError.unknown }
-    func fetchUnits() async throws -> [FoodUnit] { [] }
-    func updateLog(id: String, request: UpdateLogRequest) async throws -> DiaryLog {
+    func getLog(id _: String) async throws -> DiaryLog {
         throw DiaryServiceError.unknown
     }
-    func deleteLog(id: String) async throws { throw DiaryServiceError.unknown }
-    func latestSlots(
-        before date: LocalDiaryDate,
-        lookbackDays: Int
-    ) async throws -> [DiaryLatestSlot] { [] }
-}
 
+    func fetchUnits() async throws -> [FoodUnit] {
+        []
+    }
+
+    func updateLog(id _: String, request _: UpdateLogRequest) async throws -> DiaryLog {
+        throw DiaryServiceError.unknown
+    }
+
+    func deleteLog(id _: String) async throws {
+        throw DiaryServiceError.unknown
+    }
+
+    func latestSlots(
+        before _: LocalDiaryDate,
+        lookbackDays _: Int,
+    ) async throws -> [DiaryLatestSlot] {
+        []
+    }
+}
 
 public func isUnauthorizedDiaryError(_ error: Error) -> Bool {
     if let serviceError = error as? DiaryServiceError {
@@ -238,7 +250,7 @@ public func diaryErrorMessage(_ error: Error) -> String {
             return generic
         case .networkUnavailable:
             return String(localized: "diary.error.network")
-        case .server(let message):
+        case let .server(message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? generic : trimmed
         case .unknown:
@@ -272,7 +284,6 @@ public func diaryErrorMessage(_ error: Error) -> String {
     return generic
 }
 
-
 public enum DiaryValueFormat {
     public static func amount(_ value: Double) -> String {
         guard value.isFinite else { return "—" }
@@ -298,9 +309,9 @@ public enum DiaryMacroKind: String, Sendable {
     /// Full localized name used in wide layouts and always for VoiceOver.
     public var fullLabel: String {
         switch self {
-        case .protein: return String(localized: "diary.macro.protein")
-        case .carbs: return String(localized: "diary.macro.carbs")
-        case .fat: return String(localized: "diary.macro.fat")
+        case .protein: String(localized: "diary.macro.protein")
+        case .carbs: String(localized: "diary.macro.carbs")
+        case .fat: String(localized: "diary.macro.fat")
         }
     }
 
@@ -308,7 +319,7 @@ public enum DiaryMacroKind: String, Sendable {
     /// the displayed value, even when the visual column uses a short glyph.
     public func voiceOverLabel(
         progress: DiaryGoalProgress,
-        mode: DiaryMacroDisplayMode
+        mode: DiaryMacroDisplayMode,
     ) -> String {
         "\(fullLabel), \(DiaryMacroDisplay.text(for: progress, mode: mode))"
     }
@@ -342,7 +353,7 @@ public struct DiaryMutationNotice: Equatable, Sendable {
             }
             return String(
                 format: String(localized: "diary.mutation.deleted.blockedPending"),
-                blockedPendingCount
+                blockedPendingCount,
             )
         }
     }
@@ -386,12 +397,11 @@ public struct DiaryGoalProgress: Equatable, Sendable {
     }
 }
 
-
 extension LocalDiaryDate {
     public func addingDays(_ days: Int) -> LocalDiaryDate {
-        var year = self.year
-        var month = self.month
-        var day = self.day + days
+        var year = year
+        var month = month
+        var day = day + days
         while day > Self.daysInMonth(year: year, month: month) {
             day -= Self.daysInMonth(year: year, month: month)
             month += 1
@@ -413,9 +423,9 @@ extension LocalDiaryDate {
 
     fileprivate static func daysInMonth(year: Int, month: Int) -> Int {
         switch month {
-        case 2: return isLeapYear(year) ? 29 : 28
-        case 4, 6, 9, 11: return 30
-        default: return 31
+        case 2: isLeapYear(year) ? 29 : 28
+        case 4, 6, 9, 11: 30
+        default: 31
         }
     }
 
@@ -426,13 +436,18 @@ extension LocalDiaryDate {
 
 extension LocalDiaryDate: Comparable {
     public static func < (lhs: LocalDiaryDate, rhs: LocalDiaryDate) -> Bool {
-        if lhs.year != rhs.year { return lhs.year < rhs.year }
-        if lhs.month != rhs.month { return lhs.month < rhs.month }
+        if lhs.year != rhs.year {
+            return lhs.year < rhs.year
+        }
+        if lhs.month != rhs.month {
+            return lhs.month < rhs.month
+        }
         return lhs.day < rhs.day
     }
 }
 
 // MARK: - Calendar picker bridge
+
 //
 // Date-only values are represented at local noon so daylight-saving transitions
 // cannot shift the day when a `DatePicker` hands a `Date` back.
@@ -445,7 +460,7 @@ public enum DiaryDateConversion {
             year: day.year,
             month: day.month,
             day: day.day,
-            hour: 12
+            hour: 12,
         )
         return components.date
     }
@@ -496,7 +511,7 @@ public extension LocalDiaryDate {
                 .weekday(.wide)
                 .month(.wide)
                 .day(.defaultDigits)
-                .locale(locale)
+                .locale(locale),
         )
     }
 }

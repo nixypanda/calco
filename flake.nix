@@ -77,6 +77,9 @@
               elmPackages.elm-review
               elmPackages.elm-test
 
+              # Native frontend formatting (Nick Lockwood's SwiftFormat)
+              swiftformat
+
               # Tools
               just
               docker-compose

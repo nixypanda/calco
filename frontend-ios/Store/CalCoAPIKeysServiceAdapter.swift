@@ -57,7 +57,7 @@ public struct CalCoAPIKeysServiceAdapter: APIKeyServicing {
             return .cancelled
         case .rateLimited:
             return .rateLimited
-        case .badStatus(let statusCode, let payload):
+        case let .badStatus(statusCode, payload):
             switch payload.code {
             case "unauthorized", "session_expired", "session_not_found", "session_revoked":
                 return .unauthorized
@@ -74,7 +74,7 @@ public struct CalCoAPIKeysServiceAdapter: APIKeyServicing {
                     // committed. Preserve it as an ambiguous server failure.
                     return .server(message ?? "server_error")
                 }
-                if (400..<500).contains(statusCode) {
+                if (400 ..< 500).contains(statusCode) {
                     return .rejected(message ?? "request_rejected")
                 }
                 return .server(message ?? "server_error")

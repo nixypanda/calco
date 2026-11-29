@@ -17,7 +17,7 @@ public struct DiaryMutationFanoutPlan: Sendable {
     public static func make(
         delivery: DiaryMutationDelivery,
         visibleDate: LocalDiaryDate?,
-        sessionGeneration: UInt64
+        sessionGeneration: UInt64,
     ) -> DiaryMutationFanoutPlan? {
         // A stale delivery can never refresh or mutate a newer session.
         guard delivery.generation == sessionGeneration else { return nil }
@@ -30,7 +30,7 @@ public struct DiaryMutationFanoutPlan: Sendable {
             // below then issues exactly one authoritative GET.
             actions.append(.diary(.diary(.invalidateCachedDay(
                 generation: delivery.generation,
-                date: editor.date
+                date: editor.date,
             ))))
             // Editor writes apply on their captured date regardless of what is
             // visible; the read and notice are visible-gated only.
@@ -40,13 +40,13 @@ public struct DiaryMutationFanoutPlan: Sendable {
                     generation: delivery.generation,
                     log: log,
                     replacingID: originalID,
-                    onDate: date
+                    onDate: date,
                 ))))
             case let .deleted(id, date, _):
                 actions.append(.diary(.diary(.applyDeletedLog(
                     generation: delivery.generation,
                     id: id,
-                    onDate: date
+                    onDate: date,
                 ))))
             }
             let isVisible = visibleDate == editor.date
@@ -56,7 +56,7 @@ public struct DiaryMutationFanoutPlan: Sendable {
                 actions.append(.diary(.diary(.queueMutationNotice(
                     generation: delivery.generation,
                     date: editor.date,
-                    notice: editor.notice
+                    notice: editor.notice,
                 ))))
                 actions.append(.diary(.diary(.refresh)))
             }
@@ -65,7 +65,7 @@ public struct DiaryMutationFanoutPlan: Sendable {
                 affectedDates: delivery.affectedDates,
                 actions: actions,
                 invalidatesLatestSuggestions: true,
-                refreshesVisibleDate: isVisible
+                refreshesVisibleDate: isVisible,
             )
         }
 
@@ -80,7 +80,7 @@ public struct DiaryMutationFanoutPlan: Sendable {
             // fetch; the visible date gets exactly one authoritative GET below.
             actions.append(.diary(.diary(.invalidateCachedDay(
                 generation: delivery.generation,
-                date: date
+                date: date,
             ))))
             let converted = delivery.logs.compactMap { log -> DiaryLog? in
                 guard log.logDate == date, !log.id.isEmpty else { return nil }
@@ -93,7 +93,7 @@ public struct DiaryMutationFanoutPlan: Sendable {
                     generation: delivery.generation,
                     log: log,
                     replacingID: log.id,
-                    onDate: date
+                    onDate: date,
                 ))))
             }
         }
@@ -108,7 +108,7 @@ public struct DiaryMutationFanoutPlan: Sendable {
             affectedDates: delivery.affectedDates,
             actions: actions,
             invalidatesLatestSuggestions: invalidatesLatest,
-            refreshesVisibleDate: visible
+            refreshesVisibleDate: visible,
         )
     }
 }

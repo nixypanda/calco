@@ -6,7 +6,6 @@ import SwiftUI
 // `.saveAndLog` creates the catalog entry once, retains its ID, and only an
 // explicit user retry logs that retained food. No blind create retry.
 
-
 @Reducer
 public struct FoodLogCreateAdHoc {
     public struct LoadPayload: Equatable, Sendable {
@@ -74,16 +73,16 @@ public struct FoodLogCreateAdHoc {
             today: LocalDiaryDate,
             logContext: LibraryLogContext,
             presentationID: UUID = UUID(),
-            assistantDraft: AssistantReviewedDraft? = nil
+            assistantDraft: AssistantReviewedDraft? = nil,
         ) {
             self.accountID = accountID
-            self.sessionGeneration = generation
+            sessionGeneration = generation
             self.today = today
             self.logContext = logContext
             self.presentationID = presentationID
-            self.initialAssistantDraft = assistantDraft
-            self.date = min(logContext.date, today)
-            self.mealSlot = logContext.mealSlot
+            initialAssistantDraft = assistantDraft
+            date = min(logContext.date, today)
+            mealSlot = logContext.mealSlot
         }
 
         public var isBusy: Bool {
@@ -93,14 +92,20 @@ public struct FoodLogCreateAdHoc {
         }
 
         public var isSubmissionCompleted: Bool {
-            if case .completed = submissionState { true } else { false }
+            if case .completed = submissionState {
+                true
+            } else {
+                false
+            }
         }
 
         public var isFormDisabled: Bool {
             isBusy || isSubmissionCompleted || savedFoodID != nil
         }
 
-        public var hasUnsavedChanges: Bool { isDirty && savedFoodID == nil && !isBusy }
+        public var hasUnsavedChanges: Bool {
+            isDirty && savedFoodID == nil && !isBusy
+        }
 
         public var canReview: Bool {
             guard case .loaded = loadPhase else { return false }
@@ -111,7 +116,7 @@ public struct FoodLogCreateAdHoc {
             RequestContext(
                 accountID: accountID,
                 generation: sessionGeneration,
-                presentationID: presentationID
+                presentationID: presentationID,
             )
         }
 
@@ -124,7 +129,7 @@ public struct FoodLogCreateAdHoc {
                 amount: amount,
                 unit: unit,
                 notes: notes,
-                nutrientEditor: nutrientEditor
+                nutrientEditor: nutrientEditor,
             )
         }
     }
@@ -156,7 +161,7 @@ public struct FoodLogCreateAdHoc {
             date: LocalDiaryDate,
             slot: MealSlot?,
             drafts: [LogSubmissionDraft],
-            result: LogSubmissionServiceResult
+            result: LogSubmissionServiceResult,
         )
         case foodCreated(
             requestID: UUID,
@@ -165,7 +170,7 @@ public struct FoodLogCreateAdHoc {
             intentID: String,
             name: String,
             intent: SavedFoodLogIntent,
-            result: Result<String, LibraryFailure>
+            result: Result<String, LibraryFailure>,
         )
         case savedLogCompleted(
             requestID: UUID,
@@ -174,7 +179,7 @@ public struct FoodLogCreateAdHoc {
             intentID: String,
             intent: SavedFoodLogIntent,
             drafts: [LogSubmissionDraft],
-            result: LogSubmissionServiceResult
+            result: LogSubmissionServiceResult,
         )
         case retrySavedFoodLog
         case clearFormError
@@ -203,7 +208,7 @@ public struct FoodLogCreateAdHoc {
             create: @escaping @Sendable (RequestContext, CustomFoodWriteRequest) async throws -> String,
             log: LibraryLogClient,
             timeZoneIdentifier: @escaping @Sendable () -> String = { TimeZone.current.identifier },
-            makeID: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }
+            makeID: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
         ) {
             self.definitions = definitions
             self.units = units
@@ -216,7 +221,7 @@ public struct FoodLogCreateAdHoc {
         public static func live(
             service: any LibraryServicing,
             log: LibraryLogClient,
-            isCurrent: @escaping RequestContextGuard
+            isCurrent: @escaping RequestContextGuard,
         ) -> Self {
             @Sendable func guardContext(_ context: RequestContext) async throws {
                 guard await isCurrent(context) else { throw RequestContextError.stale }
@@ -234,7 +239,7 @@ public struct FoodLogCreateAdHoc {
                     try await guardContext(context)
                     return try await service.createCustomFood(request)
                 },
-                log: log
+                log: log,
             )
         }
     }
@@ -256,7 +261,7 @@ public struct FoodLogCreateAdHoc {
                 state.assistantPortionWeightGrams = nil
                 state.assistantQuantityNeedsReview = false
                 let context = state.requestContext
-                let client = self.client
+                let client = client
                 return .run { send in
                     do {
                         async let definitionsTask = client.definitions(context)
@@ -266,18 +271,17 @@ public struct FoodLogCreateAdHoc {
                             requestID: requestID,
                             context: context,
                             result: .success(LoadPayload(
-                                definitions: payload.0, units: payload.1
-                            ))
+                                definitions: payload.0, units: payload.1,
+                            )),
                         ))
                     } catch {
                         await send(.loadCompleted(
                             requestID: requestID,
                             context: context,
-                            result: .failure(LibraryFailure.map(error))
+                            result: .failure(LibraryFailure.map(error)),
                         ))
                     }
                 }
-
             case let .loadCompleted(requestID, context, result):
                 guard state.loadRequestID == requestID,
                       context == state.requestContext else { return .none }
@@ -293,7 +297,7 @@ public struct FoodLogCreateAdHoc {
                     }
                     state.units = foodUnits
                     state.nutrientEditor = NutrientEditorState(
-                        definitions: payload.definitions
+                        definitions: payload.definitions,
                     )
                     if !state.units.contains(where: { $0.code == state.unit }) {
                         state.unit = "g"
@@ -302,7 +306,8 @@ public struct FoodLogCreateAdHoc {
                     state.loadPhase = .loaded
                     if let draft = state.initialAssistantDraft,
                        draft.purpose == .adHocLog,
-                       !applyAssistantDraft(draft, state: &state) {
+                       !applyAssistantDraft(draft, state: &state)
+                    {
                         state.formError = String(localized: "library.assistant.prefillFailed")
                     }
                 case let .failure(failure):
@@ -312,7 +317,6 @@ public struct FoodLogCreateAdHoc {
                     state.loadPhase = .failed(failure.message)
                 }
                 return .none
-
             case let .nameChanged(value):
                 markDirty(&state)
                 state.name = value
@@ -362,17 +366,14 @@ public struct FoodLogCreateAdHoc {
                 guard state.canReview else { return .none }
                 state.nutrientEditor.remove(code: code)
                 markDirty(&state)
-
             case .reviewRequested:
                 return requestReview(&state)
-
             case .reviewBindingCleared:
                 // SwiftUI may clear the alert binding before the confirm
                 // button action runs. Keep the issued review authoritative for
                 // a captured confirmation, but hide the alert.
                 state.pendingReview = nil
                 return .none
-
             case .reviewCancelled:
                 // Explicit cancellation revokes confirmation authority while
                 // preserving the edited form and conversation.
@@ -381,7 +382,6 @@ public struct FoodLogCreateAdHoc {
                 state.latestIssuedReview = nil
                 state.latestIssuedReviewContext = nil
                 return .none
-
             case let .reviewConfirmed(review, context):
                 guard !state.isBusy,
                       !state.isSubmissionCompleted,
@@ -391,7 +391,7 @@ public struct FoodLogCreateAdHoc {
                       state.latestIssuedReviewContext.map({ $0 == context }) == true,
                       context == state.requestContext,
                       state.confirmedReviewID != review.id,
-                      (state.pendingReview.map({ $0 == review }) ?? true) else { return .none }
+                      state.pendingReview.map({ $0 == review }) ?? true else { return .none }
 
                 let customFood: CustomFoodWriteRequest?
                 let logIntent: SavedFoodLogIntent?
@@ -401,7 +401,8 @@ public struct FoodLogCreateAdHoc {
                     logIntent = nil
                 case .saveAndLog:
                     guard let food = review.customFood,
-                          let intent = review.logIntent else {
+                          let intent = review.logIntent
+                    else {
                         state.formError = String(localized: "library.adHoc.error.saveSetup")
                         return .none
                     }
@@ -424,12 +425,12 @@ public struct FoodLogCreateAdHoc {
                         intentID: review.id,
                         draft: review.draft,
                         name: review.name,
-                        context: context
+                        context: context,
                     )
                 case .saveAndLog:
                     guard let customFood, let logIntent else { return .none }
                     state.isSavingFood = true
-                    let client = self.client
+                    let client = client
                     let name = review.name
                     let generation = context.generation
                     return .run { send in
@@ -442,7 +443,7 @@ public struct FoodLogCreateAdHoc {
                                 intentID: review.id,
                                 name: name,
                                 intent: logIntent,
-                                result: .success(foodID)
+                                result: .success(foodID),
                             ))
                         } catch {
                             await send(.foodCreated(
@@ -452,12 +453,11 @@ public struct FoodLogCreateAdHoc {
                                 intentID: review.id,
                                 name: name,
                                 intent: logIntent,
-                                result: .failure(LibraryFailure.map(error))
+                                result: .failure(LibraryFailure.map(error)),
                             ))
                         }
                     }
                 }
-
             case let .adHocCompleted(requestID, context, generation, intentID, date, slot, drafts, result):
                 guard Self.isCurrentWrite(requestID, context: context, generation: generation, state: state) else {
                     return .none
@@ -473,11 +473,10 @@ public struct FoodLogCreateAdHoc {
                         logs: logs,
                         date: date,
                         slot: slot,
-                        state: state
+                        state: state,
                     ))))
                 }
                 return .none
-
             case let .foodCreated(requestID, context, generation, intentID, name, intent, result):
                 guard Self.isCurrentWrite(requestID, context: context, generation: generation, state: state) else {
                     return .none
@@ -501,7 +500,7 @@ public struct FoodLogCreateAdHoc {
                         intentID: intentID,
                         foodID: foodID,
                         intent: intent,
-                        state: &state
+                        state: &state,
                     )
                 case let .failure(failure):
                     if case .unauthorized = failure {
@@ -510,14 +509,13 @@ public struct FoodLogCreateAdHoc {
                     if case .uncertain = failure {
                         state.formError = String(
                             localized: "library.editor.create.uncertain",
-                            defaultValue: "CalCo couldn't confirm whether this food was saved. Check the library before trying again."
+                            defaultValue: "CalCo couldn't confirm whether this food was saved. Check the library before trying again.",
                         )
                     } else {
                         state.formError = failure.message
                     }
                 }
                 return .none
-
             case let .savedLogCompleted(requestID, context, generation, intentID, intent, drafts, result):
                 guard Self.isCurrentWrite(requestID, context: context, generation: generation, state: state) else {
                     return .none
@@ -535,7 +533,7 @@ public struct FoodLogCreateAdHoc {
                         logs: logs,
                         date: intent.date,
                         slot: intent.mealSlot,
-                        state: state
+                        state: state,
                     ))))
                 case let .failure(failure):
                     state.savedFoodLogState = .failed(message: Self.logFailureMessage(failure))
@@ -544,7 +542,6 @@ public struct FoodLogCreateAdHoc {
                     }
                 }
                 return .none
-
             case .retrySavedFoodLog:
                 guard let foodID = state.savedFoodID,
                       let intent = state.savedLogIntent,
@@ -560,9 +557,8 @@ public struct FoodLogCreateAdHoc {
                     intentID: intentID,
                     foodID: foodID,
                     intent: intent,
-                    state: &state
+                    state: &state,
                 )
-
             case .clearFormError:
                 state.formError = nil
                 state.assistantQuantityNeedsReview = false
@@ -597,7 +593,7 @@ public struct FoodLogCreateAdHoc {
         var logIntent: SavedFoodLogIntent?
         if state.mode == .saveAndLog {
             switch values.makeCustomFoodWriteRequest(
-                portionWeightText: state.portionWeightText
+                portionWeightText: state.portionWeightText,
             ) {
             case let .failure(error):
                 state.formError = error.message(definitions: state.definitions)
@@ -624,7 +620,7 @@ public struct FoodLogCreateAdHoc {
             mealSlot: draft.mealSlot,
             draft: draft,
             customFood: customFood,
-            logIntent: logIntent
+            logIntent: logIntent,
         )
         state.latestIssuedReviewID = review.id
         state.latestIssuedReview = review
@@ -638,7 +634,7 @@ public struct FoodLogCreateAdHoc {
         intentID: String,
         draft: LogSubmissionDraft,
         name: String,
-        context: RequestContext
+        context: RequestContext,
     ) -> Effect<Action> {
         let log = client.log
         let generation = context.generation
@@ -649,7 +645,7 @@ public struct FoodLogCreateAdHoc {
         return .run { send in
             let result = await log.submitAsync(
                 drafts: drafts, names: [name], summary: name,
-                accountID: accountID, generation: generation
+                accountID: accountID, generation: generation,
             )
             await send(.adHocCompleted(
                 requestID: requestID,
@@ -659,7 +655,7 @@ public struct FoodLogCreateAdHoc {
                 date: date,
                 slot: slot,
                 drafts: drafts,
-                result: result
+                result: result,
             ))
         }
     }
@@ -669,7 +665,7 @@ public struct FoodLogCreateAdHoc {
         intentID: String,
         foodID: String,
         intent: SavedFoodLogIntent,
-        state: inout State
+        state: inout State,
     ) -> Effect<Action> {
         let log = client.log
         let generation = state.sessionGeneration
@@ -681,7 +677,7 @@ public struct FoodLogCreateAdHoc {
         return .run { send in
             let result = await log.submitAsync(
                 drafts: drafts, names: [name], summary: name,
-                accountID: accountID, generation: generation
+                accountID: accountID, generation: generation,
             )
             await send(.savedLogCompleted(
                 requestID: requestID,
@@ -690,7 +686,7 @@ public struct FoodLogCreateAdHoc {
                 intentID: intentID,
                 intent: intent,
                 drafts: drafts,
-                result: result
+                result: result,
             ))
         }
     }
@@ -699,7 +695,7 @@ public struct FoodLogCreateAdHoc {
         _ requestID: UUID,
         context: RequestContext,
         generation: UInt64,
-        state: State
+        state: State,
     ) -> Bool {
         state.activeWriteRequestID == requestID
             && context == state.requestContext
@@ -714,7 +710,7 @@ public struct FoodLogCreateAdHoc {
         logs: [FoodLog],
         date: LocalDiaryDate,
         slot: MealSlot?,
-        state: State
+        state: State,
     ) -> LibraryLoggedEvent {
         LibraryLoggedEvent(
             intentID: intentID,
@@ -724,12 +720,12 @@ public struct FoodLogCreateAdHoc {
             generation: state.sessionGeneration,
             date: date,
             slot: slot,
-            presentationID: state.presentationID
+            presentationID: state.presentationID,
         )
     }
 
     private func handle(
-        _ result: LogSubmissionServiceResult
+        _ result: LogSubmissionServiceResult,
     ) -> LibrarySubmissionState {
         switch result {
         case let .success(logs):
@@ -745,14 +741,14 @@ public struct FoodLogCreateAdHoc {
     private static func logFailureMessage(_ failure: LogSubmissionServiceFailure) -> String {
         switch failure {
         case .unauthorized:
-            return String(localized: "foodDetail.error.sessionExpired")
+            String(localized: "foodDetail.error.sessionExpired")
         case .uncertain:
-            return String(
+            String(
                 localized: "library.log.uncertain",
-                defaultValue: "CalCo couldn't confirm this log. Check the library and diary before retrying."
+                defaultValue: "CalCo couldn't confirm this log. Check the library and diary before retrying.",
             )
         case let .failed(message):
-            return message
+            message
         }
     }
 
@@ -761,7 +757,7 @@ public struct FoodLogCreateAdHoc {
     @discardableResult
     private func applyAssistantDraft(
         _ draft: AssistantReviewedDraft,
-        state: inout State
+        state: inout State,
     ) -> Bool {
         guard draft.purpose == .adHocLog,
               case .loaded = state.loadPhase,
@@ -769,11 +765,11 @@ public struct FoodLogCreateAdHoc {
               state.savedFoodID == nil else { return false }
         let unitsByCode = Dictionary(
             state.nutrientEditor.definitions.map { ($0.code, $0.unit) },
-            uniquingKeysWith: { first, _ in first }
+            uniquingKeysWith: { first, _ in first },
         )
         guard let quantity = draft.suggestedLogQuantity,
               let nutrients = draft.scaledNutrientsForSuggestedLog(
-                  unitsByCode: unitsByCode
+                  unitsByCode: unitsByCode,
               ) else { return false }
         var mergedUnits = state.units
         var servingGrams: [String: Decimal] = [:]
@@ -786,8 +782,8 @@ public struct FoodLogCreateAdHoc {
                     FoodUnit(
                         code: serving.unit,
                         name: serving.unit.capitalized,
-                        kind: "serving"
-                    )
+                        kind: "serving",
+                    ),
                 )
             }
         }
@@ -803,7 +799,7 @@ public struct FoodLogCreateAdHoc {
         state.portionWeightText = draft.suggestedLog?.totalWeightGrams ?? ""
         state.nutrientEditor = NutrientEditorState(
             definitions: state.nutrientEditor.definitions,
-            initial: nutrients
+            initial: nutrients,
         )
         state.assistantQuantityNeedsReview = false
         state.isDirty = true
@@ -812,7 +808,9 @@ public struct FoodLogCreateAdHoc {
 
     private func gramsPerUnit(_ unit: String, state: State) -> Decimal? {
         let trimmed = unit.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed == "g" { return 1 }
+        if trimmed == "g" {
+            return 1
+        }
         return state.assistantServingGrams[trimmed]
     }
 
@@ -820,7 +818,7 @@ public struct FoodLogCreateAdHoc {
         guard let oldWeight = state.assistantPortionWeightGrams,
               oldWeight > 0,
               let amountValue = CatalogDecimal.parseNonNegative(
-                  state.amount.trimmingCharacters(in: .whitespacesAndNewlines)
+                  state.amount.trimmingCharacters(in: .whitespacesAndNewlines),
               ),
               amountValue > 0,
               let factor = gramsPerUnit(state.unit, state: state) else { return }
@@ -854,7 +852,7 @@ public struct FoodLogCreateAdHoc {
         guard let oldWeight = state.assistantPortionWeightGrams,
               oldWeight > 0,
               let newWeight = CatalogDecimal.parseNonNegative(
-                  state.portionWeightText.trimmingCharacters(in: .whitespacesAndNewlines)
+                  state.portionWeightText.trimmingCharacters(in: .whitespacesAndNewlines),
               ),
               newWeight > 0 else { return }
         guard let factor = gramsPerUnit(state.unit, state: state), factor > 0 else {
@@ -881,7 +879,7 @@ public struct FoodLogCreateAdHoc {
             guard let value = CatalogDecimal.parseNonNegative(row.amount) else { continue }
             state.nutrientEditor.setAmount(
                 CatalogDecimal.canonical(CatalogDecimal.round(value * ratio)),
-                for: row.code
+                for: row.code,
             )
         }
     }
@@ -892,8 +890,8 @@ public struct FoodLogCreateAdHoc {
     }
 }
 
-extension DependencyValues {
-    public var adHocLogClient: FoodLogCreateAdHoc.Client {
+public extension DependencyValues {
+    var adHocLogClient: FoodLogCreateAdHoc.Client {
         get { self[AdHocLogClientKey.self] }
         set { self[AdHocLogClientKey.self] = newValue }
     }
@@ -908,15 +906,14 @@ private enum AdHocLogClientKey: DependencyKey {
             submit: { _, _, _, _, _, completion in
                 completion(.failure(.failed(String(localized: "library.submission.unavailable"))))
             },
-            isCurrentOwner: { _, _ in false }
-        )
+            isCurrentOwner: { _, _ in false },
+        ),
     )
     static let testValue = liveValue
 }
 
-
-extension FoodLogCreateAdHoc {
-    public struct Content: View {
+public extension FoodLogCreateAdHoc {
+    struct Content: View {
         @Bindable public var store: StoreOf<FoodLogCreateAdHoc>
         public var body: some View {
             Form {
@@ -938,11 +935,16 @@ extension FoodLogCreateAdHoc {
             .onAppear { store.send(.load) }
             .alert(String(localized: "library.adHoc.review.title"), isPresented: .init(
                 get: { store.pendingReview != nil },
-                set: { if !$0 { store.send(.reviewBindingCleared) } }
+                set: {
+                    if !$0 {
+                        store.send(.reviewBindingCleared)
+                    }
+                },
             )) {
                 if let review = store.pendingReview,
                    let context = store.latestIssuedReviewContext,
-                   store.latestIssuedReviewID == review.id {
+                   store.latestIssuedReviewID == review.id
+                {
                     let capturedReview = review
                     let capturedContext = context
                     Button(String(localized: "library.adHoc.review.confirm")) {
@@ -967,23 +969,22 @@ extension FoodLogCreateAdHoc {
             Section {
                 TextField(String(localized: "library.adHoc.name"), text: Binding(
                     get: { store.name },
-                    set: { store.send(.nameChanged($0)) }
+                    set: { store.send(.nameChanged($0)) },
                 ))
                 .disabled(store.isFormDisabled)
                 TextField(String(localized: "library.adHoc.brand"), text: Binding(
                     get: { store.brand },
-                    set: { store.send(.brandChanged($0)) }
+                    set: { store.send(.brandChanged($0)) },
                 ))
                 .disabled(store.isFormDisabled)
                 Picker(String(localized: "library.adHoc.mode"), selection: Binding(
                     get: { store.mode },
-                    set: { store.send(.modeChanged($0)) }
+                    set: { store.send(.modeChanged($0)) },
                 )) {
                     ForEach(AdHocSaveMode.allCases, id: \.self) { mode in
                         Text(mode == .logOnly
                             ? String(localized: "library.adHoc.mode.logOnly")
-                            : String(localized: "library.adHoc.mode.saveAndLog")
-                        ).tag(mode)
+                            : String(localized: "library.adHoc.mode.saveAndLog")).tag(mode)
                     }
                 }
                 .disabled(store.isFormDisabled)
@@ -994,14 +995,14 @@ extension FoodLogCreateAdHoc {
                     String(localized: "library.adHoc.date"),
                     selection: Binding(
                         get: { DiaryDateConversion.date(from: store.date) ?? Date() },
-                        set: { store.send(.dateChanged(fromDate($0))) }
+                        set: { store.send(.dateChanged(fromDate($0))) },
                     ),
-                    displayedComponents: .date
+                    displayedComponents: .date,
                 )
                 .disabled(store.isFormDisabled)
                 Picker(String(localized: "library.adHoc.slot"), selection: Binding(
                     get: { store.mealSlot },
-                    set: { store.send(.mealSlotChanged($0)) }
+                    set: { store.send(.mealSlotChanged($0)) },
                 )) {
                     Text(String(localized: "foodDetail.mealSlot.none")).tag(MealSlot?.none)
                     ForEach([MealSlot.breakfast, .lunch, .dinner, .snack, .lateNightSnack], id: \.self) { slot in
@@ -1014,15 +1015,15 @@ extension FoodLogCreateAdHoc {
             Section {
                 TextField(String(localized: "library.adHoc.amount"), text: Binding(
                     get: { store.amount },
-                    set: { store.send(.amountChanged($0)) }
+                    set: { store.send(.amountChanged($0)) },
                 ))
-    #if os(iOS)
+                #if os(iOS)
                 .keyboardType(.decimalPad)
-    #endif
+                #endif
                 .disabled(store.isFormDisabled)
                 Picker(String(localized: "library.adHoc.unit"), selection: Binding(
                     get: { store.unit },
-                    set: { store.send(.unitChanged($0)) }
+                    set: { store.send(.unitChanged($0)) },
                 )) {
                     ForEach(store.units) { unit in
                         Text(unit.name).tag(unit.code)
@@ -1031,15 +1032,15 @@ extension FoodLogCreateAdHoc {
                 .disabled(store.isFormDisabled)
                 TextField(String(localized: "library.adHoc.portionWeight"), text: Binding(
                     get: { store.portionWeightText },
-                    set: { store.send(.portionWeightChanged($0)) }
+                    set: { store.send(.portionWeightChanged($0)) },
                 ))
-    #if os(iOS)
+                #if os(iOS)
                 .keyboardType(.decimalPad)
-    #endif
+                #endif
                 .disabled(store.isFormDisabled)
                 TextField(String(localized: "library.adHoc.notes"), text: Binding(
                     get: { store.notes },
-                    set: { store.send(.notesChanged($0)) }
+                    set: { store.send(.notesChanged($0)) },
                 ))
                 .disabled(store.isFormDisabled)
             }
@@ -1052,7 +1053,7 @@ extension FoodLogCreateAdHoc {
                     store.send(.nutrientAmountChanged(code: code, amount: amount))
                 },
                 onAddOptional: { store.send(.nutrientAdded(code: $0)) },
-                onRemove: { store.send(.nutrientRemoved(code: $0)) }
+                onRemove: { store.send(.nutrientRemoved(code: $0)) },
             )
 
             Section {

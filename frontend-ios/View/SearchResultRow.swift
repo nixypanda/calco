@@ -8,7 +8,7 @@ struct SearchResultRow: View {
     init(
         result: FoodSearchResult,
         isSelected: Bool = false,
-        onSelect: @escaping () -> Void
+        onSelect: @escaping () -> Void,
     ) {
         self.result = result
         self.isSelected = isSelected

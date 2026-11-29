@@ -3,7 +3,7 @@
 import Foundation
 
 #if canImport(FoundationNetworking)
-import FoundationNetworking
+    import FoundationNetworking
 #endif
 
 public struct CalCoAPIConfiguration: Equatable, Sendable {
@@ -14,7 +14,7 @@ public struct CalCoAPIConfiguration: Equatable, Sendable {
     public init(
         baseURL: URL,
         requestTimeout: TimeInterval = 30,
-        resourceTimeout: TimeInterval = 120
+        resourceTimeout: TimeInterval = 120,
     ) {
         self.baseURL = baseURL
         self.requestTimeout = requestTimeout
@@ -45,7 +45,9 @@ public enum CalCoAPIError: Error, Equatable, Sendable {
     case encoding(String)
 
     public var isUnauthorized: Bool {
-        if case .unauthorized = self { return true }
+        if case .unauthorized = self {
+            return true
+        }
         return false
     }
 
@@ -55,25 +57,25 @@ public enum CalCoAPIError: Error, Equatable, Sendable {
 
     public var payload: APIErrorPayload? {
         switch self {
-        case .unauthorized(let payload):
-            return payload
-        case .badStatus(_, let payload):
-            return payload
+        case let .unauthorized(payload):
+            payload
+        case let .badStatus(_, payload):
+            payload
         default:
-            return nil
+            nil
         }
     }
 
     public var statusCode: Int? {
         switch self {
         case .unauthorized:
-            return 401
+            401
         case .rateLimited:
-            return 429
-        case .badStatus(let statusCode, _):
-            return statusCode
+            429
+        case let .badStatus(statusCode, _):
+            statusCode
         default:
-            return nil
+            nil
         }
     }
 }
@@ -85,11 +87,11 @@ public struct CalCoAPIClient: @unchecked Sendable {
 
     private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         func urlSession(
-            _ session: URLSession,
-            task: URLSessionTask,
-            willPerformHTTPRedirection response: HTTPURLResponse,
-            newRequest request: URLRequest,
-            completionHandler: @escaping (URLRequest?) -> Void
+            _: URLSession,
+            task _: URLSessionTask,
+            willPerformHTTPRedirection _: HTTPURLResponse,
+            newRequest _: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void,
         ) {
             completionHandler(nil)
         }
@@ -99,7 +101,7 @@ public struct CalCoAPIClient: @unchecked Sendable {
 
     public init(configuration: CalCoAPIConfiguration) {
         self.configuration = configuration
-        self.session = Self.makeSession(configuration: configuration)
+        session = Self.makeSession(configuration: configuration)
     }
 
     public init(baseURL: URL) {
@@ -114,14 +116,14 @@ public struct CalCoAPIClient: @unchecked Sendable {
     public init(baseURL: URL, session: URLSession) {
         self.init(
             configuration: CalCoAPIConfiguration(baseURL: baseURL),
-            session: session
+            session: session,
         )
     }
 
     func makeURL(path: [String], queryItems: [URLQueryItem] = []) throws -> URL {
         guard var components = URLComponents(
             url: configuration.baseURL,
-            resolvingAgainstBaseURL: false
+            resolvingAgainstBaseURL: false,
         ) else {
             throw CalCoAPIError.invalidURL
         }
@@ -131,7 +133,8 @@ public struct CalCoAPIClient: @unchecked Sendable {
               components.user == nil,
               components.password == nil,
               components.query == nil,
-              components.fragment == nil else {
+              components.fragment == nil
+        else {
             throw CalCoAPIError.invalidURL
         }
 
@@ -147,8 +150,9 @@ public struct CalCoAPIClient: @unchecked Sendable {
                   segment != ".",
                   segment != "..",
                   let encoded = segment.addingPercentEncoding(
-                    withAllowedCharacters: Self.pathSegmentAllowed
-                  ) else {
+                      withAllowedCharacters: Self.pathSegmentAllowed,
+                  )
+            else {
                 throw CalCoAPIError.invalidURL
             }
             encodedSegments.append(encoded)
@@ -173,9 +177,9 @@ public struct CalCoAPIClient: @unchecked Sendable {
         path: [String],
         queryItems: [URLQueryItem] = [],
         body: Data? = nil,
-        timeout: TimeInterval? = nil
+        timeout: TimeInterval? = nil,
     ) throws -> URLRequest {
-        var request = URLRequest(url: try makeURL(path: path, queryItems: queryItems))
+        var request = try URLRequest(url: makeURL(path: path, queryItems: queryItems))
         request.httpMethod = method.rawValue
         request.timeoutInterval = timeout ?? configuration.requestTimeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -186,7 +190,7 @@ public struct CalCoAPIClient: @unchecked Sendable {
         return request
     }
 
-    func encodeBody<Value: Encodable>(_ value: Value) throws -> Data {
+    func encodeBody(_ value: some Encodable) throws -> Data {
         do {
             return try JSONEncoder().encode(value)
         } catch {
@@ -196,7 +200,7 @@ public struct CalCoAPIClient: @unchecked Sendable {
 
     func send<Response: Decodable>(
         _ request: URLRequest,
-        as _: Response.Type
+        as _: Response.Type,
     ) async throws -> Response {
         let (data, _) = try await performWithStatus(request)
         return try decode(data, as: Response.self)
@@ -204,15 +208,15 @@ public struct CalCoAPIClient: @unchecked Sendable {
 
     func sendWithStatus<Response: Decodable>(
         _ request: URLRequest,
-        as _: Response.Type
+        as _: Response.Type,
     ) async throws -> (Response, Int) {
         let (data, statusCode) = try await performWithStatus(request)
-        return (try decode(data, as: Response.self), statusCode)
+        return try (decode(data, as: Response.self), statusCode)
     }
 
     private func decode<Response: Decodable>(
         _ data: Data,
-        as _: Response.Type
+        as _: Response.Type,
     ) throws -> Response {
         guard !data.isEmpty else {
             throw CalCoAPIError.decoding("Expected a response body")
@@ -228,7 +232,7 @@ public struct CalCoAPIClient: @unchecked Sendable {
         let restrictedSession = URLSession(
             configuration: session.configuration,
             delegate: Self.noRedirectDelegate,
-            delegateQueue: nil
+            delegateQueue: nil,
         )
         defer { restrictedSession.finishTasksAndInvalidate() }
         _ = try await perform(request, using: restrictedSession)
@@ -253,7 +257,7 @@ public struct CalCoAPIClient: @unchecked Sendable {
         return URLSession(
             configuration: sessionConfiguration,
             delegate: noRedirectDelegate,
-            delegateQueue: nil
+            delegateQueue: nil,
         )
     }
 
@@ -264,7 +268,7 @@ public struct CalCoAPIClient: @unchecked Sendable {
 
     private func performWithStatus(
         _ request: URLRequest,
-        using transport: URLSession? = nil
+        using transport: URLSession? = nil,
     ) async throws -> (Data, Int) {
         let data: Data
         let response: URLResponse
@@ -301,15 +305,15 @@ public struct CalCoAPIClient: @unchecked Sendable {
             throw CalCoAPIError.rateLimited(retryAfterSeconds: retryAfter)
         }
 
-        guard (200..<300).contains(http.statusCode) else {
+        guard (200 ..< 300).contains(http.statusCode) else {
             throw CalCoAPIError.badStatus(
                 statusCode: http.statusCode,
                 payload: Self.errorPayload(from: data)
                     ?? APIErrorPayload(
                         code: "unknown",
                         message: Self.rawMessage(from: data)
-                            ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
-                    )
+                            ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode),
+                    ),
             )
         }
 

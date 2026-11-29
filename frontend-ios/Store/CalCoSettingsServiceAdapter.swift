@@ -58,7 +58,7 @@ public struct CalCoSettingsServiceAdapter: DiarySettingsServicing {
             return .cancelled
         case .rateLimited:
             return .rejected(String(localized: "settings.error.rateLimited"))
-        case .badStatus(let statusCode, let payload):
+        case let .badStatus(statusCode, payload):
             let message = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
             let text = message.isEmpty
                 ? String(localized: "settings.error.server")
@@ -66,7 +66,7 @@ public struct CalCoSettingsServiceAdapter: DiarySettingsServicing {
             switch statusCode {
             case 408, 500...:
                 return .server(text)
-            case 400..<500:
+            case 400 ..< 500:
                 return .rejected(text)
             default:
                 return .server(text)

@@ -10,11 +10,11 @@ public enum LogCreateRequestBuilderError: Error, Equatable, Sendable {
 }
 
 public enum LogCreateRequestBuilder {
-    public static let maxBodyBytes = 32_768
+    public static let maxBodyBytes = 32768
 
     public static func prepare(
         foodID: String,
-        foodName: String,
+        foodName _: String,
         date: LocalDiaryDate,
         mealSlot: MealSlot?,
         amount: String,
@@ -22,7 +22,7 @@ public enum LogCreateRequestBuilder {
         notes: String?,
         timeZoneIdentifier: String,
         baseURL: URL?,
-        idempotencyKey: String = UUID().uuidString.lowercased()
+        idempotencyKey: String = UUID().uuidString.lowercased(),
     ) throws -> (draft: LogSubmissionDraft, request: FoodLogCreateRequest, body: Data) {
         let key = idempotencyKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty,
@@ -39,12 +39,13 @@ public enum LogCreateRequestBuilder {
             amount: amount,
             unit: unit,
             notes: notes,
-            timeZoneIdentifier: timeZoneIdentifier
+            timeZoneIdentifier: timeZoneIdentifier,
         )
         guard !draft.foodID.isEmpty,
               !draft.unit.isEmpty,
               !draft.timeZone.isEmpty,
-              parsePositiveLogAmount(draft.amount) != nil else {
+              parsePositiveLogAmount(draft.amount) != nil
+        else {
             throw LogCreateRequestBuilderError.invalidItem
         }
         let request = FoodLogCreateRequest(
@@ -56,7 +57,7 @@ public enum LogCreateRequestBuilder {
             unit: draft.unit,
             notes: draft.notes,
             idempotencyKey: key,
-            baseURLString: baseURL?.absoluteString
+            baseURLString: baseURL?.absoluteString,
         )
         let body = try encode(request)
         let preparedRequest = request.withEncodedBody(body)
@@ -70,7 +71,7 @@ public enum LogCreateRequestBuilder {
         amount: String,
         unit: String,
         notes: String?,
-        timeZoneIdentifier: String
+        timeZoneIdentifier: String,
     ) -> LogSubmissionDraft {
         LogSubmissionDraft(
             foodID: foodID,
@@ -79,7 +80,7 @@ public enum LogCreateRequestBuilder {
             amount: amount.trimmingCharacters(in: .whitespacesAndNewlines),
             unit: unit.trimmingCharacters(in: .whitespacesAndNewlines),
             notes: canonicalNotes(notes),
-            timeZone: timeZoneIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            timeZone: timeZoneIdentifier.trimmingCharacters(in: .whitespacesAndNewlines),
         )
     }
 
@@ -95,7 +96,7 @@ public enum LogCreateRequestBuilder {
                 productID: request.foodID,
                 quantity: NutritionQuantity(amount: request.amount, unit: request.unit),
                 notes: request.notes,
-                idempotencyKey: request.idempotencyKey
+                idempotencyKey: request.idempotencyKey,
             ))
         } catch {
             throw LogCreateRequestBuilderError.encoding(error.localizedDescription)

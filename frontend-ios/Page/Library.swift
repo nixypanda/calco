@@ -6,7 +6,6 @@ import SwiftUI
 // management surface intentionally has no new logging product route. Log writes
 // belong to FoodLogCreateAdHoc/CustomFoodCreate through the shared writer.
 
-
 /// Immutable owner context captured for a single feature request. Every async
 /// metadata call carries it to the transport and back; a reply is accepted only
 /// when the owner (account, generation, presentation) still matches.
@@ -33,7 +32,7 @@ public typealias LibraryLogSubmitHandler = @MainActor @Sendable (
     _ summary: String,
     _ accountID: String,
     _ generation: UInt64,
-    _ completion: @escaping (LogSubmissionServiceResult) -> Void
+    _ completion: @escaping (LogSubmissionServiceResult) -> Void,
 ) -> Void
 
 /// Shared writer seam. `submit` is the existing app-shell generation-guarded
@@ -47,7 +46,7 @@ public struct LibraryLogClient: Sendable {
         names: [String],
         summary: String,
         accountID: String,
-        generation: UInt64
+        generation: UInt64,
     ) async -> LogSubmissionServiceResult {
         guard isCurrentOwner(accountID, generation) else { return .failure(.unauthorized) }
         return await withCheckedContinuation { continuation in
@@ -86,12 +85,12 @@ public enum LibraryFailure: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .unauthorized:
-            return String(localized: "foodDetail.error.sessionExpired")
+            String(localized: "foodDetail.error.sessionExpired")
         case let .notFound(message), let .failed(message),
              let .uncertain(message), let .conflict(message):
-            return message
+            message
         case .rateLimited:
-            return String(localized: "foodDetail.error.rateLimited")
+            String(localized: "foodDetail.error.rateLimited")
         }
     }
 
@@ -139,10 +138,10 @@ public struct Library {
             generation: UInt64,
             logContext: LibraryLogContext,
             today: LocalDiaryDate,
-            presentationID: UUID = UUID()
+            presentationID: UUID = UUID(),
         ) {
             self.accountID = accountID
-            self.sessionGeneration = generation
+            sessionGeneration = generation
             self.logContext = logContext
             self.today = today
             self.presentationID = presentationID
@@ -159,14 +158,18 @@ public struct Library {
         }
 
         public var isLoading: Bool {
-            if case .loading = phase { true } else { false }
+            if case .loading = phase {
+                true
+            } else {
+                false
+            }
         }
 
         public var requestContext: RequestContext {
             RequestContext(
                 accountID: accountID,
                 generation: sessionGeneration,
-                presentationID: presentationID
+                presentationID: presentationID,
             )
         }
     }
@@ -188,15 +191,15 @@ public struct Library {
 
     public enum Delegate: Equatable, Sendable {
         case openDetail(
-            id: String, date: LocalDiaryDate, generation: UInt64, presentationID: UUID
+            id: String, date: LocalDiaryDate, generation: UInt64, presentationID: UUID,
         )
         case openEditor(
             mode: CustomFoodEditorMode, date: LocalDiaryDate, slot: MealSlot?,
-            generation: UInt64, presentationID: UUID
+            generation: UInt64, presentationID: UUID,
         )
         case openCreation(
             entry: FoodCreationEntry, date: LocalDiaryDate, slot: MealSlot?,
-            generation: UInt64, presentationID: UUID
+            generation: UInt64, presentationID: UUID,
         )
         case deleted(id: String, generation: UInt64)
         case sessionExpired(generation: UInt64)
@@ -209,7 +212,7 @@ public struct Library {
         public var delete: @Sendable (RequestContext, String) async throws -> Void
         public static func live(
             service: any LibraryServicing,
-            isCurrent: @escaping RequestContextGuard
+            isCurrent: @escaping RequestContextGuard,
         ) -> Self {
             @Sendable func guardContext(_ context: RequestContext) async throws {
                 guard await isCurrent(context) else { throw RequestContextError.stale }
@@ -226,7 +229,7 @@ public struct Library {
                 delete: { context, id in
                     try await guardContext(context)
                     try await service.deleteCustomFood(id: id)
-                }
+                },
             )
         }
     }
@@ -242,21 +245,23 @@ public struct Library {
             case .load, .refresh:
                 let requestID = uuid()
                 state.loadRequestID = requestID
-                if state.foods.isEmpty { state.phase = .loading }
+                if state.foods.isEmpty {
+                    state.phase = .loading
+                }
                 state.refreshError = nil
                 let context = state.requestContext
-                let client = self.client
+                let client = client
                 return .run { send in
                     do {
                         let foods = try await client.list(context)
                         await send(.loadCompleted(
-                            requestID: requestID, context: context, result: .success(foods)
+                            requestID: requestID, context: context, result: .success(foods),
                         ))
                     } catch {
                         await send(.loadCompleted(
                             requestID: requestID,
                             context: context,
-                            result: .failure(LibraryFailure.map(error))
+                            result: .failure(LibraryFailure.map(error)),
                         ))
                     }
                 }
@@ -292,26 +297,30 @@ public struct Library {
                     foodID: id,
                     accountID: state.accountID,
                     generation: state.sessionGeneration,
-                    presentationID: presentationID
+                    presentationID: presentationID,
                 )
                 return .send(.delegate(.openDetail(
                     id: id,
                     date: state.logContext.date,
                     generation: state.sessionGeneration,
-                    presentationID: presentationID
+                    presentationID: presentationID,
                 )))
 
             case .detailDismissed:
                 // A held DELETE must still be able to deliver its authoritative
                 // list refresh to the parent; a swipe/back during the write
                 // must not drop the optional child.
-                if state.detail?.isDeleting == true { return .none }
+                if state.detail?.isDeleting == true {
+                    return .none
+                }
                 state.detail = nil
                 return .none
 
             case let .removeFood(id):
                 state.foods.removeAll { $0.id == id }
-                if state.foods.isEmpty, case .loaded = state.phase { state.phase = .loaded }
+                if state.foods.isEmpty, case .loaded = state.phase {
+                    state.phase = .loaded
+                }
                 return .none
 
             case let .foodSaved(id):
@@ -326,7 +335,7 @@ public struct Library {
                     date: state.logContext.date,
                     slot: state.logContext.mealSlot,
                     generation: state.sessionGeneration,
-                    presentationID: uuid()
+                    presentationID: uuid(),
                 )))
 
             case let .openCreation(entry):
@@ -335,7 +344,7 @@ public struct Library {
                     date: state.logContext.date,
                     slot: state.logContext.mealSlot,
                     generation: state.sessionGeneration,
-                    presentationID: uuid()
+                    presentationID: uuid(),
                 )))
 
             case let .detail(childAction):
@@ -353,7 +362,7 @@ public struct Library {
                         date: state.logContext.date,
                         slot: state.logContext.mealSlot,
                         generation: generation,
-                        presentationID: uuid()
+                        presentationID: uuid(),
                     )))
                 case let .delegate(.sessionExpired(generation)):
                     guard generation == state.sessionGeneration else { return .none }
@@ -375,13 +384,13 @@ public struct Library {
 
 // MARK: - Custom food detail
 
-extension DependencyValues {
-    public var libraryClient: Library.Client {
+public extension DependencyValues {
+    var libraryClient: Library.Client {
         get { self[LibraryClientKey.self] }
         set { self[LibraryClientKey.self] = newValue }
     }
 
-    public var libraryLogClient: LibraryLogClient {
+    var libraryLogClient: LibraryLogClient {
         get { self[LibraryLogClientKey.self] }
         set { self[LibraryLogClientKey.self] = newValue }
     }
@@ -391,32 +400,31 @@ private enum LibraryClientKey: DependencyKey {
     static let liveValue: Library.Client = .init(
         list: { _ in [] },
         customFood: { _, _ in throw CustomFoodServiceError.notFound("unimplemented") },
-        delete: { _, _ in }
+        delete: { _, _ in },
     )
     static let testValue = liveValue
 }
 
 private enum LibraryLogClientKey: DependencyKey {
-    static let liveValue: LibraryLogClient = LibraryLogClient(
+    static let liveValue: LibraryLogClient = .init(
         submit: { _, _, _, _, _, completion in
             completion(.failure(.failed(String(localized: "library.submission.unavailable"))))
         },
-        isCurrentOwner: { _, _ in false }
+        isCurrentOwner: { _, _ in false },
     )
     static let testValue = liveValue
 }
 
-
-extension Library {
-    public struct Content: View {
+public extension Library {
+    struct Content: View {
         @Bindable public var store: StoreOf<Library>
 
         private var searchFieldPlacement: SearchFieldPlacement {
-    #if os(iOS)
-            .navigationBarDrawer(displayMode: .always)
-    #else
-            .automatic
-    #endif
+            #if os(iOS)
+                .navigationBarDrawer(displayMode: .always)
+            #else
+                .automatic
+            #endif
         }
 
         public var body: some View {
@@ -426,7 +434,7 @@ extension Library {
                         Text(error).foregroundStyle(.orange)
                     }
                 }
-                if store.isLoading && store.foods.isEmpty {
+                if store.isLoading, store.foods.isEmpty {
                     HStack {
                         ProgressView()
                         Text(String(localized: "library.loading"))
@@ -463,10 +471,10 @@ extension Library {
             .searchable(
                 text: Binding(
                     get: { store.searchText },
-                    set: { store.send(.searchChanged($0)) }
+                    set: { store.send(.searchChanged($0)) },
                 ),
                 placement: searchFieldPlacement,
-                prompt: Text(String(localized: "library.search.placeholder"))
+                prompt: Text(String(localized: "library.search.placeholder")),
             )
             .navigationTitle(String(localized: "library.title"))
             .toolbar {
@@ -478,7 +486,7 @@ extension Library {
                         .accessibilityIdentifier("library.add.custom")
                         Button(String(localized: "library.createWithAI")) {
                             store.send(.openCreation(
-                                entry: .assistant(purpose: .customFood, barcode: nil)
+                                entry: .assistant(purpose: .customFood, barcode: nil),
                             ))
                         }
                         .accessibilityIdentifier("library.createWithAI")
@@ -494,8 +502,12 @@ extension Library {
             .navigationDestination(
                 isPresented: Binding(
                     get: { store.detail != nil },
-                    set: { if !$0 { store.send(.detailDismissed) } }
-                )
+                    set: {
+                        if !$0 {
+                            store.send(.detailDismissed)
+                        }
+                    },
+                ),
             ) {
                 if let detailStore = store.scope(state: \.detail, action: \.detail) {
                     CustomFoodShow.Content(store: detailStore)

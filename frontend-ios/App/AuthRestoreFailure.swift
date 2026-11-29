@@ -15,7 +15,7 @@ struct AuthRestoreFailure: View {
 
             Text(
                 String(localized: "auth.session.restoreFailed.title",
-                       comment: "Title shown when a stored session could not be restored")
+                       comment: "Title shown when a stored session could not be restored"),
             )
             .font(.title2)
             .fontWeight(.semibold)
@@ -27,7 +27,7 @@ struct AuthRestoreFailure: View {
 
             Button(
                 String(localized: "auth.session.retry",
-                       comment: "Retries restoring the session after a transport failure")
+                       comment: "Retries restoring the session after a transport failure"),
             ) {
                 onRetry()
             }
@@ -39,13 +39,13 @@ struct AuthRestoreFailure: View {
     }
 
     private func restoreFailureMessage(
-        _ failure: SessionCoordinator.Failure
+        _ failure: SessionCoordinator.Failure,
     ) -> String {
         switch failure {
         case .networkUnavailable, .timedOut:
             return String(localized: "auth.session.restoreFailed.message",
                           comment: "Explains that session restore failed while offline")
-        case .server(let message):
+        case let .server(message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty
                 ? String(localized: "auth.session.restoreFailed.message",

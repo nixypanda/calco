@@ -13,12 +13,12 @@ public struct NutritionDetails {
 
         public var requestDate: LocalDiaryDate {
             switch self {
-            case .idle(let requestDate),
-                 .loading(let requestDate, _),
-                 .loaded(_, let requestDate),
-                 .failed(let requestDate, _, _),
-                 .sessionExpired(let requestDate):
-                return requestDate
+            case let .idle(requestDate),
+                 let .loading(requestDate, _),
+                 let .loaded(_, requestDate),
+                 let .failed(requestDate, _, _),
+                 let .sessionExpired(requestDate):
+                requestDate
             }
         }
     }
@@ -42,18 +42,22 @@ public struct NutritionDetails {
 
         public init(date: LocalDiaryDate, today: LocalDiaryDate, sessionGeneration: UInt64) {
             self.today = today
-            self.phase = .idle(requestDate: min(date, today))
+            phase = .idle(requestDate: min(date, today))
             self.sessionGeneration = sessionGeneration
         }
 
-        internal init(today: LocalDiaryDate, phase: Phase, sessionGeneration: UInt64 = 0) {
+        init(today: LocalDiaryDate, phase: Phase, sessionGeneration: UInt64 = 0) {
             self.today = today
             self.phase = phase
             self.sessionGeneration = sessionGeneration
         }
 
         public var isSessionExpired: Bool {
-            if case .sessionExpired = phase { true } else { false }
+            if case .sessionExpired = phase {
+                true
+            } else {
+                false
+            }
         }
 
         public var canGoNext: Bool {
@@ -99,7 +103,9 @@ public struct NutritionDetails {
             switch action {
             case .loadIfNeeded:
                 guard case .idle = state.phase else { return .none }
-                if state.isSessionExpired { return .none }
+                if state.isSessionExpired {
+                    return .none
+                }
                 return .send(.load)
 
             case .load, .retry, .refresh:
@@ -115,7 +121,7 @@ public struct NutritionDetails {
                         await send(.reportFailed(
                             requestDate: date,
                             requestID: requestID,
-                            failure: Self.map(error)
+                            failure: Self.map(error),
                         ))
                     }
                 }
@@ -149,8 +155,9 @@ public struct NutritionDetails {
                 return .none
 
             case let .toggleGuidance(code):
-                guard case .loaded(let report, _) = state.phase,
-                      report.nutrients.contains(where: { $0.code == code }) else {
+                guard case let .loaded(report, _) = state.phase,
+                      report.nutrients.contains(where: { $0.code == code })
+                else {
                     return .none
                 }
                 if state.expandedNutrientCodes.contains(code) {
@@ -162,16 +169,17 @@ public struct NutritionDetails {
 
             case let .reportReceived(requestDate, requestID, report):
                 guard requestDate == state.selectedDate else { return .none }
-                guard case .loading(let loadingDate, let loadingID) = state.phase,
+                guard case let .loading(loadingDate, loadingID) = state.phase,
                       loadingDate == requestDate,
-                      loadingID == requestID else {
+                      loadingID == requestID
+                else {
                     return .none
                 }
                 guard report.date == requestDate else {
                     state.phase = .failed(
                         requestDate: requestDate,
                         message: NutritionDetailsCopy.invalidResponse,
-                        requestID: requestID
+                        requestID: requestID,
                     )
                     return .none
                 }
@@ -181,9 +189,10 @@ public struct NutritionDetails {
 
             case let .reportFailed(requestDate, requestID, failure):
                 guard requestDate == state.selectedDate else { return .none }
-                guard case .loading(let loadingDate, let loadingID) = state.phase,
+                guard case let .loading(loadingDate, loadingID) = state.phase,
                       loadingDate == requestDate,
-                      loadingID == requestID else {
+                      loadingID == requestID
+                else {
                     return .none
                 }
 
@@ -194,11 +203,11 @@ public struct NutritionDetails {
                 case .unauthorized:
                     return expireSession(state: &state, requestDate: requestDate)
 
-                case .message(let message):
+                case let .message(message):
                     state.phase = .failed(
                         requestDate: requestDate,
                         message: message,
-                        requestID: requestID
+                        requestID: requestID,
                     )
                     return .none
                 }
@@ -229,8 +238,8 @@ public struct NutritionDetails {
     }
 }
 
-extension DependencyValues {
-    public var nutritionDetailsClient: NutritionDetails.Client {
+public extension DependencyValues {
+    var nutritionDetailsClient: NutritionDetails.Client {
         get { self[NutritionDetailsClientKey.self] }
         set { self[NutritionDetailsClientKey.self] = newValue }
     }
@@ -240,14 +249,14 @@ private enum NutritionDetailsClientKey: DependencyKey {
     static let liveValue: NutritionDetails.Client = .init { _ in
         throw NutritionDetailsServiceError.unknown
     }
+
     static let testValue: NutritionDetails.Client = .init { _ in
         throw NutritionDetailsServiceError.unknown
     }
 }
 
-
-extension NutritionDetails {
-    public struct Content: View {
+public extension NutritionDetails {
+    struct Content: View {
         @Bindable var store: StoreOf<NutritionDetails>
         public var body: some View {
             ScrollView {
@@ -271,13 +280,13 @@ extension NutritionDetails {
             switch store.phase {
             case .idle, .loading:
                 loadingView
-            case .loaded(let report, _):
+            case let .loaded(report, _):
                 NutritionDetailsReportContent(
                     report: report,
                     expandedCodes: store.expandedNutrientCodes,
-                    onToggle: { store.send(.toggleGuidance($0)) }
+                    onToggle: { store.send(.toggleGuidance($0)) },
                 )
-            case .failed(_, let message, _):
+            case let .failed(_, message, _):
                 failureView(message)
             case .sessionExpired:
                 sessionExpiredView
@@ -318,13 +327,12 @@ extension NutritionDetails {
             ContentUnavailableView {
                 Label(
                     NutritionDetailsCopy.sessionExpiredTitle,
-                    systemImage: "person.crop.circle.badge.exclamationmark"
+                    systemImage: "person.crop.circle.badge.exclamationmark",
                 )
             } description: {
                 Text(NutritionDetailsCopy.sessionExpiredMessage)
             }
             .accessibilityIdentifier("nutrition.sessionExpired")
         }
-
     }
 }

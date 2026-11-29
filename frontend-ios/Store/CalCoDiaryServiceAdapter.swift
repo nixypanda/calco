@@ -2,10 +2,10 @@
 import Foundation
 import os
 
-// Static, payload-free observability for the service-level cancellation origin.
+/// Static, payload-free observability for the service-level cancellation origin.
 private let diaryAdapterLogger = Logger(
     subsystem: "dev.calco.CalCo",
-    category: "DiaryRefresh"
+    category: "DiaryRefresh",
 )
 
 public struct CalCoDiaryServiceAdapter: DiaryServicing {
@@ -14,7 +14,7 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
 
     public init(
         client: CalCoAPIClient,
-        onPreferencesFallback: (@Sendable (String) -> Void)? = nil
+        onPreferencesFallback: (@Sendable (String) -> Void)? = nil,
     ) {
         self.client = client
         self.onPreferencesFallback = onPreferencesFallback ?? { message in
@@ -40,7 +40,7 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
         } catch {
             onPreferencesFallback(
                 "Diary preferences unavailable for \(date.formatted); "
-                    + "showing all meal slots. \(error.localizedDescription)"
+                    + "showing all meal slots. \(error.localizedDescription)",
             )
             prefs = DiaryPrefs()
         }
@@ -51,7 +51,7 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
                 date: date,
                 logs: logs.map(CalCoStoreMapping.diaryLog(from:)),
                 goal: CalCoStoreMapping.diaryGoal(from: goal),
-                prefs: prefs
+                prefs: prefs,
             )
         } catch {
             // Classify the ORIGINAL child failure before the adapter converts it
@@ -75,7 +75,7 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
 
     public func getLog(id: String) async throws -> DiaryLog {
         do {
-            return CalCoStoreMapping.diaryLog(from: try await client.getLog(id: id))
+            return try await CalCoStoreMapping.diaryLog(from: client.getLog(id: id))
         } catch {
             throw CalCoStoreMapping.diaryError(from: error)
         }
@@ -91,8 +91,8 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
 
     public func updateLog(id: String, request: UpdateLogRequest) async throws -> DiaryLog {
         do {
-            return CalCoStoreMapping.diaryLog(
-                from: try await client.updateLog(id: id, body: request)
+            return try await CalCoStoreMapping.diaryLog(
+                from: client.updateLog(id: id, body: request),
             )
         } catch {
             throw CalCoStoreMapping.diaryError(from: error)
@@ -109,18 +109,18 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
 
     public func latestSlots(
         before date: LocalDiaryDate,
-        lookbackDays: Int
+        lookbackDays: Int,
     ) async throws -> [DiaryLatestSlot] {
         do {
             let slots = try await client.latestSlots(
                 before: date,
-                lookbackDays: lookbackDays
+                lookbackDays: lookbackDays,
             )
             return slots.map { slot in
                 DiaryLatestSlot(
                     sourceDate: slot.sourceDate,
                     mealSlot: slot.mealSlot,
-                    logs: slot.items.map(CalCoStoreMapping.diaryLog(from:))
+                    logs: slot.items.map(CalCoStoreMapping.diaryLog(from:)),
                 )
             }
         } catch {

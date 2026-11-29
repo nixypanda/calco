@@ -1,15 +1,15 @@
-import SwiftUI
 import ComposableArchitecture
 import Foundation
 import os
+import SwiftUI
 
-// Static, payload-free Library route probe (LibraryNavigation category). Presence
-// and order of these fixed labels distinguish an unreceived action from a route
-// applied then cleared by a different window action. No account, name, UUID or
-// date is logged.
+/// Static, payload-free Library route probe (LibraryNavigation category). Presence
+/// and order of these fixed labels distinguish an unreceived action from a route
+/// applied then cleared by a different window action. No account, name, UUID or
+/// date is logged.
 private let libraryNavigationLogger = Logger(
     subsystem: "dev.calco.CalCo",
-    category: "LibraryNavigation"
+    category: "LibraryNavigation",
 )
 
 /// Pure TCA-owned presentation payload for search-originated custom food
@@ -29,7 +29,7 @@ public struct SearchFoodCreationPresentation: Equatable, Identifiable, Sendable 
         date: LocalDiaryDate,
         mealSlot: MealSlot?,
         generation: UInt64,
-        origin: FoodSearch.NavigationOrigin
+        origin: FoodSearch.NavigationOrigin,
     ) {
         self.id = id
         self.barcode = barcode
@@ -84,7 +84,9 @@ public struct WindowRoot {
         public var pendingSubmissions: [PendingLogSubmission] = []
         public var dismissedSubmissionUpdatedAt: [String: Date] = [:]
         public var pendingBannerDiscard: PendingLogSubmission?
-        public var pendingSubmission: PendingLogSubmission? { pendingSubmissions.first }
+        public var pendingSubmission: PendingLogSubmission? {
+            pendingSubmissions.first
+        }
 
         /// A dirty/busy log editor defers navigation until the user confirms.
         public var pendingEditorDiscard: WindowNavigationIntent?
@@ -108,14 +110,17 @@ public struct WindowRoot {
             get { pendingSettingsTab }
             set { pendingSettingsTab = newValue }
         }
+
         public var pendingSettingsTabDiscard: PendingSettingsTab? {
             get { pendingSettingsTab }
             set { pendingSettingsTab = newValue }
         }
+
         public var pendingSettingsTabIntent: PendingSettingsTab? {
             get { pendingSettingsTab }
             set { pendingSettingsTab = newValue }
         }
+
         public enum WindowNavigationIntent: Equatable, Sendable {
             case tab(WindowTab)
             case popDestination
@@ -143,7 +148,7 @@ public struct WindowRoot {
             accountSettings: SettingsApiKeys.State? = nil,
             foodCreation: CustomFoodCreate.State? = nil,
             barcode: BarcodeScan.State? = nil,
-            assistant: FoodAssistant.State? = nil
+            assistant: FoodAssistant.State? = nil,
         ) {
             self.sessionGeneration = sessionGeneration
             self.sessionAccountID = sessionAccountID
@@ -152,12 +157,12 @@ public struct WindowRoot {
             self.search = search ?? FoodSearch.State(
                 date: today,
                 mealSlot: nil,
-                generation: sessionGeneration
+                generation: sessionGeneration,
             )
             self.diary = diary ?? DiaryDay.State(
                 date: today,
                 today: today,
-                sessionGeneration: sessionGeneration
+                sessionGeneration: sessionGeneration,
             )
             self.searchFoodCreation = searchFoodCreation
             self.selectedTab = selectedTab
@@ -175,9 +180,9 @@ public struct WindowRoot {
         }
     }
 
-    // Not Equatable: FoodSearch.Action is not Equatable, and a hand-written
-    // `==` cannot represent it without breaking reflexivity. Tests assert receives
-    // through case paths with Equatable delegate payloads, or through predicates.
+    /// Not Equatable: FoodSearch.Action is not Equatable, and a hand-written
+    /// `==` cannot represent it without breaking reflexivity. Tests assert receives
+    /// through case paths with Equatable delegate payloads, or through predicates.
     public enum Action: Sendable {
         case nutrition(NutritionDetails.Action)
         case search(FoodSearch.Action)
@@ -194,7 +199,7 @@ public struct WindowRoot {
         case applySavedGoalWriteback(
             generation: UInt64,
             targets: DiaryGoalTargets,
-            effectiveDate: LocalDiaryDate
+            effectiveDate: LocalDiaryDate,
         )
         case applySavedPreferencesWriteback(generation: UInt64, prefs: DiaryPrefs)
 
@@ -252,7 +257,7 @@ public struct WindowRoot {
             date: LocalDiaryDate,
             mealSlot: MealSlot?,
             generation: UInt64,
-            origin: FoodSearch.NavigationOrigin
+            origin: FoodSearch.NavigationOrigin,
         )
         case selectedMeal(
             id: String,
@@ -260,7 +265,7 @@ public struct WindowRoot {
             mealSlot: MealSlot?,
             quantity: NutritionQuantity,
             generation: UInt64,
-            origin: FoodSearch.NavigationOrigin
+            origin: FoodSearch.NavigationOrigin,
         )
         case openMeals(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
         case openLogEditor(id: String, date: LocalDiaryDate, generation: UInt64)
@@ -294,7 +299,7 @@ public struct WindowRoot {
         _ state: inout State,
         date: LocalDiaryDate,
         slot: MealSlot?,
-        generation: UInt64
+        generation: UInt64,
     ) {
         guard generation == state.sessionGeneration,
               !state.search.quickAdd.isBusy else { return }
@@ -315,1094 +320,1136 @@ public struct WindowRoot {
         meals?.isWriteInFlight == true
     }
 
-    // Large switch extracted for tractable type-checking; semantics unchanged.
+    /// Large switch extracted for tractable type-checking; semantics unchanged.
     private func reduceCore(_ state: inout State, action: Action) -> Effect<Action> {
-            switch action {
-            case let .openNutrition(selectedDate, today):
-                state.today = today
-                let requestedDate = min(selectedDate, today)
-                let nutritionIndex = state.destinationStack.firstIndex {
-                    if case .nutrition = $0 { return true } else { return false }
-                }
-
-                // Reopening the same report instance preserves an in-flight or
-                // loaded report, including expanded guidance and the existing
-                // destination identity. Only materialize a destination if one is
-                // missing — never duplicate or re-key it.
-                if let existing = state.nutrition,
-                   existing.selectedDate == requestedDate,
-                   existing.today == today {
-                    if nutritionIndex == nil {
-                        state.destinationStack.append(.nutrition(
-                            selectedDate: requestedDate,
-                            today: today,
-                            generation: state.sessionGeneration,
-                            presentationID: uuid()
-                        ))
-                    }
-                    return .none
-                }
-
-                // A different day (or today) rebuilds the report. Replace the
-                // existing nutrition destination IN PLACE with a payload that
-                // describes the new report and carries a fresh request identity;
-                // leaving the old payload would replay a stale selected date.
-                state.nutrition = NutritionDetails.State(
-                    date: selectedDate,
-                    today: today,
-                    sessionGeneration: state.sessionGeneration
-                )
-                let replacement = WindowDestination.nutrition(
-                    selectedDate: requestedDate,
-                    today: today,
-                    generation: state.sessionGeneration,
-                    presentationID: uuid()
-                )
-                if let index = nutritionIndex {
-                    state.destinationStack[index] = replacement
+        switch action {
+        case let .openNutrition(selectedDate, today):
+            state.today = today
+            let requestedDate = min(selectedDate, today)
+            let nutritionIndex = state.destinationStack.firstIndex {
+                if case .nutrition = $0 {
+                    true
                 } else {
-                    state.destinationStack.append(replacement)
+                    false
+                }
+            }
+
+            // Reopening the same report instance preserves an in-flight or
+            // loaded report, including expanded guidance and the existing
+            // destination identity. Only materialize a destination if one is
+            // missing — never duplicate or re-key it.
+            if let existing = state.nutrition,
+               existing.selectedDate == requestedDate,
+               existing.today == today
+            {
+                if nutritionIndex == nil {
+                    state.destinationStack.append(.nutrition(
+                        selectedDate: requestedDate,
+                        today: today,
+                        generation: state.sessionGeneration,
+                        presentationID: uuid(),
+                    ))
                 }
                 return .none
+            }
 
-            case .closeNutrition:
-                state.nutrition = nil
+            // A different day (or today) rebuilds the report. Replace the
+            // existing nutrition destination IN PLACE with a payload that
+            // describes the new report and carries a fresh request identity;
+            // leaving the old payload would replay a stale selected date.
+            state.nutrition = NutritionDetails.State(
+                date: selectedDate,
+                today: today,
+                sessionGeneration: state.sessionGeneration,
+            )
+            let replacement = WindowDestination.nutrition(
+                selectedDate: requestedDate,
+                today: today,
+                generation: state.sessionGeneration,
+                presentationID: uuid(),
+            )
+            if let index = nutritionIndex {
+                state.destinationStack[index] = replacement
+            } else {
+                state.destinationStack.append(replacement)
+            }
+            return .none
+
+        case .closeNutrition:
+            state.nutrition = nil
+            return .none
+
+        case let .todayChanged(today):
+            state.today = today
+            // Root day-change authority owns the single Diary foreground/
+            // rollover read. Nutrition and Settings receive the derived day change.
+            let nutritionEffect: Effect<Action> = state.nutrition != nil
+                ? .send(.nutrition(.todayChanged(today)))
+                : .none
+            let settingsEffect: Effect<Action> = state.settings != nil
+                ? .send(.settings(.todayChanged(today)))
+                : .none
+            // All three are immediate `.send` effects; concatenating gives a
+            // deterministic order (Nutrition, Settings, Diary) so a stale
+            // child completion cannot overtake the rollover projection.
+            return .concatenate(
+                nutritionEffect,
+                settingsEffect,
+                .send(.diary(.diary(.foregroundRefresh(newToday: today)))),
+            )
+
+        case let .nutrition(.delegate(.sessionExpired(selectedDate, generation))):
+            // A stale child cannot invalidate a newer session.
+            guard generation == state.sessionGeneration else { return .none }
+            state.nutrition = nil
+            return .send(.delegate(.sessionExpired(
+                selectedDate: selectedDate,
+                generation: generation,
+                reason: .expired,
+            )))
+
+        case let .search(.delegate(.selectedFood(id, date, mealSlot, generation, origin))):
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.delegate(.selectedFood(
+                id: id,
+                date: date,
+                mealSlot: mealSlot,
+                generation: generation,
+                origin: origin,
+            )))
+
+        case let .search(.delegate(.selectedMeal(id, date, mealSlot, quantity, generation, origin))):
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.delegate(.selectedMeal(
+                id: id,
+                date: date,
+                mealSlot: mealSlot,
+                quantity: quantity,
+                generation: generation,
+                origin: origin,
+            )))
+
+        case let .search(.delegate(.createCustomFoodDraft(barcode, date, mealSlot, generation, origin))):
+            guard generation == state.sessionGeneration else { return .none }
+            // Duplicate open must not overwrite or discard an existing
+            // presentation silently.
+            guard state.searchFoodCreation == nil, state.presentation == nil else { return .none }
+            let presentationID = uuid()
+            state.searchFoodCreation = SearchFoodCreationPresentation(
+                id: presentationID,
+                barcode: barcode,
+                date: date,
+                mealSlot: mealSlot,
+                generation: generation,
+                origin: origin,
+            )
+            state.foodCreation = CustomFoodCreate.State(
+                entry: .assistant(purpose: .customFood, barcode: barcode),
+                accountID: state.sessionAccountID,
+                generation: generation,
+                today: state.today,
+                logContext: LibraryLogContext(date: date, mealSlot: mealSlot),
+                presentationID: presentationID,
+            )
+            state.presentation = .foodCreation(context: WindowCaptureContext(
+                date: date,
+                slot: mealSlot,
+                accountID: state.sessionAccountID,
+                generation: generation,
+                origin: .search,
+                presentationID: presentationID,
+            ))
+            return .none
+
+        case let .search(.delegate(.sessionExpired(generation))):
+            guard generation == state.sessionGeneration else { return .none }
+            let selectedDate = state.search.originDate
+            state.searchFoodCreation = nil
+            return .send(.delegate(.sessionExpired(
+                selectedDate: selectedDate,
+                generation: generation,
+                reason: .expired,
+            )))
+
+        case let .diary(.delegate(.sessionExpired(selectedDate, generation))):
+            // DiaryDay already latches and expires its own children;
+            // Window only forwards the single session-expired delegate.
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.delegate(.sessionExpired(
+                selectedDate: selectedDate,
+                generation: generation,
+                reason: .expired,
+            )))
+
+        case let .diary(.delegate(.addFood(slot, date, generation))):
+            // Add Food is the one diary delegate Window routes onward. The
+            // child already checks generation/session, but Window repeats the
+            // authority check so a stale or expired child can never navigate.
+            guard generation == state.sessionGeneration else { return .none }
+            guard !state.diary.diary.isSessionExpired else { return .none }
+            return .send(.delegate(.addFood(
+                slot: slot,
+                date: date,
+                generation: generation,
+            )))
+
+        case let .diary(.delegate(.mutationNoticeReady(generation, date, notice))):
+            // Emitted by Diary only after the authoritative read settled.
+            // Re-check both authorities here before projecting the notice.
+            guard generation == state.sessionGeneration,
+                  state.diary.diary.selectedDate == date,
+                  !state.diary.diary.isSessionExpired else { return .none }
+            return .send(.diary(.diary(.showMutationNotice(
+                generation: generation,
+                date: date,
+                notice: notice,
+            ))))
+
+        case let .diary(.delegate(.openLogEditor(id, date, generation))):
+            // The editor destination is still owned by the legacy shell.
+            // Window only forwards it after repeating the same authority
+            // checks Add Food uses, so a stale/expired child can never
+            // navigate a newer session into an editor.
+            guard generation == state.sessionGeneration else { return .none }
+            guard !state.diary.diary.isSessionExpired else { return .none }
+            return .send(.delegate(.openLogEditor(
+                id: id,
+                date: date,
+                generation: generation,
+            )))
+
+        case let .diary(.delegate(.openMeals(date, mealSlot, generation))):
+            // Meals entry from Diary is a typed destination. Forward with the
+            // same authority checks as Add Food/Open Editor so the Meals
+            // child is created from the captured context.
+            guard generation == state.sessionGeneration else { return .none }
+            guard !state.diary.diary.isSessionExpired else { return .none }
+            return .send(.delegate(.openMeals(
+                date: date,
+                mealSlot: mealSlot,
+                generation: generation,
+            )))
+
+        case .diary(.delegate(.copied(_, _, _, _, _))):
+            // Deferred copy remains owned by the legacy shell; no refresh.
+            return .none
+
+        case let .search(.delegate(.diaryChanged(_, generation))):
+            // Diary refresh is owned by the handler that already performed the
+            // mutation; forwarding or refreshing here would double work.
+            guard generation == state.sessionGeneration else { return .none }
+            return .none
+
+        case let .search(.delegate(.diaryMutated(drafts, logs, generation))):
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.applyAuthoritativeMutation(
+                DiaryMutationDelivery(
+                    generation: generation,
+                    drafts: drafts,
+                    logs: logs,
+                ),
+            ))
+
+        case let .syncSearchContext(date, mealSlot, generation):
+            Self.bindSearchEntryContext(
+                &state,
+                date: date,
+                slot: mealSlot,
+                generation: generation,
+            )
+            return .none
+
+        case let .applySavedGoalWriteback(generation, targets, effectiveDate):
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.diary(.diary(.applySavedGoal(
+                generation: generation,
+                targets: targets,
+                effectiveDate: effectiveDate,
+            ))))
+
+        case let .applySavedPreferencesWriteback(generation, prefs):
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.diary(.diary(.applySavedPreferences(
+                generation: generation,
+                prefs: prefs,
+            ))))
+
+        case let .selectTab(tab):
+            guard tab != state.selectedTab else { return .none }
+            if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
                 return .none
-
-            case let .todayChanged(today):
-                state.today = today
-                // Root day-change authority owns the single Diary foreground/
-                // rollover read. Nutrition and Settings receive the derived day change.
-                let nutritionEffect: Effect<Action> = state.nutrition != nil
-                    ? .send(.nutrition(.todayChanged(today)))
-                    : .none
-                let settingsEffect: Effect<Action> = state.settings != nil
-                    ? .send(.settings(.todayChanged(today)))
-                    : .none
-                // All three are immediate `.send` effects; concatenating gives a
-                // deterministic order (Nutrition, Settings, Diary) so a stale
-                // child completion cannot overtake the rollover projection.
-                return .concatenate(
-                    nutritionEffect,
-                    settingsEffect,
-                    .send(.diary(.diary(.foregroundRefresh(newToday: today))))
-                )
-
-            case let .nutrition(.delegate(.sessionExpired(selectedDate, generation))):
-                // A stale child cannot invalidate a newer session.
-                guard generation == state.sessionGeneration else { return .none }
-                state.nutrition = nil
-                return .send(.delegate(.sessionExpired(
-                    selectedDate: selectedDate,
-                    generation: generation,
-                    reason: .expired
-                )))
-
-            case let .search(.delegate(.selectedFood(id, date, mealSlot, generation, origin))):
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.delegate(.selectedFood(
-                    id: id,
-                    date: date,
-                    mealSlot: mealSlot,
-                    generation: generation,
-                    origin: origin
-                )))
-
-            case let .search(.delegate(.selectedMeal(id, date, mealSlot, quantity, generation, origin))):
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.delegate(.selectedMeal(
-                    id: id,
-                    date: date,
-                    mealSlot: mealSlot,
-                    quantity: quantity,
-                    generation: generation,
-                    origin: origin
-                )))
-
-            case let .search(.delegate(.createCustomFoodDraft(barcode, date, mealSlot, generation, origin))):
-                guard generation == state.sessionGeneration else { return .none }
-                // Duplicate open must not overwrite or discard an existing
-                // presentation silently.
-                guard state.searchFoodCreation == nil, state.presentation == nil else { return .none }
-                let presentationID = uuid()
-                state.searchFoodCreation = SearchFoodCreationPresentation(
-                    id: presentationID,
-                    barcode: barcode,
-                    date: date,
-                    mealSlot: mealSlot,
-                    generation: generation,
-                    origin: origin
-                )
-                state.foodCreation = CustomFoodCreate.State(
-                    entry: .assistant(purpose: .customFood, barcode: barcode),
+            }
+            if tab == .search, state.search.quickAdd.isBusy {
+                return .none
+            }
+            state.pendingSettingsTab = nil
+            let clear = Self.clearAccountSettingsClipboard(&state)
+            state.selectedTab = tab
+            state.destinationStack = []
+            state.presentation = nil
+            state.barcode = nil
+            state.assistant = nil
+            state.foodCreation = nil
+            state.logEditor = nil
+            if tab == .account, state.settings == nil {
+                state.settings = DiarySettings.State(
                     accountID: state.sessionAccountID,
-                    generation: generation,
                     today: state.today,
-                    logContext: LibraryLogContext(date: date, mealSlot: mealSlot),
-                    presentationID: presentationID
+                    timeZone: .current,
+                    sessionGeneration: state.sessionGeneration,
+                    id: uuid(),
+                    locale: .current,
                 )
-                state.presentation = .foodCreation(context: WindowCaptureContext(
-                    date: date,
-                    slot: mealSlot,
-                    accountID: state.sessionAccountID,
-                    generation: generation,
-                    origin: .search,
-                    presentationID: presentationID
-                ))
-                return .none
-
-            case let .search(.delegate(.sessionExpired(generation))):
-                guard generation == state.sessionGeneration else { return .none }
-                let selectedDate = state.search.originDate
-                state.searchFoodCreation = nil
-                return .send(.delegate(.sessionExpired(
-                    selectedDate: selectedDate,
-                    generation: generation,
-                    reason: .expired
-                )))
-
-            case let .diary(.delegate(.sessionExpired(selectedDate, generation))):
-                // DiaryDay already latches and expires its own children;
-                // Window only forwards the single session-expired delegate.
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.delegate(.sessionExpired(
-                    selectedDate: selectedDate,
-                    generation: generation,
-                    reason: .expired
-                )))
-
-            case let .diary(.delegate(.addFood(slot, date, generation))):
-                // Add Food is the one diary delegate Window routes onward. The
-                // child already checks generation/session, but Window repeats the
-                // authority check so a stale or expired child can never navigate.
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.diary.diary.isSessionExpired else { return .none }
-                return .send(.delegate(.addFood(
-                    slot: slot,
-                    date: date,
-                    generation: generation
-                )))
-
-            case let .diary(.delegate(.mutationNoticeReady(generation, date, notice))):
-                // Emitted by Diary only after the authoritative read settled.
-                // Re-check both authorities here before projecting the notice.
-                guard generation == state.sessionGeneration,
-                      state.diary.diary.selectedDate == date,
-                      !state.diary.diary.isSessionExpired else { return .none }
-                return .send(.diary(.diary(.showMutationNotice(
-                    generation: generation,
-                    date: date,
-                    notice: notice
-                ))))
-
-            case let .diary(.delegate(.openLogEditor(id, date, generation))):
-                // The editor destination is still owned by the legacy shell.
-                // Window only forwards it after repeating the same authority
-                // checks Add Food uses, so a stale/expired child can never
-                // navigate a newer session into an editor.
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.diary.diary.isSessionExpired else { return .none }
-                return .send(.delegate(.openLogEditor(
-                    id: id,
-                    date: date,
-                    generation: generation
-                )))
-
-            case let .diary(.delegate(.openMeals(date, mealSlot, generation))):
-                // Meals entry from Diary is a typed destination. Forward with the
-                // same authority checks as Add Food/Open Editor so the Meals
-                // child is created from the captured context.
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.diary.diary.isSessionExpired else { return .none }
-                return .send(.delegate(.openMeals(
-                    date: date,
-                    mealSlot: mealSlot,
-                    generation: generation
-                )))
-
-            case .diary(.delegate(.copied(_, _, _, _, _))):
-                // Deferred copy remains owned by the legacy shell; no refresh.
-                return .none
-
-            case let .search(.delegate(.diaryChanged(_, generation))):
-                // Diary refresh is owned by the handler that already performed the
-                // mutation; forwarding or refreshing here would double work.
-                guard generation == state.sessionGeneration else { return .none }
-                return .none
-
-            case let .search(.delegate(.diaryMutated(drafts, logs, generation))):
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.applyAuthoritativeMutation(
-                    DiaryMutationDelivery(
-                        generation: generation,
-                        drafts: drafts,
-                        logs: logs
-                    )
-                ))
-
-            case let .syncSearchContext(date, mealSlot, generation):
+            }
+            if tab == .search {
+                // A newly entered Search tab logs into the currently
+                // selected Diary day, not the global `today`. Capture the
+                // value before the inout binding call (exclusivity).
+                let selectedDate = state.diary.diary.selectedDate
+                let generation = state.sessionGeneration
                 Self.bindSearchEntryContext(
                     &state,
-                    date: date,
-                    slot: mealSlot,
-                    generation: generation
+                    date: selectedDate,
+                    slot: nil,
+                    generation: generation,
                 )
+            }
+            return clear
+
+        case let .openMeals(date, mealSlot, generation):
+            guard generation == state.sessionGeneration else { return .none }
+            guard !state.diary.diary.isSessionExpired else { return .none }
+            let context = WindowCaptureContext(
+                date: date,
+                slot: mealSlot,
+                accountID: state.sessionAccountID,
+                generation: generation,
+                origin: .diary,
+                presentationID: uuid(),
+            )
+            return .send(.present(.meals(context: context)))
+
+        case let .pushDestination(destination):
+            // A stale or wrong-account destination can never navigate a
+            // newer session. Request identity dedup prevents double push.
+            guard destination.generation == state.sessionGeneration else { return .none }
+            if !state.sessionAccountID.isEmpty, let accountID = destination.accountID {
+                guard accountID == state.sessionAccountID else { return .none }
+            }
+            guard !state.destinationStack.contains(where: { $0.id == destination.id }) else {
                 return .none
-
-            case let .applySavedGoalWriteback(generation, targets, effectiveDate):
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.diary(.diary(.applySavedGoal(
-                    generation: generation,
-                    targets: targets,
-                    effectiveDate: effectiveDate
-                ))))
-
-            case let .applySavedPreferencesWriteback(generation, prefs):
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.diary(.diary(.applySavedPreferences(
-                    generation: generation,
-                    prefs: prefs
-                ))))
-
-            case let .selectTab(tab):
-                guard tab != state.selectedTab else { return .none }
-                if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
+            }
+            if case .search = destination, state.search.quickAdd.isBusy {
+                return .none
+            }
+            if case .foodDetail = destination, state.foodDetail?.isBusy == true {
+                return .none
+            }
+            if case .meals = destination, Self.isMealsBusy(state.meals) {
+                return .none
+            }
+            if case .mealDetail = destination, Self.isMealsBusy(state.meals) {
+                return .none
+            }
+            // A live editor must never be replaced by a new-row open.
+            // Same-row retap retains its edits; busy is ignored; dirty
+            // defers the exact intent until the user confirms discard.
+            if case let .logEditor(id, context) = destination,
+               let active = state.logEditor
+            {
+                if active.logID == id || active.presentationID == context.presentationID {
                     return .none
                 }
-                if tab == .search && state.search.quickAdd.isBusy {
+                if active.isBusy {
                     return .none
                 }
-                state.pendingSettingsTab = nil
-                let clear = Self.clearAccountSettingsClipboard(&state)
-                state.selectedTab = tab
-                state.destinationStack = []
-                state.presentation = nil
-                state.barcode = nil
-                state.assistant = nil
-                state.foodCreation = nil
-                state.logEditor = nil
-                if tab == .account, state.settings == nil {
-                    state.settings = DiarySettings.State(
-                        accountID: state.sessionAccountID,
-                        today: state.today,
-                        timeZone: .current,
-                        sessionGeneration: state.sessionGeneration,
-                        id: uuid(),
-                        locale: .current
-                    )
+                if active.hasUnsavedChanges {
+                    state.pendingEditorDiscard = .openLogEditor(id: id, context: context)
+                    return .none
                 }
-                if tab == .search {
-                    // A newly entered Search tab logs into the currently
-                    // selected Diary day, not the global `today`. Capture the
-                    // value before the inout binding call (exclusivity).
-                    let selectedDate = state.diary.diary.selectedDate
-                    let generation = state.sessionGeneration
-                    Self.bindSearchEntryContext(
-                        &state,
-                        date: selectedDate,
-                        slot: nil,
-                        generation: generation
-                    )
-                }
-                return clear
-
-            case let .openMeals(date, mealSlot, generation):
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.diary.diary.isSessionExpired else { return .none }
-                let context = WindowCaptureContext(
-                    date: date,
-                    slot: mealSlot,
-                    accountID: state.sessionAccountID,
-                    generation: generation,
-                    origin: .diary,
-                    presentationID: uuid()
+            }
+            // A fresh contextual Search entry (Diary Add Food) must start
+            // with a clean catalog query so the recents/history quick-add
+            // chips render. The clear goes through the existing child
+            // reducer on the NEW route only — never through
+            // bindSearchEntryContext (which .selectTab(.search) also uses,
+            // so a full tab must keep its last query/scope) and never on
+            // a returning FoodDetail or an in-flight quick-add write.
+            var clearFreshSearchQuery = false
+            // Compose the child reducer state from the same typed payload;
+            // there is exactly one Store for the whole window.
+            switch destination {
+            case let .foodDetail(id, context):
+                state.foodDetail = FoodShow.State(
+                    foodID: id,
+                    date: context.date,
+                    slot: context.slot,
+                    generation: context.generation,
+                    accountID: context.accountID,
+                    presentationID: context.presentationID,
                 )
-                return .send(.present(.meals(context: context)))
-
-            case let .pushDestination(destination):
-                // A stale or wrong-account destination can never navigate a
-                // newer session. Request identity dedup prevents double push.
-                guard destination.generation == state.sessionGeneration else { return .none }
-                if !state.sessionAccountID.isEmpty, let accountID = destination.accountID {
-                    guard accountID == state.sessionAccountID else { return .none }
-                }
-                guard !state.destinationStack.contains(where: { $0.id == destination.id }) else {
-                    return .none
-                }
-                if case .search = destination, state.search.quickAdd.isBusy {
-                    return .none
-                }
-                if case .foodDetail = destination, state.foodDetail?.isBusy == true {
-                    return .none
-                }
-                if case .meals = destination, Self.isMealsBusy(state.meals) {
-                    return .none
-                }
-                if case .mealDetail = destination, Self.isMealsBusy(state.meals) {
-                    return .none
-                }
-                // A live editor must never be replaced by a new-row open.
-                // Same-row retap retains its edits; busy is ignored; dirty
-                // defers the exact intent until the user confirms discard.
-                if case let .logEditor(id, context) = destination,
-                   let active = state.logEditor {
-                    if active.logID == id || active.presentationID == context.presentationID {
-                        return .none
-                    }
-                    if active.isBusy { return .none }
-                    if active.hasUnsavedChanges {
-                        state.pendingEditorDiscard = .openLogEditor(id: id, context: context)
-                        return .none
-                    }
-                }
-                // A fresh contextual Search entry (Diary Add Food) must start
-                // with a clean catalog query so the recents/history quick-add
-                // chips render. The clear goes through the existing child
-                // reducer on the NEW route only — never through
-                // bindSearchEntryContext (which .selectTab(.search) also uses,
-                // so a full tab must keep its last query/scope) and never on
-                // a returning FoodDetail or an in-flight quick-add write.
-                var clearFreshSearchQuery = false
-                // Compose the child reducer state from the same typed payload;
-                // there is exactly one Store for the whole window.
-                switch destination {
-                case let .foodDetail(id, context):
-                    state.foodDetail = FoodShow.State(
-                        foodID: id,
+            case let .meals(context):
+                state.meals = MealFlow.State(
+                    context: MealsCaptureContext(
+                        id: context.presentationID,
                         date: context.date,
-                        slot: context.slot,
+                        mealSlot: context.slot,
+                        accountID: context.accountID,
                         generation: context.generation,
-                        accountID: context.accountID,
-                        presentationID: context.presentationID
-                    )
-                case let .meals(context):
-                    state.meals = MealFlow.State(
-                        context: MealsCaptureContext(
-                            id: context.presentationID,
-                            date: context.date,
-                            mealSlot: context.slot,
-                            accountID: context.accountID,
-                            generation: context.generation,
-                            origin: .sheet
-                        )
-                    )
-                case let .search(context):
-                    Self.bindSearchEntryContext(
-                        &state,
+                        origin: .sheet,
+                    ),
+                )
+            case let .search(context):
+                Self.bindSearchEntryContext(
+                    &state,
+                    date: context.date,
+                    slot: context.slot,
+                    generation: context.generation,
+                )
+                if !state.search.quickAdd.isBusy {
+                    clearFreshSearchQuery = true
+                }
+            case .library:
+                // The Library hub creates and retains its scoped child on
+                // appearance; a typed destination must not mint a second one.
+                break
+            case let .settings(context):
+                state.settings = DiarySettings.State(
+                    accountID: context.accountID,
+                    today: state.today,
+                    timeZone: .current,
+                    sessionGeneration: context.generation,
+                    id: context.presentationID,
+                    locale: .current,
+                )
+            case let .accountSettings(accountID, generation, _, _):
+                state.accountSettings = SettingsApiKeys.State(
+                    accountID: accountID,
+                    generation: generation,
+                )
+            case let .mealDetail(id, context):
+                state.meals = MealFlow.State(
+                    context: MealsCaptureContext(
+                        id: context.presentationID,
                         date: context.date,
-                        slot: context.slot,
-                        generation: context.generation
-                    )
-                    if !state.search.quickAdd.isBusy {
-                        clearFreshSearchQuery = true
-                    }
-                case .library:
-                    // The Library hub creates and retains its scoped child on
-                    // appearance; a typed destination must not mint a second one.
-                    break
-                case let .settings(context):
-                    state.settings = DiarySettings.State(
+                        mealSlot: context.slot,
                         accountID: context.accountID,
-                        today: state.today,
-                        timeZone: .current,
+                        generation: context.generation,
+                        origin: .sheet,
+                    ),
+                    initialMealID: id,
+                    initialPortion: context.initialPortion,
+                )
+            case let .logEditor(id, context):
+                if let day = state.diary.diary.visibleDay,
+                   let log = day.logs.first(where: { $0.id == id })
+                {
+                    state.logEditor = FoodLogEntry.State(
+                        log: log,
+                        date: context.date,
+                        accountID: context.accountID,
                         sessionGeneration: context.generation,
-                        id: context.presentationID,
-                        locale: .current
+                        presentationID: context.presentationID,
                     )
-                case let .accountSettings(accountID, generation, _, _):
-                    state.accountSettings = SettingsApiKeys.State(
-                        accountID: accountID,
-                        generation: generation
-                    )
-                case let .mealDetail(id, context):
-                    state.meals = MealFlow.State(
-                        context: MealsCaptureContext(
-                            id: context.presentationID,
-                            date: context.date,
-                            mealSlot: context.slot,
-                            accountID: context.accountID,
-                            generation: context.generation,
-                            origin: .sheet
-                        ),
-                        initialMealID: id,
-                        initialPortion: context.initialPortion
-                    )
-                case let .logEditor(id, context):
-                    if let day = state.diary.diary.visibleDay,
-                       let log = day.logs.first(where: { $0.id == id }) {
-                        state.logEditor = FoodLogEntry.State(
-                            log: log,
-                            date: context.date,
-                            accountID: context.accountID,
-                            sessionGeneration: context.generation,
-                            presentationID: context.presentationID
-                        )
-                    }
-                case .mealEditor, .nutrition:
-                    // Editor children are created when their authoritative row
-                    // is available; meal editor lives in the MealsFlow stack.
-                    break
                 }
-                state.destinationStack.append(destination)
-                return clearFreshSearchQuery ? .send(.search(.clearQuery)) : .none
+            case .mealEditor, .nutrition:
+                // Editor children are created when their authoritative row
+                // is available; meal editor lives in the MealsFlow stack.
+                break
+            }
+            state.destinationStack.append(destination)
+            return clearFreshSearchQuery ? .send(.search(.clearQuery)) : .none
 
-            case .popDestination:
-                guard !state.destinationStack.isEmpty else { return .none }
-                if let last = state.destinationStack.last {
-                    switch last {
-                    case .foodDetail:
-                        if state.foodDetail?.isBusy == true { return .none }
-                    case .meals, .mealDetail, .mealEditor:
-                        if Self.isMealsBusy(state.meals) { return .none }
-                    default:
-                        break
-                    }
-                }
-                state.destinationStack.removeLast()
-                return .none
-
-            case .popDestinationToRoot:
-                if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
-                    return .none
-                }
-                state.destinationStack = []
-                return .none
-
-            case let .openLibraryHub(destination):
-                switch destination {
-                case .foods:
-                    libraryNavigationLogger.notice("openLibraryHub action entered foods")
-                case .meals:
-                    libraryNavigationLogger.notice("openLibraryHub action entered meals")
-                }
-                guard state.selectedTab == .library else {
-                    libraryNavigationLogger.notice("openLibraryHub rejected wrongTab")
-                    return .none
-                }
-                guard state.destinationStack.isEmpty else {
-                    libraryNavigationLogger.notice("openLibraryHub rejected nonEmptyStack")
-                    return .none
-                }
-                guard state.libraryHubPath.isEmpty else {
-                    libraryNavigationLogger.notice("openLibraryHub rejected nonEmptyHub")
-                    return .none
-                }
-                state.libraryHubPath = [destination]
-                libraryNavigationLogger.notice("openLibraryHub applied")
-                return .none
-
-            case let .requestPathChange(change):
-                guard Self.isValidPathChange(change, in: state) else { return .none }
-                if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
-                    return .none
-                }
-                if let editor = state.logEditor {
-                    if editor.isBusy { return .none }
-                    if editor.hasUnsavedChanges {
-                        if state.pendingEditorDiscard == nil { state.pendingEditorDiscard = .path(change) }
+        case .popDestination:
+            guard !state.destinationStack.isEmpty else { return .none }
+            if let last = state.destinationStack.last {
+                switch last {
+                case .foodDetail:
+                    if state.foodDetail?.isBusy == true {
                         return .none
                     }
-                }
-                return .send(.applyPathChange(change))
-
-            case let .applyPathChange(change):
-                guard Self.isValidPathChange(change, in: state) else { return .none }
-                let removed = state.destinationStack.dropFirst(change.desired.count)
-                for destination in removed {
-                    switch destination {
-                    case .foodDetail:
-                        if state.foodDetail?.isBusy == true { return .none }
-                    case .meals, .mealDetail, .mealEditor:
-                        if Self.isMealsBusy(state.meals) { return .none }
-                    default:
-                        break
+                case .meals, .mealDetail, .mealEditor:
+                    if Self.isMealsBusy(state.meals) {
+                        return .none
                     }
-                }
-                var clear: Effect<Action> = .none
-                for destination in removed.reversed() {
-                    switch destination {
-                    case .accountSettings:
-                        clear = Self.clearAccountSettingsClipboard(&state)
-                        state.accountSettings = nil
-                    case .logEditor: state.logEditor = nil
-                    case .foodDetail: state.foodDetail = nil
-                    case .nutrition: state.nutrition = nil
-                    case .meals, .mealDetail, .mealEditor:
-                        if !change.desiredHub.contains(.meals) { state.meals = nil }
-                    default: break
-                    }
-                }
-                state.destinationStack = change.desired
-                if change.tab == .library {
-                    if change.expectedHub.contains(.meals), change.desiredHub.isEmpty {
-                        libraryNavigationLogger.notice("applyPathChange cleared meals hub")
-                    }
-                    state.libraryHubPath = change.desiredHub
-                }
-                return clear
-
-            case let .present(presentation):
-                guard presentation.context.generation == state.sessionGeneration else { return .none }
-                if !state.sessionAccountID.isEmpty {
-                    guard presentation.context.accountID == state.sessionAccountID else { return .none }
-                }
-                let context = presentation.context
-                switch presentation {
-                case .foodCreation:
-                    state.foodCreation = CustomFoodCreate.State(
-                        entry: .assistant(purpose: .customFood, barcode: nil),
-                        accountID: context.accountID,
-                        generation: context.generation,
-                        today: state.today,
-                        logContext: LibraryLogContext(
-                            date: context.date,
-                            mealSlot: context.slot
-                        ),
-                        presentationID: context.presentationID
-                    )
-                case .barcode:
-                    state.barcode = BarcodeScan.State(
-                        sessionGeneration: context.generation
-                    )
-                case .assistant:
-                    state.assistant = FoodAssistant.State(
-                        purpose: .customFood,
-                        sessionGeneration: context.generation
-                    )
-                case let .settings(context):
-                    guard state.settings == nil else { return .none }
-                    state.settings = DiarySettings.State(
-                        accountID: state.sessionAccountID,
-                        today: state.today,
-                        timeZone: .current,
-                        sessionGeneration: state.sessionGeneration,
-                        id: context.presentationID,
-                        locale: .current
-                    )
-                case .logFood:
-                    // The presented Search screen is scoped from `state.search`.
-                    // Bind its entry context from the immutable captured
-                    // presentation payload so Add Food on a historical Diary
-                    // day logs into that day (old-UX parity), not Today.
-                    Self.bindSearchEntryContext(
-                        &state,
-                        date: context.date,
-                        slot: context.slot,
-                        generation: context.generation
-                    )
-                case .quickAdd:
+                default:
                     break
-                case let .meals(context):
-                    // A selected meal arrives with its id/portion already in the
-                    // immutable capture. Seeding the flow here pushes the detail
-                    // on the sheet's own stack, preserving the selected portion
-                    // without a second Store or a nested parent-stack page.
-                    state.meals = MealFlow.State(
-                        context: MealsCaptureContext(
-                            id: context.presentationID,
-                            date: context.date,
-                            mealSlot: context.slot,
-                            accountID: context.accountID,
-                            generation: context.generation,
-                            origin: .sheet
-                        ),
-                        initialMealID: context.initialMealID,
-                        initialPortion: context.initialPortion
-                    )
                 }
-                state.presentation = presentation
-                return .none
+            }
+            state.destinationStack.removeLast()
+            return .none
 
-            case let .dismissPresentation(expectedPresentationID):
-                guard state.presentation?.id == expectedPresentationID else { return .none }
-                if case .meals = state.presentation, Self.isMealsBusy(state.meals) {
+        case .popDestinationToRoot:
+            if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
+                return .none
+            }
+            state.destinationStack = []
+            return .none
+
+        case let .openLibraryHub(destination):
+            switch destination {
+            case .foods:
+                libraryNavigationLogger.notice("openLibraryHub action entered foods")
+            case .meals:
+                libraryNavigationLogger.notice("openLibraryHub action entered meals")
+            }
+            guard state.selectedTab == .library else {
+                libraryNavigationLogger.notice("openLibraryHub rejected wrongTab")
+                return .none
+            }
+            guard state.destinationStack.isEmpty else {
+                libraryNavigationLogger.notice("openLibraryHub rejected nonEmptyStack")
+                return .none
+            }
+            guard state.libraryHubPath.isEmpty else {
+                libraryNavigationLogger.notice("openLibraryHub rejected nonEmptyHub")
+                return .none
+            }
+            state.libraryHubPath = [destination]
+            libraryNavigationLogger.notice("openLibraryHub applied")
+            return .none
+
+        case let .requestPathChange(change):
+            guard Self.isValidPathChange(change, in: state) else { return .none }
+            if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
+                return .none
+            }
+            if let editor = state.logEditor {
+                if editor.isBusy {
                     return .none
                 }
-                switch state.presentation {
-                case .foodCreation: state.foodCreation = nil
-                case .barcode: state.barcode = nil
-                case .assistant: state.assistant = nil
-                case .settings: state.settings = nil
-                case .meals: state.meals = nil
+                if editor.hasUnsavedChanges {
+                    if state.pendingEditorDiscard == nil {
+                        state.pendingEditorDiscard = .path(change)
+                    }
+                    return .none
+                }
+            }
+            return .send(.applyPathChange(change))
+
+        case let .applyPathChange(change):
+            guard Self.isValidPathChange(change, in: state) else { return .none }
+            let removed = state.destinationStack.dropFirst(change.desired.count)
+            for destination in removed {
+                switch destination {
+                case .foodDetail:
+                    if state.foodDetail?.isBusy == true {
+                        return .none
+                    }
+                case .meals, .mealDetail, .mealEditor:
+                    if Self.isMealsBusy(state.meals) {
+                        return .none
+                    }
+                default:
+                    break
+                }
+            }
+            var clear: Effect<Action> = .none
+            for destination in removed.reversed() {
+                switch destination {
+                case .accountSettings:
+                    clear = Self.clearAccountSettingsClipboard(&state)
+                    state.accountSettings = nil
+                case .logEditor: state.logEditor = nil
+                case .foodDetail: state.foodDetail = nil
+                case .nutrition: state.nutrition = nil
+                case .meals, .mealDetail, .mealEditor:
+                    if !change.desiredHub.contains(.meals) {
+                        state.meals = nil
+                    }
                 default: break
                 }
-                state.presentation = nil
+            }
+            state.destinationStack = change.desired
+            if change.tab == .library {
+                if change.expectedHub.contains(.meals), change.desiredHub.isEmpty {
+                    libraryNavigationLogger.notice("applyPathChange cleared meals hub")
+                }
+                state.libraryHubPath = change.desiredHub
+            }
+            return clear
+
+        case let .present(presentation):
+            guard presentation.context.generation == state.sessionGeneration else { return .none }
+            if !state.sessionAccountID.isEmpty {
+                guard presentation.context.accountID == state.sessionAccountID else { return .none }
+            }
+            let context = presentation.context
+            switch presentation {
+            case .foodCreation:
+                state.foodCreation = CustomFoodCreate.State(
+                    entry: .assistant(purpose: .customFood, barcode: nil),
+                    accountID: context.accountID,
+                    generation: context.generation,
+                    today: state.today,
+                    logContext: LibraryLogContext(
+                        date: context.date,
+                        mealSlot: context.slot,
+                    ),
+                    presentationID: context.presentationID,
+                )
+            case .barcode:
+                state.barcode = BarcodeScan.State(
+                    sessionGeneration: context.generation,
+                )
+            case .assistant:
+                state.assistant = FoodAssistant.State(
+                    purpose: .customFood,
+                    sessionGeneration: context.generation,
+                )
+            case let .settings(context):
+                guard state.settings == nil else { return .none }
+                state.settings = DiarySettings.State(
+                    accountID: state.sessionAccountID,
+                    today: state.today,
+                    timeZone: .current,
+                    sessionGeneration: state.sessionGeneration,
+                    id: context.presentationID,
+                    locale: .current,
+                )
+            case .logFood:
+                // The presented Search screen is scoped from `state.search`.
+                // Bind its entry context from the immutable captured
+                // presentation payload so Add Food on a historical Diary
+                // day logs into that day (old-UX parity), not Today.
+                Self.bindSearchEntryContext(
+                    &state,
+                    date: context.date,
+                    slot: context.slot,
+                    generation: context.generation,
+                )
+            case .quickAdd:
+                break
+            case let .meals(context):
+                // A selected meal arrives with its id/portion already in the
+                // immutable capture. Seeding the flow here pushes the detail
+                // on the sheet's own stack, preserving the selected portion
+                // without a second Store or a nested parent-stack page.
+                state.meals = MealFlow.State(
+                    context: MealsCaptureContext(
+                        id: context.presentationID,
+                        date: context.date,
+                        mealSlot: context.slot,
+                        accountID: context.accountID,
+                        generation: context.generation,
+                        origin: .sheet,
+                    ),
+                    initialMealID: context.initialMealID,
+                    initialPortion: context.initialPortion,
+                )
+            }
+            state.presentation = presentation
+            return .none
+
+        case let .dismissPresentation(expectedPresentationID):
+            guard state.presentation?.id == expectedPresentationID else { return .none }
+            if case .meals = state.presentation, Self.isMealsBusy(state.meals) {
                 return .none
+            }
+            switch state.presentation {
+            case .foodCreation: state.foodCreation = nil
+            case .barcode: state.barcode = nil
+            case .assistant: state.assistant = nil
+            case .settings: state.settings = nil
+            case .meals: state.meals = nil
+            default: break
+            }
+            state.presentation = nil
+            return .none
 
             // MARK: Composed child delegates — one authoritative fanout owner.
 
-            case let .foodDetail(.delegate(.logged(date, _, generation, _))):
-                // The frozen journal carries its own authoritative record but no
-                // full server row; keep captured-date-only invalidation.
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.applyAuthoritativeMutation(
-                    DiaryMutationDelivery(generation: generation, invalidating: date)
-                ))
+        case let .foodDetail(.delegate(.logged(date, _, generation, _))):
+            // The frozen journal carries its own authoritative record but no
+            // full server row; keep captured-date-only invalidation.
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.applyAuthoritativeMutation(
+                DiaryMutationDelivery(generation: generation, invalidating: date),
+            ))
 
-            case let .foodDetail(.delegate(.checkDiary(date, generation))):
-                guard generation == state.sessionGeneration,
-                      state.diary.diary.selectedDate == date else { return .none }
-                return .send(.diary(.diary(.refresh)))
+        case let .foodDetail(.delegate(.checkDiary(date, generation))):
+            guard generation == state.sessionGeneration,
+                  state.diary.diary.selectedDate == date else { return .none }
+            return .send(.diary(.diary(.refresh)))
 
-            case let .foodDetail(.delegate(.sessionExpired(generation))):
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.delegate(.sessionExpired(
-                    selectedDate: state.search.originDate,
+        case let .foodDetail(.delegate(.sessionExpired(generation))):
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.delegate(.sessionExpired(
+                selectedDate: state.search.originDate,
+                generation: generation,
+                reason: .expired,
+            )))
+
+        case let .foodDetail(.delegate(.dismiss(generation))):
+            guard generation == state.sessionGeneration else { return .none }
+            state.foodDetail = nil
+            state.destinationStack.removeAll {
+                if case .foodDetail = $0 {
+                    return true
+                }
+                return false
+            }
+            return .none
+
+        case let .logEditor(.delegate(.saved(presentationID, logID, date, log, notice, generation))):
+            guard generation == state.sessionGeneration else { return .none }
+            state.logEditor = nil
+            state.destinationStack.removeAll { $0.id == presentationID }
+            return .send(.applyAuthoritativeMutation(
+                DiaryMutationDelivery(
                     generation: generation,
-                    reason: .expired
-                )))
+                    editor: .saved(
+                        originalID: logID,
+                        date: date,
+                        log: log,
+                        notice: notice,
+                    ),
+                ),
+            ))
 
-            case let .foodDetail(.delegate(.dismiss(generation))):
-                guard generation == state.sessionGeneration else { return .none }
-                state.foodDetail = nil
-                state.destinationStack.removeAll {
-                    if case .foodDetail = $0 { return true }
-                    return false
-                }
-                return .none
-
-            case let .logEditor(.delegate(.saved(presentationID, logID, date, log, notice, generation))):
-                guard generation == state.sessionGeneration else { return .none }
-                state.logEditor = nil
-                state.destinationStack.removeAll { $0.id == presentationID }
-                return .send(.applyAuthoritativeMutation(
-                    DiaryMutationDelivery(
-                        generation: generation,
-                        editor: .saved(
-                            originalID: logID,
-                            date: date,
-                            log: log,
-                            notice: notice
-                        )
-                    )
-                ))
-
-            case let .logEditor(.delegate(.deleted(presentationID, logID, date, notice, generation))):
-                guard generation == state.sessionGeneration else { return .none }
-                state.logEditor = nil
-                state.destinationStack.removeAll { $0.id == presentationID }
-                return .send(.applyAuthoritativeMutation(
-                    DiaryMutationDelivery(
-                        generation: generation,
-                        editor: .deleted(id: logID, date: date, notice: notice)
-                    )
-                ))
-
-            case let .logEditor(.delegate(.sessionExpired(generation))):
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.delegate(.sessionExpired(
-                    selectedDate: state.diary.diary.selectedDate,
+        case let .logEditor(.delegate(.deleted(presentationID, logID, date, notice, generation))):
+            guard generation == state.sessionGeneration else { return .none }
+            state.logEditor = nil
+            state.destinationStack.removeAll { $0.id == presentationID }
+            return .send(.applyAuthoritativeMutation(
+                DiaryMutationDelivery(
                     generation: generation,
-                    reason: .expired
-                )))
+                    editor: .deleted(id: logID, date: date, notice: notice),
+                ),
+            ))
 
-            case let .settings(.delegate(.goalSaved(_, generation, targets, effectiveDate))):
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.applySavedGoalWriteback(
-                    generation: generation,
-                    targets: targets,
-                    effectiveDate: effectiveDate
-                ))
+        case let .logEditor(.delegate(.sessionExpired(generation))):
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.delegate(.sessionExpired(
+                selectedDate: state.diary.diary.selectedDate,
+                generation: generation,
+                reason: .expired,
+            )))
 
-            case let .settings(.delegate(.preferencesSaved(_, generation, prefs))):
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.applySavedPreferencesWriteback(generation: generation, prefs: prefs))
+        case let .settings(.delegate(.goalSaved(_, generation, targets, effectiveDate))):
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.applySavedGoalWriteback(
+                generation: generation,
+                targets: targets,
+                effectiveDate: effectiveDate,
+            ))
 
-            case let .settings(.delegate(.sessionExpired(_, generation))):
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.delegate(.sessionExpired(
-                    selectedDate: state.diary.diary.selectedDate,
-                    generation: generation,
-                    reason: .expired
-                )))
+        case let .settings(.delegate(.preferencesSaved(_, generation, prefs))):
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.applySavedPreferencesWriteback(generation: generation, prefs: prefs))
 
-            case let .settings(.delegate(.openAccountSettings(settingsID))):
-                let generation = state.sessionGeneration
-                let presentationID = uuid()
-                state.accountSettings = SettingsApiKeys.State(
-                    accountID: state.sessionAccountID,
-                    generation: generation
-                )
-                state.destinationStack.append(.accountSettings(
-                    accountID: state.sessionAccountID,
-                    generation: generation,
-                    settingsID: settingsID,
-                    presentationID: presentationID
-                ))
-                return .none
+        case let .settings(.delegate(.sessionExpired(_, generation))):
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.delegate(.sessionExpired(
+                selectedDate: state.diary.diary.selectedDate,
+                generation: generation,
+                reason: .expired,
+            )))
 
-            case let .settings(.delegate(.dismiss(settingsID))):
-                guard state.settings?.id == settingsID else { return .none }
-                state.settings = nil
-                let clear = Self.clearAccountSettingsClipboard(&state)
-                state.accountSettings = nil
-                state.presentation = nil
-                state.destinationStack.removeAll {
-                    if case .accountSettings(_, _, let id, _) = $0, id == settingsID { return true }
-                    return false
+        case let .settings(.delegate(.openAccountSettings(settingsID))):
+            let generation = state.sessionGeneration
+            let presentationID = uuid()
+            state.accountSettings = SettingsApiKeys.State(
+                accountID: state.sessionAccountID,
+                generation: generation,
+            )
+            state.destinationStack.append(.accountSettings(
+                accountID: state.sessionAccountID,
+                generation: generation,
+                settingsID: settingsID,
+                presentationID: presentationID,
+            ))
+            return .none
+
+        case let .settings(.delegate(.dismiss(settingsID))):
+            guard state.settings?.id == settingsID else { return .none }
+            state.settings = nil
+            let clear = Self.clearAccountSettingsClipboard(&state)
+            state.accountSettings = nil
+            state.presentation = nil
+            state.destinationStack.removeAll {
+                if case let .accountSettings(_, _, id, _) = $0, id == settingsID {
+                    return true
                 }
-                var effects: [Effect<Action>] = [clear]
-                if let pending = state.pendingSettingsTab, pending.settingsID == settingsID {
-                    let target = pending.targetTab
-                    state.pendingSettingsTab = nil
-                    effects.append(.send(.selectTab(target)))
-                }
-                return .merge(effects)
-
-            case let .settings(.delegate(.accountSettingsDismissed(settingsID))):
-                guard state.settings?.id == settingsID else { return .none }
-                let clear = Self.clearAccountSettingsClipboard(&state)
-                state.accountSettings = nil
-                state.destinationStack.removeAll {
-                    if case .accountSettings(_, _, let id, _) = $0, id == settingsID { return true }
-                    return false
-                }
-                return clear
-
-            case let .meals(.delegate(.logged(payload))):
-                guard payload.generation == state.sessionGeneration,
-                      payload.accountID == state.sessionAccountID else { return .none }
-                return .send(.applyAuthoritativeMutation(
-                    DiaryMutationDelivery(
-                        generation: payload.generation,
-                        drafts: payload.drafts,
-                        logs: payload.logs
-                    )
-                ))
-
-            case let .meals(.delegate(.sessionExpired(generation, _))),
-                 let .meals(.delegate(.close(generation, _))),
-                 let .meals(.delegate(.back(generation, _))):
-                guard generation == state.sessionGeneration else { return .none }
-                state.meals = nil
-                state.destinationStack.removeAll {
-                    if case .meals = $0 { return true }
-                    return false
-                }
-                state.presentation = nil
-                return .none
-
-            case let .library(.delegate(.sessionExpired(generation))),
-                 let .library(.delegate(.dismiss(generation))):
-                guard generation == state.sessionGeneration else { return .none }
-                state.library = nil
-                state.presentation = nil
-                return .none
-
-            case let .accountSettings(.delegate(.sessionExpired(generation))),
-                 let .accountSettings(.delegate(.dismiss(generation))):
-                guard generation == state.sessionGeneration else { return .none }
-                let clear = Self.clearAccountSettingsClipboard(&state)
-                state.accountSettings = nil
-                state.destinationStack.removeAll {
-                    if case .accountSettings = $0 { return true }
-                    return false
-                }
-                return clear
-
-            case let .applyAuthoritativeMutation(delivery):
-                guard let plan = DiaryMutationFanoutPlan.make(
-                    delivery: delivery,
-                    visibleDate: state.diary.diary.selectedDate,
-                    sessionGeneration: state.sessionGeneration
-                ) else { return .none }
-                var effects: [Effect<Action>] = plan.actions.map { .send($0) }
-                if plan.invalidatesLatestSuggestions {
-                    effects.insert(
-                        .send(.diary(.latest(.invalidateCachedSuggestions(
-                            generation: delivery.generation
-                        )))),
-                        at: 0
-                    )
-                }
-                return .concatenate(effects)
-
-            case let .foodCreation(.delegate(.foodSaved(id, generation, presentationID))):
-                guard generation == state.sessionGeneration,
-                      state.foodCreation?.presentationID == presentationID else { return .none }
-                // Publish-only handoff. CustomFoodCreate emits `.foodSaved`
-                // immediately followed by a single `.finished` for the same
-                // presentation. TCA's `.ifLet` runs the child before this parent,
-                // so clearing `foodCreation` here would make that legitimate
-                // follow-up child action arrive with nil state and trigger the
-                // "ifLet received a child action when child state was nil"
-                // diagnostic. Keeping the child latched also preserves the
-                // editor's terminal write guard until `.finished` completes.
-                guard state.library != nil else { return .none }
-                return .send(.library(.foodSaved(id: id)))
-
-            case let .foodCreation(.delegate(.finished(generation, presentationID))):
-                guard generation == state.sessionGeneration,
-                      state.foodCreation?.presentationID == presentationID else { return .none }
-                // The single terminal cleanup for every FoodCreation path
-                // (editor save, ad-hoc log, and view discard).
-                state.foodCreation = nil
-                state.presentation = nil
-                state.destinationStack.removeAll { $0.id == presentationID }
-                state.searchFoodCreation = nil
-                return .none
-
-            case let .foodCreation(.delegate(.logged(event))):
-                guard event.generation == state.sessionGeneration,
-                      event.accountID == state.sessionAccountID else { return .none }
-                return .send(.applyAuthoritativeMutation(
-                    DiaryMutationDelivery(
-                        generation: event.generation,
-                        drafts: event.drafts,
-                        logs: event.logs
-                    )
-                ))
-
-            case let .foodCreation(.delegate(.sessionExpired(generation))),
-                 let .barcode(.delegate(.sessionExpired(_, generation))),
-                 let .assistant(.delegate(.sessionExpired(generation))):
-                guard generation == state.sessionGeneration else { return .none }
-                return .send(.delegate(.sessionExpired(
-                    selectedDate: state.search.originDate,
-                    generation: generation,
-                    reason: .expired
-                )))
-
-            case .barcode(.delegate(.selectedProduct)),
-                 .barcode(.delegate(.createCustomFoodDraft)),
-                 .assistant(.delegate(.acceptedReviewedDraft)):
-                // Consumed by the composing CustomFoodCreate, not a separate
-                // Window route; no new write or presentation is created here.
-                return .none
-
-            case let .refreshPendingSubmissions(accountID):
-                // UI preference only: dismissed entries remain in the frozen
-                // journal and inline recovery. No new writer or cache.
-                let journal = logSubmissionStore
-                let attention = MainActor.assumeIsolated {
-                    journal.attentionEntries(accountID: accountID)
-                }
-                state.pendingSubmissions = attention
-                    .filter { dismissed in
-                        guard let stamped = state.dismissedSubmissionUpdatedAt[dismissed.id] else {
-                            return true
-                        }
-                        return stamped != dismissed.updatedAt
-                    }
-                return .none
-
-            case .dismissPendingBanner:
-                for pending in state.pendingSubmissions {
-                    state.dismissedSubmissionUpdatedAt[pending.id] = pending.updatedAt
-                }
-                state.pendingSubmissions = []
-                return .none
-
-            case let .requestDiscardPending(pending):
-                guard pending.state == .conflicted,
-                      pending.accountID == state.sessionAccountID else { return .none }
-                state.pendingBannerDiscard = pending
-                return .none
-
-            case .cancelDiscardPending:
-                state.pendingBannerDiscard = nil
-                return .none
-
-            case .confirmDiscardPending:
-                guard let pending = state.pendingBannerDiscard,
-                      pending.state == .conflicted,
-                      pending.accountID == state.sessionAccountID else {
-                    state.pendingBannerDiscard = nil
-                    return .none
-                }
-                state.pendingBannerDiscard = nil
-                let journal = logSubmissionStore
-                MainActor.assumeIsolated {
-                    try? journal.remove(id: pending.id, accountID: pending.accountID)
-                }
-                state.dismissedSubmissionUpdatedAt.removeValue(forKey: pending.id)
-                return .send(.refreshPendingSubmissions(accountID: pending.accountID))
-
-            case let .reviewPendingSubmission(pending):
-                guard pending.accountID == state.sessionAccountID else { return .none }
-                let context = WindowCaptureContext(
-                    date: pending.draft.date,
-                    slot: pending.draft.mealSlot,
-                    accountID: pending.accountID,
-                    generation: state.sessionGeneration,
-                    origin: .diary,
-                    presentationID: uuid()
-                )
-                return .send(.pushDestination(.foodDetail(id: pending.draft.foodID, context: context)))
-
-            case let .requestSelectTab(tab):
-                guard tab != state.selectedTab else { return .none }
-                // Ignore busy navigation requests at the request layer: emitting
-                // a `.selectTab` only to reject it later leaves a queued action
-                // and invites deferred navigation after the write settles.
-                if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
-                    return .none
-                }
-                if let editor = state.logEditor {
-                    if editor.isBusy { return .none }
-                    if editor.hasUnsavedChanges {
-                        state.pendingEditorDiscard = .tab(tab)
-                        return .none
-                    }
-                }
-                if state.selectedTab == .account, let settings = state.settings {
-                    if settings.isSaving { return .none }
-                    if settings.hasUnsavedChanges {
-                        state.pendingSettingsTab = WindowRoot.State.PendingSettingsTab(
-                            targetTab: tab,
-                            settingsID: settings.id
-                        )
-                        return .send(.settings(.requestDismiss))
-                    }
-                }
-                return .send(.selectTab(tab))
-
-            case .requestPopDestination:
-                // Same request-layer rule as tab switches: a busy detail/Meals
-                // write ignores Back immediately instead of forwarding an
-                // action that will be rejected downstream.
-                if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
-                    return .none
-                }
-                if let editor = state.logEditor {
-                    if editor.isBusy { return .none }
-                    if editor.hasUnsavedChanges {
-                        state.pendingEditorDiscard = .popDestination
-                        return .none
-                    }
-                }
-                return .send(.popDestination)
-
-            case let .requestDismissPresentation(id):
-                if let editor = state.logEditor {
-                    if editor.isBusy { return .none }
-                    if editor.hasUnsavedChanges {
-                        state.pendingEditorDiscard = .dismissPresentation(id)
-                        return .none
-                    }
-                }
-                if case .meals = state.presentation, Self.isMealsBusy(state.meals) {
-                    return .none
-                }
-                return .send(.dismissPresentation(expectedPresentationID: id))
-
-            case .confirmEditorDiscard:
-                guard let intent = state.pendingEditorDiscard else { return .none }
-                guard state.logEditor?.isBusy != true else { return .none }
-                if case let .path(change) = intent {
-                    state.pendingEditorDiscard = nil
-                    guard Self.isValidPathChange(change, in: state) else { return .none }
-                    return .send(.applyPathChange(change))
-                }
-                state.pendingEditorDiscard = nil
-                state.logEditor = nil
-                switch intent {
-                case let .tab(tab): return .send(.selectTab(tab))
-                case .popDestination:
-                    // Keep the exact one-level Back intent: an editor on top of
-                    // a two-level path must not collapse the whole stack (that
-                    // would orphan the parent Search route/context). With a
-                    // single destination, pop-to-root IS that one-level pop.
-                    if state.destinationStack.count <= 1 {
-                        return .send(.popDestinationToRoot)
-                    }
-                    return .send(.popDestination)
-                case .path: return .none
-                case let .dismissPresentation(id):
-                    return .send(.dismissPresentation(expectedPresentationID: id))
-                case let .openLogEditor(id, context):
-                    return .send(.pushDestination(.logEditor(id: id, context: context)))
-                }
-
-            case .cancelEditorDiscard:
-                state.pendingEditorDiscard = nil
-                return .none
-
-            case .settings(.cancelDiscard):
+                return false
+            }
+            var effects: [Effect<Action>] = [clear]
+            if let pending = state.pendingSettingsTab, pending.settingsID == settingsID {
+                let target = pending.targetTab
                 state.pendingSettingsTab = nil
-                return .none
+                effects.append(.send(.selectTab(target)))
+            }
+            return .merge(effects)
 
-            case .ensureLibraryChildren:
-                let generation = state.sessionGeneration
-                let accountID = state.sessionAccountID
-                if state.library == nil {
-                    state.library = Library.State(
-                        accountID: accountID,
-                        generation: generation,
-                        logContext: LibraryLogContext(
-                            date: state.today,
-                            mealSlot: nil
-                        ),
-                        today: state.today
-                    )
+        case let .settings(.delegate(.accountSettingsDismissed(settingsID))):
+            guard state.settings?.id == settingsID else { return .none }
+            let clear = Self.clearAccountSettingsClipboard(&state)
+            state.accountSettings = nil
+            state.destinationStack.removeAll {
+                if case let .accountSettings(_, _, id, _) = $0, id == settingsID {
+                    return true
                 }
-                if state.meals == nil {
-                    state.meals = MealFlow.State(
-                        context: MealsCaptureContext(
-                            id: UUID(),
-                            date: state.today,
-                            mealSlot: nil,
-                            accountID: accountID,
-                            generation: generation,
-                            origin: .library
-                        )
-                    )
+                return false
+            }
+            return clear
+
+        case let .meals(.delegate(.logged(payload))):
+            guard payload.generation == state.sessionGeneration,
+                  payload.accountID == state.sessionAccountID else { return .none }
+            return .send(.applyAuthoritativeMutation(
+                DiaryMutationDelivery(
+                    generation: payload.generation,
+                    drafts: payload.drafts,
+                    logs: payload.logs,
+                ),
+            ))
+
+        case let .meals(.delegate(.sessionExpired(generation, _))),
+             let .meals(.delegate(.close(generation, _))),
+             let .meals(.delegate(.back(generation, _))):
+            guard generation == state.sessionGeneration else { return .none }
+            state.meals = nil
+            state.destinationStack.removeAll {
+                if case .meals = $0 {
+                    return true
                 }
-                return .none
+                return false
+            }
+            state.presentation = nil
+            return .none
 
-            case let .library(.delegate(.openEditor(mode, date, slot, generation, presentationID))):
-                guard generation == state.sessionGeneration else { return .none }
-                var foodCreation = CustomFoodCreate.State(
-                    entry: .barcode(""),
-                    accountID: state.sessionAccountID,
-                    generation: generation,
-                    today: state.today,
-                    logContext: LibraryLogContext(date: date, mealSlot: slot),
-                    presentationID: presentationID
-                )
-                foodCreation.editor = FoodEditor.State(
-                    mode: mode,
-                    accountID: state.sessionAccountID,
-                    generation: generation,
-                    presentationID: presentationID
-                )
-                state.foodCreation = foodCreation
-                state.presentation = .foodCreation(context: WindowCaptureContext(
-                    date: date,
-                    slot: slot,
-                    accountID: state.sessionAccountID,
-                    generation: generation,
-                    origin: .library,
-                    presentationID: presentationID
-                ))
-                return .none
+        case let .library(.delegate(.sessionExpired(generation))),
+             let .library(.delegate(.dismiss(generation))):
+            guard generation == state.sessionGeneration else { return .none }
+            state.library = nil
+            state.presentation = nil
+            return .none
 
-            case let .library(.delegate(.openCreation(entry, date, slot, generation, presentationID))):
-                guard generation == state.sessionGeneration else { return .none }
-                state.foodCreation = CustomFoodCreate.State(
-                    entry: entry,
-                    accountID: state.sessionAccountID,
-                    generation: generation,
-                    today: state.today,
-                    logContext: LibraryLogContext(date: date, mealSlot: slot),
-                    presentationID: presentationID
-                )
-                state.presentation = .foodCreation(context: WindowCaptureContext(
-                    date: date,
-                    slot: slot,
-                    accountID: state.sessionAccountID,
-                    generation: generation,
-                    origin: .library,
-                    presentationID: presentationID
-                ))
-                return .none
+        case let .accountSettings(.delegate(.sessionExpired(generation))),
+             let .accountSettings(.delegate(.dismiss(generation))):
+            guard generation == state.sessionGeneration else { return .none }
+            let clear = Self.clearAccountSettingsClipboard(&state)
+            state.accountSettings = nil
+            state.destinationStack.removeAll {
+                if case .accountSettings = $0 {
+                    return true
+                }
+                return false
+            }
+            return clear
 
-            case .nutrition, .search, .diary, .foodDetail, .logEditor, .library,
-                 .meals, .settings, .accountSettings, .foodCreation, .barcode,
-                 .assistant, .delegate:
+        case let .applyAuthoritativeMutation(delivery):
+            guard let plan = DiaryMutationFanoutPlan.make(
+                delivery: delivery,
+                visibleDate: state.diary.diary.selectedDate,
+                sessionGeneration: state.sessionGeneration,
+            ) else { return .none }
+            var effects: [Effect<Action>] = plan.actions.map { .send($0) }
+            if plan.invalidatesLatestSuggestions {
+                effects.insert(
+                    .send(.diary(.latest(.invalidateCachedSuggestions(
+                        generation: delivery.generation,
+                    )))),
+                    at: 0,
+                )
+            }
+            return .concatenate(effects)
+
+        case let .foodCreation(.delegate(.foodSaved(id, generation, presentationID))):
+            guard generation == state.sessionGeneration,
+                  state.foodCreation?.presentationID == presentationID else { return .none }
+            // Publish-only handoff. CustomFoodCreate emits `.foodSaved`
+            // immediately followed by a single `.finished` for the same
+            // presentation. TCA's `.ifLet` runs the child before this parent,
+            // so clearing `foodCreation` here would make that legitimate
+            // follow-up child action arrive with nil state and trigger the
+            // "ifLet received a child action when child state was nil"
+            // diagnostic. Keeping the child latched also preserves the
+            // editor's terminal write guard until `.finished` completes.
+            guard state.library != nil else { return .none }
+            return .send(.library(.foodSaved(id: id)))
+
+        case let .foodCreation(.delegate(.finished(generation, presentationID))):
+            guard generation == state.sessionGeneration,
+                  state.foodCreation?.presentationID == presentationID else { return .none }
+            // The single terminal cleanup for every FoodCreation path
+            // (editor save, ad-hoc log, and view discard).
+            state.foodCreation = nil
+            state.presentation = nil
+            state.destinationStack.removeAll { $0.id == presentationID }
+            state.searchFoodCreation = nil
+            return .none
+
+        case let .foodCreation(.delegate(.logged(event))):
+            guard event.generation == state.sessionGeneration,
+                  event.accountID == state.sessionAccountID else { return .none }
+            return .send(.applyAuthoritativeMutation(
+                DiaryMutationDelivery(
+                    generation: event.generation,
+                    drafts: event.drafts,
+                    logs: event.logs,
+                ),
+            ))
+
+        case let .foodCreation(.delegate(.sessionExpired(generation))),
+             let .barcode(.delegate(.sessionExpired(_, generation))),
+             let .assistant(.delegate(.sessionExpired(generation))):
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.delegate(.sessionExpired(
+                selectedDate: state.search.originDate,
+                generation: generation,
+                reason: .expired,
+            )))
+
+        case .barcode(.delegate(.selectedProduct)),
+             .barcode(.delegate(.createCustomFoodDraft)),
+             .assistant(.delegate(.acceptedReviewedDraft)):
+            // Consumed by the composing CustomFoodCreate, not a separate
+            // Window route; no new write or presentation is created here.
+            return .none
+
+        case let .refreshPendingSubmissions(accountID):
+            // UI preference only: dismissed entries remain in the frozen
+            // journal and inline recovery. No new writer or cache.
+            let journal = logSubmissionStore
+            let attention = MainActor.assumeIsolated {
+                journal.attentionEntries(accountID: accountID)
+            }
+            state.pendingSubmissions = attention
+                .filter { dismissed in
+                    guard let stamped = state.dismissedSubmissionUpdatedAt[dismissed.id] else {
+                        return true
+                    }
+                    return stamped != dismissed.updatedAt
+                }
+            return .none
+
+        case .dismissPendingBanner:
+            for pending in state.pendingSubmissions {
+                state.dismissedSubmissionUpdatedAt[pending.id] = pending.updatedAt
+            }
+            state.pendingSubmissions = []
+            return .none
+
+        case let .requestDiscardPending(pending):
+            guard pending.state == .conflicted,
+                  pending.accountID == state.sessionAccountID else { return .none }
+            state.pendingBannerDiscard = pending
+            return .none
+
+        case .cancelDiscardPending:
+            state.pendingBannerDiscard = nil
+            return .none
+
+        case .confirmDiscardPending:
+            guard let pending = state.pendingBannerDiscard,
+                  pending.state == .conflicted,
+                  pending.accountID == state.sessionAccountID
+            else {
+                state.pendingBannerDiscard = nil
                 return .none
             }
+            state.pendingBannerDiscard = nil
+            let journal = logSubmissionStore
+            MainActor.assumeIsolated {
+                try? journal.remove(id: pending.id, accountID: pending.accountID)
+            }
+            state.dismissedSubmissionUpdatedAt.removeValue(forKey: pending.id)
+            return .send(.refreshPendingSubmissions(accountID: pending.accountID))
+
+        case let .reviewPendingSubmission(pending):
+            guard pending.accountID == state.sessionAccountID else { return .none }
+            let context = WindowCaptureContext(
+                date: pending.draft.date,
+                slot: pending.draft.mealSlot,
+                accountID: pending.accountID,
+                generation: state.sessionGeneration,
+                origin: .diary,
+                presentationID: uuid(),
+            )
+            return .send(.pushDestination(.foodDetail(id: pending.draft.foodID, context: context)))
+
+        case let .requestSelectTab(tab):
+            guard tab != state.selectedTab else { return .none }
+            // Ignore busy navigation requests at the request layer: emitting
+            // a `.selectTab` only to reject it later leaves a queued action
+            // and invites deferred navigation after the write settles.
+            if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
+                return .none
+            }
+            if let editor = state.logEditor {
+                if editor.isBusy {
+                    return .none
+                }
+                if editor.hasUnsavedChanges {
+                    state.pendingEditorDiscard = .tab(tab)
+                    return .none
+                }
+            }
+            if state.selectedTab == .account, let settings = state.settings {
+                if settings.isSaving {
+                    return .none
+                }
+                if settings.hasUnsavedChanges {
+                    state.pendingSettingsTab = WindowRoot.State.PendingSettingsTab(
+                        targetTab: tab,
+                        settingsID: settings.id,
+                    )
+                    return .send(.settings(.requestDismiss))
+                }
+            }
+            return .send(.selectTab(tab))
+
+        case .requestPopDestination:
+            // Same request-layer rule as tab switches: a busy detail/Meals
+            // write ignores Back immediately instead of forwarding an
+            // action that will be rejected downstream.
+            if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
+                return .none
+            }
+            if let editor = state.logEditor {
+                if editor.isBusy {
+                    return .none
+                }
+                if editor.hasUnsavedChanges {
+                    state.pendingEditorDiscard = .popDestination
+                    return .none
+                }
+            }
+            return .send(.popDestination)
+
+        case let .requestDismissPresentation(id):
+            if let editor = state.logEditor {
+                if editor.isBusy {
+                    return .none
+                }
+                if editor.hasUnsavedChanges {
+                    state.pendingEditorDiscard = .dismissPresentation(id)
+                    return .none
+                }
+            }
+            if case .meals = state.presentation, Self.isMealsBusy(state.meals) {
+                return .none
+            }
+            return .send(.dismissPresentation(expectedPresentationID: id))
+
+        case .confirmEditorDiscard:
+            guard let intent = state.pendingEditorDiscard else { return .none }
+            guard state.logEditor?.isBusy != true else { return .none }
+            if case let .path(change) = intent {
+                state.pendingEditorDiscard = nil
+                guard Self.isValidPathChange(change, in: state) else { return .none }
+                return .send(.applyPathChange(change))
+            }
+            state.pendingEditorDiscard = nil
+            state.logEditor = nil
+            switch intent {
+            case let .tab(tab): return .send(.selectTab(tab))
+            case .popDestination:
+                // Keep the exact one-level Back intent: an editor on top of
+                // a two-level path must not collapse the whole stack (that
+                // would orphan the parent Search route/context). With a
+                // single destination, pop-to-root IS that one-level pop.
+                if state.destinationStack.count <= 1 {
+                    return .send(.popDestinationToRoot)
+                }
+                return .send(.popDestination)
+            case .path: return .none
+            case let .dismissPresentation(id):
+                return .send(.dismissPresentation(expectedPresentationID: id))
+            case let .openLogEditor(id, context):
+                return .send(.pushDestination(.logEditor(id: id, context: context)))
+            }
+
+        case .cancelEditorDiscard:
+            state.pendingEditorDiscard = nil
+            return .none
+
+        case .settings(.cancelDiscard):
+            state.pendingSettingsTab = nil
+            return .none
+
+        case .ensureLibraryChildren:
+            let generation = state.sessionGeneration
+            let accountID = state.sessionAccountID
+            if state.library == nil {
+                state.library = Library.State(
+                    accountID: accountID,
+                    generation: generation,
+                    logContext: LibraryLogContext(
+                        date: state.today,
+                        mealSlot: nil,
+                    ),
+                    today: state.today,
+                )
+            }
+            if state.meals == nil {
+                state.meals = MealFlow.State(
+                    context: MealsCaptureContext(
+                        id: UUID(),
+                        date: state.today,
+                        mealSlot: nil,
+                        accountID: accountID,
+                        generation: generation,
+                        origin: .library,
+                    ),
+                )
+            }
+            return .none
+
+        case let .library(.delegate(.openEditor(mode, date, slot, generation, presentationID))):
+            guard generation == state.sessionGeneration else { return .none }
+            var foodCreation = CustomFoodCreate.State(
+                entry: .barcode(""),
+                accountID: state.sessionAccountID,
+                generation: generation,
+                today: state.today,
+                logContext: LibraryLogContext(date: date, mealSlot: slot),
+                presentationID: presentationID,
+            )
+            foodCreation.editor = FoodEditor.State(
+                mode: mode,
+                accountID: state.sessionAccountID,
+                generation: generation,
+                presentationID: presentationID,
+            )
+            state.foodCreation = foodCreation
+            state.presentation = .foodCreation(context: WindowCaptureContext(
+                date: date,
+                slot: slot,
+                accountID: state.sessionAccountID,
+                generation: generation,
+                origin: .library,
+                presentationID: presentationID,
+            ))
+            return .none
+
+        case let .library(.delegate(.openCreation(entry, date, slot, generation, presentationID))):
+            guard generation == state.sessionGeneration else { return .none }
+            state.foodCreation = CustomFoodCreate.State(
+                entry: entry,
+                accountID: state.sessionAccountID,
+                generation: generation,
+                today: state.today,
+                logContext: LibraryLogContext(date: date, mealSlot: slot),
+                presentationID: presentationID,
+            )
+            state.presentation = .foodCreation(context: WindowCaptureContext(
+                date: date,
+                slot: slot,
+                accountID: state.sessionAccountID,
+                generation: generation,
+                origin: .library,
+                presentationID: presentationID,
+            ))
+            return .none
+
+        case .nutrition, .search, .diary, .foodDetail, .logEditor, .library,
+             .meals, .settings, .accountSettings, .foodCreation, .barcode,
+             .assistant, .delegate:
+            return .none
         }
+    }
 
     public init() {}
 
@@ -1473,7 +1520,7 @@ extension WindowRoot {
         private var tabSelection: Binding<WindowTab> {
             Binding(
                 get: { store.selectedTab },
-                set: { store.send(.requestSelectTab($0)) }
+                set: { store.send(.requestSelectTab($0)) },
             )
         }
 
@@ -1483,9 +1530,9 @@ extension WindowRoot {
                 set: { desired in
                     guard store.selectedTab == tab else { return }
                     store.send(.requestPathChange(WindowPathChange(
-                        tab: tab, expected: store.destinationStack, desired: desired
+                        tab: tab, expected: store.destinationStack, desired: desired,
                     )))
-                }
+                },
             )
         }
 
@@ -1495,7 +1542,7 @@ extension WindowRoot {
                 set: { newValue in
                     guard newValue == nil, let id = store.presentation?.id else { return }
                     store.send(.requestDismissPresentation(id))
-                }
+                },
             )
         }
 
@@ -1505,63 +1552,63 @@ extension WindowRoot {
                     pendingSubmissionBanner(pending)
                 }
                 TabView(selection: tabSelection) {
-                NavigationStack(path: destinationPath(for: .diary)) {
-                    DiaryDay.Content(
-                        store: store.scope(state: \.diary, action: \.diary),
-                        onOpenSettings: openSettings,
-                        onOpenNutrition: openNutrition
-                    )
-                    .navigationDestination(for: WindowDestination.self) { destination in
-                        destinationView(destination)
-                    }
-                }
-                .tabItem {
-                    Label(WindowTab.diary.title, systemImage: WindowTab.diary.systemImage)
-                        .accessibilityIdentifier("app.tab.diary")
-                }
-                .tag(WindowTab.diary)
-
-                NavigationStack(path: destinationPath(for: .search)) {
-                    FoodSearch.Content(
-                        store: store.scope(state: \.search, action: \.search),
-                        onOpenMeals: openMeals
-                    )
-                    .navigationDestination(for: WindowDestination.self) { destination in
-                        destinationView(destination)
-                    }
-                }
-                .tabItem {
-                    Label(WindowTab.search.title, systemImage: WindowTab.search.systemImage)
-                        .accessibilityIdentifier("app.tab.search")
-                }
-                .tag(WindowTab.search)
-
-                LibraryHub(store: store, destinationView: { destination in
-                    AnyView(self.destinationView(destination))
-                })
-                .tabItem {
-                    Label(WindowTab.library.title, systemImage: WindowTab.library.systemImage)
-                        .accessibilityIdentifier("app.tab.library")
-                }
-                .tag(WindowTab.library)
-
-                NavigationStack(path: destinationPath(for: .account)) {
-                    Group {
-                        if let settingsStore = store.scope(state: \.settings, action: \.settings) {
-                            DiarySettings.Content(store: settingsStore)
-                        } else {
-                            Text("")
+                    NavigationStack(path: destinationPath(for: .diary)) {
+                        DiaryDay.Content(
+                            store: store.scope(state: \.diary, action: \.diary),
+                            onOpenSettings: openSettings,
+                            onOpenNutrition: openNutrition,
+                        )
+                        .navigationDestination(for: WindowDestination.self) { destination in
+                            destinationView(destination)
                         }
                     }
-                    .navigationDestination(for: WindowDestination.self) { destination in
-                        destinationView(destination)
+                    .tabItem {
+                        Label(WindowTab.diary.title, systemImage: WindowTab.diary.systemImage)
+                            .accessibilityIdentifier("app.tab.diary")
                     }
-                }
-                .tabItem {
-                    Label(WindowTab.account.title, systemImage: WindowTab.account.systemImage)
-                        .accessibilityIdentifier("app.tab.settings")
-                }
-                .tag(WindowTab.account)
+                    .tag(WindowTab.diary)
+
+                    NavigationStack(path: destinationPath(for: .search)) {
+                        FoodSearch.Content(
+                            store: store.scope(state: \.search, action: \.search),
+                            onOpenMeals: openMeals,
+                        )
+                        .navigationDestination(for: WindowDestination.self) { destination in
+                            destinationView(destination)
+                        }
+                    }
+                    .tabItem {
+                        Label(WindowTab.search.title, systemImage: WindowTab.search.systemImage)
+                            .accessibilityIdentifier("app.tab.search")
+                    }
+                    .tag(WindowTab.search)
+
+                    LibraryHub(store: store, destinationView: { destination in
+                        AnyView(destinationView(destination))
+                    })
+                    .tabItem {
+                        Label(WindowTab.library.title, systemImage: WindowTab.library.systemImage)
+                            .accessibilityIdentifier("app.tab.library")
+                    }
+                    .tag(WindowTab.library)
+
+                    NavigationStack(path: destinationPath(for: .account)) {
+                        Group {
+                            if let settingsStore = store.scope(state: \.settings, action: \.settings) {
+                                DiarySettings.Content(store: settingsStore)
+                            } else {
+                                Text("")
+                            }
+                        }
+                        .navigationDestination(for: WindowDestination.self) { destination in
+                            destinationView(destination)
+                        }
+                    }
+                    .tabItem {
+                        Label(WindowTab.account.title, systemImage: WindowTab.account.systemImage)
+                            .accessibilityIdentifier("app.tab.settings")
+                    }
+                    .tag(WindowTab.account)
                 }
             }
             .sheet(item: activePresentation) { presentation in
@@ -1571,8 +1618,12 @@ extension WindowRoot {
                 String(localized: "foodDetail.pending.discard.confirmTitle"),
                 isPresented: Binding(
                     get: { store.pendingBannerDiscard != nil },
-                    set: { if !$0 { store.send(.cancelDiscardPending) } }
-                )
+                    set: {
+                        if !$0 {
+                            store.send(.cancelDiscardPending)
+                        }
+                    },
+                ),
             ) {
                 Button(String(localized: "foodDetail.pending.discard.confirmAction"), role: .destructive) {
                     store.send(.confirmDiscardPending)
@@ -1585,9 +1636,13 @@ extension WindowRoot {
                 String(localized: "diary.editor.discard.title"),
                 isPresented: Binding(
                     get: { store.pendingEditorDiscard != nil },
-                    set: { if !$0 { store.send(.cancelEditorDiscard) } }
+                    set: {
+                        if !$0 {
+                            store.send(.cancelEditorDiscard)
+                        }
+                    },
                 ),
-                titleVisibility: .visible
+                titleVisibility: .visible,
             ) {
                 Button(String(localized: "diary.editor.discard.action"), role: .destructive) {
                     store.send(.confirmEditorDiscard)
@@ -1599,7 +1654,6 @@ extension WindowRoot {
             }
         }
 
-        @ViewBuilder
         private func pendingSubmissionBanner(_ pending: PendingLogSubmission) -> some View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 12) {
@@ -1673,7 +1727,7 @@ extension WindowRoot {
         private func openNutrition() {
             store.send(.openNutrition(
                 selectedDate: store.diary.diary.selectedDate,
-                today: store.today
+                today: store.today,
             ))
         }
 
@@ -1681,7 +1735,7 @@ extension WindowRoot {
             store.send(.openMeals(
                 date: store.search.originDate,
                 mealSlot: store.search.originMealSlot,
-                generation: store.sessionGeneration
+                generation: store.sessionGeneration,
             ))
         }
 
@@ -1692,7 +1746,7 @@ extension WindowRoot {
                 accountID: store.sessionAccountID,
                 generation: store.sessionGeneration,
                 origin: origin,
-                presentationID: UUID()
+                presentationID: UUID(),
             )
         }
 
@@ -1720,7 +1774,7 @@ extension WindowRoot {
                     store: store.scope(state: \.search, action: \.search),
                     onOpenMeals: openMeals,
                     scopeOptions: FoodSearch.Content.contextualScopes,
-                    navigationOrigin: .diaryPush
+                    navigationOrigin: .diaryPush,
                 )
             case .settings:
                 if let child = store.scope(state: \.settings, action: \.settings) {
@@ -1755,7 +1809,7 @@ extension WindowRoot {
                     store: store.scope(state: \.search, action: \.search),
                     onOpenMeals: nil,
                     scopeOptions: FoodSearch.Content.contextualScopes,
-                    navigationOrigin: .diaryPush
+                    navigationOrigin: .diaryPush,
                 )
             case .settings:
                 if let child = store.scope(state: \.settings, action: \.settings) {

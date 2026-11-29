@@ -6,7 +6,6 @@ import Foundation
 // An entered 0 is a known zero and is sent. Required rows must be present but
 // may be zero, matching the backend's validation.
 
-
 public enum NutrientEditorValidationError: Error, Equatable, Sendable {
     case missingRequired([String])
     case invalidAmount(code: String)
@@ -21,7 +20,9 @@ public struct NutrientEditorRow: Identifiable, Equatable, Sendable {
     public let isRequired: Bool
     public var amount: String = ""
 
-    public var id: String { code }
+    public var id: String {
+        code
+    }
 }
 
 /// Reusable per-amount nutrient editor state. The custom-food editor labels
@@ -39,15 +40,15 @@ public struct NutrientEditorState: Equatable, Sendable {
     public init(
         definitions: [NutrientDefinition],
         initial: [NutrientAmountValue] = [],
-        requiredCodes: [String] = CustomFoodNutrientCodes.required
+        requiredCodes: [String] = CustomFoodNutrientCodes.required,
     ) {
         self.definitions = definitions
         self.requiredCodes = requiredCodes
-        self.definitionsByCode = Dictionary(
+        definitionsByCode = Dictionary(
             definitions.map { ($0.code, $0) },
-            uniquingKeysWith: { first, _ in first }
+            uniquingKeysWith: { first, _ in first },
         )
-        self.requiredUnits = [
+        requiredUnits = [
             NutrientCodes.energyKcal: "kcal",
             NutrientCodes.proteinG: "g",
             NutrientCodes.carbsG: "g",
@@ -57,7 +58,7 @@ public struct NutrientEditorState: Equatable, Sendable {
 
         let initialByCode = Dictionary(
             initial.map { ($0.code, $0) },
-            uniquingKeysWith: { first, _ in first }
+            uniquingKeysWith: { first, _ in first },
         )
         var rows: [NutrientEditorRow] = []
         var seen = Set<String>()
@@ -75,8 +76,8 @@ public struct NutrientEditorState: Equatable, Sendable {
                     name: definition?.name ?? code,
                     unit: definition?.unit ?? fallbackUnit,
                     isRequired: true,
-                    amount: initialByCode[code]?.amount ?? ""
-                )
+                    amount: initialByCode[code]?.amount ?? "",
+                ),
             )
             seen.insert(code)
         }
@@ -89,8 +90,8 @@ public struct NutrientEditorState: Equatable, Sendable {
                     name: definition.name,
                     unit: definition.unit,
                     isRequired: false,
-                    amount: value.amount
-                )
+                    amount: value.amount,
+                ),
             )
             seen.insert(definition.code)
         }
@@ -104,8 +105,8 @@ public struct NutrientEditorState: Equatable, Sendable {
                     name: value.code,
                     unit: value.unit,
                     isRequired: false,
-                    amount: value.amount
-                )
+                    amount: value.amount,
+                ),
             )
             seen.insert(value.code)
         }
@@ -118,7 +119,9 @@ public struct NutrientEditorState: Equatable, Sendable {
         return definitions
             .filter { !used.contains($0.code) }
             .sorted {
-                if $0.category != $1.category { return $0.category < $1.category }
+                if $0.category != $1.category {
+                    return $0.category < $1.category
+                }
                 return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
             }
     }
@@ -151,8 +154,8 @@ public struct NutrientEditorState: Equatable, Sendable {
                 name: definition.name,
                 unit: definition.unit,
                 isRequired: false,
-                amount: ""
-            )
+                amount: "",
+            ),
         )
         return true
     }
@@ -197,8 +200,8 @@ public struct NutrientEditorState: Equatable, Sendable {
                 NutrientAmountValue(
                     code: row.code,
                     amount: CatalogDecimal.canonical(amount),
-                    unit: row.unit
-                )
+                    unit: row.unit,
+                ),
             )
         }
 
@@ -212,9 +215,9 @@ public struct NutrientEditorState: Equatable, Sendable {
     /// validation as `validated()`.
     public func validatedDecimals() -> Result<[ValidatedNutrient], NutrientEditorValidationError> {
         switch validated() {
-        case .failure(let error):
+        case let .failure(error):
             return .failure(error)
-        case .success(let values):
+        case let .success(values):
             let parsed: [ValidatedNutrient] = values.compactMap { value in
                 guard let amount = CatalogDecimal.parseNonNegative(value.amount) else {
                     return nil
@@ -222,7 +225,7 @@ public struct NutrientEditorState: Equatable, Sendable {
                 return ValidatedNutrient(
                     code: value.code,
                     amount: amount,
-                    unit: value.unit
+                    unit: value.unit,
                 )
             }
             guard parsed.count == values.count else {
@@ -282,9 +285,9 @@ public struct CustomFoodFormValues: Equatable, Sendable {
 
         let validatedNutrients: [ValidatedNutrient]
         switch nutrientEditor.validatedDecimals() {
-        case .failure(let error):
+        case let .failure(error):
             return .failure(.nutrients(error))
-        case .success(let values):
+        case let .success(values):
             validatedNutrients = values
         }
 
@@ -293,7 +296,9 @@ public struct CustomFoodFormValues: Equatable, Sendable {
         for serving in servings {
             let unit = serving.unit.trimmingCharacters(in: .whitespacesAndNewlines)
             let gramsText = serving.gramsPerUnit.trimmingCharacters(in: .whitespacesAndNewlines)
-            if unit.isEmpty && gramsText.isEmpty { continue }
+            if unit.isEmpty, gramsText.isEmpty {
+                continue
+            }
             guard !unit.isEmpty else { return .failure(.servingUnitRequired) }
             guard servingUnits.insert(unit).inserted else {
                 return .failure(.servingUnitDuplicate(unit: unit))
@@ -304,8 +309,8 @@ public struct CustomFoodFormValues: Equatable, Sendable {
             servingWrites.append(
                 CustomFoodServingWrite(
                     unit: unit,
-                    gramsPerUnit: CatalogDecimal.round(grams)
-                )
+                    gramsPerUnit: CatalogDecimal.round(grams),
+                ),
             )
         }
 
@@ -325,8 +330,9 @@ public struct CustomFoodFormValues: Equatable, Sendable {
             else {
                 return .failure(.defaultAmountInvalid)
             }
-            if defaultUnitText != "g"
-                && !servingWrites.contains(where: { $0.unit == defaultUnitText }) {
+            if defaultUnitText != "g",
+               !servingWrites.contains(where: { $0.unit == defaultUnitText })
+            {
                 return .failure(.defaultUnitUnsupported(unit: defaultUnitText))
             }
             defaultQuantityValue = CatalogDecimal.round(amount)
@@ -346,80 +352,80 @@ public struct CustomFoodFormValues: Equatable, Sendable {
                 nutrients: validatedNutrients.map {
                     CustomFoodNutrientWrite(
                         code: $0.code,
-                        amountPer100g: CatalogDecimal.round($0.amount)
+                        amountPer100g: CatalogDecimal.round($0.amount),
                     )
                 },
-                servings: servingWrites
-            )
+                servings: servingWrites,
+            ),
         )
     }
 
     public func errorMessage(
         _ error: CustomFoodFormError,
-        definitions: [NutrientDefinition]
+        definitions: [NutrientDefinition],
     ) -> String {
         let names = Dictionary(
             definitions.map { ($0.code, $0.name) },
-            uniquingKeysWith: { first, _ in first }
+            uniquingKeysWith: { first, _ in first },
         )
         switch error {
         case .nameRequired:
             return String(localized: "library.editor.error.name")
-        case .nutrients(let nutrientError):
+        case let .nutrients(nutrientError):
             return nutrientErrorMessage(nutrientError, names: names)
         case .servingUnitRequired:
             return String(localized: "library.editor.error.servingUnit")
-        case .servingGramsInvalid(let unit):
+        case let .servingGramsInvalid(unit):
             return String(
                 format: String(localized: "library.editor.error.servingGrams"),
-                unit
+                unit,
             )
-        case .servingUnitDuplicate(let unit):
+        case let .servingUnitDuplicate(unit):
             return String(
                 format: String(localized: "library.editor.error.servingDuplicate"),
-                unit
+                unit,
             )
         case .defaultPortionIncomplete:
             return String(localized: "library.editor.error.defaultIncomplete")
         case .defaultAmountInvalid:
             return String(localized: "library.editor.error.defaultAmount")
-        case .defaultUnitUnsupported(let unit):
+        case let .defaultUnitUnsupported(unit):
             return String(
                 format: String(localized: "library.editor.error.defaultUnit"),
-                unit
+                unit,
             )
         }
     }
 
     public func nutrientErrorMessage(
         _ error: NutrientEditorValidationError,
-        names: [String: String]? = nil
+        names: [String: String]? = nil,
     ) -> String {
         let resolved = names ?? Dictionary(
             nutrientEditor.definitions.map { ($0.code, $0.name) },
-            uniquingKeysWith: { first, _ in first }
+            uniquingKeysWith: { first, _ in first },
         )
         switch error {
-        case .missingRequired(let codes):
+        case let .missingRequired(codes):
             let labels = codes.map { resolved[$0] ?? $0 }.joined(separator: ", ")
             return String(
                 format: String(localized: "library.nutrient.missing"),
-                labels
+                labels,
             )
-        case .invalidAmount(let code):
+        case let .invalidAmount(code):
             return String(
                 format: String(localized: "library.nutrient.invalid"),
-                resolved[code] ?? code
+                resolved[code] ?? code,
             )
-        case .unknownNutrient(let code):
+        case let .unknownNutrient(code):
             return String(
                 format: String(localized: "library.nutrient.unknown"),
-                code
+                code,
             )
-        case .duplicateNutrient(let code):
+        case let .duplicateNutrient(code):
             return String(
                 format: String(localized: "library.nutrient.duplicate"),
-                resolved[code] ?? code
+                resolved[code] ?? code,
             )
         }
     }
@@ -438,7 +444,7 @@ public enum AdHocLogFormError: Error, Equatable, Sendable {
     public func message(definitions: [NutrientDefinition]) -> String {
         let names = Dictionary(
             definitions.map { ($0.code, $0.name) },
-            uniquingKeysWith: { first, _ in first }
+            uniquingKeysWith: { first, _ in first },
         )
         switch self {
         case .nameRequired:
@@ -447,28 +453,28 @@ public enum AdHocLogFormError: Error, Equatable, Sendable {
             return String(localized: "library.adHoc.error.quantity")
         case .unitRequired:
             return String(localized: "library.adHoc.error.unit")
-        case .nutrients(let error):
+        case let .nutrients(error):
             switch error {
-            case .missingRequired(let codes):
+            case let .missingRequired(codes):
                 let labels = codes.map { names[$0] ?? $0 }.joined(separator: ", ")
                 return String(
                     format: String(localized: "library.nutrient.missing"),
-                    labels
+                    labels,
                 )
-            case .invalidAmount(let code):
+            case let .invalidAmount(code):
                 return String(
                     format: String(localized: "library.nutrient.invalid"),
-                    names[code] ?? code
+                    names[code] ?? code,
                 )
-            case .unknownNutrient(let code):
+            case let .unknownNutrient(code):
                 return String(
                     format: String(localized: "library.nutrient.unknown"),
-                    code
+                    code,
                 )
-            case .duplicateNutrient(let code):
+            case let .duplicateNutrient(code):
                 return String(
                     format: String(localized: "library.nutrient.duplicate"),
-                    names[code] ?? code
+                    names[code] ?? code,
                 )
             }
         case .portionWeightRequired:
@@ -483,7 +489,7 @@ public struct AdHocLogFormValues: Equatable, Sendable {
     public var name: String = ""
     public var brand: String = ""
     public var date: LocalDiaryDate
-    public var mealSlot: MealSlot? = nil
+    public var mealSlot: MealSlot?
     public var amount: String = "100"
     public var unit: String = "g"
     public var notes: String = ""
@@ -494,15 +500,15 @@ public struct AdHocLogFormValues: Equatable, Sendable {
         let trimmedUnit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedUnit.isEmpty else { return .failure(.unitRequired) }
         guard let quantity = CatalogDecimal.parseNonNegative(
-            amount.trimmingCharacters(in: .whitespacesAndNewlines)
+            amount.trimmingCharacters(in: .whitespacesAndNewlines),
         ), quantity > 0 else {
             return .failure(.quantityInvalid)
         }
         let nutrients: [NutrientAmountValue]
         switch nutrientEditor.validated() {
-        case .failure(let error):
+        case let .failure(error):
             return .failure(.nutrients(error))
-        case .success(let values):
+        case let .success(values):
             nutrients = values.sorted { $0.code < $1.code }
         }
         let brandText = brand.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -511,7 +517,7 @@ public struct AdHocLogFormValues: Equatable, Sendable {
             LogSubmissionDraft(
                 item: .adHoc(
                     name: trimmedName,
-                    brand: brandText.isEmpty ? nil : brandText
+                    brand: brandText.isEmpty ? nil : brandText,
                 ),
                 date: date,
                 mealSlot: mealSlot,
@@ -519,8 +525,8 @@ public struct AdHocLogFormValues: Equatable, Sendable {
                 unit: trimmedUnit,
                 notes: notesText.isEmpty ? nil : notesText,
                 timeZone: timeZone,
-                nutrients: nutrients
-            )
+                nutrients: nutrients,
+            ),
         )
     }
 
@@ -528,22 +534,22 @@ public struct AdHocLogFormValues: Equatable, Sendable {
     /// ad-hoc nutrients are totals for the given quantity, so a portion weight
     /// is required to derive per-100 g values.
     public func makeCustomFoodWriteRequest(
-        portionWeightText: String
+        portionWeightText: String,
     ) -> Result<CustomFoodWriteRequest, AdHocLogFormError> {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return .failure(.nameRequired) }
         let trimmedUnit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedUnit.isEmpty else { return .failure(.unitRequired) }
         guard let quantity = CatalogDecimal.parseNonNegative(
-            amount.trimmingCharacters(in: .whitespacesAndNewlines)
+            amount.trimmingCharacters(in: .whitespacesAndNewlines),
         ), quantity > 0 else {
             return .failure(.quantityInvalid)
         }
         let nutrients: [ValidatedNutrient]
         switch nutrientEditor.validatedDecimals() {
-        case .failure(let error):
+        case let .failure(error):
             return .failure(.nutrients(error))
-        case .success(let values):
+        case let .success(values):
             nutrients = values
         }
 
@@ -557,7 +563,8 @@ public struct AdHocLogFormValues: Equatable, Sendable {
                 return .failure(.portionWeightRequired)
             }
             guard let parsedWeight = CatalogDecimal.parseNonNegative(weightText),
-                  parsedWeight > 0 else {
+                  parsedWeight > 0
+            else {
                 return .failure(.portionWeightInvalid)
             }
             portionWeight = parsedWeight
@@ -567,7 +574,7 @@ public struct AdHocLogFormValues: Equatable, Sendable {
         let per100g = nutrients.map { nutrient in
             CustomFoodNutrientWrite(
                 code: nutrient.code,
-                amountPer100g: CatalogDecimal.round(nutrient.amount * 100 / portionWeight)
+                amountPer100g: CatalogDecimal.round(nutrient.amount * 100 / portionWeight),
             )
         }
 
@@ -576,7 +583,7 @@ public struct AdHocLogFormValues: Equatable, Sendable {
             let gramsPerUnit = CatalogDecimal.round(portionWeight / quantity)
             guard gramsPerUnit > 0 else { return .failure(.portionWeightInvalid) }
             servings = [
-                CustomFoodServingWrite(unit: trimmedUnit, gramsPerUnit: gramsPerUnit)
+                CustomFoodServingWrite(unit: trimmedUnit, gramsPerUnit: gramsPerUnit),
             ]
         }
 
@@ -589,18 +596,18 @@ public struct AdHocLogFormValues: Equatable, Sendable {
                 defaultQuantity: CatalogDecimal.round(quantity),
                 defaultUnit: trimmedUnit,
                 nutrients: per100g,
-                servings: servings
-            )
+                servings: servings,
+            ),
         )
     }
 
     public func savedFoodLogIntent(
-        timeZone: String
+        timeZone: String,
     ) -> Result<SavedFoodLogIntent, AdHocLogFormError> {
         let trimmedUnit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedUnit.isEmpty else { return .failure(.unitRequired) }
         guard let quantity = CatalogDecimal.parseNonNegative(
-            amount.trimmingCharacters(in: .whitespacesAndNewlines)
+            amount.trimmingCharacters(in: .whitespacesAndNewlines),
         ), quantity > 0 else {
             return .failure(.quantityInvalid)
         }
@@ -612,8 +619,8 @@ public struct AdHocLogFormValues: Equatable, Sendable {
                 amount: CatalogDecimal.canonical(quantity),
                 unit: trimmedUnit,
                 notes: notesText.isEmpty ? nil : notesText,
-                timeZone: timeZone
-            )
+                timeZone: timeZone,
+            ),
         )
     }
 }

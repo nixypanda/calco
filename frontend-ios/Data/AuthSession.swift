@@ -25,4 +25,3 @@ public enum SessionUnavailableReason: Equatable, Sendable {
     case expired
     case notFound
 }
-

@@ -12,7 +12,7 @@ public struct CalCoNutritionDetailsServiceAdapter: NutritionDetailsServicing {
     }
 
     public func fetchNutritionDetails(
-        for date: LocalDiaryDate
+        for date: LocalDiaryDate,
     ) async throws -> NutritionDetailsReport {
         do {
             return try await client.fetchNutritionDetails(on: date)
@@ -41,12 +41,12 @@ public struct CalCoNutritionDetailsServiceAdapter: NutritionDetailsServicing {
             return .networkUnavailable
         case .rateLimited:
             return .server(String(localized: "nutrition.error.rateLimited"))
-        case .badStatus(_, let payload):
+        case let .badStatus(_, payload):
             let trimmed = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
             return .server(
                 trimmed.isEmpty
                     ? String(localized: "nutrition.error.generic")
-                    : trimmed
+                    : trimmed,
             )
         case .invalidResponse, .decoding:
             return .invalidResponse

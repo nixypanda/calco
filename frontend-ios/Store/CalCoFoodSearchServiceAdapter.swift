@@ -12,12 +12,12 @@ public struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHist
 
     public func searchFoods(
         query: String,
-        scope: FoodSearchScope
+        scope: FoodSearchScope,
     ) async throws -> [FoodSearchResult] {
         do {
             let items = try await client.searchFoods(
                 query: query,
-                scope: Self.apiScope(from: scope)
+                scope: Self.apiScope(from: scope),
             )
             return items.map(CalCoStoreMapping.foodSearchResult(from:))
         } catch {
@@ -28,13 +28,13 @@ public struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHist
     public func recentItems(
         from fromDate: LocalDiaryDate,
         to toDate: LocalDiaryDate,
-        mealSlot: MealSlot?
+        mealSlot: MealSlot?,
     ) async throws -> [RecentLogItem] {
         do {
             return try await client.recentItems(
                 from: fromDate,
                 to: toDate,
-                mealSlot: mealSlot
+                mealSlot: mealSlot,
             )
         } catch {
             throw map(error)
@@ -43,7 +43,7 @@ public struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHist
 
     public func categorySuggestions(
         query: String,
-        limit: Int
+        limit: Int,
     ) async throws -> [CategorySuggestion] {
         do {
             return try await client.categorySuggestions(query: query, limit: limit)

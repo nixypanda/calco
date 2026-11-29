@@ -1,20 +1,20 @@
-/// A tiny, pure value-type cache for request/response resources.
-///
-/// `ResourceCache` owns the state machine for one resource family: whether a
-/// keyed resource has not been requested, is currently in flight behind an
-/// opaque token, or has settled with a success or failure. It deliberately has
-/// no reference state, no persistence, and no service calls; callers compose it
-/// into their own models.
-///
-/// This is not TCA's `Store`. TCA's `Store` runs reducers and effects for
-/// application state. `ResourceCache` is only the request-token bookkeeping that
-/// keeps a stale response from overwriting newer data.
+// A tiny, pure value-type cache for request/response resources.
+//
+// `ResourceCache` owns the state machine for one resource family: whether a
+// keyed resource has not been requested, is currently in flight behind an
+// opaque token, or has settled with a success or failure. It deliberately has
+// no reference state, no persistence, and no service calls; callers compose it
+// into their own models.
+//
+// This is not TCA's `Store`. TCA's `Store` runs reducers and effects for
+// application state. `ResourceCache` is only the request-token bookkeeping that
+// keeps a stale response from overwriting newer data.
 
-/// Session-wide reset across all resource families is an integration
-/// responsibility: the session root must replace or reset every family cache
-/// together at the boundary. This primitive is one family's pure value
-/// bookkeeping, not a dependency service, and intentionally does not provide an
-/// aggregate wrapper.
+// Session-wide reset across all resource families is an integration
+// responsibility: the session root must replace or reset every family cache
+// together at the boundary. This primitive is one family's pure value
+// bookkeeping, not a dependency service, and intentionally does not provide an
+// aggregate wrapper.
 import Foundation
 
 public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
@@ -57,10 +57,10 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
     private let entries: [Key: Entry]
 
     public init() {
-        self.generation = 0
-        self.issuanceID = UUID()
-        self.nextRequestID = 0
-        self.entries = [:]
+        generation = 0
+        issuanceID = UUID()
+        nextRequestID = 0
+        entries = [:]
     }
 
     private init(issuanceID: UUID, generation: Int, nextRequestID: Int, entries: [Key: Entry]) {
@@ -77,7 +77,7 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
     }
 
     public func cached(_ key: Key) -> Result<Value, Failure>? {
-        guard case .settled(let result) = entry(for: key) else {
+        guard case let .settled(result) = entry(for: key) else {
             return nil
         }
         return result
@@ -104,9 +104,9 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
                 issuanceID: issuanceID,
                 generation: generation,
                 nextRequestID: requestID,
-                entries: updatedEntries
+                entries: updatedEntries,
             ),
-            token
+            token,
         )
     }
 
@@ -122,13 +122,14 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
     public func settle(
         _ key: Key,
         token: RequestToken,
-        result: Result<Value, Failure>
+        result: Result<Value, Failure>,
     ) -> Settlement {
-        guard case .inFlight(let pendingToken) = entry(for: key),
+        guard case let .inFlight(pendingToken) = entry(for: key),
               pendingToken == token,
               pendingToken.issuanceID == issuanceID,
               pendingToken.generation == generation,
-              pendingToken.requestID == token.requestID else {
+              pendingToken.requestID == token.requestID
+        else {
             return .rejected
         }
 
@@ -140,8 +141,8 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
                 issuanceID: issuanceID,
                 generation: generation,
                 nextRequestID: nextRequestID,
-                entries: updatedEntries
-            )
+                entries: updatedEntries,
+            ),
         )
     }
 
@@ -149,13 +150,13 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
     public func settling(
         _ key: Key,
         token: RequestToken,
-        result: Result<Value, Failure>
+        result: Result<Value, Failure>,
     ) -> ResourceCache? {
         switch settle(key, token: token, result: result) {
-        case .accepted(let cache):
-            return cache
+        case let .accepted(cache):
+            cache
         case .rejected:
-            return nil
+            nil
         }
     }
 
@@ -169,7 +170,7 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
             issuanceID: issuanceID,
             generation: generation,
             nextRequestID: nextRequestID,
-            entries: updatedEntries
+            entries: updatedEntries,
         )
     }
 
@@ -181,7 +182,7 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
             issuanceID: issuanceID,
             generation: generation,
             nextRequestID: nextRequestID,
-            entries: updatedEntries
+            entries: updatedEntries,
         )
     }
 
@@ -198,7 +199,7 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
             issuanceID: issuanceID,
             generation: generation,
             nextRequestID: nextRequestID,
-            entries: updatedEntries
+            entries: updatedEntries,
         )
     }
 
@@ -224,7 +225,7 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
             issuanceID: issuanceID,
             generation: generation,
             nextRequestID: 0,
-            entries: [:]
+            entries: [:],
         )
     }
 }

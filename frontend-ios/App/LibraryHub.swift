@@ -1,14 +1,14 @@
 import ComposableArchitecture
-import SwiftUI
 import os
+import SwiftUI
 
-// Static, payload-free observability for the Library hub -> Meals route. Distinct
-// category so one public-log stream shows whether the My Meals button action was
-// entered and whether the outgoing hub stack write-back was ignored. No account,
-// name, UUID or date is logged — only fixed decision labels.
+/// Static, payload-free observability for the Library hub -> Meals route. Distinct
+/// category so one public-log stream shows whether the My Meals button action was
+/// entered and whether the outgoing hub stack write-back was ignored. No account,
+/// name, UUID or date is logged — only fixed decision labels.
 private let libraryNavigationLogger = Logger(
     subsystem: "dev.calco.CalCo",
-    category: "LibraryNavigation"
+    category: "LibraryNavigation",
 )
 
 /// Production Library hub replacement for the retired `LibraryRootView`.
@@ -20,15 +20,15 @@ public enum LibraryHubDestination: Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .foods: return "Foods"
-        case .meals: return String(localized: "meals.title")
+        case .foods: "Foods"
+        case .meals: String(localized: "meals.title")
         }
     }
 
     public var systemImage: String {
         switch self {
-        case .foods: return "books.vertical"
-        case .meals: return "fork.knife"
+        case .foods: "books.vertical"
+        case .meals: "fork.knife"
         }
     }
 }
@@ -39,7 +39,7 @@ public struct LibraryHub: View {
 
     public init(
         store: StoreOf<WindowRoot>,
-        destinationView: ((WindowDestination) -> AnyView)? = nil
+        destinationView: ((WindowDestination) -> AnyView)? = nil,
     ) {
         self.store = store
         self.destinationView = destinationView
@@ -77,7 +77,7 @@ public struct LibraryHub: View {
             expected: store.destinationStack,
             desired: [],
             expectedHub: store.libraryHubPath,
-            desiredHub: []
+            desiredHub: [],
         )))
     }
 
@@ -128,21 +128,23 @@ public struct LibraryHub: View {
                 }
             }
             .navigationTitle(String(localized: "library.title"))
-#if os(iOS)
-            .navigationBarTitleDisplayMode(.large)
-#endif
-            .navigationDestination(for: LibraryRoute.self) { route in
-                switch route {
-                case let .hub(hub):
-                    // Meals management is hosted outside this stack (see body);
-                    // never nest MealFlow.Content's NavigationStack here.
-                    if hub == .foods, let child = store.scope(state: \.library, action: \.library) {
-                        Library.Content(store: child)
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.large)
+            #endif
+                .navigationDestination(for: LibraryRoute.self) { route in
+                    switch route {
+                    case let .hub(hub):
+                        // Meals management is hosted outside this stack (see body);
+                        // never nest MealFlow.Content's NavigationStack here.
+                        if hub == .foods, let child = store.scope(state: \.library, action: \.library) {
+                            Library.Content(store: child)
+                        }
+                    case let .global(destination):
+                        if let destinationView {
+                            destinationView(destination)
+                        }
                     }
-                case let .global(destination):
-                    if let destinationView { destinationView(destination) }
                 }
-            }
         }
     }
 
@@ -174,18 +176,22 @@ public struct LibraryHub: View {
                 guard desired.count < current.count,
                       Array(current.prefix(desired.count)) == desired else { return }
                 let hubs = desired.compactMap { route -> LibraryHubDestination? in
-                    if case let .hub(hub) = route { return hub }
+                    if case let .hub(hub) = route {
+                        return hub
+                    }
                     return nil
                 }
                 let globals = desired.compactMap { route -> WindowDestination? in
-                    if case let .global(destination) = route { return destination }
+                    if case let .global(destination) = route {
+                        return destination
+                    }
                     return nil
                 }
                 store.send(.requestPathChange(WindowPathChange(
                     tab: .library, expected: store.destinationStack, desired: globals,
-                    expectedHub: store.libraryHubPath, desiredHub: hubs
+                    expectedHub: store.libraryHubPath, desiredHub: hubs,
                 )))
-            }
+            },
         )
     }
 }

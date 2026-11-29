@@ -27,7 +27,7 @@ import Combine
 import Foundation
 
 #if canImport(FoundationNetworking)
-import FoundationNetworking
+    import FoundationNetworking
 #endif
 
 // MARK: - Narrow session dependencies
@@ -62,7 +62,7 @@ public struct CalCoSessionService: SessionServicing {
 
     public func restoreSession() async throws -> SessionRestoreOutcome {
         do {
-            return .authenticated(try await client.currentSession())
+            return try await .authenticated(client.currentSession())
         } catch let error as CalCoAPIError where error.isUnauthorized {
             return .unauthenticated(Self.unavailableReason(from: error.payload))
         }
@@ -81,7 +81,7 @@ public struct CalCoSessionService: SessionServicing {
     }
 
     private static func unavailableReason(
-        from payload: APIErrorPayload?
+        from payload: APIErrorPayload?,
     ) -> SessionUnavailableReason {
         let code = payload?.code.lowercased() ?? ""
         if code.contains("expired") {
@@ -103,7 +103,7 @@ public struct HostCookieSessionClearer: SessionCookieClearing {
 
     public init(
         cookieName: String = Self.defaultCookieName,
-        storage: HTTPCookieStorage = .shared
+        storage: HTTPCookieStorage = .shared,
     ) {
         let trimmed = cookieName.trimmingCharacters(in: .whitespacesAndNewlines)
         self.cookieName = trimmed.isEmpty ? Self.defaultCookieName : trimmed
@@ -123,7 +123,7 @@ public struct HostCookieSessionClearer: SessionCookieClearing {
                 host: host,
                 cookieName: cookieName,
                 requestPath: requestPath,
-                allowsSecureCookies: allowsSecureCookies
+                allowsSecureCookies: allowsSecureCookies,
             )
         }
     }
@@ -138,7 +138,7 @@ public struct HostCookieSessionClearer: SessionCookieClearing {
             cookie,
             host: host,
             cookieName: cookieName,
-            requestPaths: requestPaths
+            requestPaths: requestPaths,
         ) {
             storage.deleteCookie(cookie)
         }
@@ -149,11 +149,12 @@ public struct HostCookieSessionClearer: SessionCookieClearing {
         host: String,
         cookieName: String,
         requestPath: String,
-        allowsSecureCookies: Bool
+        allowsSecureCookies: Bool,
     ) -> Bool {
         guard cookie.name == cookieName,
               domainMatches(cookie.domain, host: host),
-              !cookie.isSecure || allowsSecureCookies else {
+              !cookie.isSecure || allowsSecureCookies
+        else {
             return false
         }
         return pathMatches(cookiePath: cookie.path, requestPath: requestPath)
@@ -163,10 +164,11 @@ public struct HostCookieSessionClearer: SessionCookieClearing {
         _ cookie: HTTPCookie,
         host: String,
         cookieName: String,
-        requestPaths: [String]
+        requestPaths: [String],
     ) -> Bool {
         guard cookie.name == cookieName,
-              domainMatches(cookie.domain, host: host) else {
+              domainMatches(cookie.domain, host: host)
+        else {
             return false
         }
         return requestPaths.contains {
@@ -194,18 +196,22 @@ public struct HostCookieSessionClearer: SessionCookieClearing {
             normalizedRequestPath = "/" + normalizedRequestPath
         }
 
-        if normalizedCookiePath == "/" { return true }
+        if normalizedCookiePath == "/" {
+            return true
+        }
         guard normalizedRequestPath.hasPrefix(normalizedCookiePath) else {
             return false
         }
         if normalizedRequestPath.count == normalizedCookiePath.count {
             return true
         }
-        if normalizedCookiePath.hasSuffix("/") { return true }
+        if normalizedCookiePath.hasSuffix("/") {
+            return true
+        }
 
         let boundary = normalizedRequestPath.index(
             normalizedRequestPath.startIndex,
-            offsetBy: normalizedCookiePath.count
+            offsetBy: normalizedCookiePath.count,
         )
         return normalizedRequestPath[boundary] == "/"
     }
@@ -297,7 +303,7 @@ public final class SessionCoordinator: ObservableObject {
     public init(
         service: any SessionServicing,
         cookieBaseURL: URL,
-        cookieClearer: any SessionCookieClearing = HostCookieSessionClearer()
+        cookieClearer: any SessionCookieClearing = HostCookieSessionClearer(),
     ) {
         self.service = service
         self.cookieBaseURL = cookieBaseURL
@@ -306,36 +312,44 @@ public final class SessionCoordinator: ObservableObject {
 
     public convenience init(
         client: CalCoAPIClient,
-        cookieClearer: any SessionCookieClearing = HostCookieSessionClearer()
+        cookieClearer: any SessionCookieClearing = HostCookieSessionClearer(),
     ) {
         self.init(
             service: CalCoSessionService(client: client),
             cookieBaseURL: client.configuration.baseURL,
-            cookieClearer: cookieClearer
+            cookieClearer: cookieClearer,
         )
     }
 
     // MARK: Inspection
 
     public var signedInUser: AuthUser? {
-        guard case .signedIn(let user) = phase else { return nil }
+        guard case let .signedIn(user) = phase else { return nil }
         return user
     }
 
     public var unsupportedAccount: AuthUser? {
-        guard case .unsupportedAccount(let user) = phase else { return nil }
+        guard case let .unsupportedAccount(user) = phase else { return nil }
         return user
     }
 
-    public var isSignedIn: Bool { signedInUser != nil }
-    public var isRestoring: Bool { phase == .restoring }
-    public var isSigningIn: Bool { phase == .signingIn }
+    public var isSignedIn: Bool {
+        signedInUser != nil
+    }
+
+    public var isRestoring: Bool {
+        phase == .restoring
+    }
+
+    public var isSigningIn: Bool {
+        phase == .signingIn
+    }
 
     // MARK: Feature-state reset registration
 
     @discardableResult
     public func registerSessionStateReset(
-        _ handler: @escaping StateResetHandler
+        _ handler: @escaping StateResetHandler,
     ) -> UUID {
         let id = UUID()
         stateResetHandlers[id] = handler
@@ -360,7 +374,7 @@ public final class SessionCoordinator: ObservableObject {
 
         let result: RestoreOperationResult = await enqueue { [service] in
             do {
-                return .success(try await service.restoreSession())
+                return try await .success(service.restoreSession())
             } catch {
                 return Self.restoreResult(from: error)
             }
@@ -371,7 +385,7 @@ public final class SessionCoordinator: ObservableObject {
         }
 
         switch result {
-        case .success(.authenticated(let session)):
+        case let .success(.authenticated(session)):
             let user = Self.authUser(from: session)
             switch user.role {
             case .user:
@@ -382,15 +396,15 @@ public final class SessionCoordinator: ObservableObject {
                 phase = .unsupportedAccount(user)
             }
 
-        case .success(.unauthenticated(let reason)):
+        case let .success(.unauthenticated(reason)):
             cookieClearer.clearCookies(for: cookieBaseURL)
             phase = .signedOut(reason)
 
-        case .unauthorized(let reason):
+        case let .unauthorized(reason):
             cookieClearer.clearCookies(for: cookieBaseURL)
             phase = .signedOut(reason)
 
-        case .failure(let failure):
+        case let .failure(failure):
             phase = .restoreFailed(failure)
         }
 
@@ -410,11 +424,11 @@ public final class SessionCoordinator: ObservableObject {
             cookieClearer.clearCookies(for: cookieBaseURL)
 
             do {
-                return .success(
-                    try await service.login(
+                return try await .success(
+                    service.login(
                         username: trimmedUsername,
-                        password: password
-                    )
+                        password: password,
+                    ),
                 )
             } catch {
                 return .failure(Self.failure(from: error))
@@ -426,7 +440,7 @@ public final class SessionCoordinator: ObservableObject {
         }
 
         switch result {
-        case .success(let session):
+        case let .success(session):
             let user = Self.authUser(from: session)
             switch user.role {
             case .user:
@@ -439,7 +453,7 @@ public final class SessionCoordinator: ObservableObject {
                 return .rejectedUnsupportedRole(user)
             }
 
-        case .failure(let failure):
+        case let .failure(failure):
             cookieClearer.clearCookies(for: cookieBaseURL)
             phase = .signedOut(.signedOut)
             return .failed(failure)
@@ -482,7 +496,7 @@ public final class SessionCoordinator: ObservableObject {
         switch result {
         case .success:
             return .completed
-        case .failure(let failure):
+        case let .failure(failure):
             return .completedWithServerFailure(failure)
         }
     }
@@ -490,7 +504,7 @@ public final class SessionCoordinator: ObservableObject {
     @discardableResult
     public func handleUnauthorized(
         atGeneration generation: UInt64? = nil,
-        reason: SessionUnavailableReason = .expired
+        reason: SessionUnavailableReason = .expired,
     ) -> Bool {
         if let generation, generation != sessionGeneration {
             return false
@@ -542,7 +556,7 @@ public final class SessionCoordinator: ObservableObject {
     }
 
     private func enqueue<Value: Sendable>(
-        _ operation: @escaping @MainActor () async -> Value
+        _ operation: @escaping @MainActor () async -> Value,
     ) async -> Value {
         let previous = operationBarrier
         let task = Task { @MainActor in
@@ -573,15 +587,15 @@ public final class SessionCoordinator: ObservableObject {
             id: session.identity.id,
             username: session.identity.username,
             role: authRole(from: session.identity.role),
-            displayName: session.profile?.displayName
+            displayName: session.profile?.displayName,
         )
     }
 
     private static func authRole(from role: IdentityRole) -> AuthRole {
         switch role {
-        case .user: return .user
-        case .admin: return .admin
-        case .other: return .other
+        case .user: .user
+        case .admin: .admin
+        case .other: .other
         }
     }
 
@@ -608,7 +622,7 @@ public final class SessionCoordinator: ObservableObject {
                 return .invalidCredentials
             case .networkUnavailable:
                 return .networkUnavailable
-            case .server(let message):
+            case let .server(message):
                 return .server(message: message)
             case .unknown:
                 return .unknown
@@ -620,7 +634,7 @@ public final class SessionCoordinator: ObservableObject {
         }
 
         switch apiError {
-        case .unauthorized(let payload):
+        case let .unauthorized(payload):
             if apiError.isInvalidCredentials {
                 return .invalidCredentials
             }
@@ -640,13 +654,13 @@ public final class SessionCoordinator: ObservableObject {
 
         case .rateLimited:
             return .server(
-                message: "Too many attempts. Please try again later."
+                message: "Too many attempts. Please try again later.",
             )
 
-        case .badStatus(_, let payload):
+        case let .badStatus(_, payload):
             return .server(
                 message: nonEmpty(payload.message)
-                    ?? "The server could not complete the request."
+                    ?? "The server could not complete the request.",
             )
 
         case .invalidURL, .invalidResponse, .decoding, .encoding:
@@ -655,7 +669,7 @@ public final class SessionCoordinator: ObservableObject {
     }
 
     private static func unavailableReason(
-        from payload: APIErrorPayload?
+        from payload: APIErrorPayload?,
     ) -> SessionUnavailableReason {
         let code = payload?.code.lowercased() ?? ""
         if code.contains("expired") {

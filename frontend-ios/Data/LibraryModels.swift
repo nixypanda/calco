@@ -7,11 +7,19 @@ public enum CustomFoodEditorMode: Equatable, Sendable {
     case edit(id: String)
 
     public var foodID: String? {
-        if case .edit(let id) = self { id } else { nil }
+        if case let .edit(id) = self {
+            id
+        } else {
+            nil
+        }
     }
 
     public var isCreate: Bool {
-        if case .create = self { true } else { false }
+        if case .create = self {
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -48,7 +56,7 @@ public struct SavedFoodLogIntent: Equatable, Sendable {
             amount: amount,
             unit: unit,
             notes: notes,
-            timeZone: timeZone
+            timeZone: timeZone,
         )
     }
 }
@@ -75,7 +83,7 @@ public struct AdHocReview: Equatable, Identifiable, Sendable {
         mealSlot: MealSlot?,
         draft: LogSubmissionDraft,
         customFood: CustomFoodWriteRequest?,
-        logIntent: SavedFoodLogIntent?
+        logIntent: SavedFoodLogIntent?,
     ) {
         self.id = id
         self.mode = mode
@@ -116,17 +124,21 @@ public enum CustomFoodServiceError: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .unauthorized:
-            return String(localized: "foodDetail.error.sessionExpired")
-        case .notFound(let message), .failed(let message), .uncertain(let message),
-             .conflict(let message):
-            return message
+            String(localized: "foodDetail.error.sessionExpired")
+        case let .notFound(message), let .failed(message), let .uncertain(message),
+             let .conflict(message):
+            message
         case .rateLimited:
-            return String(localized: "foodDetail.error.rateLimited")
+            String(localized: "foodDetail.error.rateLimited")
         }
     }
 
     public var isUnauthorized: Bool {
-        if case .unauthorized = self { true } else { false }
+        if case .unauthorized = self {
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -141,8 +153,13 @@ public protocol LibraryServicing: Sendable {
 }
 
 public extension LibraryServicing {
-    func nutrientDefinitions() async throws -> [NutrientDefinition] { [] }
-    func units() async throws -> [ProductUnit] { [] }
+    func nutrientDefinitions() async throws -> [NutrientDefinition] {
+        []
+    }
+
+    func units() async throws -> [ProductUnit] {
+        []
+    }
 }
 
 // MARK: - Shared safe submission contract
@@ -154,7 +171,7 @@ public protocol LibraryLogSubmitting: AnyObject {
         drafts: [LogSubmissionDraft],
         itemNames: [String],
         summary: String,
-        baseURL: URL?
+        baseURL: URL?,
     ) async -> LogSubmissionServiceResult
 }
 

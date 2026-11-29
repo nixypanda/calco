@@ -1,7 +1,6 @@
+@testable import CalCo
 import ComposableArchitecture
 import XCTest
-
-@testable import CalCo
 
 /// Contract tests for the whole-port typed navigation authority owned by
 /// `WindowRoot`. Every typed payload must be generation/account guarded and
@@ -17,7 +16,7 @@ final class WindowTypedNavigationTests: XCTestCase {
     private func context(
         generation: UInt64? = nil,
         accountID: String? = nil,
-        presentationID: UUID
+        presentationID: UUID,
     ) -> WindowCaptureContext {
         WindowCaptureContext(
             date: date,
@@ -25,7 +24,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             accountID: accountID ?? self.accountID,
             generation: generation ?? self.generation,
             origin: .diary,
-            presentationID: presentationID
+            presentationID: presentationID,
         )
     }
 
@@ -34,8 +33,8 @@ final class WindowTypedNavigationTests: XCTestCase {
             initialState: WindowRoot.State(
                 sessionGeneration: generation,
                 today: today,
-                sessionAccountID: accountID
-            )
+                sessionAccountID: accountID,
+            ),
         ) {
             WindowRoot()
         }
@@ -52,7 +51,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         var search = FoodSearch.State(
             date: LocalDiaryDate(year: 2026, month: 11, day: 12),
             mealSlot: nil,
-            generation: generation
+            generation: generation,
         )
         let draft = LogSubmissionDraft(
             item: .adHoc(name: "Yogurt", brand: nil),
@@ -61,7 +60,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             amount: "1",
             unit: "cup",
             notes: nil,
-            timeZone: "UTC"
+            timeZone: "UTC",
         )
         search.quickAdd.phase = .submitting(FoodSearchQuickAdd.Request(
             requestID: UUID(),
@@ -70,7 +69,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             originDate: search.originDate,
             mealSlot: .breakfast,
             quantity: NutritionQuantity(amount: "1", unit: "cup"),
-            draft: draft
+            draft: draft,
         ))
         return search
     }
@@ -82,7 +81,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             mealSlot: .breakfast,
             accountID: accountID,
             generation: generation,
-            origin: .sheet
+            origin: .sheet,
         )
     }
 
@@ -133,7 +132,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         let presentationID = UUID()
         let destination = WindowDestination.logEditor(
             id: "log-1",
-            context: context(presentationID: presentationID)
+            context: context(presentationID: presentationID),
         )
 
         await store.send(.pushDestination(destination)) {
@@ -146,7 +145,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         let store = makeStore()
         let destination = WindowDestination.foodDetail(
             id: "food-1",
-            context: context(generation: generation - 1, presentationID: UUID())
+            context: context(generation: generation - 1, presentationID: UUID()),
         )
         await store.send(.pushDestination(destination))
         await store.finish()
@@ -155,7 +154,7 @@ final class WindowTypedNavigationTests: XCTestCase {
     func testPushDestinationRejectsWrongAccount() async {
         let store = makeStore()
         let destination = WindowDestination.meals(
-            context: context(accountID: "acct-2", presentationID: UUID())
+            context: context(accountID: "acct-2", presentationID: UUID()),
         )
         await store.send(.pushDestination(destination))
         await store.finish()
@@ -165,7 +164,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         let store = makeStore()
         let presentationID = UUID()
         let destination = WindowDestination.library(
-            context: context(presentationID: presentationID)
+            context: context(presentationID: presentationID),
         )
         await store.send(.pushDestination(destination)) {
             $0.destinationStack = [destination]
@@ -192,8 +191,8 @@ final class WindowTypedNavigationTests: XCTestCase {
                         mealSlot: ctx.slot,
                         accountID: ctx.accountID,
                         generation: ctx.generation,
-                        origin: .sheet
-                    )
+                        origin: .sheet,
+                    ),
                 )
             }
         }
@@ -232,7 +231,7 @@ final class WindowTypedNavigationTests: XCTestCase {
                 timeZone: .current,
                 sessionGeneration: self.generation,
                 id: settingsID,
-                locale: .current
+                locale: .current,
             )
         }
         await store.finish()
@@ -242,7 +241,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         let store = makeStore()
         let presentationID = UUID()
         let presentation = WindowPresentation.quickAdd(
-            context: context(presentationID: presentationID)
+            context: context(presentationID: presentationID),
         )
         await store.send(.present(presentation)) {
             $0.presentation = presentation
@@ -257,7 +256,7 @@ final class WindowTypedNavigationTests: XCTestCase {
     func testPresentRejectsStaleGeneration() async {
         let store = makeStore()
         let presentation = WindowPresentation.assistant(
-            context: context(generation: generation + 1, presentationID: UUID())
+            context: context(generation: generation + 1, presentationID: UUID()),
         )
         await store.send(.present(presentation))
         await store.finish()
@@ -270,7 +269,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         let stack = [first, second, third]
         let store = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation, today: today, sessionAccountID: accountID,
-            destinationStack: stack
+            destinationStack: stack,
         )) { WindowRoot() }
         await store.send(.requestPathChange(WindowPathChange(tab: .search, expected: stack, desired: [])))
         await store.send(.requestPathChange(WindowPathChange(tab: .diary, expected: stack, desired: [second])))
@@ -292,12 +291,12 @@ final class WindowTypedNavigationTests: XCTestCase {
             log: DiaryLog(id: "log-1", mealSlot: .breakfast, title: "Oats", calories: 300,
                           quantity: NutritionQuantity(amount: "150", unit: "g")),
             date: date, accountID: accountID, sessionGeneration: generation,
-            presentationID: editorContext.presentationID
+            presentationID: editorContext.presentationID,
         )
         editor.amount = "275"
         var initial = WindowRoot.State(
             sessionGeneration: generation, today: today, sessionAccountID: accountID,
-            selectedTab: .library, destinationStack: [first, editorRoute], logEditor: editor
+            selectedTab: .library, destinationStack: [first, editorRoute], logEditor: editor,
         )
         initial.libraryHubPath = [.foods]
         let change = WindowPathChange(tab: .library, expected: [first, editorRoute], desired: [],
@@ -327,7 +326,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         let second = WindowDestination.logEditor(id: "missing", context: context(presentationID: UUID()))
         var initial = WindowRoot.State(
             sessionGeneration: generation, today: today, sessionAccountID: accountID,
-            selectedTab: .library, destinationStack: [first, second]
+            selectedTab: .library, destinationStack: [first, second],
         )
         initial.libraryHubPath = [.foods]
         let store = TestStore(initialState: initial) { WindowRoot() }
@@ -345,14 +344,14 @@ final class WindowTypedNavigationTests: XCTestCase {
     func testOpenNutritionYieldsDestinationWithoutDuplicatingOrDroppingReport() async {
         let nutritionID = UUID()
         var nutrition = NutritionDetails.State(
-            date: date, today: today, sessionGeneration: generation
+            date: date, today: today, sessionGeneration: generation,
         )
         nutrition.expandedNutrientCodes = ["PROTEIN"]
         let store = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
-            nutrition: nutrition
+            nutrition: nutrition,
         )) {
             WindowRoot()
         } withDependencies: {
@@ -363,7 +362,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             selectedDate: date,
             today: today,
             generation: generation,
-            presentationID: nutritionID
+            presentationID: nutritionID,
         )
         await store.send(.openNutrition(selectedDate: date, today: today)) {
             $0.destinationStack = [destination]
@@ -387,18 +386,19 @@ final class WindowTypedNavigationTests: XCTestCase {
             selectedDate: otherDate,
             today: today,
             generation: generation,
-            presentationID: replacementID
+            presentationID: replacementID,
         )
         await store.send(.openNutrition(selectedDate: otherDate, today: today)) {
             $0.nutrition = NutritionDetails.State(
-                date: otherDate, today: self.today, sessionGeneration: self.generation
+                date: otherDate, today: self.today, sessionGeneration: self.generation,
             )
             $0.destinationStack = [replacement]
         }
         XCTAssertEqual(store.state.destinationStack, [replacement])
         XCTAssertEqual(store.state.nutrition?.selectedDate, otherDate)
         guard case let .nutrition(payloadDate, payloadToday, payloadGeneration, payloadID) =
-                store.state.destinationStack[0] else {
+            store.state.destinationStack[0]
+        else {
             return XCTFail("Expected the nutrition destination to be replaced in place")
         }
         XCTAssertEqual(payloadDate, otherDate)
@@ -416,7 +416,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
-            search: busySearch
+            search: busySearch,
         )) {
             WindowRoot()
         }
@@ -442,7 +442,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
-            search: settledSearch
+            search: settledSearch,
         )) {
             WindowRoot()
         }
@@ -468,12 +468,12 @@ final class WindowTypedNavigationTests: XCTestCase {
                 source: .saved,
                 targets: GoalTargets(
                     calorieTarget: 2000, proteinTargetG: 150,
-                    carbsTargetG: 200, fatTargetG: 70
+                    carbsTargetG: 200, fatTargetG: 70,
                 ),
                 exactTargets: GoalTargetsDecimal(
                     calorieTarget: Decimal(2000), proteinTargetG: Decimal(150),
-                    carbsTargetG: Decimal(200), fatTargetG: Decimal(70)
-                )
+                    carbsTargetG: Decimal(200), fatTargetG: Decimal(70),
+                ),
             )
         }
         let baseline = goalSnapshot(previousDay)
@@ -484,12 +484,12 @@ final class WindowTypedNavigationTests: XCTestCase {
             timeZone: .current,
             sessionGeneration: generation,
             id: settingsID,
-            locale: locale
+            locale: locale,
         )
         settings.goalPhase = .loaded(baseline)
         settings.goalLoadToken = 1
         settings.loadedGoalTexts = [
-            .calories: "2000", .protein: "150", .carbs: "200", .fat: "70"
+            .calories: "2000", .protein: "150", .carbs: "200", .fat: "70",
         ]
         settings.goalTexts[.calories] = "2030"
         settings.goalTexts[.protein] = "150"
@@ -500,7 +500,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         var diary = DiaryDay.State(
             date: LocalDiaryDate(year: 2026, month: 11, day: 17),
             today: previousDay,
-            sessionGeneration: generation
+            sessionGeneration: generation,
         )
         diary.diary.today = previousDay
 
@@ -509,7 +509,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             today: today,
             sessionAccountID: accountID,
             diary: diary,
-            settings: settings
+            settings: settings,
         )) {
             WindowRoot()
         } withDependencies: {
@@ -526,7 +526,7 @@ final class WindowTypedNavigationTests: XCTestCase {
                 updatePreferences: { _, _ in
                     XCTFail("unexpected preferences write")
                     throw DiarySettingsServiceError.unknown
-                }
+                },
             )
         }
 
@@ -582,7 +582,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         XCTAssertFalse(store.state.settings?.canSaveGoals ?? true)
         XCTAssertEqual(
             store.state.settings?.goalSave.errorMessage,
-            String(localized: "settings.goals.error.dayChanged")
+            String(localized: "settings.goals.error.dayChanged"),
         )
         await store.finish()
     }
@@ -592,24 +592,24 @@ final class WindowTypedNavigationTests: XCTestCase {
         let reopenID = UUID()
         let staleLog = DiaryLog(
             id: "log-1", mealSlot: .breakfast, title: "Oats", calories: 300,
-            quantity: NutritionQuantity(amount: "150", unit: "g")
+            quantity: NutritionQuantity(amount: "150", unit: "g"),
         )
         let currentLog = DiaryLog(
             id: "log-1", mealSlot: .breakfast, title: "Oats", calories: 400,
-            quantity: NutritionQuantity(amount: "200", unit: "g")
+            quantity: NutritionQuantity(amount: "200", unit: "g"),
         )
         var diary = DiaryDay.State(
-            date: date, today: today, sessionGeneration: generation
+            date: date, today: today, sessionGeneration: generation,
         )
         diary.diary.phase = .loaded(
-            day: DiaryDaySnapshot(date: date, logs: [currentLog]), activity: .settled
+            day: DiaryDaySnapshot(date: date, logs: [currentLog]), activity: .settled,
         )
         let staleEditor = FoodLogEntry.State(
             log: staleLog,
             date: date,
             accountID: accountID,
             sessionGeneration: generation,
-            presentationID: staleID
+            presentationID: staleID,
         )
         let staleContext = context(presentationID: staleID)
         let store = TestStore(initialState: WindowRoot.State(
@@ -618,7 +618,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             sessionAccountID: accountID,
             diary: diary,
             destinationStack: [.logEditor(id: "log-1", context: staleContext)],
-            logEditor: staleEditor
+            logEditor: staleEditor,
         )) {
             WindowRoot()
         }
@@ -644,7 +644,7 @@ final class WindowTypedNavigationTests: XCTestCase {
                 date: self.date,
                 accountID: self.accountID,
                 sessionGeneration: self.generation,
-                presentationID: reopenID
+                presentationID: reopenID,
             )
         }
         XCTAssertEqual(store.state.logEditor?.amount, "200")
@@ -661,14 +661,14 @@ final class WindowTypedNavigationTests: XCTestCase {
         let editorRoute = WindowDestination.logEditor(id: "log-1", context: editorContext)
         let log = DiaryLog(
             id: "log-1", mealSlot: .breakfast, title: "Oats", calories: 300,
-            quantity: NutritionQuantity(amount: "150", unit: "g")
+            quantity: NutritionQuantity(amount: "150", unit: "g"),
         )
         var editor = FoodLogEntry.State(
             log: log,
             date: date,
             accountID: accountID,
             sessionGeneration: generation,
-            presentationID: editorID
+            presentationID: editorID,
         )
         editor.amount = "275"
         var initial = WindowRoot.State(
@@ -676,7 +676,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             today: today,
             sessionAccountID: accountID,
             destinationStack: [parentRoute, editorRoute],
-            logEditor: editor
+            logEditor: editor,
         )
         // Unrelated state must survive an exact one-level Back.
         initial.libraryHubPath = [.foods]
@@ -692,7 +692,11 @@ final class WindowTypedNavigationTests: XCTestCase {
             $0.logEditor = nil
         }
         await store.receive({ action in
-            if case .popDestination = action { return true } else { return false }
+            if case .popDestination = action {
+                true
+            } else {
+                false
+            }
         }) {
             $0.destinationStack = [parentRoute]
         }
@@ -721,14 +725,14 @@ final class WindowTypedNavigationTests: XCTestCase {
             origin: base.origin,
             presentationID: presentationID,
             initialMealID: "meal-9",
-            initialPortion: quantity
+            initialPortion: quantity,
         )
         let presentation = WindowPresentation.meals(context: selected)
         let capture = mealsCaptureContext(presentationID: presentationID)
         let store = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
-            sessionAccountID: accountID
+            sessionAccountID: accountID,
         )) {
             WindowRoot()
         }
@@ -737,11 +741,12 @@ final class WindowTypedNavigationTests: XCTestCase {
             $0.meals = MealFlow.State(
                 context: capture,
                 initialMealID: "meal-9",
-                initialPortion: quantity
+                initialPortion: quantity,
             )
         }
         guard let first = store.state.meals?.path.first,
-              case let .detail(detail) = first else {
+              case let .detail(detail) = first
+        else {
             return XCTFail("Expected the sheet stack to open on the selected meal detail")
         }
         XCTAssertEqual(detail.mealID, "meal-9")
@@ -756,14 +761,14 @@ final class WindowTypedNavigationTests: XCTestCase {
         let plainStore = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
-            sessionAccountID: accountID
+            sessionAccountID: accountID,
         )) {
             WindowRoot()
         }
         await plainStore.send(.present(plain)) {
             $0.presentation = plain
             $0.meals = MealFlow.State(
-                context: self.mealsCaptureContext(presentationID: plainID)
+                context: self.mealsCaptureContext(presentationID: plainID),
             )
         }
         XCTAssertTrue(plainStore.state.meals?.path.isEmpty ?? false)
@@ -779,7 +784,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             slot: .breakfast,
             generation: generation,
             accountID: accountID,
-            presentationID: ctx.presentationID
+            presentationID: ctx.presentationID,
         )
         detail.submit = .submitting
         let initial = WindowRoot.State(
@@ -787,7 +792,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             today: today,
             sessionAccountID: accountID,
             destinationStack: [destination],
-            foodDetail: detail
+            foodDetail: detail,
         )
         let store = TestStore(initialState: initial) { WindowRoot() }
         let change = WindowPathChange(tab: .diary, expected: [destination], desired: [])
@@ -807,12 +812,16 @@ final class WindowTypedNavigationTests: XCTestCase {
             today: today,
             sessionAccountID: accountID,
             destinationStack: [destination],
-            foodDetail: settledDetail
+            foodDetail: settledDetail,
         )
         let popStore = TestStore(initialState: settled) { WindowRoot() }
         await popStore.send(.requestPopDestination)
         await popStore.receive({ action in
-            if case .popDestination = action { return true } else { return false }
+            if case .popDestination = action {
+                true
+            } else {
+                false
+            }
         }) {
             $0.destinationStack = []
         }
@@ -821,7 +830,11 @@ final class WindowTypedNavigationTests: XCTestCase {
         let pathStore = TestStore(initialState: settled) { WindowRoot() }
         await pathStore.send(.requestPathChange(change))
         await pathStore.receive({ action in
-            if case .applyPathChange = action { return true } else { return false }
+            if case .applyPathChange = action {
+                true
+            } else {
+                false
+            }
         }) {
             $0.destinationStack = []
             $0.foodDetail = nil
@@ -841,7 +854,7 @@ final class WindowTypedNavigationTests: XCTestCase {
                 sessionAccountID: accountID,
                 destinationStack: [destination],
                 presentation: presentation,
-                meals: mealsState(presentationID: presentationID, busy: busy)
+                meals: mealsState(presentationID: presentationID, busy: busy),
             )
             let store = TestStore(initialState: initial) { WindowRoot() }
             let otherContext = context(presentationID: UUID())
@@ -868,7 +881,7 @@ final class WindowTypedNavigationTests: XCTestCase {
                 sessionAccountID: accountID,
                 destinationStack: [destination],
                 presentation: presentation,
-                meals: settledMealsState(presentationID: presentationID, from: busy)
+                meals: settledMealsState(presentationID: presentationID, from: busy),
             )
             let settledStore = TestStore(initialState: settled) { WindowRoot() }
             await settledStore.send(.requestDismissPresentation(presentationID))
@@ -881,7 +894,11 @@ final class WindowTypedNavigationTests: XCTestCase {
             }
             await settledStore.send(.requestPopDestination)
             await settledStore.receive({ action in
-                if case .popDestination = action { return true } else { return false }
+                if case .popDestination = action {
+                    true
+                } else {
+                    false
+                }
             }) {
                 $0.destinationStack = []
             }
@@ -897,7 +914,11 @@ final class WindowTypedNavigationTests: XCTestCase {
             let pathStore = TestStore(initialState: settled) { WindowRoot() }
             await pathStore.send(.requestPathChange(change))
             await pathStore.receive({ action in
-                if case .applyPathChange = action { return true } else { return false }
+                if case .applyPathChange = action {
+                    true
+                } else {
+                    false
+                }
             }) {
                 $0.destinationStack = []
                 $0.meals = nil
@@ -920,7 +941,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             today: today,
             sessionAccountID: accountID,
             presentation: presentation,
-            meals: meals
+            meals: meals,
         )) {
             WindowRoot()
         }
@@ -942,7 +963,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
-            selectedTab: .library
+            selectedTab: .library,
         )) {
             WindowRoot()
         }
@@ -951,7 +972,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             expected: [],
             desired: [],
             expectedHub: [.meals],
-            desiredHub: []
+            desiredHub: [],
         )
         await store.send(.openLibraryHub(.meals)) {
             $0.libraryHubPath = [.meals]
@@ -978,7 +999,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             today: today,
             sessionAccountID: accountID,
             selectedTab: .library,
-            meals: busyMeals
+            meals: busyMeals,
         )
         initial.libraryHubPath = [.meals]
         let store = TestStore(initialState: initial) {
@@ -989,7 +1010,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             expected: [],
             desired: [],
             expectedHub: [.meals],
-            desiredHub: []
+            desiredHub: [],
         )
         await store.send(.requestPathChange(back))
         XCTAssertEqual(store.state.libraryHubPath, [.meals])

@@ -61,25 +61,25 @@ public enum FoodLogItem: Equatable, Hashable, Sendable {
 
     public var name: String {
         switch self {
-        case .product(let item): return item.name
-        case .meal(let item): return item.name
-        case .adHoc(let item): return item.name
+        case let .product(item): item.name
+        case let .meal(item): item.name
+        case let .adHoc(item): item.name
         }
     }
 
     public var brand: String? {
         switch self {
-        case .product(let item): return item.brand
-        case .meal: return nil
-        case .adHoc(let item): return item.brand
+        case let .product(item): item.brand
+        case .meal: nil
+        case let .adHoc(item): item.brand
         }
     }
 
     public var reference: ItemReference? {
         switch self {
-        case .product(let item): return ItemReference(itemType: .product, id: item.id)
-        case .meal(let item): return ItemReference(itemType: .meal, id: item.id)
-        case .adHoc: return nil
+        case let .product(item): ItemReference(itemType: .product, id: item.id)
+        case let .meal(item): ItemReference(itemType: .meal, id: item.id)
+        case .adHoc: nil
         }
     }
 }
@@ -97,32 +97,32 @@ extension FoodLogItem: Codable {
         let type = try container.decode(String.self, forKey: .type)
         switch type {
         case "product":
-            self = .product(
+            self = try .product(
                 ProductLogItemSnapshot(
-                    id: try container.decode(String.self, forKey: .id),
-                    name: try container.decode(String.self, forKey: .name),
-                    brand: try container.decodeIfPresent(String.self, forKey: .brand)
-                )
+                    id: container.decode(String.self, forKey: .id),
+                    name: container.decode(String.self, forKey: .name),
+                    brand: container.decodeIfPresent(String.self, forKey: .brand),
+                ),
             )
         case "meal":
-            self = .meal(
+            self = try .meal(
                 MealLogItemSnapshot(
-                    id: try container.decode(String.self, forKey: .id),
-                    name: try container.decode(String.self, forKey: .name)
-                )
+                    id: container.decode(String.self, forKey: .id),
+                    name: container.decode(String.self, forKey: .name),
+                ),
             )
         case "ad_hoc":
-            self = .adHoc(
+            self = try .adHoc(
                 AdHocLogItemSnapshot(
-                    name: try container.decode(String.self, forKey: .name),
-                    brand: try container.decodeIfPresent(String.self, forKey: .brand)
-                )
+                    name: container.decode(String.self, forKey: .name),
+                    brand: container.decodeIfPresent(String.self, forKey: .brand),
+                ),
             )
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .type,
                 in: container,
-                debugDescription: "Unknown food log item type: \(type)"
+                debugDescription: "Unknown food log item type: \(type)",
             )
         }
     }
@@ -130,16 +130,16 @@ extension FoodLogItem: Codable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case .product(let item):
+        case let .product(item):
             try container.encode("product", forKey: .type)
             try container.encode(item.id, forKey: .id)
             try container.encode(item.name, forKey: .name)
             try container.encodeIfPresent(item.brand, forKey: .brand)
-        case .meal(let item):
+        case let .meal(item):
             try container.encode("meal", forKey: .type)
             try container.encode(item.id, forKey: .id)
             try container.encode(item.name, forKey: .name)
-        case .adHoc(let item):
+        case let .adHoc(item):
             try container.encode("ad_hoc", forKey: .type)
             try container.encode(item.name, forKey: .name)
             try container.encodeIfPresent(item.brand, forKey: .brand)
@@ -165,7 +165,7 @@ public struct FoodLog: Codable, Equatable, Identifiable, Sendable {
         item: FoodLogItem,
         quantity: NutritionQuantity,
         nutrients: [NutrientAmountValue] = [],
-        notes: String? = nil
+        notes: String? = nil,
     ) {
         self.id = id
         self.logDate = logDate
@@ -177,9 +177,17 @@ public struct FoodLog: Codable, Equatable, Identifiable, Sendable {
         self.notes = notes
     }
 
-    public var itemName: String { item.name }
-    public var itemBrand: String? { item.brand }
-    public var itemReference: ItemReference? { item.reference }
+    public var itemName: String {
+        item.name
+    }
+
+    public var itemBrand: String? {
+        item.brand
+    }
+
+    public var itemReference: ItemReference? {
+        item.reference
+    }
 
     public var calories: Double {
         nutrientAmount(NutrientCodes.energyKcal)
@@ -244,7 +252,7 @@ public struct FoodLog: Codable, Equatable, Identifiable, Sendable {
     }
 
     private static func decodeMealSlot(
-        from container: KeyedDecodingContainer<CodingKeys>
+        from container: KeyedDecodingContainer<CodingKeys>,
     ) throws -> MealSlot? {
         guard let raw = try container.decodeIfPresent(String.self, forKey: .mealSlot) else {
             return nil
@@ -297,7 +305,7 @@ public struct CreateLogRequest: Encodable, Equatable, Sendable {
         item: ItemReference,
         quantity: NutritionQuantity,
         notes: String? = nil,
-        idempotencyKey: String? = nil
+        idempotencyKey: String? = nil,
     ) {
         self.logDate = logDate
         self.deviceTimeZone = deviceTimeZone
@@ -315,7 +323,7 @@ public struct CreateLogRequest: Encodable, Equatable, Sendable {
         productID: String,
         quantity: NutritionQuantity,
         notes: String? = nil,
-        idempotencyKey: String? = nil
+        idempotencyKey: String? = nil,
     ) {
         self.init(
             logDate: logDate,
@@ -324,7 +332,7 @@ public struct CreateLogRequest: Encodable, Equatable, Sendable {
             item: ItemReference(itemType: .product, id: productID),
             quantity: quantity,
             notes: notes,
-            idempotencyKey: idempotencyKey
+            idempotencyKey: idempotencyKey,
         )
     }
 

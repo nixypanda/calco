@@ -67,7 +67,7 @@ public func diarySettingsErrorMessage(_ error: Error) -> String {
             return String(localized: "diary.error.sessionExpired")
         case .networkUnavailable:
             return String(localized: "diary.error.network")
-        case .server(let message), .rejected(let message):
+        case let .server(message), let .rejected(message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? String(localized: "settings.error.generic") : trimmed
         case .cancelled:
@@ -122,12 +122,13 @@ public enum DiaryGoalForm {
         protein: String,
         carbs: String,
         fat: String,
-        locale: Locale = .current
+        locale: Locale = .current,
     ) -> Result<GoalTargetsDecimal, DiaryGoalValidationError> {
         guard let calorieValue = decimal(calories, locale: locale),
               let proteinValue = decimal(protein, locale: locale),
               let carbsValue = decimal(carbs, locale: locale),
-              let fatValue = decimal(fat, locale: locale) else {
+              let fatValue = decimal(fat, locale: locale)
+        else {
             return .failure(.invalidNumbers)
         }
         guard calorieValue > 0 else {
@@ -146,7 +147,7 @@ public enum DiaryGoalForm {
             calorieTarget: calorieValue,
             proteinTargetG: proteinValue,
             carbsTargetG: carbsValue,
-            fatTargetG: fatValue
+            fatTargetG: fatValue,
         ))
     }
 
@@ -154,7 +155,7 @@ public enum DiaryGoalForm {
     /// spaces, and mixed separators are rejected rather than truncated.
     public static func decimal(
         _ raw: String,
-        locale: Locale = .current
+        locale: Locale = .current,
     ) -> Decimal? {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
@@ -164,10 +165,11 @@ public enum DiaryGoalForm {
         if let groupingSeparator,
            !groupingSeparator.isEmpty,
            groupingSeparator != decimalSeparator,
-           value.contains(groupingSeparator) {
+           value.contains(groupingSeparator)
+        {
             return nil
         }
-        if value.contains(where: { $0.isWhitespace }) {
+        if value.contains(where: \.isWhitespace) {
             return nil
         }
 
@@ -192,14 +194,14 @@ public enum DiaryGoalForm {
         } else {
             guard !parts[0].isEmpty else { return nil }
         }
-        guard parts.joined().contains(where: { $0.isNumber }) else { return nil }
+        guard parts.joined().contains(where: \.isNumber) else { return nil }
 
         let normalized = decimalSeparator == "."
             ? value
             : value.replacingOccurrences(of: decimalSeparator, with: ".")
         guard let parsed = Decimal(
             string: normalized,
-            locale: Locale(identifier: "en_US_POSIX")
+            locale: Locale(identifier: "en_US_POSIX"),
         ) else {
             return nil
         }
@@ -244,7 +246,7 @@ public enum DiaryGoalForm {
     public static func matches(
         _ value: Double,
         _ exact: Decimal,
-        locale: Locale = .current
+        locale: Locale = .current,
     ) -> Bool {
         guard let parsed = decimal(text(for: value, locale: locale), locale: locale) else {
             return false

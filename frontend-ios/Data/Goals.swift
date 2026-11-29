@@ -17,7 +17,7 @@ public struct GoalTargets: Codable, Equatable, Sendable {
         calorieTarget: Double,
         proteinTargetG: Double,
         carbsTargetG: Double,
-        fatTargetG: Double
+        fatTargetG: Double,
     ) {
         self.calorieTarget = calorieTarget
         self.proteinTargetG = proteinTargetG
@@ -62,7 +62,7 @@ public struct GoalTargetsDecimal: Equatable, Sendable {
         calorieTarget: Decimal,
         proteinTargetG: Decimal,
         carbsTargetG: Decimal,
-        fatTargetG: Decimal
+        fatTargetG: Decimal,
     ) {
         self.calorieTarget = calorieTarget
         self.proteinTargetG = proteinTargetG
@@ -75,7 +75,7 @@ public struct GoalTargetsDecimal: Equatable, Sendable {
             calorieTarget: NSDecimalNumber(decimal: calorieTarget).doubleValue,
             proteinTargetG: NSDecimalNumber(decimal: proteinTargetG).doubleValue,
             carbsTargetG: NSDecimalNumber(decimal: carbsTargetG).doubleValue,
-            fatTargetG: NSDecimalNumber(decimal: fatTargetG).doubleValue
+            fatTargetG: NSDecimalNumber(decimal: fatTargetG).doubleValue,
         )
     }
 }
@@ -86,7 +86,7 @@ public enum GoalDecimalMath {
         let raw = String(value)
         if let decimal = Decimal(
             string: raw,
-            locale: Locale(identifier: "en_US_POSIX")
+            locale: Locale(identifier: "en_US_POSIX"),
         ) {
             return decimal
         }
@@ -118,7 +118,7 @@ public struct GoalSnapshot: Codable, Equatable, Sendable {
         effectiveFrom: LocalDiaryDate? = nil,
         source: GoalSource,
         targets: GoalTargets,
-        exactTargets: GoalTargetsDecimal? = nil
+        exactTargets: GoalTargetsDecimal? = nil,
     ) {
         self.requestedDate = requestedDate
         self.effectiveFrom = effectiveFrom
@@ -127,7 +127,9 @@ public struct GoalSnapshot: Codable, Equatable, Sendable {
         self.exactTargets = exactTargets
     }
 
-    public var isSaved: Bool { source == .saved }
+    public var isSaved: Bool {
+        source == .saved
+    }
 
     private enum CodingKeys: String, CodingKey {
         case requestedDate = "requested_date"
@@ -154,7 +156,7 @@ public struct GoalSnapshot: Codable, Equatable, Sendable {
                 calorieTarget: calorie,
                 proteinTargetG: protein,
                 carbsTargetG: carbs,
-                fatTargetG: fat
+                fatTargetG: fat,
             )
         } else {
             exactTargets = nil
@@ -163,7 +165,7 @@ public struct GoalSnapshot: Codable, Equatable, Sendable {
 
     private static func decodeExactDecimal(
         from container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
+        forKey key: CodingKeys,
     ) -> Decimal? {
         if let raw = try? container.decode(String.self, forKey: key) {
             return Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX"))
@@ -198,22 +200,22 @@ public struct SaveGoalRequest: Encodable, Equatable, Sendable {
     public init(
         localDate: LocalDiaryDate,
         deviceTimeZone: String = TimeZone.current.identifier,
-        targets: GoalTargets
+        targets: GoalTargets,
     ) {
         self.localDate = localDate
         self.deviceTimeZone = deviceTimeZone
         self.targets = targets
-        self.exactTargets = nil
+        exactTargets = nil
     }
 
     public init(
         localDate: LocalDiaryDate,
         deviceTimeZone: String = TimeZone.current.identifier,
-        exactTargets: GoalTargetsDecimal
+        exactTargets: GoalTargetsDecimal,
     ) {
         self.localDate = localDate
         self.deviceTimeZone = deviceTimeZone
-        self.targets = exactTargets.doubleTargets
+        targets = exactTargets.doubleTargets
         self.exactTargets = exactTargets
     }
 

@@ -1,5 +1,5 @@
-import XCTest
 @testable import CalCo
+import XCTest
 
 enum ResourceCacheTestFailure: Error, Equatable {
     case server
@@ -21,7 +21,7 @@ final class ResourceCacheTests: XCTestCase {
         XCTAssertNil(inFlight.cached(key))
         XCTAssertNil(inFlight.request(key))
 
-        guard case .accepted(let settled) = inFlight.settle(key, token: token, result: .success(42)) else {
+        guard case let .accepted(settled) = inFlight.settle(key, token: token, result: .success(42)) else {
             return XCTFail("the live token should settle")
         }
 
@@ -49,7 +49,7 @@ final class ResourceCacheTests: XCTestCase {
         // A token from before reset cannot settle the reset-generation request.
         XCTAssertTrue(isRejected(afterReset.settle(key, token: firstToken, result: .success(1))))
 
-        guard case .accepted(let settled) = afterReset.settle(key, token: liveToken, result: .success(7)) else {
+        guard case let .accepted(settled) = afterReset.settle(key, token: liveToken, result: .success(7)) else {
             return XCTFail("the live post-reset token should settle")
         }
         XCTAssertEqual(settled.cached(key), .success(7))
@@ -77,7 +77,7 @@ final class ResourceCacheTests: XCTestCase {
         // Resetting generation rejects the old token even with the same namespace.
         XCTAssertTrue(isRejected(resetA.settle(key, token: tokenA, result: .success(1))))
 
-        guard case .accepted(let settled) = resetA.settle(key, token: resetToken, result: .success(2)) else {
+        guard case let .accepted(settled) = resetA.settle(key, token: resetToken, result: .success(2)) else {
             return XCTFail("reset cache A live token should settle")
         }
         XCTAssertEqual(settled.cached(key), .success(2))
@@ -91,7 +91,7 @@ final class ResourceCacheTests: XCTestCase {
         }
 
         let copy = inFlight
-        guard case .accepted(let settled) = copy.settle(key, token: token, result: .success(5)) else {
+        guard case let .accepted(settled) = copy.settle(key, token: token, result: .success(5)) else {
             return XCTFail("a value copy should preserve the issuance namespace")
         }
 
@@ -105,10 +105,10 @@ final class ResourceCacheTests: XCTestCase {
             return XCTFail("the first request should have been issued")
         }
 
-        guard case .accepted(let settled) = inFlight.settle(
+        guard case let .accepted(settled) = inFlight.settle(
             key,
             token: token,
-            result: .failure(.server)
+            result: .failure(.server),
         ) else {
             return XCTFail("the live token should settle a failure")
         }
@@ -127,7 +127,7 @@ final class ResourceCacheTests: XCTestCase {
         guard let (inFlight, token) = cache.request(key) else {
             return XCTFail("the first request should have been issued")
         }
-        guard case .accepted(let settled) = inFlight.settle(key, token: token, result: .success(1)) else {
+        guard case let .accepted(settled) = inFlight.settle(key, token: token, result: .success(1)) else {
             return XCTFail("the live token should settle")
         }
 
@@ -221,7 +221,8 @@ final class ResourceCacheTests: XCTestCase {
 
         guard let settledBoth = allInFlight
             .settling(key, token: firstToken, result: .success(10))
-            .flatMap({ $0.settling(otherKey, token: secondToken, result: .success(20)) }) else {
+            .flatMap({ $0.settling(otherKey, token: secondToken, result: .success(20)) })
+        else {
             return XCTFail("both live tokens should settle")
         }
 
@@ -258,7 +259,7 @@ final class ResourceCacheTests: XCTestCase {
 
         XCTAssertNil(inFlight.request(key))
 
-        guard case .accepted(let settled) = inFlight.settle(key, token: token, result: .success(1)) else {
+        guard case let .accepted(settled) = inFlight.settle(key, token: token, result: .success(1)) else {
             return XCTFail("the live token should settle")
         }
 
@@ -277,7 +278,7 @@ final class ResourceCacheTests: XCTestCase {
 
 private extension TestResourceCache.Entry {
     var token: TestResourceCache.RequestToken? {
-        guard case .inFlight(let token) = self else {
+        guard case let .inFlight(token) = self else {
             return nil
         }
         return token

@@ -37,8 +37,8 @@ public struct FoodLogEntry {
 
         public var isBusy: Bool {
             switch self {
-            case .saving, .deleting: return true
-            default: return false
+            case .saving, .deleting: true
+            default: false
             }
         }
 
@@ -46,23 +46,23 @@ public struct FoodLogEntry {
         /// saving, deleting, failed and expired editors must be preserved.
         public var isTerminal: Bool {
             switch self {
-            case .saved, .deleted: return true
-            default: return false
+            case .saved, .deleted: true
+            default: false
             }
         }
 
         public var canEdit: Bool {
             switch self {
-            case .editing, .failed: return true
-            default: return false
+            case .editing, .failed: true
+            default: false
             }
         }
 
         public var busyMessage: String {
             switch self {
-            case .saving: return String(localized: "diary.editor.saving")
-            case .deleting: return String(localized: "diary.editor.deleting")
-            default: return ""
+            case .saving: String(localized: "diary.editor.saving")
+            case .deleting: String(localized: "diary.editor.deleting")
+            default: ""
             }
         }
     }
@@ -135,27 +135,27 @@ public struct FoodLogEntry {
             accountID: String,
             sessionGeneration: UInt64,
             presentationID: UUID = UUID(),
-            units: [FoodUnit] = []
+            units: [FoodUnit] = [],
         ) {
             let initialAmount = log.quantity?.amount ?? "100"
             let initialUnit = log.quantity?.unit ?? "g"
-            self.logID = log.id
+            logID = log.id
             self.date = date
-            self.originalSlot = log.mealSlot
+            originalSlot = log.mealSlot
             self.sessionGeneration = sessionGeneration
             self.accountID = accountID
             self.presentationID = presentationID
-            self.title = log.title
-            self.subtitle = log.brand
-            self.productID = log.productID
-            self.amount = initialAmount
-            self.unit = initialUnit
-            self.mealSlot = log.mealSlot
-            self.notes = log.notes ?? ""
+            title = log.title
+            subtitle = log.brand
+            productID = log.productID
+            amount = initialAmount
+            unit = initialUnit
+            mealSlot = log.mealSlot
+            notes = log.notes ?? ""
             self.initialAmount = initialAmount
             self.initialUnit = initialUnit
-            self.initialMealSlot = log.mealSlot
-            self.initialNotes = log.notes ?? ""
+            initialMealSlot = log.mealSlot
+            initialNotes = log.notes ?? ""
             self.units = Self.fallbackUnits(including: initialUnit, supplied: units)
         }
 
@@ -182,17 +182,30 @@ public struct FoodLogEntry {
 
         public var errorMessage: String? {
             switch phase {
-            case .failed(let message): return message
-            case .sessionExpired: return String(localized: "diary.error.sessionExpired")
-            default: return nil
+            case let .failed(message): message
+            case .sessionExpired: String(localized: "diary.error.sessionExpired")
+            default: nil
             }
         }
 
-        public var canEdit: Bool { phase.canEdit }
-        public var isBusy: Bool { phase.isBusy }
-        public var isTerminal: Bool { phase.isTerminal }
+        public var canEdit: Bool {
+            phase.canEdit
+        }
+
+        public var isBusy: Bool {
+            phase.isBusy
+        }
+
+        public var isTerminal: Bool {
+            phase.isTerminal
+        }
+
         public var isSessionExpired: Bool {
-            if case .sessionExpired = phase { true } else { false }
+            if case .sessionExpired = phase {
+                true
+            } else {
+                false
+            }
         }
 
         public var canSave: Bool {
@@ -203,7 +216,7 @@ public struct FoodLogEntry {
             RequestContext(
                 accountID: accountID,
                 generation: sessionGeneration,
-                ownerID: presentationID
+                ownerID: presentationID,
             )
         }
 
@@ -222,8 +235,12 @@ public struct FoodLogEntry {
                 guard !unit.code.isEmpty, seen.insert(unit.code).inserted else { return }
                 result.append(unit)
             }
-            for unit in defaults { append(unit) }
-            for unit in supplied { append(unit) }
+            for unit in defaults {
+                append(unit)
+            }
+            for unit in supplied {
+                append(unit)
+            }
             append(FoodUnit(code: current, name: current, kind: "unit"))
             return result
         }
@@ -264,14 +281,14 @@ public struct FoodLogEntry {
             date: LocalDiaryDate,
             authoritativeDiaryLog: DiaryLog,
             notice: DiaryMutationNotice,
-            generation: UInt64
+            generation: UInt64,
         )
         case deleted(
             presentationID: UUID,
             logID: String,
             date: LocalDiaryDate,
             notice: DiaryMutationNotice,
-            generation: UInt64
+            generation: UInt64,
         )
         case sessionExpired(generation: UInt64)
     }
@@ -298,7 +315,7 @@ public struct FoodLogEntry {
         Reduce { state, action in
             switch action {
             case .task:
-                let client = self.client
+                let client = client
                 let context = state.requestContext
                 let productID = state.productID
                 let date = state.date
@@ -320,7 +337,7 @@ public struct FoodLogEntry {
                         }
                         let count = await MainActor.run { client.matchingPendingCount(context, productID, date) }
                         await send(.pendingCountLoaded(context: context, count: count))
-                    }
+                    },
                 )
 
             case let .pendingCountLoaded(context, count):
@@ -368,9 +385,9 @@ public struct FoodLogEntry {
                 let request = UpdateLogRequest(
                     mealSlot: state.mealSlot.map { OptionalField<MealSlot>.value($0) } ?? .null,
                     quantity: NutritionQuantity(amount: state.amount, unit: state.unit),
-                    notes: trimmedNotes.isEmpty ? .null : .value(trimmedNotes)
+                    notes: trimmedNotes.isEmpty ? .null : .value(trimmedNotes),
                 )
-                let client = self.client
+                let client = client
                 let context = state.requestContext
                 let logID = state.logID
                 return .run { send in
@@ -381,14 +398,14 @@ public struct FoodLogEntry {
                         await send(.saveFailed(
                             context: context,
                             requestID: requestID,
-                            failure: Self.mapEditor(error)
+                            failure: Self.mapEditor(error),
                         ))
                     }
                 }
 
             case let .saveSucceeded(context, requestID, log):
                 guard Self.isCurrent(context, in: state),
-                      case .saving(let active) = state.phase,
+                      case let .saving(active) = state.phase,
                       active == requestID else { return .none }
                 state.lastSavedLog = log
                 state.phase = .saved
@@ -398,12 +415,12 @@ public struct FoodLogEntry {
                     date: state.date,
                     authoritativeDiaryLog: log,
                     notice: DiaryMutationNotice(kind: .saved, title: state.title),
-                    generation: state.sessionGeneration
+                    generation: state.sessionGeneration,
                 )))
 
             case let .saveFailed(context, requestID, failure):
                 guard Self.isCurrent(context, in: state),
-                      case .saving(let active) = state.phase,
+                      case let .saving(active) = state.phase,
                       active == requestID else { return .none }
                 switch failure {
                 case .unauthorized:
@@ -412,7 +429,7 @@ public struct FoodLogEntry {
                 case .cancelled:
                     state.phase = .editing
                     return .none
-                case .message(let message):
+                case let .message(message):
                     state.phase = .failed(message)
                     return .none
                 }
@@ -431,7 +448,7 @@ public struct FoodLogEntry {
                 state.confirmation = .none
                 let requestID = uuid()
                 state.phase = .deleting(requestID: requestID)
-                let client = self.client
+                let client = client
                 let context = state.requestContext
                 let date = state.date
                 let logID = state.logID
@@ -450,14 +467,14 @@ public struct FoodLogEntry {
                                     context,
                                     productID,
                                     date,
-                                    String(localized: "foodDetail.pending.invalidated")
+                                    String(localized: "foodDetail.pending.invalidated"),
                                 )
                             }
                         } catch {
                             await send(.barrierFailed(
                                 context: context,
                                 requestID: requestID,
-                                failure: Self.mapBarrier(error)
+                                failure: Self.mapBarrier(error),
                             ))
                             return
                         }
@@ -467,28 +484,28 @@ public struct FoodLogEntry {
                         await send(.deleteSucceeded(
                             context: context,
                             requestID: requestID,
-                            blockedPendingCount: blocked
+                            blockedPendingCount: blocked,
                         ))
                     } catch {
                         await send(.deleteFailed(
                             context: context,
                             requestID: requestID,
                             failure: Self.mapEditor(error),
-                            blockedPendingCount: blocked
+                            blockedPendingCount: blocked,
                         ))
                     }
                 }
 
             case let .barrierFailed(context, requestID, failure):
                 guard Self.isCurrent(context, in: state),
-                      case .deleting(let active) = state.phase,
+                      case let .deleting(active) = state.phase,
                       active == requestID else { return .none }
                 state.phase = .failed(Self.barrierMessage(failure))
                 return .none
 
             case let .deleteSucceeded(context, requestID, blocked):
                 guard Self.isCurrent(context, in: state),
-                      case .deleting(let active) = state.phase,
+                      case let .deleting(active) = state.phase,
                       active == requestID else { return .none }
                 state.phase = .deleted
                 state.blockedPendingCount += blocked
@@ -499,14 +516,14 @@ public struct FoodLogEntry {
                     notice: DiaryMutationNotice(
                         kind: .deleted,
                         title: state.title,
-                        blockedPendingCount: state.blockedPendingCount
+                        blockedPendingCount: state.blockedPendingCount,
                     ),
-                    generation: state.sessionGeneration
+                    generation: state.sessionGeneration,
                 )))
 
             case let .deleteFailed(context, requestID, failure, blocked):
                 guard Self.isCurrent(context, in: state),
-                      case .deleting(let active) = state.phase,
+                      case let .deleting(active) = state.phase,
                       active == requestID else { return .none }
                 state.blockedPendingCount += blocked
                 switch failure {
@@ -518,7 +535,7 @@ public struct FoodLogEntry {
                         ? String(localized: "diary.editor.delete.cancelledWithBarrier")
                         : String(localized: "diary.editor.delete.cancelled"))
                     return .none
-                case .message(let message):
+                case let .message(message):
                     state.phase = .failed(blocked > 0
                         ? String(format: String(localized: "diary.editor.delete.failedWithBarrier"), message)
                         : message)
@@ -540,8 +557,12 @@ public struct FoodLogEntry {
     // MARK: - Error mapping
 
     private static func mapEditor(_ error: Error) -> EditorFailure {
-        if isUnauthorizedDiaryError(error) { return .unauthorized }
-        if isCancelledDiaryError(error) || error is CancellationError { return .cancelled }
+        if isUnauthorizedDiaryError(error) {
+            return .unauthorized
+        }
+        if isCancelledDiaryError(error) || error is CancellationError {
+            return .cancelled
+        }
         return .message(diaryErrorMessage(error))
     }
 
@@ -570,8 +591,8 @@ public struct FoodLogEntry {
     }
 }
 
-extension DependencyValues {
-    public var logEditorClient: FoodLogEntry.Client {
+public extension DependencyValues {
+    var logEditorClient: FoodLogEntry.Client {
         get { self[LogEditorClientKey.self] }
         set { self[LogEditorClientKey.self] = newValue }
     }
@@ -583,28 +604,29 @@ private enum LogEditorClientKey: DependencyKey {
         updateLog: { _, _, _ in throw DiaryServiceError.unknown },
         deleteLog: { _, _ in throw DiaryServiceError.unknown },
         blockBeforeDeleting: { _, _, _, _ in 0 },
-        matchingPendingCount: { _, _, _ in 0 }
+        matchingPendingCount: { _, _, _ in 0 },
     )
     static let testValue: FoodLogEntry.Client = liveValue
 }
 
-
-extension FoodLogEntry {
-    public struct Content: View {
+public extension FoodLogEntry {
+    struct Content: View {
         @Bindable private var store: StoreOf<FoodLogEntry>
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @FocusState private var focusedField: LogFormField?
 
-        private var usesAccessibilityLayout: Bool { dynamicTypeSize.isAccessibilitySize }
+        private var usesAccessibilityLayout: Bool {
+            dynamicTypeSize.isAccessibilitySize
+        }
 
         /// iOS moves Save to the navigation bar while a field is focused so it stays
         /// above the keyboard accessory. macOS keeps the original bottom action bar.
         private var showsBottomSave: Bool {
-    #if os(iOS)
-            focusedField == nil
-    #else
-            true
-    #endif
+            #if os(iOS)
+                focusedField == nil
+            #else
+                true
+            #endif
         }
 
         public init(store: StoreOf<FoodLogEntry>) {
@@ -613,109 +635,111 @@ extension FoodLogEntry {
 
         public var body: some View {
             List {
-                    errorSection
-                    headerSection
-                    FoodLogForm(
-                        amount: amountBinding,
-                        unit: unitBinding,
-                        units: store.units,
-                        mealSlot: mealSlotBinding,
-                        notes: notesBinding,
-                        focusedField: $focusedField,
-                        validationMessage: store.validationMessage,
-                        isSubmitting: !store.canEdit,
-                        mealSlotIdentifier: "diary.editor.mealSlot",
-                        amountIdentifier: "diary.editor.amount",
-                        unitIdentifier: "diary.editor.unit",
-                        validationIdentifier: "diary.editor.validation",
-                        notesIdentifier: "diary.editor.notes"
-                    )
-                    if store.canEdit {
-                        Section { deleteButton }
-                    }
+                errorSection
+                headerSection
+                FoodLogForm(
+                    amount: amountBinding,
+                    unit: unitBinding,
+                    units: store.units,
+                    mealSlot: mealSlotBinding,
+                    notes: notesBinding,
+                    focusedField: $focusedField,
+                    validationMessage: store.validationMessage,
+                    isSubmitting: !store.canEdit,
+                    mealSlotIdentifier: "diary.editor.mealSlot",
+                    amountIdentifier: "diary.editor.amount",
+                    unitIdentifier: "diary.editor.unit",
+                    validationIdentifier: "diary.editor.validation",
+                    notesIdentifier: "diary.editor.notes",
+                )
+                if store.canEdit {
+                    Section { deleteButton }
+                }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 actionBar
             }
             .navigationTitle(String(localized: "diary.editor.title"))
-    #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .keyboard) {
-                    Button(String(localized: "diary.editor.keyboardDone")) {
-                        focusedField = nil
-                    }
-                    .accessibilityIdentifier("diary.editor.keyboardDone")
-                }
-                if focusedField != nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "diary.editor.save")) {
-                            save()
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .keyboard) {
+                        Button(String(localized: "diary.editor.keyboardDone")) {
+                            focusedField = nil
                         }
-                        .disabled(!store.canSave)
-                        .accessibilityIdentifier("diary.editor.save")
+                        .accessibilityIdentifier("diary.editor.keyboardDone")
+                    }
+                    if focusedField != nil {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(String(localized: "diary.editor.save")) {
+                                save()
+                            }
+                            .disabled(!store.canSave)
+                            .accessibilityIdentifier("diary.editor.save")
+                        }
                     }
                 }
-            }
-    #endif
-            .confirmationDialog(
-                store.deleteConfirmationMessage,
-                isPresented: deleteConfirmationBinding
-            ) {
-                Button(String(localized: "diary.editor.delete.confirm.action"), role: .destructive) {
-                    Task { await store.send(.confirmDelete).finish() }
+            #endif
+                .confirmationDialog(
+                    store.deleteConfirmationMessage,
+                    isPresented: deleteConfirmationBinding,
+                ) {
+                    Button(String(localized: "diary.editor.delete.confirm.action"), role: .destructive) {
+                        Task { await store.send(.confirmDelete).finish() }
+                    }
+                    .accessibilityIdentifier("diary.editor.delete.confirm")
+                    Button(String(localized: "diary.common.cancel"), role: .cancel) {
+                        store.send(.deleteCancelled)
+                    }
                 }
-                .accessibilityIdentifier("diary.editor.delete.confirm")
-                Button(String(localized: "diary.common.cancel"), role: .cancel) {
-                    store.send(.deleteCancelled)
+                .task {
+                    await store.send(.task).finish()
                 }
-            }
-            .task {
-                await store.send(.task).finish()
-            }
         }
 
         private var deleteConfirmationBinding: Binding<Bool> {
             Binding(
                 get: { store.confirmation == .delete },
                 set: { presented in
-                    if !presented { store.send(.deleteCancelled) }
-                }
+                    if !presented {
+                        store.send(.deleteCancelled)
+                    }
+                },
             )
         }
 
         private var amountBinding: Binding<String> {
             Binding(
                 get: { store.amount },
-                set: { store.send(.amountChanged($0)) }
+                set: { store.send(.amountChanged($0)) },
             )
         }
 
         private var unitBinding: Binding<String> {
             Binding(
                 get: { store.unit },
-                set: { store.send(.unitChanged($0)) }
+                set: { store.send(.unitChanged($0)) },
             )
         }
 
         private var mealSlotBinding: Binding<MealSlot?> {
             Binding(
                 get: { store.mealSlot },
-                set: { store.send(.mealSlotChanged($0)) }
+                set: { store.send(.mealSlotChanged($0)) },
             )
         }
 
         private var notesBinding: Binding<String> {
             Binding(
                 get: { store.notes },
-                set: { store.send(.notesChanged($0)) }
+                set: { store.send(.notesChanged($0)) },
             )
         }
 
         @ViewBuilder
         private var errorSection: some View {
             switch store.phase {
-            case .failed(let message):
+            case let .failed(message):
                 Section {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
@@ -730,7 +754,7 @@ extension FoodLogEntry {
                 Section {
                     Label(
                         String(localized: "diary.error.sessionExpired"),
-                        systemImage: "person.crop.circle.badge.exclamationmark"
+                        systemImage: "person.crop.circle.badge.exclamationmark",
                     )
                     .foregroundStyle(.red)
                     .font(.footnote)
@@ -801,7 +825,7 @@ extension FoodLogEntry {
                 .background(.bar)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("diary.editor.progress")
-            } else if store.canEdit && showsBottomSave {
+            } else if store.canEdit, showsBottomSave {
                 VStack(spacing: usesAccessibilityLayout ? 10 : 8) {
                     saveButton
                 }

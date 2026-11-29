@@ -30,7 +30,7 @@ public struct UpdateLogRequest: Encodable, Equatable, Sendable {
         mealSlot: OptionalField<MealSlot> = .absent,
         deviceTimeZone: OptionalField<String> = .absent,
         quantity: NutritionQuantity? = nil,
-        notes: OptionalField<String> = .absent
+        notes: OptionalField<String> = .absent,
     ) {
         self.logDate = logDate
         self.mealSlot = mealSlot
@@ -62,7 +62,7 @@ public struct UpdateLogRequest: Encodable, Equatable, Sendable {
             break
         case .null:
             try container.encodeNil(forKey: .mealSlot)
-        case .value(let slot):
+        case let .value(slot):
             try container.encode(slot.rawValue, forKey: .mealSlot)
         }
 
@@ -71,7 +71,7 @@ public struct UpdateLogRequest: Encodable, Equatable, Sendable {
             break
         case .null:
             try container.encodeNil(forKey: .deviceTimeZone)
-        case .value(let identifier):
+        case let .value(identifier):
             try container.encode(identifier, forKey: .deviceTimeZone)
         }
 
@@ -80,7 +80,7 @@ public struct UpdateLogRequest: Encodable, Equatable, Sendable {
             break
         case .null:
             try container.encodeNil(forKey: .notes)
-        case .value(let text):
+        case let .value(text):
             try container.encode(text, forKey: .notes)
         }
     }

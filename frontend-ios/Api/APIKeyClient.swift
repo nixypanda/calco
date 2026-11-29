@@ -33,7 +33,7 @@ public struct APIKeyClient: Sendable {
         copySecret: @escaping @Sendable (String, String, UInt64) -> APIKeyClipboardReceipt?,
         clearSecret: @escaping @Sendable (APIKeyClipboardReceipt) -> Void,
         now: @escaping @Sendable () -> Date = { Date() },
-        isCurrentSession: @escaping @MainActor @Sendable (String, UInt64) -> Bool
+        isCurrentSession: @escaping @MainActor @Sendable (String, UInt64) -> Bool,
     ) {
         self.listKeys = listKeys
         self.createKey = createKey
@@ -48,7 +48,7 @@ public struct APIKeyClient: Sendable {
         service: any APIKeyServicing,
         clipboard: any APIKeySecretCopying = SystemAPIKeySecretClipboard(),
         nowProvider: @escaping @Sendable () -> Date = { Date() },
-        isCurrentSession: @escaping @MainActor @Sendable (String, UInt64) -> Bool
+        isCurrentSession: @escaping @MainActor @Sendable (String, UInt64) -> Bool,
     ) -> Self {
         Self(
             listKeys: { context in
@@ -77,13 +77,13 @@ public struct APIKeyClient: Sendable {
                 }
             },
             now: nowProvider,
-            isCurrentSession: isCurrentSession
+            isCurrentSession: isCurrentSession,
         )
     }
 
     private static func guardCurrent(
         _ context: APIKeyRequestContext,
-        isCurrentSession: @MainActor @Sendable (String, UInt64) -> Bool
+        isCurrentSession: @MainActor @Sendable (String, UInt64) -> Bool,
     ) async throws {
         let current = await MainActor.run {
             isCurrentSession(context.accountID, context.generation)
@@ -100,14 +100,14 @@ public extension DependencyValues {
 }
 
 private enum APIKeyClientKey: DependencyKey {
-    // Fail closed when a host forgets to wire the live client.
+    /// Fail closed when a host forgets to wire the live client.
     static let liveValue: APIKeyClient = .init(
         listKeys: { _ in throw APIKeyServiceError.unauthorized },
         createKey: { _, _ in throw APIKeyServiceError.unauthorized },
         revokeKey: { _, _ in throw APIKeyServiceError.unauthorized },
         copySecret: { _, _, _ in nil },
         clearSecret: { _ in },
-        isCurrentSession: { _, _ in false }
+        isCurrentSession: { _, _ in false },
     )
     static let testValue: APIKeyClient = liveValue
 }

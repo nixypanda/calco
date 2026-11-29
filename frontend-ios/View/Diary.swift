@@ -1,9 +1,10 @@
 import SwiftUI
+
 func macroColor(_ kind: DiaryMacroKind) -> Color {
     switch kind {
-    case .protein: return .pink
-    case .carbs: return .blue
-    case .fat: return .yellow
+    case .protein: .pink
+    case .carbs: .blue
+    case .fat: .yellow
     }
 }
 
@@ -26,7 +27,7 @@ struct BriefCapsuleProgressStyle: ProgressViewStyle {
     let color: Color
     let height: CGFloat
 
-    func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration _: Configuration) -> some View {
         GeometryReader { proxy in
             let clamped = min(max(fraction, 0), 1)
             ZStack(alignment: .leading) {
@@ -49,7 +50,7 @@ struct AdaptiveLabeledRow<Horizontal: View, Vertical: View>: View {
     init(
         _ accessibilityLayout: Bool,
         @ViewBuilder horizontal: () -> Horizontal,
-        @ViewBuilder vertical: () -> Vertical
+        @ViewBuilder vertical: () -> Vertical,
     ) {
         self.accessibilityLayout = accessibilityLayout
         self.horizontal = horizontal()
@@ -75,35 +76,37 @@ struct MealArtHeader: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var usesAccessibilityLayout: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var usesAccessibilityLayout: Bool {
+        dynamicTypeSize.isAccessibilitySize
+    }
 
     private var assetName: String {
         switch slot {
-        case .breakfast: return "breakfast"
-        case .lunch: return "lunch"
-        case .dinner: return "dinner"
-        case .snack: return "snacks"
-        case .lateNightSnack: return "late-night-snack"
+        case .breakfast: "breakfast"
+        case .lunch: "lunch"
+        case .dinner: "dinner"
+        case .snack: "snacks"
+        case .lateNightSnack: "late-night-snack"
         }
     }
 
     private var imageAspect: CGFloat {
         switch slot {
-        case .breakfast: return 3432.0 / 364.0
-        case .lunch: return 3432.0 / 382.0
-        case .dinner: return 3432.0 / 380.0
-        case .snack: return 3434.0 / 374.0
-        case .lateNightSnack: return 3432.0 / 382.0
+        case .breakfast: 3432.0 / 364.0
+        case .lunch: 3432.0 / 382.0
+        case .dinner: 3432.0 / 380.0
+        case .snack: 3434.0 / 374.0
+        case .lateNightSnack: 3432.0 / 382.0
         }
     }
 
     private var focusX: CGFloat {
         switch slot {
-        case .breakfast: return 0.13
-        case .lunch: return 0.50
-        case .dinner: return 0.47
-        case .snack: return 0.82
-        case .lateNightSnack: return 0.73
+        case .breakfast: 0.13
+        case .lunch: 0.50
+        case .dinner: 0.47
+        case .snack: 0.82
+        case .lateNightSnack: 0.73
         }
     }
 
@@ -139,7 +142,7 @@ struct MealArtHeader: View {
                         .monospacedDigit()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            },
         )
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -150,10 +153,10 @@ struct MealArtHeader: View {
         .clipped()
     }
 
-    // One continuous, clipped artwork surface covering the entire header,
-    // sized at the asset's true aspect ratio and large enough to cover BOTH
-    // container axes: on wide iPad columns width dominates, on accessibility-
-    // tall headers height dominates. No letterboxing, stretching or tiling.
+    /// One continuous, clipped artwork surface covering the entire header,
+    /// sized at the asset's true aspect ratio and large enough to cover BOTH
+    /// container axes: on wide iPad columns width dominates, on accessibility-
+    /// tall headers height dominates. No letterboxing, stretching or tiling.
     private var artBackground: some View {
         GeometryReader { geo in
             let containerWidth = geo.size.width
@@ -187,7 +190,7 @@ struct MealArtHeader: View {
                     LinearGradient(
                         colors: [.black.opacity(0.55), .black.opacity(0.35)],
                         startPoint: .bottom,
-                        endPoint: .top
+                        endPoint: .top,
                     )
                     .allowsHitTesting(false)
                 }

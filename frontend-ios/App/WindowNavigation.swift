@@ -15,7 +15,8 @@ public struct WindowPathChange: Equatable, Sendable {
     public let desiredHub: [LibraryHubDestination]
 
     public init(tab: WindowTab, expected: [WindowDestination], desired: [WindowDestination],
-                expectedHub: [LibraryHubDestination] = [], desiredHub: [LibraryHubDestination] = []) {
+                expectedHub: [LibraryHubDestination] = [], desiredHub: [LibraryHubDestination] = [])
+    {
         self.tab = tab
         self.expected = expected
         self.desired = desired
@@ -35,19 +36,19 @@ public enum WindowTab: String, Codable, Equatable, Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .diary: return "Diary"
-        case .search: return String(localized: "search.title")
-        case .library: return String(localized: "library.title")
-        case .account: return "Settings"
+        case .diary: "Diary"
+        case .search: String(localized: "search.title")
+        case .library: String(localized: "library.title")
+        case .account: "Settings"
         }
     }
 
     public var systemImage: String {
         switch self {
-        case .diary: return "book.closed"
-        case .search: return "magnifyingglass"
-        case .library: return "books.vertical"
-        case .account: return "gearshape"
+        case .diary: "book.closed"
+        case .search: "magnifyingglass"
+        case .library: "books.vertical"
+        case .account: "gearshape"
         }
     }
 }
@@ -91,7 +92,7 @@ public struct WindowCaptureContext: Equatable, Hashable, Sendable {
         origin: WindowNavOrigin,
         presentationID: UUID,
         initialMealID: String? = nil,
-        initialPortion: NutritionQuantity? = nil
+        initialPortion: NutritionQuantity? = nil,
     ) {
         self.date = date
         self.slot = slot
@@ -115,7 +116,7 @@ public enum WindowDestination: Equatable, Hashable, Identifiable, Sendable {
         selectedDate: LocalDiaryDate,
         today: LocalDiaryDate,
         generation: UInt64,
-        presentationID: UUID
+        presentationID: UUID,
     )
     case library(context: WindowCaptureContext)
     case meals(context: WindowCaptureContext)
@@ -125,7 +126,7 @@ public enum WindowDestination: Equatable, Hashable, Identifiable, Sendable {
         accountID: String,
         generation: UInt64,
         settingsID: UUID,
-        presentationID: UUID
+        presentationID: UUID,
     )
 
     public var id: UUID {
@@ -138,10 +139,10 @@ public enum WindowDestination: Equatable, Hashable, Identifiable, Sendable {
              let .meals(context),
              let .search(context),
              let .settings(context):
-            return context.presentationID
+            context.presentationID
         case let .nutrition(_, _, _, presentationID),
              let .accountSettings(_, _, _, presentationID):
-            return presentationID
+            presentationID
         }
     }
 
@@ -155,11 +156,11 @@ public enum WindowDestination: Equatable, Hashable, Identifiable, Sendable {
              let .meals(context),
              let .search(context),
              let .settings(context):
-            return context.generation
+            context.generation
         case let .nutrition(_, _, generation, _):
-            return generation
+            generation
         case let .accountSettings(_, generation, _, _):
-            return generation
+            generation
         }
     }
 
@@ -173,11 +174,11 @@ public enum WindowDestination: Equatable, Hashable, Identifiable, Sendable {
              let .meals(context),
              let .search(context),
              let .settings(context):
-            return context.accountID
+            context.accountID
         case let .accountSettings(accountID, _, _, _):
-            return accountID
+            accountID
         case .nutrition:
-            return nil
+            nil
         }
     }
 }
@@ -203,7 +204,7 @@ public enum WindowPresentation: Equatable, Identifiable, Sendable {
              let .foodCreation(context),
              let .settings(context),
              let .meals(context):
-            return context.presentationID
+            context.presentationID
         }
     }
 
@@ -216,7 +217,7 @@ public enum WindowPresentation: Equatable, Identifiable, Sendable {
              let .foodCreation(context),
              let .settings(context),
              let .meals(context):
-            return context
+            context
         }
     }
 }

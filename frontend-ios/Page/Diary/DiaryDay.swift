@@ -1,7 +1,7 @@
 import ComposableArchitecture
 import Foundation
-import SwiftUI
 import os
+import SwiftUI
 
 @Reducer
 public struct DiaryDay {
@@ -13,9 +13,17 @@ public struct DiaryDay {
         public var sessionExpiryForwarded: UInt64?
         public var copiedRequestIDs: Set<UUID>
 
-        public var today: LocalDiaryDate { diary.today }
-        public var selectedDate: LocalDiaryDate { diary.selectedDate }
-        public var sessionGeneration: UInt64 { diary.sessionGeneration }
+        public var today: LocalDiaryDate {
+            diary.today
+        }
+
+        public var selectedDate: LocalDiaryDate {
+            diary.selectedDate
+        }
+
+        public var sessionGeneration: UInt64 {
+            diary.sessionGeneration
+        }
 
         public init(
             date: LocalDiaryDate,
@@ -24,21 +32,21 @@ public struct DiaryDay {
             diaryCache: DiaryEntries.Cache = DiaryEntries.Cache(),
             latestCache: DiaryLatest.Cache = DiaryLatest.Cache(),
             sessionExpiryForwarded: UInt64? = nil,
-            copiedRequestIDs: Set<UUID> = []
+            copiedRequestIDs: Set<UUID> = [],
         ) {
             let diaryState = DiaryEntries.State(
                 date: date,
                 today: today,
                 sessionGeneration: sessionGeneration,
-                cache: diaryCache
+                cache: diaryCache,
             )
-            self.diary = diaryState
-            self.latest = DiaryLatest.State(
+            diary = diaryState
+            latest = DiaryLatest.State(
                 destinationDate: diaryState.selectedDate,
                 today: diaryState.today,
                 sessionGeneration: sessionGeneration,
                 cache: latestCache,
-                phase: .idle(destinationDate: diaryState.selectedDate)
+                phase: .idle(destinationDate: diaryState.selectedDate),
             )
             self.sessionExpiryForwarded = sessionExpiryForwarded
             self.copiedRequestIDs = copiedRequestIDs
@@ -48,7 +56,7 @@ public struct DiaryDay {
             diary: DiaryEntries.State,
             latest: DiaryLatest.State,
             sessionExpiryForwarded: UInt64? = nil,
-            copiedRequestIDs: Set<UUID> = []
+            copiedRequestIDs: Set<UUID> = [],
         ) {
             self.diary = diary
             self.latest = latest
@@ -84,7 +92,7 @@ public struct DiaryDay {
         }
         Reduce { state, action in
             switch action {
-            case .diary(let childAction):
+            case let .diary(childAction):
                 switch childAction {
                 case .selectDate, .previousDay, .nextDay, .todayChanged, .foregroundRefresh:
                     let diarySelected = state.diary.selectedDate
@@ -93,26 +101,26 @@ public struct DiaryDay {
                         return .send(.latest(.contextChanged(date: diarySelected, today: diaryToday)))
                     }
                     return .none
-                case .delegate(let delegate):
+                case let .delegate(delegate):
                     switch delegate {
-                    case .sessionExpired(let selectedDate, let generation):
+                    case let .sessionExpired(selectedDate, generation):
                         guard generation == state.sessionGeneration else { return .none }
                         guard state.sessionExpiryForwarded != generation else { return .none }
                         state.sessionExpiryForwarded = generation
                         return .concatenate(
                             .send(.diary(.expireSession)),
                             .send(.latest(.expireSession)),
-                            .send(.delegate(.sessionExpired(selectedDate: selectedDate, generation: generation)))
+                            .send(.delegate(.sessionExpired(selectedDate: selectedDate, generation: generation))),
                         )
-                    case .addFood(let slot, let date, let generation):
+                    case let .addFood(slot, date, generation):
                         guard generation == state.sessionGeneration else { return .none }
                         guard !state.diary.isSessionExpired else { return .none }
                         return .send(.delegate(.addFood(slot: slot, date: date, generation: generation)))
-                    case .openLogEditor(let id, let date, let generation):
+                    case let .openLogEditor(id, date, generation):
                         guard generation == state.sessionGeneration else { return .none }
                         guard !state.diary.isSessionExpired else { return .none }
                         return .send(.delegate(.openLogEditor(id: id, date: date, generation: generation)))
-                    case .openMeals(let date, let mealSlot, let generation):
+                    case let .openMeals(date, mealSlot, generation):
                         guard generation == state.sessionGeneration else { return .none }
                         guard !state.diary.isSessionExpired else { return .none }
                         return .send(.delegate(.openMeals(date: date, mealSlot: mealSlot, generation: generation)))
@@ -122,17 +130,17 @@ public struct DiaryDay {
                         return .send(.delegate(.mutationNoticeReady(
                             generation: generation,
                             date: date,
-                            notice: notice
+                            notice: notice,
                         )))
                     }
                 default:
                     return .none
                 }
-            case .latest(let childAction):
+            case let .latest(childAction):
                 switch childAction {
-                case .delegate(let delegate):
+                case let .delegate(delegate):
                     switch delegate {
-                    case .sessionExpired(_, let generation):
+                    case let .sessionExpired(_, generation):
                         guard generation == state.sessionGeneration else { return .none }
                         guard state.sessionExpiryForwarded != generation else { return .none }
                         state.sessionExpiryForwarded = generation
@@ -140,9 +148,9 @@ public struct DiaryDay {
                         return .concatenate(
                             .send(.diary(.expireSession)),
                             .send(.latest(.expireSession)),
-                            .send(.delegate(.sessionExpired(selectedDate: selectedDate, generation: generation)))
+                            .send(.delegate(.sessionExpired(selectedDate: selectedDate, generation: generation))),
                         )
-                    case .copied(let requestID, let destinationDate, let destinationSlot, let sessionGeneration, let logs):
+                    case let .copied(requestID, destinationDate, destinationSlot, sessionGeneration, logs):
                         guard sessionGeneration == state.sessionGeneration else { return .none }
                         guard !state.diary.isSessionExpired else { return .none }
                         guard state.sessionExpiryForwarded != sessionGeneration else { return .none }
@@ -156,7 +164,7 @@ public struct DiaryDay {
                                 generation: sessionGeneration,
                                 log: diaryLog,
                                 replacingID: log.id,
-                                onDate: destinationDate
+                                onDate: destinationDate,
                             ))))
                         }
                         effects.append(.send(.delegate(.copied(
@@ -164,7 +172,7 @@ public struct DiaryDay {
                             destinationDate: destinationDate,
                             destinationSlot: destinationSlot,
                             sessionGeneration: sessionGeneration,
-                            logs: logs
+                            logs: logs,
                         ))))
                         return .concatenate(effects)
                     }
@@ -179,21 +187,21 @@ public struct DiaryDay {
 }
 
 #if os(iOS)
-import UIKit
+    import UIKit
 #elseif os(macOS)
-import AppKit
+    import AppKit
 #endif
 
-// Unconditional (not DEBUG-gated): normal product observability for the pull-to-refresh
-// UI callback. Compiles into both the app (Debug/Release) and the QA Test configuration,
-// which is not guaranteed to define DEBUG. Static, payload-free messages only.
+/// Unconditional (not DEBUG-gated): normal product observability for the pull-to-refresh
+/// UI callback. Compiles into both the app (Debug/Release) and the QA Test configuration,
+/// which is not guaranteed to define DEBUG. Static, payload-free messages only.
 private let diaryRefreshLogger = Logger(
     subsystem: "dev.calco.CalCo",
-    category: "DiaryRefresh"
+    category: "DiaryRefresh",
 )
 
-extension DiaryDay {
-    public struct Content: View {
+public extension DiaryDay {
+    struct Content: View {
         private let store: StoreOf<DiaryDay>
 
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -213,13 +221,15 @@ extension DiaryDay {
         @ScaledMetric(relativeTo: .title3) private var dateFontSize: CGFloat = 21
         @ScaledMetric(relativeTo: .body) private var macroValueFontSize: CGFloat = 18
 
-        private var usesAccessibilityLayout: Bool { dynamicTypeSize.isAccessibilitySize }
+        private var usesAccessibilityLayout: Bool {
+            dynamicTypeSize.isAccessibilitySize
+        }
 
         private var briefSurfaceFill: Color {
             #if os(iOS)
-            Color(uiColor: .secondarySystemBackground)
+                Color(uiColor: .secondarySystemBackground)
             #else
-            Color(nsColor: .controlBackgroundColor)
+                Color(nsColor: .controlBackgroundColor)
             #endif
         }
 
@@ -238,24 +248,43 @@ extension DiaryDay {
         public init(
             store: StoreOf<DiaryDay>,
             onOpenSettings: @escaping () -> Void = {},
-            onOpenNutrition: (() -> Void)? = nil
+            onOpenNutrition: (() -> Void)? = nil,
         ) {
             self.store = store
             self.onOpenSettings = onOpenSettings
             self.onOpenNutrition = onOpenNutrition
         }
 
-        private var diary: DiaryEntries.State { store.diary }
-        private var latest: DiaryLatest.State { store.latest }
-        private var phase: DiaryEntries.Phase { diary.phase }
-        private var visibleDay: DiaryDaySnapshot? { diary.visibleDay }
+        private var diary: DiaryEntries.State {
+            store.diary
+        }
+
+        private var latest: DiaryLatest.State {
+            store.latest
+        }
+
+        private var phase: DiaryEntries.Phase {
+            diary.phase
+        }
+
+        private var visibleDay: DiaryDaySnapshot? {
+            diary.visibleDay
+        }
 
         private var isChangingDate: Bool {
-            if case .loaded(_, .changingDate) = phase { true } else { false }
+            if case .loaded(_, .changingDate) = phase {
+                true
+            } else {
+                false
+            }
         }
 
         private var refreshErrorMessage: String? {
-            if case .loaded(_, .failure(_, _, let message)) = phase { message } else { nil }
+            if case let .loaded(_, .failure(_, _, message)) = phase {
+                message
+            } else {
+                nil
+            }
         }
 
         private var displayedLatestError: String? {
@@ -283,10 +312,21 @@ extension DiaryDay {
             DiaryGoalProgress(current: totalFatG, target: visibleDay?.goal.fatTargetG ?? 0)
         }
 
-        private var totalCalories: Double { visibleDay?.logs.reduce(0) { $0 + $1.calories } ?? 0 }
-        private var totalProteinG: Double { visibleDay?.logs.reduce(0) { $0 + $1.proteinG } ?? 0 }
-        private var totalCarbsG: Double { visibleDay?.logs.reduce(0) { $0 + $1.carbsG } ?? 0 }
-        private var totalFatG: Double { visibleDay?.logs.reduce(0) { $0 + $1.fatG } ?? 0 }
+        private var totalCalories: Double {
+            visibleDay?.logs.reduce(0) { $0 + $1.calories } ?? 0
+        }
+
+        private var totalProteinG: Double {
+            visibleDay?.logs.reduce(0) { $0 + $1.proteinG } ?? 0
+        }
+
+        private var totalCarbsG: Double {
+            visibleDay?.logs.reduce(0) { $0 + $1.carbsG } ?? 0
+        }
+
+        private var totalFatG: Double {
+            visibleDay?.logs.reduce(0) { $0 + $1.fatG } ?? 0
+        }
 
         private var groupedSections: [DiarySection] {
             guard let day = visibleDay else { return [] }
@@ -319,7 +359,7 @@ extension DiaryDay {
                     if value == nil, !latest.isSubmitting {
                         store.send(.latest(.cancelLatestReview))
                     }
-                }
+                },
             )
         }
 
@@ -328,7 +368,7 @@ extension DiaryDay {
                 switch phase {
                 case .initialLoading, .idle:
                     loadingView
-                case .initialFailed(_, _, let message):
+                case let .initialFailed(_, _, message):
                     errorView(message: message)
                 case .sessionExpired:
                     sessionExpiredView
@@ -343,7 +383,7 @@ extension DiaryDay {
                     today: diary.today,
                     onSelect: { date in
                         await store.send(.diary(.selectDate(date))).finish()
-                    }
+                    },
                 )
             }
             .sheet(item: latestReviewBinding) { review in
@@ -391,7 +431,7 @@ extension DiaryDay {
             ContentUnavailableView {
                 Label(
                     String(localized: "diary.sessionExpired.title"),
-                    systemImage: "person.crop.circle.badge.exclamationmark"
+                    systemImage: "person.crop.circle.badge.exclamationmark",
                 )
             } description: {
                 Text(String(localized: "diary.error.sessionExpired"))
@@ -486,8 +526,8 @@ extension DiaryDay {
             } label: {
                 HStack(spacing: 4) {
                     Text(diary.selectedDate == diary.today
-                         ? String(localized: "diary.today")
-                         : compactDateTitle)
+                        ? String(localized: "diary.today")
+                        : compactDateTitle)
                         .contentTransition(.opacity)
                         .fixedSize(horizontal: false, vertical: true)
                     if isChangingDate {
@@ -575,21 +615,21 @@ extension DiaryDay {
                 cardActions
 
                 #if CALCO_TEST
-                Text("\(diary.completedFetchCount)")
-                    .font(.system(size: 1))
-                    .foregroundStyle(.clear)
-                    .frame(width: 1, height: 1)
-                    .accessibilityIdentifier("diary.fetchCompletionCount")
-                    .accessibilityValue("\(diary.completedFetchCount)")
+                    Text("\(diary.completedFetchCount)")
+                        .font(.system(size: 1))
+                        .foregroundStyle(.clear)
+                        .frame(width: 1, height: 1)
+                        .accessibilityIdentifier("diary.fetchCompletionCount")
+                        .accessibilityValue("\(diary.completedFetchCount)")
 
-                // Stable 1x1 native-screen marker. Mirrors the proven fetch counter
-                // marker placement inside the `.contain` summary card so AX grouping
-                // cannot collapse it; compiled only into CALCO_TEST builds.
-                Text("native")
-                    .font(.system(size: 1))
-                    .foregroundStyle(.clear)
-                    .frame(width: 1, height: 1)
-                    .accessibilityIdentifier("diary.screen.native")
+                    // Stable 1x1 native-screen marker. Mirrors the proven fetch counter
+                    // marker placement inside the `.contain` summary card so AX grouping
+                    // cannot collapse it; compiled only into CALCO_TEST builds.
+                    Text("native")
+                        .font(.system(size: 1))
+                        .foregroundStyle(.clear)
+                        .frame(width: 1, height: 1)
+                        .accessibilityIdentifier("diary.screen.native")
                 #endif
             }
             .padding(16)
@@ -616,7 +656,9 @@ extension DiaryDay {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
-                    if !usesAccessibilityLayout { Spacer(minLength: 8) }
+                    if !usesAccessibilityLayout {
+                        Spacer(minLength: 8)
+                    }
                     remainingView
                 }
 
@@ -626,8 +668,8 @@ extension DiaryDay {
                             BriefCapsuleProgressStyle(
                                 fraction: fraction,
                                 color: isOverGoal ? Color.red : Color.accentColor,
-                                height: 10
-                            )
+                                height: 10,
+                            ),
                         )
                         .accessibilityIdentifier("diary.summary.progress")
                 }
@@ -678,8 +720,12 @@ extension DiaryDay {
             guard let calorieDifference else {
                 return String(localized: "diary.brief.remaining")
             }
-            if calorieDifference > 0 { return String(localized: "diary.brief.remaining") }
-            if calorieDifference < 0 { return String(localized: "diary.brief.overGoal") }
+            if calorieDifference > 0 {
+                return String(localized: "diary.brief.remaining")
+            }
+            if calorieDifference < 0 {
+                return String(localized: "diary.brief.overGoal")
+            }
             return String(localized: "diary.brief.onTarget")
         }
 
@@ -726,7 +772,9 @@ extension DiaryDay {
                 .disabled(diary.isSessionExpired)
                 .accessibilityIdentifier("diary.editGoals")
 
-                if !usesAccessibilityLayout { Spacer(minLength: 8) }
+                if !usesAccessibilityLayout {
+                    Spacer(minLength: 8)
+                }
                 nutritionButton
             }
         }
@@ -776,8 +824,8 @@ extension DiaryDay {
             } label: {
                 HStack(spacing: 4) {
                     Text(diary.macroMode == .grams
-                         ? String(localized: "diary.macroMode.grams")
-                         : String(localized: "diary.macroMode.percent"))
+                        ? String(localized: "diary.macroMode.grams")
+                        : String(localized: "diary.macroMode.percent"))
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
                 }
@@ -804,7 +852,7 @@ extension DiaryDay {
         private func macroColumn(
             _ kind: DiaryMacroKind,
             progress: DiaryGoalProgress,
-            identifier: String
+            identifier: String,
         ) -> some View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(kind.fullLabel)
@@ -828,18 +876,18 @@ extension DiaryDay {
                             BriefCapsuleProgressStyle(
                                 fraction: fraction,
                                 color: macroColor(kind),
-                                height: 7
-                            )
+                                height: 7,
+                            ),
                         )
                         .accessibilityLabel(
-                            kind.voiceOverLabel(progress: progress, mode: diary.macroMode)
+                            kind.voiceOverLabel(progress: progress, mode: diary.macroMode),
                         )
                 }
             }
             .frame(maxWidth: usesAccessibilityLayout ? nil : .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
-                kind.voiceOverLabel(progress: progress, mode: diary.macroMode)
+                kind.voiceOverLabel(progress: progress, mode: diary.macroMode),
             )
             .accessibilityIdentifier(identifier)
         }
@@ -901,14 +949,14 @@ extension DiaryDay {
                                 } else {
                                     Label(
                                         String(localized: "diary.latest.button"),
-                                        systemImage: "clock.arrow.circlepath"
+                                        systemImage: "clock.arrow.circlepath",
                                     )
                                 }
                             }
                             .disabled(
                                 latest.loadingSlot != nil
                                     || isChangingDate
-                                    || diary.isSessionExpired
+                                    || diary.isSessionExpired,
                             )
                             .accessibilityIdentifier("diary.latest.\(slot.rawValue)")
                             .frame(minHeight: 44, alignment: .leading)
@@ -980,12 +1028,12 @@ extension DiaryDay {
                         LabeledContent(
                             String(localized: "diary.latest.destination"),
                             value: "\(review.destinationDate.formatted), "
-                                + DiaryLabels.mealSlotName(review.destinationSlot)
+                                + DiaryLabels.mealSlotName(review.destinationSlot),
                         )
                         .accessibilityIdentifier("diary.latest.review")
                         LabeledContent(
                             String(localized: "diary.latest.source"),
-                            value: review.sourceDate.formatted
+                            value: review.sourceDate.formatted,
                         )
                     }
                     Section(String(localized: "diary.latest.items")) {
@@ -1048,7 +1096,7 @@ extension DiaryDay {
         date: date,
         logs: [DiaryLog(id: "log-1", mealSlot: .breakfast, title: "Oats", calories: 250, proteinG: 8, carbsG: 40, fatG: 5)],
         goal: DiaryGoalTargets(calorieTarget: 2000, proteinTargetG: 150, carbsTargetG: 200, fatTargetG: 70),
-        prefs: DiaryPrefs()
+        prefs: DiaryPrefs(),
     )
     let diaryState = DiaryEntries.State(today: date, phase: .loaded(day: day, activity: .settled), sessionGeneration: 1)
     let latestState = DiaryLatest.State(today: date, phase: .idle(destinationDate: date), sessionGeneration: 1)

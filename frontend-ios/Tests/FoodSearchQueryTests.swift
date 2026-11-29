@@ -1,7 +1,6 @@
+@testable import CalCo
 import ComposableArchitecture
 import XCTest
-
-@testable import CalCo
 
 @MainActor
 final class FoodSearchQueryTests: XCTestCase {
@@ -15,7 +14,7 @@ final class FoodSearchQueryTests: XCTestCase {
     }
 
     private func makeClient(
-        search: @escaping @Sendable (String, FoodSearchScope) async throws -> [FoodSearchResult]
+        search: @escaping @Sendable (String, FoodSearchScope) async throws -> [FoodSearchResult],
     ) -> FoodSearchClient {
         FoodSearchClient(search: search)
     }
@@ -30,10 +29,10 @@ final class FoodSearchQueryTests: XCTestCase {
     }
 
     func testDebounceLoadsCatalogResult() async {
-        let result = self.result
-        let requestID = self.requestID
-        let generation = self.generation
-        let date = self.date
+        let result = result
+        let requestID = requestID
+        let generation = generation
+        let date = date
         let clock = TestClock()
         let store = TestStore(
             initialState: FoodSearchQuery.State(
@@ -41,8 +40,8 @@ final class FoodSearchQueryTests: XCTestCase {
                 originMealSlot: nil,
                 query: "",
                 scope: .all,
-                sessionGeneration: generation
-            )
+                sessionGeneration: generation,
+            ),
         ) {
             FoodSearchQuery()
         } withDependencies: {
@@ -56,7 +55,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: requestID,
                 query: "ab",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
         await clock.advance(by: .milliseconds(300))
@@ -65,7 +64,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: requestID,
                 query: "ab",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
         await store.receive(\.resultReceived) {
@@ -73,14 +72,14 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: requestID,
                 query: "ab",
                 scope: .all,
-                results: [result]
+                results: [result],
             )
         }
         await store.finish()
     }
 
     func testEmptyQueryClearsToIdle() async {
-        let result = self.result
+        let result = result
         let store = TestStore(
             initialState: FoodSearchQuery.State(
                 originDate: date,
@@ -89,10 +88,10 @@ final class FoodSearchQueryTests: XCTestCase {
                     requestID: requestID,
                     query: "oats",
                     scope: .all,
-                    results: [result]
+                    results: [result],
                 ),
-                sessionGeneration: generation
-            )
+                sessionGeneration: generation,
+            ),
         ) {
             FoodSearchQuery()
         } withDependencies: {
@@ -108,7 +107,7 @@ final class FoodSearchQueryTests: XCTestCase {
     }
 
     func testVisibleResultsRemainWhileDebouncing() async {
-        let result = self.result
+        let result = result
         let store = TestStore(
             initialState: FoodSearchQuery.State(
                 originDate: date,
@@ -117,10 +116,10 @@ final class FoodSearchQueryTests: XCTestCase {
                     requestID: requestID,
                     query: "oats",
                     scope: .all,
-                    results: [result]
+                    results: [result],
                 ),
-                sessionGeneration: generation
-            )
+                sessionGeneration: generation,
+            ),
         ) {
             FoodSearchQuery()
         } withDependencies: {
@@ -134,7 +133,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: self.requestID,
                 query: "oat",
                 scope: .all,
-                previousResults: [result]
+                previousResults: [result],
             )
         }
         XCTAssertEqual(store.state.results, [result])
@@ -143,7 +142,7 @@ final class FoodSearchQueryTests: XCTestCase {
     }
 
     func testScopeChangeToBarcodeCancelsCatalogWork() async {
-        let result = self.result
+        let result = result
         let store = TestStore(
             initialState: FoodSearchQuery.State(
                 originDate: date,
@@ -152,10 +151,10 @@ final class FoodSearchQueryTests: XCTestCase {
                     requestID: requestID,
                     query: "oats",
                     scope: .all,
-                    results: [result]
+                    results: [result],
                 ),
-                sessionGeneration: generation
-            )
+                sessionGeneration: generation,
+            ),
         ) {
             FoodSearchQuery()
         } withDependencies: {
@@ -171,9 +170,9 @@ final class FoodSearchQueryTests: XCTestCase {
     }
 
     func testUnauthorizedSearchEmitsCapturedGeneration() async {
-        let requestID = self.requestID
-        let generation = self.generation
-        let date = self.date
+        let requestID = requestID
+        let generation = generation
+        let date = date
         let clock = TestClock()
         let store = TestStore(
             initialState: FoodSearchQuery.State(
@@ -181,8 +180,8 @@ final class FoodSearchQueryTests: XCTestCase {
                 originMealSlot: nil,
                 query: "",
                 scope: .all,
-                sessionGeneration: generation
-            )
+                sessionGeneration: generation,
+            ),
         ) {
             FoodSearchQuery()
         } withDependencies: {
@@ -198,7 +197,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: requestID,
                 query: "ab",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
         await clock.advance(by: .milliseconds(300))
@@ -207,7 +206,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: requestID,
                 query: "ab",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
         await store.receive(\.resultReceived) {
@@ -217,10 +216,10 @@ final class FoodSearchQueryTests: XCTestCase {
         await store.finish()
     }
 
-    func testStaleResponseIsIgnored() async {
-        let result = self.result
-        let generation = self.generation
-        let date = self.date
+    func testStaleResponseIsIgnored() async throws {
+        let result = result
+        let generation = generation
+        let date = date
         let clock = TestClock()
         let store = TestStore(
             initialState: FoodSearchQuery.State(
@@ -228,8 +227,8 @@ final class FoodSearchQueryTests: XCTestCase {
                 originMealSlot: nil,
                 query: "",
                 scope: .all,
-                sessionGeneration: generation
-            )
+                sessionGeneration: generation,
+            ),
         ) {
             FoodSearchQuery()
         } withDependencies: {
@@ -248,7 +247,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
                 query: "ab",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
         await store.send(.queryChanged("abc")) {
@@ -256,20 +255,20 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
                 query: "abc",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
 
         await clock.advance(by: .milliseconds(300))
 
         // Only the latest debounced request should become loading.
-        let secondRequestID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        let secondRequestID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
         await store.receive(\.searchDebounced) {
             $0.phase = .loading(
                 requestID: secondRequestID,
                 query: "abc",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
         await store.receive(\.resultReceived) {
@@ -277,23 +276,23 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: secondRequestID,
                 query: "abc",
                 scope: .all,
-                results: []
+                results: [],
             )
         }
 
         // The stale first request, if delivered, must not change state.
-        let firstRequestID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+        let firstRequestID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000000"))
         await store.send(.resultReceived(
             requestID: firstRequestID,
             query: "ab",
             scope: .all,
-            result: .success([result])
+            result: .success([result]),
         ))
         await store.finish()
     }
 
     func testSelectResultEmitsCapturedContext() async {
-        let result = self.result
+        let result = result
         let store = TestStore(
             initialState: FoodSearchQuery.State(
                 originDate: date,
@@ -302,10 +301,10 @@ final class FoodSearchQueryTests: XCTestCase {
                     requestID: requestID,
                     query: "oats",
                     scope: .all,
-                    results: [result]
+                    results: [result],
                 ),
-                sessionGeneration: generation
-            )
+                sessionGeneration: generation,
+            ),
         ) {
             FoodSearchQuery()
         } withDependencies: {
@@ -321,13 +320,13 @@ final class FoodSearchQueryTests: XCTestCase {
             id: result.id,
             date: date,
             mealSlot: nil,
-            generation: generation
+            generation: generation,
         ))
         await store.finish()
     }
 
     func testContextUpdatePreservesResultsAndClearsSelection() async {
-        let result = self.result
+        let result = result
         let store = TestStore(
             initialState: FoodSearchQuery.State(
                 originDate: date,
@@ -336,11 +335,11 @@ final class FoodSearchQueryTests: XCTestCase {
                     requestID: requestID,
                     query: "oats",
                     scope: .all,
-                    results: [result]
+                    results: [result],
                 ),
                 sessionGeneration: generation,
-                selectedResultID: result.id
-            )
+                selectedResultID: result.id,
+            ),
         ) {
             FoodSearchQuery()
         } withDependencies: {
@@ -357,11 +356,11 @@ final class FoodSearchQueryTests: XCTestCase {
         await store.finish()
     }
 
-    func testRawQuerySpacesPreservedAndOnlyLatestTrimmedRequestFires() async {
-        let result = self.result
+    func testRawQuerySpacesPreservedAndOnlyLatestTrimmedRequestFires() async throws {
+        let result = result
         let clock = TestClock()
-        let firstRequestID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
-        let secondRequestID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        let firstRequestID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000000"))
+        let secondRequestID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
 
         let store = TestStore(
             initialState: FoodSearchQuery.State(
@@ -369,8 +368,8 @@ final class FoodSearchQueryTests: XCTestCase {
                 originMealSlot: nil,
                 query: "",
                 scope: .all,
-                sessionGeneration: generation
-            )
+                sessionGeneration: generation,
+            ),
         ) {
             FoodSearchQuery()
         } withDependencies: {
@@ -388,7 +387,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: firstRequestID,
                 query: "oat ",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
         XCTAssertEqual(store.state.query, "oat ")
@@ -398,7 +397,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: secondRequestID,
                 query: "oat m ",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
         XCTAssertEqual(store.state.query, "oat m ")
@@ -410,7 +409,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: secondRequestID,
                 query: "oat m ",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
         XCTAssertEqual(store.state.query, "oat m ")
@@ -419,18 +418,18 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: secondRequestID,
                 query: "oat m ",
                 scope: .all,
-                results: [result]
+                results: [result],
             )
         }
         XCTAssertEqual(store.state.query, "oat m ")
         await store.finish()
     }
 
-    func testTrailingSpaceSurvivesCompletedDebounceAndTypingContinues() async {
-        let result = self.result
+    func testTrailingSpaceSurvivesCompletedDebounceAndTypingContinues() async throws {
+        let result = result
         let clock = TestClock()
-        let firstRequestID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
-        let secondRequestID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        let firstRequestID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000000"))
+        let secondRequestID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
         let capture = QueryCapture()
 
         let store = TestStore(
@@ -439,8 +438,8 @@ final class FoodSearchQueryTests: XCTestCase {
                 originMealSlot: nil,
                 query: "",
                 scope: .all,
-                sessionGeneration: generation
-            )
+                sessionGeneration: generation,
+            ),
         ) {
             FoodSearchQuery()
         } withDependencies: {
@@ -458,7 +457,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: firstRequestID,
                 query: "oat ",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
         XCTAssertEqual(store.state.query, "oat ")
@@ -468,7 +467,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: firstRequestID,
                 query: "oat ",
                 scope: .all,
-                previousResults: []
+                previousResults: [],
             )
         }
         XCTAssertEqual(store.state.query, "oat ")
@@ -477,7 +476,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: firstRequestID,
                 query: "oat ",
                 scope: .all,
-                results: [result]
+                results: [result],
             )
         }
         XCTAssertEqual(store.state.query, "oat ")
@@ -488,7 +487,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: secondRequestID,
                 query: "oat m",
                 scope: .all,
-                previousResults: [result]
+                previousResults: [result],
             )
         }
         XCTAssertEqual(store.state.query, "oat m")
@@ -498,7 +497,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: secondRequestID,
                 query: "oat m",
                 scope: .all,
-                previousResults: [result]
+                previousResults: [result],
             )
         }
         XCTAssertEqual(store.state.query, "oat m")
@@ -507,7 +506,7 @@ final class FoodSearchQueryTests: XCTestCase {
                 requestID: secondRequestID,
                 query: "oat m",
                 scope: .all,
-                results: [result]
+                results: [result],
             )
         }
         XCTAssertEqual(store.state.query, "oat m")
@@ -520,8 +519,8 @@ final class FoodSearchQueryTests: XCTestCase {
     /// overwrite the settled result of the newer query.
     func testComposedBarcodeToHistoryTypedQuerySettles() async {
         let clock = TestClock()
-        let date = self.date
-        let generation = self.generation
+        let date = date
+        let generation = generation
         let apple = FoodSearchResult(id: "qa-apple", name: "QA Apple", brand: "CalCo")
         let stale = FoodSearchResult(id: "qa-stale", name: "Stale", brand: "CalCo")
         let gate = SearchGate()
@@ -534,12 +533,14 @@ final class FoodSearchQueryTests: XCTestCase {
         } withDependencies: {
             $0.foodSearchClient = makeClient { query, scope in
                 searched.withValue { $0.append((query, scope)) }
-                if query == "apple" { await gate.wait(); return [stale] }
+                if query == "apple" {
+                    await gate.wait(); return [stale]
+                }
                 return [apple]
             }
             $0.searchHistoryClient = SearchHistoryClient(
                 recentItems: { _, _, _ in [] },
-                categorySuggestions: { _, _ in [] }
+                categorySuggestions: { _, _ in [] },
             )
             $0.uuid = .incrementing
             $0.continuousClock = clock
@@ -550,7 +551,7 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.history.recents = .loading(requestID: UUID(0), contextDate: date, contextMealSlot: nil, priorItems: [])
         }
         await store.receive({ action in
-            guard case .history(.recentsResponse(let id, let d, let slot, .success(let items))) = action else { return false }
+            guard case let .history(.recentsResponse(id, d, slot, .success(items))) = action else { return false }
             return id == UUID(0) && d == date && slot == nil && items.isEmpty
         }) {
             $0.history.recents = .loaded(requestID: UUID(0), contextDate: date, contextMealSlot: nil, items: [])
@@ -563,19 +564,19 @@ final class FoodSearchQueryTests: XCTestCase {
         }
         await clock.advance(by: .milliseconds(300))
         await store.receive({ action in
-            guard case .catalog(.searchDebounced(let id, let q, let s)) = action else { return false }
+            guard case let .catalog(.searchDebounced(id, q, s)) = action else { return false }
             return id == UUID(1) && q == "apple" && s == .history
         }) {
             $0.catalog.phase = .loading(requestID: UUID(1), query: "apple", scope: .history, previousResults: [])
         }
         await store.receive({ action in
-            guard case .history(.categoryDebounceElapsed(let id, let q)) = action else { return false }
+            guard case let .history(.categoryDebounceElapsed(id, q)) = action else { return false }
             return id == UUID(2) && q == "apple"
         }) {
             $0.history.categoryLookup = .loading(requestID: UUID(2), query: "apple", visibleSuggestions: [])
         }
         await store.receive({ action in
-            guard case .history(.categoryResponse(let id, let q, .success(let items))) = action else { return false }
+            guard case let .history(.categoryResponse(id, q, .success(items))) = action else { return false }
             return id == UUID(2) && q == "apple" && items.isEmpty
         }) {
             $0.history.categoryLookup = .loaded(requestID: UUID(2), query: "apple", suggestions: [])
@@ -588,25 +589,25 @@ final class FoodSearchQueryTests: XCTestCase {
         }
         await clock.advance(by: .milliseconds(300))
         await store.receive({ action in
-            guard case .catalog(.searchDebounced(let id, let q, let s)) = action else { return false }
+            guard case let .catalog(.searchDebounced(id, q, s)) = action else { return false }
             return id == UUID(3) && q == "apple pie" && s == .history
         }) {
             $0.catalog.phase = .loading(requestID: UUID(3), query: "apple pie", scope: .history, previousResults: [])
         }
         await store.receive({ action in
-            guard case .catalog(.resultReceived(let id, let q, let s, .success(let items))) = action else { return false }
+            guard case let .catalog(.resultReceived(id, q, s, .success(items))) = action else { return false }
             return id == UUID(3) && q == "apple pie" && s == .history && items == [apple]
         }) {
             $0.catalog.phase = .loaded(requestID: UUID(3), query: "apple pie", scope: .history, results: [apple])
         }
         await store.receive({ action in
-            guard case .history(.categoryDebounceElapsed(let id, let q)) = action else { return false }
+            guard case let .history(.categoryDebounceElapsed(id, q)) = action else { return false }
             return id == UUID(4) && q == "apple pie"
         }) {
             $0.history.categoryLookup = .loading(requestID: UUID(4), query: "apple pie", visibleSuggestions: [])
         }
         await store.receive({ action in
-            guard case .history(.categoryResponse(let id, let q, .success(let items))) = action else { return false }
+            guard case let .history(.categoryResponse(id, q, .success(items))) = action else { return false }
             return id == UUID(4) && q == "apple pie" && items.isEmpty
         }) {
             $0.history.categoryLookup = .loaded(requestID: UUID(4), query: "apple pie", suggestions: [])
@@ -616,8 +617,8 @@ final class FoodSearchQueryTests: XCTestCase {
         await gate.open()
         XCTAssertFalse(store.state.catalog.isSearching)
         XCTAssertEqual(store.state.catalog.results, [apple])
-        XCTAssertEqual(searched.value.map { $0.0 }, ["apple", "apple pie"])
-        XCTAssertEqual(searched.value.map { $0.1 }, [.history, .history])
+        XCTAssertEqual(searched.value.map(\.0), ["apple", "apple pie"])
+        XCTAssertEqual(searched.value.map(\.1), [.history, .history])
         await store.finish()
     }
 }

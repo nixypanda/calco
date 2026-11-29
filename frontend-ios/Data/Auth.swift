@@ -49,9 +49,17 @@ public struct LoginSession: Codable, Equatable, Sendable {
         self.profile = profile
     }
 
-    public var isAdmin: Bool { identity.role == .admin }
-    public var isRegularUser: Bool { identity.role == .user }
-    public var displayName: String { profile?.displayName ?? identity.username }
+    public var isAdmin: Bool {
+        identity.role == .admin
+    }
+
+    public var isRegularUser: Bool {
+        identity.role == .user
+    }
+
+    public var displayName: String {
+        profile?.displayName ?? identity.username
+    }
 }
 
 public struct BootstrapStatus: Codable, Equatable, Sendable {

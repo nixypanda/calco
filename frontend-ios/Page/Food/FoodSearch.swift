@@ -28,27 +28,35 @@ public struct FoodSearch {
         public var quickAdd: FoodSearchQuickAdd.State
         public var barcode: BarcodeScan.State
 
-        public var originDate: LocalDiaryDate { catalog.originDate }
-        public var originMealSlot: MealSlot? { catalog.originMealSlot }
-        public var sessionGeneration: UInt64 { catalog.sessionGeneration }
+        public var originDate: LocalDiaryDate {
+            catalog.originDate
+        }
+
+        public var originMealSlot: MealSlot? {
+            catalog.originMealSlot
+        }
+
+        public var sessionGeneration: UInt64 {
+            catalog.sessionGeneration
+        }
 
         public init(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64) {
-            self.catalog = FoodSearchQuery.State(
+            catalog = FoodSearchQuery.State(
                 originDate: date,
                 originMealSlot: mealSlot,
-                sessionGeneration: generation
+                sessionGeneration: generation,
             )
-            self.history = FoodSearchHistory.State(
+            history = FoodSearchHistory.State(
                 contextDate: date,
                 contextMealSlot: mealSlot,
-                sessionGeneration: generation
+                sessionGeneration: generation,
             )
-            self.quickAdd = FoodSearchQuickAdd.State(
+            quickAdd = FoodSearchQuickAdd.State(
                 originDate: date,
                 originMealSlot: mealSlot,
-                sessionGeneration: generation
+                sessionGeneration: generation,
             )
-            self.barcode = BarcodeScan.State(sessionGeneration: generation)
+            barcode = BarcodeScan.State(sessionGeneration: generation)
         }
     }
 
@@ -78,7 +86,7 @@ public struct FoodSearch {
             date: LocalDiaryDate,
             mealSlot: MealSlot?,
             generation: UInt64,
-            origin: NavigationOrigin = .diaryPush
+            origin: NavigationOrigin = .diaryPush,
         )
         case selectedMeal(
             id: String,
@@ -86,14 +94,14 @@ public struct FoodSearch {
             mealSlot: MealSlot?,
             quantity: NutritionQuantity,
             generation: UInt64,
-            origin: NavigationOrigin = .diaryPush
+            origin: NavigationOrigin = .diaryPush,
         )
         case createCustomFoodDraft(
             barcode: String,
             date: LocalDiaryDate,
             mealSlot: MealSlot?,
             generation: UInt64,
-            origin: NavigationOrigin = .diaryPush
+            origin: NavigationOrigin = .diaryPush,
         )
         case sessionExpired(generation: UInt64)
         case diaryChanged(date: LocalDiaryDate, generation: UInt64)
@@ -110,62 +118,62 @@ public struct FoodSearch {
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case .queryChanged(let query):
-                return queryChanged(&state, query: query)
+            case let .queryChanged(query):
+                queryChanged(&state, query: query)
 
             case .searchSubmitted:
-                return searchSubmitted(&state)
+                searchSubmitted(&state)
 
-            case .scopeChanged(let scope):
-                return scopeChanged(&state, scope: scope)
+            case let .scopeChanged(scope):
+                scopeChanged(&state, scope: scope)
 
-            case .updateContext(let date, let mealSlot):
-                return updateContext(&state, date: date, mealSlot: mealSlot)
+            case let .updateContext(date, mealSlot):
+                updateContext(&state, date: date, mealSlot: mealSlot)
 
             case .appeared:
-                return appeared(&state)
+                appeared(&state)
 
             case .clearQuery:
-                return clearQuery(&state)
+                clearQuery(&state)
 
-            case .categorySuggestionSelected(let suggestion):
-                return categorySuggestionSelected(&state, suggestion: suggestion)
+            case let .categorySuggestionSelected(suggestion):
+                categorySuggestionSelected(&state, suggestion: suggestion)
 
-            case .selectRecent(let item, let quantity, let origin):
-                return selectRecent(&state, item: item, quantity: quantity, origin: origin)
+            case let .selectRecent(item, quantity, origin):
+                selectRecent(&state, item: item, quantity: quantity, origin: origin)
 
-            case .quickAdd(let item, let quantity):
-                return run(
+            case let .quickAdd(item, quantity):
+                run(
                     &state,
                     child: \.quickAdd,
                     action: .quickAdd(item, quantity),
                     reducer: quickAddReducer,
-                    map: { .quickAddFeature($0) }
+                    map: { .quickAddFeature($0) },
                 )
 
-            case .selectCatalogResult(let id, let origin):
-                return selectCatalogResult(&state, id: id, origin: origin)
+            case let .selectCatalogResult(id, origin):
+                selectCatalogResult(&state, id: id, origin: origin)
 
-            case .selectBarcodeProduct(let origin):
-                return selectBarcodeProduct(&state, origin: origin)
+            case let .selectBarcodeProduct(origin):
+                selectBarcodeProduct(&state, origin: origin)
 
-            case .createBarcodeDraft(let origin):
-                return createBarcodeDraft(&state, origin: origin)
+            case let .createBarcodeDraft(origin):
+                createBarcodeDraft(&state, origin: origin)
 
-            case .catalog(let childAction):
-                return handleCatalogAction(&state, action: childAction)
+            case let .catalog(childAction):
+                handleCatalogAction(&state, action: childAction)
 
-            case .history(let childAction):
-                return handleHistoryAction(&state, action: childAction)
+            case let .history(childAction):
+                handleHistoryAction(&state, action: childAction)
 
-            case .quickAddFeature(let childAction):
-                return handleQuickAddAction(&state, action: childAction)
+            case let .quickAddFeature(childAction):
+                handleQuickAddAction(&state, action: childAction)
 
-            case .barcode(let childAction):
-                return handleBarcodeAction(&state, action: childAction)
+            case let .barcode(childAction):
+                handleBarcodeAction(&state, action: childAction)
 
             case .delegate:
-                return .none
+                .none
             }
         }
     }
@@ -178,8 +186,8 @@ public struct FoodSearch {
                 child: \.catalog,
                 action: .queryChanged(query),
                 reducer: catalogReducer,
-                map: { .catalog($0) }
-            )
+                map: { .catalog($0) },
+            ),
         )
 
         if state.catalog.scope == .barcode {
@@ -189,8 +197,8 @@ public struct FoodSearch {
                     child: \.barcode,
                     action: .barcodeChanged(query),
                     reducer: barcodeReducer,
-                    map: { .barcode($0) }
-                )
+                    map: { .barcode($0) },
+                ),
             )
         } else {
             effects.append(
@@ -199,8 +207,8 @@ public struct FoodSearch {
                     child: \.history,
                     action: .categoryQueryChanged(query),
                     reducer: historyReducer,
-                    map: { .history($0) }
-                )
+                    map: { .history($0) },
+                ),
             )
         }
 
@@ -214,7 +222,7 @@ public struct FoodSearch {
                 child: \.barcode,
                 action: .lookupSubmitted,
                 reducer: barcodeReducer,
-                map: { .barcode($0) }
+                map: { .barcode($0) },
             )
         }
 
@@ -225,8 +233,8 @@ public struct FoodSearch {
                 child: \.catalog,
                 action: .searchSubmitted,
                 reducer: catalogReducer,
-                map: { .catalog($0) }
-            )
+                map: { .catalog($0) },
+            ),
         )
         let query = state.catalog.query
         effects.append(
@@ -235,8 +243,8 @@ public struct FoodSearch {
                 child: \.history,
                 action: .categoryQueryChanged(query),
                 reducer: historyReducer,
-                map: { .history($0) }
-            )
+                map: { .history($0) },
+            ),
         )
         return .merge(effects)
     }
@@ -254,8 +262,8 @@ public struct FoodSearch {
                     child: \.barcode,
                     action: .cancelLookup,
                     reducer: barcodeReducer,
-                    map: { .barcode($0) }
-                )
+                    map: { .barcode($0) },
+                ),
             )
         }
 
@@ -265,8 +273,8 @@ public struct FoodSearch {
                 child: \.catalog,
                 action: .scopeChanged(scope),
                 reducer: catalogReducer,
-                map: { .catalog($0) }
-            )
+                map: { .catalog($0) },
+            ),
         )
 
         if scope == .barcode {
@@ -276,8 +284,8 @@ public struct FoodSearch {
                     child: \.history,
                     action: .categoryQueryChanged(""),
                     reducer: historyReducer,
-                    map: { .history($0) }
-                )
+                    map: { .history($0) },
+                ),
             )
         } else {
             let query = state.catalog.query
@@ -287,19 +295,20 @@ public struct FoodSearch {
                     child: \.history,
                     action: .categoryQueryChanged(query),
                     reducer: historyReducer,
-                    map: { .history($0) }
-                )
+                    map: { .history($0) },
+                ),
             )
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               scope == .all || scope == .history {
+               scope == .all || scope == .history
+            {
                 effects.append(
                     run(
                         &state,
                         child: \.history,
                         action: .loadRecents,
                         reducer: historyReducer,
-                        map: { .history($0) }
-                    )
+                        map: { .history($0) },
+                    ),
                 )
             }
         }
@@ -310,7 +319,7 @@ public struct FoodSearch {
     private func updateContext(
         _ state: inout State,
         date: LocalDiaryDate,
-        mealSlot: MealSlot?
+        mealSlot: MealSlot?,
     ) -> Effect<Action> {
         guard state.originDate != date || state.originMealSlot != mealSlot else {
             return .none
@@ -324,8 +333,8 @@ public struct FoodSearch {
                 child: \.catalog,
                 action: .updateContext(date: date, mealSlot: mealSlot),
                 reducer: catalogReducer,
-                map: { .catalog($0) }
-            )
+                map: { .catalog($0) },
+            ),
         )
         effects.append(
             run(
@@ -333,8 +342,8 @@ public struct FoodSearch {
                 child: \.history,
                 action: .contextChanged(date: date, mealSlot: mealSlot),
                 reducer: historyReducer,
-                map: { .history($0) }
-            )
+                map: { .history($0) },
+            ),
         )
         effects.append(
             run(
@@ -342,8 +351,8 @@ public struct FoodSearch {
                 child: \.quickAdd,
                 action: .contextChanged(originDate: date, mealSlot: mealSlot),
                 reducer: quickAddReducer,
-                map: { .quickAddFeature($0) }
-            )
+                map: { .quickAddFeature($0) },
+            ),
         )
 
         if state.catalog.scope == .all || state.catalog.scope == .history {
@@ -353,8 +362,8 @@ public struct FoodSearch {
                     child: \.history,
                     action: .refreshRecents,
                     reducer: historyReducer,
-                    map: { .history($0) }
-                )
+                    map: { .history($0) },
+                ),
             )
         }
 
@@ -371,7 +380,7 @@ public struct FoodSearch {
             child: \.history,
             action: .loadRecents,
             reducer: historyReducer,
-            map: { .history($0) }
+            map: { .history($0) },
         )
     }
 
@@ -384,8 +393,8 @@ public struct FoodSearch {
                 child: \.catalog,
                 action: .queryChanged(""),
                 reducer: catalogReducer,
-                map: { .catalog($0) }
-            )
+                map: { .catalog($0) },
+            ),
         )
         effects.append(
             run(
@@ -393,8 +402,8 @@ public struct FoodSearch {
                 child: \.history,
                 action: .categoryQueryChanged(""),
                 reducer: historyReducer,
-                map: { .history($0) }
-            )
+                map: { .history($0) },
+            ),
         )
 
         if !state.quickAdd.isBusy {
@@ -404,8 +413,8 @@ public struct FoodSearch {
                     child: \.quickAdd,
                     action: .dismissMessage,
                     reducer: quickAddReducer,
-                    map: { .quickAddFeature($0) }
-                )
+                    map: { .quickAddFeature($0) },
+                ),
             )
         }
 
@@ -414,7 +423,7 @@ public struct FoodSearch {
 
     private func categorySuggestionSelected(
         _ state: inout State,
-        suggestion: CategorySuggestion
+        suggestion: CategorySuggestion,
     ) -> Effect<Action> {
         guard state.catalog.scope != .barcode else { return .none }
 
@@ -428,7 +437,7 @@ public struct FoodSearch {
         _ = catalogReducer.handle(&state.catalog, action: .queryChanged(query))
         let historyClearEffect = historyReducer.handle(
             &state.history,
-            action: .categoryQueryChanged("")
+            action: .categoryQueryChanged(""),
         ).map { Action.history($0) }
 
         let searchEffect = run(
@@ -436,7 +445,7 @@ public struct FoodSearch {
             child: \.catalog,
             action: .searchSubmitted,
             reducer: catalogReducer,
-            map: { .catalog($0) }
+            map: { .catalog($0) },
         )
 
         return .merge(historyClearEffect, searchEffect)
@@ -445,7 +454,7 @@ public struct FoodSearch {
     private func selectCatalogResult(
         _ state: inout State,
         id: String,
-        origin: NavigationOrigin
+        origin: NavigationOrigin,
     ) -> Effect<Action> {
         let date = state.originDate
         let mealSlot = state.originMealSlot
@@ -455,11 +464,12 @@ public struct FoodSearch {
             child: \.catalog,
             action: .selectResult(id: id),
             reducer: catalogReducer,
-            map: { .catalog($0) }
+            map: { .catalog($0) },
         )
         .map { action in
-            guard case .catalog(.delegate(.selectedFood(let selectedID, _, _, let delegateGeneration))) = action,
-                  delegateGeneration == generation else {
+            guard case let .catalog(.delegate(.selectedFood(selectedID, _, _, delegateGeneration))) = action,
+                  delegateGeneration == generation
+            else {
                 return action
             }
             return .delegate(.selectedFood(
@@ -467,14 +477,14 @@ public struct FoodSearch {
                 date: date,
                 mealSlot: mealSlot,
                 generation: delegateGeneration,
-                origin: origin
+                origin: origin,
             ))
         }
     }
 
     private func selectBarcodeProduct(
         _ state: inout State,
-        origin: NavigationOrigin
+        origin: NavigationOrigin,
     ) -> Effect<Action> {
         let date = state.originDate
         let mealSlot = state.originMealSlot
@@ -484,11 +494,12 @@ public struct FoodSearch {
             child: \.barcode,
             action: .foundProductSelected,
             reducer: barcodeReducer,
-            map: { .barcode($0) }
+            map: { .barcode($0) },
         )
         .map { action in
-            guard case .barcode(.delegate(.selectedProduct(let lookup, let delegateGeneration))) = action,
-                  delegateGeneration == generation else {
+            guard case let .barcode(.delegate(.selectedProduct(lookup, delegateGeneration))) = action,
+                  delegateGeneration == generation
+            else {
                 return action
             }
             return .delegate(.selectedFood(
@@ -496,14 +507,14 @@ public struct FoodSearch {
                 date: date,
                 mealSlot: mealSlot,
                 generation: delegateGeneration,
-                origin: origin
+                origin: origin,
             ))
         }
     }
 
     private func createBarcodeDraft(
         _ state: inout State,
-        origin: NavigationOrigin
+        origin: NavigationOrigin,
     ) -> Effect<Action> {
         let date = state.originDate
         let mealSlot = state.originMealSlot
@@ -513,11 +524,12 @@ public struct FoodSearch {
             child: \.barcode,
             action: .createCustomFoodDraftSelected,
             reducer: barcodeReducer,
-            map: { .barcode($0) }
+            map: { .barcode($0) },
         )
         .map { action in
-            guard case .barcode(.delegate(.createCustomFoodDraft(let draft, let delegateGeneration))) = action,
-                  delegateGeneration == generation else {
+            guard case let .barcode(.delegate(.createCustomFoodDraft(draft, delegateGeneration))) = action,
+                  delegateGeneration == generation
+            else {
                 return action
             }
             return .delegate(.createCustomFoodDraft(
@@ -525,7 +537,7 @@ public struct FoodSearch {
                 date: date,
                 mealSlot: mealSlot,
                 generation: delegateGeneration,
-                origin: origin
+                origin: origin,
             ))
         }
     }
@@ -534,58 +546,58 @@ public struct FoodSearch {
         _ state: inout State,
         item: RecentLogItem,
         quantity: NutritionQuantity?,
-        origin: NavigationOrigin
+        origin: NavigationOrigin,
     ) -> Effect<Action> {
         let generation = state.sessionGeneration
         switch item.item {
         case .adHoc:
             return .none
-        case .product(let product):
+        case let .product(product):
             return .send(.delegate(.selectedFood(
                 id: product.id,
                 date: state.originDate,
                 mealSlot: state.originMealSlot,
                 generation: generation,
-                origin: origin
+                origin: origin,
             )))
-        case .meal(let meal):
+        case let .meal(meal):
             return .send(.delegate(.selectedMeal(
                 id: meal.id,
                 date: state.originDate,
                 mealSlot: state.originMealSlot,
                 quantity: quantity ?? item.quantity,
                 generation: generation,
-                origin: origin
+                origin: origin,
             )))
         }
     }
 
     private func handleCatalogAction(
         _ state: inout State,
-        action: FoodSearchQuery.Action
+        action: FoodSearchQuery.Action,
     ) -> Effect<Action> {
         let effect = run(
             &state,
             child: \.catalog,
             action: action,
             reducer: catalogReducer,
-            map: { .catalog($0) }
+            map: { .catalog($0) },
         )
 
-        guard case .delegate(let delegate) = action else { return effect }
+        guard case let .delegate(delegate) = action else { return effect }
 
         let delegateEffect: Effect<Action>
         switch delegate {
-        case .selectedFood(let id, let date, let mealSlot, let generation):
+        case let .selectedFood(id, date, mealSlot, generation):
             guard generation == state.sessionGeneration else { return effect }
             delegateEffect = .send(.delegate(.selectedFood(
                 id: id,
                 date: date,
                 mealSlot: mealSlot,
                 generation: generation,
-                origin: .diaryPush
+                origin: .diaryPush,
             )))
-        case .sessionExpired(let generation):
+        case let .sessionExpired(generation):
             guard generation == state.sessionGeneration else { return effect }
             delegateEffect = .send(.delegate(.sessionExpired(generation: generation)))
         }
@@ -595,20 +607,20 @@ public struct FoodSearch {
 
     private func handleHistoryAction(
         _ state: inout State,
-        action: FoodSearchHistory.Action
+        action: FoodSearchHistory.Action,
     ) -> Effect<Action> {
         let effect = run(
             &state,
             child: \.history,
             action: action,
             reducer: historyReducer,
-            map: { .history($0) }
+            map: { .history($0) },
         )
 
-        guard case .delegate(let delegate) = action else { return effect }
+        guard case let .delegate(delegate) = action else { return effect }
 
         switch delegate {
-        case .sessionExpired(let generation):
+        case let .sessionExpired(generation):
             guard generation == state.sessionGeneration else { return effect }
             return .merge(effect, .send(.delegate(.sessionExpired(generation: generation))))
         }
@@ -616,31 +628,31 @@ public struct FoodSearch {
 
     private func handleQuickAddAction(
         _ state: inout State,
-        action: FoodSearchQuickAdd.Action
+        action: FoodSearchQuickAdd.Action,
     ) -> Effect<Action> {
         let effect = run(
             &state,
             child: \.quickAdd,
             action: action,
             reducer: quickAddReducer,
-            map: { .quickAddFeature($0) }
+            map: { .quickAddFeature($0) },
         )
 
-        guard case .delegate(let delegate) = action else { return effect }
+        guard case let .delegate(delegate) = action else { return effect }
 
         switch delegate {
-        case .logged(_, _, _, _):
+        case .logged:
             return effect
 
-        case .mutated(let drafts, let logs, let sessionGeneration):
+        case let .mutated(drafts, logs, sessionGeneration):
             guard sessionGeneration == state.sessionGeneration else { return effect }
             var effects: [Effect<Action>] = [
                 effect,
                 .send(.delegate(.diaryMutated(
                     drafts: drafts,
                     logs: logs,
-                    generation: sessionGeneration
-                )))
+                    generation: sessionGeneration,
+                ))),
             ]
             if state.catalog.scope == .all || state.catalog.scope == .history {
                 effects.append(
@@ -649,13 +661,13 @@ public struct FoodSearch {
                         child: \.history,
                         action: .refreshRecents,
                         reducer: historyReducer,
-                        map: { .history($0) }
-                    )
+                        map: { .history($0) },
+                    ),
                 )
             }
             return .merge(effects)
 
-        case .sessionExpired(let generation):
+        case let .sessionExpired(generation):
             guard generation == state.sessionGeneration else { return effect }
             return .merge(effect, .send(.delegate(.sessionExpired(generation: generation))))
         }
@@ -663,20 +675,20 @@ public struct FoodSearch {
 
     private func handleBarcodeAction(
         _ state: inout State,
-        action: BarcodeScan.Action
+        action: BarcodeScan.Action,
     ) -> Effect<Action> {
         let effect = run(
             &state,
             child: \.barcode,
             action: action,
             reducer: barcodeReducer,
-            map: { .barcode($0) }
+            map: { .barcode($0) },
         )
 
-        guard case .delegate(let delegate) = action else { return effect }
+        guard case let .delegate(delegate) = action else { return effect }
 
         switch delegate {
-        case .selectedProduct(let lookup, let generation):
+        case let .selectedProduct(lookup, generation):
             guard generation == state.sessionGeneration else { return effect }
             return .merge(
                 effect,
@@ -685,11 +697,11 @@ public struct FoodSearch {
                     date: state.originDate,
                     mealSlot: state.originMealSlot,
                     generation: generation,
-                    origin: .diaryPush
-                )))
+                    origin: .diaryPush,
+                ))),
             )
 
-        case .createCustomFoodDraft(let draft, let generation):
+        case let .createCustomFoodDraft(draft, generation):
             guard generation == state.sessionGeneration else { return effect }
             return .merge(
                 effect,
@@ -698,11 +710,11 @@ public struct FoodSearch {
                     date: state.originDate,
                     mealSlot: state.originMealSlot,
                     generation: generation,
-                    origin: .diaryPush
-                )))
+                    origin: .diaryPush,
+                ))),
             )
 
-        case .sessionExpired(_, let generation):
+        case let .sessionExpired(_, generation):
             guard generation == state.sessionGeneration else { return effect }
             return .merge(effect, .send(.delegate(.sessionExpired(generation: generation))))
         }
@@ -713,16 +725,15 @@ public struct FoodSearch {
         child: WritableKeyPath<State, ChildState>,
         action: ChildAction,
         reducer: some FoodSearchActionHandling<ChildState, ChildAction>,
-        map: @escaping @Sendable (ChildAction) -> Action
+        map: @escaping @Sendable (ChildAction) -> Action,
     ) -> Effect<Action> {
         reducer.handle(&state[keyPath: child], action: action).map(map)
     }
 }
 
-
 /// Store-backed search screen. Navigation and writes remain parent intents.
-extension FoodSearch {
-    public struct Content: View {
+public extension FoodSearch {
+    struct Content: View {
         private let store: StoreOf<FoodSearch>
 
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -744,7 +755,7 @@ extension FoodSearch {
             store: StoreOf<FoodSearch>,
             onOpenMeals: (() -> Void)? = nil,
             scopeOptions: [SearchScopeOption]? = nil,
-            navigationOrigin: FoodSearch.NavigationOrigin = .diaryPush
+            navigationOrigin: FoodSearch.NavigationOrigin = .diaryPush,
         ) {
             self.store = store
             self.onOpenMeals = onOpenMeals
@@ -754,12 +765,25 @@ extension FoodSearch {
 
         // MARK: Derived store state (read-only)
 
-        private var catalog: FoodSearchQuery.State { store.catalog }
-        private var history: FoodSearchHistory.State { store.history }
-        private var quickAddChild: FoodSearchQuickAdd.State { store.quickAdd }
-        private var barcodeChild: BarcodeScan.State { store.barcode }
+        private var catalog: FoodSearchQuery.State {
+            store.catalog
+        }
 
-        private var usesAccessibilityLayout: Bool { dynamicTypeSize.isAccessibilitySize }
+        private var history: FoodSearchHistory.State {
+            store.history
+        }
+
+        private var quickAddChild: FoodSearchQuickAdd.State {
+            store.quickAdd
+        }
+
+        private var barcodeChild: BarcodeScan.State {
+            store.barcode
+        }
+
+        private var usesAccessibilityLayout: Bool {
+            dynamicTypeSize.isAccessibilitySize
+        }
 
         /// The three product-backed scopes used by the contextual Diary flow. The
         /// product has no favorites backend, so the middle scope is the real
@@ -777,7 +801,9 @@ extension FoodSearch {
             return "\(date) · \(DiaryLabels.mealSlotName(slot))"
         }
 
-        private var canQuickAdd: Bool { !quickAddChild.isBusy }
+        private var canQuickAdd: Bool {
+            !quickAddChild.isBusy
+        }
 
         public var body: some View {
             // One scroll container owns the whole screen. The search box and scope
@@ -789,7 +815,7 @@ extension FoodSearch {
                 VStack(spacing: 0) {
                     Label(
                         String(format: String(localized: "search.loggingContext"), contextSubtitle),
-                        systemImage: "calendar"
+                        systemImage: "calendar",
                     )
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -813,48 +839,50 @@ extension FoodSearch {
             }
             .navigationTitle(String(localized: "search.title"))
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+                .navigationBarTitleDisplayMode(.inline)
             #endif
-            .task {
-                // A contextual host can inherit a scope that is not part of its
-                // picker (for example Barcode carried over from the full Search
-                // tab). Normalize such an inherited, invalid selection through the
-                // reducer's existing scope transition before the normal appearance
-                // load-if-needed pass. Full Search keeps every scope, so this only
-                // affects contextual hosts. Never normalize while a quick-add write
-                // is in flight, and never touch the current entry context.
-                if !store.quickAdd.isBusy,
-                   !scopeOptions.contains(store.catalog.scope),
-                   let initialScope = scopeOptions.first {
-                    store.send(.scopeChanged(initialScope))
+                .task {
+                    // A contextual host can inherit a scope that is not part of its
+                    // picker (for example Barcode carried over from the full Search
+                    // tab). Normalize such an inherited, invalid selection through the
+                    // reducer's existing scope transition before the normal appearance
+                    // load-if-needed pass. Full Search keeps every scope, so this only
+                    // affects contextual hosts. Never normalize while a quick-add write
+                    // is in flight, and never touch the current entry context.
+                    if !store.quickAdd.isBusy,
+                       !scopeOptions.contains(store.catalog.scope),
+                       let initialScope = scopeOptions.first
+                    {
+                        store.send(.scopeChanged(initialScope))
+                    }
+                    // Appearance is an intent. The parent owns the load-if-needed
+                    // decision; the view never force-fetches on every appearance.
+                    store.send(.appeared)
                 }
-                // Appearance is an intent. The parent owns the load-if-needed
-                // decision; the view never force-fetches on every appearance.
-                store.send(.appeared)
-            }
-            .toolbar {
-                if let onOpenMeals {
-                    ToolbarItem(placement: .automatic) {
-                        Button {
-                            onOpenMeals()
-                        } label: {
-                            Label(String(localized: "meals.title"), systemImage: "square.stack.3d.up")
+                .toolbar {
+                    if let onOpenMeals {
+                        ToolbarItem(placement: .automatic) {
+                            Button {
+                                onOpenMeals()
+                            } label: {
+                                Label(String(localized: "meals.title"), systemImage: "square.stack.3d.up")
+                            }
+                            .accessibilityIdentifier("search.openMeals")
                         }
-                        .accessibilityIdentifier("search.openMeals")
+                    }
+                    if !catalog.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       catalog.scope != .barcode
+                    {
+                        ToolbarItem(placement: .automatic) {
+                            Button(String(localized: "search.clear")) {
+                                // Parent owns the full clear semantics (query, chips,
+                                // quick-add message); no direct state write here.
+                                store.send(.clearQuery)
+                            }
+                            .accessibilityIdentifier("search.clear")
+                        }
                     }
                 }
-                if !catalog.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   catalog.scope != .barcode {
-                    ToolbarItem(placement: .automatic) {
-                        Button(String(localized: "search.clear")) {
-                            // Parent owns the full clear semantics (query, chips,
-                            // quick-add message); no direct state write here.
-                            store.send(.clearQuery)
-                        }
-                        .accessibilityIdentifier("search.clear")
-                    }
-                }
-            }
         }
 
         // MARK: - Scope picker
@@ -873,8 +901,8 @@ extension FoodSearch {
                 String(localized: "search.scope.label"),
                 selection: Binding(
                     get: { catalog.scope },
-                    set: { store.send(.scopeChanged($0)) }
-                )
+                    set: { store.send(.scopeChanged($0)) },
+                ),
             ) {
                 ForEach(scopeOptions, id: \.self) { option in
                     Text(option.title).tag(option)
@@ -918,8 +946,8 @@ extension FoodSearch {
                     String(localized: "search.prompt"),
                     text: Binding(
                         get: { catalog.query },
-                        set: { store.send(.queryChanged($0)) }
-                    )
+                        set: { store.send(.queryChanged($0)) },
+                    ),
                 )
                 .textFieldStyle(.plain)
                 .font(.body)
@@ -947,19 +975,19 @@ extension FoodSearch {
                         // Barcode input is owned by the parent's persistent barcode
                         // child; the view has no local duplicate.
                         get: { barcodeChild.barcodeInput },
-                        set: { store.send(.barcode(.barcodeChanged($0))) }
-                    )
+                        set: { store.send(.barcode(.barcodeChanged($0))) },
+                    ),
                 )
                 .textFieldStyle(.plain)
                 .font(.body.monospacedDigit())
                 #if os(iOS)
-                .keyboardType(.numberPad)
+                    .keyboardType(.numberPad)
                 #endif
-                .lineLimit(1)
-                .submitLabel(.search)
-                .focused($barcodeIsFocused)
-                .onSubmit { submitBarcodeLookup() }
-                .accessibilityIdentifier("search.barcode.field")
+                    .lineLimit(1)
+                    .submitLabel(.search)
+                    .focused($barcodeIsFocused)
+                    .onSubmit { submitBarcodeLookup() }
+                    .accessibilityIdentifier("search.barcode.field")
                 Button(String(localized: "search.barcode.lookup")) {
                     submitBarcodeLookup()
                 }
@@ -1006,7 +1034,7 @@ extension FoodSearch {
             switch quickAddChild.phase {
             case .idle:
                 EmptyView()
-            case .submitting(let request):
+            case let .submitting(request):
                 HStack(spacing: 8) {
                     ProgressView()
                     Text(String(localized: "search.quickAdd.saving"))
@@ -1017,11 +1045,11 @@ extension FoodSearch {
                 .padding(.horizontal)
                 .padding(.top, 8)
                 .accessibilityIdentifier("search.quickAdd.progress.\(request.itemID)")
-            case .succeeded(let receipt):
+            case let .succeeded(receipt):
                 HStack(spacing: 8) {
                     Label(
                         String(format: String(localized: "search.quickAdd.added"), receipt.itemName),
-                        systemImage: "checkmark.circle.fill"
+                        systemImage: "checkmark.circle.fill",
                     )
                     .font(.footnote)
                     .foregroundStyle(.green)
@@ -1039,7 +1067,7 @@ extension FoodSearch {
                 .padding(.horizontal)
                 .padding(.top, 8)
                 .accessibilityIdentifier("search.quickAdd.added")
-            case .failed(_, let failure):
+            case let .failed(_, failure):
                 HStack(spacing: 8) {
                     Label(failure.message, systemImage: "exclamationmark.triangle")
                         .font(.footnote)
@@ -1096,7 +1124,7 @@ extension FoodSearch {
                 } else {
                     resultsView(catalog.results)
                 }
-            case .failed(_, _, _, let message, _):
+            case let .failed(_, _, _, message, _):
                 errorView(message: message)
             }
         }
@@ -1111,7 +1139,7 @@ extension FoodSearch {
                             // Parent captures navigation origin + context/gen at
                             // action time and emits a single outward delegate.
                             store.send(.selectCatalogResult(id: result.id, origin: navigationOrigin))
-                        }
+                        },
                     )
                     Divider().padding(.leading)
                 }
@@ -1128,13 +1156,13 @@ extension FoodSearch {
                 idleView
             case .loading:
                 loadingView(identifier: "search.recents.loading")
-            case .loaded(_, _, _, let items):
+            case let .loaded(_, _, _, items):
                 if items.isEmpty {
                     idleView
                 } else {
                     recentsList(items)
                 }
-            case .failed(_, _, _, let message):
+            case let .failed(_, _, _, message):
                 VStack(spacing: 12) {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .font(.subheadline)
@@ -1194,8 +1222,8 @@ extension FoodSearch {
                         Text(
                             String(
                                 format: String(localized: "search.recents.lastUsed"),
-                                item.lastUsedDate.formatted
-                            )
+                                item.lastUsedDate.formatted,
+                            ),
                         )
                         .font(.caption)
                         .foregroundStyle(.tertiary)
@@ -1235,7 +1263,7 @@ extension FoodSearch {
                         } label: {
                             Label(
                                 usage.quantity.described,
-                                systemImage: "plus"
+                                systemImage: "plus",
                             )
                             .font(.caption)
                             .lineLimit(1)
@@ -1248,11 +1276,11 @@ extension FoodSearch {
                             String(
                                 format: String(localized: "search.quickAdd.quantity"),
                                 usage.quantity.described,
-                                item.name
-                            )
+                                item.name,
+                            ),
                         )
                         .accessibilityIdentifier(
-                            "search.quickAdd.\(item.id).\(usage.quantity.amount).\(usage.quantity.unit)"
+                            "search.quickAdd.\(item.id).\(usage.quantity.amount).\(usage.quantity.unit)",
                         )
                     }
                 }
@@ -1264,8 +1292,8 @@ extension FoodSearch {
         /// handoff; this is only the row's disabled state.
         private func canOpen(_ item: RecentLogItem) -> Bool {
             switch item.item {
-            case .product, .meal: return true
-            case .adHoc: return false
+            case .product, .meal: true
+            case .adHoc: false
             }
         }
 
@@ -1278,17 +1306,17 @@ extension FoodSearch {
                 ContentUnavailableView {
                     Label(
                         String(localized: "search.barcode.title"),
-                        systemImage: "barcode"
+                        systemImage: "barcode",
                     )
                 } description: {
                     Text(String(localized: "search.barcode.prompt"))
                 }
                 .accessibilityIdentifier("search.barcode.idle")
-            case .invalid(let error):
+            case let .invalid(error):
                 barcodeErrorView(message: error.message, canRetry: false)
             case .lookingUp:
                 loadingView(identifier: "search.barcode.loading")
-            case .found(let lookup):
+            case let .found(lookup):
                 Button {
                     store.send(.selectBarcodeProduct(origin: navigationOrigin))
                 } label: {
@@ -1331,14 +1359,14 @@ extension FoodSearch {
                     } label: {
                         Label(
                             String(localized: "search.barcode.create"),
-                            systemImage: "square.and.pencil"
+                            systemImage: "square.and.pencil",
                         )
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("search.barcode.create")
                 }
                 .accessibilityIdentifier("search.barcode.notFound")
-            case .failed(_, let error):
+            case let .failed(_, error):
                 barcodeErrorView(message: error.message, canRetry: error.canRetry)
             }
         }

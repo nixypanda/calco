@@ -1,7 +1,6 @@
+@testable import CalCo
 import ComposableArchitecture
 import XCTest
-
-@testable import CalCo
 
 @MainActor
 final class DiarySettingsTests: XCTestCase {
@@ -16,7 +15,7 @@ final class DiarySettingsTests: XCTestCase {
         DiarySettings.RequestContext(
             accountID: accountID,
             generation: generation,
-            settingsID: settingsID
+            settingsID: settingsID,
         )
     }
 
@@ -25,7 +24,7 @@ final class DiarySettingsTests: XCTestCase {
         calories: Double = 2000,
         protein: Double = 150,
         carbs: Double = 200,
-        fat: Double = 70
+        fat: Double = 70,
     ) -> GoalSnapshot {
         GoalSnapshot(
             requestedDate: date ?? today,
@@ -35,24 +34,26 @@ final class DiarySettingsTests: XCTestCase {
                 calorieTarget: calories,
                 proteinTargetG: protein,
                 carbsTargetG: carbs,
-                fatTargetG: fat
+                fatTargetG: fat,
             ),
             exactTargets: GoalTargetsDecimal(
                 calorieTarget: Decimal(Int(calories)),
                 proteinTargetG: Decimal(Int(protein)),
                 carbsTargetG: Decimal(Int(carbs)),
-                fatTargetG: Decimal(Int(fat))
-            )
+                fatTargetG: Decimal(Int(fat)),
+            ),
         )
     }
 
-    private func allSlots() -> Set<MealSlot> { Set(MealSlot.allCases) }
+    private func allSlots() -> Set<MealSlot> {
+        Set(MealSlot.allCases)
+    }
 
     private func texts(
         calories: String = "2000",
         protein: String = "150",
         carbs: String = "200",
-        fat: String = "70"
+        fat: String = "70",
     ) -> DiarySettings.GoalTexts {
         var value = DiarySettings.GoalTexts()
         value[.calories] = calories
@@ -79,7 +80,7 @@ final class DiarySettingsTests: XCTestCase {
             timeZone: TimeZone(identifier: "America/New_York")!,
             sessionGeneration: generation,
             id: settingsID,
-            locale: locale
+            locale: locale,
         )
         state.goalLoadToken = 1
         state.prefsLoadToken = 1
@@ -88,7 +89,7 @@ final class DiarySettingsTests: XCTestCase {
 
     private func loadedGoalState(
         snapshot: GoalSnapshot? = nil,
-        texts edited: DiarySettings.GoalTexts? = nil
+        texts edited: DiarySettings.GoalTexts? = nil,
     ) -> DiarySettings.State {
         let snapshot = snapshot ?? goalSnapshot()
         var state = initialState()
@@ -115,7 +116,7 @@ final class DiarySettingsTests: XCTestCase {
         updatePreferences: @escaping @Sendable (DiarySettings.RequestContext, DiaryPreferences) async throws -> DiaryPreferences = { _, _ in
             XCTFail("unexpected updatePreferences")
             throw DiarySettingsServiceError.unknown
-        }
+        },
     ) -> TestStore<DiarySettings.State, DiarySettings.Action> {
         TestStore(initialState: state) {
             DiarySettings()
@@ -124,7 +125,7 @@ final class DiarySettingsTests: XCTestCase {
                 fetchGoal: fetchGoal,
                 saveGoal: saveGoal,
                 fetchPreferences: fetchPreferences,
-                updatePreferences: updatePreferences
+                updatePreferences: updatePreferences,
             )
         }
     }
@@ -140,7 +141,7 @@ final class DiarySettingsTests: XCTestCase {
             fetchPreferences: { _ in
                 await gate.wait()
                 return prefs
-            }
+            },
         )
 
         // `.task` delegates to `.load`; the state changes belong to the
@@ -191,7 +192,7 @@ final class DiarySettingsTests: XCTestCase {
             saveGoal: { _, request in
                 await captured.record(request)
                 return authoritative
-            }
+            },
         )
         XCTAssertTrue(store.state.canSaveGoals)
 
@@ -218,7 +219,7 @@ final class DiarySettingsTests: XCTestCase {
             settingsID: settingsID,
             generation: generation,
             targets: CalCoStoreMapping.diaryGoal(from: authoritative),
-            effectiveDate: today
+            effectiveDate: today,
         )))
     }
 
@@ -232,16 +233,16 @@ final class DiarySettingsTests: XCTestCase {
                 calorieTarget: Decimal(2075),
                 proteinTargetG: Decimal(150),
                 carbsTargetG: Decimal(200),
-                fatTargetG: Decimal(75)
+                fatTargetG: Decimal(75),
             ),
             previous: baseline,
-            requestedDate: today
+            requestedDate: today,
         )
 
         let store = makeStore(
             state: loadedGoalState(snapshot: baseline, texts: edited),
             fetchGoal: { _, _ in authoritative },
-            saveGoal: { _, _ in throw DiarySettingsServiceError.server("timeout") }
+            saveGoal: { _, _ in throw DiarySettingsServiceError.server("timeout") },
         )
 
         await store.send(.saveGoals) {
@@ -250,7 +251,7 @@ final class DiarySettingsTests: XCTestCase {
         await store.receive(.goalSaveReceived(
             context: context,
             token: 1,
-            result: .failure(.ambiguous("timeout"))
+            result: .failure(.ambiguous("timeout")),
         )) {
             $0.goalSave = .reconciling("timeout", freeze)
         }
@@ -265,7 +266,7 @@ final class DiarySettingsTests: XCTestCase {
             settingsID: settingsID,
             generation: generation,
             targets: CalCoStoreMapping.diaryGoal(from: authoritative),
-            effectiveDate: today
+            effectiveDate: today,
         )))
     }
 
@@ -283,7 +284,7 @@ final class DiarySettingsTests: XCTestCase {
             updatePreferences: { _, request in
                 await captured.record(request)
                 return authoritative
-            }
+            },
         )
         XCTAssertTrue(store.state.canSavePreferences)
 
@@ -302,7 +303,7 @@ final class DiarySettingsTests: XCTestCase {
         await store.receive(.delegate(.preferencesSaved(
             settingsID: settingsID,
             generation: generation,
-            prefs: CalCoStoreMapping.diaryPrefs(from: authoritative)
+            prefs: CalCoStoreMapping.diaryPrefs(from: authoritative),
         )))
     }
 
@@ -320,18 +321,18 @@ final class DiarySettingsTests: XCTestCase {
         // keeps canSavePreferences true so the user can correct the selection.
         XCTAssertEqual(
             store.state.prefsSave.errorMessage,
-            String(localized: "settings.slots.error.empty")
+            String(localized: "settings.slots.error.empty"),
         )
     }
 
     func testDayChangePreservesDraftAndGatesSaveUntilReview() async {
         let baseline = goalSnapshot()
-        let changedDay = self.nextDay
+        let changedDay = nextDay
         let newDay = goalSnapshot(date: changedDay)
         let edited = texts(calories: "2075", fat: "75")
         let store = makeStore(
             state: loadedGoalState(snapshot: baseline, texts: edited),
-            fetchGoal: { _, _ in newDay }
+            fetchGoal: { _, _ in newDay },
         )
 
         await store.send(.todayChanged(changedDay)) {
@@ -346,7 +347,7 @@ final class DiarySettingsTests: XCTestCase {
             context: context,
             token: 2,
             preserveDraft: true,
-            result: .success(newDay)
+            result: .success(newDay),
         )) {
             $0.goalPhase = .loaded(newDay)
             $0.goalDayReview = .required(String(localized: "settings.goals.error.dayChanged"))
@@ -368,7 +369,7 @@ final class DiarySettingsTests: XCTestCase {
         let message = String(localized: "diary.error.sessionExpired")
         let store = makeStore(
             state: loadedGoalState(snapshot: baseline, texts: edited),
-            saveGoal: { _, _ in throw DiarySettingsServiceError.unauthorized }
+            saveGoal: { _, _ in throw DiarySettingsServiceError.unauthorized },
         )
 
         await store.send(.saveGoals) {
@@ -419,7 +420,7 @@ final class DiarySettingsTests: XCTestCase {
         let foreign = DiarySettings.RequestContext(
             accountID: "other-account",
             generation: generation,
-            settingsID: settingsID
+            settingsID: settingsID,
         )
         let gate = Gate()
         let store = makeStore(
@@ -427,7 +428,7 @@ final class DiarySettingsTests: XCTestCase {
             saveGoal: { _, _ in
                 await gate.wait()
                 return authoritative
-            }
+            },
         )
 
         await store.send(.saveGoals) {
@@ -450,18 +451,18 @@ final class DiarySettingsTests: XCTestCase {
             settingsID: settingsID,
             generation: generation,
             targets: CalCoStoreMapping.diaryGoal(from: authoritative),
-            effectiveDate: today
+            effectiveDate: today,
         )))
     }
 
-    func testStaleOwnerContextCannotApplyPreferencesSave() async {
+    func testStaleOwnerContextCannotApplyPreferencesSave() async throws {
         let original = DiaryPreferences(enabledSlots: allSlots())
         let selected = allSlots().subtracting([.snack])
         let authoritative = DiaryPreferences(enabledSlots: selected)
-        let foreign = DiarySettings.RequestContext(
+        let foreign = try DiarySettings.RequestContext(
             accountID: accountID,
             generation: generation,
-            settingsID: UUID(uuidString: "66666666-6666-6666-6666-666666666666")!
+            settingsID: XCTUnwrap(UUID(uuidString: "66666666-6666-6666-6666-666666666666")),
         )
         let foreignPrefs = DiaryPreferences(enabledSlots: [.breakfast])
         var state = initialState()
@@ -489,7 +490,7 @@ final class DiarySettingsTests: XCTestCase {
         await store.receive(.delegate(.preferencesSaved(
             settingsID: settingsID,
             generation: generation,
-            prefs: CalCoStoreMapping.diaryPrefs(from: authoritative)
+            prefs: CalCoStoreMapping.diaryPrefs(from: authoritative),
         )))
     }
 
@@ -499,7 +500,7 @@ final class DiarySettingsTests: XCTestCase {
         let service = ProbeService { await flag.mark() }
         let live = DiarySettings.Client.live(
             service: service,
-            isCurrent: { $0.generation == acceptedGeneration }
+            isCurrent: { $0.generation == acceptedGeneration },
         )
         let edited = texts(calories: "2075", fat: "75")
         let message = String(localized: "diary.error.sessionExpired")
@@ -528,26 +529,34 @@ final class DiarySettingsTests: XCTestCase {
 
     private actor Flag {
         private var marked = false
-        func mark() { marked = true }
-        var value: Bool { marked }
+        func mark() {
+            marked = true
+        }
+
+        var value: Bool {
+            marked
+        }
     }
 
     private struct ProbeService: DiarySettingsServicing {
         let mark: @Sendable () async -> Void
 
-        func fetchGoal(on date: LocalDiaryDate) async throws -> GoalSnapshot {
+        func fetchGoal(on _: LocalDiaryDate) async throws -> GoalSnapshot {
             await mark()
             throw DiarySettingsServiceError.unknown
         }
-        func saveGoal(_ request: SaveGoalRequest) async throws -> GoalSnapshot {
+
+        func saveGoal(_: SaveGoalRequest) async throws -> GoalSnapshot {
             await mark()
             throw DiarySettingsServiceError.unknown
         }
+
         func fetchDiaryPreferences() async throws -> DiaryPreferences {
             await mark()
             throw DiarySettingsServiceError.unknown
         }
-        func updateDiaryPreferences(_ preferences: DiaryPreferences) async throws -> DiaryPreferences {
+
+        func updateDiaryPreferences(_: DiaryPreferences) async throws -> DiaryPreferences {
             await mark()
             throw DiarySettingsServiceError.unknown
         }
@@ -558,7 +567,9 @@ final class DiarySettingsTests: XCTestCase {
         private var continuation: CheckedContinuation<Void, Never>?
 
         func wait() async {
-            if isOpen { return }
+            if isOpen {
+                return
+            }
             await withCheckedContinuation { continuation = $0 }
         }
 
@@ -582,11 +593,15 @@ final class DiarySettingsTests: XCTestCase {
         }
 
         func wait() async {
-            if recorded { return }
+            if recorded {
+                return
+            }
             await withCheckedContinuation { continuation = $0 }
         }
 
-        func snapshot() -> SaveGoalRequest? { request }
+        func snapshot() -> SaveGoalRequest? {
+            request
+        }
     }
 
     private actor PrefsCapture {
@@ -602,10 +617,14 @@ final class DiarySettingsTests: XCTestCase {
         }
 
         func wait() async {
-            if recorded { return }
+            if recorded {
+                return
+            }
             await withCheckedContinuation { continuation = $0 }
         }
 
-        func snapshot() -> DiaryPreferences? { request }
+        func snapshot() -> DiaryPreferences? {
+            request
+        }
     }
 }

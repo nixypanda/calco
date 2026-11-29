@@ -7,7 +7,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .get,
             path: ["api", "goal"],
-            queryItems: [URLQueryItem(name: "date", value: date.formatted)]
+            queryItems: [URLQueryItem(name: "date", value: date.formatted)],
         )
         return try await send(request, as: GoalSnapshot.self)
     }
@@ -17,7 +17,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .put,
             path: ["api", "goal"],
-            body: data
+            body: data,
         )
         return try await send(request, as: GoalSnapshot.self)
     }

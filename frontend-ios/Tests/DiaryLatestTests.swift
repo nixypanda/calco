@@ -1,6 +1,5 @@
-import XCTest
-
 @testable import CalCo
+import XCTest
 
 /// One-writer consequence: a log mutation invalidates every date's latest
 /// suggestions, while only the visible date receives the single GET.
@@ -14,41 +13,45 @@ final class DiaryLatestTests: XCTestCase {
         FoodLog(
             id: id, logDate: date, mealSlot: .breakfast,
             item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
-            quantity: NutritionQuantity(amount: "100", unit: "g")
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
         )
     }
 
-    func testMutationInvalidatesAllDatesAndRefreshesVisibleOnce() {
+    func testMutationInvalidatesAllDatesAndRefreshesVisibleOnce() throws {
         let delivery = DiaryMutationDelivery(
             generation: generation,
             drafts: [],
-            logs: [log(id: "log-1", date: otherDate), log(id: "log-2", date: date)]
+            logs: [log(id: "log-1", date: otherDate), log(id: "log-2", date: date)],
         )
-        let plan = try! XCTUnwrap(DiaryMutationFanoutPlan.make(
+        let plan = try XCTUnwrap(DiaryMutationFanoutPlan.make(
             delivery: delivery,
             visibleDate: date,
-            sessionGeneration: generation
+            sessionGeneration: generation,
         ))
 
         XCTAssertEqual(delivery.affectedDates, [otherDate, date])
         XCTAssertTrue(plan.invalidatesLatestSuggestions)
         XCTAssertTrue(plan.refreshesVisibleDate)
         XCTAssertEqual(plan.actions.filter { action in
-            if case .diary(.diary(.refresh)) = action { return true }
+            if case .diary(.diary(.refresh)) = action {
+                return true
+            }
             return false
         }.count, 1)
     }
 
-    func testNonVisibleMutationInvalidatesWithoutFetch() {
+    func testNonVisibleMutationInvalidatesWithoutFetch() throws {
         let delivery = DiaryMutationDelivery(generation: generation, invalidating: otherDate)
-        let plan = try! XCTUnwrap(DiaryMutationFanoutPlan.make(
-            delivery: delivery, visibleDate: date, sessionGeneration: generation
+        let plan = try XCTUnwrap(DiaryMutationFanoutPlan.make(
+            delivery: delivery, visibleDate: date, sessionGeneration: generation,
         ))
 
         XCTAssertTrue(plan.invalidatesLatestSuggestions)
         XCTAssertFalse(plan.refreshesVisibleDate)
         XCTAssertFalse(plan.actions.contains { action in
-            if case .diary(.diary(.refresh)) = action { return true }
+            if case .diary(.diary(.refresh)) = action {
+                return true
+            }
             return false
         })
     }
@@ -59,72 +62,78 @@ final class DiaryLatestTests: XCTestCase {
             mealSlot: .breakfast,
             title: "Oats",
             quantity: NutritionQuantity(amount: "100", unit: "g"),
-            notes: nil
+            notes: nil,
         )
     }
 
-    func testEditorSaveVisibleInvalidatesLatestAndRefreshesOnce() {
+    func testEditorSaveVisibleInvalidatesLatestAndRefreshesOnce() throws {
         let delivery = DiaryMutationDelivery(
             generation: generation,
             editor: .saved(
                 originalID: "log-1",
                 date: date,
                 log: diaryLog(),
-                notice: DiaryMutationNotice(kind: .saved, title: "Oats")
-            )
+                notice: DiaryMutationNotice(kind: .saved, title: "Oats"),
+            ),
         )
-        let plan = try! XCTUnwrap(DiaryMutationFanoutPlan.make(
-            delivery: delivery, visibleDate: date, sessionGeneration: generation
+        let plan = try XCTUnwrap(DiaryMutationFanoutPlan.make(
+            delivery: delivery, visibleDate: date, sessionGeneration: generation,
         ))
 
         XCTAssertTrue(plan.invalidatesLatestSuggestions)
         XCTAssertTrue(plan.refreshesVisibleDate)
         XCTAssertEqual(plan.actions.filter { action in
-            if case .diary(.diary(.refresh)) = action { return true }
+            if case .diary(.diary(.refresh)) = action {
+                return true
+            }
             return false
         }.count, 1)
     }
 
-    func testEditorSaveNonVisibleInvalidatesLatestWithoutFetch() {
+    func testEditorSaveNonVisibleInvalidatesLatestWithoutFetch() throws {
         let delivery = DiaryMutationDelivery(
             generation: generation,
             editor: .saved(
                 originalID: "log-1",
                 date: otherDate,
                 log: diaryLog(),
-                notice: DiaryMutationNotice(kind: .saved, title: "Oats")
-            )
+                notice: DiaryMutationNotice(kind: .saved, title: "Oats"),
+            ),
         )
-        let plan = try! XCTUnwrap(DiaryMutationFanoutPlan.make(
-            delivery: delivery, visibleDate: date, sessionGeneration: generation
+        let plan = try XCTUnwrap(DiaryMutationFanoutPlan.make(
+            delivery: delivery, visibleDate: date, sessionGeneration: generation,
         ))
 
         XCTAssertTrue(plan.invalidatesLatestSuggestions)
         XCTAssertFalse(plan.refreshesVisibleDate)
         XCTAssertFalse(plan.actions.contains { action in
-            if case .diary(.diary(.refresh)) = action { return true }
+            if case .diary(.diary(.refresh)) = action {
+                return true
+            }
             return false
         })
         XCTAssertEqual(plan.affectedDates, [otherDate])
     }
 
-    func testEditorDeleteNonVisibleInvalidatesLatestWithoutFetch() {
+    func testEditorDeleteNonVisibleInvalidatesLatestWithoutFetch() throws {
         let delivery = DiaryMutationDelivery(
             generation: generation,
             editor: .deleted(
                 id: "log-1",
                 date: otherDate,
-                notice: DiaryMutationNotice(kind: .deleted, title: "Oats")
-            )
+                notice: DiaryMutationNotice(kind: .deleted, title: "Oats"),
+            ),
         )
-        let plan = try! XCTUnwrap(DiaryMutationFanoutPlan.make(
-            delivery: delivery, visibleDate: date, sessionGeneration: generation
+        let plan = try XCTUnwrap(DiaryMutationFanoutPlan.make(
+            delivery: delivery, visibleDate: date, sessionGeneration: generation,
         ))
 
         XCTAssertTrue(plan.invalidatesLatestSuggestions)
         XCTAssertFalse(plan.refreshesVisibleDate)
         XCTAssertFalse(plan.actions.contains { action in
-            if case .diary(.diary(.refresh)) = action { return true }
+            if case .diary(.diary(.refresh)) = action {
+                return true
+            }
             return false
         })
         XCTAssertEqual(plan.affectedDates, [otherDate])

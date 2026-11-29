@@ -1,11 +1,11 @@
 import ComposableArchitecture
-import SwiftUI
 import os
+import SwiftUI
 
-// Static, payload-free observability for the live diary client seam.
+/// Static, payload-free observability for the live diary client seam.
 private let diaryBaseClientLogger = Logger(
     subsystem: "dev.calco.CalCo",
-    category: "DiaryRefresh"
+    category: "DiaryRefresh",
 )
 
 /// Single per-window runtime. It owns exactly one `Store<AppRoot>` for the
@@ -22,21 +22,21 @@ public final class NativeWindowRuntime: ObservableObject {
     public init(
         sessionAuthority: CalCoSessionAuthority,
         logSubmissionService: LogSubmissionService? = nil,
-        configureDependencies: ((inout DependencyValues) -> Void)? = nil
+        configureDependencies: ((inout DependencyValues) -> Void)? = nil,
     ) {
         let sessionContextProvider: LogSubmissionSessionContextProvider = { [weak sessionAuthority] in
             guard let sessionAuthority,
-                  case .signedIn(let user) = sessionAuthority.session.phase
+                  case let .signedIn(user) = sessionAuthority.session.phase
             else { return nil }
             return LogSubmissionSessionContext(
                 accountID: user.id,
                 generation: sessionAuthority.session.sessionGeneration,
-                baseURL: sessionAuthority.client.configuration.baseURL
+                baseURL: sessionAuthority.client.configuration.baseURL,
             )
         }
         let submissionService = logSubmissionService ?? LogSubmissionService(
             sender: CalCoLogSubmissionSender(client: sessionAuthority.client),
-            sessionContextProvider: sessionContextProvider
+            sessionContextProvider: sessionContextProvider,
         )
         let isCurrentGeneration: @MainActor @Sendable (UInt64) -> Bool = { [weak sessionAuthority] generation in
             guard let sessionAuthority else { return false }
@@ -44,7 +44,7 @@ public final class NativeWindowRuntime: ObservableObject {
         }
         let currentAccountID: @MainActor @Sendable () -> String? = { [weak sessionAuthority] in
             guard let sessionAuthority,
-                  case .signedIn(let user) = sessionAuthority.session.phase
+                  case let .signedIn(user) = sessionAuthority.session.phase
             else { return nil }
             return user.id
         }
@@ -53,7 +53,7 @@ public final class NativeWindowRuntime: ObservableObject {
         // generation must both match the live signed-in session.
         let isCurrentSession: @MainActor @Sendable (String, UInt64) -> Bool = { [weak sessionAuthority] accountID, generation in
             guard let sessionAuthority,
-                  case .signedIn(let user) = sessionAuthority.session.phase,
+                  case let .signedIn(user) = sessionAuthority.session.phase,
                   user.id == accountID,
                   sessionAuthority.session.sessionGeneration == generation
             else { return false }
@@ -80,7 +80,7 @@ public final class NativeWindowRuntime: ObservableObject {
                     accountID: accountID,
                     summary: summary,
                     drafts: drafts,
-                    itemNames: names
+                    itemNames: names,
                 )
                 completion(result)
             }
@@ -91,21 +91,21 @@ public final class NativeWindowRuntime: ObservableObject {
         } withDependencies: {
             $0.sessionClient = SessionClient.live(authority: sessionAuthority)
             $0.assistantClient = FoodAssistant.Client.live(
-                service: CalCoAssistantServiceAdapter(client: sessionAuthority.client)
+                service: CalCoAssistantServiceAdapter(client: sessionAuthority.client),
             )
 
             $0.nutritionDetailsClient = NutritionDetails.Client.live(
-                service: CalCoNutritionDetailsServiceAdapter(client: sessionAuthority.client)
+                service: CalCoNutritionDetailsServiceAdapter(client: sessionAuthority.client),
             )
             let foodSearchService = CalCoFoodSearchServiceAdapter(client: sessionAuthority.client)
             $0.foodSearchClient = FoodSearchClient.live(service: foodSearchService)
             $0.searchHistoryClient = SearchHistoryClient.live(service: foodSearchService)
             $0.barcodeClient = BarcodeClient.live(
-                service: CalCoBarcodeServiceAdapter(client: sessionAuthority.client)
+                service: CalCoBarcodeServiceAdapter(client: sessionAuthority.client),
             )
             $0.searchQuickAddClient = FoodSearchQuickAdd.Client.live(
                 submissionHandler: submit,
-                isCurrentGeneration: isCurrentGeneration
+                isCurrentGeneration: isCurrentGeneration,
             )
 
             let diaryService = CalCoDiaryServiceAdapter(client: sessionAuthority.client)
@@ -119,7 +119,7 @@ public final class NativeWindowRuntime: ObservableObject {
                     diaryBaseClientLogger.notice("DiaryBaseClient calling fetchDiary")
                     return try await diaryService.fetchDiary(for: date)
                 },
-                isCurrentGeneration: isCurrentGeneration
+                isCurrentGeneration: isCurrentGeneration,
             )
             $0.diaryLatestClient = DiaryLatest.Client.guarded(
                 base: { before, lookbackDays, expectedGeneration in
@@ -128,10 +128,10 @@ public final class NativeWindowRuntime: ObservableObject {
                     }
                     return try await diaryService.latestSlots(
                         before: before,
-                        lookbackDays: lookbackDays
+                        lookbackDays: lookbackDays,
                     )
                 },
-                isCurrentGeneration: isCurrentGeneration
+                isCurrentGeneration: isCurrentGeneration,
             )
             $0.diaryLatestSubmissionClient = DiaryLatest.SubmissionClient {
                 drafts, names, summary, expectedGeneration in
@@ -166,7 +166,7 @@ public final class NativeWindowRuntime: ObservableObject {
                         accountID: context.accountID,
                         foodID: foodID,
                         date: date,
-                        reason: reason
+                        reason: reason,
                     ).count
                 },
                 matchingPendingCount: { context, foodID, date in
@@ -174,18 +174,18 @@ public final class NativeWindowRuntime: ObservableObject {
                     return logStore.unresolved(
                         accountID: context.accountID,
                         foodID: foodID,
-                        date: date
+                        date: date,
                     ).count
-                }
+                },
             )
             $0.diarySettingsClient = DiarySettings.Client.live(
                 service: CalCoSettingsServiceAdapter(client: sessionAuthority.client),
-                isCurrent: isCurrentSettingsContext
+                isCurrent: isCurrentSettingsContext,
             )
 
             $0.foodDetailClient = FoodShow.Client.live(
                 service: CalCoFoodDetailServiceAdapter(client: sessionAuthority.client),
-                isCurrent: isCurrentFeatureContext
+                isCurrent: isCurrentFeatureContext,
             )
             $0.foodDetailJournalClient = FoodShow.JournalClient.live(store: logStore)
 
@@ -202,36 +202,36 @@ public final class NativeWindowRuntime: ObservableObject {
                             summary: summary,
                             drafts: drafts,
                             itemNames: names,
-                            generation: generation
+                            generation: generation,
                         )
                         completion(result)
                     }
                 },
-                isCurrentOwner: isCurrentSession
+                isCurrentOwner: isCurrentSession,
             )
             $0.libraryClient = Library.Client.live(
                 service: libraryService,
-                isCurrent: isCurrentFeatureContext
+                isCurrent: isCurrentFeatureContext,
             )
             $0.libraryLogClient = libraryLogClient
             $0.customFoodEditorClient = FoodEditor.Client.live(
                 service: libraryService,
-                isCurrent: isCurrentFeatureContext
+                isCurrent: isCurrentFeatureContext,
             )
             $0.adHocLogClient = FoodLogCreateAdHoc.Client.live(
                 service: libraryService,
                 log: libraryLogClient,
-                isCurrent: isCurrentFeatureContext
+                isCurrent: isCurrentFeatureContext,
             )
 
             $0.mealsClient = MealsClient.live(
                 service: CalCoMealsServiceAdapter(client: sessionAuthority.client),
                 submissionHandler: submit,
-                isCurrentSession: isCurrentSession
+                isCurrentSession: isCurrentSession,
             )
             $0.apiKeyClient = APIKeyClient.live(
                 service: CalCoAPIKeysServiceAdapter(client: sessionAuthority.client),
-                isCurrentSession: isCurrentSession
+                isCurrentSession: isCurrentSession,
             )
 
             configureDependencies?(&$0)

@@ -4,7 +4,6 @@ import SwiftUI
 
 // Composes the assistant, custom-food editor, and ad-hoc review flow.
 
-
 public enum FoodCreationEntry: Equatable, Sendable {
     case assistant(purpose: AssistantDraftPurpose, barcode: String?)
     case barcode(String)
@@ -33,11 +32,11 @@ public struct CustomFoodCreate {
             generation: UInt64,
             today: LocalDiaryDate,
             logContext: LibraryLogContext,
-            presentationID: UUID = UUID()
+            presentationID: UUID = UUID(),
         ) {
             self.entry = entry
             self.accountID = accountID
-            self.sessionGeneration = generation
+            sessionGeneration = generation
             self.today = today
             self.logContext = logContext
             self.presentationID = presentationID
@@ -48,8 +47,8 @@ public struct CustomFoodCreate {
                     assistant: FoodAssistant.State(
                         purpose: purpose,
                         initialBarcode: barcode,
-                        sessionGeneration: generation
-                    )
+                        sessionGeneration: generation,
+                    ),
                 )
             case let .barcode(barcode):
                 editor = FoodEditor.State(
@@ -57,7 +56,7 @@ public struct CustomFoodCreate {
                     accountID: accountID,
                     generation: generation,
                     presentationID: presentationID,
-                    initialBarcode: barcode
+                    initialBarcode: barcode,
                 )
             }
         }
@@ -95,7 +94,8 @@ public struct CustomFoodCreate {
                           purpose == draft.purpose,
                           child.assistant.isDraftAccepted,
                           child.assistant.reviewedDraft == draft,
-                          state.acceptedDraft != draft else {
+                          state.acceptedDraft != draft
+                    else {
                         return .none
                     }
                     state.acceptedDraft = draft
@@ -106,7 +106,7 @@ public struct CustomFoodCreate {
                             accountID: state.accountID,
                             generation: state.sessionGeneration,
                             presentationID: state.presentationID,
-                            assistantDraft: draft
+                            assistantDraft: draft,
                         )
                     case .adHocLog:
                         state.adHoc = FoodLogCreateAdHoc.State(
@@ -115,12 +115,11 @@ public struct CustomFoodCreate {
                             today: state.today,
                             logContext: state.logContext,
                             presentationID: state.presentationID,
-                            assistantDraft: draft
+                            assistantDraft: draft,
                         )
                     }
                     state.isReviewPresented = true
                     return .none
-
                 case let .delegate(.sessionExpired(generation)):
                     guard generation == state.sessionGeneration else {
                         return .none
@@ -138,17 +137,18 @@ public struct CustomFoodCreate {
                 switch childAction {
                 case let .delegate(.saved(id, generation, presentationID)):
                     guard generation == state.sessionGeneration,
-                          presentationID == state.presentationID else {
+                          presentationID == state.presentationID
+                    else {
                         return .none
                     }
                     return .concatenate(
                         .send(.delegate(.foodSaved(
                             id: id, generation: generation,
-                            presentationID: presentationID
+                            presentationID: presentationID,
                         ))),
                         .send(.delegate(.finished(
-                            generation: generation, presentationID: presentationID
-                        )))
+                            generation: generation, presentationID: presentationID,
+                        ))),
                     )
                 case let .delegate(.sessionExpired(generation)):
                     guard generation == state.sessionGeneration else {
@@ -167,14 +167,15 @@ public struct CustomFoodCreate {
                 switch childAction {
                 case let .delegate(.logged(event)):
                     guard event.generation == state.sessionGeneration,
-                          event.accountID == state.accountID else {
+                          event.accountID == state.accountID
+                    else {
                         return .none
                     }
                     return .merge(
                         .send(.delegate(.logged(event: event))),
                         .send(.delegate(.finished(
-                            generation: event.generation, presentationID: state.presentationID
-                        )))
+                            generation: event.generation, presentationID: state.presentationID,
+                        ))),
                     )
                 case let .delegate(.sessionExpired(generation)):
                     guard generation == state.sessionGeneration else {
@@ -202,9 +203,8 @@ public struct CustomFoodCreate {
     }
 }
 
-
-extension CustomFoodCreate {
-    public struct Content: View {
+public extension CustomFoodCreate {
+    struct Content: View {
         @Bindable public var store: StoreOf<CustomFoodCreate>
         public var body: some View {
             Group {
@@ -215,8 +215,8 @@ extension CustomFoodCreate {
                             store: hostStore.scope(state: \.assistant, action: \.assistant),
                             onDiscard: { store.send(.delegate(.finished(
                                 generation: store.sessionGeneration,
-                                presentationID: store.presentationID
-                            ))) }
+                                presentationID: store.presentationID,
+                            ))) },
                         )
                     }
                 case .barcode:
@@ -228,8 +228,8 @@ extension CustomFoodCreate {
             .navigationDestination(
                 isPresented: Binding(
                     get: { store.isReviewPresented },
-                    set: { store.send(.reviewPresentedChanged($0)) }
-                )
+                    set: { store.send(.reviewPresentedChanged($0)) },
+                ),
             ) {
                 reviewPage
             }
@@ -264,7 +264,7 @@ private struct AssistantCreationPage: View {
                         } label: {
                             Label(
                                 String(localized: "library.common.back"),
-                                systemImage: "chevron.left"
+                                systemImage: "chevron.left",
                             )
                         }
                         .accessibilityIdentifier("assistant.back")

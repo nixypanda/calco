@@ -9,7 +9,7 @@ extension KeyedDecodingContainer {
             throw DecodingError.dataCorruptedError(
                 forKey: key,
                 in: self,
-                debugDescription: "Expected a YYYY-MM-DD local date, got \(raw)"
+                debugDescription: "Expected a YYYY-MM-DD local date, got \(raw)",
             )
         }
         return date
@@ -25,13 +25,14 @@ extension KeyedDecodingContainer {
             return value
         }
         if let raw = try? decode(String.self, forKey: key),
-           let value = Double(raw.trimmingCharacters(in: .whitespacesAndNewlines)) {
+           let value = Double(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        {
             return value
         }
         throw DecodingError.dataCorruptedError(
             forKey: key,
             in: self,
-            debugDescription: "Expected a decimal string or number"
+            debugDescription: "Expected a decimal string or number",
         )
     }
 

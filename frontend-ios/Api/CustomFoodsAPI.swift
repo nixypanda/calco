@@ -9,7 +9,7 @@ public extension CalCoAPIClient {
     func listCustomFoods() async throws -> [ProductDetail] {
         let request = try makeRequest(
             method: .get,
-            path: ["api", "foods", "custom"]
+            path: ["api", "foods", "custom"],
         )
         return try await send(request, as: CustomFoodListResponse.self).items
     }
@@ -21,7 +21,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .post,
             path: ["api", "foods", "custom"],
-            body: data
+            body: data,
         )
         return try await send(request, as: CustomFoodIDResponse.self).id
     }
@@ -33,7 +33,7 @@ public extension CalCoAPIClient {
         let request = try makeRequest(
             method: .put,
             path: ["api", "foods", "custom", id],
-            body: data
+            body: data,
         )
         return try await send(request, as: CustomFoodIDResponse.self).id
     }
@@ -41,7 +41,7 @@ public extension CalCoAPIClient {
     func deleteCustomFood(id: String) async throws {
         let request = try makeRequest(
             method: .delete,
-            path: ["api", "foods", "custom", id]
+            path: ["api", "foods", "custom", id],
         )
         try await sendVoidWithoutRedirects(request)
     }
@@ -49,7 +49,7 @@ public extension CalCoAPIClient {
     func listNutrientDefinitions() async throws -> [NutrientDefinition] {
         let request = try makeRequest(
             method: .get,
-            path: ["api", "nutrients"]
+            path: ["api", "nutrients"],
         )
         return try await send(request, as: NutrientDefinitionListResponse.self).items
     }

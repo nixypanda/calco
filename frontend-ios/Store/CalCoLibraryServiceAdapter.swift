@@ -21,7 +21,7 @@ public struct CalCoLibraryServiceAdapter: LibraryServicing {
 
     public func customFood(id: String) async throws -> CustomFood {
         do {
-            return CustomFood(product: try await client.getFoodDetail(id: id))
+            return try await CustomFood(product: client.getFoodDetail(id: id))
         } catch {
             throw Self.map(error)
         }
@@ -53,7 +53,7 @@ public struct CalCoLibraryServiceAdapter: LibraryServicing {
 
     public func updateCustomFood(
         id: String,
-        request: CustomFoodWriteRequest
+        request: CustomFoodWriteRequest,
     ) async throws -> String {
         do {
             return try await client.updateCustomFood(id: id, body: request)
@@ -80,9 +80,9 @@ public struct CalCoLibraryServiceAdapter: LibraryServicing {
         switch apiError {
         case .unauthorized:
             return .unauthorized
-        case .rateLimited(let retryAfter):
+        case let .rateLimited(retryAfter):
             return .rateLimited(retryAfterSeconds: retryAfter)
-        case .badStatus(let statusCode, let payload):
+        case let .badStatus(statusCode, payload):
             let message = nonEmpty(payload.message)
                 ?? String(localized: "library.error.server")
             switch statusCode {
@@ -90,16 +90,16 @@ public struct CalCoLibraryServiceAdapter: LibraryServicing {
                 return .notFound(message)
             case 409:
                 return .conflict(message)
-            case 408, 300..<400, 500...:
+            case 408, 300 ..< 400, 500...:
                 return .uncertain(message)
-            case 400..<500:
+            case 400 ..< 500:
                 return .failed(message)
             default:
                 return .uncertain(message)
             }
         case .timeout, .network, .cancelled, .invalidResponse, .decoding:
             return .uncertain(
-                String(localized: "library.error.uncertain")
+                String(localized: "library.error.uncertain"),
             )
         case .invalidURL, .encoding:
             return .failed(String(localized: "library.error.request"))

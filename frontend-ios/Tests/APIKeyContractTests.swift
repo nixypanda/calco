@@ -1,6 +1,5 @@
-import XCTest
-
 @testable import CalCo
+import XCTest
 
 private final class APIKeyURLProtocol: URLProtocol {
     struct Stub {
@@ -13,7 +12,7 @@ private final class APIKeyURLProtocol: URLProtocol {
             statusCode: Int = 200,
             headers: [String: String] = [:],
             body: Data = Data(),
-            error: Error? = nil
+            error: Error? = nil,
         ) {
             self.statusCode = statusCode
             self.headers = headers
@@ -35,8 +34,13 @@ private final class APIKeyURLProtocol: URLProtocol {
         lock.withLock { storedHandler }
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override class func canInit(with _: URLRequest) -> Bool {
+        true
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
 
     override func startLoading() {
         let stub = Self.handler(request)
@@ -48,7 +52,7 @@ private final class APIKeyURLProtocol: URLProtocol {
             url: request.url ?? URL(string: "http://localhost")!,
             statusCode: stub.statusCode,
             httpVersion: "HTTP/1.1",
-            headerFields: stub.headers
+            headerFields: stub.headers,
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if !stub.body.isEmpty {
@@ -85,18 +89,18 @@ final class APIKeyContractTests: XCTestCase {
         let session = URLSession(configuration: configuration)
         return CalCoAPIClient(
             baseURL: URL(string: "http://127.0.0.1:3002")!,
-            session: session
+            session: session,
         )
     }
 
     private func json(
         _ raw: String,
-        statusCode: Int = 200
+        statusCode: Int = 200,
     ) -> APIKeyURLProtocol.Stub {
         .init(
             statusCode: statusCode,
             headers: ["Content-Type": "application/json"],
-            body: Data(raw.utf8)
+            body: Data(raw.utf8),
         )
     }
 
@@ -113,16 +117,16 @@ final class APIKeyContractTests: XCTestCase {
         defer { stream.close() }
 
         var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 4_096)
+        var buffer = [UInt8](repeating: 0, count: 4096)
         while stream.hasBytesAvailable {
             let count = buffer.withUnsafeMutableBytes { rawBuffer in
                 stream.read(
                     rawBuffer.bindMemory(to: UInt8.self).baseAddress!,
-                    maxLength: rawBuffer.count
+                    maxLength: rawBuffer.count,
                 )
             }
             guard count > 0 else { break }
-            data.append(contentsOf: buffer[0..<count])
+            data.append(contentsOf: buffer[0 ..< count])
         }
         return data
     }
@@ -154,7 +158,7 @@ final class APIKeyContractTests: XCTestCase {
                 }
               ]
             }
-            """.utf8
+            """.utf8,
         )
 
         let response = try JSONDecoder().decode(APIKeyListResponse.self, from: data)
@@ -182,7 +186,7 @@ final class APIKeyContractTests: XCTestCase {
               "expires_at": "2027-02-17T10:00:00Z",
               "token": "\(rawSecret)"
             }
-            """.utf8
+            """.utf8,
         )
 
         let created = try JSONDecoder().decode(CreatedAPIKey.self, from: data)
@@ -199,11 +203,11 @@ final class APIKeyContractTests: XCTestCase {
         let never = APIKeyCreateRequest(
             name: "Backup",
             scope: .read,
-            expiresInDays: nil
+            expiresInDays: nil,
         )
         let neverObject = try XCTUnwrap(
             JSONSerialization.jsonObject(with: JSONEncoder().encode(never))
-                as? [String: Any]
+                as? [String: Any],
         )
         XCTAssertEqual(neverObject["name"] as? String, "Backup")
         XCTAssertEqual(neverObject["scope"] as? String, "read")
@@ -212,11 +216,11 @@ final class APIKeyContractTests: XCTestCase {
         let expiry = APIKeyCreateRequest(
             name: "Automation",
             scope: .readWrite,
-            expiresInDays: 30
+            expiresInDays: 30,
         )
         let expiryObject = try XCTUnwrap(
             JSONSerialization.jsonObject(with: JSONEncoder().encode(expiry))
-                as? [String: Any]
+                as? [String: Any],
         )
         XCTAssertEqual(expiryObject["scope"] as? String, "read_write")
         XCTAssertEqual(expiryObject["expires_in_days"] as? Int, 30)
@@ -227,53 +231,53 @@ final class APIKeyContractTests: XCTestCase {
     func testNameValidationMatchesBackendTrimScalarAndInvisibleRules() {
         XCTAssertEqual(
             try? APIKeyNameValidator.validatedName(from: "  Script  ").get(),
-            "Script"
+            "Script",
         )
         XCTAssertEqual(
             try? APIKeyNameValidator.validatedName(
-                from: String(repeating: "a", count: 64)
+                from: String(repeating: "a", count: 64),
             ).get(),
-            String(repeating: "a", count: 64)
+            String(repeating: "a", count: 64),
         )
         XCTAssertEqual(
             APIKeyNameValidator.validatedName(
-                from: String(repeating: "a", count: 65)
+                from: String(repeating: "a", count: 65),
             ),
-            .failure(.tooLong)
+            .failure(.tooLong),
         )
         XCTAssertEqual(
             APIKeyNameValidator.validatedName(from: " \u{00A0}\n\u{0085} "),
-            .failure(.required)
+            .failure(.required),
         )
         XCTAssertEqual(
             APIKeyNameValidator.validatedName(from: "Script\u{202E}"),
-            .failure(.invalidCharacters)
+            .failure(.invalidCharacters),
         )
         XCTAssertEqual(
             APIKeyNameValidator.validatedName(from: "\u{200B}"),
-            .failure(.invalidCharacters)
+            .failure(.invalidCharacters),
         )
         XCTAssertEqual(
             APIKeyNameValidator.validatedName(from: "\u{200D}"),
-            .failure(.invalidCharacters)
+            .failure(.invalidCharacters),
         )
         XCTAssertEqual(
             APIKeyNameValidator.validatedName(from: "a\u{200D}b"),
-            .success("a\u{200D}b")
+            .success("a\u{200D}b"),
         )
         XCTAssertEqual(
             APIKeyNameValidator.validatedName(from: "line\u{2028}break"),
-            .failure(.invalidCharacters)
+            .failure(.invalidCharacters),
         )
         XCTAssertEqual(
             APIKeyNameValidator.validatedName(from: "Script\u{0007}"),
-            .failure(.invalidCharacters)
+            .failure(.invalidCharacters),
         )
         XCTAssertEqual(
             APIKeyNameValidator.validatedName(
-                from: String(repeating: "😀", count: 65)
+                from: String(repeating: "😀", count: 65),
             ),
-            .failure(.tooLong)
+            .failure(.tooLong),
         )
     }
 
@@ -290,28 +294,28 @@ final class APIKeyContractTests: XCTestCase {
             }
         }
         XCTAssertFalse(APIKeyExpiryChoice.isValidExpiryDays(0))
-        XCTAssertFalse(APIKeyExpiryChoice.isValidExpiryDays(3_651))
+        XCTAssertFalse(APIKeyExpiryChoice.isValidExpiryDays(3651))
     }
 
     func testTimestampParsingAndExpiredMetadata() throws {
         let fractional = try XCTUnwrap(
-            APIKeyTimestamp.date(from: "2026-11-19T10:00:00.123456Z")
+            APIKeyTimestamp.date(from: "2026-11-19T10:00:00.123456Z"),
         )
         let plain = try XCTUnwrap(
-            APIKeyTimestamp.date(from: "2026-11-19T10:00:00Z")
+            APIKeyTimestamp.date(from: "2026-11-19T10:00:00Z"),
         )
         XCTAssertEqual(
             fractional.timeIntervalSince1970,
             plain.timeIntervalSince1970 + 0.123456,
-            accuracy: 0.001
+            accuracy: 0.001,
         )
         XCTAssertEqual(
-            APIKeyTimestamp.displayString(
+            try APIKeyTimestamp.displayString(
                 from: "not-a-dateT10:00:00Z",
                 locale: Locale(identifier: "en_US"),
-                timeZone: TimeZone(secondsFromGMT: 0)!
+                timeZone: XCTUnwrap(TimeZone(secondsFromGMT: 0)),
             ),
-            "not-a-date"
+            "not-a-date",
         )
 
         let key = APIKey(
@@ -320,11 +324,11 @@ final class APIKeyContractTests: XCTestCase {
             tokenHint: "calco_pat_hint",
             scope: .read,
             createdAt: "2026-11-01T10:00:00Z",
-            expiresAt: "2026-11-18T10:00:00Z"
+            expiresAt: "2026-11-18T10:00:00Z",
         )
         let now = try XCTUnwrap(APIKeyTimestamp.date(from: "2026-11-19T10:00:00Z"))
         XCTAssertTrue(key.isExpired(at: now))
-        XCTAssertFalse(key.isExpired(at: now.addingTimeInterval(-86_401)))
+        XCTAssertFalse(key.isExpired(at: now.addingTimeInterval(-86401)))
     }
 
     // MARK: - API / adapter contract
@@ -334,7 +338,7 @@ final class APIKeyContractTests: XCTestCase {
         APIKeyURLProtocol.setHandler { request in
             recorder.record(request)
             return self.json(
-                #"{"items":[{"id":"key-1","name":"Backup","token_hint":"calco_pat_abc","scope":"read","created_at":"2026-11-19T10:00:00Z","last_used_at":null,"expires_at":null}]}"#
+                #"{"items":[{"id":"key-1","name":"Backup","token_hint":"calco_pat_abc","scope":"read","created_at":"2026-11-19T10:00:00Z","last_used_at":null,"expires_at":null}]}"#,
             )
         }
 
@@ -365,7 +369,7 @@ final class APIKeyContractTests: XCTestCase {
                   "token": "calco_pat_fixture_one_time"
                 }
                 """,
-                statusCode: 201
+                statusCode: 201,
             )
         }
 
@@ -374,8 +378,8 @@ final class APIKeyContractTests: XCTestCase {
                 APIKeyCreateRequest(
                     name: "Nightly backup",
                     scope: .readWrite,
-                    expiresInDays: 30
-                )
+                    expiresInDays: 30,
+                ),
             )
 
         XCTAssertEqual(created.key.id, "key-2")
@@ -386,7 +390,7 @@ final class APIKeyContractTests: XCTestCase {
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         let body = try XCTUnwrap(bodyData(from: request))
         let object = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: body) as? [String: Any]
+            JSONSerialization.jsonObject(with: body) as? [String: Any],
         )
         XCTAssertEqual(object["name"] as? String, "Nightly backup")
         XCTAssertEqual(object["scope"] as? String, "read_write")
@@ -413,13 +417,13 @@ final class APIKeyContractTests: XCTestCase {
         APIKeyURLProtocol.setHandler { _ in
             self.json(
                 self.errorJSON(code: "api_key_limit_reached", message: "limit"),
-                statusCode: 409
+                statusCode: 409,
             )
         }
         let service = CalCoAPIKeysServiceAdapter(client: makeClient())
         do {
             _ = try await service.createAPIKey(
-                APIKeyCreateRequest(name: "Key", scope: .read, expiresInDays: nil)
+                APIKeyCreateRequest(name: "Key", scope: .read, expiresInDays: nil),
             )
             XCTFail("Expected a limit failure")
         } catch {
@@ -429,12 +433,12 @@ final class APIKeyContractTests: XCTestCase {
         APIKeyURLProtocol.setHandler { _ in
             self.json(
                 self.errorJSON(code: "internal_error", message: "internal server error"),
-                statusCode: 500
+                statusCode: 500,
             )
         }
         do {
             _ = try await service.createAPIKey(
-                APIKeyCreateRequest(name: "Key", scope: .read, expiresInDays: nil)
+                APIKeyCreateRequest(name: "Key", scope: .read, expiresInDays: nil),
             )
             XCTFail("Expected a server failure")
         } catch {
@@ -448,12 +452,12 @@ final class APIKeyContractTests: XCTestCase {
         APIKeyURLProtocol.setHandler { _ in
             self.json(
                 self.errorJSON(code: "invalid_api_key_name", message: "invalid name"),
-                statusCode: 400
+                statusCode: 400,
             )
         }
         do {
             _ = try await service.createAPIKey(
-                APIKeyCreateRequest(name: "Key", scope: .read, expiresInDays: nil)
+                APIKeyCreateRequest(name: "Key", scope: .read, expiresInDays: nil),
             )
             XCTFail("Expected a rejected failure")
         } catch {

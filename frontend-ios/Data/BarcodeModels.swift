@@ -12,11 +12,11 @@ public enum BarcodeValidationError: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .empty:
-            return String(localized: "barcode.invalid.empty")
+            String(localized: "barcode.invalid.empty")
         case .invalidCharacters:
-            return String(localized: "barcode.invalid.characters")
+            String(localized: "barcode.invalid.characters")
         case .invalidLength:
-            return String(localized: "barcode.invalid.length")
+            String(localized: "barcode.invalid.length")
         }
     }
 }
@@ -41,14 +41,16 @@ public enum BarcodeValidation {
         guard value.allSatisfy({ $0.isASCII && $0.isNumber }) else {
             return .failure(.invalidCharacters)
         }
-        guard (minimumLength...maximumLength).contains(value.count) else {
+        guard (minimumLength ... maximumLength).contains(value.count) else {
             return .failure(.invalidLength)
         }
         return .success(value)
     }
 
     public static func isValid(_ raw: String) -> Bool {
-        if case .success = validated(raw) { return true }
+        if case .success = validated(raw) {
+            return true
+        }
         return false
     }
 }
@@ -68,17 +70,17 @@ public enum BarcodeServiceError: Error, Equatable, Sendable {
 
     public var message: String {
         switch self {
-        case .invalidBarcode(let error):
+        case let .invalidBarcode(error):
             return error.message
         case .notFound:
             return String(localized: "barcode.notFound.message")
         case .upstreamUnavailable, .upstreamInvalidResponse:
             return String(localized: "barcode.error.upstream")
-        case .rateLimited(let seconds):
+        case let .rateLimited(seconds):
             if let seconds {
                 return String(
                     format: String(localized: "barcode.error.rateLimited"),
-                    seconds
+                    seconds,
                 )
             }
             return String(localized: "barcode.error.rateLimitedShort")
@@ -100,12 +102,12 @@ public enum BarcodeServiceError: Error, Equatable, Sendable {
     public var canRetry: Bool {
         switch self {
         case .invalidBarcode, .unauthorized, .cancelled:
-            return false
+            false
         case .notFound:
-            return true
+            true
         case .upstreamUnavailable, .upstreamInvalidResponse, .rateLimited,
              .networkUnavailable, .timedOut, .server, .invalidResponse:
-            return true
+            true
         }
     }
 }
@@ -127,7 +129,7 @@ public struct BarcodeCustomFoodDraft: Equatable, Sendable {
         AssistantFoodDraft(
             purpose: .customFood,
             name: "",
-            barcode: barcode
+            barcode: barcode,
         )
     }
 }

@@ -29,7 +29,7 @@ public struct AdHocLogWriteRequest: Encodable, Equatable, Sendable {
         brand: String?,
         quantity: NutritionQuantity,
         nutrients: [NutrientAmountValue],
-        notes: String?
+        notes: String?,
     ) {
         self.logDate = logDate
         self.deviceTimeZone = deviceTimeZone
@@ -42,7 +42,7 @@ public struct AdHocLogWriteRequest: Encodable, Equatable, Sendable {
     }
 
     public init(draft: LogSubmissionDraft) throws {
-        guard case .adHoc(let name, let brand) = draft.item else {
+        guard case let .adHoc(name, brand) = draft.item else {
             throw AdHocLogRequestError.notAdHoc
         }
         guard let nutrients = draft.nutrients, !nutrients.isEmpty else {
@@ -56,7 +56,7 @@ public struct AdHocLogWriteRequest: Encodable, Equatable, Sendable {
             brand: brand,
             quantity: NutritionQuantity(amount: draft.amount, unit: draft.unit),
             nutrients: nutrients.sorted { $0.code < $1.code },
-            notes: draft.notes
+            notes: draft.notes,
         )
     }
 
@@ -86,7 +86,7 @@ public struct AdHocLogWriteRequest: Encodable, Equatable, Sendable {
 
 public enum AdHocLogRequestBuilder {
     public static func makeRequest(
-        draft: LogSubmissionDraft
+        draft: LogSubmissionDraft,
     ) throws -> AdHocLogWriteRequest {
         try AdHocLogWriteRequest(draft: draft)
     }

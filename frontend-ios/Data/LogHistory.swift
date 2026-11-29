@@ -26,7 +26,7 @@ public struct RecentLogItem: Equatable, Identifiable, Sendable {
         mealSlot: MealSlot?,
         quantity: NutritionQuantity,
         nutritionSummary: NutritionSummary = .empty,
-        topQuantities: [QuantityLogUsage] = []
+        topQuantities: [QuantityLogUsage] = [],
     ) {
         self.item = item
         self.lastUsedDate = lastUsedDate
@@ -38,14 +38,19 @@ public struct RecentLogItem: Equatable, Identifiable, Sendable {
 
     public var id: String {
         switch item {
-        case .product(let product): return "product:\(product.id)"
-        case .meal(let meal): return "meal:\(meal.id)"
-        case .adHoc(let adHoc): return "ad_hoc:\(adHoc.name)"
+        case let .product(product): "product:\(product.id)"
+        case let .meal(meal): "meal:\(meal.id)"
+        case let .adHoc(adHoc): "ad_hoc:\(adHoc.name)"
         }
     }
 
-    public var name: String { item.name }
-    public var brand: String? { item.brand }
+    public var name: String {
+        item.name
+    }
+
+    public var brand: String? {
+        item.brand
+    }
 
     public var submissionItem: LogSubmissionItem? {
         LogSubmissionItem(logItem: item)
@@ -91,11 +96,11 @@ extension RecentLogItem: Decodable {
         quantity = try container.decode(NutritionQuantity.self, forKey: .quantity)
         nutritionSummary = try container.decodeIfPresent(
             NutritionSummary.self,
-            forKey: .nutritionSummary
+            forKey: .nutritionSummary,
         ) ?? .empty
         topQuantities = try container.decodeIfPresent(
             [QuantityLogUsage].self,
-            forKey: .topQuantities
+            forKey: .topQuantities,
         ) ?? []
     }
 }
@@ -124,7 +129,9 @@ public struct LatestSlotLogs: Equatable, Identifiable, Sendable {
         self.items = items
     }
 
-    public var id: String { "\(sourceDate.formatted):\(mealSlot.rawValue)" }
+    public var id: String {
+        "\(sourceDate.formatted):\(mealSlot.rawValue)"
+    }
 }
 
 public struct LatestSlotsResponse: Decodable, Equatable, Sendable {
@@ -159,7 +166,7 @@ extension LatestSlotLogs: Decodable {
             throw DecodingError.dataCorruptedError(
                 forKey: .mealSlot,
                 in: container,
-                debugDescription: "Unknown meal slot: \(rawSlot)"
+                debugDescription: "Unknown meal slot: \(rawSlot)",
             )
         }
         mealSlot = slot
@@ -185,7 +192,7 @@ public struct LastUsedItemsRequest: Encodable, Equatable, Sendable {
         fromDate: LocalDiaryDate,
         toDate: LocalDiaryDate,
         mealSlot: MealSlot?,
-        items: [LogSubmissionItem]
+        items: [LogSubmissionItem],
     ) {
         self.fromDate = fromDate
         self.toDate = toDate
@@ -213,7 +220,9 @@ public struct CategorySuggestion: Codable, Equatable, Identifiable, Sendable {
     public let value: String
     public let count: Int
 
-    public var id: String { value }
+    public var id: String {
+        value
+    }
 
     public init(value: String, count: Int) {
         self.value = value
@@ -260,7 +269,7 @@ public struct BarcodeLookupMeta: Decodable, Equatable, Sendable {
             throw DecodingError.dataCorruptedError(
                 forKey: .origin,
                 in: container,
-                debugDescription: "Unknown barcode origin: \(raw)"
+                debugDescription: "Unknown barcode origin: \(raw)",
             )
         }
         note = try container.decodeIfPresent(String.self, forKey: .note)

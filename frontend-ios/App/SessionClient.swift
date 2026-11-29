@@ -43,7 +43,7 @@ public struct SessionClient: Sendable {
         handleUnauthorized: @escaping @Sendable (_ generation: UInt64?, _ reason: SessionUnavailableReason) async -> Bool,
         dismissUnsupportedAccount: @escaping @Sendable () async -> Void,
         snapshot: @escaping @Sendable () async -> SessionSnapshot,
-        events: @escaping @Sendable () async -> AsyncStream<SessionSnapshot>
+        events: @escaping @Sendable () async -> AsyncStream<SessionSnapshot>,
     ) {
         self.restore = restore
         self.start = start
@@ -80,7 +80,7 @@ public struct SessionClient: Sendable {
             },
             events: {
                 fatalError("Unimplemented: SessionClient.events")
-            }
+            },
         )
     }
 
@@ -110,7 +110,7 @@ public struct SessionClient: Sendable {
                 await MainActor.run {
                     SessionSnapshot(
                         phase: session.phase,
-                        generation: session.sessionGeneration
+                        generation: session.sessionGeneration,
                     )
                 }
             },
@@ -121,7 +121,7 @@ public struct SessionClient: Sendable {
 
                     let initial = SessionSnapshot(
                         phase: session.phase,
-                        generation: session.sessionGeneration
+                        generation: session.sessionGeneration,
                     )
                     var last = initial
                     continuation.yield(initial)
@@ -132,7 +132,7 @@ public struct SessionClient: Sendable {
                     let cancellable = session.$phase.sink { @MainActor phase in
                         let next = SessionSnapshot(
                             phase: phase,
-                            generation: session.sessionGeneration
+                            generation: session.sessionGeneration,
                         )
                         guard next != last else { return }
                         last = next
@@ -150,7 +150,7 @@ public struct SessionClient: Sendable {
 
                     return stream
                 }
-            }
+            },
         )
     }
 
@@ -166,7 +166,6 @@ private final class SubscriptionHolder {
     var cancellable: AnyCancellable?
 }
 
-
 // MARK: - Dependency registration
 
 private enum SessionClientDependencyKey: DependencyKey {
@@ -174,8 +173,8 @@ private enum SessionClientDependencyKey: DependencyKey {
     static let testValue: SessionClient = .unimplemented
 }
 
-extension DependencyValues {
-    public var sessionClient: SessionClient {
+public extension DependencyValues {
+    var sessionClient: SessionClient {
         get { self[SessionClientDependencyKey.self] }
         set { self[SessionClientDependencyKey.self] = newValue }
     }

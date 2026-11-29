@@ -6,7 +6,6 @@ import SwiftUI
 // Every request captures account/generation/owner/requestID before any await;
 // completions are rejected if that authority or request identity changed.
 
-
 public enum MealsListPhase: Equatable, Sendable {
     case idle
     case loading
@@ -18,17 +17,25 @@ public enum MealsListPhase: Equatable, Sendable {
 
     public var meals: [Meal] {
         switch self {
-        case .loaded(let meals), .refreshing(previous: let meals): return meals
-        case .idle, .loading, .failed: return []
+        case let .loaded(meals), let .refreshing(previous: meals): meals
+        case .idle, .loading, .failed: []
         }
     }
 
     public var isLoading: Bool {
-        if case .loading = self { true } else { false }
+        if case .loading = self {
+            true
+        } else {
+            false
+        }
     }
 
     public var isRefreshing: Bool {
-        if case .refreshing = self { true } else { false }
+        if case .refreshing = self {
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -52,27 +59,36 @@ public struct MealList {
             self.context = context
         }
 
-        public var meals: [Meal] { phase.meals }
+        public var meals: [Meal] {
+            phase.meals
+        }
+
         public var isEmpty: Bool {
-            guard case .loaded(let meals) = phase else { return false }
+            guard case let .loaded(meals) = phase else { return false }
             return meals.isEmpty
         }
 
         public var quickAddMessage: String? {
             switch quickAddState {
-            case .idle, .submitting: return nil
-            case .added: return String(localized: "meals.list.quickAdd.added")
-            case .failed(let message): return message
+            case .idle, .submitting: nil
+            case .added: String(localized: "meals.list.quickAdd.added")
+            case let .failed(message): message
             }
         }
 
-        public var hasPendingMutationDelivery: Bool { pendingDeliveryRequestID != nil }
+        public var hasPendingMutationDelivery: Bool {
+            pendingDeliveryRequestID != nil
+        }
 
         /// Includes the queued-delegate window; stale completions are excluded
         /// by the existing request-identity guard at every terminal action.
         public var isWriteInFlight: Bool {
-            if hasPendingMutationDelivery { return true }
-            if case .submitting = quickAddState { return true }
+            if hasPendingMutationDelivery {
+                return true
+            }
+            if case .submitting = quickAddState {
+                return true
+            }
             return false
         }
 
@@ -84,12 +100,16 @@ public struct MealList {
                 meal: meal,
                 date: context.date,
                 mealSlot: context.mealSlot,
-                timeZone: context.timeZone
+                timeZone: context.timeZone,
             ) != nil
         }
 
         private var quickAddStateIsIdle: Bool {
-            if case .idle = quickAddState { true } else { false }
+            if case .idle = quickAddState {
+                true
+            } else {
+                false
+            }
         }
     }
 
@@ -180,14 +200,16 @@ public struct MealList {
                     : .loaded(state.meals)
                 return .send(.delegate(.sessionExpired(
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case let .loadCancelled(request):
                 guard Self.isAuthorized(state, request: request),
                       state.pendingLoadID == request.requestID else { return .none }
                 state.pendingLoadID = nil
-                if state.meals.isEmpty { state.phase = .idle }
+                if state.meals.isEmpty {
+                    state.phase = .idle
+                }
                 return .none
 
             case .dismissTransientError:
@@ -199,7 +221,7 @@ public struct MealList {
                     mealID: meal.id,
                     context: state.context.loggingContext(),
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case .createMeal:
@@ -208,7 +230,7 @@ public struct MealList {
                     name: "",
                     context: state.context.loggingContext(),
                     generation: state.context.generation,
-                    presentationID: state.context.id
+                    presentationID: state.context.id,
                 )))
 
             case let .quickAdd(mealID, portion):
@@ -222,7 +244,7 @@ public struct MealList {
                     mealSlot: state.context.mealSlot,
                     amount: portion?.amount,
                     unit: portion?.unit,
-                    timeZone: state.context.timeZone
+                    timeZone: state.context.timeZone,
                 ) else {
                     state.quickAddState = .failed(String(localized: "meals.error.invalidPortion"))
                     return .none
@@ -246,13 +268,13 @@ public struct MealList {
                         accountID: accountID,
                         generation: generation,
                         presentationID: presentationID,
-                        result: result
+                        result: result,
                     )
                     await send(.quickAddSubmitted(mealID: mealID, payload: payload))
                 }
 
             case let .quickAddSubmitted(mealID, payload):
-                guard case .submitting(let submittingID) = state.quickAddState,
+                guard case let .submitting(submittingID) = state.quickAddState,
                       submittingID == mealID,
                       state.pendingSubmissionID == payload.requestID,
                       payload.accountID == state.context.accountID,
@@ -271,28 +293,31 @@ public struct MealList {
                     state.quickAddState = .failed(String(localized: "foodDetail.error.sessionExpired"))
                     return .send(.delegate(.sessionExpired(
                         generation: state.context.generation,
-                        presentationID: state.context.id
+                        presentationID: state.context.id,
                     )))
                 case .failure(.uncertain):
                     state.quickAddState = .failed(String(
                         localized: "meals.list.quickAdd.uncertain",
-                        defaultValue: "CalCo couldn't confirm this log. Check the diary before retrying."
+                        defaultValue: "CalCo couldn't confirm this log. Check the diary before retrying.",
                     ))
                     return .none
-                case .failure(.failed(let message)):
+                case let .failure(.failed(message)):
                     state.quickAddState = .failed(message)
                     return .none
                 }
 
             case .dismissQuickAddMessage:
-                if case .submitting = state.quickAddState { return .none }
+                if case .submitting = state.quickAddState {
+                    return .none
+                }
                 state.quickAddState = .idle
                 state.pendingSubmissionID = nil
                 return .none
 
             case let .delegate(delegate):
                 if case let .logged(payload) = delegate,
-                   state.pendingDeliveryRequestID == payload.requestID {
+                   state.pendingDeliveryRequestID == payload.requestID
+                {
                     state.pendingDeliveryRequestID = nil
                 }
                 return .none
@@ -304,7 +329,7 @@ public struct MealList {
     /// in the async effect and inside the client before transport (both can
     /// await MainActor); a synchronous reducer must not call that @MainActor API.
     private static func isAuthorized(
-        _ state: State, request: MealsRequestContext
+        _ state: State, request: MealsRequestContext,
     ) -> Bool {
         request.accountID == state.context.accountID
             && request.generation == state.context.generation
@@ -312,7 +337,7 @@ public struct MealList {
     }
 
     private static func isCurrent(
-        _ request: MealsRequestContext, client: MealsClient
+        _ request: MealsRequestContext, client: MealsClient,
     ) async -> Bool {
         await MainActor.run {
             client.isCurrentSession(request.accountID, request.generation)
@@ -323,27 +348,27 @@ public struct MealList {
         _ error: Error,
         request: MealsRequestContext,
         send: Send<Action>,
-        client: MealsClient
+        client: MealsClient,
     ) async {
         guard await isCurrent(request, client: client) else { return }
         if isUnauthorizedMealError(error) {
             await send(.loadUnauthorized(context: request))
         } else if let mealError = error as? MealServiceError,
-                  case .cancelled = mealError {
+                  case .cancelled = mealError
+        {
             await send(.loadCancelled(context: request))
         } else {
             let message = mealServiceMessage(error)
             await send(.loadFailed(
                 context: request,
-                message: message.isEmpty ? String(localized: "meals.error.loadFailed") : message
+                message: message.isEmpty ? String(localized: "meals.error.loadFailed") : message,
             ))
         }
     }
 }
 
-
-extension MealList {
-    public struct Content: View {
+public extension MealList {
+    struct Content: View {
         @Bindable private var store: StoreOf<MealList>
         private let showsAddButton: Bool
         /// Flow-level dismissal lock (in-flight write or queued fanout delegate).
@@ -352,7 +377,7 @@ extension MealList {
         public init(
             store: StoreOf<MealList>,
             showsAddButton: Bool = true,
-            dismissalLocked: Bool = false
+            dismissalLocked: Bool = false,
         ) {
             self.store = store
             self.showsAddButton = showsAddButton
@@ -363,8 +388,12 @@ extension MealList {
         /// sheet-level dismissal guard applies. Pushing the editor would let that
         /// screen's own `interactiveDismissDisabled(false)` override the guard.
         private var isQuickAddInFlight: Bool {
-            if dismissalLocked { return true }
-            if store.isWriteInFlight { return true }
+            if dismissalLocked {
+                return true
+            }
+            if store.isWriteInFlight {
+                return true
+            }
             return false
         }
 
@@ -374,9 +403,9 @@ extension MealList {
                 case .idle, .loading:
                     ProgressView(String(localized: "meals.list.loading"))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .failed(let message):
+                case let .failed(message):
                     failedView(message)
-                case .loaded(let meals), .refreshing(previous: let meals):
+                case let .loaded(meals), let .refreshing(previous: meals):
                     if meals.isEmpty {
                         emptyView
                     } else {
@@ -385,26 +414,26 @@ extension MealList {
                 }
             }
             .navigationTitle("My Meals")
-    #if os(iOS)
-            .navigationBarTitleDisplayMode(.large)
-    #endif
-            .toolbar {
-                if showsAddButton {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            store.send(.createMeal)
-                        } label: {
-                            Label(
-                                String(localized: "meals.list.add"),
-                                systemImage: "plus"
-                            )
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.large)
+            #endif
+                .toolbar {
+                    if showsAddButton {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button {
+                                store.send(.createMeal)
+                            } label: {
+                                Label(
+                                    String(localized: "meals.list.add"),
+                                    systemImage: "plus",
+                                )
+                            }
+                            .disabled(isQuickAddInFlight)
+                            .accessibilityIdentifier("meals.list.add")
                         }
-                        .disabled(isQuickAddInFlight)
-                        .accessibilityIdentifier("meals.list.add")
                     }
                 }
-            }
-            .task { store.send(.onAppear) }
+                .task { store.send(.onAppear) }
         }
 
         private var emptyView: some View {
@@ -512,11 +541,11 @@ extension MealList {
                     }
                 }
             }
-    #if os(iOS)
+            #if os(iOS)
             .listStyle(.insetGrouped)
-    #else
+            #else
             .listStyle(.inset)
-    #endif
+            #endif
             .refreshable { store.send(.refresh) }
             .overlay(alignment: .top) {
                 if store.phase.isRefreshing {
@@ -549,7 +578,7 @@ extension MealList {
                             if meal.isDegraded {
                                 Label(
                                     String(localized: "meals.list.missing"),
-                                    systemImage: "exclamationmark.triangle.fill"
+                                    systemImage: "exclamationmark.triangle.fill",
                                 )
                                 .font(.caption)
                                 .foregroundStyle(.orange)
@@ -573,8 +602,9 @@ extension MealList {
                     Button {
                         store.send(.quickAdd(mealID: meal.id, portion: nil))
                     } label: {
-                        if case .submitting(let mealID) = store.quickAddState,
-                           mealID == meal.id {
+                        if case let .submitting(mealID) = store.quickAddState,
+                           mealID == meal.id
+                        {
                             ProgressView()
                                 .controlSize(.small)
                         } else {
@@ -584,7 +614,7 @@ extension MealList {
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(
-                        String(format: String(localized: "meals.list.quickAdd.a11y"), meal.name)
+                        String(format: String(localized: "meals.list.quickAdd.a11y"), meal.name),
                     )
                     .accessibilityIdentifier("meals.list.quickAdd.\(meal.id)")
                     .disabled(store.quickAddMessage != nil)
@@ -595,8 +625,12 @@ extension MealList {
 
         private func rowDetails(_ meal: Meal) -> String? {
             var parts: [String] = []
-            if let total = MealNutrientDisplay.quantity(meal.totalQuantity) { parts.append(total) }
-            if let kcal = MealNutrientDisplay.kcal(meal.nutritionSummary) { parts.append(kcal) }
+            if let total = MealNutrientDisplay.quantity(meal.totalQuantity) {
+                parts.append(total)
+            }
+            if let kcal = MealNutrientDisplay.kcal(meal.nutritionSummary) {
+                parts.append(kcal)
+            }
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }
     }

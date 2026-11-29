@@ -2,7 +2,6 @@ import SwiftUI
 
 // Reusable nutrient editor used by custom-food create/edit and ad-hoc logging.
 
-
 public struct NutrientEditor: View {
     @FocusState private var focusedNutrient: String?
     public let title: String
@@ -20,7 +19,7 @@ public struct NutrientEditor: View {
         isDisabled: Bool = false,
         onAmountChange: @escaping (String, String) -> Void,
         onAddOptional: @escaping (String) -> Void,
-        onRemove: @escaping (String) -> Void
+        onRemove: @escaping (String) -> Void,
     ) {
         self.title = title
         self.help = help
@@ -37,7 +36,7 @@ public struct NutrientEditor: View {
                 rowView(row)
             }
 
-            if !state.availableOptionalDefinitions.isEmpty && !isDisabled {
+            if !state.availableOptionalDefinitions.isEmpty, !isDisabled {
                 Menu {
                     ForEach(state.availableOptionalDefinitions) { definition in
                         Button {
@@ -49,7 +48,7 @@ public struct NutrientEditor: View {
                 } label: {
                     Label(
                         String(localized: "library.editor.optionalAdd"),
-                        systemImage: "plus.circle"
+                        systemImage: "plus.circle",
                     )
                 }
                 .accessibilityIdentifier("library.nutrient.add")
@@ -79,15 +78,15 @@ public struct NutrientEditor: View {
                 amountField(row)
             }
         }
-#if os(iOS)
+        #if os(iOS)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if !row.isRequired && !isDisabled {
+            if !row.isRequired, !isDisabled {
                 Button(role: .destructive) {
                     onRemove(row.code)
                 } label: {
                     Label(
                         String(format: String(localized: "library.nutrient.remove"), row.name),
-                        systemImage: "trash"
+                        systemImage: "trash",
                     )
                 }
                 .labelStyle(.iconOnly)
@@ -95,7 +94,7 @@ public struct NutrientEditor: View {
                 .accessibilityIdentifier("library.nutrient.\(row.code).remove")
             }
         }
-#endif
+        #endif
     }
 
     private func nutrientLabel(_ row: NutrientEditorRow) -> some View {
@@ -111,25 +110,25 @@ public struct NutrientEditor: View {
                     .background(.quaternary, in: Capsule())
                     .accessibilityLabel(String(localized: "library.common.required"))
             }
-#if os(macOS)
-            if !row.isRequired && !isDisabled {
-                Button(role: .destructive) {
-                    onRemove(row.code)
-                } label: {
-                    Image(systemName: "minus.circle")
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.red)
-                .accessibilityLabel(
-                    String(
-                        format: String(localized: "library.nutrient.remove"),
-                        row.name
+            #if os(macOS)
+                if !row.isRequired, !isDisabled {
+                    Button(role: .destructive) {
+                        onRemove(row.code)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.red)
+                    .accessibilityLabel(
+                        String(
+                            format: String(localized: "library.nutrient.remove"),
+                            row.name,
+                        ),
                     )
-                )
-                .accessibilityIdentifier("library.nutrient.\(row.code).remove")
-            }
-#endif
+                    .accessibilityIdentifier("library.nutrient.\(row.code).remove")
+                }
+            #endif
         }
     }
 
@@ -145,12 +144,12 @@ public struct NutrientEditor: View {
                         let formatted = DisplayNumberFormat.decimal(row.amount)
                         return formatted == "—" ? row.amount : formatted
                     },
-                    set: { onAmountChange($0, row.code) }
-                )
+                    set: { onAmountChange($0, row.code) },
+                ),
             )
-#if os(iOS)
+            #if os(iOS)
             .keyboardType(.decimalPad)
-#endif
+            #endif
             .multilineTextAlignment(.trailing)
             .focused($focusedNutrient, equals: row.code)
             .disabled(isDisabled)

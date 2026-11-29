@@ -1,7 +1,6 @@
+@testable import CalCo
 import ComposableArchitecture
 import XCTest
-
-@testable import CalCo
 
 /// Replacement for the retired coordinator/editor-VM bridge harness. Lane D
 /// deleted `AppShellCoordinator`, `DiaryEditorBridge` and the legacy editor VM;
@@ -24,7 +23,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             mealSlot: .breakfast,
             title: "Oats",
             quantity: NutritionQuantity(amount: amount, unit: "g"),
-            notes: "original"
+            notes: "original",
         )
     }
 
@@ -33,7 +32,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             date: date,
             logs: logs,
             goal: DiaryGoalTargets(calorieTarget: 2000, proteinTargetG: 150, carbsTargetG: 200, fatTargetG: 70),
-            prefs: DiaryPrefs()
+            prefs: DiaryPrefs(),
         )
     }
 
@@ -43,8 +42,8 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 today: date,
                 phase: .loaded(day: day, activity: .settled),
                 sessionGeneration: generation,
-                cache: DiaryEntries.Cache().seed(self.date, value: day)
-            )
+                cache: DiaryEntries.Cache().seed(date, value: day),
+            ),
         ) {
             DiaryEntries()
         } withDependencies: {
@@ -58,10 +57,10 @@ final class DiaryEditorBridgeTests: XCTestCase {
         let original = log(amount: "150")
         let saved = log(amount: "200")
         let initialDay = day(logs: [original])
-        let store = self.store(day: initialDay)
+        let store = store(day: initialDay)
 
         await store.send(.applySavedLog(
-            generation: generation, log: saved, replacingID: saved.id, onDate: date
+            generation: generation, log: saved, replacingID: saved.id, onDate: date,
         )) {
             let updated = self.day(logs: [saved])
             $0.savedLogOverrides = [self.date: ["log-1": saved]]
@@ -79,7 +78,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             return XCTFail("Expected a fresh request token")
         }
         await store.send(DiaryEntries.Action.diaryReceived(
-            generation: generation, requestDate: date, token: token, day: initialDay
+            generation: generation, requestDate: date, token: token, day: initialDay,
         ))
         XCTAssertEqual(store.state.visibleDay?.logs.first?.quantity?.amount, "200")
     }
@@ -89,10 +88,10 @@ final class DiaryEditorBridgeTests: XCTestCase {
     func testAuthoritativeDeleteTombstoneSurvivesStaleRefetch() async {
         let original = log(amount: "150")
         let initialDay = day(logs: [original])
-        let store = self.store(day: initialDay)
+        let store = store(day: initialDay)
 
         await store.send(.applyDeletedLog(
-            generation: generation, id: "log-1", onDate: date
+            generation: generation, id: "log-1", onDate: date,
         )) {
             let updated = self.day(logs: [])
             $0.deletedIDs = [self.date: ["log-1"]]
@@ -108,7 +107,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             return XCTFail("Expected a fresh request token")
         }
         await store.send(DiaryEntries.Action.diaryReceived(
-            generation: generation, requestDate: date, token: token, day: initialDay
+            generation: generation, requestDate: date, token: token, day: initialDay,
         ))
         XCTAssertTrue(store.state.visibleDay?.logs.isEmpty ?? false)
     }
@@ -120,10 +119,10 @@ final class DiaryEditorBridgeTests: XCTestCase {
         let store = store(day: day(logs: [log(amount: "150")]))
 
         await store.send(.showMutationNotice(
-            generation: generation + 1, date: date, notice: notice
+            generation: generation + 1, date: date, notice: notice,
         ))
         await store.send(.showMutationNotice(
-            generation: generation, date: otherDate, notice: notice
+            generation: generation, date: otherDate, notice: notice,
         ))
         XCTAssertNil(store.state.mutationNotice)
 
@@ -147,17 +146,17 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 today: date,
                 phase: .initialLoading(requestDate: date, token: token),
                 sessionGeneration: generation,
-                cache: inFlight
-            )
+                cache: inFlight,
+            ),
         ) {
             DiaryEntries()
         }
 
         await store.send(DiaryEntries.Action.diaryReceived(
-            generation: generation + 1, requestDate: date, token: token, day: day(logs: [])
+            generation: generation + 1, requestDate: date, token: token, day: day(logs: []),
         ))
         await store.send(DiaryEntries.Action.diaryReceived(
-            generation: generation, requestDate: otherDate, token: token, day: day(logs: [])
+            generation: generation, requestDate: otherDate, token: token, day: day(logs: []),
         ))
         XCTAssertEqual(store.state.completedFetchCount, 0)
         XCTAssertEqual(store.state.phase, .initialLoading(requestDate: date, token: token))
@@ -178,25 +177,25 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 today: date,
                 phase: .loaded(
                     day: day(logs: []),
-                    activity: .refreshing(requestDate: date, token: token)
+                    activity: .refreshing(requestDate: date, token: token),
                 ),
                 sessionGeneration: generation,
-                cache: inFlight
-            )
+                cache: inFlight,
+            ),
         ) {
             DiaryEntries()
         }
 
         await store.send(DiaryEntries.Action.queueMutationNotice(generation: generation, date: date, notice: notice)) {
             $0.pendingMutationNotice = DiaryEntries.PendingMutationNotice(
-                generation: self.generation, date: self.date, notice: notice
+                generation: self.generation, date: self.date, notice: notice,
             )
         }
         XCTAssertNil(store.state.mutationNotice, "A queued notice must not be shown before the GET")
 
         let fresh = day(logs: [])
         await store.send(DiaryEntries.Action.diaryReceived(
-            generation: generation, requestDate: date, token: token, day: fresh
+            generation: generation, requestDate: date, token: token, day: fresh,
         )) {
             $0.pendingMutationNotice = nil
             $0.completedFetchCount += 1
@@ -204,7 +203,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             $0.phase = .loaded(day: fresh, activity: .settled)
         }
         await store.receive(DiaryEntries.Action.delegate(.mutationNoticeReady(
-            generation: generation, date: date, notice: notice
+            generation: generation, date: date, notice: notice,
         )))
     }
 
@@ -221,25 +220,25 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 today: date,
                 phase: .loaded(
                     day: day(logs: []),
-                    activity: .refreshing(requestDate: date, token: token)
+                    activity: .refreshing(requestDate: date, token: token),
                 ),
                 sessionGeneration: generation,
-                cache: inFlight
-            )
+                cache: inFlight,
+            ),
         ) {
             DiaryEntries()
         }
 
         await store.send(DiaryEntries.Action.queueMutationNotice(generation: generation, date: date, notice: notice)) {
             $0.pendingMutationNotice = DiaryEntries.PendingMutationNotice(
-                generation: self.generation, date: self.date, notice: notice
+                generation: self.generation, date: self.date, notice: notice,
             )
         }
         await store.send(DiaryEntries.Action.queueMutationNotice(generation: generation + 1, date: date, notice: notice))
         XCTAssertNotNil(store.state.pendingMutationNotice)
 
         await store.send(DiaryEntries.Action.diaryReceived(
-            generation: generation + 1, requestDate: date, token: token, day: day(logs: [])
+            generation: generation + 1, requestDate: date, token: token, day: day(logs: []),
         ))
         XCTAssertNil(store.state.mutationNotice)
     }
@@ -252,22 +251,22 @@ final class DiaryEditorBridgeTests: XCTestCase {
             initialState: WindowRoot.State(
                 sessionGeneration: generation,
                 today: date,
-                sessionAccountID: "acct-1"
-            )
+                sessionAccountID: "acct-1",
+            ),
         ) {
             WindowRoot()
         }
 
         await store.send(.diary(.delegate(.mutationNoticeReady(
-            generation: generation + 1, date: date, notice: notice
+            generation: generation + 1, date: date, notice: notice,
         ))))
         await store.send(.diary(.delegate(.mutationNoticeReady(
-            generation: generation, date: otherDate, notice: notice
+            generation: generation, date: otherDate, notice: notice,
         ))))
         XCTAssertNil(store.state.diary.diary.mutationNotice)
 
         await store.send(.diary(.delegate(.mutationNoticeReady(
-            generation: generation, date: date, notice: notice
+            generation: generation, date: date, notice: notice,
         ))))
         await store.receive({ action in
             guard case let .diary(screenAction) = action,
@@ -300,8 +299,8 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 today: date,
                 phase: .loaded(day: initialDay, activity: .settled),
                 sessionGeneration: generation,
-                cache: DiaryEntries.Cache().seed(date, value: initialDay)
-            )
+                cache: DiaryEntries.Cache().seed(date, value: initialDay),
+            ),
         ) {
             DiaryEntries()
         } withDependencies: {
@@ -321,7 +320,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             $0.cache = cache
             $0.phase = .loaded(
                 day: initialDay,
-                activity: .refreshing(requestDate: self.date, token: preWriteToken)
+                activity: .refreshing(requestDate: self.date, token: preWriteToken),
             )
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
@@ -341,26 +340,26 @@ final class DiaryEditorBridgeTests: XCTestCase {
         // in cache; the completion must not mutate state or release notice.
         await held.release(stalePreWriteDay, at: 0)
         await store.receive(DiaryEntries.Action.diaryReceived(
-            generation: generation, requestDate: date, token: preWriteToken, day: stalePreWriteDay
+            generation: generation, requestDate: date, token: preWriteToken, day: stalePreWriteDay,
         ))
         XCTAssertNil(store.state.mutationNotice)
         XCTAssertNil(store.state.pendingMutationNotice)
         XCTAssertEqual(store.state.completedFetchCount, 0)
 
         await store.send(.applySavedLog(
-            generation: generation, log: saved, replacingID: "log-1", onDate: date
+            generation: generation, log: saved, replacingID: "log-1", onDate: date,
         )) {
             let updated = self.day(logs: [saved])
             $0.savedLogOverrides = [self.date: ["log-1": saved]]
             $0.phase = .loaded(
                 day: updated,
-                activity: .refreshing(requestDate: self.date, token: preWriteToken)
+                activity: .refreshing(requestDate: self.date, token: preWriteToken),
             )
         }
 
         await store.send(.queueMutationNotice(generation: generation, date: date, notice: notice)) {
             $0.pendingMutationNotice = DiaryEntries.PendingMutationNotice(
-                generation: self.generation, date: self.date, notice: notice
+                generation: self.generation, date: self.date, notice: notice,
             )
         }
 
@@ -375,7 +374,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             $0.cache = refreshedCache
             $0.phase = .loaded(
                 day: updated,
-                activity: .refreshing(requestDate: self.date, token: postWriteToken)
+                activity: .refreshing(requestDate: self.date, token: postWriteToken),
             )
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
@@ -395,18 +394,18 @@ final class DiaryEditorBridgeTests: XCTestCase {
         await held.release(authoritativeDay, at: 1)
 
         await store.receive(DiaryEntries.Action.diaryReceived(
-            generation: generation, requestDate: date, token: postWriteToken, day: authoritativeDay
+            generation: generation, requestDate: date, token: postWriteToken, day: authoritativeDay,
         )) {
             $0.pendingMutationNotice = nil
             $0.completedFetchCount += 1
             $0.savedLogOverrides = [:]
             $0.cache = $0.cache.settling(
-                self.date, token: postWriteToken, result: .success(authoritativeDay)
+                self.date, token: postWriteToken, result: .success(authoritativeDay),
             ) ?? $0.cache
             $0.phase = .loaded(day: authoritativeDay, activity: .settled)
         }
         await store.receive(DiaryEntries.Action.delegate(.mutationNoticeReady(
-            generation: generation, date: date, notice: notice
+            generation: generation, date: date, notice: notice,
         )))
         XCTAssertNil(store.state.mutationNotice)
         XCTAssertEqual(store.state.completedFetchCount, 1)
@@ -423,8 +422,8 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 today: date,
                 phase: .loaded(day: initialDay, activity: .settled),
                 sessionGeneration: generation,
-                cache: DiaryEntries.Cache().seed(date, value: initialDay)
-            )
+                cache: DiaryEntries.Cache().seed(date, value: initialDay),
+            ),
         ) {
             DiaryEntries()
         } withDependencies: {
@@ -443,7 +442,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             $0.cache = cache
             $0.phase = .loaded(
                 day: initialDay,
-                activity: .refreshing(requestDate: self.date, token: token)
+                activity: .refreshing(requestDate: self.date, token: token),
             )
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
@@ -460,11 +459,11 @@ final class DiaryEditorBridgeTests: XCTestCase {
         }
         await held.release(initialDay, at: 0)
         await store.receive(DiaryEntries.Action.diaryReceived(
-            generation: generation, requestDate: date, token: token, day: initialDay
+            generation: generation, requestDate: date, token: token, day: initialDay,
         )) {
             $0.completedFetchCount += 1
             $0.cache = $0.cache.settling(
-                self.date, token: token, result: .success(initialDay)
+                self.date, token: token, result: .success(initialDay),
             ) ?? $0.cache
             $0.phase = .loaded(day: initialDay, activity: .settled)
         }
@@ -489,11 +488,11 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 today: date,
                 phase: .loaded(
                     day: initialDay,
-                    activity: .refreshing(requestDate: date, token: staleToken)
+                    activity: .refreshing(requestDate: date, token: staleToken),
                 ),
                 sessionGeneration: generation,
-                cache: cache
-            )
+                cache: cache,
+            ),
         ) {
             DiaryEntries()
         } withDependencies: {
@@ -510,7 +509,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             generation: generation,
             requestDate: date,
             token: staleToken,
-            error: .cancelled
+            error: .cancelled,
         )) {
             $0.cache = $0.cache.invalidate(self.date)
             $0.phase = .loaded(day: initialDay, activity: .settled)
@@ -530,7 +529,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             $0.cache = refreshed
             $0.phase = .loaded(
                 day: initialDay,
-                activity: .refreshing(requestDate: self.date, token: freshToken)
+                activity: .refreshing(requestDate: self.date, token: freshToken),
             )
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
@@ -540,11 +539,11 @@ final class DiaryEditorBridgeTests: XCTestCase {
             return XCTFail("Expected the next refresh token to be in flight")
         }
         await store.receive(DiaryEntries.Action.diaryReceived(
-            generation: generation, requestDate: date, token: freshToken, day: initialDay
+            generation: generation, requestDate: date, token: freshToken, day: initialDay,
         )) {
             $0.completedFetchCount += 1
             $0.cache = $0.cache.settling(
-                self.date, token: freshToken, result: .success(initialDay)
+                self.date, token: freshToken, result: .success(initialDay),
             ) ?? $0.cache
             $0.phase = .loaded(day: initialDay, activity: .settled)
         }
@@ -565,24 +564,24 @@ final class DiaryEditorBridgeTests: XCTestCase {
             date: date,
             today: date,
             sessionGeneration: generation,
-            cache: DiaryEntries.Cache().seed(date, value: initialDay)
+            cache: DiaryEntries.Cache().seed(date, value: initialDay),
         )
         diary.phase = .loaded(day: initialDay, activity: .settled)
 
         let presentationID = UUID()
         let context = WindowCaptureContext(
             date: date, slot: .breakfast, accountID: "acct-1", generation: generation,
-            origin: .diary, presentationID: presentationID
+            origin: .diary, presentationID: presentationID,
         )
         var editor = FoodLogEntry.State(
             log: original, date: date, accountID: "acct-1",
-            sessionGeneration: generation, presentationID: presentationID
+            sessionGeneration: generation, presentationID: presentationID,
         )
         editor.amount = "200"
         let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
         let latest = DiaryLatest.State(
             destinationDate: date, today: date, sessionGeneration: generation,
-            phase: .idle(destinationDate: date)
+            phase: .idle(destinationDate: date),
         )
 
         let store = TestStore(
@@ -592,8 +591,8 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 sessionAccountID: "acct-1",
                 diary: DiaryDay.State(diary: diary, latest: latest),
                 destinationStack: [.logEditor(id: "log-1", context: context)],
-                logEditor: editor
-            )
+                logEditor: editor,
+            ),
         ) {
             WindowRoot()
         } withDependencies: {
@@ -608,28 +607,28 @@ final class DiaryEditorBridgeTests: XCTestCase {
             date: date,
             authoritativeDiaryLog: saved,
             notice: notice,
-            generation: generation
+            generation: generation,
         )))) {
             $0.logEditor = nil
             $0.destinationStack = []
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
             return delivery.generation == self.generation
                 && delivery.affectedDates == [self.date]
                 && delivery.logs.isEmpty
                 && delivery.editor == .saved(
-                    originalID: "log-1", date: self.date, log: saved, notice: notice
+                    originalID: "log-1", date: self.date, log: saved, notice: notice,
                 )
-        })
+        }
 
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .diary(screen) = action,
                   case let .latest(latestAction) = screen,
                   case let .invalidateCachedSuggestions(receivedGeneration) = latestAction
             else { return false }
             return receivedGeneration == self.generation
-        })
+        }
         await store.receive({ action in
             guard case let .diary(screen) = action,
                   case let .diary(child) = screen,
@@ -660,7 +659,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 && receivedDate == self.date && receivedNotice == notice
         }) {
             $0.diary.diary.pendingMutationNotice = DiaryEntries.PendingMutationNotice(
-                generation: self.generation, date: self.date, notice: notice
+                generation: self.generation, date: self.date, notice: notice,
             )
         }
         await store.receive({ action in
@@ -680,7 +679,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             $0.diary.diary.cache = cache
             $0.diary.diary.phase = .loaded(
                 day: updated,
-                activity: .refreshing(requestDate: self.date, token: token)
+                activity: .refreshing(requestDate: self.date, token: token),
             )
             $0.diary.diary.pendingGoalOverride = nil
             $0.diary.diary.pendingPrefsOverride = nil
@@ -715,13 +714,13 @@ final class DiaryEditorBridgeTests: XCTestCase {
             $0.diary.diary.completedFetchCount += 1
             $0.diary.diary.savedLogOverrides = [:]
             $0.diary.diary.cache = $0.diary.diary.cache.settling(
-                self.date, token: token, result: .success(authoritativeDay)
+                self.date, token: token, result: .success(authoritativeDay),
             ) ?? $0.diary.diary.cache
             $0.diary.diary.phase = .loaded(day: authoritativeDay, activity: .settled)
         }
         // The child DiaryEntries emits its notice-ready delegate first; the
         // composed DiaryDay then forwards the same notice upward.
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .diary(screen) = action,
                   case let .diary(child) = screen,
                   case let .delegate(delegate) = child,
@@ -729,15 +728,15 @@ final class DiaryEditorBridgeTests: XCTestCase {
             else { return false }
             return receivedGeneration == self.generation
                 && receivedDate == self.date && receivedNotice == notice
-        })
-        await store.receive({ action in
+        }
+        await store.receive { action in
             guard case let .diary(screen) = action,
                   case let .delegate(delegate) = screen,
                   case let .mutationNoticeReady(receivedGeneration, receivedDate, receivedNotice) = delegate
             else { return false }
             return receivedGeneration == self.generation
                 && receivedDate == self.date && receivedNotice == notice
-        })
+        }
         await store.receive({ action in
             guard case let .diary(screen) = action,
                   case let .diary(child) = screen,
@@ -771,7 +770,9 @@ private actor HeldDiaryFetch {
                 entries[index].continuation = continuation
                 let waiters = entryWaiters
                 entryWaiters.removeAll()
-                for waiter in waiters { waiter.resume() }
+                for waiter in waiters {
+                    waiter.resume()
+                }
             }
         } onCancel: {
             Task { await self.cancelEntry(at: index) }

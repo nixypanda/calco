@@ -29,7 +29,7 @@ public struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {
     public func lastUsed(
         for item: LogSubmissionItem,
         date: LocalDiaryDate,
-        mealSlot: MealSlot?
+        mealSlot: MealSlot?,
     ) async throws -> RecentLogItem? {
         do {
             let items = try await client.lastUsedItems(
@@ -37,8 +37,8 @@ public struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {
                     fromDate: date.addingDays(-30),
                     toDate: date,
                     mealSlot: mealSlot,
-                    items: [item]
-                )
+                    items: [item],
+                ),
             )
             return items.first { candidate in
                 LogSubmissionItem(logItem: candidate.item) == item
@@ -54,7 +54,7 @@ public struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {
             if let expectedBaseURL = request.baseURLString {
                 guard expectedBaseURL == client.configuration.baseURL.absoluteString else {
                     throw FoodDetailServiceError.failed(
-                        String(localized: "foodDetail.error.differentServer")
+                        String(localized: "foodDetail.error.differentServer"),
                     )
                 }
             }
@@ -67,7 +67,7 @@ public struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {
                 productID: request.foodID,
                 quantity: NutritionQuantity(amount: request.amount, unit: request.unit),
                 notes: request.notes,
-                idempotencyKey: request.idempotencyKey
+                idempotencyKey: request.idempotencyKey,
             )
             do {
                 body = try client.encodeBody(legacy)
@@ -82,7 +82,7 @@ public struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {
                 id: log.id,
                 date: log.logDate,
                 mealSlot: log.mealSlot,
-                replayed: statusCode == 200
+                replayed: statusCode == 200,
             )
         } catch {
             throw CalCoStoreMapping.foodLogSubmitError(from: error)

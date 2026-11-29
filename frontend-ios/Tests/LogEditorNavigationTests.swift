@@ -1,8 +1,7 @@
+@testable import CalCo
 import ComposableArchitecture
 import Foundation
 import XCTest
-
-@testable import CalCo
 
 /// Migration of the retired `AppShellCoordinator`-driven log-editor harness.
 /// The editor VM/dirty/back/row-switch/save/delete/unauthorized flows are now
@@ -24,13 +23,13 @@ final class LogEditorNavigationTests: XCTestCase {
             try? FileManager.default.removeItem(at: directory)
         }
         return LogSubmissionStore(
-            persistence: FileLogSubmissionPersistence(directoryURL: directory)
+            persistence: FileLogSubmissionPersistence(directoryURL: directory),
         )
     }
 
     private func seedUncertainSubmission(
         in store: LogSubmissionStore,
-        accountID: String
+        accountID: String,
     ) throws -> PendingLogSubmission {
         let prepared = try LogCreateRequestBuilder.prepare(
             foodID: "food-1",
@@ -42,20 +41,20 @@ final class LogEditorNavigationTests: XCTestCase {
             notes: "with milk",
             timeZoneIdentifier: "Asia/Kolkata",
             baseURL: baseURL,
-            idempotencyKey: UUID().uuidString.lowercased()
+            idempotencyKey: UUID().uuidString.lowercased(),
         )
         let entry = try store.reserve(
             accountID: accountID,
             foodName: "Oats",
             draft: prepared.draft,
             request: prepared.request,
-            body: prepared.body
+            body: prepared.body,
         )
         try store.markUncertain(
             id: entry.id,
             accountID: accountID,
             status: nil,
-            message: "offline"
+            message: "offline",
         )
         return try XCTUnwrap(store.entry(id: entry.id, accountID: accountID))
     }
@@ -92,14 +91,14 @@ final class LogEditorNavigationTests: XCTestCase {
 
         XCTAssertEqual(
             state.visiblePanes(for: .compact),
-            [VisiblePane(role: .detail, pane: .logEditor(logID: "log-1"))]
+            [VisiblePane(role: .detail, pane: .logEditor(logID: "log-1"))],
         )
         XCTAssertEqual(
             state.visiblePanes(for: .expanded),
             [
                 VisiblePane(role: .main, pane: .diary),
                 VisiblePane(role: .detail, pane: .logEditor(logID: "log-1")),
-            ]
+            ],
         )
     }
 
@@ -127,7 +126,7 @@ final class LogEditorNavigationTests: XCTestCase {
             accountID: "identity-1",
             foodID: "food-1",
             date: date,
-            reason: "session ended"
+            reason: "session ended",
         )
 
         let blocked = try XCTUnwrap(store.entry(id: matching.id, accountID: "identity-1"))
@@ -143,22 +142,22 @@ final class LogEditorNavigationTests: XCTestCase {
     private func makeLog() -> DiaryLog {
         DiaryLog(
             id: "log-1", mealSlot: .breakfast, title: "Oats", calories: 300,
-            quantity: NutritionQuantity(amount: "150", unit: "g"), notes: "with milk"
+            quantity: NutritionQuantity(amount: "150", unit: "g"), notes: "with milk",
         )
     }
 
     private func windowState(
         phase: FoodLogEntry.Phase = .editing,
-        amount: String = "150"
+        amount: String = "150",
     ) -> WindowRoot.State {
         let pid = UUID()
         let context = WindowCaptureContext(
             date: date, slot: nil, accountID: "acct-1", generation: 42,
-            origin: .diary, presentationID: pid
+            origin: .diary, presentationID: pid,
         )
         var editor = FoodLogEntry.State(
             log: makeLog(), date: date, accountID: "acct-1",
-            sessionGeneration: 42, presentationID: pid
+            sessionGeneration: 42, presentationID: pid,
         )
         editor.phase = phase
         editor.amount = amount
@@ -167,7 +166,7 @@ final class LogEditorNavigationTests: XCTestCase {
             today: date,
             sessionAccountID: "acct-1",
             destinationStack: [.logEditor(id: "log-1", context: context)],
-            logEditor: editor
+            logEditor: editor,
         )
     }
 
@@ -209,12 +208,14 @@ final class LogEditorNavigationTests: XCTestCase {
             $0.pendingEditorDiscard = nil
             $0.logEditor = nil
         }
-        await store.receive({ action in
-            if case .popDestinationToRoot = action { return true }
+        await store.receive { action in
+            if case .popDestinationToRoot = action {
+                return true
+            }
             return false
-        }, assert: {
+        } assert: {
             $0.destinationStack = []
-        })
+        }
     }
 
     /// Old `testDirtyRowSwitchDiscardsFirstEditorOnlyAfterConfirmation`:
@@ -234,14 +235,16 @@ final class LogEditorNavigationTests: XCTestCase {
             $0.pendingEditorDiscard = nil
             $0.logEditor = nil
         }
-        await store.receive({ action in
-            if case let .selectTab(tab) = action, tab == .search { return true }
+        await store.receive { action in
+            if case let .selectTab(tab) = action, tab == .search {
+                return true
+            }
             return false
-        }, assert: {
+        } assert: {
             $0.selectedTab = .search
             $0.destinationStack = []
             $0.presentation = nil
-        })
+        }
     }
 
     /// Old `testReselectingSameLogKeepsUnsavedEdits`: the identity-matched
@@ -256,7 +259,7 @@ final class LogEditorNavigationTests: XCTestCase {
         }
         let destination = WindowDestination.logEditor(
             id: "log-1",
-            context: capturedContext
+            context: capturedContext,
         )
 
         await store.send(.pushDestination(destination))
@@ -278,7 +281,7 @@ final class LogEditorNavigationTests: XCTestCase {
             let liveEditorID = try XCTUnwrap(before.destinationStack.first?.id)
             let newContext = WindowCaptureContext(
                 date: date, slot: nil, accountID: "acct-1", generation: 42,
-                origin: .diary, presentationID: UUID()
+                origin: .diary, presentationID: UUID(),
             )
 
             await store.send(.pushDestination(.logEditor(id: "log-2", context: newContext)))

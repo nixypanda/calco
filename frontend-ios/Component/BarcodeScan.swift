@@ -13,7 +13,7 @@ public struct BarcodeClient: Sendable {
     public static let unimplemented = Self(
         lookup: { _ in
             fatalError("Unimplemented: BarcodeClient.lookup")
-        }
+        },
     )
 }
 
@@ -45,7 +45,11 @@ public struct BarcodeScan: Sendable {
         }
 
         public var isBusy: Bool {
-            if case .lookingUp = lookup { true } else { false }
+            if case .lookingUp = lookup {
+                true
+            } else {
+                false
+            }
         }
     }
 
@@ -89,78 +93,78 @@ public struct BarcodeScan: Sendable {
     }
 
     func handle(_ state: inout State, action: Action) -> Effect<Action> {
-            switch action {
-            case .barcodeChanged(let raw):
-                let sanitized = BarcodeValidation.sanitizedInput(raw)
-                guard sanitized != state.barcodeInput else { return .none }
-                state.barcodeInput = sanitized
+        switch action {
+        case let .barcodeChanged(raw):
+            let sanitized = BarcodeValidation.sanitizedInput(raw)
+            guard sanitized != state.barcodeInput else { return .none }
+            state.barcodeInput = sanitized
+            state.lookup = .idle
+            return .cancel(id: CancelID.lookup)
+
+        case .lookupSubmitted:
+            return submitLookup(&state)
+
+        case .retrySubmitted:
+            guard !state.isBusy else { return .none }
+            return submitLookup(&state)
+
+        case .cancelLookup:
+            if case .lookingUp = state.lookup {
                 state.lookup = .idle
-                return .cancel(id: CancelID.lookup)
+            }
+            return .cancel(id: CancelID.lookup)
 
-            case .lookupSubmitted:
-                return submitLookup(&state)
-
-            case .retrySubmitted:
-                guard !state.isBusy else { return .none }
-                return submitLookup(&state)
-
-            case .cancelLookup:
-                if case .lookingUp = state.lookup {
-                    state.lookup = .idle
-                }
-                return .cancel(id: CancelID.lookup)
-
-            case let .lookupResponse(requestID, barcode, result):
-                guard case .lookingUp(let currentRequestID, let currentBarcode) = state.lookup,
-                      currentRequestID == requestID,
-                      currentBarcode == barcode
-                else {
-                    return .none
-                }
-
-                switch result {
-                case .success(let lookup):
-                    state.lookup = .found(lookup)
-                    return .none
-
-                case .failure(let error):
-                    if error.isCancelled {
-                        state.lookup = .idle
-                        return .none
-                    }
-                    if error.isUnauthorized {
-                        state.lookup = .failed(barcode: barcode, error: .unauthorized)
-                        return .send(.delegate(.sessionExpired(reason: .expired, generation: state.sessionGeneration)))
-                    }
-                    if case .notFound(let missingBarcode) = error {
-                        state.lookup = .notFound(barcode: missingBarcode)
-                        return .none
-                    }
-                    state.lookup = .failed(barcode: barcode, error: error)
-                    return .none
-                }
-
-            case .foundProductSelected:
-                guard case .found(let lookup) = state.lookup else { return .none }
-                return .send(.delegate(.selectedProduct(lookup, generation: state.sessionGeneration)))
-
-            case .createCustomFoodDraftSelected:
-                guard case .notFound(let barcode) = state.lookup else { return .none }
-                return .send(.delegate(.createCustomFoodDraft(BarcodeCustomFoodDraft(barcode: barcode), generation: state.sessionGeneration)))
-
-            case .delegate:
+        case let .lookupResponse(requestID, barcode, result):
+            guard case let .lookingUp(currentRequestID, currentBarcode) = state.lookup,
+                  currentRequestID == requestID,
+                  currentBarcode == barcode
+            else {
                 return .none
             }
+
+            switch result {
+            case let .success(lookup):
+                state.lookup = .found(lookup)
+                return .none
+
+            case let .failure(error):
+                if error.isCancelled {
+                    state.lookup = .idle
+                    return .none
+                }
+                if error.isUnauthorized {
+                    state.lookup = .failed(barcode: barcode, error: .unauthorized)
+                    return .send(.delegate(.sessionExpired(reason: .expired, generation: state.sessionGeneration)))
+                }
+                if case let .notFound(missingBarcode) = error {
+                    state.lookup = .notFound(barcode: missingBarcode)
+                    return .none
+                }
+                state.lookup = .failed(barcode: barcode, error: error)
+                return .none
+            }
+
+        case .foundProductSelected:
+            guard case let .found(lookup) = state.lookup else { return .none }
+            return .send(.delegate(.selectedProduct(lookup, generation: state.sessionGeneration)))
+
+        case .createCustomFoodDraftSelected:
+            guard case let .notFound(barcode) = state.lookup else { return .none }
+            return .send(.delegate(.createCustomFoodDraft(BarcodeCustomFoodDraft(barcode: barcode), generation: state.sessionGeneration)))
+
+        case .delegate:
+            return .none
+        }
     }
 
     private func submitLookup(_ state: inout State) -> Effect<Action> {
         let value = state.barcodeInput.trimmingCharacters(in: .whitespacesAndNewlines)
         switch BarcodeValidation.validated(value) {
-        case .failure(let validationError):
+        case let .failure(validationError):
             state.lookup = .invalid(validationError)
             return .cancel(id: CancelID.lookup)
 
-        case .success(let barcode):
+        case let .success(barcode):
             let requestID = uuid()
             state.lookup = .lookingUp(requestID: requestID, barcode: barcode)
             return .run { [barcodeClient, requestID, barcode] send in
@@ -182,17 +186,24 @@ public struct BarcodeScan: Sendable {
 
 private extension BarcodeServiceError {
     var isCancelled: Bool {
-        if case .cancelled = self { true } else { false }
+        if case .cancelled = self {
+            true
+        } else {
+            false
+        }
     }
 
     var isUnauthorized: Bool {
-        if case .unauthorized = self { true } else { false }
+        if case .unauthorized = self {
+            true
+        } else {
+            false
+        }
     }
 }
 
-
-extension BarcodeScan {
-    public struct Content: View {
+public extension BarcodeScan {
+    struct Content: View {
         private let store: StoreOf<BarcodeScan>
         @FocusState private var isFieldFocused: Bool
 
@@ -224,7 +235,7 @@ extension BarcodeScan {
         private var barcodeBinding: Binding<String> {
             Binding(
                 get: { store.barcodeInput },
-                set: { store.send(.barcodeChanged($0)) }
+                set: { store.send(.barcodeChanged($0)) },
             )
         }
 
@@ -263,7 +274,7 @@ extension BarcodeScan {
             case .idle:
                 EmptyView()
 
-            case .invalid(let error):
+            case let .invalid(error):
                 errorCard(message: error.message, canRetry: false)
 
             case .lookingUp:
@@ -279,13 +290,13 @@ extension BarcodeScan {
                 }
                 .accessibilityIdentifier("barcode.loading")
 
-            case .found(let lookup):
+            case let .found(lookup):
                 resultCard(lookup)
 
-            case .notFound(let barcode):
+            case let .notFound(barcode):
                 notFoundCard(barcode)
 
-            case .failed(_, let error):
+            case let .failed(_, error):
                 errorCard(message: error.message, canRetry: error.canRetry)
             }
         }
@@ -343,16 +354,15 @@ extension BarcodeScan {
             ].compactMap { entry -> String? in
                 let (code, amount, unit) = entry
                 guard let amount, !amount.isEmpty else { return nil }
-                let label: String
-                switch code {
+                let label = switch code {
                 case NutrientCodes.energyKcal:
-                    label = String(localized: "barcode.nutrient.energy")
+                    String(localized: "barcode.nutrient.energy")
                 case NutrientCodes.proteinG:
-                    label = String(localized: "barcode.nutrient.protein")
+                    String(localized: "barcode.nutrient.protein")
                 case NutrientCodes.carbsG:
-                    label = String(localized: "barcode.nutrient.carbs")
+                    String(localized: "barcode.nutrient.carbs")
                 default:
-                    label = String(localized: "barcode.nutrient.fat")
+                    String(localized: "barcode.nutrient.fat")
                 }
                 return "\(label) \(DisplayNumberFormat.decimal(amount)) \(unit)"
             }
@@ -367,7 +377,7 @@ extension BarcodeScan {
                 VStack(alignment: .leading, spacing: 10) {
                     Label(
                         String(localized: "barcode.notFound.title"),
-                        systemImage: "barcode"
+                        systemImage: "barcode",
                     )
                     .font(.headline)
                     Text(String(localized: "barcode.notFound.message"))
@@ -382,7 +392,7 @@ extension BarcodeScan {
                     } label: {
                         Label(
                             String(localized: "barcode.notFound.create"),
-                            systemImage: "square.and.pencil"
+                            systemImage: "square.and.pencil",
                         )
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -400,7 +410,7 @@ extension BarcodeScan {
                 VStack(alignment: .leading, spacing: 10) {
                     Label(
                         String(localized: "barcode.error.title"),
-                        systemImage: "exclamationmark.triangle"
+                        systemImage: "exclamationmark.triangle",
                     )
                     .font(.headline)
                     Text(message)
@@ -425,12 +435,12 @@ extension BarcodeScan {
 private struct BarcodeKeyboardModifier: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
-        content
-            .keyboardType(.numberPad)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
+            content
+                .keyboardType(.numberPad)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
         #else
-        content
+            content
         #endif
     }
 }

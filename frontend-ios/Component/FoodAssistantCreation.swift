@@ -22,7 +22,7 @@ public struct FoodAssistantCreation {
         case acceptedReviewedDraft(
             purpose: AssistantDraftPurpose,
             sessionGeneration: UInt64,
-            draft: AssistantReviewedDraft
+            draft: AssistantReviewedDraft,
         )
         case sessionExpired(generation: UInt64)
     }
@@ -42,13 +42,14 @@ public struct FoodAssistantCreation {
                 guard sessionGeneration == state.assistant.sessionGeneration,
                       purpose == state.assistant.purpose,
                       state.assistant.isDraftAccepted,
-                      state.assistant.reviewedDraft == draft else {
+                      state.assistant.reviewedDraft == draft
+                else {
                     return .none
                 }
                 return .send(.delegate(.acceptedReviewedDraft(
                     purpose: purpose,
                     sessionGeneration: sessionGeneration,
-                    draft: draft
+                    draft: draft,
                 )))
 
             case let .assistant(.delegate(.sessionExpired(generation))):

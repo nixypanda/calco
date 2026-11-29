@@ -124,6 +124,16 @@ From the repository root (inside `nix develop` as usual):
 | `just dev-frontend-ios LABEL` | Build Debug `CalCo`, install/launch on the chosen iPhone simulator |
 | `just dev-frontend-ipados LABEL` | Same on the chosen iPad simulator |
 | `just dev-frontend-macos` | Build Debug `CalCo` natively for macOS and open the app |
+| `just format-frontend-ios` | Format native Swift sources, including tests |
+| `just check-frontend-ios-format` | Check Swift formatting without changing files |
+
+Formatting uses [Nick Lockwood's SwiftFormat](https://github.com/nicklockwood/SwiftFormat),
+provided by the pinned Nix development shell, with its default style and cleanup
+rules. The root `.swiftformat` declares the Swift 6.3 compiler version and excludes
+`frontend-ios/build` so generated code and dependency checkouts are not formatted.
+`just format` includes native
+formatting; `just check` includes the native formatting check (not Xcode builds
+or native tests).
 
 Labels are exact, with no "closest model" fallback:
 
@@ -219,10 +229,19 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -project frontend-ios/CalCo.xcodeproj -scheme CalCo-E2E \
   -configuration Test -destination 'generic/platform=iOS Simulator' build
 
-# Unit tests
+# Unit tests (dedicated outputs, separate from dev-app builds)
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -project frontend-ios/CalCo.xcodeproj -scheme CalCo \
-  -configuration Debug -destination 'generic/platform=iOS Simulator' test
+  -configuration Debug \
+  -destination 'platform=iOS Simulator,name=iPhone 13 mini' \
+  -derivedDataPath frontend-ios/build/tests-ios \
+  -only-testing:CalCoTests test
+
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
+  -project frontend-ios/CalCo.xcodeproj -scheme CalCo \
+  -configuration Debug -destination 'platform=macOS,arch=arm64' \
+  -derivedDataPath frontend-ios/build/tests-macos \
+  -only-testing:CalCoTests test
 
 # Release build (HTTPS only; explicit CALCO_API_BASE_URL is mandatory)
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
@@ -264,6 +283,22 @@ These are upstream package diagnostics, not suppressed by the project. Keep the
 audited pins intact; changing that graph requires the macro audit described above.
 The API-base-URL validation phase intentionally runs on every build so build-setting
 overrides are always checked.
+
+If an incremental build fails signing an empty embedded `CalCoTests.xctest`
+bundle, or test linking reports missing TCA dependency symbols, retry with a
+fresh `-derivedDataPath` to rule out stale build products. Preserve the old
+outputs until the clean build passes; do not disable code signing or change
+package pins to work around a corrupt build cache.
+
+Keep unit-test outputs separate from app-only dev builds, as in the commands
+above. With this Xcode toolchain, switching one output directory between those
+actions can leave inconsistent static/dynamic package intermediates and cause
+the TCA dependency linker errors to recur.
+
+`Config/Common.xcconfig` supplies bundle-relative framework runtime search paths
+for both platforms and test bundles. These are needed when Xcode builds shared
+package dependencies as dynamic frameworks for hosted unit tests; build-directory
+paths alone are not accessible to the iOS Simulator app sandbox.
 
 ## Source layout and discovery
 

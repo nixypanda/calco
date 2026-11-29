@@ -9,7 +9,7 @@ public typealias LogSubmissionHandler = (
     _ drafts: [LogSubmissionDraft],
     _ itemNames: [String],
     _ summary: String,
-    _ completion: @escaping (LogSubmissionServiceResult) -> Void
+    _ completion: @escaping (LogSubmissionServiceResult) -> Void,
 ) -> Void
 
 public enum LogSubmissionServiceFailure: Error, Equatable, Sendable {
@@ -21,9 +21,9 @@ public enum LogSubmissionServiceFailure: Error, Equatable, Sendable {
     public var message: String {
         switch self {
         case .unauthorized:
-            return String(localized: "foodDetail.error.sessionExpired")
-        case .failed(let message), .uncertain(let message):
-            return message
+            String(localized: "foodDetail.error.sessionExpired")
+        case let .failed(message), let .uncertain(message):
+            message
         }
     }
 }
@@ -33,7 +33,7 @@ public enum LogSubmissionServiceResult: Equatable, Sendable {
     case failure(LogSubmissionServiceFailure)
 
     public var createdLogs: [FoodLog] {
-        guard case .success(let logs) = self else { return [] }
+        guard case let .success(logs) = self else { return [] }
         return logs
     }
 }
@@ -87,19 +87,19 @@ public struct CalCoLogSubmissionSender: LogSubmissionSending {
     public static func map(_ error: CalCoAPIError) -> LogSubmissionSendError {
         switch error {
         case .unauthorized:
-            return .unauthorized
+            .unauthorized
         case .rateLimited:
-            return .failed(Self.message(for: error))
+            .failed(message(for: error))
         case .timeout, .network, .invalidResponse, .decoding, .cancelled:
-            return .uncertain(Self.message(for: error))
-        case .badStatus(let status, _)
-            where status == 408 || status == 429 || (300..<400).contains(status)
-                || (500..<600).contains(status):
-            return .uncertain(Self.message(for: error))
-        case .badStatus(let status, _) where (400..<500).contains(status):
-            return .failed(Self.message(for: error))
+            .uncertain(message(for: error))
+        case let .badStatus(status, _)
+            where status == 408 || status == 429 || (300 ..< 400).contains(status)
+            || (500 ..< 600).contains(status):
+            .uncertain(Self.message(for: error))
+        case let .badStatus(status, _) where (400 ..< 500).contains(status):
+            .failed(Self.message(for: error))
         case .badStatus(_, _), .invalidURL, .encoding:
-            return .failed(Self.message(for: error))
+            .failed(message(for: error))
         }
     }
 
@@ -129,7 +129,7 @@ public final class LogSubmissionService {
 
     public init(
         sender: any LogSubmissionSending,
-        sessionContextProvider: LogSubmissionSessionContextProvider? = nil
+        sessionContextProvider: LogSubmissionSessionContextProvider? = nil,
     ) {
         self.sender = sender
         self.sessionContextProvider = sessionContextProvider
@@ -140,16 +140,16 @@ public final class LogSubmissionService {
     /// origin and no request is bound to a saved server.
     public func submit(
         accountID: String,
-        summary: String,
+        summary _: String,
         drafts: [LogSubmissionDraft],
-        itemNames: [String] = [],
+        itemNames _: [String] = [],
         baseURL _: URL? = nil,
-        generation: UInt64? = nil
+        generation: UInt64? = nil,
     ) async -> LogSubmissionServiceResult {
         guard Self.contextIsCurrent(
             accountID: accountID,
             generation: generation,
-            provider: sessionContextProvider
+            provider: sessionContextProvider,
         ) else {
             return .failure(.unauthorized)
         }
@@ -168,11 +168,11 @@ public final class LogSubmissionService {
             guard Self.contextIsCurrent(
                 accountID: accountID,
                 generation: generation,
-                provider: sessionContextProvider
+                provider: sessionContextProvider,
             ) else {
                 // The write may already have landed; do not retry it here.
                 return .failure(.uncertain(
-                    String(localized: "foodDetail.error.sessionExpired")
+                    String(localized: "foodDetail.error.sessionExpired"),
                 ))
             }
             return .success(logs)
@@ -180,9 +180,9 @@ public final class LogSubmissionService {
             switch error {
             case .unauthorized:
                 return .failure(.unauthorized)
-            case .failed(let message):
+            case let .failed(message):
                 return .failure(.failed(message))
-            case .uncertain(let message):
+            case let .uncertain(message):
                 return .failure(.uncertain(message))
             }
         } catch {
@@ -193,11 +193,12 @@ public final class LogSubmissionService {
     private static func contextIsCurrent(
         accountID: String,
         generation: UInt64?,
-        provider: LogSubmissionSessionContextProvider?
+        provider: LogSubmissionSessionContextProvider?,
     ) -> Bool {
         guard let provider else { return true }
         guard let current = provider(),
-              current.accountID == accountID else {
+              current.accountID == accountID
+        else {
             return false
         }
         if let generation, current.generation != generation {
@@ -209,15 +210,15 @@ public final class LogSubmissionService {
     private static func builderMessage(_ error: LogCreateRequestBuilderError) -> String {
         switch error {
         case .bodyTooLarge:
-            return String(localized: "foodDetail.error.notesTooLong")
+            String(localized: "foodDetail.error.notesTooLong")
         case .invalidKey, .invalidItem, .encoding:
-            return String(localized: "foodDetail.error.saveFailed")
+            String(localized: "foodDetail.error.saveFailed")
         }
     }
 }
 
 public enum LogSubmissionSummary {
-    public static func text(for drafts: [LogSubmissionDraft], names: [String]) -> String {
+    public static func text(for _: [LogSubmissionDraft], names: [String]) -> String {
         guard let first = names.first, !first.isEmpty else {
             return String(localized: "search.quickAdd")
         }
@@ -225,7 +226,7 @@ public enum LogSubmissionSummary {
         return String(
             format: String(localized: "search.batch.summary"),
             first,
-            names.count - 1
+            names.count - 1,
         )
     }
 }

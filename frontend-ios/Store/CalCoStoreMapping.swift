@@ -15,7 +15,7 @@ enum CalCoStoreMapping {
             notes: log.notes,
             brand: log.itemBrand,
             itemReference: log.itemReference,
-            logItem: LogSubmissionItem(logItem: log.item)
+            logItem: LogSubmissionItem(logItem: log.item),
         )
     }
 
@@ -24,7 +24,7 @@ enum CalCoStoreMapping {
             calorieTarget: goal.targets.calorieTarget,
             proteinTargetG: goal.targets.proteinTargetG,
             carbsTargetG: goal.targets.carbsTargetG,
-            fatTargetG: goal.targets.fatTargetG
+            fatTargetG: goal.targets.fatTargetG,
         )
     }
 
@@ -49,7 +49,7 @@ enum CalCoStoreMapping {
             return .networkUnavailable
         case .rateLimited:
             return .server("Too many requests. Please try again later.")
-        case .badStatus(_, let payload):
+        case let .badStatus(_, payload):
             return .server(nonEmpty(payload.message) ?? "The server could not complete the request.")
         case .invalidURL, .invalidResponse, .decoding, .encoding:
             return .unknown
@@ -64,7 +64,7 @@ enum CalCoStoreMapping {
             barcode: item.barcode,
             name: item.name,
             brand: item.brand,
-            categories: item.categories
+            categories: item.categories,
         )
     }
 
@@ -83,9 +83,9 @@ enum CalCoStoreMapping {
             return FoodSearchServiceError("Network unavailable. Check your connection and try again.")
         case .rateLimited:
             return FoodSearchServiceError("Too many requests. Please try again later.")
-        case .badStatus(_, let payload):
+        case let .badStatus(_, payload):
             return FoodSearchServiceError(
-                nonEmpty(payload.message) ?? "The server could not complete the request."
+                nonEmpty(payload.message) ?? "The server could not complete the request.",
             )
         case .invalidURL, .invalidResponse, .decoding, .encoding:
             return FoodSearchServiceError("The server response could not be read.")
@@ -104,13 +104,13 @@ enum CalCoStoreMapping {
                 FoodNutrient(
                     code: nutrient.code,
                     amountPer100g: nutrient.amountPer100g,
-                    unit: nutrient.unit
+                    unit: nutrient.unit,
                 )
             },
             servings: product.servings.map { serving in
                 FoodServing(unit: serving.unit, gramsPerUnit: serving.gramsPerUnit)
             },
-            allowedUnits: product.allowedUnits.map(foodUnit(from:))
+            allowedUnits: product.allowedUnits.map(foodUnit(from:)),
         )
     }
 
@@ -133,7 +133,7 @@ enum CalCoStoreMapping {
             return .failed("Network unavailable. Check your connection and try again.")
         case .rateLimited:
             return .failed("Too many requests. Please try again later.")
-        case .badStatus(_, let payload):
+        case let .badStatus(_, payload):
             return .failed(payload.message)
         case .invalidURL, .invalidResponse, .decoding, .encoding:
             return .failed("The server response could not be read.")
@@ -151,17 +151,17 @@ enum CalCoStoreMapping {
         switch apiError {
         case .unauthorized:
             return .unauthorized
-        case .rateLimited(let retryAfter):
+        case let .rateLimited(retryAfter):
             return .rateLimited(retryAfterSeconds: retryAfter)
-        case .badStatus(let statusCode, let payload):
+        case let .badStatus(statusCode, payload):
             let message = nonEmpty(payload.message)
                 ?? "The server could not complete the request."
             switch statusCode {
             case 409:
                 return .conflict(message)
-            case 408, 300..<400, 500...:
+            case 408, 300 ..< 400, 500...:
                 return .uncertain(message)
-            case 400..<500:
+            case 400 ..< 500:
                 return .failed(message)
             default:
                 return .uncertain(message)
