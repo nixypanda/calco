@@ -479,7 +479,7 @@ final class FoodDetailTests: XCTestCase {
                     state.submit = .uncertain(message)
                 case let .conflict(message):
                     state.submit = .conflict(message)
-                case let .rateLimited(_):
+                case .rateLimited:
                     state.submit = .rateLimited(String(localized: "foodDetail.error.rateLimited"))
                 case let .failed(message):
                     state.submit = .failed(message)

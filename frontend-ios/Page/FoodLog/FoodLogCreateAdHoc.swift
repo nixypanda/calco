@@ -218,7 +218,7 @@ public struct FoodLogCreateAdHoc {
             log: LibraryLogClient,
             isCurrent: @escaping RequestContextGuard
         ) -> Self {
-            func guardContext(_ context: RequestContext) async throws {
+            @Sendable func guardContext(_ context: RequestContext) async throws {
                 guard await isCurrent(context) else { throw RequestContextError.stale }
             }
             return Self(

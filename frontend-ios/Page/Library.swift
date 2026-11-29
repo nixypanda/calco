@@ -211,7 +211,7 @@ public struct Library {
             service: any LibraryServicing,
             isCurrent: @escaping RequestContextGuard
         ) -> Self {
-            func guardContext(_ context: RequestContext) async throws {
+            @Sendable func guardContext(_ context: RequestContext) async throws {
                 guard await isCurrent(context) else { throw RequestContextError.stale }
             }
             return Self(
@@ -339,47 +339,37 @@ public struct Library {
                 )))
 
             case let .detail(childAction):
-                guard var child = state.detail else { return .none }
-                let childEffect = CustomFoodShow().reduce(into: &child, action: childAction)
-                state.detail = child
+                guard state.detail != nil else { return .none }
                 switch childAction {
                 case let .delegate(.deleted(id, generation)):
-                    guard generation == state.sessionGeneration else { return childEffect.map(Action.detail) }
+                    guard generation == state.sessionGeneration else { return .none }
                     state.foods.removeAll { $0.id == id }
                     state.detail = nil
-                    return .merge(
-                        childEffect.map(Action.detail),
-                        .send(.delegate(.deleted(id: id, generation: generation)))
-                    )
+                    return .send(.delegate(.deleted(id: id, generation: generation)))
                 case let .delegate(.edit(id, generation)):
-                    guard generation == state.sessionGeneration else { return childEffect.map(Action.detail) }
-                    return .merge(
-                        childEffect.map(Action.detail),
-                        .send(.delegate(.openEditor(
-                            mode: .edit(id: id),
-                            date: state.logContext.date,
-                            slot: state.logContext.mealSlot,
-                            generation: generation,
-                            presentationID: uuid()
-                        )))
-                    )
+                    guard generation == state.sessionGeneration else { return .none }
+                    return .send(.delegate(.openEditor(
+                        mode: .edit(id: id),
+                        date: state.logContext.date,
+                        slot: state.logContext.mealSlot,
+                        generation: generation,
+                        presentationID: uuid()
+                    )))
                 case let .delegate(.sessionExpired(generation)):
-                    guard generation == state.sessionGeneration else { return childEffect.map(Action.detail) }
-                    return .merge(
-                        childEffect.map(Action.detail),
-                        .send(.delegate(.sessionExpired(generation: generation)))
-                    )
+                    guard generation == state.sessionGeneration else { return .none }
+                    return .send(.delegate(.sessionExpired(generation: generation)))
                 case .delegate:
                     break
                 default:
                     break
                 }
-                return childEffect.map(Action.detail)
+                return .none
 
             case .delegate:
                 return .none
             }
         }
+        .ifLet(\.detail, action: \.detail) { CustomFoodShow() }
     }
 }
 
@@ -507,7 +497,7 @@ extension Library {
                     set: { if !$0 { store.send(.detailDismissed) } }
                 )
             ) {
-                IfLetStore(store.scope(state: \.detail, action: \.detail)) { detailStore in
+                if let detailStore = store.scope(state: \.detail, action: \.detail) {
                     CustomFoodShow.Content(store: detailStore)
                 }
             }

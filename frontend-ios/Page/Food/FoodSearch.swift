@@ -2,6 +2,18 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
+/// Shared synchronous state transitions keep coordinated search intents atomic.
+/// Both each child's Reduce and this coordinator use these helpers; reducers
+/// themselves are only invoked by the store.
+protocol FoodSearchActionHandling<State, Action>: Reducer {
+    func handle(_ state: inout State, action: Action) -> Effect<Action>
+}
+
+extension FoodSearchQuery: FoodSearchActionHandling {}
+extension FoodSearchHistory: FoodSearchActionHandling {}
+extension FoodSearchQuickAdd: FoodSearchActionHandling {}
+extension BarcodeScan: FoodSearchActionHandling {}
+
 @Reducer
 public struct FoodSearch {
     public enum NavigationOrigin: Equatable, Sendable {
@@ -128,7 +140,7 @@ public struct FoodSearch {
                     child: \.quickAdd,
                     action: .quickAdd(item, quantity),
                     reducer: quickAddReducer,
-                    map: Action.quickAddFeature
+                    map: { .quickAddFeature($0) }
                 )
 
             case .selectCatalogResult(let id, let origin):
@@ -166,7 +178,7 @@ public struct FoodSearch {
                 child: \.catalog,
                 action: .queryChanged(query),
                 reducer: catalogReducer,
-                map: Action.catalog
+                map: { .catalog($0) }
             )
         )
 
@@ -177,7 +189,7 @@ public struct FoodSearch {
                     child: \.barcode,
                     action: .barcodeChanged(query),
                     reducer: barcodeReducer,
-                    map: Action.barcode
+                    map: { .barcode($0) }
                 )
             )
         } else {
@@ -187,7 +199,7 @@ public struct FoodSearch {
                     child: \.history,
                     action: .categoryQueryChanged(query),
                     reducer: historyReducer,
-                    map: Action.history
+                    map: { .history($0) }
                 )
             )
         }
@@ -202,7 +214,7 @@ public struct FoodSearch {
                 child: \.barcode,
                 action: .lookupSubmitted,
                 reducer: barcodeReducer,
-                map: Action.barcode
+                map: { .barcode($0) }
             )
         }
 
@@ -213,7 +225,7 @@ public struct FoodSearch {
                 child: \.catalog,
                 action: .searchSubmitted,
                 reducer: catalogReducer,
-                map: Action.catalog
+                map: { .catalog($0) }
             )
         )
         let query = state.catalog.query
@@ -223,7 +235,7 @@ public struct FoodSearch {
                 child: \.history,
                 action: .categoryQueryChanged(query),
                 reducer: historyReducer,
-                map: Action.history
+                map: { .history($0) }
             )
         )
         return .merge(effects)
@@ -242,7 +254,7 @@ public struct FoodSearch {
                     child: \.barcode,
                     action: .cancelLookup,
                     reducer: barcodeReducer,
-                    map: Action.barcode
+                    map: { .barcode($0) }
                 )
             )
         }
@@ -253,7 +265,7 @@ public struct FoodSearch {
                 child: \.catalog,
                 action: .scopeChanged(scope),
                 reducer: catalogReducer,
-                map: Action.catalog
+                map: { .catalog($0) }
             )
         )
 
@@ -264,7 +276,7 @@ public struct FoodSearch {
                     child: \.history,
                     action: .categoryQueryChanged(""),
                     reducer: historyReducer,
-                    map: Action.history
+                    map: { .history($0) }
                 )
             )
         } else {
@@ -275,7 +287,7 @@ public struct FoodSearch {
                     child: \.history,
                     action: .categoryQueryChanged(query),
                     reducer: historyReducer,
-                    map: Action.history
+                    map: { .history($0) }
                 )
             )
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -286,7 +298,7 @@ public struct FoodSearch {
                         child: \.history,
                         action: .loadRecents,
                         reducer: historyReducer,
-                        map: Action.history
+                        map: { .history($0) }
                     )
                 )
             }
@@ -312,7 +324,7 @@ public struct FoodSearch {
                 child: \.catalog,
                 action: .updateContext(date: date, mealSlot: mealSlot),
                 reducer: catalogReducer,
-                map: Action.catalog
+                map: { .catalog($0) }
             )
         )
         effects.append(
@@ -321,7 +333,7 @@ public struct FoodSearch {
                 child: \.history,
                 action: .contextChanged(date: date, mealSlot: mealSlot),
                 reducer: historyReducer,
-                map: Action.history
+                map: { .history($0) }
             )
         )
         effects.append(
@@ -330,7 +342,7 @@ public struct FoodSearch {
                 child: \.quickAdd,
                 action: .contextChanged(originDate: date, mealSlot: mealSlot),
                 reducer: quickAddReducer,
-                map: Action.quickAddFeature
+                map: { .quickAddFeature($0) }
             )
         )
 
@@ -341,7 +353,7 @@ public struct FoodSearch {
                     child: \.history,
                     action: .refreshRecents,
                     reducer: historyReducer,
-                    map: Action.history
+                    map: { .history($0) }
                 )
             )
         }
@@ -359,7 +371,7 @@ public struct FoodSearch {
             child: \.history,
             action: .loadRecents,
             reducer: historyReducer,
-            map: Action.history
+            map: { .history($0) }
         )
     }
 
@@ -372,7 +384,7 @@ public struct FoodSearch {
                 child: \.catalog,
                 action: .queryChanged(""),
                 reducer: catalogReducer,
-                map: Action.catalog
+                map: { .catalog($0) }
             )
         )
         effects.append(
@@ -381,7 +393,7 @@ public struct FoodSearch {
                 child: \.history,
                 action: .categoryQueryChanged(""),
                 reducer: historyReducer,
-                map: Action.history
+                map: { .history($0) }
             )
         )
 
@@ -392,7 +404,7 @@ public struct FoodSearch {
                     child: \.quickAdd,
                     action: .dismissMessage,
                     reducer: quickAddReducer,
-                    map: Action.quickAddFeature
+                    map: { .quickAddFeature($0) }
                 )
             )
         }
@@ -413,18 +425,18 @@ public struct FoodSearch {
         let trimmed = state.catalog.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = trimmed.isEmpty ? token : "\(trimmed) \(token)"
 
-        _ = catalogReducer.reduce(into: &state.catalog, action: .queryChanged(query))
-        let historyClearEffect = historyReducer.reduce(
-            into: &state.history,
+        _ = catalogReducer.handle(&state.catalog, action: .queryChanged(query))
+        let historyClearEffect = historyReducer.handle(
+            &state.history,
             action: .categoryQueryChanged("")
-        ).map(Action.history)
+        ).map { Action.history($0) }
 
         let searchEffect = run(
             &state,
             child: \.catalog,
             action: .searchSubmitted,
             reducer: catalogReducer,
-            map: Action.catalog
+            map: { .catalog($0) }
         )
 
         return .merge(historyClearEffect, searchEffect)
@@ -443,7 +455,7 @@ public struct FoodSearch {
             child: \.catalog,
             action: .selectResult(id: id),
             reducer: catalogReducer,
-            map: Action.catalog
+            map: { .catalog($0) }
         )
         .map { action in
             guard case .catalog(.delegate(.selectedFood(let selectedID, _, _, let delegateGeneration))) = action,
@@ -472,7 +484,7 @@ public struct FoodSearch {
             child: \.barcode,
             action: .foundProductSelected,
             reducer: barcodeReducer,
-            map: Action.barcode
+            map: { .barcode($0) }
         )
         .map { action in
             guard case .barcode(.delegate(.selectedProduct(let lookup, let delegateGeneration))) = action,
@@ -501,7 +513,7 @@ public struct FoodSearch {
             child: \.barcode,
             action: .createCustomFoodDraftSelected,
             reducer: barcodeReducer,
-            map: Action.barcode
+            map: { .barcode($0) }
         )
         .map { action in
             guard case .barcode(.delegate(.createCustomFoodDraft(let draft, let delegateGeneration))) = action,
@@ -557,7 +569,7 @@ public struct FoodSearch {
             child: \.catalog,
             action: action,
             reducer: catalogReducer,
-            map: Action.catalog
+            map: { .catalog($0) }
         )
 
         guard case .delegate(let delegate) = action else { return effect }
@@ -590,7 +602,7 @@ public struct FoodSearch {
             child: \.history,
             action: action,
             reducer: historyReducer,
-            map: Action.history
+            map: { .history($0) }
         )
 
         guard case .delegate(let delegate) = action else { return effect }
@@ -611,7 +623,7 @@ public struct FoodSearch {
             child: \.quickAdd,
             action: action,
             reducer: quickAddReducer,
-            map: Action.quickAddFeature
+            map: { .quickAddFeature($0) }
         )
 
         guard case .delegate(let delegate) = action else { return effect }
@@ -637,7 +649,7 @@ public struct FoodSearch {
                         child: \.history,
                         action: .refreshRecents,
                         reducer: historyReducer,
-                        map: Action.history
+                        map: { .history($0) }
                     )
                 )
             }
@@ -658,7 +670,7 @@ public struct FoodSearch {
             child: \.barcode,
             action: action,
             reducer: barcodeReducer,
-            map: Action.barcode
+            map: { .barcode($0) }
         )
 
         guard case .delegate(let delegate) = action else { return effect }
@@ -700,10 +712,10 @@ public struct FoodSearch {
         _ state: inout State,
         child: WritableKeyPath<State, ChildState>,
         action: ChildAction,
-        reducer: some Reducer<ChildState, ChildAction>,
-        map: @escaping (ChildAction) -> Action
+        reducer: some FoodSearchActionHandling<ChildState, ChildAction>,
+        map: @escaping @Sendable (ChildAction) -> Action
     ) -> Effect<Action> {
-        reducer.reduce(into: &state[keyPath: child], action: action).map(map)
+        reducer.handle(&state[keyPath: child], action: action).map(map)
     }
 }
 

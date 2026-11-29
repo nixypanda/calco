@@ -654,7 +654,7 @@ public struct DiarySettings {
 
             case .savePreferences:
                 guard state.canSavePreferences,
-                      case .loaded(let previous) = state.prefsPhase else { return .none }
+                      case .loaded = state.prefsPhase else { return .none }
                 guard !state.selectedSlots.isEmpty else {
                     state.prefsSave = .failed(String(localized: "settings.slots.error.empty"))
                     return .none

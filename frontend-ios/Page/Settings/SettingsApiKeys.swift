@@ -444,14 +444,7 @@ public struct SettingsApiKeys {
                 return .none
 
             case .clearOnDismiss:
-                Self.clearOwnedClipboardSecret(&state, client: client)
-                guard state.createdKey != nil || state.clipboardReceipt != nil else { return .none }
-                state.createdKey = nil
-                state.isSecretObscured = false
-                state.copyState = .idle
-                state.uncertainMetadataRefreshFailed = false
-                state.createState = .editing
-                state.activeCreateRequestID = nil
+                clearOnDismiss(&state)
                 return .none
 
             case let .accountChanged(newAccountID):
@@ -468,6 +461,18 @@ public struct SettingsApiKeys {
                 return .none
             }
         }
+    }
+
+    /// Synchronous cleanup shared with the parent before it removes this child.
+    func clearOnDismiss(_ state: inout State) {
+        Self.clearOwnedClipboardSecret(&state, client: client)
+        guard state.createdKey != nil || state.clipboardReceipt != nil else { return }
+        state.createdKey = nil
+        state.isSecretObscured = false
+        state.copyState = .idle
+        state.uncertainMetadataRefreshFailed = false
+        state.createState = .editing
+        state.activeCreateRequestID = nil
     }
 
     /// Pure identity comparison; live @MainActor authority is awaited in effects.

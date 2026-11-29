@@ -569,7 +569,7 @@ extension MealList {
                 .accessibilityIdentifier("meals.list.row.\(meal.id)")
                 .accessibilityHint(String(localized: "meals.list.openHint"))
 
-                if store.withState({ $0.canQuickAdd(meal) }) {
+                if store.state.canQuickAdd(meal) {
                     Button {
                         store.send(.quickAdd(mealID: meal.id, portion: nil))
                     } label: {

@@ -104,7 +104,10 @@ public struct FoodSearchQuickAdd {
     public init() {}
 
     public var body: some Reducer<State, Action> {
-        Reduce { state, action in
+        Reduce { state, action in handle(&state, action: action) }
+    }
+
+    func handle(_ state: inout State, action: Action) -> Effect<Action> {
             switch action {
             case let .quickAdd(item, quantity):
                 guard !item.id.isEmpty else { return .none }
@@ -209,7 +212,6 @@ public struct FoodSearchQuickAdd {
             case .delegate:
                 return .none
             }
-        }
     }
 }
 

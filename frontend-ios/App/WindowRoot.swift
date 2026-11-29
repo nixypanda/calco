@@ -270,13 +270,13 @@ public struct WindowRoot {
     @Dependency(\.logSubmissionStore) var logSubmissionStore
 
     /// Runs the account child's cleanup synchronously BEFORE the parent removes
-    /// it, so an owned clipboard receipt cannot outlive the child. The effect
-    /// carries its own captured receipt and is not cancelled by child removal.
+    /// it, so an owned clipboard receipt cannot outlive the child. The clipboard
+    /// adapter captures its receipt before child removal.
     private static func clearAccountSettingsClipboard(_ state: inout State) -> Effect<Action> {
         guard var child = state.accountSettings else { return .none }
-        let effect = SettingsApiKeys().reduce(into: &child, action: .clearOnDismiss)
+        SettingsApiKeys().clearOnDismiss(&child)
         state.accountSettings = child
-        return effect.map(Action.accountSettings)
+        return .none
     }
 
     /// The single owner of the Search *entry* context. Every production route

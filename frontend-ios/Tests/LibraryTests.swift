@@ -184,11 +184,11 @@ final class LibraryTests: XCTestCase {
 
     func testRefreshFailureKeepsExistingRowsAndShowsRefreshError() async throws {
         let first = LibraryTestFixtures.food(id: "a", name: "Almonds")
-        var attempts = 0
+        let attempts = LockIsolated(0)
         let client = Library.Client(
             list: { _ in
-                attempts += 1
-                if attempts == 1 { return [first] }
+                let attempt = attempts.withValue { $0 += 1; return $0 }
+                if attempt == 1 { return [first] }
                 throw CustomFoodServiceError.failed("offline")
             },
             customFood: { _, _ in first },
@@ -244,10 +244,10 @@ final class LibraryTests: XCTestCase {
 
     func testUncertainDeleteConsultsAuthoritativeListBeforeSuccess() async throws {
         let food = LibraryTestFixtures.food(id: "food-x", name: "Oats")
-        var listCalls = 0
+        let listCalls = LockIsolated(0)
         let client = Library.Client(
             list: { _ in
-                listCalls += 1
+                listCalls.withValue { $0 += 1 }
                 // First call is the authoritative check after uncertain DELETE.
                 return []
             },
@@ -302,7 +302,7 @@ final class LibraryTests: XCTestCase {
         }
         await store.receive(.delegate(.deleted(id: "food-x", generation: generation)))
 
-        XCTAssertEqual(listCalls, 1)
+        XCTAssertEqual(listCalls.value, 1)
         XCTAssertNil(store.state.detail)
     }
 
@@ -310,11 +310,11 @@ final class LibraryTests: XCTestCase {
     /// the food and sends no DELETE. The explicit confirm sends exactly one.
     func testDeleteRequiresExplicitConfirmationBeforeAnyRequest() async throws {
         let food = LibraryTestFixtures.food(id: "food-y", name: "Oats")
-        var deleteCalls = 0
+        let deleteCalls = LockIsolated(0)
         let client = Library.Client(
             list: { _ in [food] },
             customFood: { _, _ in food },
-            delete: { _, _ in deleteCalls += 1 }
+            delete: { _, _ in deleteCalls.withValue { $0 += 1 } }
         )
         let store = makeStore(client: client)
         await load(store, requestID: UUID(0))
@@ -329,14 +329,14 @@ final class LibraryTests: XCTestCase {
         await store.send(.detail(.delete)) {
             $0.detail?.deletePhase = .confirming
         }
-        XCTAssertEqual(deleteCalls, 0)
+        XCTAssertEqual(deleteCalls.value, 0)
         XCTAssertEqual(store.state.foods.map(\.id), ["food-y"])
         XCTAssertTrue(store.state.detail?.isConfirmingDelete ?? false)
 
         await store.send(.detail(.cancelDelete)) {
             $0.detail?.deletePhase = .idle
         }
-        XCTAssertEqual(deleteCalls, 0)
+        XCTAssertEqual(deleteCalls.value, 0)
         XCTAssertEqual(store.state.detail?.food?.id, "food-y")
 
         await store.send(.detail(.delete)) {
@@ -346,7 +346,7 @@ final class LibraryTests: XCTestCase {
             $0.detail?.deletePhase = .deleting
             $0.detail?.deleteRequestID = UUID(3)
         }
-        XCTAssertEqual(deleteCalls, 1)
+        XCTAssertEqual(deleteCalls.value, 1)
 
         await store.receive(.detail(.deleteCompleted(
             requestID: UUID(3), context: detailContext, generation: generation,
@@ -360,20 +360,20 @@ final class LibraryTests: XCTestCase {
             $0.foods = []
         }
         await store.receive(.delegate(.deleted(id: "food-y", generation: generation)))
-        XCTAssertEqual(deleteCalls, 1)
+        XCTAssertEqual(deleteCalls.value, 1)
     }
 
     /// A failed DELETE keeps its message; clearing it requires another explicit
     /// confirmation before the single retry is issued.
     func testDeleteFailureClearsThenRequiresReconfirmBeforeRetry() async throws {
         let food = LibraryTestFixtures.food(id: "food-z", name: "Rice")
-        var deleteCalls = 0
+        let deleteCalls = LockIsolated(0)
         let client = Library.Client(
             list: { _ in [] },
             customFood: { _, _ in food },
             delete: { _, _ in
-                deleteCalls += 1
-                if deleteCalls == 1 { throw CustomFoodServiceError.failed("boom") }
+                let attempt = deleteCalls.withValue { $0 += 1; return $0 }
+                if attempt == 1 { throw CustomFoodServiceError.failed("boom") }
             }
         )
         let store = makeStore(client: client)
@@ -398,7 +398,7 @@ final class LibraryTests: XCTestCase {
             $0.detail?.deleteRequestID = nil
             $0.detail?.deletePhase = .failed("boom")
         }
-        XCTAssertEqual(deleteCalls, 1)
+        XCTAssertEqual(deleteCalls.value, 1)
         XCTAssertEqual(store.state.detail?.deleteErrorMessage, "boom")
 
         await store.send(.detail(.clearDeleteError)) {
@@ -411,7 +411,7 @@ final class LibraryTests: XCTestCase {
             $0.detail?.deletePhase = .deleting
             $0.detail?.deleteRequestID = UUID(3)
         }
-        XCTAssertEqual(deleteCalls, 2)
+        XCTAssertEqual(deleteCalls.value, 2)
         await store.receive(.detail(.deleteCompleted(
             requestID: UUID(3), context: detailContext, generation: generation,
             result: .success(LibraryDeleteSucceeded())
@@ -468,7 +468,7 @@ final class LibraryTests: XCTestCase {
         }
         // RAW success: the child is still busy. Its queued delegates cannot be
         // interleaved with another `send` in TestStore, so the dismissal
-        // rejection at this exact state is covered by the direct reducer test
+        // rejection at this exact state is covered by the seeded-state test
         // below; here we only assert the latch before draining the delegates.
         XCTAssertTrue(store.state.detail?.isDeleting ?? false)
         XCTAssertEqual(store.state.foods.map(\.id), ["food-g"])
@@ -482,10 +482,10 @@ final class LibraryTests: XCTestCase {
         XCTAssertNil(store.state.detail)
     }
 
-    /// Direct reducer transition for the RAW-success state: TestStore queues
+    /// Seeded transition for the RAW-success state: TestStore queues
     /// the child/parent delegates as soon as the terminal action is received,
     /// so a second `send` cannot be interleaved there. No transport is involved.
-    func testDetailDismissedAfterRawDeleteSuccessIsRejected() {
+    func testDetailDismissedAfterRawDeleteSuccessIsRejected() async {
         let food = LibraryTestFixtures.food(id: "food-raw", name: "Beans")
         var state = Library.State(
             accountID: accountID, generation: generation,
@@ -501,19 +501,20 @@ final class LibraryTests: XCTestCase {
         detail.deleteRequestID = nil // RAW success already consumed the request
         state.detail = detail
 
-        _ = Library().reduce(into: &state, action: .detailDismissed)
+        let store = TestStore(initialState: state) { Library() }
+        await store.send(.detailDismissed)
 
-        XCTAssertNotNil(state.detail, "Dismissal after RAW success must not remove the child")
-        XCTAssertTrue(state.detail?.isDeleting ?? false)
-        XCTAssertEqual(state.foods.map(\.id), ["food-raw"])
+        XCTAssertNotNil(store.state.detail, "Dismissal after RAW success must not remove the child")
+        XCTAssertTrue(store.state.detail?.isDeleting ?? false)
+        XCTAssertEqual(store.state.foods.map(\.id), ["food-raw"])
     }
 
     /// Old create contract: a blank required macro still blocks Save; only
     /// after the user enters the four known values does a single POST carry
     /// exactly those amounts. No value is invented on load.
     func testBlankRequiredNutrientsBlockCreateThenEnteredValuesPostOnce() async throws {
-        var createCount = 0
-        var capturedRequest: CustomFoodWriteRequest?
+        let createCount = LockIsolated(0)
+        let capturedRequest = LockIsolated<CustomFoodWriteRequest?>(nil)
         let context = RequestContext(
             accountID: accountID, generation: generation, presentationID: presentationID
         )
@@ -531,8 +532,8 @@ final class LibraryTests: XCTestCase {
                 definitions: { _ in LibraryTestFixtures.definitions },
                 customFood: { _, _ in throw CustomFoodServiceError.notFound("unexpected") },
                 create: { _, request in
-                    createCount += 1
-                    capturedRequest = request
+                    createCount.withValue { $0 += 1 }
+                    capturedRequest.withValue { $0 = request }
                     return "food-created"
                 },
                 update: { _, id, _ in id }
@@ -581,7 +582,7 @@ final class LibraryTests: XCTestCase {
             $0.hasAttemptedSubmit = true
             $0.submitError = blankError
         }
-        XCTAssertEqual(createCount, 0, "A blank create form must not issue a POST.")
+        XCTAssertEqual(createCount.value, 0, "A blank create form must not issue a POST.")
 
         for (code, amount) in [("ENERGY_KCAL", "100"), ("PROTEIN_G", "4"),
                                ("CARBS_G", "10"), ("FAT_G", "2")] {
@@ -610,8 +611,8 @@ final class LibraryTests: XCTestCase {
             id: "food-created", generation: generation, presentationID: presentationID
         )))
 
-        XCTAssertEqual(createCount, 1)
-        let request = try XCTUnwrap(capturedRequest)
+        XCTAssertEqual(createCount.value, 1)
+        let request = try XCTUnwrap(capturedRequest.value)
         XCTAssertEqual(request.name, "Manual QA Food")
         let amounts = Dictionary(uniqueKeysWithValues: request.nutrients.map {
             ($0.code, $0.amountPer100g)

@@ -85,7 +85,10 @@ public struct BarcodeScan: Sendable {
     public init() {}
 
     public var body: some ReducerOf<Self> {
-        Reduce { state, action in
+        Reduce { state, action in handle(&state, action: action) }
+    }
+
+    func handle(_ state: inout State, action: Action) -> Effect<Action> {
             switch action {
             case .barcodeChanged(let raw):
                 let sanitized = BarcodeValidation.sanitizedInput(raw)
@@ -148,7 +151,6 @@ public struct BarcodeScan: Sendable {
             case .delegate:
                 return .none
             }
-        }
     }
 
     private func submitLookup(_ state: inout State) -> Effect<Action> {

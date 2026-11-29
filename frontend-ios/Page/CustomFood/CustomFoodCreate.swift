@@ -88,9 +88,7 @@ public struct CustomFoodCreate {
         Reduce { state, action in
             switch action {
             case let .assistant(childAction):
-                guard var child = state.assistant else { return .none }
-                let childEffect = FoodAssistantCreation().reduce(into: &child, action: childAction)
-                state.assistant = child
+                guard let child = state.assistant else { return .none }
                 switch childAction {
                 case let .delegate(.acceptedReviewedDraft(purpose, generation, draft)):
                     guard generation == state.sessionGeneration,
@@ -98,7 +96,7 @@ public struct CustomFoodCreate {
                           child.assistant.isDraftAccepted,
                           child.assistant.reviewedDraft == draft,
                           state.acceptedDraft != draft else {
-                        return childEffect.map(Action.assistant)
+                        return .none
                     }
                     state.acceptedDraft = draft
                     switch purpose {
@@ -121,35 +119,29 @@ public struct CustomFoodCreate {
                         )
                     }
                     state.isReviewPresented = true
-                    return childEffect.map(Action.assistant)
+                    return .none
 
                 case let .delegate(.sessionExpired(generation)):
                     guard generation == state.sessionGeneration else {
-                        return childEffect.map(Action.assistant)
+                        return .none
                     }
-                    return .merge(
-                        childEffect.map(Action.assistant),
-                        .send(.delegate(.sessionExpired(generation: generation)))
-                    )
+                    return .send(.delegate(.sessionExpired(generation: generation)))
                 case .delegate:
                     break
                 default:
                     break
                 }
-                return childEffect.map(Action.assistant)
+                return .none
 
             case let .editor(childAction):
-                guard var child = state.editor else { return .none }
-                let childEffect = FoodEditor().reduce(into: &child, action: childAction)
-                state.editor = child
+                guard state.editor != nil else { return .none }
                 switch childAction {
                 case let .delegate(.saved(id, generation, presentationID)):
                     guard generation == state.sessionGeneration,
                           presentationID == state.presentationID else {
-                        return childEffect.map(Action.editor)
+                        return .none
                     }
                     return .concatenate(
-                        childEffect.map(Action.editor),
                         .send(.delegate(.foodSaved(
                             id: id, generation: generation,
                             presentationID: presentationID
@@ -160,31 +152,25 @@ public struct CustomFoodCreate {
                     )
                 case let .delegate(.sessionExpired(generation)):
                     guard generation == state.sessionGeneration else {
-                        return childEffect.map(Action.editor)
+                        return .none
                     }
-                    return .merge(
-                        childEffect.map(Action.editor),
-                        .send(.delegate(.sessionExpired(generation: generation)))
-                    )
+                    return .send(.delegate(.sessionExpired(generation: generation)))
                 case .delegate:
                     break
                 default:
                     break
                 }
-                return childEffect.map(Action.editor)
+                return .none
 
             case let .adHoc(childAction):
-                guard var child = state.adHoc else { return .none }
-                let childEffect = FoodLogCreateAdHoc().reduce(into: &child, action: childAction)
-                state.adHoc = child
+                guard state.adHoc != nil else { return .none }
                 switch childAction {
                 case let .delegate(.logged(event)):
                     guard event.generation == state.sessionGeneration,
                           event.accountID == state.accountID else {
-                        return childEffect.map(Action.adHoc)
+                        return .none
                     }
                     return .merge(
-                        childEffect.map(Action.adHoc),
                         .send(.delegate(.logged(event: event))),
                         .send(.delegate(.finished(
                             generation: event.generation, presentationID: state.presentationID
@@ -192,18 +178,15 @@ public struct CustomFoodCreate {
                     )
                 case let .delegate(.sessionExpired(generation)):
                     guard generation == state.sessionGeneration else {
-                        return childEffect.map(Action.adHoc)
+                        return .none
                     }
-                    return .merge(
-                        childEffect.map(Action.adHoc),
-                        .send(.delegate(.sessionExpired(generation: generation)))
-                    )
+                    return .send(.delegate(.sessionExpired(generation: generation)))
                 case .delegate:
                     break
                 default:
                     break
                 }
-                return childEffect.map(Action.adHoc)
+                return .none
 
             case let .reviewPresentedChanged(presented):
                 state.isReviewPresented = presented
@@ -213,6 +196,9 @@ public struct CustomFoodCreate {
                 return .none
             }
         }
+        .ifLet(\.assistant, action: \.assistant) { FoodAssistantCreation() }
+        .ifLet(\.editor, action: \.editor) { FoodEditor() }
+        .ifLet(\.adHoc, action: \.adHoc) { FoodLogCreateAdHoc() }
     }
 }
 
@@ -224,7 +210,7 @@ extension CustomFoodCreate {
             Group {
                 switch store.entry {
                 case .assistant:
-                    IfLetStore(store.scope(state: \.assistant, action: \.assistant)) { hostStore in
+                    if let hostStore = store.scope(state: \.assistant, action: \.assistant) {
                         AssistantCreationPage(
                             store: hostStore.scope(state: \.assistant, action: \.assistant),
                             onDiscard: { store.send(.delegate(.finished(
@@ -234,7 +220,7 @@ extension CustomFoodCreate {
                         )
                     }
                 case .barcode:
-                    IfLetStore(store.scope(state: \.editor, action: \.editor)) { editorStore in
+                    if let editorStore = store.scope(state: \.editor, action: \.editor) {
                         FoodEditor.Content(store: editorStore)
                     }
                 }
@@ -251,12 +237,10 @@ extension CustomFoodCreate {
 
         @ViewBuilder
         private var reviewPage: some View {
-            IfLetStore(store.scope(state: \.editor, action: \.editor)) { editorStore in
+            if let editorStore = store.scope(state: \.editor, action: \.editor) {
                 FoodEditor.Content(store: editorStore)
-            } else: {
-                IfLetStore(store.scope(state: \.adHoc, action: \.adHoc)) { adHocStore in
-                    FoodLogCreateAdHoc.Content(store: adHocStore)
-                }
+            } else if let adHocStore = store.scope(state: \.adHoc, action: \.adHoc) {
+                FoodLogCreateAdHoc.Content(store: adHocStore)
             }
         }
     }

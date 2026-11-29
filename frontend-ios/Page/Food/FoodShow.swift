@@ -247,7 +247,7 @@ public struct FoodShow {
             service: any FoodDetailServicing,
             isCurrent: @escaping RequestContextGuard
         ) -> Self {
-            func guardContext(_ context: RequestContext) async throws {
+            @Sendable func guardContext(_ context: RequestContext) async throws {
                 guard await isCurrent(context) else { throw RequestContextError.stale }
             }
             return Self(
@@ -1174,8 +1174,11 @@ private enum FoodDetailClientKey: DependencyKey {
 }
 
 private enum FoodDetailJournalClientKey: DependencyKey {
-    static let liveValue: FoodShow.JournalClient = .live(store: .shared)
-    static let testValue: FoodShow.JournalClient = .live(store: .shared)
+    // This synchronous journal seam is consumed by main-actor Store reductions.
+    static var liveValue: FoodShow.JournalClient {
+        MainActor.assumeIsolated { .live(store: .shared) }
+    }
+    static var testValue: FoodShow.JournalClient { liveValue }
 }
 
 

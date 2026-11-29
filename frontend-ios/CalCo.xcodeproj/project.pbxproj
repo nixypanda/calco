@@ -351,6 +351,7 @@
 /* Begin PBXShellScriptBuildPhase section */
 		1A0000000000000000000080 /* Validate Release API base URL */ = {
 			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = (
 			);

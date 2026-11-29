@@ -181,11 +181,11 @@ public struct FoodAssistant {
 
     public var body: some Reducer<State, Action> {
         Reduce { state, action in
-            self.reduce(into: &state, action: action)
+            self.handle(&state, action: action)
         }
     }
 
-    public func reduce(into state: inout State, action: Action) -> Effect<Action> {
+    private func handle(_ state: inout State, action: Action) -> Effect<Action> {
         switch action {
             case .loadStatus:
                 if case .loading = state.status { return .none }
@@ -540,7 +540,6 @@ public struct FoodAssistant {
                     )
                 }
 
-                let cancelRequest = true
                 let cancelStatus: Bool
                 if case .loading = state.status {
                     cancelStatus = true

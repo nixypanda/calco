@@ -263,7 +263,7 @@ final class MealsTests: XCTestCase {
         withDelete.path.append(.detail(deletingDetail))
         XCTAssertTrue(withDelete.isWriteInFlight)
 
-        var idleDetail = MealShow.State(context: context, mealID: "meal-1")
+        let idleDetail = MealShow.State(context: context, mealID: "meal-1")
         var withIdleDetail = MealFlow.State(context: context)
         withIdleDetail.path.append(.detail(idleDetail))
         XCTAssertFalse(withIdleDetail.isWriteInFlight)

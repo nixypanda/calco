@@ -126,7 +126,7 @@ public struct FoodEditor {
             service: any LibraryServicing,
             isCurrent: @escaping RequestContextGuard
         ) -> Self {
-            func guardContext(_ context: RequestContext) async throws {
+            @Sendable func guardContext(_ context: RequestContext) async throws {
                 guard await isCurrent(context) else { throw RequestContextError.stale }
             }
             return Self(
@@ -315,7 +315,7 @@ public struct FoodEditor {
                     if case .unauthorized = failure {
                         return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
                     }
-                    if case let .uncertain(message) = failure, state.mode.isCreate {
+                    if case .uncertain = failure, state.mode.isCreate {
                         state.submitError = String(
                             localized: "library.editor.create.uncertain",
                             defaultValue: "CalCo couldn't confirm whether this food was saved. Check the library before trying again."

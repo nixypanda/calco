@@ -11,7 +11,7 @@ import SwiftUI
 @Reducer
 public struct MealForm {
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public let context: MealsCaptureContext
         public let mode: MealEditorMode
 

@@ -138,7 +138,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
     /// Old bridge assertion: a retained completion from a replaced editor
     /// cannot mutate a newer session/date.
     func testStaleCompletionCannotMutateNewerState() async {
-        var cache = DiaryEntries.Cache().reset()
+        let cache = DiaryEntries.Cache().reset()
         guard let (inFlight, token) = cache.request(date) else {
             return XCTFail("Expected a fresh request token")
         }
@@ -168,7 +168,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
     /// The notice is queued on the reducer but must not be displayed until the
     /// authoritative GET for that date actually settles.
     func testMutationNoticeWaitsForAuthoritativeReadCompletion() async {
-        var cache = DiaryEntries.Cache().reset()
+        let cache = DiaryEntries.Cache().reset()
         guard let (inFlight, token) = cache.request(date) else {
             return XCTFail("Expected a fresh request token")
         }
@@ -211,7 +211,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
     /// A changed date or generation before the read settles must retire the
     /// held notice rather than showing it on the wrong screen/session.
     func testMutationNoticeReadyIsRecheckedAfterRead() async {
-        var cache = DiaryEntries.Cache().reset()
+        let cache = DiaryEntries.Cache().reset()
         guard let (inFlight, token) = cache.request(date) else {
             return XCTFail("Expected a fresh request token")
         }

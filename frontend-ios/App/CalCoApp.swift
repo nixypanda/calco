@@ -8,6 +8,7 @@
 //  error instead of launching without a usable backend.
 //
 
+import AppIntents
 import SwiftUI
 
 /// App-wide authentication and cookie authority. Every window uses this one

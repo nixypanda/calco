@@ -149,7 +149,10 @@ public struct FoodSearchQuery {
     private static let debounceNanoseconds: UInt64 = 300_000_000
 
     public var body: some Reducer<State, Action> {
-        Reduce { state, action in
+        Reduce { state, action in handle(&state, action: action) }
+    }
+
+    func handle(_ state: inout State, action: Action) -> Effect<Action> {
             switch action {
             case .queryChanged(let newQuery):
                 let trimmed = newQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -441,6 +444,5 @@ public struct FoodSearchQuery {
             case .delegate:
                 return .none
             }
-        }
     }
 }

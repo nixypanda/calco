@@ -11,9 +11,20 @@ import SwiftUI
 public enum MealsPath {
     case detail(MealShow)
     case editor(MealForm)
+
+    // Use CasePathable's Sendable closure-based paths instead of the reducer
+    // macro's enum-constructor function references.
+    @CasePathable
+    @dynamicMemberLookup
+    public enum CaseScope: ComposableArchitecture._CaseScopeProtocol {
+        case detail(StoreOf<MealShow>)
+        case editor(StoreOf<MealForm>)
+    }
 }
 
 extension MealsPath.State: Equatable {}
+extension MealsPath.State: Sendable {}
+extension MealsPath.Action: Sendable {}
 
 @Reducer
 public struct MealFlow {
@@ -107,7 +118,7 @@ public struct MealFlow {
                     presentationID: state.context.id
                 )))
 
-            case let .list(.delegate(.openDetail(mealID, context, generation, presentationID))):
+            case let .list(.delegate(.openDetail(mealID, _, generation, presentationID))):
                 guard Self.isAuthorized(state, generation: generation, presentationID: presentationID) else {
                     return .none
                 }
@@ -117,7 +128,7 @@ public struct MealFlow {
                 )))
                 return .none
 
-            case let .list(.delegate(.openEditor(id, name, context, generation, presentationID))):
+            case let .list(.delegate(.openEditor(id, _, _, generation, presentationID))):
                 guard Self.isAuthorized(state, generation: generation, presentationID: presentationID) else {
                     return .none
                 }
@@ -145,7 +156,7 @@ public struct MealFlow {
                     generation: generation, presentationID: presentationID
                 )))
 
-            case let .path(.element(id: _, action: .detail(.delegate(.edit(meal, context, generation, presentationID))))):
+            case let .path(.element(id: _, action: .detail(.delegate(.edit(meal, _, generation, presentationID))))):
                 guard Self.isAuthorized(state, generation: generation, presentationID: presentationID) else {
                     return .none
                 }

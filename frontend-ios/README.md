@@ -254,6 +254,17 @@ signing team; set `DEVELOPMENT_TEAM` in Xcode or pass
 `DEVELOPMENT_TEAM=XXXXXXXXXX` to `xcodebuild`. Simulator and macOS builds need
 no team.
 
+### Build warnings
+
+App and unit-test sources are warning-free with the pinned Xcode toolchain.
+A fresh package build can still report dependency-scan warnings from
+`SwiftNavigation` and `PerceptionCore` about their conditional/transitive package
+dependencies, plus skipped App Intents metadata extraction for those packages.
+These are upstream package diagnostics, not suppressed by the project. Keep the
+audited pins intact; changing that graph requires the macro audit described above.
+The API-base-URL validation phase intentionally runs on every build so build-setting
+overrides are always checked.
+
 ## Source layout and discovery
 
 | Path | Owner | Contents |

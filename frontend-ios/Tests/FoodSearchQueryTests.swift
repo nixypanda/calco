@@ -171,7 +171,6 @@ final class FoodSearchQueryTests: XCTestCase {
     }
 
     func testUnauthorizedSearchEmitsCapturedGeneration() async {
-        let result = self.result
         let requestID = self.requestID
         let generation = self.generation
         let date = self.date
@@ -220,7 +219,6 @@ final class FoodSearchQueryTests: XCTestCase {
 
     func testStaleResponseIsIgnored() async {
         let result = self.result
-        let requestID = self.requestID
         let generation = self.generation
         let date = self.date
         let clock = TestClock()

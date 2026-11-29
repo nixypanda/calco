@@ -11,6 +11,9 @@ extension DependencyValues {
 }
 
 private enum LogSubmissionStoreKey: DependencyKey {
-    static let liveValue: LogSubmissionStore = .shared
-    static let testValue: LogSubmissionStore = .shared
+    // Resolve actor-owned state on access, never in a nonisolated static initializer.
+    static var liveValue: LogSubmissionStore {
+        MainActor.assumeIsolated { .shared }
+    }
+    static var testValue: LogSubmissionStore { liveValue }
 }

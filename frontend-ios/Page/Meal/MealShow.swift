@@ -12,7 +12,7 @@ import SwiftUI
 @Reducer
 public struct MealShow {
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public let context: MealsCaptureContext
         public let mealID: String
         public let fallbackName: String?
@@ -670,7 +670,6 @@ public struct MealShow {
         let request = state.context.requestContext(requestID: uuid())
         state.activePreviewRequestID = request.requestID
         state.previewState = .loading
-        let mealID = state.mealID
         return .run { send in
             if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
             guard await isCurrent(request, client: client) else { return }
@@ -957,7 +956,7 @@ extension MealShow {
         private func componentRow(_ component: MealComponent) -> some View {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(store.withState { $0.componentName(component) })
+                    Text(store.state.componentName(component))
                         .font(.body)
                         .fixedSize(horizontal: false, vertical: true)
                     if component.missing {
@@ -986,7 +985,7 @@ extension MealShow {
             .accessibilityIdentifier("meals.detail.component.\(component.id)")
             .accessibilityLabel(
                 [
-                    store.withState { $0.componentName(component) },
+                    store.state.componentName(component),
                     MealNutrientDisplay.quantity(component.quantity),
                     MealNutrientDisplay.kcal(component.nutritionSummary),
                 ]

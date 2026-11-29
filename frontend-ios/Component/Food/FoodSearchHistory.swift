@@ -27,22 +27,18 @@ private enum SearchHistoryClientKey: DependencyKey {
     static let liveValue: SearchHistoryClient = SearchHistoryClient(
         recentItems: { _, _, _ in
             fatalError("Unimplemented: SearchHistoryClient.recentItems")
-            return []
         },
         categorySuggestions: { _, _ in
             fatalError("Unimplemented: SearchHistoryClient.categorySuggestions")
-            return []
         }
     )
 
     static let testValue: SearchHistoryClient = SearchHistoryClient(
         recentItems: { _, _, _ in
             fatalError("Unimplemented: SearchHistoryClient.recentItems")
-            return []
         },
         categorySuggestions: { _, _ in
             fatalError("Unimplemented: SearchHistoryClient.categorySuggestions")
-            return []
         }
     )
 }
@@ -207,7 +203,10 @@ public struct FoodSearchHistory: Sendable {
     }
 
     public var body: some ReducerOf<Self> {
-        Reduce { state, action in
+        Reduce { state, action in handle(&state, action: action) }
+    }
+
+    func handle(_ state: inout State, action: Action) -> Effect<Action> {
             switch action {
             // Context invalidation only. Parent decides whether to reload based on
             // active scope/mode (e.g. all/history reload recents; barcode does not).
@@ -401,7 +400,6 @@ public struct FoodSearchHistory: Sendable {
             case .delegate:
                 return .none
             }
-        }
     }
 
     private func loadRecents(_ state: inout State, force: Bool) -> Effect<Action> {

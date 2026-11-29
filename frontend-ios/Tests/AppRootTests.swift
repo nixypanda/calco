@@ -185,9 +185,9 @@ final class AppRootTests: XCTestCase {
             XCTAssertEqual(actualPostWindow.diary.latest.cache.entry(for: key), .notRequested)
             XCTAssertNil(actualPostWindow.diary.latest.cache.cached(key))
         }
-        var diaryProbe = actualPostWindow.diary.diary.cache
+        let diaryProbe = actualPostWindow.diary.diary.cache
         XCTAssertNotNil(diaryProbe.request(self.today))
-        var latestProbe = actualPostWindow.diary.latest.cache
+        let latestProbe = actualPostWindow.diary.latest.cache
         XCTAssertNotNil(latestProbe.request(self.today))
     }
 
@@ -421,9 +421,9 @@ final class AppRootTests: XCTestCase {
             XCTAssertEqual(actualPostWindow.diary.latest.cache.entry(for: key), .notRequested)
             XCTAssertNil(actualPostWindow.diary.latest.cache.cached(key))
         }
-        var diaryProbe = actualPostWindow.diary.diary.cache
+        let diaryProbe = actualPostWindow.diary.diary.cache
         XCTAssertNotNil(diaryProbe.request(self.today))
-        var latestProbe = actualPostWindow.diary.latest.cache
+        let latestProbe = actualPostWindow.diary.latest.cache
         XCTAssertNotNil(latestProbe.request(self.today))
     }
 
@@ -512,9 +512,9 @@ final class AppRootTests: XCTestCase {
             XCTAssertEqual(actualPostWindow.diary.latest.cache.entry(for: key), .notRequested)
             XCTAssertNil(actualPostWindow.diary.latest.cache.cached(key))
         }
-        var diaryProbe = actualPostWindow.diary.diary.cache
+        let diaryProbe = actualPostWindow.diary.diary.cache
         XCTAssertNotNil(diaryProbe.request(self.today))
-        var latestProbe = actualPostWindow.diary.latest.cache
+        let latestProbe = actualPostWindow.diary.latest.cache
         XCTAssertNotNil(latestProbe.request(self.today))
     }
 
