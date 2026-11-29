@@ -5,6 +5,15 @@ import UIKit
 import AppKit
 #endif
 import ComposableArchitecture
+import os
+
+// Unconditional (not DEBUG-gated): normal product observability for the pull-to-refresh
+// UI callback. Compiles into both the app (Debug/Release) and the QA Test configuration,
+// which is not guaranteed to define DEBUG. Static, payload-free messages only.
+private let diaryRefreshLogger = Logger(
+    subsystem: "dev.calco.CalCo",
+    category: "DiaryRefresh"
+)
 
 public struct DiaryScreenView: View {
     private let store: StoreOf<DiaryScreenFeature>
@@ -243,8 +252,27 @@ public struct DiaryScreenView: View {
             }
             .padding(16)
         }
+        .clipped()
         .refreshable {
-            await store.send(.diary(.refresh)).finish()
+            diaryRefreshLogger.notice("Diary refresh started")
+            if Task.isCancelled {
+                diaryRefreshLogger.notice("Diary refresh started callerTaskCancelled")
+            }
+            defer {
+                if Task.isCancelled {
+                    diaryRefreshLogger.notice("Diary refresh finished callerTaskCancelled")
+                }
+                diaryRefreshLogger.notice("Diary refresh finished")
+            }
+            let refreshTask = store.send(.diary(.refresh))
+            // StoreTask.finish() installs a cancellation handler from the awaiting
+            // context onto the store effect. SwiftUI cancels the .refreshable caller
+            // task as soon as the refresh state update lands, which cancelled the
+            // shared authoritative read. Await from a separate unstructured task so
+            // presentation cancellation cannot reach the effect; the store still owns
+            // domain cancellation (logout/date change) via its .cancellable IDs.
+            // The await is kept, so the refresh lifetime still tracks the real effect.
+            await Task { await refreshTask.finish() }.value
         }
     }
 

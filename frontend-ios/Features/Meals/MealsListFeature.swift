@@ -41,6 +41,10 @@ public struct MealsListFeature {
 
         var pendingLoadID: UUID?
         var pendingSubmissionID: UUID?
+        /// Ephemeral, keyed by the same request as the write. Latched at the
+        /// successful terminal response and cleared when the matching child
+        /// delegate is processed, so no gap exists before the parent fanout.
+        public var pendingDeliveryRequestID: UUID?
 
         public init(context: MealsCaptureContext) {
             self.context = context
@@ -58,6 +62,16 @@ public struct MealsListFeature {
             case .added: return String(localized: "meals.list.quickAdd.added")
             case .failed(let message): return message
             }
+        }
+
+        public var hasPendingMutationDelivery: Bool { pendingDeliveryRequestID != nil }
+
+        /// Includes the queued-delegate window; stale completions are excluded
+        /// by the existing request-identity guard at every terminal action.
+        public var isWriteInFlight: Bool {
+            if hasPendingMutationDelivery { return true }
+            if case .submitting = quickAddState { return true }
+            return false
         }
 
         public func canQuickAdd(_ meal: Meal) -> Bool {
@@ -246,6 +260,10 @@ public struct MealsListFeature {
                 switch payload.result {
                 case .success:
                     state.quickAddState = .added(mealID: mealID)
+                    // Keyed latch: the terminal row is durable, but the fanout
+                    // delegate is still queued. Do not release the dismissal
+                    // guard until that delegate is processed below.
+                    state.pendingDeliveryRequestID = payload.requestID
                     return .send(.delegate(.logged(payload)))
                 case .failure(.unauthorized):
                     state.quickAddState = .failed(String(localized: "foodDetail.error.sessionExpired"))
@@ -270,7 +288,11 @@ public struct MealsListFeature {
                 state.pendingSubmissionID = nil
                 return .none
 
-            case .delegate:
+            case let .delegate(delegate):
+                if case let .logged(payload) = delegate,
+                   state.pendingDeliveryRequestID == payload.requestID {
+                    state.pendingDeliveryRequestID = nil
+                }
                 return .none
             }
         }

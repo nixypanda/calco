@@ -43,6 +43,11 @@ public struct MealEditorFeature {
             if case .saving = saveState { true } else { false }
         }
 
+        /// The `.saving` lifecycle is retained through the dequeued delegate,
+        /// so every child-level guard (Back, interactive dismissal, buttons)
+        /// stays latched across the terminal-response → delegate window.
+        public var isWriteInFlight: Bool { isSaving }
+
         public var isReady: Bool {
             if case .ready = loadState { true } else { false }
         }
@@ -605,7 +610,8 @@ public struct MealEditorFeature {
                 guard Self.isAuthorized(state, request: request),
                       state.pendingSaveRequestID == request.requestID else { return .none }
                 state.pendingSaveRequestID = nil
-                state.saveState = .saved
+                // Keep the busy lifecycle until the delegate is processed;
+                // clearing the request ID already blocks a stale duplicate.
                 state.baseline = state.currentSnapshot
                 return .send(.delegate(.saved(
                     meal,
@@ -652,7 +658,8 @@ public struct MealEditorFeature {
             case let .dirtyChanged(dirty):
                 return .send(.delegate(.dirtyChanged(dirty)))
 
-            case .delegate:
+            case let .delegate(delegate):
+                if case .saved = delegate { state.saveState = .saved }
                 return .none
             }
         }

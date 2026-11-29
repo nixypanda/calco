@@ -296,8 +296,10 @@ private struct WindowScreen: View {
                 NutritionDetailsFeatureView(store: child)
             }
         case .mealDetail, .mealEditor:
-            // Rendered by the single composed MealsFlowFeature child, which owns
-            // its own typed detail/editor stack. No second Store is created.
+            // Legacy pushed route only. Production meal logging (including a
+            // selected meal from Search) goes through `.present(.meals(context:))`
+            // so MealsFlowFeatureView's NavigationStack lives inside its sheet,
+            // never inside this tab's NavigationStack. No second Store is made.
             if let child = store.scope(state: \.meals, action: \.meals) {
                 MealsFlowFeatureView(store: child)
             }

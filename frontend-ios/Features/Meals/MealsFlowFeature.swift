@@ -21,6 +21,11 @@ public struct MealsFlowFeature {
         public var list: MealsListFeature.State
         public var path: StackState<MealsPath.State> = StackState()
         public var hasDirtyEditor = false
+        /// Ephemeral, non-durable: latched when a child emits a successful
+        /// `.logged` delegate and cleared when this flow's own `.logged`
+        /// delegate is processed. Keeps the sheet dismissal guard latched until
+        /// the parent has the fanout action in hand.
+        public var hasPendingMutationDelivery = false
 
         public init(
             context: MealsCaptureContext,
@@ -39,6 +44,28 @@ public struct MealsFlowFeature {
         }
 
         public var isAtRoot: Bool { path.isEmpty }
+
+        /// True while any write owned by this flow can still deliver a Diary
+        /// fanout (list quick-add, meal detail log/delete, meal editor save).
+        /// The view uses this to block user-driven dismissal; a dirty editor is
+        /// handled by its own discard guard and is deliberately not a write.
+        public var isWriteInFlight: Bool {
+            if hasPendingMutationDelivery { return true }
+            // Child latches stay set from the raw terminal response through
+            // their delegate, so the handoff here has no idle window.
+            if list.isWriteInFlight { return true }
+            for entry in path {
+                switch entry {
+                case .detail(let detail) where detail.isWriteInFlight:
+                    return true
+                case .editor(let editor) where editor.isWriteInFlight:
+                    return true
+                default:
+                    break
+                }
+            }
+            return false
+        }
     }
 
     public enum Action: Sendable {
@@ -105,6 +132,7 @@ public struct MealsFlowFeature {
                     generation: payload.generation,
                     presentationID: payload.presentationID
                 ) else { return .none }
+                state.hasPendingMutationDelivery = true
                 return .send(.delegate(.logged(payload)))
 
             case let .list(.delegate(.sessionExpired(generation, presentationID))):
@@ -143,6 +171,7 @@ public struct MealsFlowFeature {
                     generation: payload.generation,
                     presentationID: payload.presentationID
                 ) else { return .none }
+                state.hasPendingMutationDelivery = true
                 return .send(.delegate(.logged(payload)))
 
             case let .path(.element(id: _, action: .detail(.delegate(.sessionExpired(generation, presentationID))))):
@@ -201,7 +230,13 @@ public struct MealsFlowFeature {
                     generation: generation, presentationID: presentationID
                 )))
 
-            case .list, .path, .delegate:
+            case let .delegate(delegate):
+                // Release the dismissal latch only after the final flow-level
+                // fanout action has been processed by this reducer.
+                if case .logged = delegate { state.hasPendingMutationDelivery = false }
+                return .none
+
+            case .list, .path:
                 return .none
             }
         }

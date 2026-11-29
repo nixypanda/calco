@@ -282,6 +282,274 @@ final class DiaryEditorBridgeTests: XCTestCase {
         }
     }
 
+    /// Regression: a REAL pre-write GET held in flight must not overwrite a
+    /// successful mutation or release its notice. Ordered fanout invalidates
+    /// the affected date before apply/notice/refresh so the stale token cannot
+    /// settle, then issues exactly one authoritative post-write GET.
+    func testRealPreWriteHeldGetIsInvalidatedByOrderedFanoutBeforeAuthoritativeRead() async {
+        let held = HeldDiaryFetch()
+        let original = log(amount: "150")
+        let saved = log(amount: "200")
+        let stalePreWriteDay = day(logs: [original])
+        let authoritativeDay = day(logs: [saved])
+        let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
+
+        let initialDay = day(logs: [original])
+        let store = TestStore(
+            initialState: DiaryFeature.State(
+                today: date,
+                phase: .loaded(day: initialDay, activity: .settled),
+                sessionGeneration: generation,
+                cache: DiaryFeature.Cache().seed(date, value: initialDay)
+            )
+        ) {
+            DiaryFeature()
+        } withDependencies: {
+            $0.diaryClient = DiaryFeature.Client(fetchDay: { requestedDate, expectedGeneration in
+                try await held.fetch(requestedDate, expectedGeneration)
+            })
+        }
+
+        // Start a real pre-write GET effect and hold it.
+        await store.send(.refresh) {
+            var cache = $0.cache.invalidate(self.date)
+            guard let (inFlight, preWriteToken) = cache.request(self.date) else {
+                XCTFail("Expected a pre-write request token")
+                return
+            }
+            cache = inFlight
+            $0.cache = cache
+            $0.phase = .loaded(
+                day: initialDay,
+                activity: .refreshing(requestDate: self.date, token: preWriteToken)
+            )
+            $0.pendingGoalOverride = nil
+            $0.pendingPrefsOverride = nil
+        }
+        await held.waitForEntry(count: 1)
+        guard case let .inFlight(preWriteToken) = store.state.cache.entry(for: date) else {
+            return XCTFail("Expected a held pre-write in-flight request")
+        }
+
+        // Ordered mutation fanout: invalidate affected date first so stale
+        // token cannot settle, even if the old response arrives before refresh.
+        await store.send(.invalidateCachedDay(generation: generation, date: date)) {
+            $0.cache = $0.cache.invalidate(self.date)
+        }
+
+        // Release the real pre-write GET after invalidation. Its token is dead
+        // in cache; the completion must not mutate state or release notice.
+        await held.release(stalePreWriteDay, at: 0)
+        await store.receive(DiaryFeature.Action.diaryReceived(
+            generation: generation, requestDate: date, token: preWriteToken, day: stalePreWriteDay
+        ))
+        XCTAssertNil(store.state.mutationNotice)
+        XCTAssertNil(store.state.pendingMutationNotice)
+        XCTAssertEqual(store.state.completedFetchCount, 0)
+
+        await store.send(.applySavedLog(
+            generation: generation, log: saved, replacingID: "log-1", onDate: date
+        )) {
+            let updated = self.day(logs: [saved])
+            $0.savedLogOverrides = [self.date: ["log-1": saved]]
+            $0.phase = .loaded(
+                day: updated,
+                activity: .refreshing(requestDate: self.date, token: preWriteToken)
+            )
+        }
+
+        await store.send(.queueMutationNotice(generation: generation, date: date, notice: notice)) {
+            $0.pendingMutationNotice = DiaryFeature.PendingMutationNotice(
+                generation: self.generation, date: self.date, notice: notice
+            )
+        }
+
+        await store.send(.refresh) {
+            let updated = self.day(logs: [saved])
+            var refreshedCache = $0.cache.invalidate(self.date)
+            guard let (inFlight, postWriteToken) = refreshedCache.request(self.date) else {
+                XCTFail("Expected a post-mutation request token")
+                return
+            }
+            refreshedCache = inFlight
+            $0.cache = refreshedCache
+            $0.phase = .loaded(
+                day: updated,
+                activity: .refreshing(requestDate: self.date, token: postWriteToken)
+            )
+            $0.pendingGoalOverride = nil
+            $0.pendingPrefsOverride = nil
+        }
+
+        await held.waitForEntry(count: 2)
+        let calls = await held.recordedCalls()
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(calls[0].0, date)
+        XCTAssertEqual(calls[0].1, generation)
+        XCTAssertEqual(calls[1].0, date)
+        XCTAssertEqual(calls[1].1, generation)
+
+        guard case let .inFlight(postWriteToken) = store.state.cache.entry(for: date) else {
+            return XCTFail("Expected an in-flight post-mutation authoritative read")
+        }
+        await held.release(authoritativeDay, at: 1)
+
+        await store.receive(DiaryFeature.Action.diaryReceived(
+            generation: generation, requestDate: date, token: postWriteToken, day: authoritativeDay
+        )) {
+            $0.pendingMutationNotice = nil
+            $0.completedFetchCount += 1
+            $0.savedLogOverrides = [:]
+            $0.cache = $0.cache.settling(
+                self.date, token: postWriteToken, result: .success(authoritativeDay)
+            ) ?? $0.cache
+            $0.phase = .loaded(day: authoritativeDay, activity: .settled)
+        }
+        await store.receive(DiaryFeature.Action.delegate(.mutationNoticeReady(
+            generation: generation, date: date, notice: notice
+        )))
+        XCTAssertNil(store.state.mutationNotice)
+        XCTAssertEqual(store.state.completedFetchCount, 1)
+    }
+
+    /// Ordinary duplicate refreshes must keep coalescing while a request is
+    /// already in flight; mutation invalidation is the explicit escape hatch.
+    func testOrdinaryDuplicateRefreshCoalescesWhileInFlight() async {
+        let held = HeldDiaryFetch()
+        let initialDay = day(logs: [log(amount: "150")])
+
+        let store = TestStore(
+            initialState: DiaryFeature.State(
+                today: date,
+                phase: .loaded(day: initialDay, activity: .settled),
+                sessionGeneration: generation,
+                cache: DiaryFeature.Cache().seed(date, value: initialDay)
+            )
+        ) {
+            DiaryFeature()
+        } withDependencies: {
+            $0.diaryClient = DiaryFeature.Client(fetchDay: { requestedDate, expectedGeneration in
+                try await held.fetch(requestedDate, expectedGeneration)
+            })
+        }
+
+        await store.send(.refresh) {
+            var cache = $0.cache.invalidate(self.date)
+            guard let (inFlight, token) = cache.request(self.date) else {
+                XCTFail("Expected request token")
+                return
+            }
+            cache = inFlight
+            $0.cache = cache
+            $0.phase = .loaded(
+                day: initialDay,
+                activity: .refreshing(requestDate: self.date, token: token)
+            )
+            $0.pendingGoalOverride = nil
+            $0.pendingPrefsOverride = nil
+        }
+        await held.waitForEntry(count: 1)
+
+        // Duplicate ordinary refresh is coalesced: no second request/effect.
+        await store.send(.refresh)
+        let calls = await held.recordedCalls()
+        XCTAssertEqual(calls.count, 1)
+
+        guard case let .inFlight(token) = store.state.cache.entry(for: date) else {
+            return XCTFail("Expected original in-flight request")
+        }
+        await held.release(initialDay, at: 0)
+        await store.receive(DiaryFeature.Action.diaryReceived(
+            generation: generation, requestDate: date, token: token, day: initialDay
+        )) {
+            $0.completedFetchCount += 1
+            $0.cache = $0.cache.settling(
+                self.date, token: token, result: .success(initialDay)
+            ) ?? $0.cache
+            $0.phase = .loaded(day: initialDay, activity: .settled)
+        }
+    }
+
+    /// A cancelled/superseded read must release its own in-flight token. If it
+    /// stays parked in the cache, `startRequest` coalesces every later explicit
+    /// `.refresh` on that date and the user's pull never issues a GET. This
+    /// exercises the real seam: a cancelled token in the cache, then a real
+    /// client-backed `.refresh` that must issue exactly one authoritative read.
+    func testCancelledReadReleasesSlotSoNextPullRefreshIssuesExactlyOneGet() async {
+        let initialDay = day(logs: [log(amount: "150")])
+        var cache = DiaryFeature.Cache().seed(date, value: initialDay).invalidate(date)
+        guard let (inFlight, staleToken) = cache.request(date) else {
+            return XCTFail("Expected an in-flight token for the cancelled read")
+        }
+        cache = inFlight
+
+        let calls = LockIsolated(0)
+        let store = TestStore(
+            initialState: DiaryFeature.State(
+                today: date,
+                phase: .loaded(
+                    day: initialDay,
+                    activity: .refreshing(requestDate: date, token: staleToken)
+                ),
+                sessionGeneration: generation,
+                cache: cache
+            )
+        ) {
+            DiaryFeature()
+        } withDependencies: {
+            $0.diaryClient = DiaryFeature.Client(fetchDay: { _, _ in
+                calls.withValue { $0 += 1 }
+                return initialDay
+            })
+        }
+
+        // Generation rejection/cancellation surfaces as `.cancelled`. The single
+        // guard that matters here is token identity: only this failed token's
+        // slot may be released.
+        await store.send(.diaryFailed(
+            generation: generation,
+            requestDate: date,
+            token: staleToken,
+            error: .cancelled
+        )) {
+            $0.cache = $0.cache.invalidate(self.date)
+            $0.phase = .loaded(day: initialDay, activity: .settled)
+        }
+        guard case .notRequested = store.state.cache.entry(for: date) else {
+            return XCTFail("Cancelled read left its token parked in the cache")
+        }
+
+        // The next real user refresh must reach the client exactly once.
+        await store.send(.refresh) {
+            var refreshed = $0.cache.invalidate(self.date)
+            guard let (next, freshToken) = refreshed.request(self.date) else {
+                XCTFail("Expected a fresh request token after cancellation")
+                return
+            }
+            refreshed = next
+            $0.cache = refreshed
+            $0.phase = .loaded(
+                day: initialDay,
+                activity: .refreshing(requestDate: self.date, token: freshToken)
+            )
+            $0.pendingGoalOverride = nil
+            $0.pendingPrefsOverride = nil
+        }
+        XCTAssertEqual(calls.value, 1, "next pull refresh did not issue one GET")
+        guard case let .inFlight(freshToken) = store.state.cache.entry(for: date) else {
+            return XCTFail("Expected the next refresh token to be in flight")
+        }
+        await store.receive(DiaryFeature.Action.diaryReceived(
+            generation: generation, requestDate: date, token: freshToken, day: initialDay
+        )) {
+            $0.completedFetchCount += 1
+            $0.cache = $0.cache.settling(
+                self.date, token: freshToken, result: .success(initialDay)
+            ) ?? $0.cache
+            $0.phase = .loaded(day: initialDay, activity: .settled)
+        }
+    }
+
     // MARK: - Real held dependency effect (no injected response action)
 
     /// Deterministic gate on the REAL `diaryClient.fetchDay` dependency. The
@@ -357,6 +625,22 @@ final class DiaryEditorBridgeTests: XCTestCase {
 
         await store.receive({ action in
             guard case let .diary(screen) = action,
+                  case let .latest(latestAction) = screen,
+                  case let .invalidateCachedSuggestions(receivedGeneration) = latestAction
+            else { return false }
+            return receivedGeneration == self.generation
+        })
+        await store.receive({ action in
+            guard case let .diary(screen) = action,
+                  case let .diary(child) = screen,
+                  case let .invalidateCachedDay(receivedGeneration, receivedDate) = child
+            else { return false }
+            return receivedGeneration == self.generation && receivedDate == self.date
+        }) {
+            $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.date)
+        }
+        await store.receive({ action in
+            guard case let .diary(screen) = action,
                   case let .diary(child) = screen,
                   case let .applySavedLog(receivedGeneration, log, replacingID, onDate) = child
             else { return false }
@@ -366,9 +650,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
             let updated = self.day(logs: [saved])
             $0.diary.diary.savedLogOverrides = [self.date: ["log-1": saved]]
             $0.diary.diary.phase = .loaded(day: updated, activity: .settled)
-            $0.diary.diary.cache = $0.diary.diary.cache
-                .invalidate(self.date)
-                .seed(self.date, value: updated)
         }
         await store.receive({ action in
             guard case let .diary(screen) = action,
@@ -473,33 +754,57 @@ final class DiaryEditorBridgeTests: XCTestCase {
 }
 
 private actor HeldDiaryFetch {
-    private var entered = false
+    private struct Entry {
+        let date: LocalDiaryDate
+        let generation: UInt64
+        var continuation: CheckedContinuation<DiaryDay, Error>?
+    }
+
+    private var entries: [Entry] = []
     private var entryWaiters: [CheckedContinuation<Void, Never>] = []
-    private var response: CheckedContinuation<DiaryDay, Error>?
-    private var calls: [(LocalDiaryDate, UInt64)] = []
 
     func fetch(_ date: LocalDiaryDate, _ generation: UInt64) async throws -> DiaryDay {
-        calls.append((date, generation))
-        entered = true
-        let waiters = entryWaiters
-        entryWaiters.removeAll()
-        for waiter in waiters { waiter.resume() }
-        return try await withCheckedThrowingContinuation { response = $0 }
+        let index = entries.count
+        entries.append(Entry(date: date, generation: generation, continuation: nil))
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                entries[index].continuation = continuation
+                let waiters = entryWaiters
+                entryWaiters.removeAll()
+                for waiter in waiters { waiter.resume() }
+            }
+        } onCancel: {
+            Task { await self.cancelEntry(at: index) }
+        }
     }
 
-    func waitForEntry() async {
-        if entered { return }
-        await withCheckedContinuation { entryWaiters.append($0) }
+    func waitForEntry(count: Int = 1) async {
+        while entries.count < count {
+            await withCheckedContinuation { entryWaiters.append($0) }
+        }
     }
 
-    func release(_ day: DiaryDay) {
-        guard let response else {
+    func release(_ day: DiaryDay, at index: Int? = nil) {
+        let target = index ?? entries.indices.last(where: { entries[$0].continuation != nil })
+        guard let target, entries.indices.contains(target), let continuation = entries[target].continuation else {
             XCTFail("No held authoritative fetch to release")
             return
         }
-        self.response = nil
-        response.resume(returning: day)
+        entries[target].continuation = nil
+        continuation.resume(returning: day)
     }
 
-    func recordedCalls() -> [(LocalDiaryDate, UInt64)] { calls }
+    func recordedCalls() -> [(LocalDiaryDate, UInt64)] {
+        entries.map { ($0.date, $0.generation) }
+    }
+
+    func pendingCount() -> Int {
+        entries.filter { $0.continuation != nil }.count
+    }
+
+    private func cancelEntry(at index: Int) {
+        guard entries.indices.contains(index), let continuation = entries[index].continuation else { return }
+        entries[index].continuation = nil
+        continuation.resume(throwing: CancellationError())
+    }
 }

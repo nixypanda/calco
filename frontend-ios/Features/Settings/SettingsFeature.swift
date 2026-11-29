@@ -1,5 +1,15 @@
 import ComposableArchitecture
 import Foundation
+import os
+
+// Static, payload-free observability for the settings slot-toggle interaction.
+// Distinct category so the parent can filter one probe stream alongside the
+// existing DiaryRefresh diagnostics. No meal names, IDs or values are logged —
+// only static decision labels.
+private let settingsInteractionLogger = Logger(
+    subsystem: "dev.calco.CalCo",
+    category: "SettingsInteraction"
+)
 
 /// Settings sheet reducer. Goal edits always target the device-local today; the
 /// selected diary date is context only and is never changed here. Goal and
@@ -542,11 +552,49 @@ public struct SettingsFeature {
                 return .none
 
             case let .toggleSlot(slot, enabled):
+                // Static, payload-free toggle probe (SettingsInteraction category).
+                // Presence/absence plus these decision labels distinguish an
+                // unreceived action, a dropped guard and an unchanged binding.
+                if enabled {
+                    settingsInteractionLogger.notice("toggle action received desiredOn")
+                } else {
+                    settingsInteractionLogger.notice("toggle action received desiredOff")
+                }
+                let toggleInactive = state.lifecycle != .active
+                let toggleGoalSaving = state.goalSave.isSaving
+                let togglePrefsSaving = state.prefsSave.isSaving
+                let toggleReconciling = state.prefsSave.isReconciliation
+                if toggleInactive {
+                    settingsInteractionLogger.notice("toggle guard inactive skip")
+                } else {
+                    settingsInteractionLogger.notice("toggle guard inactive allow")
+                }
+                if toggleGoalSaving {
+                    settingsInteractionLogger.notice("toggle guard goalSaving skip")
+                } else {
+                    settingsInteractionLogger.notice("toggle guard goalSaving allow")
+                }
+                if togglePrefsSaving {
+                    settingsInteractionLogger.notice("toggle guard prefsSaving skip")
+                } else {
+                    settingsInteractionLogger.notice("toggle guard prefsSaving allow")
+                }
+                if toggleReconciling {
+                    settingsInteractionLogger.notice("toggle guard reconciling skip")
+                } else {
+                    settingsInteractionLogger.notice("toggle guard reconciling allow")
+                }
                 guard state.canEditPreferenceFields else { return .none }
+                let slotsBefore = state.selectedSlots
                 if enabled {
                     state.selectedSlots.insert(slot)
                 } else {
                     state.selectedSlots.remove(slot)
+                }
+                if state.selectedSlots == slotsBefore {
+                    settingsInteractionLogger.notice("toggle actual state unchanged")
+                } else {
+                    settingsInteractionLogger.notice("toggle actual state changed")
                 }
                 switch state.prefsSave {
                 case .saved, .failed:

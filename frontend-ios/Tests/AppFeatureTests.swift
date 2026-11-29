@@ -761,12 +761,15 @@ final class AppFeatureTests: XCTestCase {
         XCTAssertTrue(signedIn.window.destinationStack.isEmpty)
     }
 
-    func testWindowSelectedMealForwardsCapturedGeneration() async {
+    func testWindowSelectedMealOpensMealsSheetWithInitialPortion() async {
         let generation = UInt64(42)
         let selectedDate = LocalDiaryDate(year: 2026, month: 11, day: 17)
         let quantity = NutritionQuantity(amount: "2", unit: "serving")
-        let captured = context(
-            date: selectedDate, slot: .lunch, generation: generation, origin: .diary
+        let captured = WindowCaptureContext(
+            date: selectedDate, slot: .lunch, accountID: user.id,
+            generation: generation, origin: .diary,
+            presentationID: presentationID,
+            initialMealID: "meal-42", initialPortion: quantity
         )
         let store = typedStore(generation: generation)
 
@@ -774,25 +777,62 @@ final class AppFeatureTests: XCTestCase {
             id: "meal-42", date: selectedDate, mealSlot: .lunch, quantity: quantity,
             generation: generation, origin: .diaryPush
         ))))
+        // A selected meal is a temporary logging task: it must use the native
+        // Meals sheet, never a pushed parent-stack `.mealDetail` (which nests
+        // MealsFlowFeatureView's NavigationStack inside the tab's stack).
         await store.receive({ action in
             guard case let .window(childAction) = action else { return false }
-            guard case let .pushDestination(destination) = childAction else { return false }
-            guard case let .mealDetail(id, context) = destination else { return false }
-            return id == "meal-42" && context == captured
+            guard case let .present(presentation) = childAction else { return false }
+            guard case let .meals(context) = presentation else { return false }
+            return context == captured
         }) {
-            self.appendDestination(.mealDetail(id: "meal-42", context: captured), state: &$0)
+            guard case .signedIn(var signedIn) = $0.phase else {
+                XCTFail("Expected signed-in root")
+                return
+            }
+            signedIn.window.presentation = .meals(context: captured)
+            let mealContext = MealsCaptureContext(
+                id: captured.presentationID,
+                date: captured.date,
+                mealSlot: captured.slot,
+                accountID: captured.accountID,
+                generation: captured.generation,
+                origin: .sheet
+            )
+            // Build the expected flow WITHOUT `initialMealID`: that initializer
+            // appends via StackState and allocates id 1, while the production
+            // route seeds the detail at id 0. Insert explicitly at id 0 instead,
+            // preserving full state exhaustivity (no id churn, no blanket
+            // exhaustivity off).
+            var expectedMeals = MealsFlowFeature.State(context: mealContext)
+            expectedMeals.path[id: 0] = .detail(MealDetailFeature.State(
+                context: mealContext,
+                mealID: "meal-42",
+                initialPortion: quantity
+            ))
+            signedIn.window.meals = expectedMeals
+            $0.phase = .signedIn(signedIn)
         }
 
         guard case .signedIn(let signedIn) = store.state.phase,
-              case let .mealDetail(id, routeContext) = signedIn.window.destinationStack[0] else {
-            return XCTFail("Expected a typed meal detail destination")
+              case let .meals(routeContext) = signedIn.window.presentation else {
+            return XCTFail("Expected a typed meals sheet presentation")
         }
-        XCTAssertEqual(id, "meal-42")
+        XCTAssertTrue(signedIn.window.destinationStack.isEmpty)
         XCTAssertEqual(routeContext.date, selectedDate)
         XCTAssertEqual(routeContext.slot, .lunch)
         XCTAssertEqual(routeContext.accountID, user.id)
         XCTAssertEqual(routeContext.generation, generation)
         XCTAssertEqual(routeContext.origin, .diary)
+        XCTAssertEqual(routeContext.initialMealID, "meal-42")
+        XCTAssertEqual(routeContext.initialPortion, quantity)
+
+        guard let first = signedIn.window.meals?.path.first,
+              case let .detail(detail) = first else {
+            return XCTFail("Expected the sheet stack to open on the selected meal detail")
+        }
+        XCTAssertEqual(detail.mealID, "meal-42")
+        XCTAssertEqual(detail.preferredPortion, quantity)
     }
 
     func testWindowSelectedMealStaleGenerationIsIgnored() async {

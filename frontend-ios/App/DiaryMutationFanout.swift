@@ -25,6 +25,13 @@ public struct DiaryMutationFanoutPlan: Sendable {
         var actions: [WindowFeature.Action] = []
 
         if let editor = delivery.editor {
+            // Retire any in-flight read for the affected date before local apply
+            // so a stale token cannot settle after mutation. The visible refresh
+            // below then issues exactly one authoritative GET.
+            actions.append(.diary(.diary(.invalidateCachedDay(
+                generation: delivery.generation,
+                date: editor.date
+            ))))
             // Editor writes apply on their captured date regardless of what is
             // visible; the read and notice are visible-gated only.
             switch editor {
@@ -57,7 +64,7 @@ public struct DiaryMutationFanoutPlan: Sendable {
                 generation: delivery.generation,
                 affectedDates: delivery.affectedDates,
                 actions: actions,
-                invalidatesLatestSuggestions: false,
+                invalidatesLatestSuggestions: true,
                 refreshesVisibleDate: isVisible
             )
         }
@@ -68,26 +75,26 @@ public struct DiaryMutationFanoutPlan: Sendable {
         let invalidatesLatest = !delivery.affectedDates.isEmpty
 
         for date in delivery.affectedDates {
+            // Retire any in-flight read for affected dates before local apply so
+            // stale tokens cannot settle. Nonvisible dates stay invalidated/no
+            // fetch; the visible date gets exactly one authoritative GET below.
+            actions.append(.diary(.diary(.invalidateCachedDay(
+                generation: delivery.generation,
+                date: date
+            ))))
             let converted = delivery.logs.compactMap { log -> DiaryLog? in
                 guard log.logDate == date, !log.id.isEmpty else { return nil }
                 return CalCoStoreMapping.diaryLog(from: log)
             }
-            if converted.isEmpty {
-                actions.append(.diary(.diary(.invalidateCachedDay(
+            for log in converted {
+                // `applySavedLog` replaces by ID, so a same-ID copy is
+                // idempotent and never produces a second refresh.
+                actions.append(.diary(.diary(.applySavedLog(
                     generation: delivery.generation,
-                    date: date
+                    log: log,
+                    replacingID: log.id,
+                    onDate: date
                 ))))
-            } else {
-                for log in converted {
-                    // `applySavedLog` replaces by ID, so a same-ID copy is
-                    // idempotent and never produces a second refresh.
-                    actions.append(.diary(.diary(.applySavedLog(
-                        generation: delivery.generation,
-                        log: log,
-                        replacingID: log.id,
-                        onDate: date
-                    ))))
-                }
             }
         }
 

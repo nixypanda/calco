@@ -1,5 +1,12 @@
 import ComposableArchitecture
 import SwiftUI
+import os
+
+// Static, payload-free observability for the live diary client seam.
+private let diaryBaseClientLogger = Logger(
+    subsystem: "dev.calco.CalCo",
+    category: "DiaryRefresh"
+)
 
 /// Single per-window runtime. It owns exactly one `Store<AppFeature>` for the
 /// window lifetime and wires live clients directly from the existing session
@@ -104,9 +111,12 @@ public final class NativeWindowRuntime: ObservableObject {
             let diaryService = CalCoDiaryServiceAdapter(client: sessionAuthority.client)
             $0.diaryClient = DiaryFeature.Client.guarded(
                 base: { date, expectedGeneration in
+                    diaryBaseClientLogger.notice("DiaryBaseClient entered")
                     guard await MainActor.run(body: { isCurrentGeneration(expectedGeneration) }) else {
+                        diaryBaseClientLogger.notice("DiaryBaseClient generationRejected")
                         throw DiaryServiceError.cancelled
                     }
+                    diaryBaseClientLogger.notice("DiaryBaseClient calling fetchDiary")
                     return try await diaryService.fetchDiary(for: date)
                 },
                 isCurrentGeneration: isCurrentGeneration

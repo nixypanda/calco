@@ -1,5 +1,15 @@
 import ComposableArchitecture
 import Foundation
+import os
+
+// Static, payload-free Library route probe (LibraryNavigation category). Presence
+// and order of these fixed labels distinguish an unreceived action from a route
+// applied then cleared by a different window action. No account, name, UUID or
+// date is logged.
+private let libraryNavigationLogger = Logger(
+    subsystem: "dev.calco.CalCo",
+    category: "LibraryNavigation"
+)
 
 /// Pure TCA-owned presentation payload for search-originated custom food
 /// creation. It captures the exact search context so stale dismissals/completions
@@ -295,27 +305,63 @@ public struct WindowFeature {
         state.search.quickAdd.originMealSlot = slot
     }
 
+    /// Hard navigation guard for the Meals sheet. Only an in-flight *write*
+    /// blocks removal: list quick-add, detail log/delete, and editor save all
+    /// still owe a Diary fanout. A dirty editor is intentionally NOT included —
+    /// it keeps its own discard confirmation in the editor view, so navigation
+    /// must offer "discard" rather than being rejected forever.
+    private static func isMealsBusy(_ meals: MealsFlowFeature.State?) -> Bool {
+        meals?.isWriteInFlight == true
+    }
+
     // Large switch extracted for tractable type-checking; semantics unchanged.
     private func reduceCore(_ state: inout State, action: Action) -> Effect<Action> {
             switch action {
             case let .openNutrition(selectedDate, today):
                 state.today = today
                 let requestedDate = min(selectedDate, today)
+                let nutritionIndex = state.destinationStack.firstIndex {
+                    if case .nutrition = $0 { return true } else { return false }
+                }
 
-                // Reopening the same date preserves an in-flight or loaded
-                // report, including expanded guidance. A different date creates a
-                // distinct destination and request identity.
+                // Reopening the same report instance preserves an in-flight or
+                // loaded report, including expanded guidance and the existing
+                // destination identity. Only materialize a destination if one is
+                // missing — never duplicate or re-key it.
                 if let existing = state.nutrition,
                    existing.selectedDate == requestedDate,
                    existing.today == today {
+                    if nutritionIndex == nil {
+                        state.destinationStack.append(.nutrition(
+                            selectedDate: requestedDate,
+                            today: today,
+                            generation: state.sessionGeneration,
+                            presentationID: uuid()
+                        ))
+                    }
                     return .none
                 }
 
+                // A different day (or today) rebuilds the report. Replace the
+                // existing nutrition destination IN PLACE with a payload that
+                // describes the new report and carries a fresh request identity;
+                // leaving the old payload would replay a stale selected date.
                 state.nutrition = NutritionDetailsFeature.State(
                     date: selectedDate,
                     today: today,
                     sessionGeneration: state.sessionGeneration
                 )
+                let replacement = WindowDestination.nutrition(
+                    selectedDate: requestedDate,
+                    today: today,
+                    generation: state.sessionGeneration,
+                    presentationID: uuid()
+                )
+                if let index = nutritionIndex {
+                    state.destinationStack[index] = replacement
+                } else {
+                    state.destinationStack.append(replacement)
+                }
                 return .none
 
             case .closeNutrition:
@@ -325,12 +371,19 @@ public struct WindowFeature {
             case let .todayChanged(today):
                 state.today = today
                 // Root day-change authority owns the single Diary foreground/
-                // rollover read. Nutrition receives the derived day change.
+                // rollover read. Nutrition and Settings receive the derived day change.
                 let nutritionEffect: Effect<Action> = state.nutrition != nil
                     ? .send(.nutrition(.todayChanged(today)))
                     : .none
-                return .merge(
+                let settingsEffect: Effect<Action> = state.settings != nil
+                    ? .send(.settings(.todayChanged(today)))
+                    : .none
+                // All three are immediate `.send` effects; concatenating gives a
+                // deterministic order (Nutrition, Settings, Diary) so a stale
+                // child completion cannot overtake the rollover projection.
+                return .concatenate(
                     nutritionEffect,
+                    settingsEffect,
                     .send(.diary(.diary(.foregroundRefresh(newToday: today))))
                 )
 
@@ -512,6 +565,12 @@ public struct WindowFeature {
 
             case let .selectTab(tab):
                 guard tab != state.selectedTab else { return .none }
+                if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
+                    return .none
+                }
+                if tab == .search && state.search.quickAdd.isBusy {
+                    return .none
+                }
                 state.pendingSettingsTab = nil
                 let clear = Self.clearAccountSettingsClipboard(&state)
                 state.selectedTab = tab
@@ -520,6 +579,7 @@ public struct WindowFeature {
                 state.barcode = nil
                 state.assistant = nil
                 state.foodCreation = nil
+                state.logEditor = nil
                 if tab == .account, state.settings == nil {
                     state.settings = SettingsFeature.State(
                         accountID: state.sessionAccountID,
@@ -566,6 +626,18 @@ public struct WindowFeature {
                     guard accountID == state.sessionAccountID else { return .none }
                 }
                 guard !state.destinationStack.contains(where: { $0.id == destination.id }) else {
+                    return .none
+                }
+                if case .search = destination, state.search.quickAdd.isBusy {
+                    return .none
+                }
+                if case .foodDetail = destination, state.foodDetail?.isBusy == true {
+                    return .none
+                }
+                if case .meals = destination, Self.isMealsBusy(state.meals) {
+                    return .none
+                }
+                if case .mealDetail = destination, Self.isMealsBusy(state.meals) {
                     return .none
                 }
                 // A live editor must never be replaced by a new-row open.
@@ -651,7 +723,8 @@ public struct WindowFeature {
                             generation: context.generation,
                             origin: .sheet
                         ),
-                        initialMealID: id
+                        initialMealID: id,
+                        initialPortion: context.initialPortion
                     )
                 case let .logEditor(id, context):
                     if let day = state.diary.diary.visibleDay,
@@ -674,21 +747,54 @@ public struct WindowFeature {
 
             case .popDestination:
                 guard !state.destinationStack.isEmpty else { return .none }
+                if let last = state.destinationStack.last {
+                    switch last {
+                    case .foodDetail:
+                        if state.foodDetail?.isBusy == true { return .none }
+                    case .meals, .mealDetail, .mealEditor:
+                        if Self.isMealsBusy(state.meals) { return .none }
+                    default:
+                        break
+                    }
+                }
                 state.destinationStack.removeLast()
                 return .none
 
             case .popDestinationToRoot:
+                if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
+                    return .none
+                }
                 state.destinationStack = []
                 return .none
 
             case let .openLibraryHub(destination):
-                guard state.selectedTab == .library, state.destinationStack.isEmpty,
-                      state.libraryHubPath.isEmpty else { return .none }
+                switch destination {
+                case .foods:
+                    libraryNavigationLogger.notice("openLibraryHub action entered foods")
+                case .meals:
+                    libraryNavigationLogger.notice("openLibraryHub action entered meals")
+                }
+                guard state.selectedTab == .library else {
+                    libraryNavigationLogger.notice("openLibraryHub rejected wrongTab")
+                    return .none
+                }
+                guard state.destinationStack.isEmpty else {
+                    libraryNavigationLogger.notice("openLibraryHub rejected nonEmptyStack")
+                    return .none
+                }
+                guard state.libraryHubPath.isEmpty else {
+                    libraryNavigationLogger.notice("openLibraryHub rejected nonEmptyHub")
+                    return .none
+                }
                 state.libraryHubPath = [destination]
+                libraryNavigationLogger.notice("openLibraryHub applied")
                 return .none
 
             case let .requestPathChange(change):
                 guard Self.isValidPathChange(change, in: state) else { return .none }
+                if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
+                    return .none
+                }
                 if let editor = state.logEditor {
                     if editor.isBusy { return .none }
                     if editor.hasUnsavedChanges {
@@ -701,6 +807,16 @@ public struct WindowFeature {
             case let .applyPathChange(change):
                 guard Self.isValidPathChange(change, in: state) else { return .none }
                 let removed = state.destinationStack.dropFirst(change.desired.count)
+                for destination in removed {
+                    switch destination {
+                    case .foodDetail:
+                        if state.foodDetail?.isBusy == true { return .none }
+                    case .meals, .mealDetail, .mealEditor:
+                        if Self.isMealsBusy(state.meals) { return .none }
+                    default:
+                        break
+                    }
+                }
                 var clear: Effect<Action> = .none
                 for destination in removed.reversed() {
                     switch destination {
@@ -716,7 +832,12 @@ public struct WindowFeature {
                     }
                 }
                 state.destinationStack = change.desired
-                if change.tab == .library { state.libraryHubPath = change.desiredHub }
+                if change.tab == .library {
+                    if change.expectedHub.contains(.meals), change.desiredHub.isEmpty {
+                        libraryNavigationLogger.notice("applyPathChange cleared meals hub")
+                    }
+                    state.libraryHubPath = change.desiredHub
+                }
                 return clear
 
             case let .present(presentation):
@@ -771,6 +892,10 @@ public struct WindowFeature {
                 case .quickAdd:
                     break
                 case let .meals(context):
+                    // A selected meal arrives with its id/portion already in the
+                    // immutable capture. Seeding the flow here pushes the detail
+                    // on the sheet's own stack, preserving the selected portion
+                    // without a second Store or a nested parent-stack page.
                     state.meals = MealsFlowFeature.State(
                         context: MealsCaptureContext(
                             id: context.presentationID,
@@ -779,7 +904,9 @@ public struct WindowFeature {
                             accountID: context.accountID,
                             generation: context.generation,
                             origin: .sheet
-                        )
+                        ),
+                        initialMealID: context.initialMealID,
+                        initialPortion: context.initialPortion
                     )
                 }
                 state.presentation = presentation
@@ -787,6 +914,9 @@ public struct WindowFeature {
 
             case let .dismissPresentation(expectedPresentationID):
                 guard state.presentation?.id == expectedPresentationID else { return .none }
+                if case .meals = state.presentation, Self.isMealsBusy(state.meals) {
+                    return .none
+                }
                 switch state.presentation {
                 case .foodCreation: state.foodCreation = nil
                 case .barcode: state.barcode = nil
@@ -989,22 +1119,26 @@ public struct WindowFeature {
             case let .foodCreation(.delegate(.foodSaved(id, generation, presentationID))):
                 guard generation == state.sessionGeneration,
                       state.foodCreation?.presentationID == presentationID else { return .none }
-                var effects: [Effect<Action>] = []
-                if state.library != nil {
-                    effects.append(.send(.library(.foodSaved(id: id))))
-                }
-                state.foodCreation = nil
-                state.presentation = nil
-                state.destinationStack.removeAll { $0.id == presentationID }
-                state.searchFoodCreation = nil
-                return effects.isEmpty ? .none : .merge(effects)
+                // Publish-only handoff. FoodCreationFeature emits `.foodSaved`
+                // immediately followed by a single `.finished` for the same
+                // presentation. TCA's `.ifLet` runs the child before this parent,
+                // so clearing `foodCreation` here would make that legitimate
+                // follow-up child action arrive with nil state and trigger the
+                // "ifLet received a child action when child state was nil"
+                // diagnostic. Keeping the child latched also preserves the
+                // editor's terminal write guard until `.finished` completes.
+                guard state.library != nil else { return .none }
+                return .send(.library(.foodSaved(id: id)))
 
             case let .foodCreation(.delegate(.finished(generation, presentationID))):
                 guard generation == state.sessionGeneration,
                       state.foodCreation?.presentationID == presentationID else { return .none }
+                // The single terminal cleanup for every FoodCreation path
+                // (editor save, ad-hoc log, and view discard).
                 state.foodCreation = nil
                 state.presentation = nil
                 state.destinationStack.removeAll { $0.id == presentationID }
+                state.searchFoodCreation = nil
                 return .none
 
             case let .foodCreation(.delegate(.logged(event))):
@@ -1097,6 +1231,12 @@ public struct WindowFeature {
 
             case let .requestSelectTab(tab):
                 guard tab != state.selectedTab else { return .none }
+                // Ignore busy navigation requests at the request layer: emitting
+                // a `.selectTab` only to reject it later leaves a queued action
+                // and invites deferred navigation after the write settles.
+                if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
+                    return .none
+                }
                 if let editor = state.logEditor {
                     if editor.isBusy { return .none }
                     if editor.hasUnsavedChanges {
@@ -1117,6 +1257,12 @@ public struct WindowFeature {
                 return .send(.selectTab(tab))
 
             case .requestPopDestination:
+                // Same request-layer rule as tab switches: a busy detail/Meals
+                // write ignores Back immediately instead of forwarding an
+                // action that will be rejected downstream.
+                if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
+                    return .none
+                }
                 if let editor = state.logEditor {
                     if editor.isBusy { return .none }
                     if editor.hasUnsavedChanges {
@@ -1134,6 +1280,9 @@ public struct WindowFeature {
                         return .none
                     }
                 }
+                if case .meals = state.presentation, Self.isMealsBusy(state.meals) {
+                    return .none
+                }
                 return .send(.dismissPresentation(expectedPresentationID: id))
 
             case .confirmEditorDiscard:
@@ -1148,7 +1297,15 @@ public struct WindowFeature {
                 state.logEditor = nil
                 switch intent {
                 case let .tab(tab): return .send(.selectTab(tab))
-                case .popDestination: return .send(.popDestinationToRoot)
+                case .popDestination:
+                    // Keep the exact one-level Back intent: an editor on top of
+                    // a two-level path must not collapse the whole stack (that
+                    // would orphan the parent Search route/context). With a
+                    // single destination, pop-to-root IS that one-level pop.
+                    if state.destinationStack.count <= 1 {
+                        return .send(.popDestinationToRoot)
+                    }
+                    return .send(.popDestination)
                 case .path: return .none
                 case let .dismissPresentation(id):
                     return .send(.dismissPresentation(expectedPresentationID: id))

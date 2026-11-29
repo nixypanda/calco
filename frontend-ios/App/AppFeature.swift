@@ -223,16 +223,22 @@ public struct AppFeature {
 
             case .window(.delegate(.selectedMeal(let id, let date, let mealSlot, let quantity, let generation, let origin))):
                 guard let signedIn = self.signedInWindow(for: generation, in: state) else { return .none }
-                _ = quantity
                 let context = WindowCaptureContext(
                     date: date,
                     slot: mealSlot,
                     accountID: signedIn.user.id,
                     generation: generation,
                     origin: Self.windowOrigin(origin),
-                    presentationID: uuid()
+                    presentationID: uuid(),
+                    initialMealID: id,
+                    initialPortion: quantity
                 )
-                return .send(.window(.pushDestination(.mealDetail(id: id, context: context))))
+                // A selected meal is a temporary logging task, so it opens as
+                // the native Meals sheet with the detail already pushed on the
+                // sheet's own NavigationStack. Pushing a `.mealDetail` into the
+                // parent stack would nest MealsFlowFeatureView's stack inside the
+                // tab's NavigationStack and break the sheet contract.
+                return .send(.window(.present(.meals(context: context))))
 
             case .window(.delegate(.openMeals(let date, let mealSlot, let generation))):
                 guard let signedIn = self.signedInWindow(for: generation, in: state) else { return .none }

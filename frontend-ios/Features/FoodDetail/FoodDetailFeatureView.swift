@@ -31,6 +31,28 @@ public struct FoodDetailFeatureView: View {
             }
         }
         .navigationTitle(store.displayName)
+#if os(iOS)
+        // Only the view that owns the focused LogForm field contributes a
+        // keyboard Done, so an inactive host cannot add a duplicate. The
+        // action clears focus only: no binding or store/domain mutation.
+        .toolbar {
+            if focusedField != nil {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(String(localized: "library.common.done")) {
+                        focusedField = nil
+                    }
+                    .accessibilityIdentifier("logForm.keyboard.done")
+                }
+            }
+        }
+#endif
+        // This detail is a pushed destination. The journal settles durably in
+        // the write effect, but the single `.logged` fanout is delivered only
+        // while this child scope is alive. Hide the native Back affordance for
+        // the in-flight window so UI-driven removal cannot race that delivery.
+        // Session teardown stays reducer-driven and is unaffected.
+        .navigationBarBackButtonHidden(store.isBusy)
         .onAppear { store.send(.load) }
         .alert(String(localized: "foodDetail.pending.discard.title"), isPresented: .init(
             get: { discardCandidateID != nil },

@@ -76,6 +76,12 @@ public struct MealDetailFeature {
             if case .deleting = deleteState { true } else { false }
         }
 
+        /// `.submitting`/`.deleting` are retained through the queued delegate,
+        /// so the log sheet's Cancel/interactive dismissal and the flow's
+        /// native Back stay disabled across the terminal → delegate window.
+        /// Failure/uncertain/cancelled paths still release immediately.
+        public var isWriteInFlight: Bool { isLogging || isDeleting }
+
         public var didLog: Bool {
             if case .succeeded = logState { true } else { false }
         }
@@ -430,8 +436,9 @@ public struct MealDetailFeature {
                       payload.presentationID == state.context.id else { return .none }
                 state.pendingSubmissionID = nil
                 switch payload.result {
-                case .success(let logs):
-                    state.logState = .succeeded(logID: logs.first?.id)
+                case .success:
+                    // Retain `.submitting` until the delegate is processed;
+                    // a duplicate completion is blocked by the cleared ID.
                     return .send(.delegate(.logged(payload)))
                 case .failure(.unauthorized):
                     state.logState = .failed(String(localized: "foodDetail.error.sessionExpired"))
@@ -484,7 +491,7 @@ public struct MealDetailFeature {
                 guard Self.isAuthorized(state, request: request),
                       state.pendingDeleteRequestID == request.requestID else { return .none }
                 state.pendingDeleteRequestID = nil
-                state.deleteState = .deleted
+                // Retain `.deleting` until the delegate is processed.
                 return .send(.delegate(.deleted(
                     mealID: state.mealID,
                     generation: state.context.generation,
@@ -495,7 +502,7 @@ public struct MealDetailFeature {
                 guard Self.isAuthorized(state, request: request),
                       state.pendingDeleteRequestID == request.requestID else { return .none }
                 state.pendingDeleteRequestID = nil
-                state.deleteState = .deleted
+                // Retain `.deleting` until the delegate is processed.
                 return .send(.delegate(.deleted(
                     mealID: state.mealID,
                     generation: state.context.generation,
@@ -526,7 +533,15 @@ public struct MealDetailFeature {
                     presentationID: state.context.id
                 )))
 
-            case .delegate:
+            case let .delegate(delegate):
+                switch delegate {
+                case let .logged(payload):
+                    state.logState = .succeeded(logID: payload.logs.first?.id)
+                case .deleted:
+                    state.deleteState = .deleted
+                default:
+                    break
+                }
                 return .none
             }
         }

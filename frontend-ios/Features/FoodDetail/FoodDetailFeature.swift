@@ -75,6 +75,11 @@ public struct FoodDetailFeature {
         public var lastUsedNotice: String?
         public var newSubmissionConfirmationID: String?
         public var lastSubmissionSuccess: FoodLogSubmissionSuccess?
+        /// Ephemeral, non-durable: latched when a successful terminal outcome
+        /// queues its single `.logged` delegate, cleared when that delegate
+        /// action is processed. Keeps dismissal blocked across the queued
+        /// delivery so the parent fanout cannot be lost. Not journal state.
+        public var hasPendingMutationDelivery = false
 
         public var quantityWasEdited = false
         public var formWasEdited = false
@@ -134,7 +139,9 @@ public struct FoodDetailFeature {
             if case .retrying = recovery { true } else { false }
         }
 
-        public var isBusy: Bool { isSubmitting || isRetryingPending }
+        public var isBusy: Bool {
+            isSubmitting || isRetryingPending || hasPendingMutationDelivery
+        }
 
         public var didSubmitSuccessfully: Bool {
             if case .succeeded = submit { true } else { false }
@@ -613,7 +620,10 @@ public struct FoodDetailFeature {
                     )
                 }
 
-            case .delegate:
+            case let .delegate(delegate):
+                // The queued `.logged` action has now been processed; release
+                // the view-level dismissal latch only at that exact point.
+                if case .logged = delegate { state.hasPendingMutationDelivery = false }
                 return .none
             }
         }
@@ -876,6 +886,7 @@ public struct FoodDetailFeature {
         if recovery { state.recovery = .succeeded(entry.id) }
         refreshRecovery(&state)
         guard !alreadyDelivered else { return .none }
+        state.hasPendingMutationDelivery = true
         return .send(.delegate(.logged(
             date: success.date,
             slot: success.mealSlot,
@@ -906,6 +917,7 @@ public struct FoodDetailFeature {
         state.submit = .succeeded
         if recovery { state.recovery = .succeeded(attempt.id) }
         refreshRecovery(&state)
+        state.hasPendingMutationDelivery = true
         return .send(.delegate(.logged(
             date: success.date,
             slot: success.mealSlot,

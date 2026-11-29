@@ -1641,6 +1641,106 @@
         }
       }
     },
+    "foodDetail.date" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Date"
+          }
+        }
+      }
+    },
+    "foodDetail.log.section" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log food"
+          }
+        }
+      }
+    },
+    "foodDetail.nutrition.live" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live nutrition"
+          }
+        }
+      }
+    },
+    "foodDetail.pending.discard.action" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard attempt"
+          }
+        }
+      }
+    },
+    "foodDetail.pending.discard.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard this conflict?"
+          }
+        }
+      }
+    },
+    "foodDetail.pending.notice" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pending log attempts"
+          }
+        }
+      }
+    },
+    "foodDetail.pending.resolve.new" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create new log"
+          }
+        }
+      }
+    },
+    "foodDetail.pending.resolve.retry" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry earlier attempt"
+          }
+        }
+      }
+    },
+    "foodDetail.pending.resolve.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a new log?"
+          }
+        }
+      }
+    },
+    "foodDetail.submit.success" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logged"
+          }
+        }
+      }
+    },
     "foodDetail.amount" : {
       "localizations" : {
         "en" : {
@@ -3007,6 +3107,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dismiss"
+          }
+        }
+      }
+    },
+    "search.barcode.create" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create custom food"
           }
         }
       }
@@ -4691,6 +4801,36 @@
         }
       }
     },
+    "meals.detail.log.uncertain" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CalCo couldn't confirm this log. Check the diary before retrying."
+          }
+        }
+      }
+    },
+    "meals.editor.createUncertain" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CalCo couldn't confirm whether this meal was saved. Refresh the list before trying again."
+          }
+        }
+      }
+    },
+    "meals.list.quickAdd.uncertain" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CalCo couldn't confirm this log. Check the diary before retrying."
+          }
+        }
+      }
+    },
     "meals.detail.log" : {
       "localizations" : {
         "en" : {
@@ -5879,6 +6019,256 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ad-Hoc Food"
+          }
+        }
+      }
+    },
+    "library.adHoc.amount" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amount"
+          }
+        }
+      }
+    },
+    "library.adHoc.notes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes"
+          }
+        }
+      }
+    },
+    "library.adHoc.nutrients" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutrition"
+          }
+        }
+      }
+    },
+    "library.adHoc.retry" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry"
+          }
+        }
+      }
+    },
+    "library.adHoc.review" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review"
+          }
+        }
+      }
+    },
+    "library.adHoc.savedFood" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Food saved (ID %@)"
+          }
+        }
+      }
+    },
+    "library.adHoc.slot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meal"
+          }
+        }
+      }
+    },
+    "library.adHoc.unit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unit"
+          }
+        }
+      }
+    },
+    "library.createWithAI" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create with AI"
+          }
+        }
+      }
+    },
+    "library.detail.loading" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading food…"
+          }
+        }
+      }
+    },
+    "library.detail.removed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Food removed"
+          }
+        }
+      }
+    },
+    "library.detail.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Food"
+          }
+        }
+      }
+    },
+    "library.editor.create.uncertain" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CalCo couldn't confirm whether this food was saved. Check the library before trying again."
+          }
+        }
+      }
+    },
+    "library.editor.loading" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading…"
+          }
+        }
+      }
+    },
+    "library.editor.nutrients" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutrition per 100 g"
+          }
+        }
+      }
+    },
+    "library.editor.quantity" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Amount"
+          }
+        }
+      }
+    },
+    "library.editor.saved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Food saved (ID %@)"
+          }
+        }
+      }
+    },
+    "library.editor.serving.add" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add serving"
+          }
+        }
+      }
+    },
+    "library.editor.serving.grams" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grams per serving"
+          }
+        }
+      }
+    },
+    "library.editor.serving.unit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serving unit"
+          }
+        }
+      }
+    },
+    "library.editor.servings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servings"
+          }
+        }
+      }
+    },
+    "library.editor.unit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unit"
+          }
+        }
+      }
+    },
+    "library.empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No custom foods"
+          }
+        }
+      }
+    },
+    "library.log.uncertain" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CalCo couldn't confirm this log. Check the library and diary before retrying."
+          }
+        }
+      }
+    },
+    "library.search.empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No foods found"
           }
         }
       }

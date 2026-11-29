@@ -122,32 +122,34 @@ public struct NutritionDetailsReportView: View {
                 GridRow(alignment: .firstTextBaseline) {
                     nutrientName(nutrient)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(
+                            overview
+                                ? overviewAccessibilityLabel(
+                                    nutrient,
+                                    caption: NutritionDetailsCopy.overviewCaption(for: nutrient.coverage)
+                                )
+                                : "\(nutrient.name), "
+                                    + NutritionDetailsCopy.accessibilityAmountDisplay(display)
+                        )
+                        .accessibilityIdentifier(
+                            overview
+                                ? "nutrition.overview.\(nutrient.code)"
+                                : "nutrition.amount.\(nutrient.code)"
+                        )
                     Text(NutritionDetailsCopy.amountDisplay(display, includeUnit: false))
                         .monospacedDigit()
                         .multilineTextAlignment(.trailing)
                         .gridColumnAlignment(.trailing)
+                        .accessibilityHidden(true)
                     Text(nutrient.unit)
                         .foregroundStyle(.secondary)
                         .frame(width: unitColumnWidth, alignment: .leading)
                         .gridColumnAlignment(.leading)
+                        .accessibilityHidden(true)
                 }
                 .font(.body)
                 .padding(.top, 4)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(
-                    overview
-                        ? overviewAccessibilityLabel(
-                            nutrient,
-                            caption: NutritionDetailsCopy.overviewCaption(for: nutrient.coverage)
-                        )
-                        : "\(nutrient.name), "
-                            + NutritionDetailsCopy.accessibilityAmountDisplay(display)
-                )
-                .accessibilityIdentifier(
-                    overview
-                        ? "nutrition.overview.\(nutrient.code)"
-                        : "nutrition.amount.\(nutrient.code)"
-                )
 
                 if overview {
                     if let caption = NutritionDetailsCopy.overviewCaption(for: nutrient.coverage) {
@@ -156,6 +158,7 @@ public struct NutritionDetailsReportView: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .gridCellColumns(3)
+                                .accessibilityHidden(true)
                         }
                     }
                 } else {

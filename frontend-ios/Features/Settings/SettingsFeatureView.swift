@@ -1,5 +1,15 @@
 import ComposableArchitecture
 import SwiftUI
+import os
+
+// Static, payload-free observability for the native slot-toggle binding seam.
+// Shares the SettingsInteraction category with the reducer probe so one filtered
+// stream shows both sides. No slot names, IDs or values are logged — only static
+// decision labels for setter entry and the rendered edit gate.
+private let settingsSlotBindingLogger = Logger(
+    subsystem: "dev.calco.CalCo",
+    category: "SettingsInteraction"
+)
 
 public struct SettingsFeatureView: View {
     @Bindable private var store: StoreOf<SettingsFeature>
@@ -96,7 +106,21 @@ public struct SettingsFeatureView: View {
     private func slotBinding(_ slot: MealSlot) -> Binding<Bool> {
         Binding(
             get: { store.selectedSlots.contains(slot) },
-            set: { store.send(.toggleSlot(slot, $0)) }
+            set: { desired in
+                // Fires only if the native Toggle commits the binding. Static
+                // desired label plus the gate the view rendered at that moment.
+                if desired {
+                    settingsSlotBindingLogger.notice("slotBinding setter desiredOn")
+                } else {
+                    settingsSlotBindingLogger.notice("slotBinding setter desiredOff")
+                }
+                if store.canEditPreferenceFields {
+                    settingsSlotBindingLogger.notice("slot gate at setter allow")
+                } else {
+                    settingsSlotBindingLogger.notice("slot gate at setter skip")
+                }
+                store.send(.toggleSlot(slot, desired))
+            }
         )
     }
 
@@ -279,6 +303,20 @@ public struct SettingsFeatureView: View {
                     }
                     .disabled(!store.canEditPreferenceFields)
                     .accessibilityIdentifier("settings.slots.\(slot.rawValue)")
+                }
+                .onAppear {
+                    if store.canEditPreferenceFields {
+                        settingsSlotBindingLogger.notice("slot gate initial allow")
+                    } else {
+                        settingsSlotBindingLogger.notice("slot gate initial skip")
+                    }
+                }
+                .onChange(of: store.canEditPreferenceFields) { _, allows in
+                    if allows {
+                        settingsSlotBindingLogger.notice("slot gate rendered allow")
+                    } else {
+                        settingsSlotBindingLogger.notice("slot gate rendered skip")
+                    }
                 }
 
                 if let message = store.preferencesValidationMessage {

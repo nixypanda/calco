@@ -1,5 +1,12 @@
 // Bridges API client to Diary; preferences fallback to all slots on failure.
 import Foundation
+import os
+
+// Static, payload-free observability for the service-level cancellation origin.
+private let diaryAdapterLogger = Logger(
+    subsystem: "dev.calco.CalCo",
+    category: "DiaryRefresh"
+)
 
 public struct CalCoDiaryServiceAdapter: DiaryServicing {
     public let client: CalCoAPIClient
@@ -16,6 +23,13 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
     }
 
     public func fetchDiary(for date: LocalDiaryDate) async throws -> DiaryDay {
+        // Distinguishes a task already cancelled at entry (before the async-let
+        // children start) from cancellation arriving during the awaits.
+        if Task.isCancelled {
+            diaryAdapterLogger.notice("DiaryAdapter entry taskCancelled")
+        } else {
+            diaryAdapterLogger.notice("DiaryAdapter entry taskActive")
+        }
         async let logsRequest = client.listLogs(on: date)
         async let goalRequest = client.getGoal(on: date)
 
@@ -40,7 +54,22 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
                 prefs: prefs
             )
         } catch {
-            throw CalCoStoreMapping.diaryError(from: error)
+            // Classify the ORIGINAL child failure before the adapter converts it
+            // to a DiaryServiceError (which erases the concrete origin).
+            if error is CancellationError {
+                diaryAdapterLogger.notice("DiaryAdapter finalAwait cancellationError")
+            } else if error is CalCoAPIError {
+                diaryAdapterLogger.notice("DiaryAdapter finalAwait apiError")
+            } else if let urlError = error as? URLError, urlError.code == .cancelled {
+                diaryAdapterLogger.notice("DiaryAdapter finalAwait urlCancelled")
+            } else {
+                diaryAdapterLogger.notice("DiaryAdapter finalAwait otherError")
+            }
+            let mapped = CalCoStoreMapping.diaryError(from: error)
+            if mapped == .cancelled {
+                diaryAdapterLogger.notice("DiaryAdapter mapped serviceCancelled")
+            }
+            throw mapped
         }
     }
 

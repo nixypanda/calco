@@ -3,6 +3,34 @@ import XCTest
 
 @testable import CalCo
 
+private actor LibraryDeleteGate {
+    private var didEnter = false
+    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func markEntered() {
+        didEnter = true
+        let pending = enteredWaiters
+        enteredWaiters = []
+        for waiter in pending { waiter.resume() }
+    }
+
+    func entered() async {
+        if didEnter { return }
+        await withCheckedContinuation { enteredWaiters.append($0) }
+    }
+
+    func wait() async {
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func release() {
+        let pending = waiters
+        waiters = []
+        for waiter in pending { waiter.resume() }
+    }
+}
+
 @MainActor
 final class LibraryFeatureTests: XCTestCase {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 24)
@@ -242,6 +270,10 @@ final class LibraryFeatureTests: XCTestCase {
         )
 
         await store.send(.detail(.delete)) {
+            $0.detail?.deletePhase = .confirming
+        }
+        XCTAssertFalse(store.state.detail?.isDeleting ?? true)
+        await store.send(.detail(.confirmDelete)) {
             $0.detail?.deletePhase = .deleting
             $0.detail?.deleteRequestID = UUID(2)
         }.finish()
@@ -262,8 +294,9 @@ final class LibraryFeatureTests: XCTestCase {
             foods: []
         ))) {
             $0.detail?.deleteRequestID = nil
-            $0.detail?.deletePhase = .idle
         }
+        XCTAssertTrue(store.state.detail?.isDeleting ?? false,
+                      "Known success must stay busy until the child delegate lands")
         await store.receive(.detail(.delegate(.deleted(id: "food-x", generation: generation)))) {
             $0.detail = nil
         }
@@ -271,6 +304,208 @@ final class LibraryFeatureTests: XCTestCase {
 
         XCTAssertEqual(listCalls, 1)
         XCTAssertNil(store.state.detail)
+    }
+
+    /// A first destructive tap opens the final confirmation only; Cancel keeps
+    /// the food and sends no DELETE. The explicit confirm sends exactly one.
+    func testDeleteRequiresExplicitConfirmationBeforeAnyRequest() async throws {
+        let food = LibraryTestFixtures.food(id: "food-y", name: "Oats")
+        var deleteCalls = 0
+        let client = LibraryFeature.Client(
+            list: { _ in [food] },
+            customFood: { _, _ in food },
+            delete: { _, _ in deleteCalls += 1 }
+        )
+        let store = makeStore(client: client)
+        await load(store, requestID: UUID(0))
+        await receiveLoad(store, requestID: UUID(0), foods: [food], sortedFoods: [food])
+        try await openAndLoadDetail(
+            store, food: food, detailPresentationID: UUID(1), loadRequestID: UUID(2)
+        )
+        let detailContext = FeatureRequestContext(
+            accountID: accountID, generation: generation, presentationID: UUID(1)
+        )
+
+        await store.send(.detail(.delete)) {
+            $0.detail?.deletePhase = .confirming
+        }
+        XCTAssertEqual(deleteCalls, 0)
+        XCTAssertEqual(store.state.foods.map(\.id), ["food-y"])
+        XCTAssertTrue(store.state.detail?.isConfirmingDelete ?? false)
+
+        await store.send(.detail(.cancelDelete)) {
+            $0.detail?.deletePhase = .idle
+        }
+        XCTAssertEqual(deleteCalls, 0)
+        XCTAssertEqual(store.state.detail?.food?.id, "food-y")
+
+        await store.send(.detail(.delete)) {
+            $0.detail?.deletePhase = .confirming
+        }
+        await store.send(.detail(.confirmDelete)) {
+            $0.detail?.deletePhase = .deleting
+            $0.detail?.deleteRequestID = UUID(3)
+        }
+        XCTAssertEqual(deleteCalls, 1)
+
+        await store.receive(.detail(.deleteCompleted(
+            requestID: UUID(3), context: detailContext, generation: generation,
+            result: .success(LibraryDeleteSucceeded())
+        ))) {
+            $0.detail?.deleteRequestID = nil
+        }
+        XCTAssertTrue(store.state.detail?.isDeleting ?? false)
+        await store.receive(.detail(.delegate(.deleted(id: "food-y", generation: generation)))) {
+            $0.detail = nil
+            $0.foods = []
+        }
+        await store.receive(.delegate(.deleted(id: "food-y", generation: generation)))
+        XCTAssertEqual(deleteCalls, 1)
+    }
+
+    /// A failed DELETE keeps its message; clearing it requires another explicit
+    /// confirmation before the single retry is issued.
+    func testDeleteFailureClearsThenRequiresReconfirmBeforeRetry() async throws {
+        let food = LibraryTestFixtures.food(id: "food-z", name: "Rice")
+        var deleteCalls = 0
+        let client = LibraryFeature.Client(
+            list: { _ in [] },
+            customFood: { _, _ in food },
+            delete: { _, _ in
+                deleteCalls += 1
+                if deleteCalls == 1 { throw CustomFoodServiceError.failed("boom") }
+            }
+        )
+        let store = makeStore(client: client)
+        try await openAndLoadDetail(
+            store, food: food, detailPresentationID: UUID(0), loadRequestID: UUID(1)
+        )
+        let detailContext = FeatureRequestContext(
+            accountID: accountID, generation: generation, presentationID: UUID(0)
+        )
+
+        await store.send(.detail(.delete)) {
+            $0.detail?.deletePhase = .confirming
+        }
+        await store.send(.detail(.confirmDelete)) {
+            $0.detail?.deletePhase = .deleting
+            $0.detail?.deleteRequestID = UUID(2)
+        }
+        await store.receive(.detail(.deleteCompleted(
+            requestID: UUID(2), context: detailContext, generation: generation,
+            result: .failure(.failed("boom"))
+        ))) {
+            $0.detail?.deleteRequestID = nil
+            $0.detail?.deletePhase = .failed("boom")
+        }
+        XCTAssertEqual(deleteCalls, 1)
+        XCTAssertEqual(store.state.detail?.deleteErrorMessage, "boom")
+
+        await store.send(.detail(.clearDeleteError)) {
+            $0.detail?.deletePhase = .idle
+        }
+        await store.send(.detail(.delete)) {
+            $0.detail?.deletePhase = .confirming
+        }
+        await store.send(.detail(.confirmDelete)) {
+            $0.detail?.deletePhase = .deleting
+            $0.detail?.deleteRequestID = UUID(3)
+        }
+        XCTAssertEqual(deleteCalls, 2)
+        await store.receive(.detail(.deleteCompleted(
+            requestID: UUID(3), context: detailContext, generation: generation,
+            result: .success(LibraryDeleteSucceeded())
+        ))) {
+            $0.detail?.deleteRequestID = nil
+        }
+        XCTAssertTrue(store.state.detail?.isDeleting ?? false)
+        await store.receive(.detail(.delegate(.deleted(id: "food-z", generation: generation)))) {
+            $0.detail = nil
+        }
+        await store.receive(.delegate(.deleted(id: "food-z", generation: generation)))
+    }
+
+    /// A dismissal attempt during a held DELETE must not destroy the child and
+    /// drop its authoritative parent list refresh.
+    func testDetailDismissedDuringDeletePreservesFanout() async throws {
+        let gate = LibraryDeleteGate()
+        let food = LibraryTestFixtures.food(id: "food-g", name: "Beans")
+        let client = LibraryFeature.Client(
+            list: { _ in [food] },
+            customFood: { _, _ in food },
+            delete: { _, _ in
+                await gate.markEntered()
+                await gate.wait()
+            }
+        )
+        let store = makeStore(client: client)
+        await load(store, requestID: UUID(0))
+        await receiveLoad(store, requestID: UUID(0), foods: [food], sortedFoods: [food])
+        try await openAndLoadDetail(
+            store, food: food, detailPresentationID: UUID(1), loadRequestID: UUID(2)
+        )
+        let detailContext = FeatureRequestContext(
+            accountID: accountID, generation: generation, presentationID: UUID(1)
+        )
+
+        await store.send(.detail(.delete)) {
+            $0.detail?.deletePhase = .confirming
+        }
+        await store.send(.detail(.confirmDelete)) {
+            $0.detail?.deletePhase = .deleting
+            $0.detail?.deleteRequestID = UUID(3)
+        }
+        await gate.entered()
+        await store.send(.detailDismissed)
+        XCTAssertNotNil(store.state.detail)
+
+        await gate.release()
+        await store.receive(.detail(.deleteCompleted(
+            requestID: UUID(3), context: detailContext, generation: generation,
+            result: .success(LibraryDeleteSucceeded())
+        ))) {
+            $0.detail?.deleteRequestID = nil
+        }
+        // RAW success: the child is still busy. Its queued delegates cannot be
+        // interleaved with another `send` in TestStore, so the dismissal
+        // rejection at this exact state is covered by the direct reducer test
+        // below; here we only assert the latch before draining the delegates.
+        XCTAssertTrue(store.state.detail?.isDeleting ?? false)
+        XCTAssertEqual(store.state.foods.map(\.id), ["food-g"])
+
+        await store.receive(.detail(.delegate(.deleted(id: "food-g", generation: generation)))) {
+            $0.detail = nil
+            $0.foods = []
+        }
+        await store.receive(.delegate(.deleted(id: "food-g", generation: generation)))
+        XCTAssertTrue(store.state.foods.isEmpty)
+        XCTAssertNil(store.state.detail)
+    }
+
+    /// Direct reducer transition for the RAW-success state: TestStore queues
+    /// the child/parent delegates as soon as the terminal action is received,
+    /// so a second `send` cannot be interleaved there. No transport is involved.
+    func testDetailDismissedAfterRawDeleteSuccessIsRejected() {
+        let food = LibraryTestFixtures.food(id: "food-raw", name: "Beans")
+        var state = LibraryFeature.State(
+            accountID: accountID, generation: generation,
+            logContext: context, today: date, presentationID: presentationID
+        )
+        state.foods = [food]
+        var detail = CustomFoodDetailFeature.State(
+            foodID: food.id, accountID: accountID, generation: generation,
+            presentationID: UUID(99)
+        )
+        detail.phase = .loaded(food)
+        detail.deletePhase = .deleting
+        detail.deleteRequestID = nil // RAW success already consumed the request
+        state.detail = detail
+
+        _ = LibraryFeature().reduce(into: &state, action: .detailDismissed)
+
+        XCTAssertNotNil(state.detail, "Dismissal after RAW success must not remove the child")
+        XCTAssertTrue(state.detail?.isDeleting ?? false)
+        XCTAssertEqual(state.foods.map(\.id), ["food-raw"])
     }
 
     /// Old create contract: a blank required macro still blocks Save; only

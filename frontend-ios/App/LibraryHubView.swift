@@ -1,5 +1,15 @@
 import ComposableArchitecture
 import SwiftUI
+import os
+
+// Static, payload-free observability for the Library hub -> Meals route. Distinct
+// category so one public-log stream shows whether the My Meals button action was
+// entered and whether the outgoing hub stack write-back was ignored. No account,
+// name, UUID or date is logged — only fixed decision labels.
+private let libraryNavigationLogger = Logger(
+    subsystem: "dev.calco.CalCo",
+    category: "LibraryNavigation"
+)
 
 /// Production Library hub replacement for the retired `LibraryRootView`.
 /// One stack owns the hub and its two destinations; both child stores are
@@ -36,6 +46,42 @@ public struct LibraryHubView: View {
     }
 
     public var body: some View {
+        Group {
+            if store.libraryHubPath == [.meals] {
+                // Management Meals owns the ONLY active NavigationStack: the
+                // hub's stack is not mounted in this mode. Pushing Meals into
+                // the hub's path and nesting its own stack caused the outer
+                // path to bounce back to the hub (list never rendered).
+                mealsManagementView
+            } else {
+                hubStack
+            }
+        }
+        .task {
+            store.send(.ensureLibraryChildren)
+        }
+    }
+
+    @ViewBuilder
+    private var mealsManagementView: some View {
+        if let child = store.scope(state: \.meals, action: \.meals) {
+            MealsFlowFeatureView(store: child, onRootBack: libraryBack)
+        } else {
+            ProgressView()
+        }
+    }
+
+    private func libraryBack() {
+        store.send(.requestPathChange(WindowPathChange(
+            tab: .library,
+            expected: store.destinationStack,
+            desired: [],
+            expectedHub: store.libraryHubPath,
+            desiredHub: []
+        )))
+    }
+
+    private var hubStack: some View {
         NavigationStack(path: path) {
             List {
                 Section {
@@ -51,10 +97,18 @@ public struct LibraryHubView: View {
                         } icon: {
                             Image(systemName: "books.vertical")
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("library.foods")
 
-                    NavigationLink(value: LibraryRoute.hub(.meals)) {
+                    Button {
+                        // Typed route into management mode. A NavigationLink
+                        // would push .hub(.meals) onto this stack and host
+                        // MealsFlowFeatureView's own stack inside it.
+                        libraryNavigationLogger.notice("myMeals button action entered")
+                        store.send(.openLibraryHub(.meals))
+                    } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(String(localized: "library.hub.meals"))
@@ -66,7 +120,10 @@ public struct LibraryHubView: View {
                         } icon: {
                             Image(systemName: "fork.knife")
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("library.meals")
                 }
             }
@@ -76,21 +133,16 @@ public struct LibraryHubView: View {
 #endif
             .navigationDestination(for: LibraryRoute.self) { route in
                 switch route {
-                case .hub(.foods):
-                    if let child = store.scope(state: \.library, action: \.library) {
+                case let .hub(hub):
+                    // Meals management is hosted outside this stack (see body);
+                    // never nest MealsFlowFeatureView's NavigationStack here.
+                    if hub == .foods, let child = store.scope(state: \.library, action: \.library) {
                         LibraryFeatureView(store: child)
-                    }
-                case .hub(.meals):
-                    if let child = store.scope(state: \.meals, action: \.meals) {
-                        MealsFlowFeatureView(store: child)
                     }
                 case let .global(destination):
                     if let destinationView { destinationView(destination) }
                 }
             }
-        }
-        .task {
-            store.send(.ensureLibraryChildren)
         }
     }
 
@@ -101,6 +153,17 @@ public struct LibraryHubView: View {
                     + (store.selectedTab == .library ? store.destinationStack.map(LibraryRoute.global) : [])
             },
             set: { desired in
+                // Management Meals replaces this stack entirely (see body), so
+                // any write-back arriving while it is active is the outgoing
+                // hub stack being torn down. On iPad that teardown wrote [] and
+                // reverted `.openLibraryHub(.meals)` before the list could load.
+                // Ignore it here only; the real Back is libraryBack() below,
+                // which sends .requestPathChange directly and still honours the
+                // Meals write lock and the dirty-editor discard confirmation.
+                guard store.libraryHubPath != [.meals] else {
+                    libraryNavigationLogger.notice("path setter ignored inactive hub teardown")
+                    return
+                }
                 guard store.selectedTab == .library else { return }
                 let current = store.libraryHubPath.map(LibraryRoute.hub)
                     + store.destinationStack.map(LibraryRoute.global)

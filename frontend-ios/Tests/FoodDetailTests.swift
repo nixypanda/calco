@@ -379,7 +379,8 @@ final class FoodDetailTests: XCTestCase {
         outcome: FoodDetailSettlement.Outcome,
         context: FeatureRequestContext,
         expectLogged: Bool = false,
-        expectExpiry: Bool = false
+        expectExpiry: Bool = false,
+        betweenSettlementAndDelegate: (() async -> Void)? = nil
     ) async throws {
         let original = journal.reserved.values.first ?? journal.entries.values.first!
         let sessionExpiredMessage = String(localized: "foodDetail.error.sessionExpired")
@@ -464,6 +465,9 @@ final class FoodDetailTests: XCTestCase {
                 state.newSubmissionConfirmationID = nil
                 state.lastSubmissionSuccess = expectedSuccess
                 state.submit = .succeeded
+                // The delegate is queued as a separate action; dismissal stays
+                // blocked until it is processed.
+                state.hasPendingMutationDelivery = true
             case let .failed(failure, _):
                 switch failure {
                 case .unauthorized:
@@ -483,6 +487,9 @@ final class FoodDetailTests: XCTestCase {
                 }
             }
         }
+        if let betweenSettlementAndDelegate {
+            await betweenSettlementAndDelegate()
+        }
         if expectLogged, let expectedSuccess {
             let date = expectedSuccess.date
             await store.receive(.delegate(.logged(
@@ -490,7 +497,9 @@ final class FoodDetailTests: XCTestCase {
                 slot: expectedSuccess.mealSlot,
                 generation: generation,
                 submission: expectedSuccess
-            )))
+            ))) { state in
+                state.hasPendingMutationDelivery = false
+            }
         }
         if expectExpiry {
             await store.receive(.delegate(.sessionExpired(generation: generation)))
@@ -860,6 +869,85 @@ final class FoodDetailTests: XCTestCase {
         XCTAssertNil(store.state.submitErrorMessage)
     }
 
+    /// The view hides native Back from this exact predicate. It must cover both
+    /// first submit and frozen-journal retry, and clear on every settled outcome
+    /// so the user is never stranded on a screen without a Back affordance.
+    func testBusyFlagCoversSubmitAndRetryButNotSettled() {
+        var state = FoodDetailFeature.State(
+            foodID: "food-1", date: date, generation: generation, accountID: accountID
+        )
+        XCTAssertFalse(state.isBusy)
+        XCTAssertNil(state.activeWriteRequestID)
+
+        state.submit = .submitting
+        XCTAssertTrue(state.isBusy)
+
+        state.submit = .failed("Network down")
+        XCTAssertFalse(state.isBusy)
+
+        state.submit = .idle
+        state.recovery = .retrying("key-1")
+        XCTAssertTrue(state.isBusy)
+
+        state.recovery = .conflicted("conflict")
+        XCTAssertFalse(state.isBusy)
+
+        state.recovery = .succeeded("key-1")
+        state.submit = .succeeded
+        XCTAssertFalse(state.isBusy)
+
+        // The queued delegate is a separate action: busy stays latched even
+        // though the terminal state is already succeeded.
+        state.hasPendingMutationDelivery = true
+        XCTAssertTrue(state.isBusy)
+        state.hasPendingMutationDelivery = false
+        XCTAssertFalse(state.isBusy)
+    }
+
+    func testBusyRemainsLatchedBetweenSettlementAndLoggedDelegate() async throws {
+        let service = DetailServiceFake()
+        let gate = PostGate()
+        service.postGate = gate
+        let journal = JournalFake()
+        let requestID = UUID()
+        let store = makeStore(service: service, journal: journal, requestID: requestID, makeID: { "key-1" })
+        try await load(store, service: service, requestID: requestID)
+        await sendSubmit(store, attemptID: "key-1", requestID: requestID)
+        await gate.entered()
+        XCTAssertTrue(store.state.isBusy)
+
+        // Predict the terminal row from the captured in-flight fixture; the
+        // released POST has not been drained yet, so no post-release journal
+        // read is used as an oracle.
+        let inFlightAttempt = try XCTUnwrap(journal.reserved["key-1"])
+        var predictedEntry = inFlightAttempt
+        predictedEntry.state = .succeeded
+        predictedEntry.resultLogID = "log-1"
+        predictedEntry.resultDate = date
+        predictedEntry.resultMealSlot = nil
+        predictedEntry.replayed = false
+        predictedEntry.body = nil
+        predictedEntry.lastStatus = 201
+        predictedEntry.lastMessage = nil
+
+        service.postGate = nil
+        await gate.release()
+        let created = CreatedFoodLog(id: "log-1", date: date)
+        try await drainWrite(
+            store, journal: journal, requestID: requestID,
+            outcome: .succeeded(created: created, entry: predictedEntry),
+            context: expectedContext, expectLogged: true
+        ) {
+            // The post has settled and the journal is durable, but the `.logged`
+            // delegate is still queued — dismissal must remain blocked here.
+            XCTAssertTrue(store.state.hasPendingMutationDelivery)
+            XCTAssertTrue(store.state.isBusy)
+            XCTAssertEqual(store.state.activeWriteRequestID, nil)
+        }
+        XCTAssertFalse(store.state.hasPendingMutationDelivery)
+        XCTAssertFalse(store.state.isBusy)
+    }
+
     func testConcurrentSubmitIsGuardedWhileInFlight() async throws {
         let service = DetailServiceFake()
         let gate = PostGate()
@@ -870,7 +958,10 @@ final class FoodDetailTests: XCTestCase {
         try await load(store, service: service, requestID: requestID)
         await sendSubmit(store, attemptID: "key-1", requestID: requestID)
         await gate.entered()
-        // The POST is genuinely in flight; duplicate taps must be no-ops.
+        // The POST is genuinely in flight; duplicate taps must be no-ops and
+        // the view's dismissal predicate must stay latched until settlement.
+        XCTAssertTrue(store.state.isBusy)
+        XCTAssertEqual(store.state.activeWriteRequestID, requestID)
         await store.send(FoodDetailFeature.Action.submit)
         await store.send(FoodDetailFeature.Action.submit)
         // Predict the terminal journal row from the captured in-flight fixture;
@@ -897,6 +988,8 @@ final class FoodDetailTests: XCTestCase {
         XCTAssertEqual(service.requests.count, 1)
         // This fixture injects a deterministic idempotency key via `makeID`.
         XCTAssertEqual(service.requests.first?.idempotencyKey, "key-1")
+        XCTAssertFalse(store.state.isBusy)
+        XCTAssertNil(store.state.activeWriteRequestID)
     }
 
     func testSubmitIsIdempotentAfterSuccess() async throws {
@@ -1006,6 +1099,7 @@ final class FoodDetailTests: XCTestCase {
             state.pending = []
             state.visiblePending = []
             state.lastPendingIDs = []
+            state.hasPendingMutationDelivery = true
         }
         await store.receive(.delegate(.logged(
             date: date, slot: nil, generation: generation,
@@ -1013,7 +1107,9 @@ final class FoodDetailTests: XCTestCase {
                 submissionID: "key-1", accountID: accountID, foodID: "food-1",
                 foodName: "Food", date: date, mealSlot: nil, logID: "log-1", replayed: false
             )
-        )))
+        ))) { state in
+            state.hasPendingMutationDelivery = false
+        }
         XCTAssertEqual(service.requests.count, 2)
         XCTAssertEqual(service.requests[0].idempotencyKey, service.requests[1].idempotencyKey)
         XCTAssertEqual(service.requests[0].encodedBody, service.requests[1].encodedBody)
@@ -1069,6 +1165,7 @@ final class FoodDetailTests: XCTestCase {
                         mealSlot: nil, logID: "log-1", replayed: false
                     )
                     state.submit = .succeeded
+                    state.hasPendingMutationDelivery = true
                 } else {
                     state.submit = .failed("Try later")
                     state.currentAttemptID = nil
@@ -1085,7 +1182,9 @@ final class FoodDetailTests: XCTestCase {
                         foodName: "Food", date: date, mealSlot: nil,
                         logID: "log-1", replayed: false
                     )
-                )))
+                ))) { state in
+                    state.hasPendingMutationDelivery = false
+                }
             }
         }
         XCTAssertEqual(services[0].requests.first?.amount, "100")

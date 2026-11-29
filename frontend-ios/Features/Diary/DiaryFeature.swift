@@ -1,5 +1,14 @@
 import ComposableArchitecture
 import Foundation
+import os
+
+// Static, payload-free observability for the authoritative refresh path.
+// Shares the DiaryRefresh category with the view callback logger; the message
+// labels below distinguish reducer/effect checkpoints without any data values.
+private let diaryFeatureRefreshLogger = Logger(
+    subsystem: "dev.calco.CalCo",
+    category: "DiaryRefresh"
+)
 
 @Reducer
 public struct DiaryFeature {
@@ -227,16 +236,41 @@ public struct DiaryFeature {
             let base = self.fetchDay
             return Self { date, expectedGeneration in
                 let currentBefore = await MainActor.run { isCurrentGeneration(expectedGeneration) }
-                guard currentBefore else { throw DiaryServiceError.cancelled }
+                guard currentBefore else {
+                    diaryFeatureRefreshLogger.notice("DiaryClient guarded precheck generationRejected")
+                    throw DiaryServiceError.cancelled
+                }
+                diaryFeatureRefreshLogger.notice("DiaryClient guarded calling base")
                 do {
                     let day = try await base(date, expectedGeneration)
                     let currentAfter = await MainActor.run { isCurrentGeneration(expectedGeneration) }
-                    guard currentAfter else { throw DiaryServiceError.cancelled }
+                    guard currentAfter else {
+                        diaryFeatureRefreshLogger.notice("DiaryClient guarded postcheck generationRejected")
+                        throw DiaryServiceError.cancelled
+                    }
                     return day
                 } catch {
+                    // Classify the ORIGINAL error here: the guarded wrapper can
+                    // rewrite it to `.cancelled` below, erasing the source.
+                    if error is CancellationError {
+                        diaryFeatureRefreshLogger.notice("DiaryClient guarded caught swiftCancellation")
+                    } else if let serviceError = error as? DiaryServiceError, serviceError == .cancelled {
+                        diaryFeatureRefreshLogger.notice("DiaryClient guarded caught serviceCancelled")
+                    } else if let urlError = error as? URLError, urlError.code == .cancelled {
+                        diaryFeatureRefreshLogger.notice("DiaryClient guarded caught urlCancelled")
+                    } else if let apiError = error as? CalCoAPIError, case .cancelled = apiError {
+                        diaryFeatureRefreshLogger.notice("DiaryClient guarded caught apiCancelled")
+                    } else if error is CalCoAPIError {
+                        diaryFeatureRefreshLogger.notice("DiaryClient guarded caught apiError")
+                    } else {
+                        diaryFeatureRefreshLogger.notice("DiaryClient guarded caught otherError")
+                    }
                     if error is CancellationError { throw error }
                     let currentAfter = await MainActor.run { isCurrentGeneration(expectedGeneration) }
-                    guard currentAfter else { throw DiaryServiceError.cancelled }
+                    guard currentAfter else {
+                        diaryFeatureRefreshLogger.notice("DiaryClient guarded catchpost generationRejected")
+                        throw DiaryServiceError.cancelled
+                    }
                     throw error
                 }
             }
@@ -281,6 +315,7 @@ public struct DiaryFeature {
                 return startRequest(state: &state, requestDate: requestDate, mode: .retry)
 
             case .refresh:
+                diaryFeatureRefreshLogger.notice("DiaryFeature refresh action received")
                 guard !state.isSessionExpired else { return .none }
                 return startRequest(state: &state, requestDate: state.selectedDate, mode: .refresh)
 
@@ -508,6 +543,20 @@ public struct DiaryFeature {
                 guard isTokenActive(state.phase, requestDate: requestDate, token: token) else { return .none }
 
                 if isCancelledDiaryError(error) {
+                    // A cancelled/superseded read must release its own cache
+                    // slot. Otherwise the token stays `.inFlight` forever and
+                    // the ordinary duplicate guard in `startRequest` silently
+                    // coalesces every later explicit refresh on this date, so
+                    // a user pull never reaches the service. Release only the
+                    // exact token that failed; a newer in-flight request keeps
+                    // its entry and cannot be settled by this stale completion.
+                    if case .inFlight(let pending) = state.cache.entry(for: requestDate),
+                       pending == token {
+                        state.cache = state.cache.invalidate(requestDate)
+                        if case .loaded(let day, _) = state.phase {
+                            state.phase = .loaded(day: day, activity: .settled)
+                        }
+                    }
                     if state.pendingGoalOverride?.activeToken == token {
                         state.pendingGoalOverride = nil
                     }
@@ -775,7 +824,11 @@ public struct DiaryFeature {
         requestDate: LocalDiaryDate,
         mode: RequestMode
     ) -> Effect<Action> {
-        guard !state.isSessionExpired else { return .none }
+        diaryFeatureRefreshLogger.notice("DiaryFeature startRequest invoked")
+        guard !state.isSessionExpired else {
+            diaryFeatureRefreshLogger.notice("DiaryFeature startRequest skipped sessionExpired")
+            return .none
+        }
 
         // A new request is an authoritative read; pending one-shot overrides
         // must not mask it.
@@ -785,11 +838,13 @@ public struct DiaryFeature {
         // Retire previous in-flight request on the target key if needed is handled
         // by callers; here ensure we can issue (suppress duplicates).
         if case .inFlight(_) = state.cache.entry(for: requestDate) {
+            diaryFeatureRefreshLogger.notice("DiaryFeature startRequest skipped cacheInFlight")
             return .none
         }
 
         state.cache = state.cache.invalidate(requestDate)
         guard let (newCache, token) = state.cache.request(requestDate) else {
+            diaryFeatureRefreshLogger.notice("DiaryFeature startRequest skipped requestTokenUnavailable")
             return .none
         }
         state.cache = newCache
@@ -824,10 +879,17 @@ public struct DiaryFeature {
         let generation = state.sessionGeneration
         let client = diaryClient
         return .run { send in
+            diaryFeatureRefreshLogger.notice("DiaryFeature refresh effect entered")
             do {
                 let day = try await client.fetchDay(requestDate, generation)
+                diaryFeatureRefreshLogger.notice("DiaryFeature refresh effect client success")
                 await send(.diaryReceived(generation: generation, requestDate: requestDate, token: token, day: day))
             } catch {
+                if isCancelledDiaryError(error) {
+                    diaryFeatureRefreshLogger.notice("DiaryFeature refresh effect client cancelled")
+                } else {
+                    diaryFeatureRefreshLogger.notice("DiaryFeature refresh effect client failed")
+                }
                 let serviceError: DiaryServiceError
                 if let typed = error as? DiaryServiceError {
                     serviceError = typed

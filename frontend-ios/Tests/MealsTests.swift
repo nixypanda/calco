@@ -140,17 +140,22 @@ final class MealsTests: XCTestCase {
             guard case let .saved(meal, context) = action else { return false }
             return meal == created && context == self.request(UUID(0))
         }) {
-            $0.saveState = .saved
+            // `.saving` is retained through the delegate.
             $0.pendingSaveRequestID = nil
             $0.baseline = $0.currentSnapshot
         }
+        // Raw terminal response: busy must still be latched until the delegate.
+        XCTAssertTrue(store.state.isWriteInFlight)
         await store.receive({ action in
             guard case let .delegate(delegate) = action else { return false }
             guard case let .saved(meal, receivedGeneration, receivedPresentationID) = delegate else { return false }
             return meal == created
                 && receivedGeneration == self.generation
                 && receivedPresentationID == self.presentationID
-        })
+        }) { state in
+            state.saveState = .saved
+        }
+        XCTAssertFalse(store.state.isWriteInFlight)
         XCTAssertEqual(createCalls.value, 1)
     }
 
@@ -183,6 +188,219 @@ final class MealsTests: XCTestCase {
         }
         XCTAssertEqual(createCalls.value, 1)
         XCTAssertTrue(store.state.hasUnsavedChanges)
+    }
+
+    /// A successful detail log holds its child busy from the raw terminal
+    /// response through the queued delegate; failures must not latch.
+    func testMealDetailLogTerminalLatchesUntilDelegate() async throws {
+        let requestID = UUID(0)
+        var state = MealDetailFeature.State(context: context, mealID: createdMeal.id)
+        state.loadedMeal = createdMeal
+        state.logState = .submitting
+        state.pendingSubmissionID = requestID
+        let draft = try XCTUnwrap(
+            MealLogDraftBuilder.makeDraft(
+                meal: createdMeal, date: date, mealSlot: nil, timeZone: context.timeZone
+            )
+        )
+        let payload = MealsLoggedPayload(
+            requestID: requestID,
+            drafts: [draft],
+            context: context.loggingContext(),
+            accountID: accountID,
+            generation: generation,
+            presentationID: presentationID,
+            result: .success([])
+        )
+        let store = TestStore(initialState: state) {
+            MealDetailFeature()
+        } withDependencies: {
+            $0.mealsClient = makeClient()
+            $0.uuid = .constant(requestID)
+        }
+
+        await store.send(.logSubmitted(payload)) {
+            // `.submitting` is retained until the delegate is processed.
+            $0.pendingSubmissionID = nil
+        }
+        XCTAssertTrue(store.state.isLogging)
+        XCTAssertTrue(store.state.isWriteInFlight)
+        await store.receive({ action in
+            guard case let .delegate(delegate) = action,
+                  case let .logged(receivedPayload) = delegate
+            else { return false }
+            return receivedPayload == payload
+        }) { state in
+            state.logState = .succeeded(logID: nil)
+        }
+        XCTAssertFalse(store.state.isLogging)
+        XCTAssertFalse(store.state.isWriteInFlight)
+    }
+
+    // MARK: - View dismissal protection
+
+    /// The sheet Close button and interactive dismissal are driven by this
+    /// predicate. A dirty editor stays on its own discard guard and must not
+    /// masquerade as a write.
+    func testMealsFlowWriteBusyPredicateCoversAllWrites() {
+        XCTAssertFalse(MealsFlowFeature.State(context: context).isWriteInFlight)
+
+        var quickAdd = MealsFlowFeature.State(context: context)
+        quickAdd.list.quickAddState = .submitting(mealID: "meal-1")
+        XCTAssertTrue(quickAdd.isWriteInFlight)
+        quickAdd.list.quickAddState = .added(mealID: "meal-1")
+        XCTAssertFalse(quickAdd.isWriteInFlight)
+
+        var loggingDetail = MealDetailFeature.State(context: context, mealID: "meal-1")
+        loggingDetail.logState = .submitting
+        var withLogging = MealsFlowFeature.State(context: context)
+        withLogging.path.append(.detail(loggingDetail))
+        XCTAssertTrue(withLogging.isWriteInFlight)
+
+        var deletingDetail = MealDetailFeature.State(context: context, mealID: "meal-1")
+        deletingDetail.deleteState = .deleting
+        var withDelete = MealsFlowFeature.State(context: context)
+        withDelete.path.append(.detail(deletingDetail))
+        XCTAssertTrue(withDelete.isWriteInFlight)
+
+        var idleDetail = MealDetailFeature.State(context: context, mealID: "meal-1")
+        var withIdleDetail = MealsFlowFeature.State(context: context)
+        withIdleDetail.path.append(.detail(idleDetail))
+        XCTAssertFalse(withIdleDetail.isWriteInFlight)
+
+        var savingEditor = MealEditorFeature.State(context: context, mode: .create)
+        savingEditor.saveState = .saving
+        var withSave = MealsFlowFeature.State(context: context)
+        withSave.path.append(.editor(savingEditor))
+        XCTAssertTrue(withSave.isWriteInFlight)
+
+        var dirtyEditor = MealEditorFeature.State(context: context, mode: .create)
+        dirtyEditor.loadState = .ready
+        dirtyEditor.name = "Soup"
+        XCTAssertTrue(dirtyEditor.hasUnsavedChanges)
+        var withDirty = MealsFlowFeature.State(context: context)
+        withDirty.hasDirtyEditor = true
+        withDirty.path.append(.editor(dirtyEditor))
+        XCTAssertFalse(withDirty.isWriteInFlight)
+
+        // A queued fanout keeps the sheet latched even after the child's
+        // terminal state is already visible.
+        var pending = MealsFlowFeature.State(context: context)
+        pending.hasPendingMutationDelivery = true
+        XCTAssertTrue(pending.isWriteInFlight)
+
+        // Child raw-terminal latches keep the flow busy before their delegates
+        // are even received by the flow.
+        var childPending = MealsFlowFeature.State(context: context)
+        childPending.list.pendingDeliveryRequestID = UUID(0)
+        XCTAssertTrue(childPending.isWriteInFlight)
+        childPending.list.pendingDeliveryRequestID = nil
+
+        // Detail/editor retain their existing busy lifecycle through the
+        // delegate; the retained `.submitting`/`.deleting`/`.saving` cases above
+        // already prove the flow predicate stays latched for those handoffs.
+    }
+
+    /// View protection does not change the reducer: an idle flow still emits
+    /// the close delegate the parent uses for intentional teardown.
+    func testMealsFlowCloseStillDelegatesWhenIdle() async {
+        let store = TestStore(initialState: MealsFlowFeature.State(context: context)) {
+            MealsFlowFeature()
+        } withDependencies: {
+            $0.mealsClient = makeClient()
+        }
+        await store.send(.close)
+        await store.receive({ action in
+            guard case let .delegate(delegate) = action,
+                  case let .close(receivedGeneration, receivedPresentationID) = delegate
+            else { return false }
+            return receivedGeneration == generation
+                && receivedPresentationID == presentationID
+        })
+    }
+
+    /// A list quick-add must hold the sheet together until its fanout reaches
+    /// the parent. The predicate stays latched for the whole held write and
+    /// clears only after the terminal child action is processed.
+    func testMealsFlowQuickAddKeepsDismissalBlockedUntilFanout() async throws {
+        let gate = MealsCreateGate()
+        var client = makeClient()
+        client.submitDraft = { _, _, _, _ in
+            await gate.markEntered()
+            await gate.wait()
+            return .success([])
+        }
+        let requestID = UUID(0)
+        var flowState = MealsFlowFeature.State(context: context)
+        flowState.list.phase = .loaded([createdMeal])
+        let store = TestStore(initialState: flowState) {
+            MealsFlowFeature()
+        } withDependencies: {
+            $0.mealsClient = client
+            $0.uuid = .constant(requestID)
+        }
+
+        await store.send(.list(.quickAdd(mealID: createdMeal.id, portion: nil))) {
+            $0.list.pendingSubmissionID = requestID
+            $0.list.quickAddState = .submitting(mealID: self.createdMeal.id)
+        }
+        XCTAssertTrue(store.state.isWriteInFlight)
+        await gate.entered()
+        XCTAssertTrue(store.state.isWriteInFlight)
+
+        let draft = try XCTUnwrap(
+            MealLogDraftBuilder.makeDraft(
+                meal: createdMeal, date: date, mealSlot: nil, timeZone: context.timeZone
+            )
+        )
+        let payload = MealsLoggedPayload(
+            requestID: requestID,
+            drafts: [draft],
+            context: context.loggingContext(),
+            accountID: accountID,
+            generation: generation,
+            presentationID: presentationID,
+            result: .success([])
+        )
+        await gate.release()
+        await store.receive({ action in
+            guard case let .list(childAction) = action,
+                  case let .quickAddSubmitted(receivedMealID, receivedPayload) = childAction
+            else { return false }
+            return receivedMealID == self.createdMeal.id && receivedPayload == payload
+        }) {
+            $0.list.pendingSubmissionID = nil
+            $0.list.quickAddState = .added(mealID: self.createdMeal.id)
+            $0.list.pendingDeliveryRequestID = requestID
+        }
+        // RAW terminal: the child latch must already be set here — there is no
+        // window between the terminal row and its queued child delegate.
+        XCTAssertTrue(store.state.list.hasPendingMutationDelivery)
+        XCTAssertTrue(store.state.isWriteInFlight)
+        await store.receive({ action in
+            guard case let .list(childAction) = action,
+                  case let .delegate(delegate) = childAction,
+                  case let .logged(receivedPayload) = delegate
+            else { return false }
+            return receivedPayload == payload
+        }) { state in
+            // Handoff: child clears, flow latches in the same action.
+            state.list.pendingDeliveryRequestID = nil
+            state.hasPendingMutationDelivery = true
+        }
+        XCTAssertFalse(store.state.list.hasPendingMutationDelivery)
+        XCTAssertTrue(store.state.hasPendingMutationDelivery)
+        XCTAssertTrue(store.state.isWriteInFlight)
+        await store.receive({ action in
+            guard case let .delegate(delegate) = action,
+                  case let .logged(receivedPayload) = delegate
+            else { return false }
+            return receivedPayload == payload
+        }) { state in
+            state.hasPendingMutationDelivery = false
+        }
+        XCTAssertFalse(store.state.hasPendingMutationDelivery)
+        XCTAssertFalse(store.state.isWriteInFlight)
     }
 
     // MARK: - Preserved pure domain contracts

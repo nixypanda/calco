@@ -5,10 +5,26 @@ import SwiftUI
 public struct MealsListFeatureView: View {
     @Bindable private var store: StoreOf<MealsListFeature>
     private let showsAddButton: Bool
+    /// Flow-level dismissal lock (in-flight write or queued fanout delegate).
+    private let dismissalLocked: Bool
 
-    public init(store: StoreOf<MealsListFeature>, showsAddButton: Bool = true) {
+    public init(
+        store: StoreOf<MealsListFeature>,
+        showsAddButton: Bool = true,
+        dismissalLocked: Bool = false
+    ) {
         self.store = store
         self.showsAddButton = showsAddButton
+        self.dismissalLocked = dismissalLocked
+    }
+
+    /// A held quick-add must keep the user at the list root, where the flow's
+    /// sheet-level dismissal guard applies. Pushing the editor would let that
+    /// screen's own `interactiveDismissDisabled(false)` override the guard.
+    private var isQuickAddInFlight: Bool {
+        if dismissalLocked { return true }
+        if store.isWriteInFlight { return true }
+        return false
     }
 
     public var body: some View {
@@ -42,6 +58,7 @@ public struct MealsListFeatureView: View {
                             systemImage: "plus"
                         )
                     }
+                    .disabled(isQuickAddInFlight)
                     .accessibilityIdentifier("meals.list.add")
                 }
             }
@@ -61,6 +78,7 @@ public struct MealsListFeatureView: View {
                 Text(String(localized: "meals.list.add"))
             }
             .buttonStyle(.borderedProminent)
+            .disabled(isQuickAddInFlight)
             .accessibilityIdentifier("meals.list.empty.add")
         }
         .accessibilityIdentifier("meals.list.empty")
@@ -92,6 +110,7 @@ public struct MealsListFeatureView: View {
                     Text(String(localized: "meals.list.add"))
                 }
                 .buttonStyle(.bordered)
+                .disabled(isQuickAddInFlight)
             }
             .frame(maxWidth: 480)
             .padding()
@@ -205,6 +224,7 @@ public struct MealsListFeatureView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(isQuickAddInFlight)
             .accessibilityIdentifier("meals.list.row.\(meal.id)")
             .accessibilityHint(String(localized: "meals.list.openHint"))
 

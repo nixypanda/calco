@@ -6,6 +6,7 @@ private enum MealEditorViewField: Hashable {
     case name
     case notes
     case totalAmount
+    case componentAmount(Int)
 }
 
 public struct MealEditorFeatureView: View {
@@ -53,6 +54,20 @@ public struct MealEditorFeatureView: View {
             }
         }
         .toolbar {
+#if os(iOS)
+            // One focus-conditional Done for the whole editor, including the
+            // component amount rows. The picker destination hides this toolbar
+            // while open, so parent and child can never both contribute Done.
+            if focusedField != nil, selectingIngredient == nil {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(String(localized: "library.common.done")) {
+                        focusedField = nil
+                    }
+                    .accessibilityIdentifier("meals.editor.keyboard.done")
+                }
+            }
+#endif
             if selectingIngredient == nil, store.hasUnsavedChanges || store.isSaving {
                 ToolbarItem(placement: backPlacement) {
                     Button {
@@ -196,6 +211,8 @@ public struct MealEditorFeatureView: View {
                 )
 #if os(iOS)
                 .keyboardType(.decimalPad)
+                .submitLabel(.done)
+                .onSubmit { focusedField = nil }
 #endif
                 .focused($focusedField, equals: .totalAmount)
                 .labelsHidden()
@@ -323,7 +340,10 @@ public struct MealEditorFeatureView: View {
             )
 #if os(iOS)
             .keyboardType(.decimalPad)
+            .submitLabel(.done)
+            .onSubmit { focusedField = nil }
 #endif
+            .focused($focusedField, equals: .componentAmount(rowID))
             .labelsHidden()
             .accessibilityLabel(String(localized: "meals.editor.quantity"))
             .accessibilityIdentifier("meals.editor.component.\(rowID).quantity")

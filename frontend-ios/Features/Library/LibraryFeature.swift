@@ -300,6 +300,10 @@ public struct LibraryFeature {
                 )))
 
             case .detailDismissed:
+                // A held DELETE must still be able to deliver its authoritative
+                // list refresh to the parent; a swipe/back during the write
+                // must not drop the optional child.
+                if state.detail?.isDeleting == true { return .none }
                 state.detail = nil
                 return .none
 
@@ -390,6 +394,8 @@ public struct CustomFoodDetailFeature {
 
     public enum DeletePhase: Equatable, Sendable {
         case idle
+        /// Destructive intent acknowledged; no transport has been issued.
+        case confirming
         case deleting
         case failed(String)
     }
@@ -425,6 +431,10 @@ public struct CustomFoodDetailFeature {
             if case .deleting = deletePhase { true } else { false }
         }
 
+        public var isConfirmingDelete: Bool {
+            if case .confirming = deletePhase { true } else { false }
+        }
+
         public var deleteErrorMessage: String? {
             if case .failed(let message) = deletePhase { message } else { nil }
         }
@@ -441,7 +451,11 @@ public struct CustomFoodDetailFeature {
     public enum Action: Equatable, Sendable {
         case load
         case loadCompleted(requestID: UUID, context: FeatureRequestContext, result: Result<CustomFood, LibraryFailure>)
+        /// First destructive tap: opens the final confirmation only.
         case delete
+        case cancelDelete
+        /// Explicit confirmation: issues exactly one guarded DELETE.
+        case confirmDelete
         case deleteCompleted(requestID: UUID, context: FeatureRequestContext, generation: UInt64, result: Result<LibraryDeleteSucceeded, LibraryFailure>)
         case uncertainDeleteResolved(requestID: UUID, context: FeatureRequestContext, generation: UInt64, foods: [CustomFood])
         case clearDeleteError
@@ -507,7 +521,21 @@ public struct CustomFoodDetailFeature {
                 return .none
 
             case .delete:
-                guard !state.isDeleting, state.food != nil else { return .none }
+                // First tap never reaches the service. Re-entry while a delete
+                // is in flight is ignored; a failed delete can be reconfirmed.
+                guard !state.isDeleting, !state.isConfirmingDelete,
+                      state.food != nil else { return .none }
+                state.deletePhase = .confirming
+                return .none
+
+            case .cancelDelete:
+                guard state.isConfirmingDelete else { return .none }
+                state.deletePhase = .idle
+                return .none
+
+            case .confirmDelete:
+                guard state.isConfirmingDelete, !state.isDeleting,
+                      state.food != nil else { return .none }
                 state.deletePhase = .deleting
                 let requestID = uuid()
                 state.deleteRequestID = requestID
@@ -539,7 +567,8 @@ public struct CustomFoodDetailFeature {
                 state.deleteRequestID = nil
                 switch result {
                 case .success:
-                    state.deletePhase = .idle
+                    // Retain `.deleting` until the delegate is processed; the
+                    // cleared request ID already blocks stale/duplicate replies.
                     return .send(.delegate(.deleted(
                         id: state.foodID, generation: state.sessionGeneration
                     )))
@@ -549,8 +578,8 @@ public struct CustomFoodDetailFeature {
                         state.deletePhase = .failed(failure.message)
                         return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
                     case .notFound:
-                        // A repeated DELETE after a lost success is a success.
-                        state.deletePhase = .idle
+                        // A repeated DELETE after a lost success is a success;
+                        // keep the busy lifecycle through the delegate too.
                         return .send(.delegate(.deleted(
                             id: state.foodID, generation: state.sessionGeneration
                         )))
@@ -589,7 +618,7 @@ public struct CustomFoodDetailFeature {
                 if foods.contains(where: { $0.id == state.foodID }) {
                     state.deletePhase = .failed(String(localized: "library.detail.deleteUncertain"))
                 } else {
-                    state.deletePhase = .idle
+                    // Known success: stay busy until the delegate lands.
                     return .send(.delegate(.deleted(
                         id: state.foodID, generation: state.sessionGeneration
                     )))
@@ -600,7 +629,10 @@ public struct CustomFoodDetailFeature {
                 if case .failed = state.deletePhase { state.deletePhase = .idle }
                 return .none
 
-            case .delegate:
+            case let .delegate(delegate):
+                // Terminal success is released only here, atomically with the
+                // parent consuming the deletion and removing this child.
+                if case .deleted = delegate { state.deletePhase = .idle }
                 return .none
             }
         }

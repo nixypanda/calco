@@ -77,6 +77,11 @@ public struct WindowCaptureContext: Equatable, Hashable, Sendable {
     public let generation: UInt64
     public let origin: WindowNavOrigin
     public let presentationID: UUID
+    /// When a Meals sheet opens directly into a selected meal, the detail is
+    /// pushed inside the sheet's own stack (native logging sheet contract) —
+    /// never nested inside the parent's navigation stack.
+    public let initialMealID: String?
+    public let initialPortion: NutritionQuantity?
 
     public init(
         date: LocalDiaryDate,
@@ -84,7 +89,9 @@ public struct WindowCaptureContext: Equatable, Hashable, Sendable {
         accountID: String,
         generation: UInt64,
         origin: WindowNavOrigin,
-        presentationID: UUID
+        presentationID: UUID,
+        initialMealID: String? = nil,
+        initialPortion: NutritionQuantity? = nil
     ) {
         self.date = date
         self.slot = slot
@@ -92,6 +99,8 @@ public struct WindowCaptureContext: Equatable, Hashable, Sendable {
         self.generation = generation
         self.origin = origin
         self.presentationID = presentationID
+        self.initialMealID = initialMealID
+        self.initialPortion = initialPortion
     }
 }
 
