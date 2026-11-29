@@ -126,14 +126,6 @@ public struct NutrientEditorState: Equatable, Sendable {
             }
     }
 
-    public func displayName(for code: String) -> String {
-        definitionsByCode[code]?.name ?? rows.first(where: { $0.code == code })?.name ?? code
-    }
-
-    public func unit(for code: String) -> String {
-        definitionsByCode[code]?.unit ?? rows.first(where: { $0.code == code })?.unit ?? ""
-    }
-
     public func amount(for code: String) -> String {
         rows.first(where: { $0.code == code })?.amount ?? ""
     }

@@ -3,14 +3,10 @@
 
 import Foundation
 
-public struct CalCoAssistantServiceAdapter: AssistantServicing {
-    public let client: CalCoAPIClient
+struct CalCoAssistantServiceAdapter: AssistantServicing {
+    let client: CalCoAPIClient
 
-    public init(client: CalCoAPIClient) {
-        self.client = client
-    }
-
-    public func assistantStatus() async throws -> AssistantStatus {
+    func assistantStatus() async throws -> AssistantStatus {
         do {
             return try await client.fetchAssistantStatus()
         } catch let error as CalCoAPIError {
@@ -20,7 +16,7 @@ public struct CalCoAssistantServiceAdapter: AssistantServicing {
         }
     }
 
-    public func requestDraft(
+    func requestDraft(
         purpose: AssistantDraftPurpose,
         conversation: AssistantConversation,
     ) async throws -> AssistantDraftTurn {

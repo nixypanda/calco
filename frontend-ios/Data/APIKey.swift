@@ -104,10 +104,6 @@ public struct APIKey: Decodable, Identifiable, Equatable, Sendable {
 
 public struct APIKeyListResponse: Decodable, Equatable, Sendable {
     public let items: [APIKey]
-
-    public init(items: [APIKey]) {
-        self.items = items
-    }
 }
 
 // MARK: - Create
@@ -246,11 +242,6 @@ public enum APIKeyNameValidator {
             return .failure(.invalidCharacters)
         }
         return .success(String(String.UnicodeScalarView(trimmed)))
-    }
-
-    public static func trimmedName(from raw: String) -> String {
-        let trimmed = trimWhitespace(Array(raw.unicodeScalars))
-        return String(String.UnicodeScalarView(trimmed))
     }
 
     private static func trimWhitespace(_ scalars: [Unicode.Scalar]) -> [Unicode.Scalar] {

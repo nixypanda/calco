@@ -32,30 +32,6 @@ public struct FoodSearchResult: Equatable, Identifiable, Sendable {
     }
 }
 
-public struct FoodSearchResults: Equatable, Sendable {
-    public let items: [FoodSearchResult]
-
-    public init?(_ items: [FoodSearchResult]) {
-        guard !items.isEmpty else { return nil }
-        self.items = items
-    }
-}
-
-public enum SearchLoadState: Equatable, Sendable {
-    case idle
-    case loading
-    case loaded(FoodSearchResults)
-    case empty
-    case failed(String)
-}
-
-public extension SearchLoadState {
-    var results: [FoodSearchResult] {
-        guard case let .loaded(loaded) = self else { return [] }
-        return loaded.items
-    }
-}
-
 public enum FoodSearchScope: String, CaseIterable, Sendable {
     case all
     case history
@@ -96,7 +72,6 @@ public protocol FoodSearchHistoryServicing: Sendable {
         mealSlot: MealSlot?,
     ) async throws -> [RecentLogItem]
     func categorySuggestions(query: String, limit: Int) async throws -> [CategorySuggestion]
-    func lookupBarcode(_ barcode: String) async throws -> BarcodeLookup
 }
 
 public extension FoodSearchHistoryServicing {

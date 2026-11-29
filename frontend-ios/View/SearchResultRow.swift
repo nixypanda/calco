@@ -2,18 +2,7 @@ import SwiftUI
 
 struct SearchResultRow: View {
     let result: FoodSearchResult
-    let isSelected: Bool
     let onSelect: () -> Void
-
-    init(
-        result: FoodSearchResult,
-        isSelected: Bool = false,
-        onSelect: @escaping () -> Void,
-    ) {
-        self.result = result
-        self.isSelected = isSelected
-        self.onSelect = onSelect
-    }
 
     var body: some View {
         Button(action: onSelect) {

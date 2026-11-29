@@ -225,16 +225,6 @@ public struct DiaryEntries {
 
     public struct Client: Sendable {
         public var fetchDay: @Sendable (LocalDiaryDate, UInt64) async throws -> DiaryDaySnapshot
-        public static func live(service: any DiaryServicing) -> Self {
-            // Base/unwrapped read seam. This factory captures the supplied
-            // service at creation time; it is intentionally not guarded. Future
-            // runtime base-client closures must resolve the current service per
-            // call after the generation precheck instead of caching one here.
-            Self { date, _ in
-                try await service.fetchDiary(for: date)
-            }
-        }
-
         /// Wraps `self` so generation validity is checked before and after the
         /// underlying read. Stale generations surface as `.cancelled` (never
         /// `.unauthorized`) so a stale read cannot trigger session expiry.
@@ -298,7 +288,6 @@ public struct DiaryEntries {
     }
 
     @Dependency(\.diaryClient) private var diaryClient
-    @Dependency(\.uuid) private var uuid
 
     public init() {}
 

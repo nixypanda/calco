@@ -167,10 +167,6 @@ public struct Meal: Codable, Equatable, Identifiable, Sendable {
 
 public struct MealListResponse: Codable, Equatable, Sendable {
     public let items: [Meal]
-
-    public init(items: [Meal]) {
-        self.items = items
-    }
 }
 
 public struct MealNutritionResponse: Codable, Equatable, Sendable {
@@ -178,18 +174,6 @@ public struct MealNutritionResponse: Codable, Equatable, Sendable {
     public let quantity: NutritionQuantity
     public let nutritionSummary: NutritionSummary
     public let nutrients: [NutrientAmountValue]
-
-    public init(
-        mealID: String,
-        quantity: NutritionQuantity,
-        nutritionSummary: NutritionSummary,
-        nutrients: [NutrientAmountValue],
-    ) {
-        self.mealID = mealID
-        self.quantity = quantity
-        self.nutritionSummary = nutritionSummary
-        self.nutrients = nutrients
-    }
 
     private enum CodingKeys: String, CodingKey {
         case mealID = "meal_id"

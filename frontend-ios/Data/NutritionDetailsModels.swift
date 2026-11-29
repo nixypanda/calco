@@ -52,22 +52,6 @@ public struct NutritionDetailsReference: Decodable, Equatable, Sendable {
     public let populationLabel: String
     public let sourceURL: String
 
-    public init(
-        code: String,
-        name: String,
-        authority: String,
-        jurisdiction: String,
-        populationLabel: String,
-        sourceURL: String,
-    ) {
-        self.code = code
-        self.name = name
-        self.authority = authority
-        self.jurisdiction = jurisdiction
-        self.populationLabel = populationLabel
-        self.sourceURL = sourceURL
-    }
-
     private enum CodingKeys: String, CodingKey {
         case code
         case name
@@ -113,30 +97,6 @@ public struct NutritionDetailsNutrient: Decodable, Equatable, Sendable {
     public let itemsWithData: Int
     public let coverage: NutritionDetailsCoverage
     public let status: NutritionDetailsStatus
-
-    public init(
-        code: String,
-        name: String,
-        section: NutritionDetailsSection,
-        knownAmount: Decimal?,
-        unit: String,
-        referenceAmount: Decimal?,
-        guidanceKind: NutritionDetailsGuidanceKind,
-        itemsWithData: Int,
-        coverage: NutritionDetailsCoverage,
-        status: NutritionDetailsStatus,
-    ) {
-        self.code = code
-        self.name = name
-        self.section = section
-        self.knownAmount = knownAmount
-        self.unit = unit
-        self.referenceAmount = referenceAmount
-        self.guidanceKind = guidanceKind
-        self.itemsWithData = itemsWithData
-        self.coverage = coverage
-        self.status = status
-    }
 
     /// The web's `progressPercent`. Informational nutrients and nutrients
     /// without a positive reference have no meaningful percentage.
@@ -280,18 +240,6 @@ public struct NutritionDetailsReport: Decodable, Equatable, Sendable {
     public let reference: NutritionDetailsReference
     public let loggedItems: Int
     public let nutrients: [NutritionDetailsNutrient]
-
-    public init(
-        date: LocalDiaryDate,
-        reference: NutritionDetailsReference,
-        loggedItems: Int,
-        nutrients: [NutritionDetailsNutrient],
-    ) {
-        self.date = date
-        self.reference = reference
-        self.loggedItems = loggedItems
-        self.nutrients = nutrients
-    }
 
     public func nutrients(in section: NutritionDetailsSection) -> [NutritionDetailsNutrient] {
         nutrients.filter { $0.section == section }

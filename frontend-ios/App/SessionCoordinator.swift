@@ -72,10 +72,6 @@ public struct CalCoSessionService: SessionServicing {
         try await client.login(username: username, password: password)
     }
 
-    public func logout() async throws {
-        try await client.logout()
-    }
-
     public func logout(sessionCookies: [HTTPCookie]) async throws {
         try await client.logout(sessionCookies: sessionCookies)
     }
@@ -319,30 +315,6 @@ public final class SessionCoordinator: ObservableObject {
             cookieBaseURL: client.configuration.baseURL,
             cookieClearer: cookieClearer,
         )
-    }
-
-    // MARK: Inspection
-
-    public var signedInUser: AuthUser? {
-        guard case let .signedIn(user) = phase else { return nil }
-        return user
-    }
-
-    public var unsupportedAccount: AuthUser? {
-        guard case let .unsupportedAccount(user) = phase else { return nil }
-        return user
-    }
-
-    public var isSignedIn: Bool {
-        signedInUser != nil
-    }
-
-    public var isRestoring: Bool {
-        phase == .restoring
-    }
-
-    public var isSigningIn: Bool {
-        phase == .signingIn
     }
 
     // MARK: Feature-state reset registration

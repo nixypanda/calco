@@ -1,17 +1,13 @@
 // Bridges the catalog client to Library. There is intentionally no ad-hoc POST
-// here: ad-hoc writes must go through `LibraryLogSubmitting` so the shared
+// here: ad-hoc writes must go through the shared typed submission handler so the
 // journal owns the key, exact body, replay, and retry barriers.
 
 import Foundation
 
-public struct CalCoLibraryServiceAdapter: LibraryServicing {
-    public let client: CalCoAPIClient
+struct CalCoLibraryServiceAdapter: LibraryServicing {
+    let client: CalCoAPIClient
 
-    public init(client: CalCoAPIClient) {
-        self.client = client
-    }
-
-    public func listCustomFoods() async throws -> [CustomFood] {
+    func listCustomFoods() async throws -> [CustomFood] {
         do {
             return try await client.listCustomFoods().map(CustomFood.init(product:))
         } catch {
@@ -19,7 +15,7 @@ public struct CalCoLibraryServiceAdapter: LibraryServicing {
         }
     }
 
-    public func customFood(id: String) async throws -> CustomFood {
+    func customFood(id: String) async throws -> CustomFood {
         do {
             return try await CustomFood(product: client.getFoodDetail(id: id))
         } catch {
@@ -27,7 +23,7 @@ public struct CalCoLibraryServiceAdapter: LibraryServicing {
         }
     }
 
-    public func nutrientDefinitions() async throws -> [NutrientDefinition] {
+    func nutrientDefinitions() async throws -> [NutrientDefinition] {
         do {
             return try await client.listNutrientDefinitions()
         } catch {
@@ -35,7 +31,7 @@ public struct CalCoLibraryServiceAdapter: LibraryServicing {
         }
     }
 
-    public func units() async throws -> [ProductUnit] {
+    func units() async throws -> [ProductUnit] {
         do {
             return try await client.listUnits()
         } catch {
@@ -43,7 +39,7 @@ public struct CalCoLibraryServiceAdapter: LibraryServicing {
         }
     }
 
-    public func createCustomFood(_ request: CustomFoodWriteRequest) async throws -> String {
+    func createCustomFood(_ request: CustomFoodWriteRequest) async throws -> String {
         do {
             return try await client.createCustomFood(request)
         } catch {
@@ -51,7 +47,7 @@ public struct CalCoLibraryServiceAdapter: LibraryServicing {
         }
     }
 
-    public func updateCustomFood(
+    func updateCustomFood(
         id: String,
         request: CustomFoodWriteRequest,
     ) async throws -> String {
@@ -62,7 +58,7 @@ public struct CalCoLibraryServiceAdapter: LibraryServicing {
         }
     }
 
-    public func deleteCustomFood(id: String) async throws {
+    func deleteCustomFood(id: String) async throws {
         do {
             try await client.deleteCustomFood(id: id)
         } catch {
@@ -70,7 +66,7 @@ public struct CalCoLibraryServiceAdapter: LibraryServicing {
         }
     }
 
-    public static func map(_ error: Error) -> CustomFoodServiceError {
+    static func map(_ error: Error) -> CustomFoodServiceError {
         if let serviceError = error as? CustomFoodServiceError {
             return serviceError
         }

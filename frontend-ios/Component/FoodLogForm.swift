@@ -10,7 +10,7 @@ public enum LogFormValidationError: Equatable, Sendable {
 /// and journal validation. It accepts one comma or dot decimal separator for
 /// keypad locale compatibility, but rejects exponent/hex/leading-sign forms and
 /// amounts above the catalog's sane UI bound.
-public func parsePositiveLogAmount(_ raw: String) -> Decimal? {
+func parsePositiveLogAmount(_ raw: String) -> Decimal? {
     guard let value = CatalogDecimal.parseNonNegative(raw),
           value > 0,
           value <= Decimal(1_000_000)
@@ -29,7 +29,7 @@ public extension LogFormValidationError {
     }
 }
 
-public func validateLogAmount(_ amount: String) -> LogFormValidationError? {
+func validateLogAmount(_ amount: String) -> LogFormValidationError? {
     let trimmed = amount.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty {
         return .amountRequired
@@ -45,23 +45,23 @@ public enum LogFormField: Hashable, Sendable {
     case notes
 }
 
-public struct FoodLogForm: View {
-    @Binding public var amount: String
-    @Binding public var unit: String
-    public let units: [FoodUnit]
-    @Binding public var mealSlot: MealSlot?
-    @Binding public var notes: String
+struct FoodLogForm: View {
+    @Binding var amount: String
+    @Binding var unit: String
+    let units: [FoodUnit]
+    @Binding var mealSlot: MealSlot?
+    @Binding var notes: String
 
-    public var focusedField: FocusState<LogFormField?>.Binding
-    public var validationMessage: String?
-    public var isSubmitting = false
-    public var mealSlotIdentifier = "foodDetail.mealSlot.picker"
-    public var amountIdentifier = "foodDetail.amount.field"
-    public var unitIdentifier = "foodDetail.unit.picker"
-    public var validationIdentifier = "foodDetail.amount.error"
-    public var notesIdentifier = "foodDetail.notes.field"
+    var focusedField: FocusState<LogFormField?>.Binding
+    var validationMessage: String?
+    var isSubmitting = false
+    var mealSlotIdentifier = "foodDetail.mealSlot.picker"
+    var amountIdentifier = "foodDetail.amount.field"
+    var unitIdentifier = "foodDetail.unit.picker"
+    var validationIdentifier = "foodDetail.amount.error"
+    var notesIdentifier = "foodDetail.notes.field"
 
-    public var body: some View {
+    var body: some View {
         mealSection
         amountSection
         notesSection

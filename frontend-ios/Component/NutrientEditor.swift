@@ -2,17 +2,17 @@ import SwiftUI
 
 // Reusable nutrient editor used by custom-food create/edit and ad-hoc logging.
 
-public struct NutrientEditor: View {
+struct NutrientEditor: View {
     @FocusState private var focusedNutrient: String?
-    public let title: String
-    public let help: String?
-    public let state: NutrientEditorState
-    public let isDisabled: Bool
-    public let onAmountChange: (String, String) -> Void
-    public let onAddOptional: (String) -> Void
-    public let onRemove: (String) -> Void
+    let title: String
+    let help: String?
+    let state: NutrientEditorState
+    let isDisabled: Bool
+    let onAmountChange: (String, String) -> Void
+    let onAddOptional: (String) -> Void
+    let onRemove: (String) -> Void
 
-    public init(
+    init(
         title: String,
         help: String? = nil,
         state: NutrientEditorState,
@@ -30,7 +30,7 @@ public struct NutrientEditor: View {
         self.onRemove = onRemove
     }
 
-    public var body: some View {
+    var body: some View {
         Section {
             ForEach(state.rows) { row in
                 rowView(row)

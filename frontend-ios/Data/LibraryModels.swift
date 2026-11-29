@@ -162,19 +162,6 @@ public extension LibraryServicing {
     }
 }
 
-// MARK: - Shared safe submission contract
-
-@MainActor
-public protocol LibraryLogSubmitting: AnyObject {
-    func submit(
-        accountID: String,
-        drafts: [LogSubmissionDraft],
-        itemNames: [String],
-        summary: String,
-        baseURL: URL?,
-    ) async -> LogSubmissionServiceResult
-}
-
 // MARK: - Load state
 
 public enum LibraryLoadState: Equatable, Sendable {

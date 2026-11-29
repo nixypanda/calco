@@ -1739,17 +1739,6 @@ extension WindowRoot {
             ))
         }
 
-        private func captureContext(origin: WindowNavOrigin) -> WindowCaptureContext {
-            WindowCaptureContext(
-                date: store.diary.diary.selectedDate,
-                slot: nil,
-                accountID: store.sessionAccountID,
-                generation: store.sessionGeneration,
-                origin: origin,
-                presentationID: UUID(),
-            )
-        }
-
         @ViewBuilder
         private func destinationView(_ destination: WindowDestination) -> some View {
             switch destination {

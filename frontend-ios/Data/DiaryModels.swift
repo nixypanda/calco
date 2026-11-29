@@ -181,7 +181,6 @@ public protocol DiaryServicing: Sendable {
 
     // Log editing. Default implementations keep simpler fakes source-compatible;
     // the real adapter implements all of them.
-    func getLog(id: String) async throws -> DiaryLog
     func fetchUnits() async throws -> [FoodUnit]
     func updateLog(id: String, request: UpdateLogRequest) async throws -> DiaryLog
     func deleteLog(id: String) async throws
@@ -195,10 +194,6 @@ public protocol DiaryServicing: Sendable {
 }
 
 public extension DiaryServicing {
-    func getLog(id _: String) async throws -> DiaryLog {
-        throw DiaryServiceError.unknown
-    }
-
     func fetchUnits() async throws -> [FoodUnit] {
         []
     }

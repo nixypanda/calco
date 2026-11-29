@@ -8,11 +8,11 @@ private let diaryAdapterLogger = Logger(
     category: "DiaryRefresh",
 )
 
-public struct CalCoDiaryServiceAdapter: DiaryServicing {
-    public let client: CalCoAPIClient
+struct CalCoDiaryServiceAdapter: DiaryServicing {
+    let client: CalCoAPIClient
     private let onPreferencesFallback: @Sendable (String) -> Void
 
-    public init(
+    init(
         client: CalCoAPIClient,
         onPreferencesFallback: (@Sendable (String) -> Void)? = nil,
     ) {
@@ -22,7 +22,7 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
         }
     }
 
-    public func fetchDiary(for date: LocalDiaryDate) async throws -> DiaryDaySnapshot {
+    func fetchDiary(for date: LocalDiaryDate) async throws -> DiaryDaySnapshot {
         // Distinguishes a task already cancelled at entry (before the async-let
         // children start) from cancellation arriving during the awaits.
         if Task.isCancelled {
@@ -73,15 +73,7 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
         }
     }
 
-    public func getLog(id: String) async throws -> DiaryLog {
-        do {
-            return try await CalCoStoreMapping.diaryLog(from: client.getLog(id: id))
-        } catch {
-            throw CalCoStoreMapping.diaryError(from: error)
-        }
-    }
-
-    public func fetchUnits() async throws -> [FoodUnit] {
+    func fetchUnits() async throws -> [FoodUnit] {
         do {
             return try await client.listUnits().map(CalCoStoreMapping.foodUnit(from:))
         } catch {
@@ -89,7 +81,7 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
         }
     }
 
-    public func updateLog(id: String, request: UpdateLogRequest) async throws -> DiaryLog {
+    func updateLog(id: String, request: UpdateLogRequest) async throws -> DiaryLog {
         do {
             return try await CalCoStoreMapping.diaryLog(
                 from: client.updateLog(id: id, body: request),
@@ -99,7 +91,7 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
         }
     }
 
-    public func deleteLog(id: String) async throws {
+    func deleteLog(id: String) async throws {
         do {
             try await client.deleteLog(id: id)
         } catch {
@@ -107,7 +99,7 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
         }
     }
 
-    public func latestSlots(
+    func latestSlots(
         before date: LocalDiaryDate,
         lookbackDays: Int,
     ) async throws -> [DiaryLatestSlot] {

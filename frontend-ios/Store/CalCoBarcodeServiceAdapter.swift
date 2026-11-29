@@ -3,14 +3,10 @@
 
 import Foundation
 
-public struct CalCoBarcodeServiceAdapter: BarcodeServicing {
-    public let client: CalCoAPIClient
+struct CalCoBarcodeServiceAdapter: BarcodeServicing {
+    let client: CalCoAPIClient
 
-    public init(client: CalCoAPIClient) {
-        self.client = client
-    }
-
-    public func lookupBarcode(_ barcode: String) async throws -> BarcodeLookup {
+    func lookupBarcode(_ barcode: String) async throws -> BarcodeLookup {
         guard case let .success(value) = BarcodeValidation.validated(barcode) else {
             if case let .failure(error) = BarcodeValidation.validated(barcode) {
                 throw BarcodeServiceError.invalidBarcode(error)

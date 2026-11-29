@@ -126,7 +126,6 @@ public struct MealsClient: Sendable {
     /// Current authority. Host wires this against the live window/root session;
     /// it is evaluated on the main actor at every guard, never cached here.
     public var isCurrentSession: @MainActor @Sendable (String, UInt64) -> Bool
-    public var timezoneIdentifier: @Sendable () -> String
     public var debounceNanoseconds: UInt64
 
     public init(
@@ -148,7 +147,6 @@ public struct MealsClient: Sendable {
             [LogSubmissionDraft], [String], String, MealsRequestContext,
         ) async -> LogSubmissionServiceResult,
         isCurrentSession: @escaping @MainActor @Sendable (String, UInt64) -> Bool,
-        timezoneIdentifier: @escaping @Sendable () -> String = { TimeZone.current.identifier },
         debounceNanoseconds: UInt64 = 300_000_000,
     ) {
         self.listMeals = listMeals
@@ -163,7 +161,6 @@ public struct MealsClient: Sendable {
         self.lastUsedPortion = lastUsedPortion
         self.submitDraft = submitDraft
         self.isCurrentSession = isCurrentSession
-        self.timezoneIdentifier = timezoneIdentifier
         self.debounceNanoseconds = debounceNanoseconds
     }
 
@@ -174,7 +171,6 @@ public struct MealsClient: Sendable {
         service: any MealsServicing,
         submissionHandler: LogSubmissionHandler?,
         isCurrentSession: @escaping @MainActor @Sendable (String, UInt64) -> Bool,
-        timezoneIdentifier: @escaping @Sendable () -> String = { TimeZone.current.identifier },
         debounceNanoseconds: UInt64 = 300_000_000,
     ) -> Self {
         Self(
@@ -232,7 +228,6 @@ public struct MealsClient: Sendable {
                 }
             },
             isCurrentSession: isCurrentSession,
-            timezoneIdentifier: timezoneIdentifier,
             debounceNanoseconds: debounceNanoseconds,
         )
     }
@@ -271,7 +266,6 @@ private enum MealsClientKey: DependencyKey {
         lastUsedPortion: { _, _, _, _ in throw MealServiceError.unauthorized },
         submitDraft: { _, _, _, _ in .failure(.unauthorized) },
         isCurrentSession: { _, _ in false },
-        timezoneIdentifier: { "UTC" },
     )
     static let testValue: MealsClient = liveValue
 }

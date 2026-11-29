@@ -3,14 +3,10 @@
 
 import Foundation
 
-public struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHistoryServicing {
-    public let client: CalCoAPIClient
+struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHistoryServicing {
+    let client: CalCoAPIClient
 
-    public init(client: CalCoAPIClient) {
-        self.client = client
-    }
-
-    public func searchFoods(
+    func searchFoods(
         query: String,
         scope: FoodSearchScope,
     ) async throws -> [FoodSearchResult] {
@@ -25,7 +21,7 @@ public struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHist
         }
     }
 
-    public func recentItems(
+    func recentItems(
         from fromDate: LocalDiaryDate,
         to toDate: LocalDiaryDate,
         mealSlot: MealSlot?,
@@ -41,20 +37,12 @@ public struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHist
         }
     }
 
-    public func categorySuggestions(
+    func categorySuggestions(
         query: String,
         limit: Int,
     ) async throws -> [CategorySuggestion] {
         do {
             return try await client.categorySuggestions(query: query, limit: limit)
-        } catch {
-            throw map(error)
-        }
-    }
-
-    public func lookupBarcode(_ barcode: String) async throws -> BarcodeLookup {
-        do {
-            return try await client.lookupBarcode(barcode)
         } catch {
             throw map(error)
         }

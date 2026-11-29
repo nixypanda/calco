@@ -1,9 +1,9 @@
 import SwiftUI
 
-public struct AdminUnsupported: View {
-    public var onDismiss: (() -> Void)?
+struct AdminUnsupported: View {
+    var onDismiss: (() -> Void)?
 
-    public var body: some View {
+    var body: some View {
         VStack(spacing: 20) {
             Image(systemName: "lock.circle.fill")
                 .font(.largeTitle)

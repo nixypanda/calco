@@ -77,31 +77,6 @@ public struct NutritionSummary: Codable, Equatable, Hashable, Sendable {
             && fiberG == nil
     }
 
-    public func amount(for code: String) -> String? {
-        switch code {
-        case NutrientCodes.energyKcal: energyKcal
-        case NutrientCodes.proteinG: proteinG
-        case NutrientCodes.carbsG: carbsG
-        case NutrientCodes.fatG: fatG
-        case NutrientCodes.fiberG: fiberG
-        default: nil
-        }
-    }
-
-    public static func from(nutrients: [NutrientAmountValue]) -> NutritionSummary {
-        let byCode = Dictionary(
-            nutrients.map { ($0.code, $0.amount) },
-            uniquingKeysWith: { first, _ in first },
-        )
-        return NutritionSummary(
-            energyKcal: byCode[NutrientCodes.energyKcal],
-            proteinG: byCode[NutrientCodes.proteinG],
-            carbsG: byCode[NutrientCodes.carbsG],
-            fatG: byCode[NutrientCodes.fatG],
-            fiberG: byCode[NutrientCodes.fiberG],
-        )
-    }
-
     private enum CodingKeys: String, CodingKey {
         case energyKcal = "energy_kcal"
         case proteinG = "protein_g"
@@ -140,72 +115,5 @@ public enum NutritionMath {
     public static func safeAmount(_ raw: String?) -> Double {
         guard let raw else { return 0 }
         return safeAmount(raw)
-    }
-
-    public static func positiveAmount(_ raw: String) -> Double? {
-        let value = Double(raw.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-        return value > 0 ? value : nil
-    }
-
-    public static func servingGrams(
-        quantity: NutritionQuantity,
-        servings: [ProductServing],
-    ) -> Double? {
-        guard let amount = positiveAmount(quantity.amount) else { return nil }
-        if quantity.unit == "g" {
-            return amount
-        }
-        guard let serving = servings.first(where: { $0.unit == quantity.unit }),
-              let gramsPerUnit = positiveAmount(serving.gramsPerUnit)
-        else {
-            return nil
-        }
-        return amount * gramsPerUnit
-    }
-
-    public static func scalePer100g(
-        grams: Double,
-        nutrients: [NutrientAmountValue],
-    ) -> [NutrientAmountValue] {
-        let factor = grams / 100
-        return nutrients.map { nutrient in
-            NutrientAmountValue(
-                code: nutrient.code,
-                amount: String(NutritionMath.safeAmount(nutrient.amount) * factor),
-                unit: nutrient.unit,
-            )
-        }
-    }
-
-    public static func nutrients(
-        for quantity: NutritionQuantity,
-        servings: [ProductServing],
-        nutrients: [NutrientAmountValue],
-    ) -> [NutrientAmountValue]? {
-        guard let grams = servingGrams(quantity: quantity, servings: servings) else {
-            return nil
-        }
-        return scalePer100g(grams: grams, nutrients: nutrients)
-    }
-
-    public static func scaledSnapshot(
-        savedQuantity: NutritionQuantity,
-        currentQuantity: NutritionQuantity,
-        nutrients: [NutrientAmountValue],
-    ) -> [NutrientAmountValue]? {
-        guard savedQuantity.unit == currentQuantity.unit,
-              let savedAmount = positiveAmount(savedQuantity.amount),
-              let currentAmount = positiveAmount(currentQuantity.amount)
-        else {
-            return nil
-        }
-        let factor = currentAmount / savedAmount
-        return nutrients.map { nutrient in
-            NutrientAmountValue(
-                code: nutrient.code,
-                amount: String(NutritionMath.safeAmount(nutrient.amount) * factor),
-                unit: nutrient.unit,
-            )
-        }
     }
 }

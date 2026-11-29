@@ -16,10 +16,10 @@ private let diaryBaseClientLogger = Logger(
 /// client and no QA ownership mode. The shared writer returns the authoritative
 /// result; the Window reducer owns the single Diary fanout from typed delegates.
 @MainActor
-public final class NativeWindowRuntime: ObservableObject {
-    public let store: StoreOf<AppRoot>
+final class NativeWindowRuntime: ObservableObject {
+    let store: StoreOf<AppRoot>
 
-    public init(
+    init(
         sessionAuthority: CalCoSessionAuthority,
         logSubmissionService: LogSubmissionService? = nil,
         configureDependencies: ((inout DependencyValues) -> Void)? = nil,

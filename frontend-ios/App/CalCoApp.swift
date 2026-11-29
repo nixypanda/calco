@@ -55,7 +55,6 @@ struct CalCoApp: App {
 
 enum CalCoRuntimeConfiguration {
     static let baseURLEnvironmentKey = "CALCO_API_BASE_URL"
-    static let placeholderReleaseURL = "https://calco.example.com"
 
     enum Environment {
         case debug
@@ -153,34 +152,6 @@ enum CalCoRuntimeConfiguration {
             }
             return url
         }
-    }
-
-    static func validatedURL(
-        _ candidate: String,
-        environment: Environment = currentEnvironment,
-    ) -> URL? {
-        validatedBaseURL(candidate, environment: environment)
-    }
-
-    static func validatedURL(
-        _ candidate: URL,
-        environment: Environment = currentEnvironment,
-    ) -> URL? {
-        validatedBaseURL(candidate, environment: environment)
-    }
-
-    static func isValidBaseURL(
-        _ candidate: String,
-        environment: Environment = currentEnvironment,
-    ) -> Bool {
-        validatedBaseURL(candidate, environment: environment) != nil
-    }
-
-    static func isValidBaseURL(
-        _ candidate: URL,
-        environment: Environment = currentEnvironment,
-    ) -> Bool {
-        validatedBaseURL(candidate, environment: environment) != nil
     }
 
     static func isPlaceholder(_ url: URL) -> Bool {

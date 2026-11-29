@@ -60,10 +60,6 @@ public struct RecentLogItem: Equatable, Identifiable, Sendable {
 public struct RecentItemsResponse: Decodable, Equatable, Sendable {
     public let items: [RecentLogItem]
 
-    public init(items: [RecentLogItem]) {
-        self.items = items
-    }
-
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         items = try container.decode([RecentLogItem].self, forKey: .items)
@@ -123,12 +119,6 @@ public struct LatestSlotLogs: Equatable, Identifiable, Sendable {
     public let mealSlot: MealSlot
     public let items: [FoodLog]
 
-    public init(sourceDate: LocalDiaryDate, mealSlot: MealSlot, items: [FoodLog]) {
-        self.sourceDate = sourceDate
-        self.mealSlot = mealSlot
-        self.items = items
-    }
-
     public var id: String {
         "\(sourceDate.formatted):\(mealSlot.rawValue)"
     }
@@ -136,10 +126,6 @@ public struct LatestSlotLogs: Equatable, Identifiable, Sendable {
 
 public struct LatestSlotsResponse: Decodable, Equatable, Sendable {
     public let slots: [LatestSlotLogs]
-
-    public init(slots: [LatestSlotLogs]) {
-        self.slots = slots
-    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -176,10 +162,6 @@ extension LatestSlotLogs: Decodable {
 
 public struct BatchLogResponse: Decodable, Equatable, Sendable {
     public let items: [FoodLog]
-
-    public init(items: [FoodLog]) {
-        self.items = items
-    }
 }
 
 public struct LastUsedItemsRequest: Encodable, Equatable, Sendable {
@@ -223,19 +205,10 @@ public struct CategorySuggestion: Codable, Equatable, Identifiable, Sendable {
     public var id: String {
         value
     }
-
-    public init(value: String, count: Int) {
-        self.value = value
-        self.count = count
-    }
 }
 
 public struct CategorySuggestionResponse: Decodable, Equatable, Sendable {
     public let items: [CategorySuggestion]
-
-    public init(items: [CategorySuggestion]) {
-        self.items = items
-    }
 }
 
 public enum BarcodeLookupOrigin: String, Decodable, Equatable, Sendable {
@@ -246,11 +219,6 @@ public enum BarcodeLookupOrigin: String, Decodable, Equatable, Sendable {
 public struct BarcodeLookupMeta: Decodable, Equatable, Sendable {
     public let origin: BarcodeLookupOrigin
     public let note: String?
-
-    public init(origin: BarcodeLookupOrigin, note: String? = nil) {
-        self.origin = origin
-        self.note = note
-    }
 
     private enum CodingKeys: String, CodingKey {
         case origin
@@ -279,11 +247,6 @@ public struct BarcodeLookupMeta: Decodable, Equatable, Sendable {
 public struct BarcodeLookup: Decodable, Equatable, Sendable {
     public let product: ProductDetail
     public let lookup: BarcodeLookupMeta
-
-    public init(product: ProductDetail, lookup: BarcodeLookupMeta) {
-        self.product = product
-        self.lookup = lookup
-    }
 
     public init(from decoder: Decoder) throws {
         product = try ProductDetail(from: decoder)

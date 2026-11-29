@@ -127,6 +127,7 @@ From the repository root (inside `nix develop` as usual):
 | `just format-frontend-ios` | Format native Swift sources, including tests |
 | `just check-frontend-ios-format` | Check Swift formatting without changing files |
 | `just check-frontend-ios-lint` | Check the configured SwiftLint rules without changing files |
+| `just scan-frontend-ios-unused` | Advisory Outskirts scan of iOS Simulator + macOS; builds test bundles, never runs them |
 
 Formatting uses [Nick Lockwood's SwiftFormat](https://github.com/nicklockwood/SwiftFormat),
 provided by the pinned Nix development shell, with its default style and cleanup
@@ -150,6 +151,42 @@ being evaluated. SwiftFormat remains the formatter; linting does not fix sources
 The lint recipe selects Apple’s `/usr/bin/xcrun` rather than Nix’s shim and uses
 the same `CALCO_XCODE_DEVELOPER_DIR` override as the native dev recipes, so
 SourceKit comes from the intended Xcode without changing global settings.
+
+### Unused-code audit (Outskirts)
+
+`just scan-frontend-ios-unused` downloads **Outskirts 3.29.0** (MIT-licensed
+community fork of Periphery) into ignored `build/outskirts/tool/`, verifies a
+repository-pinned SHA-256, and builds the `CalCo-E2E` scheme in the `Test`
+configuration for iOS Simulator and native macOS. This bootstrap currently
+requires Apple silicon macOS and network access; it does not install anything
+globally. The recipe uses the native helper's clean Apple-tool environment and
+audited macro policy, always enforcing the package lockfile.
+
+The scan merges both fresh index stores, includes unit/UI-test references, and
+reports production declarations used only by tests separately. It checks index
+freshness and coverage. `.outskirts.yml` conservatively retains Codable and
+Equatable/Hashable properties to avoid treating synthesized reads as dead code.
+This can hide some genuinely unused fields. Release-only code is not indexed;
+findings involving other compilation conditions need manual review.
+
+Raw findings are written to `build/outskirts/findings.json`, with a complete
+readable companion in `build/outskirts/findings.md`; build diagnostics
+are in `build/outskirts/build-ios.log` and `build-macos.log`. To reanalyse the
+same indexes without rebuilding, use `just scan-frontend-ios-unused --skip-build`;
+stale or incomplete indexes are rejected. The audit is optional, not part of
+`just check`, and findings do not fail it (build/index/tool errors do).
+No baseline, blanket TCA suppression, automatic deletion, app launch, simulator
+boot, test execution, or global Xcode trust change is performed.
+
+The [initial 2026-11-29 report](../docs/native-unused-code-audit-2026-11-29.md)
+records 563 findings and distinguishes cleanup candidates from test seams,
+access-scope suggestions and localization warnings.
+The [cleanup follow-up](../docs/native-unused-code-cleanup-2026-11-29.md)
+reduces this to **364 findings**, removing 1,209 net Swift lines while preserving
+localization keys, test-only seams, session/lifetime fields and all native unit-test
+methods. The scan remains advisory; remaining findings are not a deletion list.
+This cleanup passed **225/225 retained unit tests on each of iOS Simulator and
+native macOS**, with no failures or skips; UI acceptance was not rerun.
 
 ### Initial SwiftLint default-rule audit (2026-11-29)
 

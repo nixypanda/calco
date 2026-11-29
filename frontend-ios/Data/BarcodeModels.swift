@@ -46,13 +46,6 @@ public enum BarcodeValidation {
         }
         return .success(value)
     }
-
-    public static func isValid(_ raw: String) -> Bool {
-        if case .success = validated(raw) {
-            return true
-        }
-        return false
-    }
 }
 
 public enum BarcodeServiceError: Error, Equatable, Sendable {

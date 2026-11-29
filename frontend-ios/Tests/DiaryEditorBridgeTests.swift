@@ -803,10 +803,6 @@ private actor HeldDiaryFetch {
         entries.map { ($0.date, $0.generation) }
     }
 
-    func pendingCount() -> Int {
-        entries.filter { $0.continuation != nil }.count
-    }
-
     private func cancelEntry(at index: Int) {
         guard entries.indices.contains(index), let continuation = entries[index].continuation else { return }
         entries[index].continuation = nil

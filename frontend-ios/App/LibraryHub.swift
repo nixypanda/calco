@@ -33,11 +33,11 @@ public enum LibraryHubDestination: Hashable, Sendable {
     }
 }
 
-public struct LibraryHub: View {
+struct LibraryHub: View {
     @Bindable private var store: StoreOf<WindowRoot>
     private let destinationView: ((WindowDestination) -> AnyView)?
 
-    public init(
+    init(
         store: StoreOf<WindowRoot>,
         destinationView: ((WindowDestination) -> AnyView)? = nil,
     ) {
@@ -45,7 +45,7 @@ public struct LibraryHub: View {
         self.destinationView = destinationView
     }
 
-    public var body: some View {
+    var body: some View {
         Group {
             if store.libraryHubPath == [.meals] {
                 // Management Meals owns the ONLY active NavigationStack: the

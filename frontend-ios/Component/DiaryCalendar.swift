@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A small sheet that lets the user jump to any day up to and including today.
 /// Selection is applied only on Done so dismissing never changes the diary date.
-public struct DiaryCalendar: View {
+struct DiaryCalendar: View {
     @Environment(\.dismiss) private var dismiss
 
     private let today: LocalDiaryDate
@@ -12,7 +12,7 @@ public struct DiaryCalendar: View {
     @State private var pickedDate: Date
     @State private var didCommit = false
 
-    public init(
+    init(
         selection: LocalDiaryDate,
         today: LocalDiaryDate,
         onSelect: @escaping (LocalDiaryDate) async -> Void,
@@ -26,7 +26,7 @@ public struct DiaryCalendar: View {
         )
     }
 
-    public var body: some View {
+    var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {

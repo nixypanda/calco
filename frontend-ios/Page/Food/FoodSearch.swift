@@ -1134,7 +1134,6 @@ public extension FoodSearch {
                 ForEach(items) { result in
                     SearchResultRow(
                         result: result,
-                        isSelected: catalog.selectedResultID == result.id,
                         onSelect: {
                             // Parent captures navigation origin + context/gen at
                             // action time and emits a single outward delegate.

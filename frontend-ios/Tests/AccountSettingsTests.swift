@@ -85,7 +85,6 @@ final class AccountSettingsTests: XCTestCase {
                 return copyReceipt
             },
             clearSecret: { receipt in cleared?.withValue { $0.append(receipt) } },
-            now: { self.now },
             isCurrentSession: isCurrent,
         )
     }
@@ -202,7 +201,6 @@ final class AccountSettingsTests: XCTestCase {
                 revokeKey: { _, _ in },
                 copySecret: { _, _, _ in nil },
                 clearSecret: { _ in },
-                now: { self.now },
                 isCurrentSession: { _, _ in true },
             )
             $0.uuid = .incrementing

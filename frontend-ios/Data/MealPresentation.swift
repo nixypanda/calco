@@ -128,10 +128,6 @@ public enum MealNutrientDisplay {
         return logNutritionLabel(for: code)
     }
 
-    public static func value(_ nutrient: NutrientAmountValue) -> String {
-        "\(DisplayNumberFormat.decimal(nutrient.amount, fixed: true)) \(nutrient.unit)"
-    }
-
     public static func kcal(_ summary: NutritionSummary?) -> String? {
         guard let amount = summary?.energyKcal,
               let value = Double(amount.trimmingCharacters(in: .whitespacesAndNewlines))

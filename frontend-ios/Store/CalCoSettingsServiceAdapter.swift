@@ -2,14 +2,10 @@
 
 import Foundation
 
-public struct CalCoSettingsServiceAdapter: DiarySettingsServicing {
-    public let client: CalCoAPIClient
+struct CalCoSettingsServiceAdapter: DiarySettingsServicing {
+    let client: CalCoAPIClient
 
-    public init(client: CalCoAPIClient) {
-        self.client = client
-    }
-
-    public func fetchGoal(on date: LocalDiaryDate) async throws -> GoalSnapshot {
+    func fetchGoal(on date: LocalDiaryDate) async throws -> GoalSnapshot {
         do {
             return try await client.getGoal(on: date)
         } catch {
@@ -17,7 +13,7 @@ public struct CalCoSettingsServiceAdapter: DiarySettingsServicing {
         }
     }
 
-    public func saveGoal(_ request: SaveGoalRequest) async throws -> GoalSnapshot {
+    func saveGoal(_ request: SaveGoalRequest) async throws -> GoalSnapshot {
         do {
             return try await client.saveGoal(request)
         } catch {
@@ -25,7 +21,7 @@ public struct CalCoSettingsServiceAdapter: DiarySettingsServicing {
         }
     }
 
-    public func fetchDiaryPreferences() async throws -> DiaryPreferences {
+    func fetchDiaryPreferences() async throws -> DiaryPreferences {
         do {
             return try await client.getDiaryPreferences()
         } catch {
@@ -33,7 +29,7 @@ public struct CalCoSettingsServiceAdapter: DiarySettingsServicing {
         }
     }
 
-    public func updateDiaryPreferences(_ preferences: DiaryPreferences) async throws -> DiaryPreferences {
+    func updateDiaryPreferences(_ preferences: DiaryPreferences) async throws -> DiaryPreferences {
         do {
             return try await client.updateDiaryPreferences(preferences)
         } catch {

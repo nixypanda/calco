@@ -131,6 +131,10 @@ check-frontend-ios-format:
 check-frontend-ios-lint:
     DEVELOPER_DIR="${CALCO_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}" PATH="/usr/bin:$PATH" swiftlint lint --config .swiftlint.yml --strict
 
+# Advisory unused-code audit; builds iOS/macOS indexes without running tests.
+scan-frontend-ios-unused *ARGS:
+    python3 frontend-ios/scripts/scan_unused.py {{ARGS}}
+
 # Capture the README light/dark screenshots (run `just dev` first).
 screenshots:
     node docs/scripts/capture-readme-screenshots.mjs

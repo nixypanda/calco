@@ -13,27 +13,6 @@ public extension CalCoAPIClient {
         return response.items
     }
 
-    func dailySummary(
-        from fromDate: LocalDiaryDate,
-        to toDate: LocalDiaryDate,
-    ) async throws -> [DaySummary] {
-        let request = try makeRequest(
-            method: .get,
-            path: ["api", "logs", "summary"],
-            queryItems: [
-                URLQueryItem(name: "from_date", value: fromDate.formatted),
-                URLQueryItem(name: "to_date", value: toDate.formatted),
-            ],
-        )
-        let response = try await send(request, as: LogSummaryResponse.self)
-        return response.days
-    }
-
-    func createLog(_ body: CreateLogRequest) async throws -> FoodLog {
-        let data = try encodeBody(body)
-        return try await createLogRaw(data).0
-    }
-
     /// Sends bytes prepared and persisted by the submission journal verbatim.
     func createLogRaw(_ body: Data) async throws -> (FoodLog, Int) {
         let request = try makeRequest(
@@ -42,14 +21,6 @@ public extension CalCoAPIClient {
             body: body,
         )
         return try await sendWithStatus(request, as: FoodLog.self)
-    }
-
-    func getLog(id: String) async throws -> FoodLog {
-        let request = try makeRequest(
-            method: .get,
-            path: ["api", "logs", id],
-        )
-        return try await send(request, as: FoodLog.self)
     }
 
     func updateLog(id: String, body: UpdateLogRequest) async throws -> FoodLog {

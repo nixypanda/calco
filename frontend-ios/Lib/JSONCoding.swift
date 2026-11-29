@@ -35,11 +35,6 @@ extension KeyedDecodingContainer {
             debugDescription: "Expected a decimal string or number",
         )
     }
-
-    func decodeFlexibleDoubleIfPresent(forKey key: Key) throws -> Double? {
-        guard contains(key), try !decodeNil(forKey: key) else { return nil }
-        return try decodeFlexibleDouble(forKey: key)
-    }
 }
 
 extension KeyedEncodingContainer {

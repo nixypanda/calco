@@ -4,14 +4,10 @@
 
 import Foundation
 
-public struct CalCoNutritionDetailsServiceAdapter: NutritionDetailsServicing {
-    public let client: CalCoAPIClient
+struct CalCoNutritionDetailsServiceAdapter: NutritionDetailsServicing {
+    let client: CalCoAPIClient
 
-    public init(client: CalCoAPIClient) {
-        self.client = client
-    }
-
-    public func fetchNutritionDetails(
+    func fetchNutritionDetails(
         for date: LocalDiaryDate,
     ) async throws -> NutritionDetailsReport {
         do {

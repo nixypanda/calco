@@ -5,11 +5,11 @@ public enum AuthSessionStatus: Equatable, Sendable {
     case unavailable(SessionUnavailableReason)
 }
 
-public struct SessionStatus: View {
-    public let status: AuthSessionStatus
-    public var onRetry: (() -> Void)?
+struct SessionStatus: View {
+    let status: AuthSessionStatus
+    var onRetry: (() -> Void)?
 
-    public var body: some View {
+    var body: some View {
         switch status {
         case .restoring:
             VStack(spacing: 16) {

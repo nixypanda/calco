@@ -265,11 +265,6 @@ public struct FoodLogListResponse: Codable, Equatable, Sendable {
     public let logDate: LocalDiaryDate
     public let items: [FoodLog]
 
-    public init(logDate: LocalDiaryDate, items: [FoodLog]) {
-        self.logDate = logDate
-        self.items = items
-    }
-
     private enum CodingKeys: String, CodingKey {
         case logDate = "log_date"
         case items

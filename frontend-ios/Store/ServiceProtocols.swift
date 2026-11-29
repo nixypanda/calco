@@ -1,7 +1,7 @@
 import Foundation
 
 // Pure service contracts retained from the retired legacy view-model files.
-// Byte-identical declarations; no view model, store, or authority is restored.
+// No view model, store, or authority is restored.
 
 public protocol AssistantServicing: Sendable {
     func assistantStatus() async throws -> AssistantStatus
@@ -15,7 +15,7 @@ public protocol BarcodeServicing: Sendable {
     func lookupBarcode(_ barcode: String) async throws -> BarcodeLookup
 }
 
-// Pure value declarations retained from retired legacy files (byte-identical).
+// Pure value declarations shared by the active reducers.
 
 public typealias SearchSubmissionHandler = LogSubmissionHandler
 
@@ -27,19 +27,6 @@ public enum LoginValidation: Equatable, Sendable {
 public enum LoginFailure: Equatable, Sendable {
     case validation(LoginValidation)
     case authentication(AuthError)
-}
-
-public enum LoginPhase: Equatable, Sendable {
-    case editing
-    case submitting
-    case failed(LoginFailure)
-    case adminRejected(AuthUser)
-}
-
-public enum APIKeyListState: Equatable, Sendable {
-    case loading
-    case loaded
-    case failed(String)
 }
 
 public enum APIKeyCreateState: Equatable, Sendable {

@@ -200,17 +200,6 @@ public struct SaveGoalRequest: Encodable, Equatable, Sendable {
     public init(
         localDate: LocalDiaryDate,
         deviceTimeZone: String = TimeZone.current.identifier,
-        targets: GoalTargets,
-    ) {
-        self.localDate = localDate
-        self.deviceTimeZone = deviceTimeZone
-        self.targets = targets
-        exactTargets = nil
-    }
-
-    public init(
-        localDate: LocalDiaryDate,
-        deviceTimeZone: String = TimeZone.current.identifier,
         exactTargets: GoalTargetsDecimal,
     ) {
         self.localDate = localDate

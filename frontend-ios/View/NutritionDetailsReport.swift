@@ -1,14 +1,14 @@
 import SwiftUI
 
-public struct NutritionDetailsReportContent: View {
-    public let report: NutritionDetailsReport
-    public let expandedCodes: Set<String>
-    public let onToggle: (String) -> Void
+struct NutritionDetailsReportContent: View {
+    let report: NutritionDetailsReport
+    let expandedCodes: Set<String>
+    let onToggle: (String) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var unitColumnWidth = 44
 
-    public init(
+    init(
         report: NutritionDetailsReport,
         expandedCodes: Set<String>,
         onToggle: @escaping (String) -> Void,
@@ -18,7 +18,7 @@ public struct NutritionDetailsReportContent: View {
         self.onToggle = onToggle
     }
 
-    public var body: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             coverageBanner(report.coverageNotice)
             overviewSection(report)

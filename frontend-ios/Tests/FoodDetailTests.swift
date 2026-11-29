@@ -31,21 +31,6 @@ private final class JournalFake: @unchecked Sendable {
         return blockedIDs
     }
 
-    var live: Set<String> {
-        lock.lock(); defer { lock.unlock() }
-        return liveIDs
-    }
-
-    func markBlocked(_ id: String) {
-        lock.lock(); defer { lock.unlock() }
-        blockedIDs.insert(id)
-    }
-
-    func markLive(_ id: String) {
-        lock.lock(); defer { lock.unlock() }
-        liveIDs.insert(id)
-    }
-
     private func entry(_ id: String) -> PendingLogSubmission? {
         lock.lock(); defer { lock.unlock() }
         return storedEntries[id]
@@ -248,19 +233,6 @@ final class FoodDetailTests: XCTestCase {
         RequestContext(
             accountID: accountID, generation: generation, presentationID: presentationID,
         )
-    }
-
-    private func assertValidIdempotencyKey(
-        _ key: String?,
-        file: StaticString = #filePath,
-        line: UInt = #line,
-    ) {
-        guard let key else {
-            return XCTFail("Expected an idempotency key", file: file, line: line)
-        }
-        XCTAssertNotNil(UUID(uuidString: key), "The key must be a UUID", file: file, line: line)
-        XCTAssertEqual(key, key.trimmingCharacters(in: .whitespacesAndNewlines), file: file, line: line)
-        XCTAssertTrue((1 ... 128).contains(key.count), file: file, line: line)
     }
 
     private func makeStore(

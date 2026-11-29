@@ -1,8 +1,8 @@
 import Foundation
 
 /// Presentation-only rounding. Never use these strings for calculations or requests.
-public enum DisplayNumberFormat {
-    public static func decimal(_ value: Decimal, fixed: Bool = false) -> String {
+enum DisplayNumberFormat {
+    static func decimal(_ value: Decimal, fixed: Bool = false) -> String {
         guard !value.isNaN else { return "—" }
         var source = value
         var rounded = Decimal()
@@ -19,7 +19,7 @@ public enum DisplayNumberFormat {
         return text
     }
 
-    public static func decimal(_ raw: String, fixed: Bool = false) -> String {
+    static func decimal(_ raw: String, fixed: Bool = false) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let value = Decimal(string: trimmed, locale: Locale(identifier: "en_US_POSIX")) else {
             return "—"
@@ -27,7 +27,7 @@ public enum DisplayNumberFormat {
         return decimal(value, fixed: fixed)
     }
 
-    public static func decimal(_ value: Double, fixed: Bool = false) -> String {
+    static func decimal(_ value: Double, fixed: Bool = false) -> String {
         guard value.isFinite else { return "—" }
         return decimal(String(value), fixed: fixed)
     }

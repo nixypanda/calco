@@ -100,34 +100,9 @@ public enum PaneLayout: Equatable, Hashable, Sendable {
     case expanded
 }
 
-/// Chooses the pane presentation from the actual available width, not only the
-/// size class. iPad mini portrait and narrow macOS windows report a regular
-/// size class but cannot fit a usable three-column split.
-public enum AppShellLayout {
-    public static let expandedMinimumWidth: Double = 900
-
-    public static func resolve(
-        isCompactSizeClass: Bool,
-        width: Double,
-    ) -> PaneLayout {
-        if isCompactSizeClass {
-            return .compact
-        }
-        guard width > 0 else {
-            // Before GeometryReader reports a size, keep the established split
-            // so the first frame does not flash a compact stack.
-            return .expanded
-        }
-        return width < expandedMinimumWidth ? .compact : .expanded
-    }
-}
-
 public enum PrimarySection: Equatable, Hashable, Sendable {
     case diary
     case search
-    /// Expanded layouts expose Library (Foods + Meals) as a sidebar destination
-    /// because the Diary feature-links bar was removed in the redesign.
-    case library
 }
 
 // MARK: - Navigation state
@@ -198,10 +173,6 @@ public struct NavigationState: Equatable, Codable, Sendable {
         }
     }
 
-    public func paneLimit(for layout: PaneLayout) -> Int {
-        layout == .compact ? 1 : 2
-    }
-
     public func visiblePanes(for layout: PaneLayout) -> [VisiblePane] {
         switch layout {
         case .compact:
@@ -218,42 +189,7 @@ public struct NavigationState: Equatable, Codable, Sendable {
         }
     }
 
-    // MARK: Context changes
-
-    public mutating func selectDate(_ date: LocalDiaryDate) {
-        selectedDate = date
-        panesStorage = [.diary]
-    }
-
-    public mutating func updateSelectedDate(_ date: LocalDiaryDate) {
-        selectedDate = date
-    }
-
-    public mutating func setMealSlot(_ slot: MealSlot?) {
-        mealSlot = slot
-    }
-
     // MARK: Flow transitions
-
-    public mutating func startLogging(mealSlot slot: MealSlot? = nil) {
-        if let slot {
-            mealSlot = slot
-        }
-        panesStorage = [.diary, .foodSearch]
-    }
-
-    public mutating func pushSearch() {
-        guard activePane != .foodSearch else { return }
-        panesStorage.append(.foodSearch)
-    }
-
-    public mutating func pushFoodDetail(foodID: String) {
-        panesStorage.append(.foodDetail(foodID: foodID))
-    }
-
-    public mutating func pushFoodLog(foodID: String) {
-        panesStorage.append(.foodLog(foodID: foodID))
-    }
 
     /// Opens the log editor over the diary without touching the selected date,
     /// so backing out returns to the same day the log was tapped from.
@@ -267,15 +203,5 @@ public struct NavigationState: Equatable, Codable, Sendable {
         guard panesStorage.count > 1 else { return false }
         panesStorage.removeLast()
         return true
-    }
-
-    public mutating func finishLogging() {
-        panesStorage = [.diary]
-    }
-
-    public mutating func showDetail(foodID: String, date: LocalDiaryDate, mealSlot: MealSlot?) {
-        selectedDate = date
-        self.mealSlot = mealSlot
-        panesStorage = [.diary, .foodSearch, .foodDetail(foodID: foodID)]
     }
 }

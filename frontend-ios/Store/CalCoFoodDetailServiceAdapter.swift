@@ -1,14 +1,10 @@
 // Bridges food detail, units, and log creation; createLog preserves caller date/timezone/slot/notes.
 import Foundation
 
-public struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {
-    public let client: CalCoAPIClient
+struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {
+    let client: CalCoAPIClient
 
-    public init(client: CalCoAPIClient) {
-        self.client = client
-    }
-
-    public func fetchFoodDetail(id: String) async throws -> FoodDetail {
+    func fetchFoodDetail(id: String) async throws -> FoodDetail {
         do {
             let product = try await client.getFoodDetail(id: id)
             return CalCoStoreMapping.foodDetail(from: product)
@@ -17,7 +13,7 @@ public struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {
         }
     }
 
-    public func fetchUnits() async throws -> [FoodUnit] {
+    func fetchUnits() async throws -> [FoodUnit] {
         do {
             let units = try await client.listUnits()
             return units.map(CalCoStoreMapping.foodUnit(from:))
@@ -26,7 +22,7 @@ public struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {
         }
     }
 
-    public func lastUsed(
+    func lastUsed(
         for item: LogSubmissionItem,
         date: LocalDiaryDate,
         mealSlot: MealSlot?,
@@ -48,7 +44,7 @@ public struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {
         }
     }
 
-    public func createLog(_ request: FoodLogCreateRequest) async throws -> CreatedFoodLog {
+    func createLog(_ request: FoodLogCreateRequest) async throws -> CreatedFoodLog {
         let body: Data
         if let encoded = request.encodedBody {
             if let expectedBaseURL = request.baseURLString {

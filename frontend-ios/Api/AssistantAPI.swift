@@ -48,7 +48,6 @@ public extension CalCoAPIClient {
 struct AssistantMultipartBody {
     let boundary: String
     let data: Data
-    let conversationJSON: Data
 
     init(
         conversation: AssistantConversation,
@@ -71,8 +70,6 @@ struct AssistantMultipartBody {
         } catch {
             throw CalCoAPIError.encoding(error.localizedDescription)
         }
-        conversationJSON = json
-
         var body = Data()
         body.appendUTF8("--\(boundary)\r\n")
         body.appendUTF8("Content-Disposition: form-data; name=\"conversation\"\r\n")

@@ -3,14 +3,10 @@
 
 import Foundation
 
-public struct CalCoMealsServiceAdapter: MealsServicing {
-    public let client: CalCoAPIClient
+struct CalCoMealsServiceAdapter: MealsServicing {
+    let client: CalCoAPIClient
 
-    public init(client: CalCoAPIClient) {
-        self.client = client
-    }
-
-    public func listMeals() async throws -> [Meal] {
+    func listMeals() async throws -> [Meal] {
         do {
             return try await client.listMeals()
         } catch {
@@ -18,7 +14,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
         }
     }
 
-    public func getMeal(id: String) async throws -> Meal {
+    func getMeal(id: String) async throws -> Meal {
         do {
             return try await client.getMeal(id: id)
         } catch {
@@ -26,7 +22,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
         }
     }
 
-    public func createMeal(_ request: MealWriteRequest) async throws -> Meal {
+    func createMeal(_ request: MealWriteRequest) async throws -> Meal {
         do {
             return try await client.createMeal(request)
         } catch {
@@ -34,7 +30,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
         }
     }
 
-    public func updateMeal(id: String, _ request: MealWriteRequest) async throws -> Meal {
+    func updateMeal(id: String, _ request: MealWriteRequest) async throws -> Meal {
         do {
             return try await client.updateMeal(id: id, request)
         } catch {
@@ -42,7 +38,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
         }
     }
 
-    public func deleteMeal(id: String) async throws {
+    func deleteMeal(id: String) async throws {
         do {
             try await client.deleteMeal(id: id)
         } catch {
@@ -50,7 +46,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
         }
     }
 
-    public func mealNutrients(
+    func mealNutrients(
         mealID: String,
         amount: String,
         unit: String,
@@ -66,7 +62,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
         }
     }
 
-    public func fetchUnits() async throws -> [ProductUnit] {
+    func fetchUnits() async throws -> [ProductUnit] {
         do {
             return try await client.listUnits()
         } catch {
@@ -74,7 +70,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
         }
     }
 
-    public func searchComponentProducts(query: String) async throws -> [MealProduct] {
+    func searchComponentProducts(query: String) async throws -> [MealProduct] {
         do {
             let items = try await client.searchFoods(query: query, scope: .all)
             return items.map { item in
@@ -91,7 +87,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
         }
     }
 
-    public func fetchComponentProduct(id: String) async throws -> MealProduct {
+    func fetchComponentProduct(id: String) async throws -> MealProduct {
         do {
             let product = try await client.getFoodDetail(id: id)
             return MealProduct(
@@ -106,7 +102,7 @@ public struct CalCoMealsServiceAdapter: MealsServicing {
         }
     }
 
-    public func lastUsedPortion(
+    func lastUsedPortion(
         forMealID mealID: String,
         date: LocalDiaryDate,
         mealSlot: MealSlot?,

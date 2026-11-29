@@ -226,19 +226,6 @@ struct AssistantDraftResponseEnvelope: Decodable {
 extension AssistantDraftTurn {
     /// Decodes one endpoint response and enforces the purpose-specific shape
     /// documented by the web client and backend handler.
-    public static func decodeResponse(
-        _ data: Data,
-        purpose: AssistantDraftPurpose,
-    ) throws -> AssistantDraftTurn {
-        let envelope: AssistantDraftResponseEnvelope
-        do {
-            envelope = try JSONDecoder().decode(AssistantDraftResponseEnvelope.self, from: data)
-        } catch {
-            throw AssistantDraftResponseError.invalidResponse
-        }
-        return try decode(envelope: envelope, purpose: purpose)
-    }
-
     static func decode(
         envelope: AssistantDraftResponseEnvelope,
         purpose: AssistantDraftPurpose,
@@ -438,37 +425,6 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
             )
         }
         return values
-    }
-
-    /// Projection onto the app-shell handoff. `unitsByCode` is required because
-    /// the assistant response intentionally contains only per-100 g amounts.
-    /// For ad-hoc logs the quantity is expressed in grams using the server's
-    /// validated total weight, so the handoff never loses the amount.
-    public func basicHandoff(unitsByCode: [String: String]) -> AssistantFoodDraft? {
-        guard let nutrients = per100gNutrients(unitsByCode: unitsByCode) else {
-            return nil
-        }
-
-        let quantity: NutritionQuantity?
-        switch purpose {
-        case .adHocLog:
-            guard let suggestedLog else { return nil }
-            quantity = NutritionQuantity(amount: suggestedLog.totalWeightGrams, unit: "g")
-        case .customFood:
-            if let defaultQuantity, let defaultUnit {
-                quantity = NutritionQuantity(amount: defaultQuantity, unit: defaultUnit)
-            } else {
-                quantity = nil
-            }
-        }
-        return AssistantFoodDraft(
-            purpose: purpose,
-            name: name,
-            brand: brand,
-            barcode: barcode,
-            quantity: quantity,
-            nutrients: nutrients,
-        )
     }
 
     // MARK: - Validation

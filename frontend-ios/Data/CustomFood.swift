@@ -44,10 +44,6 @@ public enum CatalogDecimal {
     public static func canonical(_ value: Decimal, scale: Int = 6) -> String {
         NSDecimalNumber(decimal: round(value, scale: scale)).stringValue
     }
-
-    public static func canonical(_ value: Decimal?, scale: Int = 6) -> String? {
-        value.map { canonical($0, scale: scale) }
-    }
 }
 
 public enum CustomFoodNutrientCodes {
@@ -82,10 +78,6 @@ public struct NutrientDefinition: Codable, Equatable, Hashable, Identifiable, Se
 
 public struct NutrientDefinitionListResponse: Decodable, Equatable, Sendable {
     public let items: [NutrientDefinition]
-
-    public init(items: [NutrientDefinition]) {
-        self.items = items
-    }
 }
 
 // MARK: - Managed food
@@ -212,18 +204,10 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
 
 public struct CustomFoodListResponse: Decodable, Equatable, Sendable {
     public let items: [ProductDetail]
-
-    public init(items: [ProductDetail]) {
-        self.items = items
-    }
 }
 
 public struct CustomFoodIDResponse: Decodable, Equatable, Sendable {
     public let id: String
-
-    public init(id: String) {
-        self.id = id
-    }
 }
 
 // MARK: - Write request

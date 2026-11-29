@@ -55,24 +55,6 @@ public struct DiaryLatest {
             String,
             UInt64,
         ) async -> LogSubmissionServiceResult
-        public static func live(
-            submissionHandler: LogSubmissionHandler?,
-            isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool,
-        ) -> Self {
-            Self { drafts, itemNames, summary, expectedGeneration in
-                guard isCurrentGeneration(expectedGeneration) else {
-                    return .failure(.unauthorized)
-                }
-                guard let submissionHandler else {
-                    return .failure(.failed(String(localized: "foodDetail.error.saveFailed")))
-                }
-                return await withCheckedContinuation { continuation in
-                    submissionHandler(drafts, itemNames, summary) { result in
-                        continuation.resume(returning: result)
-                    }
-                }
-            }
-        }
     }
 
     @ObservableState
@@ -217,16 +199,6 @@ public struct DiaryLatest {
             _ lookbackDays: Int,
             _ expectedGeneration: UInt64,
         ) async throws -> [DiaryLatestSlot]
-        public static func live(service: any DiaryServicing) -> Self {
-            // Base/unwrapped read seam. This factory captures the supplied
-            // service at creation time; it is intentionally not guarded. Future
-            // runtime base-client closures must resolve the current service per
-            // call after the generation precheck instead of caching one here.
-            Self { before, lookbackDays, _ in
-                try await service.latestSlots(before: before, lookbackDays: lookbackDays)
-            }
-        }
-
         /// Wraps `self` so generation validity is checked before and after the
         /// underlying read. Stale generations surface as `.cancelled` (never
         /// `.unauthorized`) so a stale read cannot trigger session expiry.

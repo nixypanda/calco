@@ -6,14 +6,10 @@
 
 import Foundation
 
-public struct CalCoAPIKeysServiceAdapter: APIKeyServicing {
-    public let client: CalCoAPIClient
+struct CalCoAPIKeysServiceAdapter: APIKeyServicing {
+    let client: CalCoAPIClient
 
-    public init(client: CalCoAPIClient) {
-        self.client = client
-    }
-
-    public func listAPIKeys() async throws -> [APIKey] {
+    func listAPIKeys() async throws -> [APIKey] {
         do {
             return try await client.listAPIKeys()
         } catch {
@@ -21,7 +17,7 @@ public struct CalCoAPIKeysServiceAdapter: APIKeyServicing {
         }
     }
 
-    public func createAPIKey(_ request: APIKeyCreateRequest) async throws -> CreatedAPIKey {
+    func createAPIKey(_ request: APIKeyCreateRequest) async throws -> CreatedAPIKey {
         do {
             return try await client.createAPIKey(request)
         } catch {
@@ -29,7 +25,7 @@ public struct CalCoAPIKeysServiceAdapter: APIKeyServicing {
         }
     }
 
-    public func revokeAPIKey(id: String) async throws {
+    func revokeAPIKey(id: String) async throws {
         do {
             try await client.revokeAPIKey(id: id)
         } catch {

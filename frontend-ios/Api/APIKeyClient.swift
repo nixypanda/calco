@@ -23,7 +23,6 @@ public struct APIKeyClient: Sendable {
     /// pasteboard write, so a stale session cannot copy a secret.
     public var copySecret: @Sendable (String, String, UInt64) -> APIKeyClipboardReceipt?
     public var clearSecret: @Sendable (APIKeyClipboardReceipt) -> Void
-    public var now: @Sendable () -> Date
     public var isCurrentSession: @MainActor @Sendable (String, UInt64) -> Bool
 
     public init(
@@ -32,7 +31,6 @@ public struct APIKeyClient: Sendable {
         revokeKey: @escaping @Sendable (String, APIKeyRequestContext) async throws -> Void,
         copySecret: @escaping @Sendable (String, String, UInt64) -> APIKeyClipboardReceipt?,
         clearSecret: @escaping @Sendable (APIKeyClipboardReceipt) -> Void,
-        now: @escaping @Sendable () -> Date = { Date() },
         isCurrentSession: @escaping @MainActor @Sendable (String, UInt64) -> Bool,
     ) {
         self.listKeys = listKeys
@@ -40,14 +38,12 @@ public struct APIKeyClient: Sendable {
         self.revokeKey = revokeKey
         self.copySecret = copySecret
         self.clearSecret = clearSecret
-        self.now = now
         self.isCurrentSession = isCurrentSession
     }
 
     public static func live(
         service: any APIKeyServicing,
         clipboard: any APIKeySecretCopying = SystemAPIKeySecretClipboard(),
-        nowProvider: @escaping @Sendable () -> Date = { Date() },
         isCurrentSession: @escaping @MainActor @Sendable (String, UInt64) -> Bool,
     ) -> Self {
         Self(
@@ -76,7 +72,6 @@ public struct APIKeyClient: Sendable {
                     clipboard.clearSecretFromClipboard(receipt)
                 }
             },
-            now: nowProvider,
             isCurrentSession: isCurrentSession,
         )
     }
