@@ -306,7 +306,7 @@ paths alone are not accessible to the iOS Simulator app sandbox.
 | `Component/` | shared | Stateful forms, nested reducers and reviewed AI drafting |
 | `View/` | shared | Domain-specific presentation |
 | `Lib/` | shared | Formatting, JSON coding and platform utilities |
-| `Resources/` | scaffold | `Localizable.xcstrings` |
+| `Resources/` | scaffold | `Localizable.xcstrings` and `Assets.xcassets` |
 | `Tests/` | shared | Unit tests |
 | `Config/` | scaffold | xcconfigs and Info.plists |
 | `CalCo.xcodeproj/` | scaffold | Project and shared schemes |
@@ -318,6 +318,10 @@ added under `App/`, `Api/`, `Data/`, `Store/`, `Page/`, `Component/`,
 under `Tests/` into `CalCoTests`, **without editing `project.pbxproj`**. Nested
 subdirectories are included too. Do not add a second `@main`; keep the app
 entry point in `App/CalCoApp.swift`.
+
+The iOS and iPadOS app icon in `Assets.xcassets/AppIcon.appiconset` uses the
+artwork from `frontend-web/public/android-chrome-512x512.png`, resized to an
+opaque 1024 × 1024 PNG on white. Update it when the web icon changes.
 
 Folder roles and domain vocabulary follow `frontend-web/src/`. Swift source
 basenames must be unique within the app target, so use `FoodShow.swift` and
