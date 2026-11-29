@@ -402,5 +402,161 @@ class SimctlJsonInputTests(unittest.TestCase):
         self.assertNotIn("ran!", out)
 
 
+class MacroValidationPinTests(unittest.TestCase):
+    """Macro validation is bypassed only for the audited, pinned graph.
+
+    No test here runs a build: these check the flag decision and the dry-run
+    plan so the safety gate is verified without touching Xcode's trust store.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write_resolution(self, mutate) -> str:
+        with open(dv.PACKAGE_RESOLVED, encoding="utf-8") as handle:
+            data = json.load(handle)
+        mutate(data)
+        path = os.path.join(self.tmp.name, "resolved.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        return path
+
+    def test_checked_in_resolution_matches_audited_snapshot(self):
+        # A dependency bump must update AUDITED_PINS in the same reviewed change.
+        self.assertTrue(dv.audited_pins_match())
+
+    def test_build_command_flags_are_opt_in_and_not_actions(self):
+        plain = dv.build_command("dest")
+        audited = dv.build_command("dest", skip_macro_validation=True)
+        self.assertNotIn(dv.MACRO_SKIP_FLAG, plain)
+        self.assertNotIn(dv.LOCKFILE_FLAG, plain)
+        self.assertIn(dv.MACRO_SKIP_FLAG, audited)
+        self.assertIn(dv.LOCKFILE_FLAG, audited)
+        self.assertLess(audited.index(dv.LOCKFILE_FLAG), audited.index(dv.MACRO_SKIP_FLAG))
+        self.assertEqual(audited[-1], "build")
+        self.assertNotIn("defaults", " ".join(audited))
+
+    def test_lockfile_flag_always_accompanies_the_bypass(self):
+        for skip in (False, True):
+            with self.subTest(skip=skip):
+                command = dv.build_command("dest", skip_macro_validation=skip)
+                self.assertEqual(dv.MACRO_SKIP_FLAG in command, skip)
+                self.assertEqual(dv.LOCKFILE_FLAG in command, skip)
+
+    def test_plans_thread_both_flags_only_when_requested(self):
+        mini = device("iPhone 13 mini", "BOOTED", "Booted")
+        for commands, _ in (
+            dv.simulator_plan(mini, True),
+            dv.macos_plan(True),
+        ):
+            self.assertIn(dv.MACRO_SKIP_FLAG, commands[0])
+            self.assertIn(dv.LOCKFILE_FLAG, commands[0])
+        for commands, _ in (dv.simulator_plan(mini), dv.macos_plan()):
+            self.assertNotIn(dv.MACRO_SKIP_FLAG, commands[0])
+            self.assertNotIn(dv.LOCKFILE_FLAG, commands[0])
+
+    def test_no_global_trust_commands_are_planned(self):
+        commands, _ = dv.simulator_plan(
+            device("iPhone 13 mini", "BOOTED", "Booted"), True
+        )
+        flat = " ".join(" ".join(c) for c in commands).lower()
+        self.assertNotIn("defaults", flat)
+        self.assertNotIn("macros.json", flat)
+
+    def test_changed_revision_disables_skip(self):
+        def bump(data):
+            pin = next(p for p in data["pins"] if p["identity"] == "swift-composable-architecture")
+            pin["state"]["revision"] = "0" * 40
+
+        path = self.write_resolution(bump)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertFalse(dv.audited_pins_match(path))
+        self.assertIn("swift-composable-architecture", err.getvalue())
+        self.assertIn("left enabled", err.getvalue())
+
+    def test_added_unreviewed_pin_disables_skip(self):
+        def add(data):
+            data["pins"].append({
+                "identity": "unreviewed-package",
+                "kind": "remoteSourceControl",
+                "location": "https://example.invalid/unreviewed",
+                "state": {"revision": "1" * 40, "version": "1.0.0"},
+            })
+
+        path = self.write_resolution(add)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertFalse(dv.audited_pins_match(path))
+        self.assertIn("unreviewed-package", err.getvalue())
+
+    def test_malformed_pin_disables_skip(self):
+        def break_pin(data):
+            data["pins"].append({"identity": "no-state"})
+
+        path = self.write_resolution(break_pin)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertFalse(dv.audited_pins_match(path))
+        self.assertIn("malformed pin", err.getvalue())
+
+    def test_missing_and_malformed_resolution_disable_skip(self):
+        missing = os.path.join(self.tmp.name, "does-not-exist.json")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertFalse(dv.audited_pins_match(missing))
+        self.assertIn("could not verify", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+        bad = os.path.join(self.tmp.name, "bad.json")
+        with open(bad, "w", encoding="utf-8") as handle:
+            handle.write("{not valid json")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertFalse(dv.audited_pins_match(bad))
+        self.assertIn("could not verify", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_main_dry_run_reflects_audit_result(self):
+        devices = os.path.join(self.tmp.name, "devices.json")
+        with open(devices, "w", encoding="utf-8") as handle:
+            json.dump(payload([
+                device("iPhone 13 mini", "BOOTED", "Booted"),
+            ]), handle)
+        changed = self.write_resolution(lambda data: data["pins"][4]["state"].update(
+            revision="0" * 40
+        ))
+
+        env = mock.patch.dict(os.environ, {
+            dv.DEVELOPER_DIR_ENV: self.tmp.name,
+            dv.DRY_RUN_ENV: "1",
+            dv.SIMCTL_JSON_ENV: devices,
+        })
+        env.start()
+        self.addCleanup(env.stop)
+
+        with mock.patch.object(dv.subprocess, "run", side_effect=AssertionError("ran!")):
+            with mock.patch.object(dv, "PACKAGE_RESOLVED", changed):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = dv.main(["ios", "mini"])
+            self.assertEqual(code, 0)
+            self.assertNotIn(dv.MACRO_SKIP_FLAG, out.getvalue())
+            self.assertNotIn(dv.LOCKFILE_FLAG, out.getvalue())
+            self.assertIn("left enabled", out.getvalue())
+
+        with mock.patch.object(dv.subprocess, "run", side_effect=AssertionError("ran!")):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = dv.main(["ios", "mini"])
+        self.assertEqual(code, 0)
+        self.assertIn(dv.MACRO_SKIP_FLAG, out.getvalue())
+        self.assertIn(dv.LOCKFILE_FLAG, out.getvalue())
+        build_line = next(
+            line for line in out.getvalue().splitlines()
+            if "[dry-run] /usr/bin/xcodebuild" in line
+        )
+        self.assertLess(build_line.index(dv.LOCKFILE_FLAG),
+                        build_line.index(dv.MACRO_SKIP_FLAG))
+        self.assertIn("skipped for the audited", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

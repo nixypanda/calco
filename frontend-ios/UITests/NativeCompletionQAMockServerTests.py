@@ -11,6 +11,7 @@ import json
 import threading
 import time
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 import uuid
@@ -644,6 +645,280 @@ class MockContractTests(unittest.TestCase):
                          "The successful read changed the effective goal.")
         self.assertEqual([row["id"] for row in direct_after.logs],
                          [f"hist-log-{index:03d}" for index in range(1, 9)])
+
+    NUTRITION_DIAGNOSTIC_KEY = "nutrition_details_requested_dates"
+
+    def test_nutrition_request_dates_absent_by_default_even_after_read(self) -> None:
+        # setUp already reset with the canonical default body (no opt-in).
+        self.assertNotIn(self.NUTRITION_DIAGNOSTIC_KEY, self.state())
+        status, payload, _ = self.request("GET", "/api/nutrition/details?date=2026-11-18")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["date"], "2026-11-18")
+        self.assertEqual(payload["logged_items"], 8)
+        self.assertEqual(
+            [(row["code"], row["known_amount"]) for row in payload["nutrients"]],
+            [("ENERGY_KCAL", "800"), ("PROTEIN_G", "8")],
+            "The static report payload must stay unchanged by the opt-in.",
+        )
+        self.assertNotIn(
+            self.NUTRITION_DIAGNOSTIC_KEY, self.state(),
+            "A default reset must never expose nutrition read diagnostics.",
+        )
+
+    def test_nutrition_request_dates_opt_in_records_actual_query_date(self) -> None:
+        reset = self.request(
+            "POST", "/__qa/reset",
+            {"today": "2026-11-19", "track_nutrition_reads": True},
+        )
+        self.assertEqual(reset[0], 200)
+        self.login()
+        self.assertEqual(self.state()[self.NUTRITION_DIAGNOSTIC_KEY], [])
+        status, _, _ = self.request("GET", "/api/nutrition/details?date=2026-11-18")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.state()[self.NUTRITION_DIAGNOSTIC_KEY], ["2026-11-18"])
+        status, _, _ = self.request("GET", "/api/nutrition/details?date=2026-11-14")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            self.state()[self.NUTRITION_DIAGNOSTIC_KEY],
+            ["2026-11-18", "2026-11-14"],
+            "Each read must record the actual parsed date, not a fixed value.",
+        )
+        # No `date` query: the historical fallback is chosen and recorded inside
+        # the same lock, so the echoed response date and the tracked date agree.
+        status, fallback, _ = self.request("GET", "/api/nutrition/details")
+        self.assertEqual(status, 200)
+        self.assertEqual(fallback["date"], "2026-11-18")
+        self.assertEqual(
+            self.state()[self.NUTRITION_DIAGNOSTIC_KEY],
+            ["2026-11-18", "2026-11-14", "2026-11-18"],
+        )
+
+    def test_nutrition_request_dates_reset_clears_then_default_hides_again(self) -> None:
+        reset = self.request(
+            "POST", "/__qa/reset",
+            {"today": "2026-11-19", "track_nutrition_reads": True},
+        )
+        self.assertEqual(reset[0], 200)
+        self.login()
+        self.assertEqual(
+            self.request("GET", "/api/nutrition/details?date=2026-11-18")[0], 200
+        )
+        self.assertEqual(self.state()[self.NUTRITION_DIAGNOSTIC_KEY], ["2026-11-18"])
+
+        again = self.request(
+            "POST", "/__qa/reset",
+            {"today": "2026-11-19", "track_nutrition_reads": True},
+        )
+        self.assertEqual(again[0], 200)
+        self.login()
+        self.assertEqual(
+            self.state()[self.NUTRITION_DIAGNOSTIC_KEY], [],
+            "A fresh opt-in reset must clear previously recorded dates.",
+        )
+        self.assertEqual(
+            self.request("GET", "/api/nutrition/details?date=2026-11-17")[0], 200
+        )
+        self.assertEqual(self.state()[self.NUTRITION_DIAGNOSTIC_KEY], ["2026-11-17"])
+
+        default_reset = self.request("POST", "/__qa/reset", {"today": "2026-11-19"})
+        self.assertEqual(default_reset[0], 200)
+        self.login()
+        self.assertNotIn(self.NUTRITION_DIAGNOSTIC_KEY, self.state())
+
+
+    # MARK: - Opt-in one-shot /api/logs GET hold (pull-refresh proof)
+
+    LOGS_GET_STATE_KEYS = (
+        "logs_get_attempts",
+        "logs_get_in_flight",
+        "logs_get_hold_armed",
+        "logs_get_commits",
+    )
+
+    def logs_get_counts(self) -> dict:
+        state = self.state()
+        for key in self.LOGS_GET_STATE_KEYS:
+            self.assertIn(key, state, f"Additive state key {key} is missing.")
+        return state
+
+    def wait_for_logs_get_in_flight(self, expected: int, timeout: float = 5.0) -> None:
+        deadline = time.monotonic() + timeout
+        while True:
+            counts = self.logs_get_counts()
+            if counts["logs_get_in_flight"] == expected:
+                return
+            if time.monotonic() >= deadline:
+                self.fail(f"logs_get_in_flight never reached {expected}: {counts}")
+            time.sleep(0.01)
+
+    def start_logs_get(
+        self, date: str, result: dict, timeout: float = 25.0
+    ) -> threading.Thread:
+        def worker() -> None:
+            result["response"] = self.request(
+                "GET", f"/api/logs?log_date={date}", timeout=timeout
+            )
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        return thread
+
+    def test_logs_get_hold_capability_and_finite_timeout_are_advertised(self) -> None:
+        status, payload, _ = self.request("GET", "/__qa/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["fixture"], "native-completion-qa")
+        self.assertTrue(payload["capabilities"]["logs_get_hold"])
+        self.assertTrue(payload["capabilities"]["log_post_hold"])
+        self.assertLess(
+            mock.LOGS_GET_HOLD_TIMEOUT_SECONDS,
+            30.0,
+            "The hold timeout must fit inside the client's 30s request timeout.",
+        )
+
+    def test_initial_logs_get_is_unheld_nonblocking_and_counted(self) -> None:
+        baseline = self.logs_get_counts()
+        self.assertEqual(baseline["logs_get_attempts"], 0)
+        self.assertEqual(baseline["logs_get_commits"], 0)
+        self.assertEqual(baseline["logs_get_in_flight"], 0)
+        self.assertFalse(baseline["logs_get_hold_armed"])
+
+        started = time.monotonic()
+        status, payload, _ = self.request("GET", "/api/logs?log_date=2026-11-19")
+        elapsed = time.monotonic() - started
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["log_date"], "2026-11-19")
+        self.assertEqual(payload["items"], [], "TODAY has no seeded logs.")
+        self.assertLess(elapsed, 2.0, "An unarmed logs GET must not block.")
+
+        counts = self.logs_get_counts()
+        self.assertEqual(counts["logs_get_attempts"], 1)
+        self.assertEqual(counts["logs_get_commits"], 1)
+        self.assertEqual(counts["logs_get_in_flight"], 0)
+        self.assertFalse(counts["logs_get_hold_armed"])
+
+    def test_arm_holds_only_the_next_matching_logs_get(self) -> None:
+        arm = self.request("POST", "/__qa/logs-get/arm", {"log_date": "2026-11-19"})
+        self.assertEqual(arm[0], 200)
+        self.assertEqual(arm[1], {"armed": True, "log_date": "2026-11-19"})
+        self.assertTrue(self.logs_get_counts()["logs_get_hold_armed"])
+
+        # A different date is served immediately and must not consume the arm.
+        status, historical, _ = self.request("GET", "/api/logs?log_date=2026-11-18")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(historical["items"]), 8)
+        self.assertTrue(self.logs_get_counts()["logs_get_hold_armed"])
+
+        outcome: dict = {}
+        thread = self.start_logs_get("2026-11-19", outcome)
+        self.wait_for_logs_get_in_flight(1)
+        parked = self.logs_get_counts()
+        self.assertEqual(parked["logs_get_attempts"], 2)
+        self.assertEqual(parked["logs_get_commits"], 1)
+        self.assertFalse(parked["logs_get_hold_armed"], "The arm must be one-shot.")
+        self.assertTrue(thread.is_alive())
+
+        status, release, _ = self.request("POST", "/__qa/logs-get/release")
+        self.assertEqual(status, 200)
+        self.assertEqual(release["released"], 1)
+        thread.join(timeout=10)
+        self.assertFalse(thread.is_alive(), "The parked logs GET did not resume.")
+
+        status, payload, _ = outcome["response"]
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["log_date"], "2026-11-19")
+        self.assertEqual(payload["items"], [])
+        after = self.logs_get_counts()
+        self.assertEqual(after["logs_get_attempts"], 2)
+        self.assertEqual(after["logs_get_commits"], 2)
+        self.assertEqual(after["logs_get_in_flight"], 0)
+        self.assertFalse(after["logs_get_hold_armed"])
+
+        # A follow-up GET is not held: arming affects exactly one GET.
+        status, _, _ = self.request("GET", "/api/logs?log_date=2026-11-19")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.logs_get_counts()["logs_get_attempts"], 3)
+        self.assertEqual(self.logs_get_counts()["logs_get_in_flight"], 0)
+
+    def test_logs_get_in_flight_attempts_and_release_exact_one(self) -> None:
+        arm = self.request("POST", "/__qa/logs-get/arm", {"log_date": "2026-11-19"})
+        self.assertEqual(arm[0], 200)
+        outcome: dict = {}
+        thread = self.start_logs_get("2026-11-19", outcome)
+        self.wait_for_logs_get_in_flight(1)
+        parked = self.logs_get_counts()
+        self.assertEqual(parked["logs_get_attempts"], 1)
+        self.assertEqual(parked["logs_get_in_flight"], 1)
+        self.assertEqual(parked["logs_get_commits"], 0)
+        self.assertTrue(thread.is_alive())
+
+        status, release, _ = self.request("POST", "/__qa/logs-get/release")
+        self.assertEqual(status, 200)
+        self.assertEqual(release["released"], 1)
+        thread.join(timeout=10)
+        self.assertFalse(thread.is_alive())
+
+        status, payload, _ = outcome["response"]
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["log_date"], "2026-11-19")
+        after = self.logs_get_counts()
+        self.assertEqual(after["logs_get_attempts"], 1, "Release is not a new attempt.")
+        self.assertEqual(after["logs_get_commits"], 1, "Exactly one completion.")
+        self.assertEqual(after["logs_get_in_flight"], 0)
+        self.assertFalse(after["logs_get_hold_armed"])
+
+    def test_reset_unblocks_parked_logs_get_without_ghost_state(self) -> None:
+        arm = self.request("POST", "/__qa/logs-get/arm", {"log_date": "2026-11-19"})
+        self.assertEqual(arm[0], 200)
+        outcome: dict = {}
+        thread = self.start_logs_get("2026-11-19", outcome)
+        self.wait_for_logs_get_in_flight(1)
+        epoch_before = self.logs_get_counts()["fixture_epoch"]
+
+        reset = self.request("POST", "/__qa/reset", {"today": "2026-11-19"})
+        self.assertEqual(reset[0], 200)
+        thread.join(timeout=10)
+        self.assertFalse(thread.is_alive(), "Reset must release the parked GET.")
+
+        status, payload, _ = outcome["response"]
+        self.assertEqual(status, 503)
+        self.assertEqual(payload["error"]["code"], "temporarily_unavailable")
+        self.assertEqual(payload["error"]["message"], mock.TRANSIENT_FAILURE_MESSAGE)
+
+        self.login()  # reset rotates the session token
+        after = self.logs_get_counts()
+        self.assertEqual(after["fixture_epoch"], epoch_before + 1)
+        self.assertEqual(after["logs_get_attempts"], 0, "No stale attempt count.")
+        self.assertEqual(after["logs_get_in_flight"], 0, "No ghost parked request.")
+        self.assertEqual(after["logs_get_commits"], 0)
+        self.assertFalse(after["logs_get_hold_armed"])
+
+        status, _, _ = self.request("GET", "/api/logs?log_date=2026-11-19")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.logs_get_counts()["logs_get_attempts"], 1)
+
+    def test_logs_get_hold_timeout_is_finite(self) -> None:
+        original = mock.LOGS_GET_HOLD_TIMEOUT_SECONDS
+        self.assertLess(original, 30.0, "The hold must fit the client request timeout.")
+        with unittest.mock.patch.object(mock, "LOGS_GET_HOLD_TIMEOUT_SECONDS", 1.0):
+            arm = self.request("POST", "/__qa/logs-get/arm", {"log_date": "2026-11-19"})
+            self.assertEqual(arm[0], 200)
+            outcome: dict = {}
+            started = time.monotonic()
+            thread = self.start_logs_get("2026-11-19", outcome)
+            self.wait_for_logs_get_in_flight(1)
+            thread.join(timeout=6)
+            elapsed = time.monotonic() - started
+            self.assertFalse(thread.is_alive(), "An unreleased hold must time out.")
+            self.assertLess(elapsed, 5.0, "The hold did not resolve finitely.")
+
+            status, payload, _ = outcome["response"]
+            self.assertEqual(status, 503)
+            self.assertEqual(payload["error"]["code"], "temporarily_unavailable")
+            counts = self.logs_get_counts()
+            self.assertEqual(counts["logs_get_attempts"], 1)
+            self.assertEqual(counts["logs_get_commits"], 0)
+            self.assertEqual(counts["logs_get_in_flight"], 0)
+            self.assertFalse(counts["logs_get_hold_armed"])
 
 
 if __name__ == "__main__":

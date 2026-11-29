@@ -2,14 +2,21 @@ import XCTest
 
 #if os(iOS) && targetEnvironment(simulator)
 import UIKit
+import UniformTypeIdentifiers
 #endif
+
+private enum SmokePasteAttempt {
+    case commandV
+    case editMenu
+}
 
 // CalCo E2E harness for the shared CalCo-E2E scheme. It launches only the
 // isolated Test app (dev.calco.CalCo.Test) against http://127.0.0.1:3002.
 // Credentials come only from the private per-run xctestrun environment and are
 // never written to source, logs, assertions, or attachments. Passwords are
-// entered only through the simulator shared pasteboard plus Cmd+V; if that
-// path cannot be verified the test skips instead of using typeText.
+// entered only through the simulator shared pasteboard and genuine native UI
+// paste actions (Cmd+V or the text field's Edit > Paste menu); if no secure
+// paste path can be verified the test FAILS, never falling back to typeText.
 
 enum CalCoE2E {
     static let appBundleIdentifier = "dev.calco.CalCo.Test"
@@ -194,34 +201,72 @@ enum CalCoE2E {
         submit.tap()
     }
 
-    /// iOS can ask whether the app may paste from another process. Approving
-    /// that system prompt still uses the secure pasteboard path and never types
-    /// the password; declining means the test skips as before.
-    private static func approvePastePromptIfPresent(in app: XCUIApplication) {
-        let candidates = [
-            app,
-            XCUIApplication(bundleIdentifier: "com.apple.springboard"),
+    /// iOS can ask whether the app may paste from another process. Only a
+    /// container whose own text/title is explicitly about pasting qualifies,
+    /// and only its exact affirmative "Allow Paste"/"Allow" button is tapped.
+    /// A generic permission ("OK", tracking, notifications, "Don't Allow") is
+    /// never selected: no substring matching and no first-arbitrary-button.
+    /// The result reports whether a paste prompt was actually approved.
+    @discardableResult
+    private static func approvePastePromptIfPresent(in app: XCUIApplication) -> Bool {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let containers: [XCUIElement] = [
+            app.alerts.firstMatch,
+            app.sheets.firstMatch,
+            springboard.alerts.firstMatch,
+            springboard.sheets.firstMatch,
         ]
-        for candidate in candidates {
-            let alert = candidate.alerts.firstMatch
-            guard alert.waitForExistence(timeout: 2) else { continue }
-            for label in ["Allow Paste", "Paste", "Allow"] {
-                let button = alert.buttons[label]
-                if button.exists, button.isHittable {
-                    button.tap()
-                    return
+        for container in containers {
+            guard container.waitForExistence(timeout: 2) else { continue }
+            let pasteContext = container.label.localizedCaseInsensitiveContains("paste")
+                || container.staticTexts.allElementsBoundByIndex.contains {
+                    $0.label.localizedCaseInsensitiveContains("paste")
+                }
+            guard pasteContext else { continue }
+            for title in ["Allow Paste", "Allow"] {
+                let affirmative = container.buttons.matching(
+                    NSPredicate(format: "label ==[c] %@", title)
+                ).firstMatch
+                if affirmative.exists, affirmative.isHittable {
+                    affirmative.tap()
+                    return true
                 }
             }
         }
+        return false
+    }
 
-        // Some iOS 26 builds expose a keyboard assistant paste control instead
-        // of a permission alert. It still uses the secure pasteboard path.
-        let assistant = app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH %@", "assistantPaste")
-        ).firstMatch
-        if assistant.waitForExistence(timeout: 2), assistant.isHittable {
-            assistant.tap()
+    /// Opens and activates the native Edit > Paste menu on the focused field.
+    /// This is the iOS 26-safe visible paste gesture: it uses only the shared
+    /// pasteboard already verified to contain the fixture credential.
+    @discardableResult
+    private static func tapNativePasteMenu(in field: XCUIElement, app: XCUIApplication) -> Bool {
+        field.press(forDuration: 1.0)
+        let candidates = [
+            app.menuItems["Paste"],
+            app.menuItems.matching(NSPredicate(format: "label CONTAINS[c] %@", "Paste")).firstMatch,
+            app.buttons["Paste"],
+            app.keyboards.buttons["Paste"],
+            app.keyboards.descendants(matching: .button)
+                .matching(NSPredicate(format: "label CONTAINS[c] %@", "Paste")).firstMatch,
+        ]
+        for candidate in candidates {
+            if candidate.waitForExistence(timeout: 1.5), candidate.isHittable {
+                candidate.tap()
+                return true
+            }
         }
+        return false
+    }
+
+    /// Reads only the masked representation to detect change; the credential
+    /// itself is never logged or attached.
+    private static func passwordFieldDidPopulate(
+        _ field: XCUIElement,
+        after before: String
+    ) -> Bool {
+        let masked = field.value as? String ?? ""
+        return !masked.isEmpty && masked != before
     }
 
     static func pastePassword(
@@ -231,47 +276,111 @@ enum CalCoE2E {
     ) throws {
 #if os(iOS) && targetEnvironment(simulator)
         let pasteboard = UIPasteboard.general
-        defer { pasteboard.items = [] }
+        // An "owned receipt" is the pasteboard change count at our own write —
+        // the same verification production uses (SystemAPIKeySecretClipboard).
+        // It never reads pasteboard contents, so no paste permission is needed.
+        var ownedReceipt: Int?
+        defer {
+            if let receipt = ownedReceipt, pasteboard.changeCount == receipt {
+                pasteboard.items = []
+            }
+        }
 
         field.tap()
 
-        guard app.keyboards.firstMatch.waitForExistence(timeout: 8) else {
-            throw XCTSkip(
-                "The iOS software keyboard did not appear; refusing password entry "
-                    + "without secure paste verification."
+        // iPadOS may use a hardware/external keyboard with no on-screen
+        // keyboard. The proof is the masked field change verified below plus
+        // the signed-in screen postcondition, never software-keyboard presence.
+
+        /// Native gestures only; never types a secret and never reads/logs the
+        /// credential itself. Returns the refreshed masked baseline.
+        func clearFieldAndReadBaseline() -> String {
+            field.typeKey("a", modifierFlags: .command)
+            field.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
+            return field.value as? String ?? ""
+        }
+
+        /// Mirrors the app's API-key clipboard hardening: local-only plaintext
+        /// with a short expiry. The write is verified by an owned change-count
+        /// receipt, never by reading `pasteboard.string` back: reading general
+        /// pasteboard contents from the runner is gated by iOS paste permission
+        /// (PBErrorDomain Code=13 "Operation not authorized" on some devices)
+        /// and can stall until the bounded TTL expires, failing before any
+        /// native paste gesture. The expected token is verified privately by
+        /// the native paste, the masked field change and the signed-in diary
+        /// postcondition below — never logged, screenshotted or attached.
+        func writeVerifiedCredential() throws {
+            pasteboard.items = []
+            let options: [UIPasteboard.OptionsKey: Any] = [
+                .localOnly: true,
+                .expirationDate: Date().addingTimeInterval(30),
+            ]
+            let before = pasteboard.changeCount
+            pasteboard.setItems([[UTType.utf8PlainText.identifier: password]], options: options)
+            let after = pasteboard.changeCount
+            guard after > before else {
+                throw StateError(
+                    description: "The simulator pasteboard did not accept the fixture "
+                        + "credential write; refusing unverified password entry."
+                )
+            }
+            ownedReceipt = after
+        }
+
+        var baseline = clearFieldAndReadBaseline()
+        let attempts: [SmokePasteAttempt] = [.commandV, .editMenu, .commandV]
+
+        for attempt in attempts {
+            // Never paste blind: stop as soon as the field is already populated.
+            if passwordFieldDidPopulate(field, after: baseline) { break }
+
+            // Re-clear with native gestures and refresh `before` for this try.
+            baseline = clearFieldAndReadBaseline()
+            // Renew the owned, local-only credential immediately before the
+            // native paste gesture, after the field is focused and cleared.
+            // The bounded 30s TTL now covers the gesture itself, not a blocked
+            // content read that used to consume the whole window.
+            try writeVerifiedCredential()
+
+            switch attempt {
+            case .commandV:
+                field.typeKey("v", modifierFlags: .command)
+            case .editMenu:
+                // A failed gesture must not consume a blind retry: move on only
+                // after confirming the field is still unpopulated above.
+                guard tapNativePasteMenu(in: field, app: app) else { continue }
+            }
+
+            // The prompt consumes its originating gesture, so approval means
+            // we wait for the settled post-prompt state before deciding.
+            let approved = approvePastePromptIfPresent(in: app)
+            let settled = waitUntil(timeout: approved ? 3 : 2) {
+                passwordFieldDidPopulate(field, after: baseline)
+            }
+            if settled { break }
+        }
+
+        guard waitUntil(timeout: 3, condition: { passwordFieldDidPopulate(field, after: baseline) }) else {
+            throw StateError(
+                description: "No native secure paste path populated the password "
+                    + "field (Cmd+V and Edit > Paste were each retried from a "
+                    + "verified empty field); refusing to typeText a secret."
             )
         }
 
-        field.typeKey("a", modifierFlags: .command)
-        field.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
-        let before = field.value as? String ?? ""
-
-        pasteboard.items = []
-        pasteboard.string = password
-        field.typeKey("v", modifierFlags: .command)
-        approvePastePromptIfPresent(in: app)
-        let pasted = waitUntil(timeout: 10) {
-            let value = field.value as? String ?? ""
-            return !value.isEmpty && value != before
-        }
-        guard pasted else {
-            throw XCTSkip(
-                "Cmd+V did not populate the password field; refusing to fall back "
-                    + "to typeText for a secret."
-            )
-        }
-
+        // Final masked proof: the visible field changed and never exposes the
+        // plaintext credential. No masked-character count is assumed.
         let masked = field.value as? String ?? ""
-        guard !masked.isEmpty, masked != before, !masked.contains(password) else {
-            throw XCTSkip(
-                "The password field did not mask the pasted value; refusing "
-                    + "credentialed E2E."
+        guard !masked.isEmpty, !masked.contains(password) else {
+            throw StateError(
+                description: "The password field did not mask the pasted value; "
+                    + "refusing credentialed E2E."
             )
         }
 #else
         throw XCTSkip(
             "Credentialed E2E requires the iOS Simulator shared pasteboard and "
-                + "Cmd+V path; macOS secure password entry is not supported/verified by this simulator-only E2E harness."
+                + "native paste path; macOS secure password entry is not supported/verified by this simulator-only E2E harness."
         )
 #endif
     }

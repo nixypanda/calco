@@ -18,6 +18,9 @@ Safety / verification seams:
                              error, not a traceback.
   * CALCO_IOS_SIM_UDID=UDID  pin an exact simulator when names are ambiguous.
   * CALCO_XCODE_DEVELOPER_DIR=PATH  override the Xcode Developer directory.
+  * Macro validation is bypassed with `-skipMacroValidation` only when
+    Package.resolved matches the audited pin snapshot (AUDITED_PINS). Never
+    via Xcode user defaults or the global macro trust store.
 
 Dry-run still queries the installed device list (read-only ``simctl list
 devices -j``, or the saved JSON) so resolution is real; it never boots,
@@ -87,6 +90,51 @@ SIGNING_NAME_MARKERS = ("CODE_SIGN", "PROVISIONING_", "KEYCHAIN", "DEVELOPMENT_T
 TRUE_FLAG_VALUES = frozenset({"1", "true", "yes", "on"})
 
 APPLE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+# Xcode refuses to run unapproved Swift macros from command-line builds
+# ("Target 'CasePathsMacros' must be enabled before it can be used"). The
+# documented fix is `-skipMacroValidation`, but that flag bypasses validation
+# for *every* macro in the build, so this helper only uses it when the resolved
+# package graph is exactly the graph reviewed for this recipe. Anything else
+# leaves validation in place and prints a note instead of silently trusting
+# unreviewed code. No Xcode user defaults or global trust store is touched.
+# The bypass is always paired with `-onlyUsePackageVersionsFromResolvedFile`
+# (documented by `xcodebuild -help`) so the same invocation cannot re-resolve
+# to a different graph than the one this helper audited.
+PACKAGE_RESOLVED = os.path.join(
+    REPO_ROOT, "frontend-ios", "CalCo.xcodeproj", "project.xcworkspace",
+    "xcshareddata", "swiftpm", "Package.resolved",
+)
+LOCKFILE_FLAG = "-onlyUsePackageVersionsFromResolvedFile"
+MACRO_SKIP_FLAG = "-skipMacroValidation"
+
+# Audited snapshot of Package.resolved: identity -> (version, revision).
+# Update in the same reviewed change that updates Package.resolved; the helper
+# refuses to skip macro validation until the two agree exactly.
+AUDITED_PINS = {
+    "combine-schedulers": ("1.2.2", "114354e8c1667a2edc4993700fb9fa4f90157b56"),
+    "swift-case-paths": ("1.10.0", "cb4cba6a8a46a86db0d37dbe09935ead6b24c91a"),
+    "swift-clocks": ("1.1.1", "82440fa0a8b1c381a6d1e8e0fc7bbba53ec63204"),
+    "swift-collections": ("1.7.6", "88754449ab766a739610b660e117762115fabc9c"),
+    "swift-composable-architecture": (
+        "1.26.2", "377da4061db10d26337a71bb279c506bb951f50f"
+    ),
+    "swift-concurrency-extras": (
+        "1.4.3", "8a4260f7373493435bd21194585c95b72bfdd401"
+    ),
+    "swift-custom-dump": ("1.7.3", "4fb9e7cbb4b8f5a7354005db39447f570d6b3e19"),
+    "swift-dependencies": ("1.17.2", "2f83b70a6fbf45795dd40ccaa907bad3c8d93fe1"),
+    "swift-identified-collections": (
+        "1.1.1", "322d9ffeeba85c9f7c4984b39422ec7cc3c56597"
+    ),
+    "swift-navigation": ("2.11.2", "7e95e5e9ff0a64f6ad8bca59083f8d6ba381b6ff"),
+    "swift-perception": ("2.0.12", "597afd46249f4a71885b95d26b26cc5b893daf32"),
+    "swift-sharing": ("2.10.1", "3552faf8a6c18ce896ec5a72bd8c34755f0f03e0"),
+    "swift-syntax": ("604.0.0", "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf"),
+    "xctest-dynamic-overlay": (
+        "1.13.1", "d9308ad679143c26a30dec52daefe82f54af2b82"
+    ),
+}
 
 
 class UsageError(Exception):
@@ -304,8 +352,68 @@ def resolve_device(
     return chosen, note
 
 
-def build_command(destination: str) -> list[str]:
-    return [
+def audited_pins_match(resolved_path: str | None = None) -> bool:
+    """Whether the resolved Swift package graph is exactly the audited one.
+
+    True only when every pin in Package.resolved matches AUDITED_PINS by
+    identity, version and revision. A missing, malformed or changed graph is a
+    "no": the caller leaves Xcode's macro validation enabled and prints an
+    actionable note rather than trusting unreviewed macros. This check is
+    read-only and never writes to Xcode's trust store or user defaults.
+    """
+    path = resolved_path or PACKAGE_RESOLVED
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        print(
+            f"Note: could not verify audited package pins ({exc}); "
+            "macro validation is left enabled.",
+            file=sys.stderr,
+        )
+        return False
+
+    pins = data.get("pins") if isinstance(data, dict) else None
+    if not isinstance(pins, list):
+        print(
+            "Note: Package.resolved has no pin list; macro validation is left "
+            "enabled.",
+            file=sys.stderr,
+        )
+        return False
+
+    resolved: dict[str, tuple[str | None, str | None]] = {}
+    for pin in pins:
+        identity = pin.get("identity") if isinstance(pin, dict) else None
+        state = pin.get("state") if isinstance(pin, dict) else None
+        if not isinstance(identity, str) or not isinstance(state, dict):
+            print(
+                "Note: Package.resolved has a malformed pin; macro validation "
+                "is left enabled.",
+                file=sys.stderr,
+            )
+            return False
+        resolved[identity] = (state.get("version"), state.get("revision"))
+
+    if resolved == AUDITED_PINS:
+        return True
+
+    changed = sorted(
+        identity
+        for identity in set(resolved) | set(AUDITED_PINS)
+        if resolved.get(identity) != AUDITED_PINS.get(identity)
+    )
+    print(
+        "Note: Package.resolved differs from the audited pin snapshot "
+        f"({', '.join(changed)}); macro validation is left enabled. Review the "
+        "change and update AUDITED_PINS in dev_simulator.py if approved.",
+        file=sys.stderr,
+    )
+    return False
+
+
+def build_command(destination: str, skip_macro_validation: bool = False) -> list[str]:
+    command = [
         "/usr/bin/xcodebuild",
         "-project",
         PROJECT,
@@ -318,16 +426,24 @@ def build_command(destination: str) -> list[str]:
         "-derivedDataPath",
         DERIVED_DATA,
         "-quiet",
-        "build",
     ]
+    if skip_macro_validation:
+        # Audit and enforcement must travel together: no automatic
+        # re-resolution to a graph other than the audited Package.resolved.
+        command.append(LOCKFILE_FLAG)
+        command.append(MACRO_SKIP_FLAG)
+    command.append("build")
+    return command
 
 
-def simulator_plan(device: dict) -> tuple[list[list[str]], str]:
+def simulator_plan(
+    device: dict, skip_macro_validation: bool = False
+) -> tuple[list[list[str]], str]:
     """Build + (only if needed) boot + install + launch + focus window."""
     udid = device["udid"]
     destination = f"platform=iOS Simulator,id={udid}"
     app = os.path.join(DERIVED_DATA, "Build", "Products", "Debug-iphonesimulator", APP_NAME)
-    commands = [build_command(destination)]
+    commands = [build_command(destination, skip_macro_validation)]
     # Never boot/shutdown/erase an already-booted simulator (e.g. the
     # user's iPhone 13 mini). Boot only a shutdown target when necessary.
     if device["state"] != "Booted":
@@ -340,9 +456,9 @@ def simulator_plan(device: dict) -> tuple[list[list[str]], str]:
     return commands, app
 
 
-def macos_plan() -> tuple[list[list[str]], str]:
+def macos_plan(skip_macro_validation: bool = False) -> tuple[list[list[str]], str]:
     app = os.path.join(DERIVED_DATA, "Build", "Products", "Debug", APP_NAME)
-    commands = [build_command("generic/platform=macOS")]
+    commands = [build_command("generic/platform=macOS", skip_macro_validation)]
     commands.append(["/usr/bin/open", app])
     return commands, app
 
@@ -378,17 +494,21 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         dev_dir = developer_dir()
+        # Only skip Xcode's macro validation when the resolved graph is the
+        # reviewed snapshot. This is a per-build flag, never a global Xcode
+        # trust/defaults change, and it never skips any tests.
+        skip_macro_validation = audited_pins_match()
 
         if args.target == "macos":
             validate_target_and_label("macos", args.label)
-            commands, app = macos_plan()
+            commands, app = macos_plan(skip_macro_validation)
             target_line = f"macOS native app -> {app}"
             note = ""
         else:
             device, note = resolve_device(args.target, args.label, simctl_devices(
                 dev_dir, args.simctl_json
             ), args.udid)
-            commands, app = simulator_plan(device)
+            commands, app = simulator_plan(device, skip_macro_validation)
             target_line = (
                 f"{args.target} '{device['name']}' "
                 f"(UDID {device['udid']}, {device['state']}) -> {app}"
@@ -399,6 +519,14 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Target: {target_line}")
     print(f"DEVELOPER_DIR: {dev_dir}")
+    print(
+        "Macro validation: "
+        + (
+            "skipped for the audited pinned package graph (-skipMacroValidation)."
+            if skip_macro_validation
+            else "left enabled because the resolved pins are not audited."
+        )
+    )
     if note:
         print(f"Note: {note}")
     print("Debug app uses http://localhost:3001 (run `just dev-backend`); "
