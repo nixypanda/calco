@@ -53,6 +53,8 @@ public struct WindowRoot {
         /// Account identity for the current session; captured into every typed
         /// navigation payload and re-checked before acting on a delegate.
         public var sessionAccountID: String
+        /// Non-secret display metadata: the server this session is connected to.
+        public var serverURL: URL?
         public var today: LocalDiaryDate
         public var nutrition: NutritionDetails.State?
         public var search: FoodSearch.State
@@ -132,6 +134,7 @@ public struct WindowRoot {
             sessionGeneration: UInt64,
             today: LocalDiaryDate,
             sessionAccountID: String = "",
+            serverURL: URL? = nil,
             nutrition: NutritionDetails.State? = nil,
             search: FoodSearch.State? = nil,
             diary: DiaryDay.State? = nil,
@@ -151,6 +154,7 @@ public struct WindowRoot {
         ) {
             self.sessionGeneration = sessionGeneration
             self.sessionAccountID = sessionAccountID
+            self.serverURL = serverURL
             self.today = today
             self.nutrition = nutrition
             self.search = search ?? FoodSearch.State(
@@ -204,6 +208,7 @@ public struct WindowRoot {
 
         // Whole-port typed navigation actions.
         case selectTab(WindowTab)
+        case signOut
         case pushDestination(WindowDestination)
         case popDestination
         case popDestinationToRoot
@@ -272,6 +277,7 @@ public struct WindowRoot {
 
     @Dependency(\.uuid) var uuid
     @Dependency(\.logSubmissionStore) var logSubmissionStore
+    @Dependency(\.sessionClient) var sessionClient
 
     /// Runs the account child's cleanup synchronously BEFORE the parent removes
     /// it, so an owned clipboard receipt cannot outlive the child. The clipboard
@@ -377,6 +383,14 @@ public struct WindowRoot {
         case .closeNutrition:
             state.nutrition = nil
             return .none
+
+        case .signOut:
+            // The coordinator signs out locally before its server call, so the
+            // root returns to the prefilled login form even when revoking the
+            // cookie fails. Saved credentials are intentionally retained.
+            return .run { _ in
+                _ = await sessionClient.signOut()
+            }
 
         case let .todayChanged(today):
             state.today = today
@@ -1594,7 +1608,11 @@ extension WindowRoot {
                     NavigationStack(path: destinationPath(for: .account)) {
                         Group {
                             if let settingsStore = store.scope(state: \.settings, action: \.settings) {
-                                DiarySettings.Content(store: settingsStore)
+                                DiarySettings.Content(
+                                    store: settingsStore,
+                                    onSignOut: { store.send(.signOut) },
+                                    connectedServer: store.serverURL,
+                                )
                             } else {
                                 Text("")
                             }
@@ -1766,7 +1784,11 @@ extension WindowRoot {
                 )
             case .settings:
                 if let child = store.scope(state: \.settings, action: \.settings) {
-                    DiarySettings.Content(store: child)
+                    DiarySettings.Content(
+                        store: child,
+                        onSignOut: { store.send(.signOut) },
+                        connectedServer: store.serverURL,
+                    )
                 }
             case .accountSettings:
                 if let child = store.scope(state: \.accountSettings, action: \.accountSettings) {
@@ -1800,7 +1822,11 @@ extension WindowRoot {
             case .settings:
                 if let child = store.scope(state: \.settings, action: \.settings) {
                     NavigationStack {
-                        DiarySettings.Content(store: child)
+                        DiarySettings.Content(
+                            store: child,
+                            onSignOut: { store.send(.signOut) },
+                            connectedServer: store.serverURL,
+                        )
                     }
                 }
             case .barcode:

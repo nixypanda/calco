@@ -1245,6 +1245,7 @@ public extension DiarySettings {
         @Bindable private var store: StoreOf<DiarySettings>
 
         private let onSignOut: () -> Void
+        private let connectedServer: URL?
 
         @FocusState private var focusedField: SettingsField?
 
@@ -1258,9 +1259,11 @@ public extension DiarySettings {
         public init(
             store: StoreOf<DiarySettings>,
             onSignOut: @escaping () -> Void = {},
+            connectedServer: URL? = nil,
         ) {
             self.store = store
             self.onSignOut = onSignOut
+            self.connectedServer = connectedServer
         }
 
         public var body: some View {
@@ -1596,6 +1599,15 @@ public extension DiarySettings {
 
         private var accountSection: some View {
             Section {
+                if let connectedServer {
+                    LabeledContent(
+                        String(localized: "settings.server.connected",
+                               comment: "Account settings row showing the connected server"),
+                        value: connectedServer.absoluteString,
+                    )
+                    .accessibilityIdentifier("settings.server.connected")
+                }
+
                 Button {
                     store.send(.presentAccountSettings)
                 } label: {

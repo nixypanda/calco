@@ -6,6 +6,7 @@ import SwiftUI
 struct AuthRestoreFailure: View {
     let failure: SessionCoordinator.Failure
     let onRetry: () -> Void
+    let onReturnToLogin: () -> Void
 
     var body: some View {
         VStack(spacing: 16) {
@@ -33,6 +34,14 @@ struct AuthRestoreFailure: View {
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("auth.session.retry")
+
+            Button(
+                String(localized: "auth.session.changeServer",
+                       comment: "Returns to login from a failed restore so the server can be changed"),
+            ) {
+                onReturnToLogin()
+            }
+            .accessibilityIdentifier("auth.session.changeServer")
         }
         .padding()
         .accessibilityIdentifier("auth.session.restoreFailed")
@@ -51,7 +60,7 @@ struct AuthRestoreFailure: View {
                 ? String(localized: "auth.session.restoreFailed.message",
                          comment: "Explains that session restore failed")
                 : trimmed
-        case .invalidCredentials, .cancelled, .unknown:
+        case .invalidCredentials, .invalidServer, .cancelled, .unknown:
             return String(localized: "auth.session.restoreFailed.message",
                           comment: "Explains that session restore failed")
         }

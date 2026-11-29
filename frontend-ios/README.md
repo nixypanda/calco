@@ -628,6 +628,19 @@ Never include a secret in screenshots, fixtures, or documentation. The override
 does not relax Release ATS: a non-loopback HTTP host still needs a Debug/Test-only
 exception in `Info-Debug.plist` / `Info-Test.plist`.
 
+**Login-time server.** The login screen also has an editable **Server** field.
+It is prefilled from the `CALCO_API_BASE_URL` override when one is set;
+otherwise it uses the last successfully used server, then the build default.
+A bare host such as `calco.example.com` defaults to HTTPS, while `localhost`,
+`127.0.0.1`, and `::1` default to HTTP for local development. The server,
+username, and password are saved together in the app keychain after a successful
+sign-in and are never cleared by sign-out, so the login form reopens prefilled.
+Sign in with different values, or use **Change Server or Account** on a failed
+restore screen, to change them. Account Settings shows **Connected to** with the
+active server. Switching servers retargets the shared API client and cookie
+scope; cookies for the previous origin are cleared. A server changed at login is
+saved only after that login succeeds.
+
 ## Simulator vs. real device
 
 - **Simulator (and native macOS):** `localhost` is the machine running Xcode,

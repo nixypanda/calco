@@ -43,8 +43,9 @@ final class AppRootTests: XCTestCase {
         SessionClient(
             restore: restore,
             start: start,
-            signIn: { _, _ in .failed(.invalidCredentials) },
+            signIn: { _, _, _ in .failed(.invalidCredentials) },
             signOut: { .completed },
+            returnToLogin: {},
             handleUnauthorized: handleUnauthorized,
             dismissUnsupportedAccount: dismiss,
             snapshot: { SessionSnapshot(phase: .idle, generation: 0) },

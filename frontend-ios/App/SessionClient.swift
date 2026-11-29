@@ -10,10 +10,16 @@ import Foundation
 public struct SessionSnapshot: Equatable, Sendable {
     public let phase: SessionCoordinator.Phase
     public let generation: UInt64
+    public let serverURL: URL?
 
-    public init(phase: SessionCoordinator.Phase, generation: UInt64) {
+    public init(
+        phase: SessionCoordinator.Phase,
+        generation: UInt64,
+        serverURL: URL? = nil,
+    ) {
         self.phase = phase
         self.generation = generation
+        self.serverURL = serverURL
     }
 }
 
@@ -26,8 +32,13 @@ public struct SessionSnapshot: Equatable, Sendable {
 public struct SessionClient: Sendable {
     public var restore: @Sendable () async -> SessionCoordinator.Phase
     public var start: @Sendable () async -> SessionCoordinator.Phase
-    public var signIn: @Sendable (_ username: String, _ password: String) async -> SessionCoordinator.SignInResult
+    public var signIn: @Sendable (
+        _ server: String,
+        _ username: String,
+        _ password: String,
+    ) async -> SessionCoordinator.SignInResult
     public var signOut: @Sendable () async -> SessionCoordinator.SignOutResult
+    public var returnToLogin: @Sendable () async -> Void
     public var handleUnauthorized: @Sendable (_ generation: UInt64?, _ reason: SessionUnavailableReason) async -> Bool
     public var dismissUnsupportedAccount: @Sendable () async -> Void
     public var snapshot: @Sendable () async -> SessionSnapshot
@@ -38,8 +49,13 @@ public struct SessionClient: Sendable {
         start: @escaping @Sendable () async -> SessionCoordinator.Phase = {
             fatalError("Unimplemented: SessionClient.start")
         },
-        signIn: @escaping @Sendable (_ username: String, _ password: String) async -> SessionCoordinator.SignInResult,
+        signIn: @escaping @Sendable (
+            _ server: String,
+            _ username: String,
+            _ password: String,
+        ) async -> SessionCoordinator.SignInResult,
         signOut: @escaping @Sendable () async -> SessionCoordinator.SignOutResult,
+        returnToLogin: @escaping @Sendable () async -> Void = {},
         handleUnauthorized: @escaping @Sendable (_ generation: UInt64?, _ reason: SessionUnavailableReason) async
             -> Bool,
         dismissUnsupportedAccount: @escaping @Sendable () async -> Void,
@@ -50,6 +66,7 @@ public struct SessionClient: Sendable {
         self.start = start
         self.signIn = signIn
         self.signOut = signOut
+        self.returnToLogin = returnToLogin
         self.handleUnauthorized = handleUnauthorized
         self.dismissUnsupportedAccount = dismissUnsupportedAccount
         self.snapshot = snapshot
@@ -64,11 +81,14 @@ public struct SessionClient: Sendable {
             start: {
                 fatalError("Unimplemented: SessionClient.start")
             },
-            signIn: { _, _ in
+            signIn: { _, _, _ in
                 fatalError("Unimplemented: SessionClient.signIn")
             },
             signOut: {
                 fatalError("Unimplemented: SessionClient.signOut")
+            },
+            returnToLogin: {
+                fatalError("Unimplemented: SessionClient.returnToLogin")
             },
             handleUnauthorized: { _, _ in
                 fatalError("Unimplemented: SessionClient.handleUnauthorized")
@@ -93,11 +113,21 @@ public struct SessionClient: Sendable {
             start: {
                 await session.start()
             },
-            signIn: { username, password in
-                await session.signIn(username: username, password: password)
+            signIn: { server, username, password in
+                guard let baseURL = CalCoRuntimeConfiguration.normalizedServerURL(from: server) else {
+                    return .failed(.invalidServer)
+                }
+                return await session.signIn(
+                    baseURL: baseURL,
+                    username: username,
+                    password: password,
+                )
             },
             signOut: {
                 await session.signOut()
+            },
+            returnToLogin: {
+                await MainActor.run { session.returnToLogin() }
             },
             handleUnauthorized: { generation, reason in
                 await MainActor.run {
@@ -112,6 +142,7 @@ public struct SessionClient: Sendable {
                     SessionSnapshot(
                         phase: session.phase,
                         generation: session.sessionGeneration,
+                        serverURL: session.serverURL,
                     )
                 }
             },
@@ -123,6 +154,7 @@ public struct SessionClient: Sendable {
                     let initial = SessionSnapshot(
                         phase: session.phase,
                         generation: session.sessionGeneration,
+                        serverURL: session.serverURL,
                     )
                     var last = initial
                     continuation.yield(initial)
@@ -134,6 +166,7 @@ public struct SessionClient: Sendable {
                         let next = SessionSnapshot(
                             phase: phase,
                             generation: session.sessionGeneration,
+                            serverURL: session.serverURL,
                         )
                         guard next != last else { return }
                         last = next
@@ -156,7 +189,15 @@ public struct SessionClient: Sendable {
     }
 
     public static func live(authority: CalCoSessionAuthority) -> SessionClient {
-        live(session: authority.session)
+        var client = live(session: authority.session)
+        client.signIn = { server, username, password in
+            await authority.signIn(
+                server: server,
+                username: username,
+                password: password,
+            )
+        }
+        return client
     }
 }
 

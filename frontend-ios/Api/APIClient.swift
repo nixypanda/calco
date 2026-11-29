@@ -76,9 +76,40 @@ enum CalCoAPIError: Error, Equatable, Sendable {
 }
 
 public struct CalCoAPIClient: @unchecked Sendable {
-    public let configuration: CalCoAPIConfiguration
+    /// Lock-protected endpoint shared by every copy of a client and the session
+    /// coordinator. Runtime server changes update one place, so services built
+    /// from the same client immediately use the new origin.
+    private final class Endpoint: @unchecked Sendable {
+        private let lock = NSLock()
+        private var configuration: CalCoAPIConfiguration
 
+        init(configuration: CalCoAPIConfiguration) {
+            self.configuration = configuration
+        }
+
+        func read() -> CalCoAPIConfiguration {
+            lock.lock()
+            defer { lock.unlock() }
+            return configuration
+        }
+
+        func updateBaseURL(_ baseURL: URL) {
+            lock.lock()
+            defer { lock.unlock() }
+            configuration = CalCoAPIConfiguration(
+                baseURL: baseURL,
+                requestTimeout: configuration.requestTimeout,
+                resourceTimeout: configuration.resourceTimeout,
+            )
+        }
+    }
+
+    private let endpoint: Endpoint
     private let session: URLSession
+
+    public var configuration: CalCoAPIConfiguration {
+        endpoint.read()
+    }
 
     private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         func urlSession(
@@ -95,7 +126,7 @@ public struct CalCoAPIClient: @unchecked Sendable {
     private static let noRedirectDelegate = NoRedirectDelegate()
 
     public init(configuration: CalCoAPIConfiguration) {
-        self.configuration = configuration
+        endpoint = Endpoint(configuration: configuration)
         session = Self.makeSession(configuration: configuration)
     }
 
@@ -104,7 +135,7 @@ public struct CalCoAPIClient: @unchecked Sendable {
     }
 
     public init(configuration: CalCoAPIConfiguration, session: URLSession) {
-        self.configuration = configuration
+        endpoint = Endpoint(configuration: configuration)
         self.session = session
     }
 
@@ -113,6 +144,13 @@ public struct CalCoAPIClient: @unchecked Sendable {
             configuration: CalCoAPIConfiguration(baseURL: baseURL),
             session: session,
         )
+    }
+
+    /// Switches this client and every service sharing it to a new origin.
+    /// Session cookies are scoped per host, so callers must also update the
+    /// session coordinator's cookie scope before signing in.
+    public func updateBaseURL(_ baseURL: URL) {
+        endpoint.updateBaseURL(baseURL)
     }
 
     func makeURL(path: [String], queryItems: [URLQueryItem] = []) throws -> URL {

@@ -2,10 +2,11 @@
 //  CalCoApp.swift
 //
 //  App entry point and runtime configuration for CalCo. Resolves the API base
-//  URL from an environment override or Info.plist and validates it: release
-//  requires a real HTTPS origin, debug/test permit loopback HTTP, and malformed
-//  or traversal-style URLs are rejected. The app shows a startup configuration
-//  error instead of launching without a usable backend.
+//  URL from an environment override, the last successful login, or Info.plist
+//  and validates it: release requires a real HTTPS origin, debug/test permit
+//  loopback HTTP, and malformed or traversal-style URLs are rejected. A
+//  malformed explicit environment override stops launch; otherwise the login
+//  form lets the user enter or change the server.
 //
 
 import AppIntents
@@ -22,13 +23,48 @@ public final class CalCoSessionAuthority: ObservableObject {
     public init(
         client: CalCoAPIClient? = nil,
         session: SessionCoordinator? = nil,
+        credentialsStore: any LoginCredentialsStoring = KeychainLoginCredentialsStore.shared,
     ) {
-        let resolvedClient = client ?? CalCoAPIClient(
-            baseURL: CalCoRuntimeConfiguration.baseURL
+        if let client {
+            self.client = client
+            self.session = session ?? SessionCoordinator(client: client)
+            return
+        }
+
+        let savedServer = credentialsStore.load()?.server
+        let resolvedBaseURL = CalCoRuntimeConfiguration.initialBaseURL(
+            savedServer: savedServer,
+        )
+        let resolvedClient = CalCoAPIClient(
+            baseURL: resolvedBaseURL
                 ?? URL(string: "https://calco.invalid")!,
         )
         self.client = resolvedClient
-        self.session = session ?? SessionCoordinator(client: resolvedClient)
+        self.session = session ?? SessionCoordinator(
+            client: resolvedClient,
+            restoreEnabled: resolvedBaseURL != nil,
+        )
+    }
+
+    /// Validates the user-entered server, retargets the shared API client and
+    /// cookie scope, then signs in. Both the API client and coordinator must be
+    /// updated together: every feature service shares this one client.
+    public func signIn(
+        server: String,
+        username: String,
+        password: String,
+    ) async -> SessionCoordinator.SignInResult {
+        guard let baseURL = CalCoRuntimeConfiguration.normalizedServerURL(
+            from: server,
+        ) else {
+            return .failed(.invalidServer)
+        }
+
+        return await session.signIn(
+            baseURL: baseURL,
+            username: username,
+            password: password,
+        )
     }
 }
 
@@ -38,7 +74,12 @@ struct CalCoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if let message = CalCoRuntimeConfiguration.startupConfigurationError {
+            if isHostedUnitTest {
+                // Hosted unit tests exercise reducers directly. Starting the
+                // live session shell would make network calls and read live
+                // dependencies while tests run, producing false failures.
+                Color.clear
+            } else if let message = CalCoRuntimeConfiguration.startupConfigurationError {
                 VStack(spacing: 12) {
                     Text("Configuration Error")
                         .font(.headline)
@@ -50,6 +91,10 @@ struct CalCoApp: App {
                 AppRoot.Content(sessionAuthority: sessionAuthority)
             }
         }
+    }
+
+    private var isHostedUnitTest: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 }
 
@@ -75,22 +120,31 @@ enum CalCoRuntimeConfiguration {
     }
 
     static var baseURL: URL? {
-        resolveBaseURL(environment: currentEnvironment)
+        initialBaseURL()
+    }
+
+    static var environmentServerOverride: String? {
+        guard let override = ProcessInfo.processInfo.environment[baseURLEnvironmentKey],
+              !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return nil
+        }
+        return override
     }
 
     static var startupConfigurationError: String? {
-        #if DEBUG
-            return nil
-        #else
-            return baseURL == nil
-                ? "CalCo is not configured with a valid HTTPS API base URL."
-                : nil
-        #endif
+        guard let override = environmentServerOverride else { return nil }
+        return validatedBaseURL(override) == nil
+            ? "The CALCO_API_BASE_URL override is not a valid server URL."
+            : nil
     }
 
     // MARK: - Resolution
 
-    static func resolveBaseURL(
+    /// Startup server priority: explicit environment override, the last
+    /// successfully used login server, then the build-configured default.
+    static func initialBaseURL(
+        savedServer: String? = nil,
         environmentOverride: String? = ProcessInfo.processInfo.environment[baseURLEnvironmentKey],
         configured: String? = Bundle.main.object(forInfoDictionaryKey: "CALCOAPIBaseURL") as? String,
         environment: Environment = currentEnvironment,
@@ -98,11 +152,81 @@ enum CalCoRuntimeConfiguration {
         if let override = environmentOverride, !override.isEmpty {
             return validatedBaseURL(override, environment: environment)
         }
+        if let savedServer,
+           let saved = normalizedServerURL(from: savedServer, environment: environment)
+        {
+            return saved
+        }
         guard let configured, !configured.isEmpty else { return nil }
         return validatedBaseURL(configured, environment: environment)
     }
 
+    static func resolveBaseURL(
+        environmentOverride: String? = ProcessInfo.processInfo.environment[baseURLEnvironmentKey],
+        configured: String? = Bundle.main.object(forInfoDictionaryKey: "CALCOAPIBaseURL") as? String,
+        environment: Environment = currentEnvironment,
+    ) -> URL? {
+        initialBaseURL(
+            environmentOverride: environmentOverride,
+            configured: configured,
+            environment: environment,
+        )
+    }
+
     // MARK: - Validation
+
+    /// Normalizes a user-entered server. Bare hosts get `http` only for the
+    /// loopback development hosts; everything else defaults to `https`.
+    static func normalizedServerURL(
+        from input: String,
+        environment: Environment = currentEnvironment,
+    ) -> URL? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let lowercased = trimmed.lowercased()
+        let candidate: String
+        if trimmed.contains("://") {
+            guard lowercased.hasPrefix("http://") || lowercased.hasPrefix("https://") else {
+                return nil
+            }
+            candidate = trimmed
+        } else {
+            candidate = "\(inferredScheme(for: trimmed))://\(trimmed)"
+        }
+        guard let url = validatedBaseURL(candidate, environment: environment) else {
+            return nil
+        }
+        return withoutTrailingPathSlash(url)
+    }
+
+    private static func withoutTrailingPathSlash(_ url: URL) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url
+        }
+        while components.path.count > 1, components.path.hasSuffix("/") {
+            components.path.removeLast()
+        }
+        if components.path == "/" {
+            components.path = ""
+        }
+        return components.url ?? url
+    }
+
+    private static func inferredScheme(for input: String) -> String {
+        let hostPort = input.split(separator: "/", maxSplits: 1).first.map(String.init) ?? input
+        let host: String = if hostPort.hasPrefix("[") {
+            String(hostPort.dropFirst().prefix { $0 != "]" })
+        } else {
+            hostPort.split(separator: ":").first.map(String.init) ?? hostPort
+        }
+        switch host.lowercased() {
+        case "localhost", "127.0.0.1", "::1":
+            return "http"
+        default:
+            return "https"
+        }
+    }
 
     static func validatedBaseURL(
         _ candidate: String?,

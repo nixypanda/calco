@@ -261,6 +261,8 @@ final class SessionClientTests: XCTestCase {
         private var restoreStarted: CheckedContinuation<Void, Never>?
         private var restoreGate: CheckedContinuation<SessionRestoreOutcome, Never>?
 
+        nonisolated func updateBaseURL(_: URL) {}
+
         func restoreCallCount() -> Int {
             restoreCalls
         }
@@ -294,6 +296,8 @@ final class SessionClientTests: XCTestCase {
     }
 
     private final class FakeSessionService: SessionServicing, @unchecked Sendable {
+        func updateBaseURL(_: URL) {}
+
         func restoreSession() async throws -> SessionRestoreOutcome {
             .unauthenticated(.signedOut)
         }

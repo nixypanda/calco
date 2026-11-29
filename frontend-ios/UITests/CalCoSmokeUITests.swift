@@ -126,7 +126,8 @@ enum CalCoE2E {
     }
 
     static func isLoginFormVisible(in app: XCUIApplication) -> Bool {
-        app.textFields["auth.login.username"].exists
+        app.textFields["auth.login.server"].exists
+            && app.textFields["auth.login.username"].exists
             && app.secureTextFields["auth.login.password"].exists
             && app.buttons["auth.login.submit"].exists
     }
@@ -202,6 +203,10 @@ enum CalCoE2E {
         }
 
         username.tap()
+        // A saved login may prefill the username; always start from an empty
+        // field so the typed fixture account is what gets submitted.
+        username.typeKey("a", modifierFlags: .command)
+        username.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
         username.typeText(credentials.username)
         try pastePassword(credentials.password, into: password, in: app)
         submit.tap()

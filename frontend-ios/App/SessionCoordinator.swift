@@ -37,6 +37,8 @@ public enum SessionRestoreOutcome: Equatable, Sendable {
 }
 
 public protocol SessionServicing: Sendable {
+    func updateBaseURL(_ baseURL: URL)
+
     func restoreSession() async throws -> SessionRestoreOutcome
 
     func login(username: String, password: String) async throws -> LoginSession
@@ -53,6 +55,10 @@ public protocol SessionCookieClearing: Sendable {
 
 struct CalCoSessionService: SessionServicing {
     let client: CalCoAPIClient
+
+    func updateBaseURL(_ baseURL: URL) {
+        client.updateBaseURL(baseURL)
+    }
 
     func restoreSession() async throws -> SessionRestoreOutcome {
         do {
@@ -253,6 +259,7 @@ public final class SessionCoordinator: ObservableObject {
 
     public enum Failure: Error, Equatable, Sendable {
         case invalidCredentials
+        case invalidServer
         case networkUnavailable
         case timedOut
         case cancelled
@@ -281,7 +288,8 @@ public final class SessionCoordinator: ObservableObject {
 
     private let service: any SessionServicing
     private let cookieClearer: any SessionCookieClearing
-    private let cookieBaseURL: URL
+    private var cookieBaseURL: URL
+    private var restoreEnabled: Bool
 
     private var operationBarrier: Task<Void, Never>?
 
@@ -291,21 +299,31 @@ public final class SessionCoordinator: ObservableObject {
         service: any SessionServicing,
         cookieBaseURL: URL,
         cookieClearer: any SessionCookieClearing = HostCookieSessionClearer(),
+        restoreEnabled: Bool = true,
     ) {
         self.service = service
         self.cookieBaseURL = cookieBaseURL
         self.cookieClearer = cookieClearer
+        self.restoreEnabled = restoreEnabled
     }
 
     public convenience init(
         client: CalCoAPIClient,
         cookieClearer: any SessionCookieClearing = HostCookieSessionClearer(),
+        restoreEnabled: Bool = true,
     ) {
         self.init(
             service: CalCoSessionService(client: client),
             cookieBaseURL: client.configuration.baseURL,
             cookieClearer: cookieClearer,
+            restoreEnabled: restoreEnabled,
         )
+    }
+
+    /// The origin used for the current cookie scope. This is displayable,
+    /// non-secret session metadata.
+    public var serverURL: URL {
+        cookieBaseURL
     }
 
     // MARK: Lifecycle
@@ -318,6 +336,11 @@ public final class SessionCoordinator: ObservableObject {
 
     @discardableResult
     public func restore() async -> Phase {
+        guard restoreEnabled else {
+            _ = beginTransition(to: .signedOut(.signedOut))
+            return phase
+        }
+
         let generation = beginTransition(to: .restoring)
 
         let result: RestoreOperationResult = await enqueue { [service] in
@@ -359,7 +382,11 @@ public final class SessionCoordinator: ObservableObject {
         return phase
     }
 
-    public func signIn(username: String, password: String) async -> SignInResult {
+    public func signIn(
+        baseURL: URL? = nil,
+        username: String,
+        password: String,
+    ) async -> SignInResult {
         let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedUsername.isEmpty else {
             return .failed(.invalidCredentials)
@@ -367,8 +394,23 @@ public final class SessionCoordinator: ObservableObject {
 
         let generation = beginTransition(to: .signingIn)
 
-        let result: SignInOperationResult = await enqueue { [service, cookieClearer, cookieBaseURL] in
-            cookieClearer.clearCookies(for: cookieBaseURL)
+        let result: SignInOperationResult = await enqueue { [service, cookieClearer] in
+            // The server selection is part of the serialized operation. If two
+            // windows sign in concurrently, each request uses its own origin
+            // instead of whichever base URL was set last.
+            if let baseURL, baseURL != self.cookieBaseURL {
+                cookieClearer.clearCookies(for: self.cookieBaseURL)
+                self.cookieBaseURL = baseURL
+                cookieClearer.clearCookies(for: baseURL)
+            }
+            if baseURL != nil {
+                self.restoreEnabled = true
+            }
+            if let baseURL {
+                service.updateBaseURL(baseURL)
+            }
+
+            cookieClearer.clearCookies(for: self.cookieBaseURL)
 
             do {
                 return try await .success(
@@ -465,6 +507,14 @@ public final class SessionCoordinator: ObservableObject {
     public func dismissUnsupportedAccount() {
         guard case .unsupportedAccount = phase else { return }
         phase = .signedOut(.signedOut)
+    }
+
+    /// Leaves a failed-restore screen for the login form. The stored session
+    /// cannot be reached, so its cookies are cleared; the saved login target
+    /// remains available for editing.
+    public func returnToLogin() {
+        _ = beginTransition(to: .signedOut(.signedOut))
+        cookieClearer.clearCookies(for: cookieBaseURL)
     }
 
     // MARK: Internals

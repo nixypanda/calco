@@ -20,6 +20,8 @@ public protocol BarcodeServicing: Sendable {
 public typealias SearchSubmissionHandler = LogSubmissionHandler
 
 enum LoginValidation: Equatable, Sendable {
+    case serverRequired
+    case serverInvalid
     case usernameRequired
     case passwordRequired
 }

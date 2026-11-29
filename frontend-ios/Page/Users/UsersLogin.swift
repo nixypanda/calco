@@ -12,15 +12,19 @@ struct UsersLogin {
 
     @ObservableState
     struct State: Equatable {
+        var server: String = ""
         var username: String = ""
         var password: String = ""
         var phase: Phase = .editing
+        var hasLoadedSavedCredentials = false
 
         init(
+            server: String = "",
             username: String = "",
             password: String = "",
             phase: Phase = .editing,
         ) {
+            self.server = server
             self.username = username
             self.password = password
             self.phase = phase
@@ -36,6 +40,8 @@ struct UsersLogin {
     }
 
     enum Action: Equatable, Sendable {
+        case task
+        case serverChanged(String)
         case usernameChanged(String)
         case passwordChanged(String)
         case submit
@@ -47,6 +53,7 @@ struct UsersLogin {
     }
 
     @Dependency(\.sessionClient) private var sessionClient
+    @Dependency(\.loginCredentials) private var loginCredentials
     @Dependency(\.uuid) private var uuid
 
     init() {}
@@ -54,6 +61,34 @@ struct UsersLogin {
     var body: some Reducer<State, Action> {
         Reduce { state, action in
             switch action {
+            case .task:
+                guard !state.hasLoadedSavedCredentials else { return .none }
+                state.hasLoadedSavedCredentials = true
+
+                let saved = loginCredentials.load()
+                if let saved {
+                    if state.username.isEmpty {
+                        state.username = saved.username
+                    }
+                    if state.password.isEmpty {
+                        state.password = saved.password
+                    }
+                }
+
+                if let override = loginCredentials.serverOverride() {
+                    state.server = override
+                } else if let saved, !saved.server.isEmpty {
+                    state.server = saved.server
+                } else if state.server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    state.server = loginCredentials.defaultServer()
+                }
+                return .none
+
+            case let .serverChanged(server):
+                state.server = server
+                state.phase = .editing
+                return .cancel(id: CancelID.submit)
+
             case let .usernameChanged(username):
                 state.username = username
                 state.phase = .editing
@@ -67,6 +102,18 @@ struct UsersLogin {
             case .submit:
                 guard !state.isSubmitting else { return .none }
 
+                let trimmedServer = state.server
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedServer.isEmpty else {
+                    state.phase = .failed(.validation(.serverRequired))
+                    return .none
+                }
+                guard let serverURL = CalCoRuntimeConfiguration.normalizedServerURL(
+                    from: trimmedServer,
+                ) else {
+                    state.phase = .failed(.validation(.serverInvalid))
+                    return .none
+                }
                 let trimmedUsername = state.username
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmedUsername.isEmpty else {
@@ -78,12 +125,15 @@ struct UsersLogin {
                     return .none
                 }
 
+                state.server = serverURL.absoluteString
+                state.username = trimmedUsername
                 let requestID = uuid()
                 state.phase = .submitting(requestID: requestID)
 
                 let password = state.password
                 return .run { send in
                     let result = await sessionClient.signIn(
+                        serverURL.absoluteString,
                         trimmedUsername,
                         password,
                     )
@@ -100,6 +150,11 @@ struct UsersLogin {
 
                 switch result {
                 case .signedIn:
+                    loginCredentials.save(LoginCredentials(
+                        server: state.server,
+                        username: state.username,
+                        password: state.password,
+                    ))
                     state.phase = .editing
                     state.password = ""
                     return .none
@@ -122,6 +177,7 @@ struct UsersLogin {
     private func map(_ failure: SessionCoordinator.Failure) -> AuthError {
         switch failure {
         case .invalidCredentials: .invalidCredentials
+        case .invalidServer: .server(String(localized: "auth.login.serverInvalid"))
         case .networkUnavailable, .timedOut: .networkUnavailable
         case let .server(message): .server(message)
         case .cancelled, .unknown: .unknown
@@ -135,6 +191,12 @@ extension UsersLogin {
         private var failureMessage: String? {
             guard case let .failed(failure) = store.phase else { return nil }
             switch failure {
+            case .validation(.serverRequired):
+                return String(localized: "auth.login.serverRequired",
+                              comment: "Shown when the server field is empty")
+            case .validation(.serverInvalid):
+                return String(localized: "auth.login.serverInvalid",
+                              comment: "Shown when the server field is not a valid HTTP(S) URL")
             case .validation(.usernameRequired):
                 return String(localized: "auth.login.usernameRequired",
                               comment: "Shown when the username field is empty")
@@ -159,6 +221,22 @@ extension UsersLogin {
             NavigationStack {
                 Form {
                     Section {
+                        TextField(
+                            String(localized: "auth.login.server",
+                                   comment: "Login form server field label"),
+                            text: Binding(
+                                get: { store.server },
+                                set: { store.send(.serverChanged($0)) },
+                            ),
+                        )
+                        .textContentType(.URL)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                        #endif
+                            .accessibilityIdentifier("auth.login.server")
+
                         TextField(
                             String(localized: "auth.login.username",
                                    comment: "Login form username field label"),
@@ -236,6 +314,9 @@ extension UsersLogin {
                     String(localized: "auth.login.title",
                            comment: "Login screen title / section header"),
                 )
+            }
+            .task {
+                store.send(.task)
             }
         }
     }

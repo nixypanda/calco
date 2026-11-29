@@ -841,6 +841,36 @@
         }
       }
     },
+    "auth.login.server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server"
+          }
+        }
+      }
+    },
+    "auth.login.serverInvalid" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a valid HTTP or HTTPS server address."
+          }
+        }
+      }
+    },
+    "auth.login.serverRequired" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the server address."
+          }
+        }
+      }
+    },
     "auth.login.submit" : {
       "localizations" : {
         "en" : {
@@ -887,6 +917,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enter your username."
+          }
+        }
+      }
+    },
+    "auth.session.changeServer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change Server or Account"
           }
         }
       }
@@ -2567,6 +2607,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saved"
+          }
+        }
+      }
+    },
+    "settings.server.connected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected to"
           }
         }
       }

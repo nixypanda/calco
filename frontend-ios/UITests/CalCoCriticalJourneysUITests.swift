@@ -1799,6 +1799,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             app.activate()
             username.click()
         #endif
+        // The login form may be prefilled with the saved username. Clear it so
+        // the fixture account is exactly what gets submitted.
+        username.typeKey("a", modifierFlags: .command)
+        username.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
         username.typeText(Fixture.username)
         XCTAssertEqual(username.value as? String ?? "", Fixture.username,
                        "The fixture username did not populate the login field.")
@@ -1807,6 +1811,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         #else
             password.click()
         #endif
+        // The form may be prefilled with the saved password. Clear it before
+        // typing the fixture credential.
+        password.typeKey("a", modifierFlags: .command)
+        password.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
         // iPadOS can use a hardware/keyboard-less external input path where no
         // on-screen keyboard is ever exposed. Do not gate on its appearance:
         // the exact username value above, the non-empty secure field below, and

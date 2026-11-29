@@ -98,6 +98,7 @@ struct AppRoot {
         case dayChanged(LocalDiaryDate)
         case dismissUnsupportedAccount
         case retryRestore
+        case returnToLogin
     }
 
     @Dependency(\.sessionClient) private var sessionClient
@@ -171,7 +172,11 @@ struct AppRoot {
                            signedIn.user == user,
                            signedIn.window.sessionGeneration == snapshot.generation
                         {
-                            state.phase = .signedIn(signedIn)
+                            var updated = signedIn
+                            if let serverURL = snapshot.serverURL {
+                                updated.window.serverURL = serverURL
+                            }
+                            state.phase = .signedIn(updated)
                         } else {
                             state.phase = .signedIn(SignedInState(
                                 user: user,
@@ -179,6 +184,7 @@ struct AppRoot {
                                     sessionGeneration: snapshot.generation,
                                     today: today(),
                                     sessionAccountID: user.id,
+                                    serverURL: snapshot.serverURL,
                                 ),
                             ))
                         }
@@ -279,9 +285,11 @@ struct AppRoot {
             case .foreground:
                 // One root trigger only. Window's `todayChanged` drives the
                 // single Diary foreground/rollover path; no second refresh here.
+                guard case .signedIn = state.phase else { return .none }
                 return .send(.dayChanged(today()))
 
             case .calendarDayChanged:
+                guard case .signedIn = state.phase else { return .none }
                 return .send(.dayChanged(today()))
 
             case let .dayChanged(date):
@@ -302,6 +310,11 @@ struct AppRoot {
                 state.phase = .restoring
                 return .run { _ in
                     _ = await sessionClient.restore()
+                }
+
+            case .returnToLogin:
+                return .run { _ in
+                    await sessionClient.returnToLogin()
                 }
             }
         }
@@ -387,6 +400,7 @@ extension AppRoot {
                     AuthRestoreFailure(
                         failure: failure,
                         onRetry: { store.send(.retryRestore) },
+                        onReturnToLogin: { store.send(.returnToLogin) },
                     )
 
                 case .signedIn:
