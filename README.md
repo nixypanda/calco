@@ -94,7 +94,8 @@ and examples.
 - [Features](docs/features.md): product checklist and current scope
 - [Architecture](docs/architecture.md): system structure and DDD decisions
 - [Backend](docs/backend.md): backend domains, APIs, persistence, and invariants
-- [Frontend](docs/frontend.md): frontend routes, UI structure, and design rules
+- [Web Frontend](docs/frontend.md): Elm routes, UI structure, and web design
+- [Native Design](docs/ios-design.md): SwiftUI layout and interaction guidance
 - [CLI](docs/cli.md): `calco` commands, output, authentication, and exit codes
 - [Button System](docs/buttons.md): unified button API and documented exceptions
 - [Local Development](docs/local-development.md): dev shell, services, env vars, tests, i18n
@@ -102,7 +103,7 @@ and examples.
 - [Imports](docs/imports.md): catalog CLI import pipeline and source merging
 - [Personal Data Import](docs/personal-data-import.md): MyFitnessPal export workflow
 - [Testing](docs/testing.md): automated test layout and commands
-- [QA Runbook](docs/qa-runbook.md): end-to-end browser release checks
+- [Shared QA Runbook](docs/qa-runbook.md): end-to-end checks for web and native
 
 Setup details live in the docs above, not in this README. Start with
 [Local Development](docs/local-development.md) for a working dev environment, or

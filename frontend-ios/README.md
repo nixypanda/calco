@@ -20,7 +20,7 @@ The TCA migration is complete: one production `AppRoot`/`WindowRoot`
 store owns the signed-in shell, typed Window tabs/destinations/presentations,
 and all feature children. No legacy VMs, bridges, coordinator, or QA ownership
 flags remain; production Diary is the default TCA screen. See
-[TCA_MIGRATION.md](TCA_MIGRATION.md) for the accepted evidence trail.
+[Native Design](../docs/ios-design.md) for UI and interaction guidance.
 
 The normal-user workflows are implemented under the shared source directories:
 diary and food logging, Library, Meals, Nutrition Details, reviewed AI
@@ -34,67 +34,10 @@ release decision.
 
 ## Status and acceptance
 
-> **Revalidation in progress (2026-11-28).** The acceptance figures below
-> describe the earlier migration candidate, not the current repaired source.
-> New navigation, mutation-delivery, localization and visual-QA changes require
-> fresh integrated tests and rendered-image review. Broader iPhone/iPad and
-> native Mac UI acceptance has not yet been established for this candidate.
-> See the [in-progress revalidation record](../docs/native-revalidation-2026-11-28.md)
-> for the new candidate's evidence and remaining gates.
-
-Current status: **whole-port TCA migration accepted.** The final coherent
-candidate passed the retained unit suite on both available unit destinations
-and the full device UI gate: **195/195 unit tests** (0 failures, 0 skips) on
-the pinned iPhone 13 mini and native Mac arm64 (`My Mac`), **195/195** for the
-same code on macOS, **15/15 Python mock-server contracts**, and **16/16
-Critical+Smoke UI journeys** (14 Critical, 2 Smoke; 0 failures, 0 skips) on the
-pinned iPhone 13 mini simulator `18DD023D-9987-4B6C-9370-FF39B66325C0` with the
-Test configuration and app bundle `dev.calco.CalCo.Test`. These are simulator
-and Mac unit results, not physical-device acceptance. The legacy feature VMs,
-bridges, coordinator, routing clients, and QA ownership flags are retired.
-
-- **Current backend:** **330 unit tests green, 0 failures; 4 existing ignored
-  baseline tests visible; 62 integration tests green, 0 failures.** The backend
-  matches the exact `0ad3` baseline including migrations. The withdrawn
-  operation-migration source files `20261119000000` and `20261119000001` are
-  deleted and were confirmed unapplied; they are removed, not pending rollout.
-  No DB schema, drop, or migration-history change was made.
-- **Current native unit (iOS simulator):** **195/195 passed, 0 failures,
-  0 skips** (mandatory journal-teardown selectors and the held-GET bridge case
-  each present exactly once) on pinned iPhone 13 mini
-  `18DD023D-9987-4B6C-9370-FF39B66325C0`.
-- **Current native unit (macOS):** **195/195 passed, 0 failures, 0 skips** on
-  native Mac arm64 (`My Mac`), `CalCoTests` only (no Mac UI).
-- **Current iPhone 13 mini UI:** **16/16 passed** (14 Critical + 2 Smoke),
-  0 failures, 0 skips, Test configuration / bundle `dev.calco.CalCo.Test`,
-  pinned simulator `18DD023D-9987-4B6C-9370-FF39B66325C0` at 375 x 812 points.
-- **Current Python fixture contracts:** **15/15 OK**.
-- Earlier mini/portable UI suites (24/24, 7/7) and the 601/601 unit result are
-  historical pre-migration artifacts retained in the acceptance docs.
-- **Current ordinary 503 retry:** two explicit user attempts produced exactly
-  one log after the user pressed retry. No capability endpoint was called and no
-  account-binding header was sent; the mock rejects `X-CalCo-Account-ID` with
-  `400`, and the runtime checks passed with that rejection in place.
-- **Current fixture contract suite:** 15/15 Python mock-server contract tests
-  passed against the clean loopback fixture.
-- **Historical pre-rollback results (not current):** the earlier **751/751**
-  native unit result and **26/26** mini UI result are retained as historical
-  artifacts. They predate the rollback and are not current verification.
-- **Mac UI remains blocked by explicit user decision.** The runner executed
-  **0 app tests** and failed initialization with a macOS automation timeout
-  (`Timed out while enabling automation mode`); this is one system/runner
-  failure, not one failed product test. No OS privacy/TCC setting was changed,
-  no runtime Mac permission work is planned, and no retry is planned.
-- **iPhone Duo is unavailable**: the exact device/type is absent from Xcode
-  26.6 and no substitute was used.
-- Camera/photo capture and image-based AI drafting remain deferred product
-  decisions and are not exposed in the native UI.
-
-[`docs/native-completion-qa.md`](../docs/native-completion-qa.md) owns the mini QA record and retains the
-old 26-test result as history. [`docs/native-device-acceptance.md`](../docs/native-device-acceptance.md) owns the
-current portable acceptance record and retains the old 751/26 artifacts as
-history. No final Mac UI or Duo acceptance is claimed. Current and historical
-result-bundle paths are listed in those two documents.
+Use the [shared QA runbook](../docs/qa-runbook.md) for acceptance and record
+results against the source actually tested. Mac UI remains deferred; do not
+retry the runner or change OS permissions without approval. Camera/photo
+capture and image-based AI drafting are not exposed in the native UI.
 
 ## Requirements
 
@@ -146,8 +89,8 @@ sources and dependency checkouts). It disables the seven size/complexity rules
 It also disables `trailing_comma` and `opening_brace`, which disagree with
 SwiftFormat's defaults. Other default rules remain enabled. Run
 `just check-frontend-ios-lint` separately; it fails on warnings as well as errors.
-It is not yet part of `just check` while the initial default-rule findings are
-being evaluated. SwiftFormat remains the formatter; linting does not fix sources.
+It is not part of `just check`. SwiftFormat remains the formatter; linting does
+not fix sources.
 The lint recipe selects Apple’s `/usr/bin/xcrun` rather than Nix’s shim and uses
 the same `CALCO_XCODE_DEVELOPER_DIR` override as the native dev recipes, so
 SourceKit comes from the intended Xcode without changing global settings.
@@ -178,66 +121,11 @@ stale or incomplete indexes are rejected. The audit is optional, not part of
 No baseline, blanket TCA suppression, automatic deletion, app launch, simulator
 boot, test execution, or global Xcode trust change is performed.
 
-The [initial 2026-11-29 report](../docs/native-unused-code-audit-2026-11-29.md)
-records 563 findings and distinguishes cleanup candidates from test seams,
-access-scope suggestions and localization warnings.
-The [cleanup follow-up](../docs/native-unused-code-cleanup-2026-11-29.md)
-reduces this to **364 findings**, removing 1,209 net Swift lines while preserving
-localization keys, test-only seams, session/lifetime fields and all native unit-test
-methods. The scan remains advisory; remaining findings are not a deletion list.
-This cleanup passed **225/225 retained unit tests on each of iOS Simulator and
-native macOS**, with no failures or skips; UI acceptance was not rerun.
+Treat findings as candidates, not a deletion list. Review localization keys,
+test seams, session/lifetime state, and macro-driven navigation before removing
+anything.
 
-The subsequent **2026-11-29 access-scope cleanup** resolves all 222 remaining
-redundant-public findings, including dependent declarations exposed by rescanning.
-A following unused-Swift pass then removes 23 verified dead declarations and keeps
-two `MealsPath` cases that the TCA reducer macro and live meal navigation use.
-The fresh merged scan now reports **121 findings and zero redundant-public
-findings**: 95 localization candidates, 19 test-only declarations, 5 write-only
-fields, and the 2 `MealsPath` macro/navigation cases. Removing the unused
-`NutritionDetailsCopy.previousDay`/`nextDay` copy helpers exposed their two
-catalog keys as candidates; the keys themselves were preserved.
-Only visibility, dead declarations, and equivalent synthesized memberwise
-initializers changed; tests, localization, and wire contracts are intact.
-Formatting, SwiftLint, 47 helper tests, both platform builds, and **225/225 unit
-tests per platform** passed (0 failures/skips). UI acceptance and Release builds
-were not rerun. Unit result bundles are under `build/outskirts/`:
-`swift-cleanup-units-ios-20261129-190920.xcresult` and
-`swift-cleanup-units-macos-20261129-190920.xcresult`.
-
-### Initial SwiftLint default-rule audit (2026-11-29)
-
-SwiftLint 0.65.1 reported **569 findings across 86 files**: 477 warnings and
-92 errors. At that initial baseline, no Swift sources were changed or rules
-disabled. SwiftFormat 0.63.0
-passed on the same source (0/134 files require formatting), so some defaults
-disagree with the existing formatter rather than indicate unformatted code.
-
-| Default rule(s) | Findings | Assessment |
-| :--- | ---: | :--- |
-| `function_body_length`, `type_body_length`, `file_length` | 176 | Strict size limits conflict with the intentional reducer/content co-location; review large methods without splitting owners merely to pass lint. |
-| `line_length`, `opening_brace`, `trailing_comma`, `closure_parameter_position`, `control_statement` | 215 | Additional style constraints or disagreements with current SwiftFormat output. |
-| `multiple_closures_with_trailing_closure` | 56 | Conflicts with trailing-closure call sites, including TCA test assertions. |
-| `identifier_name`, `type_name` | 51 | Flags short names such as `up`, `dx`, `i`, and the UI-test type `QA`. |
-| `cyclomatic_complexity` | 38 | Review individually; action-switch reducers naturally increase this metric. |
-| `nesting` | 11 | Nested UI-test helper types exceed the default depth. |
-| `function_parameter_count`, `large_tuple` | 16 | API/test-helper design suggestions, not formatting fixes. |
-| `empty_enum_arguments`, `static_over_final_class`, `unneeded_synthesized_initializer` | 5 | Small cleanup candidates; check access and behavior before changing. |
-| `optional_data_string_conversion` | 1 | `Api/APIClient.swift` uses non-failing UTF-8 decoding for raw error text; a failable initializer would change invalid-UTF-8 handling. |
-
-These were findings, not 569 confirmed defects. After disabling the seven
-size/complexity rules and the two formatter-conflicting rules, the remaining
-formatting, closure-syntax and naming findings were fixed. Test assertions use
-labeled multiple trailing closures, which both tools accept. Long literals were
-split without changing their values; external API parameter labels, accessibility
-identifiers and localization keys were preserved.
-
-The five cleanup findings were subsequently fixed: `empty_enum_arguments` (2),
-`static_over_final_class` (2), and `unneeded_synthesized_initializer` (1).
-Those rules remain enabled. The raw-error UTF-8 decoding in `Api/APIClient.swift`
-has a documented, next-line-only exemption for `optional_data_string_conversion`,
-preserving replacement decoding for malformed server error text. The rule remains
-enabled elsewhere. The configured lint check now has no remaining findings.
+### Simulator labels
 
 Labels are exact, with no "closest model" fallback:
 
@@ -253,10 +141,8 @@ An unknown label, or a label whose simulator is not installed, exits with a
 clear error and the list of installed simulators for that platform only
 (iPhones for `dev-frontend-ios`, iPads for `dev-frontend-ipados`). Labels are
 never silently mapped to another model. The exact iPhone Duo device/type is
-absent from Xcode 26.6; it is unavailable and no substitute is allowed. The
-iPad Air portable UI gate passed 7/7 in the current rollback validation, and
-the mini UI gate passed 24/24. Mac UI remains blocked by explicit user
-decision, so no Mac UI pass is claimed. To use a label that is not installed,
+absent from Xcode 26.6; it is unavailable and no substitute is allowed.
+To use a label that is not installed,
 install the matching Xcode/runtime and point the recipes at it:
 
 ```bash

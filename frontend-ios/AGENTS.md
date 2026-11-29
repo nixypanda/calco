@@ -1,6 +1,8 @@
 # Native frontend conventions
 
 Read the repository root `AGENTS.md` and this directory's `README.md`.
+Use [Native Design](../docs/ios-design.md) for UI conventions and the
+[shared QA runbook](../docs/qa-runbook.md) for user-facing acceptance.
 
 ## Layout and naming
 
@@ -33,5 +35,5 @@ Read the repository root `AGENTS.md` and this directory's `README.md`.
   See `README.md` for Xcode commands and the audited package-macro policy.
 - Preserve UI accessibility identifiers, localization keys and API contracts
   during structural refactors.
-- Keep historical migration/acceptance records historical; update the active
-  README rather than rewriting old evidence.
+- Record acceptance against the revision tested; don't carry historical pass
+  counts forward as verification of new source.

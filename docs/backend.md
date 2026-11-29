@@ -884,6 +884,14 @@ barcode-prefix matches first, while `History` keeps recency ordering.
 Tie-breaking uses Rust string ordering rather than the PostgreSQL database
 collation.
 
+### Query construction
+
+Prefer SeaQuery for repository CRUD, upserts, ordering, dynamic predicates, and
+array binds. Keep SQL explicit where a builder would obscure PostgreSQL bulk,
+locking, or import semantics. Bind all data values, and use `AssertSqlSafe`
+only for builder-generated SQL. Keep raw SQL in migrations and test fixtures
+where it is clearer; do not rewrite applied, checksummed migrations.
+
 ## Database Naming Conventions
 
 PostgreSQL adapter names should keep persistence-specific concepts visible without leaking them into app or domain layers.

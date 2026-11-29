@@ -1,0 +1,58 @@
+# CalCo Native Design
+
+This is the iOS and iPadOS companion to the
+[web design direction](frontend.md#design-direction). The shared SwiftUI
+client applies the same principles on macOS with native desktop controls.
+Keep the diary as the center of the app, make repeat logging fast, and surface
+nutrition without turning the diary into a dashboard. Share product vocabulary
+and behavior with the web, not its pixels or navigation mechanics.
+
+| Web inspiration | Native interpretation |
+| --- | --- |
+| Compact cards and tinted section headers | Group related items with SwiftUI sections, spacing, and semantic surfaces. Use one clear heading per group; don't wrap every row in a card or port the web's fixed corner radii. |
+| Restrained typography and muted metadata | Use system text styles, Dynamic Type, and semantic secondary text. Keep food name and portion easy to scan; let longer names and validation messages wrap. |
+| Consistent primary, secondary, and danger actions | Use native button styles and roles. Reserve prominence for the task's commit action, keep contextual controls compact, and use `.destructive` for deletion. |
+| Macro colors and compact stats | Keep protein pink/red, carbs green, and fat amber as semantic accents where readable. Pair each with a label and value; never convey meaning by color alone. Don't copy web-specific contrast exceptions. |
+| Fluid layout with a few structural changes | Start with the narrow phone, adapt for iPad width and landscape, and handle resizable macOS windows with suitable content widths and native toolbars. Don't infer input method from width. |
+| Stable loading geometry | Keep navigation and context in place. Use native progress or placeholders for the affected content, with a readable empty/error state and local recovery. Don't replace an entire screen for an inline fetch. |
+
+## Navigation and editing
+
+- Use native root tabs and system Back for drill-downs. Root tabs have no
+  Back or Close. Food details, Nutrition Details, and API Keys are drill-downs,
+  not tabs. Returning from a child preserves the owning date, slot, or query.
+- Push longer food and meal editors with Back and a trailing Save. Guard
+  leaving dirty or in-flight forms; use a child page for meal ingredient search.
+  Avoid duplicate toolbar and bottom commit actions.
+- Use sheets for bounded tasks such as logging a food or meal portion, choosing
+  a date, or reviewing a repeat. Provide a clear Cancel and one Log/Done action.
+  A fixed primary action stays outside scrolling content and above the keyboard;
+  expand the tappable label, not just the surrounding container.
+- Place persistent deletion apart from Save (such as the final form section),
+  require confirmation, and distinguish it from removing an unsaved row.
+  Label icon-only controls for VoiceOver and give touch targets at least 44 × 44 pt.
+
+## Diary and fast logging
+
+- Lead with the selected day and a compact summary, then show meal slots in
+  diary order. An empty slot keeps Add Food visible. Expose the source date of a
+  latest-slot repeat before confirmation; make clear that it copies the slot,
+  not just the selected food.
+- Keep slot recents separate from repeat. Quantity shortcuts should expose the
+  portion and unit; the row itself should still let the user review and edit.
+  Keep search and the selected date/slot intact when a logging task is canceled.
+- Loading, failure, and empty states must be distinguishable. Keep retry near
+  the affected action and preserve the entered quantity and notes. Never imply
+  an uncertain write is safe to replay automatically.
+- Assistant suggestions are drafts. Give review and confirmation their own
+  clear states; don't write from a preview. Never display or capture API-key
+  secrets outside the intended one-time display.
+
+## Design review
+
+Prefer system controls and shared native components before adding page-specific
+styles. Check compact iPhone, iPad portrait/landscape, large Dynamic Type, dark
+mode, VoiceOver, and keyboard focus. On macOS, consider resizing and keyboard
+navigation without claiming UI verification when it was not run. Use the
+[shared QA runbook](qa-runbook.md) for acceptance; this guide does not add
+platform features or define a second product contract.

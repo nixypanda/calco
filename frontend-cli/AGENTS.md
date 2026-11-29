@@ -2,8 +2,7 @@
 
 `frontend-cli/` is a separate Rust package, `calco-cli`, producing the `calco`
 binary. Read the repository root `../AGENTS.md` and `../docs/cli.md` before
-changing it. `IMPLEMENTATION.md` records durable module ownership and current
-status; it is not a second behavior contract.
+changing it. `docs/cli.md` is the behavior contract.
 
 ## Boundaries
 
@@ -21,7 +20,7 @@ status; it is not a second behavior contract.
   `meals.rs` (meal args, execution, rendering), `logs.rs` (log args,
   delete-confirmation trait and terminal gate, validation, request building,
   grouping, rendering), and `summary.rs` (summary merge, totals/averages,
-  rendering). Update `IMPLEMENTATION.md` if ownership changes.
+  rendering). Update this module map if ownership changes.
 - Do not add commands outside the agreed scope without updating `docs/cli.md`:
   no custom-food/meal writes, log updates, ad-hoc/batch/repeat logging, barcode,
   goals, diary preferences, API-key management, imports, admin, assistant,
@@ -88,6 +87,8 @@ Before committing:
 
 1. Update `docs/cli.md` if observable behavior or wire fields change.
 2. Add or adjust tests for the behavior, not implementation trivia.
-3. Check the backend DTO/handler sources listed in `IMPLEMENTATION.md` for wire
-   drift.
+3. Check wire drift under `backend/src/`: `catalog/api/`,
+   `journal/food_log/api/`, `journal/food_log/app/history.rs`,
+   `journal/meal/api/`, and `auth/api/`; `lib.rs` composes routing. See also
+   [API access](../docs/api-access.md) and [Backend](../docs/backend.md).
 4. Run `just check-cli` and `just build-cli`.
