@@ -162,13 +162,13 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
         // The single terminal cleanup. With the old publish-and-clear handler
         // this child action arrived at a nil `.ifLet` state and TCA reported
         // "ifLet received a child action when child state was nil".
-        await store.receive({ action in
+        await store.receive { action in
             self.isFinished(
                 action,
                 generation: self.generation,
                 presentationID: presentationID,
             )
-        }) {
+        } assert: {
             $0.foodCreation = nil
             $0.presentation = nil
             $0.searchFoodCreation = nil
@@ -181,15 +181,15 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
                 return id == self.savedFoodID
             }
         }
-        await store.receive({ action in
+        await store.receive { action in
             self.isLibraryAction(action) {
                 guard case .refresh = $0 else { return false }
                 return true
             }
-        }) {
+        } assert: {
             $0.library?.loadRequestID = UUID(0)
         }
-        await store.receive({ action in
+        await store.receive { action in
             self.isLibraryAction(action) {
                 guard case let .loadCompleted(requestID, context, result) = $0 else { return false }
                 guard case let .success(foods) = result else { return false }
@@ -201,7 +201,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
                     )
                     && foods.isEmpty
             }
-        }) {
+        } assert: {
             // Library.loadCompleted applies the returned rows but keeps
             // the issued request identity; the refresh token is not cleared.
             $0.library?.foods = []
@@ -274,13 +274,13 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
         }
         XCTAssertNotNil(store.state.foodCreation)
 
-        await store.receive({ action in
+        await store.receive { action in
             self.isFinished(
                 action,
                 generation: self.generation,
                 presentationID: presentationID,
             )
-        }) {
+        } assert: {
             $0.foodCreation = nil
             $0.presentation = nil
         }

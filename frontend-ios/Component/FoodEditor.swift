@@ -108,7 +108,12 @@ public struct FoodEditor {
         case load
         case loadCompleted(requestID: UUID, context: RequestContext, result: Result<LoadPayload, LibraryFailure>)
         case submit
-        case saveCompleted(requestID: UUID, context: RequestContext, generation: UInt64, result: Result<String, LibraryFailure>)
+        case saveCompleted(
+            requestID: UUID,
+            context: RequestContext,
+            generation: UInt64,
+            result: Result<String, LibraryFailure>,
+        )
         case nameChanged(String)
         case brandChanged(String)
         case categoriesChanged(String)
@@ -328,7 +333,10 @@ public struct FoodEditor {
                     if case .uncertain = failure, state.mode.isCreate {
                         state.submitError = String(
                             localized: "library.editor.create.uncertain",
-                            defaultValue: "CalCo couldn't confirm whether this food was saved. Check the library before trying again.",
+                            defaultValue: """
+                            CalCo couldn't confirm whether this food was saved. \
+                            Check the library before trying again.
+                            """,
                         )
                     } else {
                         state.submitError = failure.message

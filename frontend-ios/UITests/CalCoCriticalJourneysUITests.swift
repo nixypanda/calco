@@ -23,7 +23,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private var ownedBatchHold = false
     private var ownedLogsGetHold = false
 
-    private enum QA {
+    private enum Fixture {
         static let baseURL = "http://127.0.0.1:3932"
         static let fixtureMarker = "native-completion-qa"
         static let username = "native-qa"
@@ -265,7 +265,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private enum ScrollDirection {
-        case up
+        case upward
         case down
     }
 
@@ -797,7 +797,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // Reveal it with the bounded diary scroll helper (upward content scroll
         // using the summary marker), then keep the original hittable tap gate.
         XCTAssertNotNil(
-            scrollToElement(Identifier.editGoals, marker: Identifier.calories, direction: .up),
+            scrollToElement(Identifier.editGoals, marker: Identifier.calories, direction: .upward),
             "Edit Goals was not revealed by bounded diary scrolling.",
         )
         XCTAssertTrue(tap(Identifier.editGoals), "Edit Goals is not reachable.")
@@ -1025,7 +1025,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "diary.log.hist-log-003", Identifier.addFoodLunch,
         ] {
             guard let control = scrollToElement(
-                identifier, marker: Identifier.calories, direction: .up,
+                identifier, marker: Identifier.calories, direction: .upward,
             ) else {
                 XCTFail("The retained historical control \(identifier) was hidden.")
                 return
@@ -1182,7 +1182,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard let addFood = scrollToElement(
             Identifier.addFoodBreakfast,
             marker: Identifier.calories,
-            direction: .up,
+            direction: .upward,
         ) else {
             XCTFail("The historical Breakfast Add Food control is not reachable.")
             return
@@ -1219,7 +1219,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertTrue(
             context.label.localizedCaseInsensitiveContains(expectedContextDate),
-            "The Search logging context did not carry the captured historical date: \(context.label), expected \(expectedContextDate)",
+            "The Search logging context did not carry the captured historical date: "
+                + "\(context.label), expected \(expectedContextDate)",
         )
         captureVisual("search-logging-context")
 
@@ -1315,7 +1316,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard scrollToElement(
             "diary.log.\(created.id)",
             marker: Identifier.calories,
-            direction: .up,
+            direction: .upward,
         ) != nil else {
             XCTFail("The fresh quick-added row is not visible on the diary.")
             return
@@ -1424,7 +1425,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         let rowID = "diary.log.hist-log-001"
         guard scrollToElement(
-            rowID, marker: Identifier.calories, direction: .up,
+            rowID, marker: Identifier.calories, direction: .upward,
         ) != nil else {
             XCTFail("The historical row hist-log-001 is not visible.")
             return
@@ -1541,7 +1542,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard let addFood = scrollToElement(
             Identifier.addFoodBreakfast,
             marker: Identifier.calories,
-            direction: .up,
+            direction: .upward,
         ) else {
             throw HarnessError(description: "The historical Breakfast Add Food control is missing.")
         }
@@ -1731,7 +1732,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func makeApp() -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "dev.calco.CalCo.Test")
-        app.launchEnvironment["CALCO_API_BASE_URL"] = QA.baseURL
+        app.launchEnvironment["CALCO_API_BASE_URL"] = Fixture.baseURL
         return app
     }
 
@@ -1799,8 +1800,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             app.activate()
             username.click()
         #endif
-        username.typeText(QA.username)
-        XCTAssertEqual(username.value as? String ?? "", QA.username,
+        username.typeText(Fixture.username)
+        XCTAssertEqual(username.value as? String ?? "", Fixture.username,
                        "The fixture username did not populate the login field.")
         #if os(iOS)
             password.tap()
@@ -1811,7 +1812,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // on-screen keyboard is ever exposed. Do not gate on its appearance:
         // the exact username value above, the non-empty secure field below, and
         // the loaded-diary postcondition in launchSignedIn prove the login.
-        password.typeText(QA.password)
+        password.typeText(Fixture.password)
         XCTAssertFalse(
             (password.value as? String ?? "").isEmpty,
             "The fixture password did not populate the secure field.",
@@ -2000,7 +2001,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard let latest = scrollToElement(
             Identifier.latestBreakfast,
             marker: Identifier.calories,
-            direction: .up,
+            direction: .upward,
         ) else {
             throw HarnessError(description: "The Breakfast Log latest control is not reachable.")
         }
@@ -2137,7 +2138,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         for _ in 0 ..< maxSwipes {
             switch direction {
-            case .up: container.swipeUp()
+            case .upward: container.swipeUp()
             case .down: container.swipeDown()
             }
             if element.exists, element.isHittable {
@@ -2368,12 +2369,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 }
             let target = children.count == 1 ? children[0] : toggle
             let targetFrame = target.frame
-            let dx: CGFloat
+            let horizontalOffset: CGFloat
             if children.count == 1 {
-                dx = 0.5
+                horizontalOffset = 0.5
             } else {
                 let inset = min(34, frame.width / 2)
-                dx = max(0, min(1, (frame.width - inset) / frame.width))
+                horizontalOffset = max(0, min(1, (frame.width - inset) / frame.width))
             }
             let point = children.count == 1
                 ? CGPoint(x: targetFrame.midX, y: targetFrame.midY)
@@ -2384,7 +2385,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                     + "point=\(point), barTop=\(barTop).")
                 return
             }
-            target.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)).tap()
+            target.coordinate(withNormalizedOffset: CGVector(dx: horizontalOffset, dy: 0.5)).tap()
         }
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
@@ -2449,15 +2450,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         } catch {
             throw HarnessError(description:
                 "MANDATORY fixture missing: NativeCompletionQAMockServer.py is not "
-                    + "running at \(QA.baseURL): \(error)")
+                    + "running at \(Fixture.baseURL): \(error)")
         }
         guard response.status == 200,
               let object = try? JSONSerialization.jsonObject(with: response.data)
               as? [String: Any],
-              object["fixture"] as? String == QA.fixtureMarker
+              object["fixture"] as? String == Fixture.fixtureMarker
         else {
             throw HarnessError(description:
-                "MANDATORY fixture mismatch: a service at \(QA.baseURL) is not the "
+                "MANDATORY fixture mismatch: a service at \(Fixture.baseURL) is not the "
                     + "NativeCompletionQAMockServer fixture.")
         }
     }
@@ -2469,7 +2470,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let response = try mockRequest(method: "GET", path: "/__qa/health")
         guard response.status == 200,
               let health = try? JSONDecoder().decode(FixtureHealth.self, from: response.data),
-              health.fixture == QA.fixtureMarker,
+              health.fixture == Fixture.fixtureMarker,
               health.capabilities["fail_batch_once"] == true,
               health.capabilities["log_post_hold"] == true,
               !health.injectedTransientMessage.isEmpty
@@ -2486,7 +2487,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let response = try mockRequest(method: "GET", path: "/__qa/health")
         guard response.status == 200,
               let health = try? JSONDecoder().decode(FixtureHealth.self, from: response.data),
-              health.fixture == QA.fixtureMarker,
+              health.fixture == Fixture.fixtureMarker,
               health.capabilities["logs_get_hold"] == true
         else {
             throw HarnessError(description:
@@ -2609,7 +2610,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// Network-only fixture read for a background observer. No XCTest APIs and
     /// no UI queries are used off the main thread.
     private func fixtureStateBackground() -> FixtureState? {
-        guard let url = URL(string: QA.baseURL + "/__qa/state") else { return nil }
+        guard let url = URL(string: Fixture.baseURL + "/__qa/state") else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 2
         let done = DispatchSemaphore(value: 0)
@@ -2633,8 +2634,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         path: String,
         json: [String: Any]? = nil,
     ) throws -> MockResponse {
-        guard let url = URL(string: QA.baseURL + path) else {
-            throw HarnessError(description: "Invalid QA fixture URL: \(QA.baseURL + path)")
+        guard let url = URL(string: Fixture.baseURL + path) else {
+            throw HarnessError(description: "Invalid QA fixture URL: \(Fixture.baseURL + path)")
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -3148,7 +3149,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let response = try mockRequest(method: "GET", path: "/__qa/health")
         guard response.status == 200,
               let health = try? JSONDecoder().decode(FixtureHealth.self, from: response.data),
-              health.fixture == QA.fixtureMarker,
+              health.fixture == Fixture.fixtureMarker,
               health.capabilities["latest_slots_read_401"] == true,
               !health.injectedTransientMessage.isEmpty
         else {
@@ -3385,7 +3386,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard let latest = scrollToElement(
             Identifier.latestBreakfast,
             marker: Identifier.calories,
-            direction: .up,
+            direction: .upward,
         ) else {
             XCTFail("The Breakfast Log latest control is not reachable.")
             return
@@ -3599,7 +3600,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
 
         guard let addFood = scrollToElement(
-            Identifier.addFoodBreakfast, marker: Identifier.calories, direction: .up,
+            Identifier.addFoodBreakfast, marker: Identifier.calories, direction: .upward,
         ) else {
             XCTFail("The historical Breakfast Add Food control is not reachable.")
             return
@@ -4056,7 +4057,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             if !combined.isEmpty {
                 let rowFrames = canonicalFrames(combined)
                 XCTAssertEqual(rowFrames.count, 1,
-                               "Expected exactly one visible row \(expectedRow.name) \(expectedRow.amount) \(expectedRow.unit).")
+                               "Expected exactly one visible row \(expectedRow.name) "
+                                   + "\(expectedRow.amount) \(expectedRow.unit).")
                 provenRowFrames.append(rowFrames[0])
                 continue
             }
@@ -4127,9 +4129,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         // Distinct nutrient rows must occupy distinct vertical bands; a global
         // bag of numbers/units or a swapped row cannot satisfy this.
-        for i in 0 ..< provenRowFrames.count {
-            for j in (i + 1) ..< provenRowFrames.count {
-                XCTAssertFalse(verticalOverlap(provenRowFrames[i], provenRowFrames[j]),
+        for rowIndex in 0 ..< provenRowFrames.count {
+            for otherIndex in (rowIndex + 1) ..< provenRowFrames.count {
+                XCTAssertFalse(verticalOverlap(provenRowFrames[rowIndex], provenRowFrames[otherIndex]),
                                "Two nutrient rows share the same visible row band.")
             }
         }
@@ -4384,7 +4386,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             hittableEditedRowCount() == 1
-        }, "Expected exactly one hittable renamed row after the PUT, got \(hittableEditedRowCount()).\n\(app.debugDescription)")
+        },
+        "Expected exactly one hittable renamed row after the PUT, "
+            + "got \(hittableEditedRowCount()).\n\(app.debugDescription)")
         let editedRows = app.buttons.matching(editedRowPredicate)
             .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
         XCTAssertEqual(editedRows.count, 1,
@@ -4731,7 +4735,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Food detail did not load.\n\(app.debugDescription)")
         let energy = app.staticTexts["foodDetail.liveNutrition.energy"]
         XCTAssertNotNil(scrollToElement("foodDetail.liveNutrition.energy",
-                                        marker: "foodDetail.amount.field", direction: .up))
+                                        marker: "foodDetail.amount.field", direction: .upward))
         XCTAssertGreaterThan(energy.frame.height, 20, "The live nutrition figure is not readable.")
         XCTAssertTrue(app.staticTexts["Protein"].exists)
         XCTAssertTrue(app.staticTexts["Carbohydrates"].exists)
@@ -4771,7 +4775,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             .waitForExistence(timeout: Timeout.normal))
         guard let entry = scrollToElement("settings.apiKeys.entry",
                                           marker: Identifier.settingsSheet,
-                                          direction: .up)
+                                          direction: .upward)
         else {
             XCTFail("The API-key entry is not reachable in Settings.")
             return

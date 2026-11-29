@@ -300,7 +300,8 @@ public struct FoodLogEntry {
         public var fetchUnits: @Sendable (RequestContext) async throws -> [FoodUnit]
         public var updateLog: @Sendable (RequestContext, String, UpdateLogRequest) async throws -> DiaryLog
         public var deleteLog: @Sendable (RequestContext, String) async throws -> Void
-        public var blockBeforeDeleting: @MainActor @Sendable (RequestContext, String, LocalDiaryDate, String) throws -> Int
+        public var blockBeforeDeleting: @MainActor @Sendable (RequestContext, String, LocalDiaryDate, String) throws
+            -> Int
         public var matchingPendingCount: @MainActor @Sendable (RequestContext, String, LocalDiaryDate) -> Int
     }
 

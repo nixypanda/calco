@@ -145,23 +145,23 @@ final class MealsTests: XCTestCase {
         await store.send(.save)
         await gate.release()
         let created = createdMeal
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .saved(meal, context) = action else { return false }
             return meal == created && context == self.request(UUID(0))
-        }) {
+        } assert: {
             // `.saving` is retained through the delegate.
             $0.pendingSaveRequestID = nil
             $0.baseline = $0.currentSnapshot
         }
         // Raw terminal response: busy must still be latched until the delegate.
         XCTAssertTrue(store.state.isWriteInFlight)
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .delegate(delegate) = action else { return false }
             guard case let .saved(meal, receivedGeneration, receivedPresentationID) = delegate else { return false }
             return meal == created
                 && receivedGeneration == self.generation
                 && receivedPresentationID == self.presentationID
-        }) { state in
+        } assert: { state in
             state.saveState = .saved
         }
         XCTAssertFalse(store.state.isWriteInFlight)
@@ -185,15 +185,18 @@ final class MealsTests: XCTestCase {
             $0.saveState = .saving
             $0.pendingSaveRequestID = UUID(0)
         }
-        await store.receive({ action in
+        await store.receive { action in
             if case .saveUncertain = action {
                 return true
             }
             return false
-        }) {
+        } assert: {
             $0.saveState = .failed(String(
                 localized: "meals.editor.createUncertain",
-                defaultValue: "CalCo couldn't confirm whether this meal was saved. Refresh the list before trying again.",
+                defaultValue: """
+                CalCo couldn't confirm whether this meal was saved. \
+                Refresh the list before trying again.
+                """,
             ))
             $0.pendingSaveRequestID = nil
         }
@@ -236,12 +239,12 @@ final class MealsTests: XCTestCase {
         }
         XCTAssertTrue(store.state.isLogging)
         XCTAssertTrue(store.state.isWriteInFlight)
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .delegate(delegate) = action,
                   case let .logged(receivedPayload) = delegate
             else { return false }
             return receivedPayload == payload
-        }) { state in
+        } assert: { state in
             state.logState = .succeeded(logID: nil)
         }
         XCTAssertFalse(store.state.isLogging)
@@ -374,12 +377,12 @@ final class MealsTests: XCTestCase {
             result: .success([]),
         )
         await gate.release()
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .list(childAction) = action,
                   case let .quickAddSubmitted(receivedMealID, receivedPayload) = childAction
             else { return false }
             return receivedMealID == self.createdMeal.id && receivedPayload == payload
-        }) {
+        } assert: {
             $0.list.pendingSubmissionID = nil
             $0.list.quickAddState = .added(mealID: self.createdMeal.id)
             $0.list.pendingDeliveryRequestID = requestID
@@ -388,13 +391,13 @@ final class MealsTests: XCTestCase {
         // window between the terminal row and its queued child delegate.
         XCTAssertTrue(store.state.list.hasPendingMutationDelivery)
         XCTAssertTrue(store.state.isWriteInFlight)
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .list(childAction) = action,
                   case let .delegate(delegate) = childAction,
                   case let .logged(receivedPayload) = delegate
             else { return false }
             return receivedPayload == payload
-        }) { state in
+        } assert: { state in
             // Handoff: child clears, flow latches in the same action.
             state.list.pendingDeliveryRequestID = nil
             state.hasPendingMutationDelivery = true
@@ -402,12 +405,12 @@ final class MealsTests: XCTestCase {
         XCTAssertFalse(store.state.list.hasPendingMutationDelivery)
         XCTAssertTrue(store.state.hasPendingMutationDelivery)
         XCTAssertTrue(store.state.isWriteInFlight)
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .delegate(delegate) = action,
                   case let .logged(receivedPayload) = delegate
             else { return false }
             return receivedPayload == payload
-        }) { state in
+        } assert: { state in
             state.hasPendingMutationDelivery = false
         }
         XCTAssertFalse(store.state.hasPendingMutationDelivery)

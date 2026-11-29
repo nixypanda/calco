@@ -1038,8 +1038,11 @@ public extension FoodAssistant {
                                 Text(String(localized: "assistant.draft.servings"))
                                     .font(.subheadline.weight(.semibold))
                                 ForEach(draft.servings, id: \.unit) { serving in
-                                    Text(verbatim: "1 \(serving.unit) = \(DisplayNumberFormat.decimal(serving.gramsPerUnit)) g")
-                                        .font(.caption)
+                                    Text(
+                                        verbatim: "1 \(serving.unit) = "
+                                            + "\(DisplayNumberFormat.decimal(serving.gramsPerUnit)) g",
+                                    )
+                                    .font(.caption)
                                 }
                             }
                         }

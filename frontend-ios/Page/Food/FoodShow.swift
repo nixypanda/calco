@@ -206,7 +206,11 @@ public struct FoodShow {
     public enum Action: Equatable, Sendable {
         case load
         case loadCompleted(requestID: UUID, context: RequestContext, result: Result<LoadPayload, FoodDetailLoadFailure>)
-        case lastUsedCompleted(requestID: UUID, context: RequestContext, result: Result<RecentLogItem?, FoodDetailLoadFailure>)
+        case lastUsedCompleted(
+            requestID: UUID,
+            context: RequestContext,
+            result: Result<RecentLogItem?, FoodDetailLoadFailure>,
+        )
         case amountChanged(String)
         case unitChanged(String)
         case mealSlotChanged(MealSlot?)
@@ -247,7 +251,8 @@ public struct FoodShow {
     public struct Client: Sendable {
         public var fetchFood: @Sendable (RequestContext, String) async throws -> FoodDetail
         public var fetchUnits: @Sendable (RequestContext) async throws -> [FoodUnit]
-        public var lastUsed: @Sendable (RequestContext, LogSubmissionItem, LocalDiaryDate, MealSlot?) async throws -> RecentLogItem?
+        public var lastUsed: @Sendable (RequestContext, LogSubmissionItem, LocalDiaryDate, MealSlot?) async throws
+            -> RecentLogItem?
         public var createLog: @Sendable (RequestContext, FoodLogCreateRequest) async throws -> CreatedFoodLog
         public var makeID: @Sendable () -> String
         public var timeZoneIdentifier: @Sendable () -> String
@@ -255,7 +260,8 @@ public struct FoodShow {
         public init(
             fetchFood: @escaping @Sendable (RequestContext, String) async throws -> FoodDetail,
             fetchUnits: @escaping @Sendable (RequestContext) async throws -> [FoodUnit],
-            lastUsed: @escaping @Sendable (RequestContext, LogSubmissionItem, LocalDiaryDate, MealSlot?) async throws -> RecentLogItem?,
+            lastUsed: @escaping @Sendable (RequestContext, LogSubmissionItem, LocalDiaryDate, MealSlot?) async throws
+                -> RecentLogItem?,
             createLog: @escaping @Sendable (RequestContext, FoodLogCreateRequest) async throws -> CreatedFoodLog,
             makeID: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
             timeZoneIdentifier: @escaping @Sendable () -> String = { TimeZone.current.identifier },
@@ -741,7 +747,13 @@ public struct FoodShow {
                 baseURL: state.baseURL,
                 idempotencyKey: key,
             )
-            let entry = try journal.reserve(state.accountID, state.displayName, prepared.draft, prepared.request, prepared.body)
+            let entry = try journal.reserve(
+                state.accountID,
+                state.displayName,
+                prepared.draft,
+                prepared.request,
+                prepared.body,
+            )
             state.currentAttemptID = entry.id
             return startSend(entry, recovery: false, state: &state)
         } catch let error as LogSubmissionStoreError {

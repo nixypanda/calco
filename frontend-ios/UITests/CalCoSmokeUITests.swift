@@ -390,7 +390,9 @@ enum CalCoE2E {
         #else
             throw XCTSkip(
                 "Credentialed E2E requires the iOS Simulator shared pasteboard and "
-                    + "native paste path; macOS secure password entry is not supported/verified by this simulator-only E2E harness.",
+                    +
+                    "native paste path; macOS secure password entry is not supported/verified "
+                    + "by this simulator-only E2E harness.",
             )
         #endif
     }

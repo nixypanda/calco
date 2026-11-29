@@ -51,14 +51,15 @@ public final class NativeWindowRuntime: ObservableObject {
         // One atomic per-call guard against the CURRENT session authority.
         // Never a generation captured at root init; caller-supplied account AND
         // generation must both match the live signed-in session.
-        let isCurrentSession: @MainActor @Sendable (String, UInt64) -> Bool = { [weak sessionAuthority] accountID, generation in
-            guard let sessionAuthority,
-                  case let .signedIn(user) = sessionAuthority.session.phase,
-                  user.id == accountID,
-                  sessionAuthority.session.sessionGeneration == generation
-            else { return false }
-            return true
-        }
+        let isCurrentSession: @MainActor @Sendable (String, UInt64)
+            -> Bool = { [weak sessionAuthority] accountID, generation in
+                guard let sessionAuthority,
+                      case let .signedIn(user) = sessionAuthority.session.phase,
+                      user.id == accountID,
+                      sessionAuthority.session.sessionGeneration == generation
+                else { return false }
+                return true
+            }
         // Lane B metadata guard (MainActor) and Lane A reply guard (sync).
         let isCurrentFeatureContext: RequestContextGuard = { context in
             isCurrentSession(context.accountID, context.generation)
@@ -133,30 +134,33 @@ public final class NativeWindowRuntime: ObservableObject {
                 },
                 isCurrentGeneration: isCurrentGeneration,
             )
-            $0.diaryLatestSubmissionClient = DiaryLatest.SubmissionClient {
-                drafts, names, summary, expectedGeneration in
-                guard await MainActor.run(body: { isCurrentGeneration(expectedGeneration) }) else {
-                    return .failure(.unauthorized)
-                }
-                return await withCheckedContinuation { continuation in
-                    submit(drafts, names, summary) { result in
-                        continuation.resume(returning: result)
+            $0.diaryLatestSubmissionClient = DiaryLatest
+                .SubmissionClient { drafts, names, summary, expectedGeneration in
+                    guard await MainActor.run(body: { isCurrentGeneration(expectedGeneration) }) else {
+                        return .failure(.unauthorized)
+                    }
+                    return await withCheckedContinuation { continuation in
+                        submit(drafts, names, summary) { result in
+                            continuation.resume(returning: result)
+                        }
                     }
                 }
-            }
 
             let logStore = LogSubmissionStore.shared
             $0.logEditorClient = FoodLogEntry.Client(
                 fetchUnits: { context in
-                    guard await MainActor.run(body: { editorContextIsCurrent(context) }) else { throw DiaryServiceError.cancelled }
+                    guard await MainActor.run(body: { editorContextIsCurrent(context) })
+                    else { throw DiaryServiceError.cancelled }
                     return try await diaryService.fetchUnits()
                 },
                 updateLog: { context, id, request in
-                    guard await MainActor.run(body: { editorContextIsCurrent(context) }) else { throw DiaryServiceError.cancelled }
+                    guard await MainActor.run(body: { editorContextIsCurrent(context) })
+                    else { throw DiaryServiceError.cancelled }
                     return try await diaryService.updateLog(id: id, request: request)
                 },
                 deleteLog: { context, id in
-                    guard await MainActor.run(body: { editorContextIsCurrent(context) }) else { throw DiaryServiceError.cancelled }
+                    guard await MainActor.run(body: { editorContextIsCurrent(context) })
+                    else { throw DiaryServiceError.cancelled }
                     try await diaryService.deleteLog(id: id)
                 },
                 blockBeforeDeleting: { context, foodID, date, reason in

@@ -92,7 +92,7 @@ public enum SearchScopeOption: String, CaseIterable, Sendable {
 public protocol FoodSearchHistoryServicing: Sendable {
     func recentItems(
         from: LocalDiaryDate,
-        to: LocalDiaryDate,
+        to endDate: LocalDiaryDate,
         mealSlot: MealSlot?,
     ) async throws -> [RecentLogItem]
     func categorySuggestions(query: String, limit: Int) async throws -> [CategorySuggestion]

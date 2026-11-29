@@ -17,7 +17,12 @@ public struct DiaryLatest {
     public enum Phase: Equatable, Sendable {
         case idle(destinationDate: LocalDiaryDate)
         case loading(destinationDate: LocalDiaryDate, slot: MealSlot?, token: Token)
-        case loaded(destinationDate: LocalDiaryDate, slots: [DiaryLatestSlot], loadedForDate: LocalDiaryDate, activity: Activity)
+        case loaded(
+            destinationDate: LocalDiaryDate,
+            slots: [DiaryLatestSlot],
+            loadedForDate: LocalDiaryDate,
+            activity: Activity,
+        )
         case failed(destinationDate: LocalDiaryDate, message: String, token: Token?)
         case sessionExpired(destinationDate: LocalDiaryDate)
 
@@ -187,7 +192,13 @@ public struct DiaryLatest {
 
     public enum Delegate: Equatable, Sendable {
         case sessionExpired(destinationDate: LocalDiaryDate, generation: UInt64)
-        case copied(requestID: UUID, destinationDate: LocalDiaryDate, destinationSlot: MealSlot, sessionGeneration: UInt64, logs: [FoodLog])
+        case copied(
+            requestID: UUID,
+            destinationDate: LocalDiaryDate,
+            destinationSlot: MealSlot,
+            sessionGeneration: UInt64,
+            logs: [FoodLog],
+        )
     }
 
     private enum CancelID: Hashable {
@@ -201,7 +212,11 @@ public struct DiaryLatest {
     }
 
     public struct Client: Sendable {
-        public var latestSlots: @Sendable (_ before: LocalDiaryDate, _ lookbackDays: Int, _ expectedGeneration: UInt64) async throws -> [DiaryLatestSlot]
+        public var latestSlots: @Sendable (
+            _ before: LocalDiaryDate,
+            _ lookbackDays: Int,
+            _ expectedGeneration: UInt64,
+        ) async throws -> [DiaryLatestSlot]
         public static func live(service: any DiaryServicing) -> Self {
             // Base/unwrapped read seam. This factory captures the supplied
             // service at creation time; it is intentionally not guarded. Future
@@ -421,7 +436,7 @@ public struct DiaryLatest {
         state.cache = newCache
 
         let retainedSlots: [DiaryLatestSlot]? = {
-            if case let .loaded(dd, slots, _, _) = state.phase, dd == destinationDate {
+            if case let .loaded(loadedDate, slots, _, _) = state.phase, loadedDate == destinationDate {
                 return slots
             }
             return nil
@@ -756,7 +771,10 @@ public struct DiaryLatest {
                 state.loadingSlot = nil
                 state.errorMessage = nil
                 state.phase = .sessionExpired(destinationDate: requestDate)
-                return .send(.delegate(.sessionExpired(destinationDate: requestDate, generation: state.sessionGeneration)))
+                return .send(.delegate(.sessionExpired(
+                    destinationDate: requestDate,
+                    generation: state.sessionGeneration,
+                )))
             }
 
             guard let newCache = state.cache.settling(requestDate, token: token, result: .failure(error)) else {
@@ -768,7 +786,7 @@ public struct DiaryLatest {
             let message = diaryErrorMessage(error)
             state.errorMessage = message
 
-            if case let .loaded(dd, retainedSlots, loadedForDate, _) = state.phase, dd == requestDate {
+            if case let .loaded(loadedDate, retainedSlots, loadedForDate, _) = state.phase, loadedDate == requestDate {
                 state.phase = .loaded(
                     destinationDate: requestDate,
                     slots: retainedSlots,
@@ -819,14 +837,14 @@ public struct DiaryLatest {
 
     private func isTokenActive(_ phase: Phase, requestDate: LocalDiaryDate, token: Token) -> Bool {
         switch phase {
-        case let .loading(rd, _, tk):
-            rd == requestDate && tk == token
-        case let .loaded(rd, _, _, .refreshing(tk)):
-            rd == requestDate && tk == token
-        case let .loaded(rd, _, _, .failed(tk, _)):
-            rd == requestDate && tk == token
-        case let .failed(rd, _, tk?):
-            rd == requestDate && tk == token
+        case let .loading(activeDate, _, activeToken):
+            activeDate == requestDate && activeToken == token
+        case let .loaded(activeDate, _, _, .refreshing(activeToken)):
+            activeDate == requestDate && activeToken == token
+        case let .loaded(activeDate, _, _, .failed(activeToken, _)):
+            activeDate == requestDate && activeToken == token
+        case let .failed(activeDate, _, activeToken?):
+            activeDate == requestDate && activeToken == token
         default:
             false
         }

@@ -405,7 +405,11 @@ public struct DiaryEntries {
             case let .addFood(slot):
                 guard !state.isSessionExpired else { return .none }
                 guard !isChangingDate(state.phase) else { return .none }
-                return .send(.delegate(.addFood(slot: slot, date: state.selectedDate, generation: state.sessionGeneration)))
+                return .send(.delegate(.addFood(
+                    slot: slot,
+                    date: state.selectedDate,
+                    generation: state.sessionGeneration,
+                )))
 
             case let .openLogEditor(id):
                 guard !state.isSessionExpired else { return .none }
@@ -413,12 +417,20 @@ public struct DiaryEntries {
                 guard let day = state.visibleDay, day.logs.contains(where: { $0.id == id }) else {
                     return .none
                 }
-                return .send(.delegate(.openLogEditor(id: id, date: state.selectedDate, generation: state.sessionGeneration)))
+                return .send(.delegate(.openLogEditor(
+                    id: id,
+                    date: state.selectedDate,
+                    generation: state.sessionGeneration,
+                )))
 
             case .openMeals:
                 guard !state.isSessionExpired else { return .none }
                 guard !isChangingDate(state.phase) else { return .none }
-                return .send(.delegate(.openMeals(date: state.selectedDate, mealSlot: nil, generation: state.sessionGeneration)))
+                return .send(.delegate(.openMeals(
+                    date: state.selectedDate,
+                    mealSlot: nil,
+                    generation: state.sessionGeneration,
+                )))
 
             case let .diaryReceived(generation, requestDate, token, day):
                 // Captured request identity must be validated before any cache or
@@ -496,7 +508,8 @@ public struct DiaryEntries {
                     prefs: resolvedPrefs,
                 )
 
-                guard let newCache = state.cache.settling(requestDate, token: token, result: .success(reconciledDay)) else {
+                guard let newCache = state.cache.settling(requestDate, token: token, result: .success(reconciledDay))
+                else {
                     return .none
                 }
 
@@ -585,7 +598,10 @@ public struct DiaryEntries {
                     state.pendingPrefsOverride = nil
                     state.mutationNotice = nil
                     state.phase = .sessionExpired(requestDate: requestDate)
-                    return .send(.delegate(.sessionExpired(selectedDate: requestDate, generation: state.sessionGeneration)))
+                    return .send(.delegate(.sessionExpired(
+                        selectedDate: requestDate,
+                        generation: state.sessionGeneration,
+                    )))
                 }
 
                 // Consume pending overrides for this token.
@@ -650,7 +666,12 @@ public struct DiaryEntries {
                     } else {
                         logs.append(log)
                     }
-                    let updatedDay = DiaryDaySnapshot(date: visible.date, logs: logs, goal: visible.goal, prefs: visible.prefs)
+                    let updatedDay = DiaryDaySnapshot(
+                        date: visible.date,
+                        logs: logs,
+                        goal: visible.goal,
+                        prefs: visible.prefs,
+                    )
                     if case let .loaded(_, activity) = state.phase {
                         state.phase = .loaded(day: updatedDay, activity: activity)
                     }
@@ -664,7 +685,12 @@ public struct DiaryEntries {
                     } else {
                         logs.append(log)
                     }
-                    let updatedCacheDay = DiaryDaySnapshot(date: cachedDay.date, logs: logs, goal: cachedDay.goal, prefs: cachedDay.prefs)
+                    let updatedCacheDay = DiaryDaySnapshot(
+                        date: cachedDay.date,
+                        logs: logs,
+                        goal: cachedDay.goal,
+                        prefs: cachedDay.prefs,
+                    )
                     state.cache = state.cache.invalidate(onDate)
                     state.cache = state.cache.seed(onDate, value: updatedCacheDay)
                 default:
@@ -690,7 +716,12 @@ public struct DiaryEntries {
                    visible.date == onDate
                 {
                     let logs = visible.logs.filter { $0.id != id }
-                    let updatedDay = DiaryDaySnapshot(date: visible.date, logs: logs, goal: visible.goal, prefs: visible.prefs)
+                    let updatedDay = DiaryDaySnapshot(
+                        date: visible.date,
+                        logs: logs,
+                        goal: visible.goal,
+                        prefs: visible.prefs,
+                    )
                     if case let .loaded(_, activity) = state.phase {
                         state.phase = .loaded(day: updatedDay, activity: activity)
                     }
@@ -699,7 +730,12 @@ public struct DiaryEntries {
                 switch state.cache.entry(for: onDate) {
                 case let .settled(.success(cachedDay)):
                     let logs = cachedDay.logs.filter { $0.id != id }
-                    let updatedCacheDay = DiaryDaySnapshot(date: cachedDay.date, logs: logs, goal: cachedDay.goal, prefs: cachedDay.prefs)
+                    let updatedCacheDay = DiaryDaySnapshot(
+                        date: cachedDay.date,
+                        logs: logs,
+                        goal: cachedDay.goal,
+                        prefs: cachedDay.prefs,
+                    )
                     state.cache = state.cache.invalidate(onDate)
                     state.cache = state.cache.seed(onDate, value: updatedCacheDay)
                 default:
@@ -723,12 +759,12 @@ public struct DiaryEntries {
                 guard state.selectedDate == effectiveDate else { return .none }
 
                 let activeToken: Token? = switch state.phase {
-                case let .initialLoading(rd, tk) where rd == effectiveDate:
-                    tk
-                case let .loaded(_, .refreshing(rd, tk)) where rd == effectiveDate:
-                    tk
-                case let .loaded(_, .changingDate(_, rd, tk)) where rd == effectiveDate:
-                    tk
+                case let .initialLoading(requestDate, token) where requestDate == effectiveDate:
+                    token
+                case let .loaded(_, .refreshing(requestDate, token)) where requestDate == effectiveDate:
+                    token
+                case let .loaded(_, .changingDate(_, requestDate, token)) where requestDate == effectiveDate:
+                    token
                 default:
                     nil
                 }
@@ -742,7 +778,12 @@ public struct DiaryEntries {
                 }
 
                 if let visible = state.visibleDay, visible.date == effectiveDate {
-                    let updatedDay = DiaryDaySnapshot(date: visible.date, logs: visible.logs, goal: targets, prefs: visible.prefs)
+                    let updatedDay = DiaryDaySnapshot(
+                        date: visible.date,
+                        logs: visible.logs,
+                        goal: targets,
+                        prefs: visible.prefs,
+                    )
                     if case let .loaded(_, activity) = state.phase {
                         state.phase = .loaded(day: updatedDay, activity: activity)
                     }
@@ -756,18 +797,23 @@ public struct DiaryEntries {
                 guard !prefs.enabledSlots.isEmpty else { return .none }
 
                 let activeToken: Token? = switch state.phase {
-                case let .initialLoading(rd, tk) where rd == state.selectedDate:
-                    tk
-                case let .loaded(_, .refreshing(rd, tk)) where rd == state.selectedDate:
-                    tk
-                case let .loaded(_, .changingDate(_, rd, tk)) where rd == state.selectedDate:
-                    tk
+                case let .initialLoading(requestDate, token) where requestDate == state.selectedDate:
+                    token
+                case let .loaded(_, .refreshing(requestDate, token)) where requestDate == state.selectedDate:
+                    token
+                case let .loaded(_, .changingDate(_, requestDate, token)) where requestDate == state.selectedDate:
+                    token
                 default:
                     nil
                 }
 
                 if let visible = state.visibleDay {
-                    let updatedDay = DiaryDaySnapshot(date: visible.date, logs: visible.logs, goal: visible.goal, prefs: prefs)
+                    let updatedDay = DiaryDaySnapshot(
+                        date: visible.date,
+                        logs: visible.logs,
+                        goal: visible.goal,
+                        prefs: prefs,
+                    )
                     if case let .loaded(_, activity) = state.phase {
                         state.phase = .loaded(day: updatedDay, activity: activity)
                     }
@@ -882,7 +928,10 @@ public struct DiaryEntries {
             }
         case let .change(from):
             if let day = retainedDay {
-                state.phase = .loaded(day: day, activity: .changingDate(from: from, requestDate: requestDate, token: token))
+                state.phase = .loaded(
+                    day: day,
+                    activity: .changingDate(from: from, requestDate: requestDate, token: token),
+                )
             } else {
                 state.phase = .initialLoading(requestDate: requestDate, token: token)
             }
@@ -911,7 +960,12 @@ public struct DiaryEntries {
                 } else {
                     .server(diaryErrorMessage(error))
                 }
-                await send(.diaryFailed(generation: generation, requestDate: requestDate, token: token, error: serviceError))
+                await send(.diaryFailed(
+                    generation: generation,
+                    requestDate: requestDate,
+                    token: token,
+                    error: serviceError,
+                ))
             }
         }
         .cancellable(id: CancelID.diary, cancelInFlight: true)
@@ -925,7 +979,10 @@ public struct DiaryEntries {
     ) -> Effect<Action> {
         switch state.phase {
         case let .loaded(day, _):
-            state.phase = .loaded(day: day, activity: .failure(requestDate: requestDate, token: token, message: message))
+            state.phase = .loaded(
+                day: day,
+                activity: .failure(requestDate: requestDate, token: token, message: message),
+            )
         case .initialLoading:
             state.phase = .initialFailed(requestDate: requestDate, token: token, message: message)
         case .idle:
@@ -946,16 +1003,16 @@ public struct DiaryEntries {
 
     private func isTokenActive(_ phase: Phase, requestDate: LocalDiaryDate, token: Token) -> Bool {
         switch phase {
-        case let .initialLoading(rd, tk):
-            rd == requestDate && tk == token
-        case let .initialFailed(rd, tk, _):
-            rd == requestDate && tk == token
-        case let .loaded(_, .refreshing(rd, tk)):
-            rd == requestDate && tk == token
-        case let .loaded(_, .changingDate(_, rd, tk)):
-            rd == requestDate && tk == token
-        case let .loaded(_, .failure(rd, tk, _)):
-            rd == requestDate && tk == token
+        case let .initialLoading(activeDate, activeToken):
+            activeDate == requestDate && activeToken == token
+        case let .initialFailed(activeDate, activeToken, _):
+            activeDate == requestDate && activeToken == token
+        case let .loaded(_, .refreshing(activeDate, activeToken)):
+            activeDate == requestDate && activeToken == token
+        case let .loaded(_, .changingDate(_, activeDate, activeToken)):
+            activeDate == requestDate && activeToken == token
+        case let .loaded(_, .failure(activeDate, activeToken, _)):
+            activeDate == requestDate && activeToken == token
         default:
             false
         }

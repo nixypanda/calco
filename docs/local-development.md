@@ -153,13 +153,17 @@ just dev-frontend-ipados mini      # iPad mini (A17 Pro)
 just dev-frontend-ipados air       # iPad Air 11-inch (M4)
 just dev-frontend-macos            # native macOS build, then open the app
 
-just format-frontend-ios           # SwiftFormat default formatting and cleanup
+just format-frontend-ios           # SwiftFormat formatting and cleanup
 just check-frontend-ios-format     # read-only SwiftFormat lint
+just check-frontend-ios-lint       # read-only SwiftLint checks (separate gate)
 ```
 
-SwiftFormat is included in `nix develop` and uses the default style rules.
-The root `.swiftformat` specifies the compiler version and excludes build
-products. Native formatting is also included in `just format` and `just check`.
+SwiftFormat and SwiftLint are included in `nix develop`. SwiftFormat uses default
+style rules with a 120-character wrapping width matching SwiftLint. The root
+`.swiftformat` specifies the compiler version and excludes build products. Native
+formatting is also included in `just format` and `just check`. SwiftLint remains a
+separate check; `.swiftlint.yml` excludes build products and disables size/complexity
+limits plus the trailing-comma and opening-brace rules that conflict with SwiftFormat.
 
 Labels are exact; an unknown or unavailable label fails with a clear error
 instead of falling back to another model. Point `CALCO_XCODE_DEVELOPER_DIR` at

@@ -13,8 +13,8 @@ public struct SearchHistoryClient: Sendable {
     ) async throws -> [CategorySuggestion]
     public static func live(service: any FoodSearchHistoryServicing) -> Self {
         Self(
-            recentItems: { from, to, mealSlot in
-                try await service.recentItems(from: from, to: to, mealSlot: mealSlot)
+            recentItems: { from, endDate, mealSlot in
+                try await service.recentItems(from: from, to: endDate, mealSlot: mealSlot)
             },
             categorySuggestions: { query, limit in
                 try await service.categorySuggestions(query: query, limit: limit)
@@ -353,7 +353,8 @@ public struct FoodSearchHistory: Sendable {
                             .categoryResponse(
                                 requestID: requestID,
                                 query: query,
-                                .failure(.message(message.isEmpty ? String(localized: "search.error.generic") : message)),
+                                .failure(.message(message
+                                        .isEmpty ? String(localized: "search.error.generic") : message)),
                             ),
                         )
                     }
@@ -418,10 +419,10 @@ public struct FoodSearchHistory: Sendable {
             priorItems: priorItems,
         )
         let from = contextDate.addingDays(-30)
-        let to = contextDate
-        return .run { [searchHistoryClient, requestID, contextDate, contextMealSlot, from, to] send in
+        let endDate = contextDate
+        return .run { [searchHistoryClient, requestID, contextDate, contextMealSlot, from, endDate] send in
             do {
-                let items = try await searchHistoryClient.recentItems(from, to, contextMealSlot)
+                let items = try await searchHistoryClient.recentItems(from, endDate, contextMealSlot)
                 await send(
                     .recentsResponse(
                         requestID: requestID,

@@ -110,10 +110,10 @@ final class AccountSettingsTests: XCTestCase {
         await store.send(.keysReceived(context: request(UUID(9)), keys: [key]))
         XCTAssertEqual(store.state.listPhase.keys, [])
         await gate.open()
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .keysReceived(context, keys) = action else { return false }
             return context == self.request(UUID(0)) && keys == [self.key]
-        }) {
+        } assert: {
             $0.keys = [self.key]
             $0.listPhase = .loaded([self.key])
             $0.activeListRequestID = nil
@@ -147,10 +147,10 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeCreateRequestID = UUID(0)
             $0.hasAttemptedCreate = true
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .createFailed(context, error) = action else { return false }
             return context == self.request(UUID(0)) && error == .networkUnavailable
-        }) {
+        } assert: {
             $0.activeCreateRequestID = nil
             $0.createState = .uncertain(String(localized: "apiKeys.create.uncertain.message"))
             $0.uncertainMetadataRefreshFailed = false
@@ -158,12 +158,12 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeListRequestID = UUID(1)
             $0.isUncertainRefresh = true
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .loadFailed(context, message, unauthorized) = action else { return false }
             return context == self.request(UUID(1))
                 && message == String(localized: "apiKeys.error.network")
                 && unauthorized == false
-        }) {
+        } assert: {
             $0.activeListRequestID = nil
             $0.listPhase = .loaded([self.key])
             $0.listNotice = String(localized: "apiKeys.error.network")
@@ -213,10 +213,10 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeCreateRequestID = UUID(0)
             $0.hasAttemptedCreate = true
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .createFailed(context, error) = action else { return false }
             return context == self.request(UUID(0)) && error == .rejected("busy")
-        }) {
+        } assert: {
             $0.activeCreateRequestID = nil
             $0.createState = .failed("busy")
         }
@@ -225,10 +225,10 @@ final class AccountSettingsTests: XCTestCase {
             $0.createState = .submitting
             $0.activeCreateRequestID = UUID(1)
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .createReceived(context, created) = action else { return false }
             return context == self.request(UUID(1)) && created == self.created
-        }) {
+        } assert: {
             $0.activeCreateRequestID = nil
             $0.createdKey = self.created
             $0.isSecretObscured = false
@@ -272,10 +272,10 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeCreateRequestID = UUID(0)
             $0.copyState = .idle
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .createReceived(context, created) = action else { return false }
             return context == self.request(UUID(0)) && created == self.created
-        }) {
+        } assert: {
             $0.activeCreateRequestID = nil
             $0.createdKey = self.created
             $0.isSecretObscured = false
@@ -307,10 +307,10 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeCreateRequestID = UUID(0)
             $0.hasAttemptedCreate = true
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .createReceived(context, created) = action else { return false }
             return context == self.request(UUID(0)) && created == self.created
-        }) {
+        } assert: {
             $0.activeCreateRequestID = nil
             $0.createdKey = self.created
             $0.isSecretObscured = false
@@ -349,10 +349,10 @@ final class AccountSettingsTests: XCTestCase {
         // Second tap while the POST is genuinely in flight must be ignored.
         await store.send(.submitCreate)
         await gate.open()
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .createReceived(context, created) = action else { return false }
             return context == self.request(UUID(0)) && created == self.created
-        }) {
+        } assert: {
             $0.createState = .created
             $0.createdKey = self.created
             $0.activeCreateRequestID = nil
@@ -384,10 +384,10 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeCreateRequestID = UUID(0)
             $0.hasAttemptedCreate = true
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .createReceived(context, created) = action else { return false }
             return context == self.request(UUID(0)) && created == self.created
-        }) {
+        } assert: {
             $0.activeCreateRequestID = nil
             $0.createdKey = self.created
             $0.isSecretObscured = true
@@ -507,10 +507,10 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertEqual(store.state.createState, .submitting)
 
         await gate.open()
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .createReceived(context, received) = action else { return false }
             return context == self.request(UUID(0)) && received == created
-        }) {
+        } assert: {
             $0.activeCreateRequestID = nil
             $0.createdKey = created
             $0.isSecretObscured = false
@@ -585,10 +585,10 @@ final class AccountSettingsTests: XCTestCase {
             $0.revokeTarget = nil
             $0.activeRevokeRequestID = UUID(0)
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .revokeReceived(context, id) = action else { return false }
             return context == self.request(UUID(0)) && id == self.key.id
-        }) {
+        } assert: {
             $0.keys = []
             $0.listPhase = .loaded([])
             $0.listNotice = nil
@@ -619,10 +619,10 @@ final class AccountSettingsTests: XCTestCase {
             $0.revokeTarget = nil
             $0.activeRevokeRequestID = UUID(0)
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .revokeFailed(context, error) = action else { return false }
             return context == self.request(UUID(0)) && error == .server("busy")
-        }) {
+        } assert: {
             $0.activeRevokeRequestID = nil
             $0.revokingKeyID = nil
             $0.revokeState = .failed(String(localized: "apiKeys.error.server"))

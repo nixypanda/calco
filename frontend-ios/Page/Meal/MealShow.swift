@@ -182,7 +182,13 @@ public struct MealShow {
         case loadIfNeeded
         case load
         case retryLoad
-        case mealReceived(context: MealsRequestContext, token: Int, meal: Meal, units: [ProductUnit], unitsFallback: Bool)
+        case mealReceived(
+            context: MealsRequestContext,
+            token: Int,
+            meal: Meal,
+            units: [ProductUnit],
+            unitsFallback: Bool,
+        )
         case loadFailed(context: MealsRequestContext, token: Int, message: String, missingComponents: Bool)
         case loadUnauthorized(context: MealsRequestContext, token: Int)
         case portionAmountChanged(String)
@@ -194,7 +200,13 @@ public struct MealShow {
         case previewReceived(context: MealsRequestContext, token: Int, nutrition: MealNutritionResponse)
         case previewFailed(context: MealsRequestContext, token: Int, message: String?, unauthorized: Bool)
         case lastUsedReceived(context: MealsRequestContext, token: Int, portion: NutritionQuantity?)
-        case componentNameReceived(context: MealsRequestContext, token: Int, id: String, product: MealProduct?, unauthorized: Bool)
+        case componentNameReceived(
+            context: MealsRequestContext,
+            token: Int,
+            id: String,
+            product: MealProduct?,
+            unauthorized: Bool,
+        )
         case editTapped(Meal)
         case logMeal
         case logSubmitted(MealsLoggedPayload)

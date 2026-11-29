@@ -234,7 +234,11 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 generation: self.generation, date: self.date, notice: notice,
             )
         }
-        await store.send(DiaryEntries.Action.queueMutationNotice(generation: generation + 1, date: date, notice: notice))
+        await store.send(DiaryEntries.Action.queueMutationNotice(
+            generation: generation + 1,
+            date: date,
+            notice: notice,
+        ))
         XCTAssertNotNil(store.state.pendingMutationNotice)
 
         await store.send(DiaryEntries.Action.diaryReceived(
@@ -268,7 +272,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
         await store.send(.diary(.delegate(.mutationNoticeReady(
             generation: generation, date: date, notice: notice,
         ))))
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .diary(screenAction) = action,
                   case let .diary(diaryAction) = screenAction,
                   case let .showMutationNotice(receivedGeneration, receivedDate, receivedNotice) = diaryAction
@@ -276,7 +280,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             return receivedGeneration == self.generation
                 && receivedDate == self.date
                 && receivedNotice == notice
-        }) {
+        } assert: {
             $0.diary.diary.mutationNotice = notice
         }
     }
@@ -629,46 +633,46 @@ final class DiaryEditorBridgeTests: XCTestCase {
             else { return false }
             return receivedGeneration == self.generation
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .diary(screen) = action,
                   case let .diary(child) = screen,
                   case let .invalidateCachedDay(receivedGeneration, receivedDate) = child
             else { return false }
             return receivedGeneration == self.generation && receivedDate == self.date
-        }) {
+        } assert: {
             $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.date)
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .diary(screen) = action,
                   case let .diary(child) = screen,
                   case let .applySavedLog(receivedGeneration, log, replacingID, onDate) = child
             else { return false }
             return receivedGeneration == self.generation
                 && log == saved && replacingID == "log-1" && onDate == self.date
-        }) {
+        } assert: {
             let updated = self.day(logs: [saved])
             $0.diary.diary.savedLogOverrides = [self.date: ["log-1": saved]]
             $0.diary.diary.phase = .loaded(day: updated, activity: .settled)
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .diary(screen) = action,
                   case let .diary(child) = screen,
                   case let .queueMutationNotice(receivedGeneration, receivedDate, receivedNotice) = child
             else { return false }
             return receivedGeneration == self.generation
                 && receivedDate == self.date && receivedNotice == notice
-        }) {
+        } assert: {
             $0.diary.diary.pendingMutationNotice = DiaryEntries.PendingMutationNotice(
                 generation: self.generation, date: self.date, notice: notice,
             )
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .diary(screen) = action,
                   case let .diary(child) = screen,
                   case .refresh = child
             else { return false }
             return true
-        }) {
+        } assert: {
             let updated = self.day(logs: [saved])
             var cache = $0.diary.diary.cache.invalidate(self.date)
             guard let (inFlight, token) = cache.request(self.date) else {
@@ -700,7 +704,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
         }
         await held.release(authoritativeDay)
 
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .diary(screen) = action,
                   case let .diary(child) = screen,
                   case let .diaryReceived(receivedGeneration, receivedDate, receivedToken, receivedDay) = child
@@ -709,7 +713,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 && receivedDate == self.date
                 && receivedToken == token
                 && receivedDay == authoritativeDay
-        }) {
+        } assert: {
             $0.diary.diary.pendingMutationNotice = nil
             $0.diary.diary.completedFetchCount += 1
             $0.diary.diary.savedLogOverrides = [:]
@@ -737,14 +741,14 @@ final class DiaryEditorBridgeTests: XCTestCase {
             return receivedGeneration == self.generation
                 && receivedDate == self.date && receivedNotice == notice
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .diary(screen) = action,
                   case let .diary(child) = screen,
                   case let .showMutationNotice(receivedGeneration, receivedDate, receivedNotice) = child
             else { return false }
             return receivedGeneration == self.generation
                 && receivedDate == self.date && receivedNotice == notice
-        }) {
+        } assert: {
             $0.diary.diary.mutationNotice = notice
         }
         await store.finish()

@@ -119,13 +119,17 @@ dev-frontend-macos:
 test-ios-scripts:
     python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py' -v
 
-# Format native Swift sources with SwiftFormat's default rules.
+# Format native Swift sources with SwiftFormat (120-character wrapping width).
 format-frontend-ios:
     swiftformat frontend-ios --config .swiftformat
 
 # Check native Swift formatting without changing files.
 check-frontend-ios-format:
     swiftformat frontend-ios --config .swiftformat --lint
+
+# Lint native Swift sources with the configured SwiftLint rules (no source changes).
+check-frontend-ios-lint:
+    DEVELOPER_DIR="${CALCO_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}" PATH="/usr/bin:$PATH" swiftlint lint --config .swiftlint.yml --strict
 
 # Capture the README light/dark screenshots (run `just dev` first).
 screenshots:

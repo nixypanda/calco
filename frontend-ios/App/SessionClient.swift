@@ -40,7 +40,8 @@ public struct SessionClient: Sendable {
         },
         signIn: @escaping @Sendable (_ username: String, _ password: String) async -> SessionCoordinator.SignInResult,
         signOut: @escaping @Sendable () async -> SessionCoordinator.SignOutResult,
-        handleUnauthorized: @escaping @Sendable (_ generation: UInt64?, _ reason: SessionUnavailableReason) async -> Bool,
+        handleUnauthorized: @escaping @Sendable (_ generation: UInt64?, _ reason: SessionUnavailableReason) async
+            -> Bool,
         dismissUnsupportedAccount: @escaping @Sendable () async -> Void,
         snapshot: @escaping @Sendable () async -> SessionSnapshot,
         events: @escaping @Sendable () async -> AsyncStream<SessionSnapshot>,

@@ -419,8 +419,7 @@ public final class SessionCoordinator: ObservableObject {
 
         let generation = beginTransition(to: .signingIn)
 
-        let result: SignInOperationResult = await enqueue {
-            [service, cookieClearer, cookieBaseURL] in
+        let result: SignInOperationResult = await enqueue { [service, cookieClearer, cookieBaseURL] in
             cookieClearer.clearCookies(for: cookieBaseURL)
 
             do {
@@ -469,8 +468,7 @@ public final class SessionCoordinator: ObservableObject {
         cookieClearer.clearCookies(for: cookieBaseURL)
         phase = .signedOut(.signedOut)
 
-        let result: OperationResult<Void> = await enqueue {
-            [service, cookieClearer, cookieBaseURL, initialCookies] in
+        let result: OperationResult<Void> = await enqueue { [service, cookieClearer, cookieBaseURL, initialCookies] in
             let queuedCookies = cookieClearer.sessionCookies(for: cookieBaseURL)
             if !queuedCookies.isEmpty {
                 cookieClearer.clearCookies(for: cookieBaseURL)

@@ -76,7 +76,13 @@ public struct DiaryDay {
         case addFood(slot: MealSlot, date: LocalDiaryDate, generation: UInt64)
         case openLogEditor(id: String, date: LocalDiaryDate, generation: UInt64)
         case openMeals(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
-        case copied(requestID: UUID, destinationDate: LocalDiaryDate, destinationSlot: MealSlot, sessionGeneration: UInt64, logs: [FoodLog])
+        case copied(
+            requestID: UUID,
+            destinationDate: LocalDiaryDate,
+            destinationSlot: MealSlot,
+            sessionGeneration: UInt64,
+            logs: [FoodLog],
+        )
         /// Authoritative read settled; the parent may now show the held notice.
         case mutationNoticeReady(generation: UInt64, date: LocalDiaryDate, notice: DiaryMutationNotice)
     }
@@ -347,7 +353,7 @@ public extension DiaryDay {
         private func canLogLatest(for slot: MealSlot) -> Bool {
             guard !diary.isSessionExpired,
                   !isChangingDate,
-                  (visibleDay?.prefs.isEnabled(slot) ?? true) else { return false }
+                  visibleDay?.prefs.isEnabled(slot) ?? true else { return false }
             guard let day = visibleDay else { return false }
             return !day.logs.contains { $0.mealSlot == slot }
         }
@@ -445,17 +451,36 @@ public extension DiaryDay {
                     dateNavigationRow
                     summaryCard
                     if let message = refreshErrorMessage {
-                        noticeRow(message, systemImage: "exclamationmark.triangle", color: .secondary, rowID: "diary.refreshError", dismissID: nil, dismiss: nil)
-                            .accessibilityIdentifier("diary.refreshError")
+                        noticeRow(
+                            message,
+                            systemImage: "exclamationmark.triangle",
+                            color: .secondary,
+                            rowID: "diary.refreshError",
+                            dismissID: nil,
+                            dismiss: nil,
+                        )
+                        .accessibilityIdentifier("diary.refreshError")
                     }
                     if let notice = diary.mutationNotice {
-                        noticeRow(notice.message, systemImage: "checkmark.circle.fill", color: .green, rowID: "diary.mutationNotice", dismissID: "diary.mutationNotice.dismiss") {
+                        noticeRow(
+                            notice.message,
+                            systemImage: "checkmark.circle.fill",
+                            color: .green,
+                            rowID: "diary.mutationNotice",
+                            dismissID: "diary.mutationNotice.dismiss",
+                        ) {
                             store.send(.diary(.clearMutationNotice))
                         }
                         .accessibilityValue(notice.title)
                     }
                     if let message = displayedLatestError, latest.review == nil {
-                        noticeRow(message, systemImage: "exclamationmark.triangle", color: .red, rowID: "diary.latestError", dismissID: "diary.latestError.dismiss") {
+                        noticeRow(
+                            message,
+                            systemImage: "exclamationmark.triangle",
+                            color: .red,
+                            rowID: "diary.latestError",
+                            dismissID: "diary.latestError.dismiss",
+                        ) {
                             if latest.copyErrorMessage != nil {
                                 store.send(.latest(.dismissCopyError))
                             } else {
@@ -812,14 +837,20 @@ public extension DiaryDay {
                         store.send(.diary(.toggleMacroMode))
                     }
                 } label: {
-                    Label(String(localized: "diary.macroMode.grams"), systemImage: diary.macroMode == .grams ? "checkmark" : "")
+                    Label(
+                        String(localized: "diary.macroMode.grams"),
+                        systemImage: diary.macroMode == .grams ? "checkmark" : "",
+                    )
                 }
                 Button {
                     if diary.macroMode != .percent {
                         store.send(.diary(.toggleMacroMode))
                     }
                 } label: {
-                    Label(String(localized: "diary.macroMode.percent"), systemImage: diary.macroMode == .percent ? "checkmark" : "")
+                    Label(
+                        String(localized: "diary.macroMode.percent"),
+                        systemImage: diary.macroMode == .percent ? "checkmark" : "",
+                    )
                 }
             } label: {
                 HStack(spacing: 4) {
@@ -892,7 +923,14 @@ public extension DiaryDay {
             .accessibilityIdentifier(identifier)
         }
 
-        private func noticeRow(_ message: String, systemImage: String, color: Color, rowID: String?, dismissID: String?, dismiss: (() -> Void)?) -> some View {
+        private func noticeRow(
+            _ message: String,
+            systemImage: String,
+            color: Color,
+            rowID: String?,
+            dismissID: String?,
+            dismiss: (() -> Void)?,
+        ) -> some View {
             HStack(spacing: 10) {
                 Label(message, systemImage: systemImage)
                     .foregroundStyle(color)
@@ -1094,7 +1132,15 @@ public extension DiaryDay {
     let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     let day = DiaryDaySnapshot(
         date: date,
-        logs: [DiaryLog(id: "log-1", mealSlot: .breakfast, title: "Oats", calories: 250, proteinG: 8, carbsG: 40, fatG: 5)],
+        logs: [DiaryLog(
+            id: "log-1",
+            mealSlot: .breakfast,
+            title: "Oats",
+            calories: 250,
+            proteinG: 8,
+            carbsG: 40,
+            fatG: 5,
+        )],
         goal: DiaryGoalTargets(calorieTarget: 2000, proteinTargetG: 150, carbsTargetG: 200, fatTargetG: 70),
         prefs: DiaryPrefs(),
     )

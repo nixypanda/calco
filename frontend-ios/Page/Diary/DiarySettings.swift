@@ -396,7 +396,12 @@ public struct DiarySettings {
         case checkSavedGoal
         case checkSavedPreferences
 
-        case goalReceived(context: RequestContext, token: Int, date: LocalDiaryDate, result: Result<GoalSnapshot, Failure>)
+        case goalReceived(
+            context: RequestContext,
+            token: Int,
+            date: LocalDiaryDate,
+            result: Result<GoalSnapshot, Failure>,
+        )
         case prefsReceived(context: RequestContext, token: Int, result: Result<DiaryPreferences, Failure>)
         case goalSaveReceived(context: RequestContext, token: Int, result: Result<GoalSnapshot, Failure>)
         case prefsSaveReceived(context: RequestContext, token: Int, result: Result<DiaryPreferences, Failure>)
@@ -658,7 +663,11 @@ public struct DiarySettings {
                             let snapshot = try await client.saveGoal(context, request)
                             await send(.goalSaveReceived(context: context, token: token, result: .success(snapshot)))
                         } catch {
-                            await send(.goalSaveReceived(context: context, token: token, result: .failure(Self.mapFailure(error))))
+                            await send(.goalSaveReceived(
+                                context: context,
+                                token: token,
+                                result: .failure(Self.mapFailure(error)),
+                            ))
                         }
                     }
                 }
@@ -681,7 +690,11 @@ public struct DiarySettings {
                         let preferences = try await client.updatePreferences(context, request)
                         await send(.prefsSaveReceived(context: context, token: token, result: .success(preferences)))
                     } catch {
-                        await send(.prefsSaveReceived(context: context, token: token, result: .failure(Self.mapFailure(error))))
+                        await send(.prefsSaveReceived(
+                            context: context,
+                            token: token,
+                            result: .failure(Self.mapFailure(error)),
+                        ))
                     }
                 }
 
@@ -876,7 +889,11 @@ public struct DiarySettings {
                     // The write did not land (or another writer won). Keep the
                     // user's exact draft; only the comparison baseline moves.
                     state.goalPhase = .loaded(snapshot)
-                    state.goalSave = .failed(Self.matches(snapshot.targets, pending.previous.targets, locale: state.locale)
+                    state.goalSave = .failed(Self.matches(
+                        snapshot.targets,
+                        pending.previous.targets,
+                        locale: state.locale,
+                    )
                         ? String(localized: "settings.goals.error.reconciled")
                         : String(localized: "settings.goals.error.reconciledChanged"))
                     return .none
@@ -945,7 +962,8 @@ public struct DiarySettings {
                         applyLoadedGoal(state: &state, snapshot: snapshot)
                     }
                 case .success:
-                    state.goalPhase = previous.map { .loaded($0) } ?? .failed(String(localized: "settings.goals.error.dayChanged"))
+                    state.goalPhase = previous
+                        .map { .loaded($0) } ?? .failed(String(localized: "settings.goals.error.dayChanged"))
                     state.goalDayReview = .required(String(localized: "settings.goals.error.dayChanged"))
                     state.goalSave = .failed(String(localized: "settings.goals.error.dayChanged"))
                 }
@@ -966,7 +984,12 @@ public struct DiarySettings {
                 let snapshot = try await client.fetchGoal(context, date)
                 await send(.goalReceived(context: context, token: token, date: date, result: .success(snapshot)))
             } catch {
-                await send(.goalReceived(context: context, token: token, date: date, result: .failure(Self.mapFailure(error))))
+                await send(.goalReceived(
+                    context: context,
+                    token: token,
+                    date: date,
+                    result: .failure(Self.mapFailure(error)),
+                ))
             }
         }
     }
@@ -1024,7 +1047,11 @@ public struct DiarySettings {
                 let snapshot = try await client.fetchGoal(context, pending.requestedDate)
                 await send(.goalReconcileReceived(context: context, token: token, result: .success(snapshot)))
             } catch {
-                await send(.goalReconcileReceived(context: context, token: token, result: .failure(Self.mapFailure(error))))
+                await send(.goalReconcileReceived(
+                    context: context,
+                    token: token,
+                    result: .failure(Self.mapFailure(error)),
+                ))
             }
         }
     }
@@ -1043,7 +1070,11 @@ public struct DiarySettings {
                 let preferences = try await client.fetchPreferences(context)
                 await send(.prefsReconcileReceived(context: context, token: token, result: .success(preferences)))
             } catch {
-                await send(.prefsReconcileReceived(context: context, token: token, result: .failure(Self.mapFailure(error))))
+                await send(.prefsReconcileReceived(
+                    context: context,
+                    token: token,
+                    result: .failure(Self.mapFailure(error)),
+                ))
             }
         }
     }

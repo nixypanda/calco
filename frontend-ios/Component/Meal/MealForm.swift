@@ -263,14 +263,27 @@ public struct MealForm {
         case removeComponent(rowID: Int)
         case queryChanged(rowID: Int, query: String)
         case searchTimerFired(context: MealsRequestContext, rowID: Int, token: Int, query: String)
-        case searchReceived(context: MealsRequestContext, rowID: Int, token: Int, query: String, products: [MealProduct])
+        case searchReceived(
+            context: MealsRequestContext,
+            rowID: Int,
+            token: Int,
+            query: String,
+            products: [MealProduct],
+        )
         case searchFailed(context: MealsRequestContext, rowID: Int, token: Int, message: String, unauthorized: Bool)
         case selectProduct(rowID: Int, product: MealProduct)
         case clearProduct(rowID: Int)
         case componentAmountChanged(rowID: Int, amount: String)
         case componentUnitChanged(rowID: Int, unit: String)
         case nameResolved(context: MealsRequestContext, rowID: Int, productID: String, token: Int, name: String?)
-        case resolveFailed(context: MealsRequestContext, rowID: Int, productID: String, token: Int, isMissing: Bool, unauthorized: Bool)
+        case resolveFailed(
+            context: MealsRequestContext,
+            rowID: Int,
+            productID: String,
+            token: Int,
+            isMissing: Bool,
+            unauthorized: Bool,
+        )
         case save
         case saved(Meal, context: MealsRequestContext)
         case saveFailed(message: String)
@@ -682,7 +695,10 @@ public struct MealForm {
             case .saveUncertain:
                 state.saveState = .failed(String(
                     localized: "meals.editor.createUncertain",
-                    defaultValue: "CalCo couldn't confirm whether this meal was saved. Refresh the list before trying again.",
+                    defaultValue: """
+                    CalCo couldn't confirm whether this meal was saved. \
+                    Refresh the list before trying again.
+                    """,
                 ))
                 state.pendingSaveRequestID = nil
                 return .none

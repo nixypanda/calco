@@ -550,10 +550,11 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.catalog.phase = .idle(query: "", scope: .history, results: [])
             $0.history.recents = .loading(requestID: UUID(0), contextDate: date, contextMealSlot: nil, priorItems: [])
         }
-        await store.receive({ action in
-            guard case let .history(.recentsResponse(id, d, slot, .success(items))) = action else { return false }
-            return id == UUID(0) && d == date && slot == nil && items.isEmpty
-        }) {
+        await store.receive { action in
+            guard case let .history(.recentsResponse(id, responseDate, slot, .success(items))) = action
+            else { return false }
+            return id == UUID(0) && responseDate == date && slot == nil && items.isEmpty
+        } assert: {
             $0.history.recents = .loaded(requestID: UUID(0), contextDate: date, contextMealSlot: nil, items: [])
         }
         await store.send(.appeared)
@@ -563,22 +564,22 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.history.categoryLookup = .debouncing(requestID: UUID(2), query: "apple", visibleSuggestions: [])
         }
         await clock.advance(by: .milliseconds(300))
-        await store.receive({ action in
-            guard case let .catalog(.searchDebounced(id, q, s)) = action else { return false }
-            return id == UUID(1) && q == "apple" && s == .history
-        }) {
+        await store.receive { action in
+            guard case let .catalog(.searchDebounced(id, query, scope)) = action else { return false }
+            return id == UUID(1) && query == "apple" && scope == .history
+        } assert: {
             $0.catalog.phase = .loading(requestID: UUID(1), query: "apple", scope: .history, previousResults: [])
         }
-        await store.receive({ action in
-            guard case let .history(.categoryDebounceElapsed(id, q)) = action else { return false }
-            return id == UUID(2) && q == "apple"
-        }) {
+        await store.receive { action in
+            guard case let .history(.categoryDebounceElapsed(id, query)) = action else { return false }
+            return id == UUID(2) && query == "apple"
+        } assert: {
             $0.history.categoryLookup = .loading(requestID: UUID(2), query: "apple", visibleSuggestions: [])
         }
-        await store.receive({ action in
-            guard case let .history(.categoryResponse(id, q, .success(items))) = action else { return false }
-            return id == UUID(2) && q == "apple" && items.isEmpty
-        }) {
+        await store.receive { action in
+            guard case let .history(.categoryResponse(id, query, .success(items))) = action else { return false }
+            return id == UUID(2) && query == "apple" && items.isEmpty
+        } assert: {
             $0.history.categoryLookup = .loaded(requestID: UUID(2), query: "apple", suggestions: [])
         }
 
@@ -588,28 +589,28 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.history.categoryLookup = .debouncing(requestID: UUID(4), query: "apple pie", visibleSuggestions: [])
         }
         await clock.advance(by: .milliseconds(300))
-        await store.receive({ action in
-            guard case let .catalog(.searchDebounced(id, q, s)) = action else { return false }
-            return id == UUID(3) && q == "apple pie" && s == .history
-        }) {
+        await store.receive { action in
+            guard case let .catalog(.searchDebounced(id, query, scope)) = action else { return false }
+            return id == UUID(3) && query == "apple pie" && scope == .history
+        } assert: {
             $0.catalog.phase = .loading(requestID: UUID(3), query: "apple pie", scope: .history, previousResults: [])
         }
-        await store.receive({ action in
-            guard case let .catalog(.resultReceived(id, q, s, .success(items))) = action else { return false }
-            return id == UUID(3) && q == "apple pie" && s == .history && items == [apple]
-        }) {
+        await store.receive { action in
+            guard case let .catalog(.resultReceived(id, query, scope, .success(items))) = action else { return false }
+            return id == UUID(3) && query == "apple pie" && scope == .history && items == [apple]
+        } assert: {
             $0.catalog.phase = .loaded(requestID: UUID(3), query: "apple pie", scope: .history, results: [apple])
         }
-        await store.receive({ action in
-            guard case let .history(.categoryDebounceElapsed(id, q)) = action else { return false }
-            return id == UUID(4) && q == "apple pie"
-        }) {
+        await store.receive { action in
+            guard case let .history(.categoryDebounceElapsed(id, query)) = action else { return false }
+            return id == UUID(4) && query == "apple pie"
+        } assert: {
             $0.history.categoryLookup = .loading(requestID: UUID(4), query: "apple pie", visibleSuggestions: [])
         }
-        await store.receive({ action in
-            guard case let .history(.categoryResponse(id, q, .success(items))) = action else { return false }
-            return id == UUID(4) && q == "apple pie" && items.isEmpty
-        }) {
+        await store.receive { action in
+            guard case let .history(.categoryResponse(id, query, .success(items))) = action else { return false }
+            return id == UUID(4) && query == "apple pie" && items.isEmpty
+        } assert: {
             $0.history.categoryLookup = .loaded(requestID: UUID(4), query: "apple pie", suggestions: [])
         }
 

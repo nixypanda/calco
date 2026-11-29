@@ -338,7 +338,8 @@ final class APIKeyContractTests: XCTestCase {
         APIKeyURLProtocol.setHandler { request in
             recorder.record(request)
             return self.json(
-                #"{"items":[{"id":"key-1","name":"Backup","token_hint":"calco_pat_abc","scope":"read","created_at":"2026-11-19T10:00:00Z","last_used_at":null,"expires_at":null}]}"#,
+                #"{"items":[{"id":"key-1","name":"Backup","token_hint":"calco_pat_abc","scope":"read","#
+                    + #""created_at":"2026-11-19T10:00:00Z","last_used_at":null,"expires_at":null}]}"#,
             )
         }
 

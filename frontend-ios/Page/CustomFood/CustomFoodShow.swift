@@ -91,7 +91,12 @@ public struct CustomFoodShow {
         case cancelDelete
         /// Explicit confirmation: issues exactly one guarded DELETE.
         case confirmDelete
-        case deleteCompleted(requestID: UUID, context: RequestContext, generation: UInt64, result: Result<LibraryDeleteSucceeded, LibraryFailure>)
+        case deleteCompleted(
+            requestID: UUID,
+            context: RequestContext,
+            generation: UInt64,
+            result: Result<LibraryDeleteSucceeded, LibraryFailure>,
+        )
         case uncertainDeleteResolved(requestID: UUID, context: RequestContext, generation: UInt64, foods: [CustomFood])
         case clearDeleteError
         case delegate(Delegate)

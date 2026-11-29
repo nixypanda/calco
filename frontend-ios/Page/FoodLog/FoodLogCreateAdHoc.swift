@@ -509,7 +509,10 @@ public struct FoodLogCreateAdHoc {
                     if case .uncertain = failure {
                         state.formError = String(
                             localized: "library.editor.create.uncertain",
-                            defaultValue: "CalCo couldn't confirm whether this food was saved. Check the library before trying again.",
+                            defaultValue: """
+                            CalCo couldn't confirm whether this food was saved. \
+                            Check the library before trying again.
+                            """,
                         )
                     } else {
                         state.formError = failure.message

@@ -342,13 +342,21 @@ final class AppRootTests: XCTestCase {
         guard let (priorDiaryInFlight, priorDiaryToken) = priorDiaryCache.request(priorSelectedDate) else {
             fatalError("prior diary cache request should succeed")
         }
-        priorDiaryCache = try XCTUnwrap(priorDiaryInFlight.settling(priorSelectedDate, token: priorDiaryToken, result: .failure(.unknown)))
+        priorDiaryCache = try XCTUnwrap(priorDiaryInFlight.settling(
+            priorSelectedDate,
+            token: priorDiaryToken,
+            result: .failure(.unknown),
+        ))
 
         var priorLatestCache = DiaryLatest.Cache().reset()
         guard let (priorLatestInFlight, priorLatestToken) = priorLatestCache.request(priorSelectedDate) else {
             fatalError("prior latest cache request should succeed")
         }
-        priorLatestCache = try XCTUnwrap(priorLatestInFlight.settling(priorSelectedDate, token: priorLatestToken, result: .failure(.unknown)))
+        priorLatestCache = try XCTUnwrap(priorLatestInFlight.settling(
+            priorSelectedDate,
+            token: priorLatestToken,
+            result: .failure(.unknown),
+        ))
 
         final class StateBox { var value: AppRoot.State? }
         let box = StateBox()
@@ -433,13 +441,21 @@ final class AppRootTests: XCTestCase {
         guard let (priorDiaryInFlight, priorDiaryToken) = priorDiaryCache.request(priorSelectedDate) else {
             fatalError("prior diary cache request should succeed")
         }
-        priorDiaryCache = try XCTUnwrap(priorDiaryInFlight.settling(priorSelectedDate, token: priorDiaryToken, result: .failure(.unknown)))
+        priorDiaryCache = try XCTUnwrap(priorDiaryInFlight.settling(
+            priorSelectedDate,
+            token: priorDiaryToken,
+            result: .failure(.unknown),
+        ))
 
         var priorLatestCache = DiaryLatest.Cache().reset()
         guard let (priorLatestInFlight, priorLatestToken) = priorLatestCache.request(priorSelectedDate) else {
             fatalError("prior latest cache request should succeed")
         }
-        priorLatestCache = try XCTUnwrap(priorLatestInFlight.settling(priorSelectedDate, token: priorLatestToken, result: .failure(.unknown)))
+        priorLatestCache = try XCTUnwrap(priorLatestInFlight.settling(
+            priorSelectedDate,
+            token: priorLatestToken,
+            result: .failure(.unknown),
+        ))
 
         final class StateBox { var value: AppRoot.State? }
         let box = StateBox()
@@ -718,12 +734,12 @@ final class AppRootTests: XCTestCase {
             id: "food-42", date: selectedDate, mealSlot: .dinner,
             generation: generation, origin: .searchTab,
         ))))
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .window(childAction) = action else { return false }
             guard case let .pushDestination(destination) = childAction else { return false }
             guard case let .foodDetail(id, context) = destination else { return false }
             return id == "food-42" && context == captured
-        }) {
+        } assert: {
             self.appendDestination(
                 .foodDetail(id: "food-42", context: captured),
                 foodDetail: FoodShow.State(
@@ -781,12 +797,12 @@ final class AppRootTests: XCTestCase {
         // A selected meal is a temporary logging task: it must use the native
         // Meals sheet, never a pushed parent-stack `.mealDetail` (which nests
         // MealFlow.Content's NavigationStack inside the tab's stack).
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .window(childAction) = action else { return false }
             guard case let .present(presentation) = childAction else { return false }
             guard case let .meals(context) = presentation else { return false }
             return context == captured
-        }) {
+        } assert: {
             guard case var .signedIn(signedIn) = $0.phase else {
                 XCTFail("Expected signed-in root")
                 return
@@ -864,12 +880,12 @@ final class AppRootTests: XCTestCase {
         await store.send(.window(.delegate(.openMeals(
             date: selectedDate, mealSlot: .breakfast, generation: generation,
         ))))
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .window(childAction) = action else { return false }
             guard case let .present(presentation) = childAction else { return false }
             guard case let .meals(context) = presentation else { return false }
             return context == captured
-        }) {
+        } assert: {
             guard case var .signedIn(signedIn) = $0.phase else {
                 XCTFail("Expected signed-in root")
                 return
@@ -939,12 +955,12 @@ final class AppRootTests: XCTestCase {
         await store.send(.window(.delegate(.addFood(
             slot: .breakfast, date: selectedDate, generation: generation,
         ))))
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .window(childAction) = action else { return false }
             guard case let .pushDestination(destination) = childAction else { return false }
             guard case let .search(context) = destination else { return false }
             return context == captured
-        }) {
+        } assert: {
             guard case var .signedIn(signedIn) = $0.phase else {
                 XCTFail("Expected signed-in root")
                 return
@@ -964,12 +980,12 @@ final class AppRootTests: XCTestCase {
         }
         // The fresh push emits exactly one `.search(.clearQuery)` child action,
         // which clears the catalog query/phase through the existing reducer.
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .window(childAction) = action else { return false }
             guard case let .search(searchAction) = childAction else { return false }
             guard case .clearQuery = searchAction else { return false }
             return true
-        }) {
+        } assert: {
             guard case var .signedIn(signedIn) = $0.phase else {
                 XCTFail("Expected signed-in root")
                 return

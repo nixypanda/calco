@@ -126,14 +126,64 @@ From the repository root (inside `nix develop` as usual):
 | `just dev-frontend-macos` | Build Debug `CalCo` natively for macOS and open the app |
 | `just format-frontend-ios` | Format native Swift sources, including tests |
 | `just check-frontend-ios-format` | Check Swift formatting without changing files |
+| `just check-frontend-ios-lint` | Check the configured SwiftLint rules without changing files |
 
 Formatting uses [Nick Lockwood's SwiftFormat](https://github.com/nicklockwood/SwiftFormat),
 provided by the pinned Nix development shell, with its default style and cleanup
-rules. The root `.swiftformat` declares the Swift 6.3 compiler version and excludes
+rules plus a 120-character wrapping width matching SwiftLint. The root
+`.swiftformat` declares the Swift 6.3 compiler version and excludes
 `frontend-ios/build` so generated code and dependency checkouts are not formatted.
 `just format` includes native
 formatting; `just check` includes the native formatting check (not Xcode builds
 or native tests).
+
+SwiftLint is also provided by the pinned Nix development shell. The root
+`.swiftlint.yml` scopes linting to `frontend-ios`, excluding `build` (generated
+sources and dependency checkouts). It disables the seven size/complexity rules
+(`function_body_length`, `type_body_length`, `file_length`,
+`cyclomatic_complexity`, `function_parameter_count`, `large_tuple`, `nesting`).
+It also disables `trailing_comma` and `opening_brace`, which disagree with
+SwiftFormat's defaults. Other default rules remain enabled. Run
+`just check-frontend-ios-lint` separately; it fails on warnings as well as errors.
+It is not yet part of `just check` while the initial default-rule findings are
+being evaluated. SwiftFormat remains the formatter; linting does not fix sources.
+The lint recipe selects Apple’s `/usr/bin/xcrun` rather than Nix’s shim and uses
+the same `CALCO_XCODE_DEVELOPER_DIR` override as the native dev recipes, so
+SourceKit comes from the intended Xcode without changing global settings.
+
+### Initial SwiftLint default-rule audit (2026-11-29)
+
+SwiftLint 0.65.1 reported **569 findings across 86 files**: 477 warnings and
+92 errors. At that initial baseline, no Swift sources were changed or rules
+disabled. SwiftFormat 0.63.0
+passed on the same source (0/134 files require formatting), so some defaults
+disagree with the existing formatter rather than indicate unformatted code.
+
+| Default rule(s) | Findings | Assessment |
+| :--- | ---: | :--- |
+| `function_body_length`, `type_body_length`, `file_length` | 176 | Strict size limits conflict with the intentional reducer/content co-location; review large methods without splitting owners merely to pass lint. |
+| `line_length`, `opening_brace`, `trailing_comma`, `closure_parameter_position`, `control_statement` | 215 | Additional style constraints or disagreements with current SwiftFormat output. |
+| `multiple_closures_with_trailing_closure` | 56 | Conflicts with trailing-closure call sites, including TCA test assertions. |
+| `identifier_name`, `type_name` | 51 | Flags short names such as `up`, `dx`, `i`, and the UI-test type `QA`. |
+| `cyclomatic_complexity` | 38 | Review individually; action-switch reducers naturally increase this metric. |
+| `nesting` | 11 | Nested UI-test helper types exceed the default depth. |
+| `function_parameter_count`, `large_tuple` | 16 | API/test-helper design suggestions, not formatting fixes. |
+| `empty_enum_arguments`, `static_over_final_class`, `unneeded_synthesized_initializer` | 5 | Small cleanup candidates; check access and behavior before changing. |
+| `optional_data_string_conversion` | 1 | `Api/APIClient.swift` uses non-failing UTF-8 decoding for raw error text; a failable initializer would change invalid-UTF-8 handling. |
+
+These were findings, not 569 confirmed defects. After disabling the seven
+size/complexity rules and the two formatter-conflicting rules, the remaining
+formatting, closure-syntax and naming findings were fixed. Test assertions use
+labeled multiple trailing closures, which both tools accept. Long literals were
+split without changing their values; external API parameter labels, accessibility
+identifiers and localization keys were preserved.
+
+The six remaining findings are deliberately pending cleanup-policy review:
+`empty_enum_arguments` (2), `static_over_final_class` (2),
+`unneeded_synthesized_initializer` (1), and `optional_data_string_conversion` (1).
+Recommended policy: retain the first three rules, and locally exempt the raw-error
+UTF-8 decoding in `Api/APIClient.swift` rather than change its behavior or disable
+the string-conversion rule globally. No cleanup exemption or fix has been applied.
 
 Labels are exact, with no "closest model" fallback:
 

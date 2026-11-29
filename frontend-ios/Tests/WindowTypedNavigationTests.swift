@@ -533,30 +533,30 @@ final class WindowTypedNavigationTests: XCTestCase {
         await store.send(.todayChanged(newDay)) {
             $0.today = newDay
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .settings(child) = action,
                   case let .todayChanged(received) = child else { return false }
             return received == newDay
-        }) {
+        } assert: {
             $0.settings?.today = newDay
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .diary(child) = action,
                   case let .diary(inner) = child,
                   case let .foregroundRefresh(received) = inner else { return false }
             return received == newDay
-        }) {
+        } assert: {
             $0.diary.diary.today = newDay
         }
         // DiaryDay derives a Latest context change from the same
         // rollover; drain it before driving the Settings save below.
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .diary(child) = action,
                   case let .latest(inner) = child,
                   case let .contextChanged(receivedDate, receivedToday) = inner,
                   receivedDate == self.date, receivedToday == newDay else { return false }
             return true
-        }) {
+        } assert: {
             $0.diary.latest.today = newDay
         }
 
@@ -569,13 +569,13 @@ final class WindowTypedNavigationTests: XCTestCase {
             $0.settings?.goalSave = .failed(String(localized: "settings.goals.error.dayChanged"))
             $0.settings?.goalLoadToken = 2
         }
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .settings(child) = action,
                   case let .goalReloadedForNewDay(_, token, preserveDraft, result) = child,
                   token == 2, preserveDraft,
                   case .success = result else { return false }
             return true
-        }) {
+        } assert: {
             $0.settings?.goalPhase = .loaded(fresh)
         }
         XCTAssertEqual(store.state.settings?.goalTexts[.calories], "2030")
@@ -624,10 +624,10 @@ final class WindowTypedNavigationTests: XCTestCase {
         }
 
         await store.send(.requestSelectTab(.library))
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .selectTab(tab) = action else { return false }
             return tab == .library
-        }) {
+        } assert: {
             $0.selectedTab = .library
             $0.destinationStack = []
             $0.logEditor = nil
@@ -691,13 +691,13 @@ final class WindowTypedNavigationTests: XCTestCase {
             $0.pendingEditorDiscard = nil
             $0.logEditor = nil
         }
-        await store.receive({ action in
+        await store.receive { action in
             if case .popDestination = action {
                 true
             } else {
                 false
             }
-        }) {
+        } assert: {
             $0.destinationStack = [parentRoute]
         }
 
@@ -816,26 +816,26 @@ final class WindowTypedNavigationTests: XCTestCase {
         )
         let popStore = TestStore(initialState: settled) { WindowRoot() }
         await popStore.send(.requestPopDestination)
-        await popStore.receive({ action in
+        await popStore.receive { action in
             if case .popDestination = action {
                 true
             } else {
                 false
             }
-        }) {
+        } assert: {
             $0.destinationStack = []
         }
         await popStore.finish()
 
         let pathStore = TestStore(initialState: settled) { WindowRoot() }
         await pathStore.send(.requestPathChange(change))
-        await pathStore.receive({ action in
+        await pathStore.receive { action in
             if case .applyPathChange = action {
                 true
             } else {
                 false
             }
-        }) {
+        } assert: {
             $0.destinationStack = []
             $0.foodDetail = nil
         }
@@ -885,41 +885,41 @@ final class WindowTypedNavigationTests: XCTestCase {
             )
             let settledStore = TestStore(initialState: settled) { WindowRoot() }
             await settledStore.send(.requestDismissPresentation(presentationID))
-            await settledStore.receive({ action in
+            await settledStore.receive { action in
                 guard case let .dismissPresentation(id) = action else { return false }
                 return id == presentationID
-            }) {
+            } assert: {
                 $0.presentation = nil
                 $0.meals = nil
             }
             await settledStore.send(.requestPopDestination)
-            await settledStore.receive({ action in
+            await settledStore.receive { action in
                 if case .popDestination = action {
                     true
                 } else {
                     false
                 }
-            }) {
+            } assert: {
                 $0.destinationStack = []
             }
             await settledStore.send(.requestSelectTab(.library))
-            await settledStore.receive({ action in
+            await settledStore.receive { action in
                 guard case let .selectTab(tab) = action else { return false }
                 return tab == .library
-            }) {
+            } assert: {
                 $0.selectedTab = .library
             }
             await settledStore.finish()
 
             let pathStore = TestStore(initialState: settled) { WindowRoot() }
             await pathStore.send(.requestPathChange(change))
-            await pathStore.receive({ action in
+            await pathStore.receive { action in
                 if case .applyPathChange = action {
                     true
                 } else {
                     false
                 }
-            }) {
+            } assert: {
                 $0.destinationStack = []
                 $0.meals = nil
             }
@@ -946,10 +946,10 @@ final class WindowTypedNavigationTests: XCTestCase {
             WindowRoot()
         }
         await store.send(.requestDismissPresentation(presentationID))
-        await store.receive({ action in
+        await store.receive { action in
             guard case let .dismissPresentation(id) = action else { return false }
             return id == presentationID
-        }) {
+        } assert: {
             $0.presentation = nil
             $0.meals = nil
         }

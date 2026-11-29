@@ -150,7 +150,10 @@ public struct BarcodeScan: Sendable {
 
         case .createCustomFoodDraftSelected:
             guard case let .notFound(barcode) = state.lookup else { return .none }
-            return .send(.delegate(.createCustomFoodDraft(BarcodeCustomFoodDraft(barcode: barcode), generation: state.sessionGeneration)))
+            return .send(.delegate(.createCustomFoodDraft(
+                BarcodeCustomFoodDraft(barcode: barcode),
+                generation: state.sessionGeneration,
+            )))
 
         case .delegate:
             return .none
@@ -176,7 +179,11 @@ public struct BarcodeScan: Sendable {
                 } catch is CancellationError {
                     await send(.lookupResponse(requestID: requestID, barcode: barcode, .failure(.cancelled)))
                 } catch {
-                    await send(.lookupResponse(requestID: requestID, barcode: barcode, .failure(.server(error.localizedDescription))))
+                    await send(.lookupResponse(
+                        requestID: requestID,
+                        barcode: barcode,
+                        .failure(.server(error.localizedDescription)),
+                    ))
                 }
             }
             .cancellable(id: CancelID.lookup, cancelInFlight: true)

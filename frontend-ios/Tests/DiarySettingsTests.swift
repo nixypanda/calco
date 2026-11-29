@@ -101,22 +101,25 @@ final class DiarySettingsTests: XCTestCase {
 
     private func makeStore(
         state: DiarySettings.State,
-        fetchGoal: @escaping @Sendable (DiarySettings.RequestContext, LocalDiaryDate) async throws -> GoalSnapshot = { _, _ in
-            XCTFail("unexpected fetchGoal")
-            throw DiarySettingsServiceError.unknown
-        },
-        saveGoal: @escaping @Sendable (DiarySettings.RequestContext, SaveGoalRequest) async throws -> GoalSnapshot = { _, _ in
-            XCTFail("unexpected saveGoal")
-            throw DiarySettingsServiceError.unknown
-        },
+        fetchGoal: @escaping @Sendable (DiarySettings.RequestContext, LocalDiaryDate) async throws
+            -> GoalSnapshot = { _, _ in
+                XCTFail("unexpected fetchGoal")
+                throw DiarySettingsServiceError.unknown
+            },
+        saveGoal: @escaping @Sendable (DiarySettings.RequestContext, SaveGoalRequest) async throws
+            -> GoalSnapshot = { _, _ in
+                XCTFail("unexpected saveGoal")
+                throw DiarySettingsServiceError.unknown
+            },
         fetchPreferences: @escaping @Sendable (DiarySettings.RequestContext) async throws -> DiaryPreferences = { _ in
             XCTFail("unexpected fetchPreferences")
             throw DiarySettingsServiceError.unknown
         },
-        updatePreferences: @escaping @Sendable (DiarySettings.RequestContext, DiaryPreferences) async throws -> DiaryPreferences = { _, _ in
-            XCTFail("unexpected updatePreferences")
-            throw DiarySettingsServiceError.unknown
-        },
+        updatePreferences: @escaping @Sendable (DiarySettings.RequestContext, DiaryPreferences) async throws
+            -> DiaryPreferences = { _, _ in
+                XCTFail("unexpected updatePreferences")
+                throw DiarySettingsServiceError.unknown
+            },
     ) -> TestStore<DiarySettings.State, DiarySettings.Action> {
         TestStore(initialState: state) {
             DiarySettings()

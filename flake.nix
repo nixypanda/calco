@@ -77,8 +77,9 @@
               elmPackages.elm-review
               elmPackages.elm-test
 
-              # Native frontend formatting (Nick Lockwood's SwiftFormat)
+              # Native frontend formatting and linting
               swiftformat
+              swiftlint
 
               # Tools
               just

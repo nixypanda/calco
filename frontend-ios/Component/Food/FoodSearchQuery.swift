@@ -35,7 +35,13 @@ public struct FoodSearchQuery {
         case debouncing(requestID: UUID, query: String, scope: SearchScopeOption, previousResults: [FoodSearchResult])
         case loading(requestID: UUID, query: String, scope: SearchScopeOption, previousResults: [FoodSearchResult])
         case loaded(requestID: UUID, query: String, scope: SearchScopeOption, results: [FoodSearchResult])
-        case failed(requestID: UUID, query: String, scope: SearchScopeOption, message: String, previousResults: [FoodSearchResult])
+        case failed(
+            requestID: UUID,
+            query: String,
+            scope: SearchScopeOption,
+            message: String,
+            previousResults: [FoodSearchResult],
+        )
 
         public var query: String {
             switch self {
@@ -135,7 +141,12 @@ public struct FoodSearchQuery {
         case updateContext(date: LocalDiaryDate, mealSlot: MealSlot?)
         case selectResult(id: String)
         case searchDebounced(requestID: UUID, query: String, scope: SearchScopeOption)
-        case resultReceived(requestID: UUID, query: String, scope: SearchScopeOption, result: Result<[FoodSearchResult], FoodSearchServiceError>)
+        case resultReceived(
+            requestID: UUID,
+            query: String,
+            scope: SearchScopeOption,
+            result: Result<[FoodSearchResult], FoodSearchServiceError>,
+        )
         case delegate(Delegate)
     }
 
