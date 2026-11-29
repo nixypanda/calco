@@ -2,6 +2,7 @@
 
 This directory contains the active frontend. Also read the repository root
 `AGENTS.md` and `../docs/frontend.md` before changing frontend behavior.
+Use the [shared QA runbook](../docs/qa-runbook.md) for user-facing acceptance.
 
 ## Shape
 

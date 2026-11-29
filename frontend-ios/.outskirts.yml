@@ -1,0 +1,15 @@
+project: CalCo.xcodeproj
+schemes:
+  - CalCo-E2E
+format: json
+relative_results: true
+disable_update_check: true
+strict_index: true
+strict_index_coverage: true
+report_test_only: true
+# API payload fields and TCA state can be read by synthesized conformances.
+# Keep these conservatively rather than suggest behavior-changing deletions.
+retain_codable_properties: true
+retain_equatable_properties: true
+report_exclude:
+  - build/**
