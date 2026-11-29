@@ -535,7 +535,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                            calendarBefore, "Pull refresh changed the selected day.")
             XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
                 self.fetchCount() == preRefreshFetch + 1
-            }, "The authoritative fetch did not complete exactly once after release.")
+            }, "The authoritative fetch did not complete exactly once after release. "
+                + "marker=\(String(describing: fetchCount())) baseline=\(preRefreshFetch) "
+                + "fixture=\(String(describing: fixtureStateBackground()))")
             let settled = try fixtureState()
             XCTAssertEqual(try XCTUnwrap(fetchCount()), preRefreshFetch + 1,
                            "The final fetch count is not exactly one above baseline.")
@@ -1614,6 +1616,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard let element = pool.first else { return false }
         element.tap()
         return true
+    }
+
+    private func hittableCount(_ identifier: String) -> Int {
+        app.descendants(matching: .any).matching(identifier: identifier)
+            .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }.count
     }
 
     private func isTodaySelected() -> Bool {
@@ -3345,6 +3352,46 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(fetchCount()), prewriteCount + 1,
                        "The final fetch count is not exactly one above the pre-write count.")
         captureDiarySummaryVisual("diary-after-food-detail-log")
+    }
+
+    /// Management-host Meals must own its stack: opening it from the Library
+    /// hub stays on Meals, exposes exactly one root Back, and returning once
+    /// lands on the hub. Repeat the round trip to catch a stale path write-back
+    /// that only bounces on a later open.
+    func testLibraryMealsSingleBackAndNoBounceOnManagementHost() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
+        XCTAssertTrue(app.descendants(matching: .any)["library.meals"]
+            .waitForExistence(timeout: Timeout.normal), "The hub Meals link is missing.")
+
+        for round in 0 ..< 2 {
+            XCTAssertTrue(tap("library.meals"),
+                          "The Library Meals destination is not reachable (round \(round)).")
+            XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
+                .waitForExistence(timeout: Timeout.long), "The Meals list did not load.")
+
+            XCTAssertEqual(hittableCount("meals.library.back"), 1,
+                           "Meals must expose exactly one reachable Library Back (round \(round)).")
+            XCTAssertEqual(hittableCount("meals.close"), 0,
+                           "A management host must not also show Close (round \(round)).")
+            XCTAssertEqual(hittableCount("library.hub.back"), 0,
+                           "The hub Back must not survive under Meals (round \(round)).")
+
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                self.app.descendants(matching: .any)["meals.list"].exists
+                    && !self.app.descendants(matching: .any)["library.meals"].isHittable
+            }, "Opening Meals bounced back to the hub (round \(round)).")
+
+            XCTAssertTrue(tap("meals.library.back"),
+                          "The single Meals Back is not tappable (round \(round)).")
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                self.app.descendants(matching: .any)["library.meals"].isHittable
+                    && !self.app.descendants(matching: .any)["meals.list"].exists
+            }, "Meals Back did not return once to the hub (round \(round)). \(app.debugDescription)")
+            XCTAssertEqual(hittableCount("library.hub.back"), 0,
+                           "The hub root must not expose a Back of its own (round \(round)).")
+        }
     }
 
     func testMealsRecipeCreateIngredientEditDeleteMetadataOnly() throws {

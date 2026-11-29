@@ -103,7 +103,6 @@ final class AccountSettingsTests: XCTestCase {
             guard case let .keysReceived(context, keys) = action else { return false }
             return context == self.request(UUID(0)) && keys == [self.key]
         } assert: {
-            $0.keys = [self.key]
             $0.listPhase = .loaded([self.key])
             $0.activeListRequestID = nil
             $0.isUncertainRefresh = false
@@ -114,7 +113,6 @@ final class AccountSettingsTests: XCTestCase {
     func testAccountUncertainCreateMetadataFailureKeepsFormAndRetriesOnlyMetadata() async {
         let createCalls = LockIsolated(0)
         var initial = state
-        initial.keys = [key]
         initial.listPhase = .loaded([key])
         initial.isCreatePresented = true
         initial.draftName = "CI"
@@ -218,7 +216,6 @@ final class AccountSettingsTests: XCTestCase {
             $0.isSecretObscured = false
             $0.copyState = .idle
             $0.createState = .created
-            $0.keys = [self.created.key]
             $0.listPhase = .loaded([self.created.key])
             $0.listNotice = nil
         }
@@ -262,7 +259,6 @@ final class AccountSettingsTests: XCTestCase {
             $0.isSecretObscured = false
             $0.copyState = .idle
             $0.createState = .created
-            $0.keys = [self.created.key]
             $0.listPhase = .loaded([self.created.key])
             $0.listNotice = nil
         }
@@ -296,7 +292,6 @@ final class AccountSettingsTests: XCTestCase {
             $0.isSecretObscured = false
             $0.copyState = .idle
             $0.createState = .created
-            $0.keys = [self.created.key]
             $0.listPhase = .loaded([self.created.key])
             $0.listNotice = nil
         }
@@ -336,8 +331,7 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeCreateRequestID = nil
             $0.isSecretObscured = false
             $0.copyState = .idle
-            $0.keys = [self.created.key]
-            $0.listPhase = .loaded([self.created.key])
+            $0.listPhase = .loaded([self.created.key, self.key])
             $0.listNotice = nil
         }
         XCTAssertEqual(createCalls.value, 1)
@@ -370,7 +364,6 @@ final class AccountSettingsTests: XCTestCase {
             $0.isSecretObscured = true
             $0.copyState = .idle
             $0.createState = .created
-            $0.keys = [self.created.key]
             $0.listPhase = .loaded([self.created.key])
             $0.listNotice = nil
         }
@@ -411,7 +404,6 @@ final class AccountSettingsTests: XCTestCase {
         let receipt = APIKeyClipboardReceipt(changeCount: 9)
         let cleared = LockIsolated<[APIKeyClipboardReceipt]>([])
         var initial = state
-        initial.keys = [key]
         initial.listPhase = .loaded([key])
         initial.createdKey = created
         initial.clipboardReceipt = receipt
@@ -429,7 +421,6 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeRevokeRequestID = nil
             $0.hasLoaded = false
             $0.sessionExpired = false
-            $0.keys = []
             $0.listPhase = .idle
             $0.listNotice = nil
             $0.isCreatePresented = false
@@ -487,7 +478,6 @@ final class AccountSettingsTests: XCTestCase {
             $0.isSecretObscured = false
             $0.copyState = .idle
             $0.createState = .created
-            $0.keys = [created.key]
             $0.listPhase = .loaded([created.key])
             $0.listNotice = nil
         }
@@ -526,7 +516,6 @@ final class AccountSettingsTests: XCTestCase {
     func testAccountRevokeRequiresExplicitConfirmation() async {
         let revokeCalls = LockIsolated<[String]>([])
         var initial = state
-        initial.keys = [key]
         initial.listPhase = .loaded([key])
         let store = TestStore(initialState: initial) {
             SettingsApiKeys()
@@ -555,7 +544,6 @@ final class AccountSettingsTests: XCTestCase {
             guard case let .revokeReceived(context, id) = action else { return false }
             return context == self.request(UUID(0)) && id == self.key.id
         } assert: {
-            $0.keys = []
             $0.listPhase = .loaded([])
             $0.listNotice = nil
             $0.revokingKeyID = nil
@@ -568,7 +556,6 @@ final class AccountSettingsTests: XCTestCase {
 
     func testAccountRevokeFailureKeepsKeyAndShowsError() async {
         var initial = state
-        initial.keys = [key]
         initial.listPhase = .loaded([key])
         initial.revokeTarget = key
         let store = TestStore(initialState: initial) {
@@ -597,17 +584,19 @@ final class AccountSettingsTests: XCTestCase {
 
     func testAccountActiveKeyLimitCountsOnlyUnexpiredKeys() {
         var initial = state
-        initial.keys = (0 ..< 10).map { index in
+        let keys = (0 ..< 10).map { index in
             APIKey(id: "key-\(index)", name: "Key \(index)", tokenHint: "abcd",
                    scope: .read, createdAt: "2026-11-01T00:00:00Z")
         }
-        initial.listPhase = .loaded(initial.keys)
+        initial.listPhase = .loaded(keys)
         XCTAssertTrue(initial.hasReachedActiveKeyLimit)
 
+        var withExpiredKeys = keys
+        withExpiredKeys[0] = APIKey(id: "expired", name: "Expired", tokenHint: "abcd",
+                                    scope: .read, createdAt: "2026-11-01T00:00:00Z",
+                                    expiresAt: "2020-01-01T00:00:00Z")
         var withExpired = initial
-        withExpired.keys[0] = APIKey(id: "expired", name: "Expired", tokenHint: "abcd",
-                                     scope: .read, createdAt: "2026-11-01T00:00:00Z",
-                                     expiresAt: "2020-01-01T00:00:00Z")
+        withExpired.listPhase = .loaded(withExpiredKeys)
         XCTAssertFalse(withExpired.hasReachedActiveKeyLimit)
     }
 

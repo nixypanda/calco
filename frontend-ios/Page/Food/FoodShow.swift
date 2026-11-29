@@ -301,27 +301,27 @@ public struct FoodShow {
         public var isRetryBlocked: @Sendable (String) -> Bool
         public var isLiveSubmission: @Sendable (String) -> Bool
         public var revisionUpdates: @Sendable () -> AsyncStream<Void>
+        @MainActor
         public static func live(store: LogSubmissionStore) -> Self {
-            let journal = UncheckedJournal(store: store)
-            return Self(
+            Self(
                 unresolved: { account, foodID, date in
                     MainActor.assumeIsolated {
-                        journal.store.unresolved(accountID: account, foodID: foodID, date: date)
+                        store.unresolved(accountID: account, foodID: foodID, date: date)
                     }
                 },
                 entry: { id, account in
                     MainActor.assumeIsolated {
-                        journal.store.entry(id: id, accountID: account)
+                        store.entry(id: id, accountID: account)
                     }
                 },
                 requireEntry: { id, account in
                     try MainActor.assumeIsolated {
-                        try journal.store.requireEntry(id: id, accountID: account)
+                        try store.requireEntry(id: id, accountID: account)
                     }
                 },
                 reserve: { account, name, draft, request, body in
                     try MainActor.assumeIsolated {
-                        try journal.store.reserve(
+                        try store.reserve(
                             accountID: account,
                             foodName: name,
                             draft: draft,
@@ -332,12 +332,12 @@ public struct FoodShow {
                 },
                 markInFlight: { id, account in
                     try MainActor.assumeIsolated {
-                        try journal.store.markInFlight(id: id, accountID: account)
+                        try store.markInFlight(id: id, accountID: account)
                     }
                 },
                 markUncertain: { id, account, status, message, retryAfter in
                     try MainActor.assumeIsolated {
-                        try journal.store.markUncertain(
+                        try store.markUncertain(
                             id: id,
                             accountID: account,
                             status: status,
@@ -348,7 +348,7 @@ public struct FoodShow {
                 },
                 markSucceeded: { id, account, logID, date, slot, replayed in
                     try MainActor.assumeIsolated {
-                        try journal.store.markSucceeded(
+                        try store.markSucceeded(
                             id: id,
                             accountID: account,
                             logID: logID,
@@ -360,7 +360,7 @@ public struct FoodShow {
                 },
                 markRejected: { id, account, status, message in
                     try MainActor.assumeIsolated {
-                        try journal.store.markRejected(
+                        try store.markRejected(
                             id: id,
                             accountID: account,
                             status: status,
@@ -370,24 +370,24 @@ public struct FoodShow {
                 },
                 markConflicted: { id, account, message in
                     try MainActor.assumeIsolated {
-                        try journal.store.markConflicted(id: id, accountID: account, message: message)
+                        try store.markConflicted(id: id, accountID: account, message: message)
                     }
                 },
                 remove: { id, account in
                     try MainActor.assumeIsolated {
-                        try journal.store.remove(id: id, accountID: account)
+                        try store.remove(id: id, accountID: account)
                     }
                 },
                 isRetryBlocked: { id in
-                    MainActor.assumeIsolated { journal.store.isRetryBlocked(id: id) }
+                    MainActor.assumeIsolated { store.isRetryBlocked(id: id) }
                 },
                 isLiveSubmission: { id in
-                    MainActor.assumeIsolated { journal.store.isLiveSubmission(id: id) }
+                    MainActor.assumeIsolated { store.isLiveSubmission(id: id) }
                 },
                 revisionUpdates: {
                     AsyncStream<Void> { continuation in
                         let task = Task { @MainActor in
-                            for await _ in journal.store.$revision.values.dropFirst() {
+                            for await _ in store.$revision.values.dropFirst() {
                                 continuation.yield(())
                             }
                         }
@@ -1175,13 +1175,6 @@ public struct FoodShow {
         case .bodyTooLarge: String(localized: "foodDetail.error.notesTooLong")
         case .invalidKey, .invalidItem, .encoding: String(localized: "foodDetail.error.saveFailed")
         }
-    }
-}
-
-private final class UncheckedJournal: @unchecked Sendable {
-    let store: LogSubmissionStore
-    init(store: LogSubmissionStore) {
-        self.store = store
     }
 }
 

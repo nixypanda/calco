@@ -58,7 +58,7 @@ final class NativeWindowRuntime: ObservableObject {
         let editorContextIsCurrent: @MainActor @Sendable (FoodLogEntry.RequestContext) -> Bool = { context in
             isCurrentSession(context.accountID, context.generation)
         }
-        let submit: LogSubmissionHandler = { drafts, names, summary, completion in
+        let submit: LogSubmissionHandler = { drafts, completion in
             Task { @MainActor in
                 guard let accountID = currentAccountID() else {
                     completion(.failure(.unauthorized))
@@ -66,9 +66,7 @@ final class NativeWindowRuntime: ObservableObject {
                 }
                 let result = await submissionService.submit(
                     accountID: accountID,
-                    summary: summary,
                     drafts: drafts,
-                    itemNames: names,
                 )
                 completion(result)
             }
@@ -122,12 +120,12 @@ final class NativeWindowRuntime: ObservableObject {
                 isCurrentGeneration: isCurrentGeneration,
             )
             $0.diaryLatestSubmissionClient = DiaryLatest
-                .SubmissionClient { drafts, names, summary, expectedGeneration in
+                .SubmissionClient { drafts, expectedGeneration in
                     guard await MainActor.run(body: { isCurrentGeneration(expectedGeneration) }) else {
                         return .failure(.unauthorized)
                     }
                     return await withCheckedContinuation { continuation in
-                        submit(drafts, names, summary) { result in
+                        submit(drafts) { result in
                             continuation.resume(returning: result)
                         }
                     }
@@ -181,7 +179,7 @@ final class NativeWindowRuntime: ObservableObject {
 
             let libraryService = CalCoLibraryServiceAdapter(client: sessionAuthority.client)
             let libraryLogClient = LibraryLogClient(
-                submit: { drafts, names, summary, accountID, generation, completion in
+                submit: { drafts, accountID, generation, completion in
                     Task { @MainActor in
                         guard isCurrentSession(accountID, generation) else {
                             completion(.failure(.unauthorized))
@@ -189,9 +187,7 @@ final class NativeWindowRuntime: ObservableObject {
                         }
                         let result = await submissionService.submit(
                             accountID: accountID,
-                            summary: summary,
                             drafts: drafts,
-                            itemNames: names,
                             generation: generation,
                         )
                         completion(result)

@@ -251,7 +251,7 @@ public struct MealList {
                 state.pendingSubmissionID = requestID
                 state.quickAddState = .submitting(mealID: mealID)
                 return .run { send in
-                    let result = await client.submitDraft(drafts, [meal.name], meal.name, request)
+                    let result = await client.submitDraft(drafts, request)
                     guard await Self.isCurrent(request, client: client) else { return }
                     let payload = MealsLoggedPayload(
                         requestID: requestID,

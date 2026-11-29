@@ -60,16 +60,6 @@ public protocol MealsServicing: Sendable {
     ) async throws -> NutritionQuantity?
 }
 
-public extension MealsServicing {
-    func lastUsedPortion(
-        forMealID _: String,
-        date _: LocalDiaryDate,
-        mealSlot _: MealSlot?,
-    ) async throws -> NutritionQuantity? {
-        nil
-    }
-}
-
 func mealServiceMessage(_ error: Error) -> String {
     guard let error = error as? MealServiceError else {
         return String(localized: "meals.error.server")

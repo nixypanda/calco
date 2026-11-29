@@ -31,6 +31,9 @@ public struct FoodLogCreateAdHoc {
         public var savedFoodIntentID: String?
         public var isDirty = false
         public var pendingReview: AdHocReview?
+        /// Alert presentation is separate from confirmation authority: SwiftUI
+        /// may clear the binding before (or after) the captured confirm action.
+        public var isReviewAlertPresented = false
         public var hasAttemptedReview = false
         public var loadRequestID: UUID?
 
@@ -54,6 +57,9 @@ public struct FoodLogCreateAdHoc {
         /// Accepted confirmations are single-use even if the same captured
         /// action is delivered again after a failure or completion.
         public var confirmedReviewID: String?
+        /// An explicit Cancel permanently revokes the captured review, so a
+        /// confirm action already in flight cannot revive it.
+        public var cancelledReviewID: String?
 
         public var activeWriteRequestID: UUID?
         public var activeWriteGeneration: UInt64?
@@ -358,10 +364,17 @@ public struct FoodLogCreateAdHoc {
             case .reviewRequested:
                 return requestReview(&state)
             case .reviewBindingCleared:
-                state.pendingReview = nil
+                // Hiding the alert never changes the confirmation decision.
+                // `pendingReview` stays authoritative until Confirm or Cancel
+                // settles it, so binding/callback order cannot matter.
+                state.isReviewAlertPresented = false
                 return .none
             case .reviewCancelled:
+                if let review = state.pendingReview {
+                    state.cancelledReviewID = review.id
+                }
                 state.pendingReview = nil
+                state.isReviewAlertPresented = false
                 state.latestIssuedReviewID = nil
                 state.latestIssuedReview = nil
                 state.latestIssuedReviewContext = nil
@@ -375,7 +388,8 @@ public struct FoodLogCreateAdHoc {
                       state.latestIssuedReviewContext.map({ $0 == context }) == true,
                       context == state.requestContext,
                       state.confirmedReviewID != review.id,
-                      state.pendingReview.map({ $0 == review }) ?? true else { return .none }
+                      state.pendingReview == review,
+                      state.cancelledReviewID != review.id else { return .none }
 
                 let customFood: CustomFoodWriteRequest?
                 let logIntent: SavedFoodLogIntent?
@@ -395,6 +409,7 @@ public struct FoodLogCreateAdHoc {
                 }
 
                 state.pendingReview = nil
+                state.isReviewAlertPresented = false
                 state.formError = nil
                 state.confirmedReviewID = review.id
                 let requestID = uuid()
@@ -408,7 +423,6 @@ public struct FoodLogCreateAdHoc {
                         requestID: requestID,
                         intentID: review.id,
                         draft: review.draft,
-                        name: review.name,
                         context: context,
                     )
                 case .saveAndLog:
@@ -611,6 +625,9 @@ public struct FoodLogCreateAdHoc {
         state.latestIssuedReview = review
         state.latestIssuedReviewContext = state.requestContext
         state.pendingReview = review
+        state.isReviewAlertPresented = true
+        state.confirmedReviewID = nil
+        state.cancelledReviewID = nil
         return .none
     }
 
@@ -618,7 +635,6 @@ public struct FoodLogCreateAdHoc {
         requestID: UUID,
         intentID: String,
         draft: LogSubmissionDraft,
-        name: String,
         context: RequestContext,
     ) -> Effect<Action> {
         let log = client.log
@@ -629,7 +645,7 @@ public struct FoodLogCreateAdHoc {
         let drafts = [draft]
         return .run { send in
             let result = await log.submitAsync(
-                drafts: drafts, names: [name], summary: name,
+                drafts: drafts,
                 accountID: accountID, generation: generation,
             )
             await send(.adHocCompleted(
@@ -658,10 +674,9 @@ public struct FoodLogCreateAdHoc {
         let context = state.requestContext
         let draft = intent.logSubmissionDraft(productID: foodID)
         let drafts = [draft]
-        let name = state.savedFoodName ?? foodID
         return .run { send in
             let result = await log.submitAsync(
-                drafts: drafts, names: [name], summary: name,
+                drafts: drafts,
                 accountID: accountID, generation: generation,
             )
             await send(.savedLogCompleted(
@@ -886,7 +901,7 @@ private enum AdHocLogClientKey: DependencyKey {
         units: { _ in [] },
         create: { _, _ in throw CustomFoodServiceError.failed("unimplemented") },
         log: LibraryLogClient(
-            submit: { _, _, _, _, _, completion in
+            submit: { _, _, _, completion in
                 completion(.failure(.failed(String(localized: "library.submission.unavailable"))))
             },
             isCurrentOwner: { _, _ in false },
@@ -917,7 +932,7 @@ public extension FoodLogCreateAdHoc {
             .navigationTitle(String(localized: "library.adHoc.title"))
             .onAppear { store.send(.load) }
             .alert(String(localized: "library.adHoc.review.title"), isPresented: .init(
-                get: { store.pendingReview != nil },
+                get: { store.isReviewAlertPresented },
                 set: {
                     if !$0 {
                         store.send(.reviewBindingCleared)
@@ -931,7 +946,6 @@ public extension FoodLogCreateAdHoc {
                     let capturedReview = review
                     let capturedContext = context
                     Button(String(localized: "library.adHoc.review.confirm")) {
-                        store.send(.reviewBindingCleared)
                         store.send(.reviewConfirmed(review: capturedReview, context: capturedContext))
                     }
                     .accessibilityIdentifier("library.adHoc.review.confirm")

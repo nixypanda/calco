@@ -1397,10 +1397,10 @@ public extension DiarySettings {
                     .accessibilityIdentifier("settings.goals.reconcile")
                 } else {
                     Button {
-                        focusedField = nil
-                        Task { @MainActor in
-                            await store.send(.saveGoals).finish()
-                        }
+                        // Text fields commit each edit through `goalFieldChanged`,
+                        // so the reducer already holds the typed values. Sending
+                        // directly avoids depending on focus-loss or task order.
+                        store.send(.saveGoals)
                     } label: {
                         saveButtonLabel(
                             title: String(localized: "settings.goals.save"),
@@ -1515,7 +1515,7 @@ public extension DiarySettings {
                 .accessibilityIdentifier("settings.slots.reconcile")
             } else {
                 Button {
-                    Task { await store.send(.savePreferences).finish() }
+                    store.send(.savePreferences)
                 } label: {
                     saveButtonLabel(
                         title: String(localized: "settings.slots.save"),

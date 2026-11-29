@@ -2,8 +2,6 @@ import Foundation
 
 public typealias LogSubmissionHandler = (
     _ drafts: [LogSubmissionDraft],
-    _ itemNames: [String],
-    _ summary: String,
     _ completion: @escaping (LogSubmissionServiceResult) -> Void,
 ) -> Void
 
@@ -118,10 +116,7 @@ final class LogSubmissionService {
 
     func submit(
         accountID: String,
-        summary _: String,
         drafts: [LogSubmissionDraft],
-        itemNames _: [String] = [],
-        baseURL _: URL? = nil,
         generation: UInt64? = nil,
     ) async -> LogSubmissionServiceResult {
         guard Self.contextIsCurrent(

@@ -35,7 +35,13 @@ public struct SettingsApiKeys {
         public let accountID: String
         public let generation: UInt64
 
-        public var keys: [APIKey] = []
+        /// `listPhase` is the only owner of the displayed keys. Deriving `keys`
+        /// from it means a successful revoke removes the row in one mutation,
+        /// with no second array to synchronize.
+        public var keys: [APIKey] {
+            listPhase.keys
+        }
+
         public var listPhase: APIKeyListPhase = .idle
         public var listNotice: String?
 
@@ -243,7 +249,6 @@ public struct SettingsApiKeys {
                 guard Self.isAuthorized(state, request: request),
                       state.activeListRequestID == request.requestID else { return .none }
                 state.activeListRequestID = nil
-                state.keys = keys
                 state.listPhase = .loaded(keys)
                 state.listNotice = nil
                 state.isUncertainRefresh = false
@@ -355,12 +360,13 @@ public struct SettingsApiKeys {
                 state.isSecretObscured = !state.isSceneActive
                 state.copyState = .idle
                 state.createState = .created
-                if let index = state.keys.firstIndex(where: { $0.id == created.key.id }) {
-                    state.keys[index] = created.key
+                var displayedKeys = state.keys
+                if let index = displayedKeys.firstIndex(where: { $0.id == created.key.id }) {
+                    displayedKeys[index] = created.key
                 } else {
-                    state.keys.insert(created.key, at: 0)
+                    displayedKeys.insert(created.key, at: 0)
                 }
-                state.listPhase = .loaded(state.keys)
+                state.listPhase = .loaded(displayedKeys)
                 state.listNotice = nil
                 return .none
 
@@ -460,11 +466,8 @@ public struct SettingsApiKeys {
                 guard Self.isAuthorized(state, request: request),
                       state.activeRevokeRequestID == request.requestID else { return .none }
                 state.activeRevokeRequestID = nil
-                state.keys.removeAll { $0.id == id }
-                // The list view renders `listPhase`, not `keys`. Keep the
-                // displayed phase in sync on revoke success exactly as
-                // `createReceived` does, or the revoked row stays on screen.
-                state.listPhase = .loaded(state.keys)
+                let remainingKeys = state.keys.filter { $0.id != id }
+                state.listPhase = .loaded(remainingKeys)
                 state.listNotice = nil
                 state.revokingKeyID = nil
                 state.revokeState = .idle
@@ -533,8 +536,8 @@ public struct SettingsApiKeys {
         guard !state.sessionExpired else { return .none }
         let request = state.requestContext(requestID: uuid())
         state.activeListRequestID = request.requestID
-        let hadKeys = !state.keys.isEmpty
-        state.listPhase = hadKeys ? .refreshing(previous: state.keys) : .loading
+        let displayedKeys = state.keys
+        state.listPhase = displayedKeys.isEmpty ? .loading : .refreshing(previous: displayedKeys)
         return .run { send in
             do {
                 let keys = try await client.listKeys(request)
@@ -598,7 +601,6 @@ public struct SettingsApiKeys {
         state.activeRevokeRequestID = nil
         let message = String(localized: "diary.error.sessionExpired")
         clearOwnedClipboardSecret(&state, client: client)
-        state.keys = []
         state.listPhase = .failed(message)
         state.listNotice = nil
         state.isCreatePresented = false
@@ -617,7 +619,6 @@ public struct SettingsApiKeys {
         state.activeRevokeRequestID = nil
         state.hasLoaded = false
         state.sessionExpired = false
-        state.keys = []
         state.listPhase = .idle
         state.listNotice = nil
         state.isCreatePresented = false

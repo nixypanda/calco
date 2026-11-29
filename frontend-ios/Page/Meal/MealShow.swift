@@ -252,9 +252,26 @@ public struct MealShow {
                 let unitsRequest = state.context.requestContext(requestID: uuid())
                 return .run { send in
                     do {
-                        async let mealTask = client.getMeal(mealID, request)
                         async let unitsTask = client.fetchUnits(unitsRequest)
-                        let meal = try await mealTask
+                        let meal: Meal
+                        do {
+                            meal = try await client.getMeal(mealID, request)
+                        } catch {
+                            guard isMissingComponentsMealError(error) else { throw error }
+                            let meals = try await client.listMeals(request)
+                            guard let found = meals.first(where: { $0.id == mealID }) else { throw error }
+                            meal = Meal(
+                                id: found.id,
+                                name: found.name,
+                                notes: found.notes,
+                                totalQuantity: found.totalQuantity,
+                                nutritionSummary: found.nutritionSummary,
+                                components: found.components,
+                                hasMissingComponents: true,
+                                createdAt: found.createdAt,
+                                updatedAt: found.updatedAt,
+                            )
+                        }
                         let units = try? await unitsTask
                         guard await Self.isCurrent(request, client: client) else { return }
                         await send(.mealReceived(
@@ -460,7 +477,7 @@ public struct MealShow {
                 let drafts = [draft]
                 state.pendingSubmissionID = requestID
                 return .run { send in
-                    let result = await client.submitDraft(drafts, [meal.name], meal.name, request)
+                    let result = await client.submitDraft(drafts, request)
                     guard await Self.isCurrent(request, client: client) else { return }
                     let payload = MealsLoggedPayload(
                         requestID: requestID,

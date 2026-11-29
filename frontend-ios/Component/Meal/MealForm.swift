@@ -353,7 +353,25 @@ public struct MealForm {
                         ))
                     case let .edit(id):
                         do {
-                            let meal = try await client.getMeal(id, request)
+                            let meal: Meal
+                            do {
+                                meal = try await client.getMeal(id, request)
+                            } catch {
+                                guard isMissingComponentsMealError(error) else { throw error }
+                                let meals = try await client.listMeals(request)
+                                guard let found = meals.first(where: { $0.id == id }) else { throw error }
+                                meal = Meal(
+                                    id: found.id,
+                                    name: found.name,
+                                    notes: found.notes,
+                                    totalQuantity: found.totalQuantity,
+                                    nutritionSummary: found.nutritionSummary,
+                                    components: found.components,
+                                    hasMissingComponents: true,
+                                    createdAt: found.createdAt,
+                                    updatedAt: found.updatedAt,
+                                )
+                            }
                             guard await Self.isCurrent(request, client: client) else { return }
                             await send(.mealReceived(
                                 context: request, token: token, meal: meal,

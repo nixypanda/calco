@@ -7,7 +7,7 @@ struct CalCoMealsServiceAdapter: MealsServicing {
         do {
             return try await client.listMeals()
         } catch {
-            throw Self.map(error)
+            throw Self.map(error, allowLegacyMissingComponents: true)
         }
     }
 
@@ -15,7 +15,7 @@ struct CalCoMealsServiceAdapter: MealsServicing {
         do {
             return try await client.getMeal(id: id)
         } catch {
-            throw Self.map(error)
+            throw Self.map(error, allowLegacyMissingComponents: true)
         }
     }
 
@@ -55,7 +55,7 @@ struct CalCoMealsServiceAdapter: MealsServicing {
                 unit: unit,
             )
         } catch {
-            throw Self.map(error)
+            throw Self.map(error, allowLegacyMissingComponents: true)
         }
     }
 
@@ -121,7 +121,10 @@ struct CalCoMealsServiceAdapter: MealsServicing {
         }
     }
 
-    static func map(_ error: Error) -> MealServiceError {
+    static func map(
+        _ error: Error,
+        allowLegacyMissingComponents: Bool = false,
+    ) -> MealServiceError {
         if let serviceError = error as? MealServiceError {
             return serviceError
         }
@@ -150,9 +153,19 @@ struct CalCoMealsServiceAdapter: MealsServicing {
             case 403:
                 return .forbidden(message)
             case 404:
-                return Self.isMissingComponentMessage(message)
-                    ? .missingComponents(message)
-                    : .notFound(message)
+                if payload.code == "missing_components" {
+                    return .missingComponents(message)
+                }
+                // Legacy servers (pre-structured error) return code "not_found"
+                // with the catalog's exact "product <uuid> not found" message.
+                // Only degraded-recipe read paths may use this fallback.
+                if allowLegacyMissingComponents,
+                   payload.code == "not_found",
+                   Self.isLegacyMissingComponentMessage(message)
+                {
+                    return .missingComponents(message)
+                }
+                return .notFound(message)
             case 409 where payload.code == "missing_components":
                 return .missingComponents(message)
             case 429:
@@ -165,13 +178,21 @@ struct CalCoMealsServiceAdapter: MealsServicing {
         }
     }
 
+    /// Matches only the exact legacy catalog message shape emitted by old
+    /// servers for a missing meal component product: "product <uuid> not found".
+    /// Broad "contains product/not found" sniffing is intentionally avoided.
+    private static func isLegacyMissingComponentMessage(_ message: String) -> Bool {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowercased = trimmed.lowercased()
+        guard lowercased.hasPrefix("product "), lowercased.hasSuffix(" not found") else {
+            return false
+        }
+        let middle = trimmed.dropFirst("product ".count).dropLast(" not found".count)
+        return UUID(uuidString: String(middle)) != nil
+    }
+
     private static func nonEmpty(_ value: String) -> String? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
-    }
-
-    private static func isMissingComponentMessage(_ message: String) -> Bool {
-        let lowercased = message.lowercased()
-        return lowercased.contains("product") && lowercased.contains("not found")
     }
 }

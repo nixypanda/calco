@@ -51,7 +51,7 @@ final class SafetyRepairRegressionTests: XCTestCase {
                 units: { _ in [ProductUnit(code: "g", name: "Gram", kind: "mass")] },
                 create: { _, _ in "new-food" },
                 log: LibraryLogClient(
-                    submit: { _, _, _, _, _, completion in completion(.success([])) },
+                    submit: { _, _, _, completion in completion(.success([])) },
                     isCurrentOwner: { _, _ in true },
                 ),
                 timeZoneIdentifier: { "Asia/Kolkata" },

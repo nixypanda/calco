@@ -60,6 +60,9 @@ struct LibraryHub: View {
         }
     }
 
+    /// Explicit Back out of Meals management only. The Foods route keeps its
+    /// native system Back (handled by `path`); this exists because management
+    /// Meals owns the only stack and has no host-native Back to inherit.
     private func libraryBack() {
         store.send(.requestPathChange(WindowPathChange(
             tab: .library,
@@ -133,17 +136,21 @@ struct LibraryHub: View {
     }
 
     private var path: Binding<[LibraryRoute]> {
-        Binding(
+        // Capture the hub route this binding was created for. When Meals
+        // management replaces the hub stack, SwiftUI writes `[]` back through
+        // the OLD binding; its captured hub no longer matches state, so the
+        // teardown write is dropped instead of popping [.meals] and bouncing
+        // back to the hub on iPad. A live Foods route still accepts its native
+        // Back because its captured hub is still current.
+        let mountedHub = store.libraryHubPath
+        return Binding(
             get: {
                 store.libraryHubPath.map(LibraryRoute.hub)
                     + (store.selectedTab == .library ? store.destinationStack.map(LibraryRoute.global) : [])
             },
             set: { desired in
-                guard store.libraryHubPath != [.meals] else {
-                    libraryNavigationLogger.notice("path setter ignored inactive hub teardown")
-                    return
-                }
-                guard store.selectedTab == .library else { return }
+                guard store.selectedTab == .library,
+                      store.libraryHubPath == mountedHub else { return }
                 let current = store.libraryHubPath.map(LibraryRoute.hub)
                     + store.destinationStack.map(LibraryRoute.global)
                 if current.isEmpty, desired.count == 1, case let .hub(hub) = desired[0] {

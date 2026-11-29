@@ -100,7 +100,7 @@ final class MealsTests: XCTestCase {
             searchProducts: { _, _ in [] },
             fetchProduct: { id, _ in MealProduct(id: id, name: "Base") },
             lastUsedPortion: { _, _, _, _ in nil },
-            submitDraft: { _, _, _, _ in .success([]) },
+            submitDraft: { _, _ in .success([]) },
             isCurrentSession: { _, _ in true },
         )
     }
@@ -304,7 +304,7 @@ final class MealsTests: XCTestCase {
     func testMealsFlowQuickAddKeepsDismissalBlockedUntilFanout() async throws {
         let gate = MealsCreateGate()
         var client = makeClient()
-        client.submitDraft = { _, _, _, _ in
+        client.submitDraft = { _, _ in
             await gate.markEntered()
             await gate.wait()
             return .success([])

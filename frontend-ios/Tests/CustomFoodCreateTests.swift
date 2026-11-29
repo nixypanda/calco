@@ -52,7 +52,7 @@ final class CustomFoodCreateTests: XCTestCase {
                 units: { _ in [] },
                 create: { _, _ in "food-1" },
                 log: LibraryLogClient(
-                    submit: { _, _, _, _, _, completion in
+                    submit: { _, _, _, completion in
                         completion(.failure(.failed("unused")))
                     },
                     isCurrentOwner: { _, _ in false },

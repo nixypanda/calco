@@ -51,8 +51,6 @@ public struct DiaryLatest {
     public struct SubmissionClient: Sendable {
         public var submit: @MainActor @Sendable (
             [LogSubmissionDraft],
-            [String],
-            String,
             UInt64,
         ) async -> LogSubmissionServiceResult
     }
@@ -566,8 +564,6 @@ public struct DiaryLatest {
         }
 
         let requestID = uuid()
-        let itemNames = review.items.map(\.title)
-        let summary = LogSubmissionSummary.text(for: drafts, names: itemNames)
         let generation = state.sessionGeneration
 
         state.copyRequest = CopyRequest(
@@ -589,7 +585,7 @@ public struct DiaryLatest {
 
         let client = diaryLatestSubmissionClient
         return .run { send in
-            let result = await client.submit(drafts, itemNames, summary, generation)
+            let result = await client.submit(drafts, generation)
             await send(.submitCompleted(requestID: requestID, generation: generation, result: result))
         }
     }
@@ -848,11 +844,11 @@ private enum DiaryLatestClientKey: DependencyKey {
 }
 
 private enum DiaryLatestSubmissionClientKey: DependencyKey {
-    static let liveValue: DiaryLatest.SubmissionClient = .init { _, _, _, _ in
+    static let liveValue: DiaryLatest.SubmissionClient = .init { _, _ in
         .failure(.failed(String(localized: "diary.error.generic")))
     }
 
-    static let testValue: DiaryLatest.SubmissionClient = .init { _, _, _, _ in
+    static let testValue: DiaryLatest.SubmissionClient = .init { _, _ in
         .failure(.failed(String(localized: "diary.error.generic")))
     }
 }

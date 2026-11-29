@@ -282,11 +282,65 @@ public struct WindowRoot {
 
     /// Hard navigation guard for the Meals sheet. Only an in-flight *write*
     /// blocks removal: list quick-add, detail log/delete, and editor save all
-    /// still owe a Diary fanout. A dirty editor is intentionally NOT included —
-    /// it keeps its own discard confirmation in the editor view, so navigation
-    /// must offer "discard" rather than being rejected forever.
+    /// still owe a Diary fanout.
     private static func isMealsBusy(_ meals: MealFlow.State?) -> Bool {
         meals?.isWriteInFlight == true
+    }
+
+    /// A dirty Meals editor owns its own discard confirmation. The parent must
+    /// not dismantle it behind that dialog: reject the navigation and let the
+    /// user confirm discard in the editor, then retry. The `path` check keeps a
+    /// stale dirty latch from blocking unrelated navigation after the editor
+    /// has already left the stack.
+    private static func isDirtyMealsEditorMounted(_ meals: MealFlow.State?) -> Bool {
+        guard let meals, meals.hasDirtyEditor else { return false }
+        for entry in meals.path {
+            if case .editor = entry {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isMealsPresentation(_ presentation: WindowPresentation?) -> Bool {
+        if case .meals = presentation {
+            return true
+        }
+        return false
+    }
+
+    private static func stackContainsMeals(_ destinations: [WindowDestination]) -> Bool {
+        destinations.contains { destination in
+            switch destination {
+            case .meals, .mealDetail, .mealEditor: true
+            default: false
+            }
+        }
+    }
+
+    /// True only when the proposed navigation would remove the Meals host:
+    /// the Library hub leaves management mode, or a pushed Meals destination
+    /// is in the removed suffix. Unrelated pops and tab changes stay allowed.
+    private static func navigationDismantlesMeals(
+        tabChangeTo tab: WindowTab,
+        from state: State,
+    ) -> Bool {
+        guard tab != state.selectedTab else { return false }
+        return isMealsPresentation(state.presentation) || stackContainsMeals(state.destinationStack)
+    }
+
+    private static func pathChangeDismantlesMeals(
+        _ change: WindowPathChange,
+        in _: State,
+    ) -> Bool {
+        if change.tab == .library,
+           change.expectedHub.contains(.meals),
+           !change.desiredHub.contains(.meals)
+        {
+            return true
+        }
+        let removed = change.expected.dropFirst(change.desired.count)
+        return stackContainsMeals(Array(removed))
     }
 
     private func reduceCore(_ state: inout State, action: Action) -> Effect<Action> {
@@ -528,6 +582,11 @@ public struct WindowRoot {
             if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
                 return .none
             }
+            if Self.isDirtyMealsEditorMounted(state.meals),
+               Self.navigationDismantlesMeals(tabChangeTo: tab, from: state)
+            {
+                return .none
+            }
             if tab == .search, state.search.quickAdd.isBusy {
                 return .none
             }
@@ -704,7 +763,7 @@ public struct WindowRoot {
                         return .none
                     }
                 case .meals, .mealDetail, .mealEditor:
-                    if Self.isMealsBusy(state.meals) {
+                    if Self.isMealsBusy(state.meals) || Self.isDirtyMealsEditorMounted(state.meals) {
                         return .none
                     }
                 default:
@@ -716,6 +775,11 @@ public struct WindowRoot {
 
         case .popDestinationToRoot:
             if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
+                return .none
+            }
+            if Self.isDirtyMealsEditorMounted(state.meals),
+               Self.stackContainsMeals(state.destinationStack)
+            {
                 return .none
             }
             state.destinationStack = []
@@ -749,6 +813,11 @@ public struct WindowRoot {
             if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
                 return .none
             }
+            if Self.isDirtyMealsEditorMounted(state.meals),
+               Self.pathChangeDismantlesMeals(change, in: state)
+            {
+                return .none
+            }
             if let editor = state.logEditor {
                 if editor.isBusy {
                     return .none
@@ -764,6 +833,11 @@ public struct WindowRoot {
 
         case let .applyPathChange(change):
             guard Self.isValidPathChange(change, in: state) else { return .none }
+            if Self.isDirtyMealsEditorMounted(state.meals),
+               Self.pathChangeDismantlesMeals(change, in: state)
+            {
+                return .none
+            }
             let removed = state.destinationStack.dropFirst(change.desired.count)
             for destination in removed {
                 switch destination {
@@ -808,6 +882,13 @@ public struct WindowRoot {
             guard presentation.context.generation == state.sessionGeneration else { return .none }
             if !state.sessionAccountID.isEmpty {
                 guard presentation.context.accountID == state.sessionAccountID else { return .none }
+            }
+            // Replacing the current presentation would unmount a dirty Meals
+            // sheet without its editor confirmation.
+            if Self.isMealsPresentation(state.presentation),
+               Self.isDirtyMealsEditorMounted(state.meals)
+            {
+                return .none
             }
             let context = presentation.context
             switch presentation {
@@ -870,7 +951,9 @@ public struct WindowRoot {
 
         case let .dismissPresentation(expectedPresentationID):
             guard state.presentation?.id == expectedPresentationID else { return .none }
-            if case .meals = state.presentation, Self.isMealsBusy(state.meals) {
+            if Self.isMealsPresentation(state.presentation),
+               Self.isMealsBusy(state.meals) || Self.isDirtyMealsEditorMounted(state.meals)
+            {
                 return .none
             }
             switch state.presentation {
@@ -1194,6 +1277,11 @@ public struct WindowRoot {
             if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
                 return .none
             }
+            if Self.isDirtyMealsEditorMounted(state.meals),
+               Self.navigationDismantlesMeals(tabChangeTo: tab, from: state)
+            {
+                return .none
+            }
             if let editor = state.logEditor {
                 if editor.isBusy {
                     return .none
@@ -1221,6 +1309,11 @@ public struct WindowRoot {
             if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
                 return .none
             }
+            if Self.isDirtyMealsEditorMounted(state.meals),
+               Self.stackContainsMeals(state.destinationStack)
+            {
+                return .none
+            }
             if let editor = state.logEditor {
                 if editor.isBusy {
                     return .none
@@ -1242,8 +1335,10 @@ public struct WindowRoot {
                     return .none
                 }
             }
-            if case .meals = state.presentation, Self.isMealsBusy(state.meals) {
-                return .none
+            if Self.isMealsPresentation(state.presentation) {
+                if Self.isMealsBusy(state.meals) || Self.isDirtyMealsEditorMounted(state.meals) {
+                    return .none
+                }
             }
             return .send(.dismissPresentation(expectedPresentationID: id))
 

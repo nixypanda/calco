@@ -77,15 +77,13 @@ public struct FoodSearchQuickAdd {
     public struct Client: Sendable {
         public var submit: @MainActor @Sendable (
             [LogSubmissionDraft],
-            [String],
-            String,
             UInt64,
         ) async -> LogSubmissionServiceResult
         public static func live(
             submissionHandler: SearchSubmissionHandler?,
             isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool,
         ) -> Self {
-            Self { drafts, itemNames, summary, expectedGeneration in
+            Self { drafts, expectedGeneration in
                 guard isCurrentGeneration(expectedGeneration) else {
                     return .failure(.unauthorized)
                 }
@@ -93,7 +91,7 @@ public struct FoodSearchQuickAdd {
                     return .failure(.failed(String(localized: "foodDetail.error.saveFailed")))
                 }
                 return await withCheckedContinuation { continuation in
-                    submissionHandler(drafts, itemNames, summary) { result in
+                    submissionHandler(drafts) { result in
                         continuation.resume(returning: result)
                     }
                 }
@@ -150,8 +148,6 @@ public struct FoodSearchQuickAdd {
             return .run { send in
                 let result = await searchQuickAddClient.submit(
                     [draft],
-                    [item.name],
-                    item.name,
                     expectedGeneration,
                 )
                 await send(.submitCompleted(requestID: requestID, result: result))
@@ -230,11 +226,11 @@ public extension DependencyValues {
 }
 
 private enum SearchQuickAddClientKey: DependencyKey {
-    static let liveValue: FoodSearchQuickAdd.Client = .init { _, _, _, _ in
+    static let liveValue: FoodSearchQuickAdd.Client = .init { _, _ in
         .failure(.failed(String(localized: "foodDetail.error.saveFailed")))
     }
 
-    static let testValue: FoodSearchQuickAdd.Client = .init { _, _, _, _ in
+    static let testValue: FoodSearchQuickAdd.Client = .init { _, _ in
         .failure(.failed(String(localized: "foodDetail.error.saveFailed")))
     }
 }

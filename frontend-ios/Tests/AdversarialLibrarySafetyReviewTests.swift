@@ -92,7 +92,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
                 units: { _ in [ProductUnit(code: "g", name: "Gram", kind: "mass")] },
                 create: { _, _ in "new-food" },
                 log: LibraryLogClient(
-                    submit: { _, _, _, _, _, completion in completion(.success([])) },
+                    submit: { _, _, _, completion in completion(.success([])) },
                     isCurrentOwner: { _, _ in true },
                 ),
                 timeZoneIdentifier: { "Asia/Kolkata" },
@@ -250,6 +250,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
             $0.latestIssuedReview = review
             $0.latestIssuedReviewContext = self.reviewContext
             $0.pendingReview = review
+            $0.isReviewAlertPresented = true
         }
         XCTAssertNotNil(store.state.pendingReview, "The converted draft must remain reviewable")
     }

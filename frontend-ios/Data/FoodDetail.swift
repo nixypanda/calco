@@ -310,20 +310,6 @@ public protocol FoodDetailServicing: Sendable {
     ) async throws -> RecentLogItem?
 }
 
-public extension FoodDetailServicing {
-    func fetchUnits() async throws -> [FoodUnit] {
-        []
-    }
-
-    func lastUsed(
-        for _: LogSubmissionItem,
-        date _: LocalDiaryDate,
-        mealSlot _: MealSlot?,
-    ) async throws -> RecentLogItem? {
-        nil
-    }
-}
-
 func isUnauthorizedFoodDetailError(_ error: Error) -> Bool {
     if let serviceError = error as? FoodDetailServiceError, serviceError == .unauthorized {
         return true

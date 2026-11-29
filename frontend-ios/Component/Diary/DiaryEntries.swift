@@ -171,6 +171,9 @@ public struct DiaryEntries {
         case load
         case retry
         case refresh
+        /// A user pull-to-refresh. `id` is the plain identity of the caller's
+        /// wait; the exclusive continuation lives in `DiaryRefreshWaiter`.
+        case pullRefresh(id: UUID)
         case previousDay
         case nextDay
         case selectDate(LocalDiaryDate)
@@ -299,6 +302,24 @@ public struct DiaryEntries {
                 diaryFeatureRefreshLogger.notice("DiaryEntries refresh action received")
                 guard !state.isSessionExpired else { return .none }
                 return startRequest(state: &state, requestDate: state.selectedDate, mode: .refresh)
+
+            case let .pullRefresh(id):
+                diaryFeatureRefreshLogger.notice("DiaryEntries pull refresh action received")
+                guard !state.isSessionExpired else {
+                    // No read will start, so release the caller's wait here.
+                    return settlePull(id)
+                }
+                // A pull owns its read. Retire an in-flight read for this date
+                // so the pull gets a fresh token and a completion of its own.
+                if case .inFlight = state.cache.entry(for: state.selectedDate) {
+                    state.cache = state.cache.invalidate(state.selectedDate)
+                }
+                return startRequest(
+                    state: &state,
+                    requestDate: state.selectedDate,
+                    mode: .refresh,
+                    pullID: id,
+                )
 
             case .previousDay:
                 guard !state.isSessionExpired else { return .none }
@@ -826,15 +847,24 @@ public struct DiaryEntries {
         case change(from: LocalDiaryDate)
     }
 
+    /// Releases a pull observer when no read will run (early exits in
+    /// `startRequest`). Delivered as an effect so the reducer itself performs
+    /// no runtime side effect.
+    private func settlePull(_ pullID: UUID?) -> Effect<Action> {
+        guard let pullID else { return .none }
+        return .run { _ in DiaryRefreshWaiter.shared.settle(id: pullID) }
+    }
+
     private func startRequest(
         state: inout State,
         requestDate: LocalDiaryDate,
         mode: RequestMode,
+        pullID: UUID? = nil,
     ) -> Effect<Action> {
         diaryFeatureRefreshLogger.notice("DiaryEntries startRequest invoked")
         guard !state.isSessionExpired else {
             diaryFeatureRefreshLogger.notice("DiaryEntries startRequest skipped sessionExpired")
-            return .none
+            return settlePull(pullID)
         }
 
         state.pendingGoalOverride = nil
@@ -842,13 +872,13 @@ public struct DiaryEntries {
 
         if case .inFlight = state.cache.entry(for: requestDate) {
             diaryFeatureRefreshLogger.notice("DiaryEntries startRequest skipped cacheInFlight")
-            return .none
+            return settlePull(pullID)
         }
 
         state.cache = state.cache.invalidate(requestDate)
         guard let (newCache, token) = state.cache.request(requestDate) else {
             diaryFeatureRefreshLogger.notice("DiaryEntries startRequest skipped requestTokenUnavailable")
-            return .none
+            return settlePull(pullID)
         }
         state.cache = newCache
 
@@ -887,32 +917,46 @@ public struct DiaryEntries {
         let generation = state.sessionGeneration
         let client = diaryClient
         return .run { send in
-            diaryFeatureRefreshLogger.notice("DiaryEntries refresh effect entered")
-            do {
-                let day = try await client.fetchDay(requestDate, generation)
-                diaryFeatureRefreshLogger.notice("DiaryEntries refresh effect client success")
-                await send(.diaryReceived(generation: generation, requestDate: requestDate, token: token, day: day))
-            } catch {
-                if isCancelledDiaryError(error) {
-                    diaryFeatureRefreshLogger.notice("DiaryEntries refresh effect client cancelled")
-                } else {
-                    diaryFeatureRefreshLogger.notice("DiaryEntries refresh effect client failed")
+            await withTaskCancellationHandler {
+                // Success, failure and cancellation all release the pull's
+                // wait. SwiftUI's caller task never carries cancellation into
+                // this effect; only the store's domain cancellations do.
+                defer {
+                    if let pullID {
+                        DiaryRefreshWaiter.shared.settle(id: pullID)
+                    }
                 }
-                let serviceError: DiaryServiceError = if let typed = error as? DiaryServiceError {
-                    typed
-                } else if isUnauthorizedDiaryError(error) {
-                    .unauthorized
-                } else if isCancelledDiaryError(error) {
-                    .cancelled
-                } else {
-                    .server(diaryErrorMessage(error))
+                diaryFeatureRefreshLogger.notice("DiaryEntries refresh effect entered")
+                do {
+                    let day = try await client.fetchDay(requestDate, generation)
+                    diaryFeatureRefreshLogger.notice("DiaryEntries refresh effect client success")
+                    await send(.diaryReceived(generation: generation, requestDate: requestDate, token: token, day: day))
+                } catch {
+                    if isCancelledDiaryError(error) {
+                        diaryFeatureRefreshLogger.notice("DiaryEntries refresh effect client cancelled")
+                    } else {
+                        diaryFeatureRefreshLogger.notice("DiaryEntries refresh effect client failed")
+                    }
+                    let serviceError: DiaryServiceError = if let typed = error as? DiaryServiceError {
+                        typed
+                    } else if isUnauthorizedDiaryError(error) {
+                        .unauthorized
+                    } else if isCancelledDiaryError(error) {
+                        .cancelled
+                    } else {
+                        .server(diaryErrorMessage(error))
+                    }
+                    await send(.diaryFailed(
+                        generation: generation,
+                        requestDate: requestDate,
+                        token: token,
+                        error: serviceError,
+                    ))
                 }
-                await send(.diaryFailed(
-                    generation: generation,
-                    requestDate: requestDate,
-                    token: token,
-                    error: serviceError,
-                ))
+            } onCancel: {
+                if let pullID {
+                    DiaryRefreshWaiter.shared.settle(id: pullID)
+                }
             }
         }
         .cancellable(id: CancelID.diary, cancelInFlight: true)

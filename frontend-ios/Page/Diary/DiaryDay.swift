@@ -491,17 +491,21 @@ public extension DiaryDay {
             .clipped()
             .refreshable {
                 diaryRefreshLogger.notice("Diary refresh started")
-                if Task.isCancelled {
-                    diaryRefreshLogger.notice("Diary refresh started callerTaskCancelled")
-                }
+                let pullID = UUID()
                 defer {
-                    if Task.isCancelled {
-                        diaryRefreshLogger.notice("Diary refresh finished callerTaskCancelled")
-                    }
+                    // Releases the registration if this observer ends for any
+                    // reason. Normally `settle` already removed it. The read
+                    // itself is never cancelled by observer teardown.
+                    DiaryRefreshWaiter.shared.abandon(id: pullID)
                     diaryRefreshLogger.notice("Diary refresh finished")
                 }
-                let refreshTask = store.send(.diary(.refresh))
-                await Task { await refreshTask.finish() }.value
+                DiaryRefreshWaiter.shared.register(id: pullID)
+                // `StoreTask.finish()` propagates SwiftUI's caller cancellation
+                // into the read, so the store task is discarded. A checked
+                // continuation is used because AsyncStream iteration ends on
+                // caller cancellation in this toolchain.
+                store.send(.diary(.pullRefresh(id: pullID)))
+                await DiaryRefreshWaiter.shared.wait(id: pullID)
             }
         }
 

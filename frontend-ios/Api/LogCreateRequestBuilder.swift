@@ -72,7 +72,7 @@ public enum LogCreateRequestBuilder {
         timeZoneIdentifier: String,
     ) -> LogSubmissionDraft {
         LogSubmissionDraft(
-            foodID: foodID,
+            item: .product(id: foodID),
             date: date,
             mealSlot: mealSlot,
             amount: amount.trimmingCharacters(in: .whitespacesAndNewlines),

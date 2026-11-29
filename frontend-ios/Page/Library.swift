@@ -19,8 +19,6 @@ public typealias RequestContextGuard = @MainActor @Sendable (RequestContext) -> 
 
 public typealias LibraryLogSubmitHandler = @MainActor @Sendable (
     _ drafts: [LogSubmissionDraft],
-    _ itemNames: [String],
-    _ summary: String,
     _ accountID: String,
     _ generation: UInt64,
     _ completion: @escaping (LogSubmissionServiceResult) -> Void,
@@ -32,14 +30,12 @@ public struct LibraryLogClient: Sendable {
     @MainActor
     public func submitAsync(
         drafts: [LogSubmissionDraft],
-        names: [String],
-        summary: String,
         accountID: String,
         generation: UInt64,
     ) async -> LogSubmissionServiceResult {
         guard isCurrentOwner(accountID, generation) else { return .failure(.unauthorized) }
         return await withCheckedContinuation { continuation in
-            submit(drafts, names, summary, accountID, generation) { result in
+            submit(drafts, accountID, generation) { result in
                 continuation.resume(returning: result)
             }
         }
@@ -390,7 +386,7 @@ private enum LibraryClientKey: DependencyKey {
 
 private enum LibraryLogClientKey: DependencyKey {
     static let liveValue: LibraryLogClient = .init(
-        submit: { _, _, _, _, _, completion in
+        submit: { _, _, _, completion in
             completion(.failure(.failed(String(localized: "library.submission.unavailable"))))
         },
         isCurrentOwner: { _, _ in false },

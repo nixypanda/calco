@@ -126,26 +126,6 @@ public struct LogSubmissionDraft: Equatable, Sendable {
         self.nutrients = nutrients
     }
 
-    public init(
-        foodID: String,
-        date: LocalDiaryDate,
-        mealSlot: MealSlot?,
-        amount: String,
-        unit: String,
-        notes: String?,
-        timeZone: String,
-    ) {
-        self.init(
-            item: .product(id: foodID),
-            date: date,
-            mealSlot: mealSlot,
-            amount: amount,
-            unit: unit,
-            notes: notes,
-            timeZone: timeZone,
-        )
-    }
-
     public var foodID: String {
         switch item {
         case let .product(id), let .meal(id): id

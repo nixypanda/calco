@@ -512,9 +512,18 @@ fn explicitly_rejects_response_format(status: StatusCode, body: &[u8]) -> bool {
     if !text.contains("response_format") {
         return false;
     }
-    ["unsupported", "not supported", "unknown", "not available", "is not permitted", "invalid_value", "invalid schema", "invalid json schema"]
-        .iter()
-        .any(|term| text.contains(term))
+    [
+        "unsupported",
+        "not supported",
+        "unknown",
+        "not available",
+        "is not permitted",
+        "invalid_value",
+        "invalid schema",
+        "invalid json schema",
+    ]
+    .iter()
+    .any(|term| text.contains(term))
         || text.contains("json_validate_failed")
 }
 

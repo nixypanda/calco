@@ -98,8 +98,6 @@ public struct MealsClient: Sendable {
 
     public var submitDraft: @MainActor @Sendable (
         _ drafts: [LogSubmissionDraft],
-        _ itemNames: [String],
-        _ summary: String,
         _ context: MealsRequestContext,
     ) async -> LogSubmissionServiceResult
 
@@ -122,7 +120,7 @@ public struct MealsClient: Sendable {
             String, LocalDiaryDate, MealSlot?, MealsRequestContext,
         ) async throws -> NutritionQuantity?,
         submitDraft: @escaping @MainActor @Sendable (
-            [LogSubmissionDraft], [String], String, MealsRequestContext,
+            [LogSubmissionDraft], MealsRequestContext,
         ) async -> LogSubmissionServiceResult,
         isCurrentSession: @escaping @MainActor @Sendable (String, UInt64) -> Bool,
         debounceNanoseconds: UInt64 = 300_000_000,
@@ -192,7 +190,7 @@ public struct MealsClient: Sendable {
                 try await Self.guardCurrent(context, isCurrentSession: isCurrentSession)
                 return try await service.lastUsedPortion(forMealID: id, date: date, mealSlot: slot)
             },
-            submitDraft: { drafts, names, summary, context in
+            submitDraft: { drafts, context in
                 guard isCurrentSession(context.accountID, context.generation) else {
                     return .failure(.unauthorized)
                 }
@@ -200,7 +198,7 @@ public struct MealsClient: Sendable {
                     return .failure(.failed(String(localized: "foodDetail.error.saveFailed")))
                 }
                 return await withCheckedContinuation { continuation in
-                    submissionHandler(drafts, names, summary) { result in
+                    submissionHandler(drafts) { result in
                         continuation.resume(returning: result)
                     }
                 }
@@ -240,7 +238,7 @@ private enum MealsClientKey: DependencyKey {
         searchProducts: { _, _ in throw MealServiceError.unauthorized },
         fetchProduct: { _, _ in throw MealServiceError.unauthorized },
         lastUsedPortion: { _, _, _, _ in throw MealServiceError.unauthorized },
-        submitDraft: { _, _, _, _ in .failure(.unauthorized) },
+        submitDraft: { _, _ in .failure(.unauthorized) },
         isCurrentSession: { _, _ in false },
     )
     static let testValue: MealsClient = liveValue

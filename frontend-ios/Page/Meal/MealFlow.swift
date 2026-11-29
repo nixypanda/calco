@@ -6,13 +6,6 @@ import SwiftUI
 public enum MealsPath {
     case detail(MealShow)
     case editor(MealForm)
-
-    @CasePathable
-    @dynamicMemberLookup
-    public enum CaseScope: ComposableArchitecture._CaseScopeProtocol {
-        case detail(StoreOf<MealShow>)
-        case editor(StoreOf<MealForm>)
-    }
 }
 
 extension MealsPath.State: Equatable {}
@@ -51,6 +44,14 @@ public struct MealFlow {
 
         public var isAtRoot: Bool {
             path.isEmpty
+        }
+
+        /// The single dismissal authority for a Meals host. A dirty editor is
+        /// not a write, but it must still survive a gesture dismissal: the
+        /// editor owns the discard confirmation, so the host only blocks the
+        /// gesture while the editor can still lose work.
+        public var isDismissalLocked: Bool {
+            isWriteInFlight || hasDirtyEditor
         }
 
         /// True while any write owned by this flow can still deliver a Diary
@@ -295,30 +296,35 @@ public extension MealFlow {
                 MealList.Content(
                     store: store.scope(state: \.list, action: \.list),
                     showsAddButton: store.isAtRoot,
-                    dismissalLocked: store.isWriteInFlight,
+                    dismissalLocked: store.isDismissalLocked,
                 )
                 .toolbar {
-                    if showsClose, store.isAtRoot {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button {
-                                store.send(.close)
-                            } label: {
-                                Label(String(localized: "meals.common.close"), systemImage: "xmark")
+                    // At most one root control: a Management host supplies a
+                    // Library Back, a sheet/pushed host supplies Close. If a
+                    // caller ever supplies both, the explicit Back wins so two
+                    // controls can never override each other.
+                    if store.isAtRoot {
+                        if let onRootBack {
+                            ToolbarItem(placement: libraryBackPlacement) {
+                                Button {
+                                    onRootBack()
+                                } label: {
+                                    Label("Library", systemImage: "chevron.left")
+                                }
+                                .disabled(store.isDismissalLocked)
+                                .accessibilityLabel("Library")
+                                .accessibilityIdentifier("meals.library.back")
                             }
-                            .disabled(store.isWriteInFlight)
-                            .accessibilityIdentifier("meals.close")
-                        }
-                    }
-                    if let onRootBack, store.isAtRoot {
-                        ToolbarItem(placement: libraryBackPlacement) {
-                            Button {
-                                onRootBack()
-                            } label: {
-                                Label("Library", systemImage: "chevron.left")
+                        } else if showsClose {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button {
+                                    store.send(.close)
+                                } label: {
+                                    Label(String(localized: "meals.common.close"), systemImage: "xmark")
+                                }
+                                .disabled(store.isDismissalLocked)
+                                .accessibilityIdentifier("meals.close")
                             }
-                            .disabled(store.isWriteInFlight)
-                            .accessibilityLabel("Library")
-                            .accessibilityIdentifier("meals.library.back")
                         }
                     }
                 }
@@ -338,7 +344,11 @@ public extension MealFlow {
                     MealForm.Content(store: editorStore)
                 }
             }
-            .interactiveDismissDisabled(store.isWriteInFlight)
+            // One root-level dismissal lock for the whole host. The editor's
+            // own `.interactiveDismissDisabled` is nested inside this stack and
+            // cannot control the sheet, so the dirty editor is folded in here
+            // while its discard confirmation stays the editor's single authority.
+            .interactiveDismissDisabled(store.isDismissalLocked)
         }
     }
 }

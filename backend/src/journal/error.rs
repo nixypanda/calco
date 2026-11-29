@@ -4,6 +4,8 @@ use crate::catalog::error::CatalogError;
 pub enum JournalError {
     #[error("not_found: {0}")]
     NotFound(String),
+    #[error("missing_components: {0}")]
+    MissingComponents(String),
     #[error("forbidden: {0}")]
     Forbidden(String),
     #[error("validation: {0}")]

@@ -28,6 +28,35 @@ struct BriefCapsuleProgressStyle: ProgressViewStyle {
     }
 }
 
+/// Measures a single child at its one-line intrinsic width for `ViewThatFits`,
+/// then places it at the full proposed width so flexible spacers still expand.
+/// Callers therefore do not have to pin individual labels with `fixedSize`.
+private struct IntrinsicWidthFit: Layout {
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache _: inout (),
+    ) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let fitted = child.sizeThatFits(proposal)
+        let intrinsic = child.sizeThatFits(.unspecified)
+        return CGSize(width: max(fitted.width, intrinsic.width), height: fitted.height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal _: ProposedViewSize,
+        subviews: Subviews,
+        cache _: inout (),
+    ) {
+        guard let child = subviews.first else { return }
+        child.place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY),
+            proposal: ProposedViewSize(bounds.size),
+        )
+    }
+}
+
 struct AdaptiveLabeledRow<Horizontal: View, Vertical: View>: View {
     let accessibilityLayout: Bool
     let horizontal: Horizontal
@@ -48,7 +77,9 @@ struct AdaptiveLabeledRow<Horizontal: View, Vertical: View>: View {
             vertical
         } else {
             ViewThatFits(in: .horizontal) {
-                horizontal
+                IntrinsicWidthFit {
+                    horizontal
+                }
                 vertical
             }
         }
@@ -108,13 +139,11 @@ struct MealArtHeader: View {
                     Text(title)
                         .font(.headline)
                         .foregroundStyle(.white)
-                        .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 8)
                     Text(caloriesText)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
                         .monospacedDigit()
-                        .fixedSize(horizontal: true, vertical: false)
                 }
             },
             vertical: {
