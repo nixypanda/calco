@@ -35,12 +35,6 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
         fileprivate let issuanceID: UUID
         fileprivate let generation: Int
         fileprivate let requestID: Int
-
-        fileprivate init(issuanceID: UUID, generation: Int, requestID: Int) {
-            self.issuanceID = issuanceID
-            self.generation = generation
-            self.requestID = requestID
-        }
     }
 
     /// Outcome of attempting to settle an in-flight request.

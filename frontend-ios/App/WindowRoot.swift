@@ -530,7 +530,7 @@ public struct WindowRoot {
                 generation: generation,
             )))
 
-        case .diary(.delegate(.copied(_, _, _, _, _))):
+        case .diary(.delegate(.copied)):
             // Deferred copy remains owned by the legacy shell; no refresh.
             return .none
 

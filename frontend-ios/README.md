@@ -178,12 +178,12 @@ labeled multiple trailing closures, which both tools accept. Long literals were
 split without changing their values; external API parameter labels, accessibility
 identifiers and localization keys were preserved.
 
-The six remaining findings are deliberately pending cleanup-policy review:
-`empty_enum_arguments` (2), `static_over_final_class` (2),
-`unneeded_synthesized_initializer` (1), and `optional_data_string_conversion` (1).
-Recommended policy: retain the first three rules, and locally exempt the raw-error
-UTF-8 decoding in `Api/APIClient.swift` rather than change its behavior or disable
-the string-conversion rule globally. No cleanup exemption or fix has been applied.
+The five cleanup findings were subsequently fixed: `empty_enum_arguments` (2),
+`static_over_final_class` (2), and `unneeded_synthesized_initializer` (1).
+Those rules remain enabled. The raw-error UTF-8 decoding in `Api/APIClient.swift`
+has a documented, next-line-only exemption for `optional_data_string_conversion`,
+preserving replacement decoding for malformed server error text. The rule remains
+enabled elsewhere. The configured lint check now has no remaining findings.
 
 Labels are exact, with no "closest model" fallback:
 

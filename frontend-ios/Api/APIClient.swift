@@ -329,6 +329,8 @@ public struct CalCoAPIClient: @unchecked Sendable {
 
     private static func rawMessage(from data: Data) -> String? {
         guard !data.isEmpty else { return nil }
+        // Preserve readable error text by replacing malformed UTF-8 rather than dropping it.
+        // swiftlint:disable:next optional_data_string_conversion
         let message = String(decoding: data, as: UTF8.self)
         return message.isEmpty ? nil : message
     }

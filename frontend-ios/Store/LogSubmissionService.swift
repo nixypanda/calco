@@ -98,7 +98,7 @@ public struct CalCoLogSubmissionSender: LogSubmissionSending {
             .uncertain(Self.message(for: error))
         case let .badStatus(status, _) where (400 ..< 500).contains(status):
             .failed(Self.message(for: error))
-        case .badStatus(_, _), .invalidURL, .encoding:
+        case .badStatus, .invalidURL, .encoding:
             .failed(message(for: error))
         }
     }
