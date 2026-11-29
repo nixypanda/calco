@@ -1,7 +1,3 @@
-// Meal service contract, feature-visible catalog values, and error mapping.
-//
-// Logging a meal goes through the shared typed log-submission handler.
-
 import Foundation
 
 public struct MealProduct: Equatable, Identifiable, Sendable {
@@ -35,9 +31,6 @@ enum MealServiceError: Error, Equatable, Sendable {
     case unauthorized
     case cancelled
     case notFound(String)
-    /// A referenced product is missing or was deleted. The server currently
-    /// returns 404 for a meal detail/list response when any component product
-    /// cannot be resolved.
     case missingComponents(String)
     case forbidden(String)
     case validation(String)
@@ -58,13 +51,8 @@ public protocol MealsServicing: Sendable {
         unit: String,
     ) async throws -> MealNutritionResponse
     func fetchUnits() async throws -> [ProductUnit]
-    /// Product-name search for the ingredient picker. Uses the existing
-    /// `/api/foods/search` endpoint in the adapter.
     func searchComponentProducts(query: String) async throws -> [MealProduct]
     func fetchComponentProduct(id: String) async throws -> MealProduct
-    /// Most recent logged portion for this meal. Optional so existing fakes
-    /// stay source-compatible; shell/detail callers get the server value when
-    /// available and fall back to the meal's configured portion otherwise.
     func lastUsedPortion(
         forMealID mealID: String,
         date: LocalDiaryDate,
@@ -131,9 +119,6 @@ func isMissingComponentsMealError(_ error: Error) -> Bool {
     return false
 }
 
-/// Builds a typed meal log draft for the shared submission handler. Returns nil
-/// when the quantity is not a positive plain decimal or the unit is not one the
-/// meal nutrition contract can convert to grams.
 enum MealLogDraftBuilder {
     static func makeDraft(
         meal: Meal,

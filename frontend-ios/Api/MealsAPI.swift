@@ -1,5 +1,3 @@
-// Meal CRUD and portion-nutrition endpoint calls.
-
 import Foundation
 
 public extension CalCoAPIClient {
@@ -45,7 +43,6 @@ public extension CalCoAPIClient {
             method: .delete,
             path: ["api", "meals", id],
         )
-        // DELETE /api/meals/{id} returns 204 with no body.
         try await sendVoidWithoutRedirects(request)
     }
 

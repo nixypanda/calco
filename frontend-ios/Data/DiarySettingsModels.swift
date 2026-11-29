@@ -1,13 +1,9 @@
-// Settings wire service and pure goal validation.
-
 import Foundation
 
 enum DiarySettingsServiceError: Error, Equatable, Sendable {
     case unauthorized
     case networkUnavailable
-    /// A transport/server outcome that may or may not have applied.
     case server(String)
-    /// A definitive client rejection (validation, rate limit, conflict).
     case rejected(String)
     /// Cancellation before/while sending. A save remains ambiguous because the
     /// request may already have reached the server.
@@ -29,8 +25,6 @@ func isUnauthorizedDiarySettingsError(_ error: Error) -> Bool {
     return (error as NSError).code == 401
 }
 
-/// A failed PUT that may still have reached the server. Definitive rejections
-/// and auth failures are excluded; callers should reconcile ambiguous writes.
 func isAmbiguousDiarySettingsError(_ error: Error) -> Bool {
     if let serviceError = error as? DiarySettingsServiceError {
         switch serviceError {
@@ -151,8 +145,6 @@ enum DiaryGoalForm {
         ))
     }
 
-    /// Plain decimal input only for the current locale. Grouping separators,
-    /// spaces, and mixed separators are rejected rather than truncated.
     static func decimal(
         _ raw: String,
         locale: Locale = .current,
@@ -210,9 +202,6 @@ enum DiaryGoalForm {
         return parsed
     }
 
-    /// Locale-consistent, grouping-free formatting. Never force-unwraps or
-    /// converts through a fixed-width integer, and never rounds unsupported
-    /// precision silently.
     static func text(for value: Double, locale: Locale = .current) -> String {
         guard let decimal = GoalDecimalMath.exactDecimal(for: value) else { return "" }
         return text(forDecimal: decimal, locale: locale)
@@ -242,7 +231,6 @@ enum DiaryGoalForm {
         return fractional.count <= maximumFractionDigits
     }
 
-    /// Compare a server Double target with an exact edited Decimal target.
     static func matches(
         _ value: Double,
         _ exact: Decimal,

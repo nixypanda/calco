@@ -1,8 +1,6 @@
-// Bridges API client to Diary; preferences fallback to all slots on failure.
 import Foundation
 import os
 
-/// Static, payload-free observability for the service-level cancellation origin.
 private let diaryAdapterLogger = Logger(
     subsystem: "dev.calco.CalCo",
     category: "DiaryRefresh",
@@ -23,8 +21,6 @@ struct CalCoDiaryServiceAdapter: Sendable {
     }
 
     func fetchDiary(for date: LocalDiaryDate) async throws -> DiaryDaySnapshot {
-        // Distinguishes a task already cancelled at entry (before the async-let
-        // children start) from cancellation arriving during the awaits.
         if Task.isCancelled {
             diaryAdapterLogger.notice("DiaryAdapter entry taskCancelled")
         } else {

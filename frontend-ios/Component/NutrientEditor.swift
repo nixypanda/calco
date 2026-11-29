@@ -1,7 +1,5 @@
 import SwiftUI
 
-// Reusable nutrient editor used by custom-food create/edit and ad-hoc logging.
-
 struct NutrientEditor: View {
     @FocusState private var focusedNutrient: String?
     let title: String

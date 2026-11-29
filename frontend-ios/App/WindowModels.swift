@@ -1,8 +1,5 @@
 import Foundation
 
-// Pure value models retained from the retired app shell / feature handoff files.
-// These carry no service, coordinator or view-model authority.
-
 /// One immutable, typed log-editor mutation handed to the store-backed Diary
 /// owner. The localized notice is built before the async handoff, so a later
 /// generation/date change cannot rewrite what the user did.
@@ -40,9 +37,7 @@ public enum DiaryEditorMutation: Equatable, Sendable {
 public struct DiaryMutationDelivery: Equatable, Sendable {
     public let generation: UInt64
     public let affectedDates: [LocalDiaryDate]
-    /// Original server payload; conversion to `DiaryLog` belongs to the owner.
     public let logs: [FoodLog]
-    /// Mutually exclusive with the created-submission row payload.
     public let editor: DiaryEditorMutation?
 
     public init(generation: UInt64, drafts: [LogSubmissionDraft], logs: [FoodLog]) {
@@ -74,15 +69,11 @@ public struct DiaryMutationDelivery: Equatable, Sendable {
     }
 }
 
-// MARK: - Assistant / barcode handoff values
-
 public enum AssistantDraftPurpose: String, Codable, Equatable, Sendable {
     case customFood = "custom_food"
     case adHocLog = "ad_hoc_log"
 }
 
-/// Editable draft data handed between barcode/assistant review and creation.
-/// Nothing is written until a later screen explicitly saves or logs it.
 public struct AssistantFoodDraft: Equatable, Sendable {
     public let purpose: AssistantDraftPurpose
     public let name: String

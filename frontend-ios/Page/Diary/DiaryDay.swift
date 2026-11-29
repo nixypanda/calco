@@ -83,7 +83,6 @@ public struct DiaryDay {
             sessionGeneration: UInt64,
             logs: [FoodLog],
         )
-        /// Authoritative read settled; the parent may now show the held notice.
         case mutationNoticeReady(generation: UInt64, date: LocalDiaryDate, notice: DiaryMutationNotice)
     }
 
@@ -198,9 +197,6 @@ public struct DiaryDay {
     import AppKit
 #endif
 
-/// Unconditional (not DEBUG-gated): normal product observability for the pull-to-refresh
-/// UI callback. Compiles into both the app (Debug/Release) and the QA Test configuration,
-/// which is not guaranteed to define DEBUG. Static, payload-free messages only.
 private let diaryRefreshLogger = Logger(
     subsystem: "dev.calco.CalCo",
     category: "DiaryRefresh",
@@ -398,10 +394,7 @@ public extension DiaryDay {
             .task {
                 store.send(.diary(.loadIfNeeded))
             }
-            // Foreground and calendar-day refresh are owned by the root/Window feed
-            // (AppRoot scene phase + WindowRoot.todayChanged). This view must
-            // not send its own foregroundRefresh: a second root-owned refresh would
-            // double-fetch the visible day.
+            // The root already refreshes on foreground and day changes; doing it here would double-fetch.
         }
 
         private var loadingView: some View {
@@ -508,13 +501,6 @@ public extension DiaryDay {
                     diaryRefreshLogger.notice("Diary refresh finished")
                 }
                 let refreshTask = store.send(.diary(.refresh))
-                // StoreTask.finish() installs a cancellation handler from the awaiting
-                // context onto the store effect. SwiftUI cancels the .refreshable caller
-                // task as soon as the refresh state update lands, which cancelled the
-                // shared authoritative read. Await from a separate unstructured task so
-                // presentation cancellation cannot reach the effect; the store still owns
-                // domain cancellation (logout/date change) via its .cancellable IDs.
-                // The await is kept, so the refresh lifetime still tracks the real effect.
                 await Task { await refreshTask.finish() }.value
             }
         }
@@ -647,9 +633,6 @@ public extension DiaryDay {
                         .accessibilityIdentifier("diary.fetchCompletionCount")
                         .accessibilityValue("\(diary.completedFetchCount)")
 
-                    // Stable 1x1 native-screen marker. Mirrors the proven fetch counter
-                    // marker placement inside the `.contain` summary card so AX grouping
-                    // cannot collapse it; compiled only into CALCO_TEST builds.
                     Text("native")
                         .font(.system(size: 1))
                         .foregroundStyle(.clear)

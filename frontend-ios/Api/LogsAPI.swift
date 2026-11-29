@@ -1,5 +1,3 @@
-// Food log endpoint calls.
-
 import Foundation
 
 public extension CalCoAPIClient {
@@ -13,7 +11,6 @@ public extension CalCoAPIClient {
         return response.items
     }
 
-    /// Sends bytes prepared and persisted by the submission journal verbatim.
     func createLogRaw(_ body: Data) async throws -> (FoodLog, Int) {
         let request = try makeRequest(
             method: .post,

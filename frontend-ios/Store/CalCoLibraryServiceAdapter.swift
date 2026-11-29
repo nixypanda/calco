@@ -1,7 +1,3 @@
-// Bridges the catalog client to Library. There is intentionally no ad-hoc POST
-// here: ad-hoc writes must go through the shared typed submission handler so the
-// journal owns the key, exact body, replay, and retry barriers.
-
 import Foundation
 
 struct CalCoLibraryServiceAdapter: LibraryServicing {

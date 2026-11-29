@@ -1,6 +1,3 @@
-// Bridges server-gated AI draft calls to the assistant feature and translates
-// the endpoint's structured failures without hiding rate limits or disablement.
-
 import Foundation
 
 struct CalCoAssistantServiceAdapter: AssistantServicing {

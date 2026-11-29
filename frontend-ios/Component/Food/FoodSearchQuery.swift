@@ -288,10 +288,7 @@ public struct FoodSearchQuery {
             let rawQuery = state.query
             let normalizedQuery = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !normalizedQuery.isEmpty else {
-                if newScope == .all || newScope == .history {
-                    // Recents are owned by a separate component; catalog state
-                    // simply becomes idle for an empty query.
-                }
+                if newScope == .all || newScope == .history {}
                 return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
             }
             guard let apiScope = newScope.foodSearchScope else {

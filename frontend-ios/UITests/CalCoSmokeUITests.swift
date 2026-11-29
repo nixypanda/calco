@@ -10,14 +10,6 @@ private enum SmokePasteAttempt {
     case editMenu
 }
 
-// CalCo E2E harness for the shared CalCo-E2E scheme. It launches only the
-// isolated Test app (dev.calco.CalCo.Test) against http://127.0.0.1:3002.
-// Credentials come only from the private per-run xctestrun environment and are
-// never written to source, logs, assertions, or attachments. Passwords are
-// entered only through the simulator shared pasteboard and genuine native UI
-// paste actions (Cmd+V or the text field's Edit > Paste menu); if no secure
-// paste path can be verified the test FAILS, never falling back to typeText.
-
 enum CalCoE2E {
     static let appBundleIdentifier = "dev.calco.CalCo.Test"
     static let defaultBaseURL = "http://127.0.0.1:3002"
@@ -94,8 +86,6 @@ enum CalCoE2E {
         return url
     }
 
-    /// Validates before any app launch or credential use. This intentionally
-    /// rejects remote and LAN hosts even when they use HTTPS.
     static func validatedBaseURL(_ raw: String) -> URL? {
         guard let url = URL(string: raw),
               let scheme = url.scheme?.lowercased(),
@@ -137,8 +127,6 @@ enum CalCoE2E {
     }
 
     static func isLoadedDiary(in app: XCUIApplication) -> Bool {
-        // Strict stable-child readiness restored for final acceptance after
-        // the Diary source fix; do not fall back to the container identifier.
         app.descendants(matching: .any)["diary.summary.calories"].exists
     }
 
@@ -203,8 +191,6 @@ enum CalCoE2E {
         }
 
         username.tap()
-        // A saved login may prefill the username; always start from an empty
-        // field so the typed fixture account is what gets submitted.
         username.typeKey("a", modifierFlags: .command)
         username.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
         username.typeText(credentials.username)
@@ -247,9 +233,6 @@ enum CalCoE2E {
         return false
     }
 
-    /// Opens and activates the native Edit > Paste menu on the focused field.
-    /// This is the iOS 26-safe visible paste gesture: it uses only the shared
-    /// pasteboard already verified to contain the fixture credential.
     @discardableResult
     private static func tapNativePasteMenu(in field: XCUIElement, app: XCUIApplication) -> Bool {
         field.press(forDuration: 1.0)
@@ -287,9 +270,6 @@ enum CalCoE2E {
     ) throws {
         #if os(iOS) && targetEnvironment(simulator)
             let pasteboard = UIPasteboard.general
-            // An "owned receipt" is the pasteboard change count at our own write —
-            // the same verification production uses (SystemAPIKeySecretClipboard).
-            // It never reads pasteboard contents, so no paste permission is needed.
             var ownedReceipt: Int?
             defer {
                 if let receipt = ownedReceipt, pasteboard.changeCount == receipt {
@@ -303,23 +283,12 @@ enum CalCoE2E {
             // keyboard. The proof is the masked field change verified below plus
             // the signed-in screen postcondition, never software-keyboard presence.
 
-            /// Native gestures only; never types a secret and never reads/logs the
-            /// credential itself. Returns the refreshed masked baseline.
             func clearFieldAndReadBaseline() -> String {
                 field.typeKey("a", modifierFlags: .command)
                 field.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
                 return field.value as? String ?? ""
             }
 
-            /// Mirrors the app's API-key clipboard hardening: local-only plaintext
-            /// with a short expiry. The write is verified by an owned change-count
-            /// receipt, never by reading `pasteboard.string` back: reading general
-            /// pasteboard contents from the runner is gated by iOS paste permission
-            /// (PBErrorDomain Code=13 "Operation not authorized" on some devices)
-            /// and can stall until the bounded TTL expires, failing before any
-            /// native paste gesture. The expected token is verified privately by
-            /// the native paste, the masked field change and the signed-in diary
-            /// postcondition below — never logged, screenshotted or attached.
             func writeVerifiedCredential() throws {
                 pasteboard.items = []
                 let options: [UIPasteboard.OptionsKey: Any] = [
@@ -347,25 +316,16 @@ enum CalCoE2E {
                     break
                 }
 
-                // Re-clear with native gestures and refresh `before` for this try.
                 baseline = clearFieldAndReadBaseline()
-                // Renew the owned, local-only credential immediately before the
-                // native paste gesture, after the field is focused and cleared.
-                // The bounded 30s TTL now covers the gesture itself, not a blocked
-                // content read that used to consume the whole window.
                 try writeVerifiedCredential()
 
                 switch attempt {
                 case .commandV:
                     field.typeKey("v", modifierFlags: .command)
                 case .editMenu:
-                    // A failed gesture must not consume a blind retry: move on only
-                    // after confirming the field is still unpopulated above.
                     guard tapNativePasteMenu(in: field, app: app) else { continue }
                 }
 
-                // The prompt consumes its originating gesture, so approval means
-                // we wait for the settled post-prompt state before deciding.
                 let approved = approvePastePromptIfPresent(in: app)
                 let settled = waitUntil(timeout: approved ? 3 : 2) {
                     passwordFieldDidPopulate(field, after: baseline)

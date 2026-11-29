@@ -90,7 +90,6 @@ class DryRunEnvParsingTests(unittest.TestCase):
 
 class DeviceResolutionTests(unittest.TestCase):
     def test_ignores_non_ios_runtimes(self):
-        # Only a watchOS runtime has that name; it must not be a candidate.
         data = {"devices": {WATCH_RUNTIME: [
             device("iPhone 13 mini", "WATCH-UDID", runtime=WATCH_RUNTIME),
         ]}}
@@ -423,7 +422,6 @@ class MacroValidationPinTests(unittest.TestCase):
         return path
 
     def test_checked_in_resolution_matches_audited_snapshot(self):
-        # A dependency bump must update AUDITED_PINS in the same reviewed change.
         self.assertTrue(dv.audited_pins_match())
 
     def test_build_command_flags_are_opt_in_and_not_actions(self):

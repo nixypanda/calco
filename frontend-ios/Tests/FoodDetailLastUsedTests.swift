@@ -2,7 +2,6 @@
 import ComposableArchitecture
 import XCTest
 
-/// Deterministic gate for the metadata read; no sleeps or polling.
 private actor LastUsedGate {
     private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -156,7 +155,6 @@ final class FoodDetailLastUsedTests: XCTestCase {
         )
     }
 
-    /// Explicit load-start state diff; no post-action store introspection.
     private func sendLoad(
         _ store: TestStore<FoodShow.State, FoodShow.Action>,
         requestID: UUID,

@@ -3,10 +3,6 @@ import Dependencies
 import Foundation
 import SwiftUI
 
-// Meal create/edit reducer: debounced product search, name resolution,
-// quantity/unit validation, dirty tracking and one-shot save. Every RPC carries
-// captured account/generation/owner/requestID and is guarded before transport.
-
 @Reducer
 public struct MealForm {
     @ObservableState
@@ -670,8 +666,6 @@ public struct MealForm {
                 guard Self.isAuthorized(state, request: request),
                       state.pendingSaveRequestID == request.requestID else { return .none }
                 state.pendingSaveRequestID = nil
-                // Keep the busy lifecycle until the delegate is processed;
-                // clearing the request ID already blocks a stale duplicate.
                 state.baseline = state.currentSnapshot
                 return .send(.delegate(.saved(
                     meal,
@@ -730,7 +724,6 @@ public struct MealForm {
         }
     }
 
-    /// Pure identity comparison; live @MainActor authority is awaited in effects.
     private static func isAuthorized(
         _ state: State, request: MealsRequestContext,
     ) -> Bool {

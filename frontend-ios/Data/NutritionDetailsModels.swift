@@ -1,14 +1,4 @@
-// Daily nutrient-report wire models, coverage semantics, and display math.
-//
-// This mirrors GET /api/nutrition/details and the web's
-// frontend-web/src/Data/NutritionDetails.elm contract:
-//
-// - `known_amount` and `reference_amount` are nullable decimal strings (also
-//   accept JSON numbers). A missing amount is unknown; "0" is a real zero.
-// - `coverage`, `status`, and `guidance_kind` are server decisions. The client
-//   preserves them rather than deriving a replacement report from diary logs.
-// - Progress is only defined for non-informational nutrients that have both a
-//   known amount and a positive reference.
+// Coverage and guidance are server decisions. Diary rows alone cannot reconstruct the report.
 
 import Foundation
 
@@ -62,9 +52,6 @@ public struct NutritionDetailsReference: Decodable, Equatable, Sendable {
     }
 }
 
-/// The amount presentation the web uses for a nutrient row. Keeping this as a
-/// value makes the unknown-versus-zero and missing-reference rules testable
-/// without coupling them to localized copy.
 public enum NutritionDetailsAmountDisplay: Equatable, Sendable {
     case unknown
     case value(Decimal, unit: String)
@@ -98,8 +85,6 @@ public struct NutritionDetailsNutrient: Decodable, Equatable, Sendable {
     public let coverage: NutritionDetailsCoverage
     public let status: NutritionDetailsStatus
 
-    /// The web's `progressPercent`. Informational nutrients and nutrients
-    /// without a positive reference have no meaningful percentage.
     public var progressPercent: Double? {
         guard guidanceKind != .informational,
               let knownAmount,
@@ -170,8 +155,6 @@ public struct NutritionDetailsNutrient: Decodable, Equatable, Sendable {
         }
     }
 
-    /// Overview tiles intentionally show only the known amount, independent of
-    /// guidance kind, matching the web's overview card.
     public var overviewAmountDisplay: NutritionDetailsAmountDisplay {
         guard let knownAmount else { return .unknown }
         return .value(knownAmount, unit: unit)
@@ -304,7 +287,6 @@ public struct NutritionDetailsReport: Decodable, Equatable, Sendable {
 }
 
 enum NutritionDetailsFormat {
-    /// Nutrition tables always show exactly two decimal places.
     static func decimal(_ value: Decimal) -> String {
         DisplayNumberFormat.decimal(value, fixed: true)
     }

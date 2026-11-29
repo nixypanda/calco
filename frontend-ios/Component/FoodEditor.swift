@@ -2,9 +2,6 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
-// Real TCA custom-food create/edit feature. Validation reuses the existing
-// pure form logic; catalogue writes go through the injected existing service.
-
 @Reducer
 public struct FoodEditor {
     public struct LoadPayload: Equatable, Sendable {
@@ -319,8 +316,6 @@ public struct FoodEditor {
                 case let .success(id):
                     state.savedFoodID = id
                     state.isDirty = false
-                    // Only an accepted, owner-current completion may finish a
-                    // presentation. A stale reply emits nothing.
                     savedDelegate = .delegate(.saved(
                         id: id, generation: generation,
                         presentationID: state.presentationID,

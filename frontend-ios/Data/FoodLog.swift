@@ -1,5 +1,3 @@
-// Food log wire models.
-
 import Foundation
 
 public enum FoodItemType: String, Codable, CaseIterable, Sendable {
@@ -290,7 +288,6 @@ struct CreateLogRequest: Encodable, Equatable, Sendable {
     let item: ItemReference
     let quantity: NutritionQuantity
     let notes: String?
-    /// Optional single-create retry key sent as `idempotency_key`. Omitted when nil.
     let idempotencyKey: String?
 
     init(

@@ -1,5 +1,3 @@
-// Wire-format helpers for date and decimal values.
-
 import Foundation
 
 extension KeyedDecodingContainer {

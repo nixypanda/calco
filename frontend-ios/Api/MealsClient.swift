@@ -1,13 +1,3 @@
-// Value-type dependency client for the TCA Meals features. It wraps the frozen
-// `MealsServicing` contract and the existing shared log-submission writer; it is
-// never stored in feature State and introduces no second writer or journal.
-//
-// EVERY transport carries a captured `MealsRequestContext` (account ID,
-// generation, owning presentation and per-call request token). The live client
-// checks that context against the CURRENT session authority on the main actor
-// before every RPC, including reads and metadata writes. No default-true guard
-// and no generation frozen at client construction are possible.
-
 import ComposableArchitecture
 import Foundation
 
@@ -18,8 +8,6 @@ public struct MealsCaptureContext: Equatable, Identifiable, Sendable {
     public let accountID: String
     public let generation: UInt64
     public let origin: MealsPresentationOrigin
-    /// Captured at intent time so an immutable context travels with every
-    /// request and completion; a later state change cannot retarget it.
     public let timeZone: String
 
     public init(
@@ -40,8 +28,6 @@ public struct MealsCaptureContext: Equatable, Identifiable, Sendable {
         self.timeZone = timeZone
     }
 
-    /// Recipes-only Library embedding and log-only sheets never expose logging
-    /// controls. Logging deliveries always carry this immutable context.
     public var allowsLogging: Bool {
         switch origin {
         case .library: false
@@ -49,7 +35,6 @@ public struct MealsCaptureContext: Equatable, Identifiable, Sendable {
         }
     }
 
-    /// Immutable diary target carried into a draft and its completion callback.
     public func loggingContext() -> LibraryLogContext {
         LibraryLogContext(date: date, mealSlot: mealSlot)
     }
@@ -81,9 +66,6 @@ public struct MealsRequestContext: Equatable, Sendable {
     public let requestID: UUID
 }
 
-/// One logical submit request. It carries the authoritative server rows, the
-/// original drafts and the immutable capture so the parent can build exactly one
-/// `DiaryMutationDelivery`.
 public struct MealsLoggedPayload: Equatable, Sendable {
     public let requestID: UUID
     public let drafts: [LogSubmissionDraft]
@@ -114,8 +96,6 @@ public struct MealsClient: Sendable {
         String, LocalDiaryDate, MealSlot?, MealsRequestContext,
     ) async throws -> NutritionQuantity?
 
-    /// Wraps the existing writer with an async result; the captured session is
-    /// checked on the main actor before the handler is invoked.
     public var submitDraft: @MainActor @Sendable (
         _ drafts: [LogSubmissionDraft],
         _ itemNames: [String],
@@ -123,8 +103,6 @@ public struct MealsClient: Sendable {
         _ context: MealsRequestContext,
     ) async -> LogSubmissionServiceResult
 
-    /// Current authority. Host wires this against the live window/root session;
-    /// it is evaluated on the main actor at every guard, never cached here.
     public var isCurrentSession: @MainActor @Sendable (String, UInt64) -> Bool
     public var debounceNanoseconds: UInt64
 
@@ -232,7 +210,6 @@ public struct MealsClient: Sendable {
         )
     }
 
-    /// Main-actor-safe guard; no `MainActor.assumeIsolated` and no cached result.
     private static func guardCurrent(
         _ context: MealsRequestContext,
         isCurrentSession: @MainActor @Sendable (String, UInt64) -> Bool,
@@ -252,7 +229,6 @@ public extension DependencyValues {
 }
 
 private enum MealsClientKey: DependencyKey {
-    /// Fail closed: a host that forgets to wire the client must never send an RPC.
     static let liveValue: MealsClient = .init(
         listMeals: { _ in throw MealServiceError.unauthorized },
         getMeal: { _, _ in throw MealServiceError.unauthorized },

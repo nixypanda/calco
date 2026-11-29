@@ -147,8 +147,6 @@ final class DiarySettingsTests: XCTestCase {
             },
         )
 
-        // `.task` delegates to `.load`; the state changes belong to the
-        // received `.load` action, not to the `.task` send itself.
         await store.send(.task)
         await store.receive(.load) {
             $0.goalLoadToken = 2
@@ -320,8 +318,6 @@ final class DiarySettingsTests: XCTestCase {
         await store.send(.savePreferences) {
             $0.prefsSave = .failed(String(localized: "settings.slots.error.empty"))
         }
-        // The action refuses the empty selection; the reducer intentionally
-        // keeps canSavePreferences true so the user can correct the selection.
         XCTAssertEqual(
             store.state.prefsSave.errorMessage,
             String(localized: "settings.slots.error.empty"),
@@ -385,7 +381,6 @@ final class DiarySettingsTests: XCTestCase {
             $0.lifecycle = .expired
         }
         await store.receive(.delegate(.sessionExpired(settingsID: settingsID, generation: generation)))
-        // Retained completions cannot emit a second expiry.
         await store.send(.goalReceived(context: context, token: 1, date: today, result: .success(baseline)))
     }
 
@@ -527,8 +522,6 @@ final class DiarySettingsTests: XCTestCase {
         let reachedTransport = await flag.value
         XCTAssertFalse(reachedTransport, "Stale generation must be rejected before PUT")
     }
-
-    // MARK: - Helpers
 
     private actor Flag {
         private var marked = false

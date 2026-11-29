@@ -1,7 +1,6 @@
 import ComposableArchitecture
 import Foundation
 
-/// The Library stack has a hub prefix followed by window-owned destinations.
 enum LibraryRoute: Hashable, Sendable {
     case hub(LibraryHubDestination)
     case global(WindowDestination)
@@ -25,9 +24,6 @@ public struct WindowPathChange: Equatable, Sendable {
     }
 }
 
-/// Typed tabs owned by `WindowRoot.State`. The legacy `PrimarySection` enum
-/// remains only for the transitional shell until it is removed; this is the
-/// production authority for the whole-port migration.
 public enum WindowTab: String, Codable, Equatable, Hashable, Sendable {
     case diary
     case search
@@ -67,10 +63,6 @@ public enum WindowNavOrigin: String, Codable, Equatable, Hashable, Sendable {
     case account
 }
 
-/// Immutable context carried by every typed destination/presentation. All
-/// cross-screen coordination guards on `generation` and `accountID`; `date`
-/// and `slot` are the captured logging context. `presentationID` is the
-/// request identity used for stale-callback rejection.
 public struct WindowCaptureContext: Equatable, Hashable, Sendable {
     public let date: LocalDiaryDate
     public let slot: MealSlot?
@@ -78,9 +70,6 @@ public struct WindowCaptureContext: Equatable, Hashable, Sendable {
     public let generation: UInt64
     public let origin: WindowNavOrigin
     public let presentationID: UUID
-    /// When a Meals sheet opens directly into a selected meal, the detail is
-    /// pushed inside the sheet's own stack (native logging sheet contract) —
-    /// never nested inside the parent's navigation stack.
     public let initialMealID: String?
     public let initialPortion: NutritionQuantity?
 
@@ -105,8 +94,6 @@ public struct WindowCaptureContext: Equatable, Hashable, Sendable {
     }
 }
 
-/// A pushed screen in the window's typed destination stack. Each case carries
-/// its full captured context; ids are request identities for `ForEach` scope.
 public enum WindowDestination: Equatable, Hashable, Identifiable, Sendable {
     case foodDetail(id: String, context: WindowCaptureContext)
     case mealDetail(id: String, context: WindowCaptureContext)
@@ -183,9 +170,6 @@ public enum WindowDestination: Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// A modal presentation (sheet / cover) owned by the window. `id` is the
-/// request identity for `.sheet(item:)`/`fullScreenCover(item:)` bindings and
-/// stale dismissal guards.
 public enum WindowPresentation: Equatable, Identifiable, Sendable {
     case logFood(context: WindowCaptureContext)
     case quickAdd(context: WindowCaptureContext)

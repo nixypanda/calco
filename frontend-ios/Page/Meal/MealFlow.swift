@@ -2,17 +2,11 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
-// Root Meals flow. It owns the list and a typed navigation stack so the host
-// can compose one `StoreOf<MealFlow>` inside the window store. All
-// cross-feature coordination is delegated with the captured context/generation.
-
 @Reducer
 public enum MealsPath {
     case detail(MealShow)
     case editor(MealForm)
 
-    /// Use CasePathable's Sendable closure-based paths instead of the reducer
-    /// macro's enum-constructor function references.
     @CasePathable
     @dynamicMemberLookup
     public enum CaseScope: ComposableArchitecture._CaseScopeProtocol {
@@ -67,8 +61,6 @@ public struct MealFlow {
             if hasPendingMutationDelivery {
                 return true
             }
-            // Child latches stay set from the raw terminal response through
-            // their delegate, so the handoff here has no idle window.
             if list.isWriteInFlight {
                 return true
             }
@@ -254,8 +246,6 @@ public struct MealFlow {
                 )))
 
             case let .delegate(delegate):
-                // Release the dismissal latch only after the final flow-level
-                // fanout action has been processed by this reducer.
                 if case .logged = delegate {
                     state.hasPendingMutationDelivery = false
                 }
@@ -276,7 +266,6 @@ public struct MealFlow {
 public extension MealFlow {
     struct Content: View {
         @Bindable private var store: StoreOf<MealFlow>
-        /// A modal sheet root owns Close; pushed Library pages keep only system Back.
         private let showsClose: Bool
         /// Management (Library hub) hosting uses one stack: this flow's stack is the
         /// only NavigationStack, so its root needs an explicit Back to the hub.
@@ -316,9 +305,6 @@ public extension MealFlow {
                             } label: {
                                 Label(String(localized: "meals.common.close"), systemImage: "xmark")
                             }
-                            // Closing the sheet removes the flow child; a list
-                            // quick-add (or any child write) must deliver its
-                            // fanout before that can happen.
                             .disabled(store.isWriteInFlight)
                             .accessibilityIdentifier("meals.close")
                         }
@@ -330,8 +316,6 @@ public extension MealFlow {
                             } label: {
                                 Label("Library", systemImage: "chevron.left")
                             }
-                            // Same write lock as Close/sheet dismissal: a queued
-                            // fanout must reach the parent before the child is removed.
                             .disabled(store.isWriteInFlight)
                             .accessibilityLabel("Library")
                             .accessibilityIdentifier("meals.library.back")
@@ -342,9 +326,6 @@ public extension MealFlow {
                 switch store.case {
                 case let .detail(detailStore):
                     MealShow.Content(store: detailStore)
-                        // The detail is pushed inside this stack. A delete (or a
-                        // held log) must not be interrupted by native Back before
-                        // its delegate reaches the parent.
                         .navigationBarBackButtonHidden(detailStore.isWriteInFlight)
                 case let .editor(editorStore):
                     // MealForm.Content already hides the system Back and shows
@@ -357,9 +338,6 @@ public extension MealFlow {
                     MealForm.Content(store: editorStore)
                 }
             }
-            // Sheet-level dismissal covers every screen in the flow, including a
-            // list quick-add at the root. Write-free and dirty-editor behavior is
-            // untouched; the editor keeps its own discard guard.
             .interactiveDismissDisabled(store.isWriteInFlight)
         }
     }

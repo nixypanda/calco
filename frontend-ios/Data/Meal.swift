@@ -1,12 +1,4 @@
-// Meal wire models for GET/POST/PUT /api/meals and GET /api/meals/{id}/nutrients.
-//
-// Contract notes (backend `journal/meal/api/http.rs`):
-// - Decimal amounts are JSON strings in responses (for example "250.5"), and
-//   requests accept decimal strings.
-// - `notes` and `total_quantity` are nullable, including on update. Sending an
-//   explicit null clears the stored value; omitting them would leave it alone.
-// - Components are products only. The backend rejects any other `item.type`.
-// - A meal always has a non-empty name and at least one component.
+// On update, explicit null clears notes or total quantity; omitting the field leaves it unchanged.
 
 import Foundation
 
@@ -15,10 +7,8 @@ public struct MealComponent: Codable, Equatable, Hashable, Identifiable, Sendabl
     public let item: ItemReference
     public let quantity: NutritionQuantity
     public let nutritionSummary: NutritionSummary?
-    /// Present on a degraded meal when the referenced product no longer exists.
     public let missing: Bool
     public let missingReason: String?
-    /// Server-provided display label for a missing component ("Unavailable food").
     public let name: String?
 
     public init(
@@ -76,8 +66,6 @@ public struct Meal: Codable, Equatable, Identifiable, Sendable {
     public let totalQuantity: NutritionQuantity?
     public let nutritionSummary: NutritionSummary?
     public let components: [MealComponent]
-    /// True when the server returned a degraded meal because at least one
-    /// referenced product is unavailable. Healthy responses omit the field.
     public let hasMissingComponents: Bool
     public let createdAt: String
     public let updatedAt: String
@@ -114,12 +102,6 @@ public struct Meal: Codable, Equatable, Identifiable, Sendable {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// Default portion for quick-add and detail preview.
-    ///
-    /// Meal nutrient calculation converts the requested portion to grams via the
-    /// unit converter. Only registered mass units are guaranteed to work, so a
-    /// non-mass total falls back to a valid 100 g portion instead of surfacing a
-    /// server error. The declared total is otherwise used as the default.
     public var defaultPortion: NutritionQuantity {
         if let totalQuantity,
            MealQuantityRules.isMassUnit(totalQuantity.unit),
@@ -264,16 +246,12 @@ public struct MealWriteRequest: Codable, Equatable, Sendable {
 }
 
 enum MealQuantityRules {
-    /// Units the backend's meal calculation can convert to grams for portions.
     static let massUnitCodes: Set<String> = ["g", "kg", "mg", "ug"]
 
     static func isMassUnit(_ code: String) -> Bool {
         massUnitCodes.contains(code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 
-    /// Returns a backend-safe decimal string, or nil when the value is not a
-    /// finite positive plain decimal. Scientific notation, signs, comma
-    /// decimals, zero, and negatives are rejected before a request is built.
     static func normalizedPositiveDecimal(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 32 else { return nil }
@@ -298,8 +276,6 @@ enum MealQuantityRules {
         return mass.isEmpty ? [ProductUnit(code: "g", name: "Gram", kind: "mass")] : mass
     }
 
-    /// Units used by the editor. The server list is preferred, with a safe gram
-    /// fallback so a failed unit fetch cannot create a blank picker.
     static func editorUnits(from units: [ProductUnit]) -> [ProductUnit] {
         units.isEmpty ? [ProductUnit(code: "g", name: "Gram", kind: "mass")] : units
     }

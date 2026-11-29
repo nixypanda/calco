@@ -494,8 +494,6 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(payload["error"]["code"], "not_found")
 
 
-    # MARK: - Opt-in batch write controls (defaults unchanged)
-
     def test_fail_batch_once_fails_once_then_explicit_retry_commits(self) -> None:
         reset = self.request(
             "POST",
@@ -615,7 +613,6 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual([row["id"] for row in direct.logs],
                          [f"hist-log-{index:03d}" for index in range(1, 9)])
 
-        # The fault handler must not rotate the session or the domain.
         session_status, session, _ = self.request("GET", "/api/auth/session")
         self.assertEqual(session_status, 200)
         self.assertEqual(session["identity"]["username"], mock.FIXTURE_USERNAME)
@@ -649,7 +646,6 @@ class MockContractTests(unittest.TestCase):
     NUTRITION_DIAGNOSTIC_KEY = "nutrition_details_requested_dates"
 
     def test_nutrition_request_dates_absent_by_default_even_after_read(self) -> None:
-        # setUp already reset with the canonical default body (no opt-in).
         self.assertNotIn(self.NUTRITION_DIAGNOSTIC_KEY, self.state())
         status, payload, _ = self.request("GET", "/api/nutrition/details?date=2026-11-18")
         self.assertEqual(status, 200)
@@ -683,8 +679,6 @@ class MockContractTests(unittest.TestCase):
             ["2026-11-18", "2026-11-14"],
             "Each read must record the actual parsed date, not a fixed value.",
         )
-        # No `date` query: the historical fallback is chosen and recorded inside
-        # the same lock, so the echoed response date and the tracked date agree.
         status, fallback, _ = self.request("GET", "/api/nutrition/details")
         self.assertEqual(status, 200)
         self.assertEqual(fallback["date"], "2026-11-18")
@@ -725,8 +719,6 @@ class MockContractTests(unittest.TestCase):
         self.login()
         self.assertNotIn(self.NUTRITION_DIAGNOSTIC_KEY, self.state())
 
-
-    # MARK: - Opt-in one-shot /api/logs GET hold (pull-refresh proof)
 
     LOGS_GET_STATE_KEYS = (
         "logs_get_attempts",
@@ -802,7 +794,6 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(arm[1], {"armed": True, "log_date": "2026-11-19"})
         self.assertTrue(self.logs_get_counts()["logs_get_hold_armed"])
 
-        # A different date is served immediately and must not consume the arm.
         status, historical, _ = self.request("GET", "/api/logs?log_date=2026-11-18")
         self.assertEqual(status, 200)
         self.assertEqual(len(historical["items"]), 8)
@@ -833,7 +824,6 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(after["logs_get_in_flight"], 0)
         self.assertFalse(after["logs_get_hold_armed"])
 
-        # A follow-up GET is not held: arming affects exactly one GET.
         status, _, _ = self.request("GET", "/api/logs?log_date=2026-11-19")
         self.assertEqual(status, 200)
         self.assertEqual(self.logs_get_counts()["logs_get_attempts"], 3)

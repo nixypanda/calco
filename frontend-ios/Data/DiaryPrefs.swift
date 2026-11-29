@@ -1,5 +1,3 @@
-// Diary preferences wire model.
-
 import Foundation
 
 public struct DiaryPreferences: Codable, Equatable, Sendable {

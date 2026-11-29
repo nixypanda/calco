@@ -212,8 +212,6 @@ public struct FoodSearchHistory: Sendable {
 
     func handle(_ state: inout State, action: Action) -> Effect<Action> {
         switch action {
-        // Context invalidation only. Parent decides whether to reload based on
-        // active scope/mode (e.g. all/history reload recents; barcode does not).
         case let .contextChanged(date, mealSlot):
             guard state.contextDate != date || state.contextMealSlot != mealSlot else {
                 return .none

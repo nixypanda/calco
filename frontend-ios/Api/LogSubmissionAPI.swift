@@ -1,5 +1,3 @@
-// Typed log-history and direct submission endpoint calls.
-
 import Foundation
 
 public extension CalCoAPIClient {
@@ -48,8 +46,6 @@ public extension CalCoAPIClient {
         return try await send(request, as: LatestSlotsResponse.self).slots
     }
 
-    /// Sends one plain request body. The path allowlist keeps this seam limited
-    /// to the three existing log-create endpoints.
     func createSubmissionRaw(
         _ submission: LogSubmissionRequest,
     ) async throws -> (logs: [FoodLog], statusCode: Int) {

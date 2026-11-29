@@ -1,5 +1,3 @@
-// Account-scoped, write-ahead journal for single food-log submissions.
-
 import Combine
 import Foundation
 
@@ -18,9 +16,6 @@ public enum LogSubmissionStoreError: Error, Equatable, Sendable {
     /// A matching request is still being sent by this process. Deleting the
     /// log now would let that late POST recreate it, so the delete must wait.
     case submissionInFlight
-    /// The journal cannot be read or was quarantined. Until the app starts
-    /// with a readable journal, no POST may be sent and the unreadable file
-    /// must not be overwritten.
     case unreadableJournal(String)
     case persistence(String)
 }
@@ -98,9 +93,6 @@ public final class LogSubmissionStore: ObservableObject {
         var entries: [PendingLogSubmission]
     }
 
-    /// Used only to tell a newer, unsupported journal apart from a corrupt
-    /// schema-1 file. Newer journals are quarantined without replay and without
-    /// blocking the legacy single-food journal.
     private struct EnvelopeSchemaProbe: Decodable {
         let schemaVersion: Int
     }
@@ -117,11 +109,7 @@ public final class LogSubmissionStore: ObservableObject {
     private let persistence: any LogSubmissionPersisting
     private let now: () -> Date
     private var cache: [String: [PendingLogSubmission]] = [:]
-    /// Once a journal is unreadable or quarantined, all writes for that account
-    /// fail closed until a new store can load a readable file.
     private var unreadableAccounts: [String: LogSubmissionStoreError] = [:]
-    /// In-flight rows that this process is actively sending. Other in-flight
-    /// rows are crash leftovers and still need attention.
     private var liveSubmissionIDs: Set<String> = []
     /// Entries whose log was deleted during this process. The barrier is
     /// installed before persistence so a failed journal write cannot leave a
@@ -190,8 +178,6 @@ public final class LogSubmissionStore: ObservableObject {
         liveSubmissionIDs.contains(id)
     }
 
-    /// True after a successful log deletion made this attempt unsafe to
-    /// replay, even if the journal write itself failed.
     public func isRetryBlocked(id: String) -> Bool {
         retryBlockedIDs.contains(id)
     }

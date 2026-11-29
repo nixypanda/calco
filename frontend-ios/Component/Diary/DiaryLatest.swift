@@ -199,9 +199,6 @@ public struct DiaryLatest {
             _ lookbackDays: Int,
             _ expectedGeneration: UInt64,
         ) async throws -> [DiaryLatestSlot]
-        /// Wraps `self` so generation validity is checked before and after the
-        /// underlying read. Stale generations surface as `.cancelled` (never
-        /// `.unauthorized`) so a stale read cannot trigger session expiry.
         public func guarded(
             isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool,
         ) -> Self {
@@ -225,9 +222,6 @@ public struct DiaryLatest {
             }
         }
 
-        /// Factory form for late base-client/service resolution. `base` is
-        /// invoked per call after the generation gate, so no service or
-        /// coordinator is captured long-term.
         public static func guarded(
             base: @escaping @Sendable (LocalDiaryDate, Int, UInt64) async throws -> [DiaryLatestSlot],
             isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool,
@@ -519,8 +513,6 @@ public struct DiaryLatest {
             return .none
         }
         cancelUnderlyingRead(state: &state)
-        // Invalidate the old destination's in-flight token via the authoritative
-        // cache without resetting the whole cache.
         if case .inFlight = state.cache.entry(for: oldDestination) {
             state.cache = state.cache.invalidate(oldDestination)
         }

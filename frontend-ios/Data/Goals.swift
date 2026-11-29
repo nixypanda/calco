@@ -1,5 +1,3 @@
-// Goal wire models.
-
 import Foundation
 
 public enum GoalSource: String, Codable, Sendable {
@@ -193,8 +191,6 @@ public struct SaveGoalRequest: Encodable, Equatable, Sendable {
     public let localDate: LocalDiaryDate
     public let deviceTimeZone: String
     public let targets: GoalTargets
-    /// Present for settings edits. Encoded as decimal strings so the backend
-    /// receives the exact user equation, not a binary floating-point residual.
     public let exactTargets: GoalTargetsDecimal?
 
     public init(

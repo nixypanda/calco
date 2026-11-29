@@ -1,8 +1,5 @@
 import Foundation
 
-// Pure service contracts retained from the retired legacy view-model files.
-// No view model, store, or authority is restored.
-
 public protocol AssistantServicing: Sendable {
     func assistantStatus() async throws -> AssistantStatus
     func requestDraft(
@@ -14,8 +11,6 @@ public protocol AssistantServicing: Sendable {
 public protocol BarcodeServicing: Sendable {
     func lookupBarcode(_ barcode: String) async throws -> BarcodeLookup
 }
-
-// Pure value declarations shared by the active reducers.
 
 public typealias SearchSubmissionHandler = LogSubmissionHandler
 

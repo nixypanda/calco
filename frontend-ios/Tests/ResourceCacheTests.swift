@@ -42,11 +42,8 @@ final class ResourceCacheTests: XCTestCase {
             return XCTFail("request after reset should have been issued")
         }
 
-        // A different resource's token cannot settle this resource.
         XCTAssertTrue(isRejected(bothInFlight.settle(key, token: secondToken, result: .success(1))))
-        // This resource's old token cannot settle another resource.
         XCTAssertTrue(isRejected(bothInFlight.settle(otherKey, token: firstToken, result: .success(1))))
-        // A token from before reset cannot settle the reset-generation request.
         XCTAssertTrue(isRejected(afterReset.settle(key, token: firstToken, result: .success(1))))
 
         guard case let .accepted(settled) = afterReset.settle(key, token: liveToken, result: .success(7)) else {
@@ -66,7 +63,6 @@ final class ResourceCacheTests: XCTestCase {
             return XCTFail("cache B request should have been issued")
         }
 
-        // Fresh independent caches can have identical generation/request ids.
         XCTAssertTrue(isRejected(inFlightB.settle(key, token: tokenA, result: .success(1))))
         XCTAssertTrue(isRejected(inFlightA.settle(key, token: tokenB, result: .success(1))))
 
@@ -74,7 +70,6 @@ final class ResourceCacheTests: XCTestCase {
             return XCTFail("reset cache A request should have been issued")
         }
 
-        // Resetting generation rejects the old token even with the same namespace.
         XCTAssertTrue(isRejected(resetA.settle(key, token: tokenA, result: .success(1))))
 
         guard case let .accepted(settled) = resetA.settle(key, token: resetToken, result: .success(2)) else {
@@ -134,9 +129,9 @@ final class ResourceCacheTests: XCTestCase {
         let invalidated = inFlight.invalidate(key)
         let seeded = inFlight.seed(key, value: 99)
 
-        XCTAssertTrue(isRejected(settled.settle(key, token: token, result: .success(2)))) // duplicate
-        XCTAssertTrue(isRejected(invalidated.settle(key, token: token, result: .success(2)))) // invalidated
-        XCTAssertTrue(isRejected(seeded.settle(key, token: token, result: .success(2)))) // seeded-superseded
+        XCTAssertTrue(isRejected(settled.settle(key, token: token, result: .success(2))))
+        XCTAssertTrue(isRejected(invalidated.settle(key, token: token, result: .success(2))))
+        XCTAssertTrue(isRejected(seeded.settle(key, token: token, result: .success(2))))
     }
 
     func testResetClearsEverythingAndRejectsOldTokens() {
@@ -265,8 +260,6 @@ final class ResourceCacheTests: XCTestCase {
 
         XCTAssertNil(settled.request(key))
     }
-
-    // MARK: - Helpers
 
     private func isRejected(_ settlement: TestResourceCache.Settlement) -> Bool {
         if case .rejected = settlement {

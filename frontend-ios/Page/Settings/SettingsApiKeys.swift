@@ -3,21 +3,12 @@ import Dependencies
 import Foundation
 import SwiftUI
 
-// Account Settings / personal API keys reducer.
-//
-// A newly created secret lives only in this feature State until the user finishes
-// the reveal. It is never persisted. Ambiguous creates refresh metadata (GET
-// only) instead of retrying the POST. 401, account change, sign-out and
-// dismissal clear session-scoped state and any receipt-owned clipboard secret.
-// Every RPC carries captured account/generation/requestID; the live client
-// guards before transport and completions re-check identity.
+// Refresh metadata after an ambiguous create: the key may already exist even if its response was lost.
 
 public enum APIKeyListPhase: Equatable, Sendable {
     case idle
     case loading
     case loaded([APIKey])
-    /// Existing keys stay visible during a refresh: one lifecycle case, not an
-    /// independent `isRefreshing` boolean beside `loaded`.
     case refreshing(previous: [APIKey])
     case failed(String)
 
@@ -510,7 +501,6 @@ public struct SettingsApiKeys {
         }
     }
 
-    /// Synchronous cleanup shared with the parent before it removes this child.
     func clearOnDismiss(_ state: inout State) {
         Self.clearOwnedClipboardSecret(&state, client: client)
         guard state.createdKey != nil || state.clipboardReceipt != nil else { return }
@@ -522,7 +512,6 @@ public struct SettingsApiKeys {
         state.activeCreateRequestID = nil
     }
 
-    /// Pure identity comparison; live @MainActor authority is awaited in effects.
     private static func isAuthorized(
         _ state: State, request: APIKeyRequestContext,
     ) -> Bool {
@@ -772,8 +761,6 @@ public extension SettingsApiKeys {
                 .onDisappear { store.send(.clearOnDismiss) }
         }
 
-        // MARK: - List
-
         private var list: some View {
             List {
                 if let notice = store.listNotice {
@@ -987,8 +974,6 @@ public extension SettingsApiKeys {
             }
             return parts.joined(separator: " · ")
         }
-
-        // MARK: - Create / reveal sheet
 
         private var createSheetBinding: Binding<Bool> {
             Binding(
@@ -1228,8 +1213,6 @@ public extension SettingsApiKeys {
             case .never: String(localized: "apiKeys.create.expiry.never")
             }
         }
-
-        // MARK: - One-time secret
 
         private func secretReveal(_ created: CreatedAPIKey) -> some View {
             ScrollView {

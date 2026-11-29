@@ -1,5 +1,3 @@
-// Feature states, validation, and display helpers shared by the Meals screens.
-
 import Foundation
 
 public enum MealDetailLoadState: Equatable, Sendable {

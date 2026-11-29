@@ -1,11 +1,4 @@
-// Personal API-key wire models, validation, and service contracts.
-//
-// Secrets are deliberately modeled as a non-Codable wrapper with redacted
-// reflection output. Nothing in this file persists a raw key.
-
 import Foundation
-
-// MARK: - Scope
 
 /// A scope returned by the list endpoint. Unknown values are preserved so a
 /// newer server scope cannot make the whole list fail to decode, but they are
@@ -43,13 +36,10 @@ extension APIKeyScope: Codable {
     }
 }
 
-/// The create endpoint accepts only the two scopes the server documents.
 public enum APIKeyCreatableScope: String, CaseIterable, Codable, Hashable, Sendable {
     case read
     case readWrite = "read_write"
 }
-
-// MARK: - Metadata
 
 public struct APIKey: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
@@ -106,12 +96,9 @@ struct APIKeyListResponse: Decodable, Equatable, Sendable {
     let items: [APIKey]
 }
 
-// MARK: - Create
-
 public struct APIKeyCreateRequest: Encodable, Equatable, Sendable {
     public let name: String
     public let scope: APIKeyCreatableScope
-    /// `nil` means the server creates a non-expiring key.
     public let expiresInDays: Int?
 
     public init(
@@ -184,8 +171,6 @@ public struct APIKeySecret: Equatable, Sendable, CustomStringConvertible,
     }
 }
 
-// MARK: - Expiry choices
-
 public enum APIKeyExpiryChoice: String, CaseIterable, Hashable, Sendable {
     case days30
     case days90
@@ -207,11 +192,8 @@ public enum APIKeyExpiryChoice: String, CaseIterable, Hashable, Sendable {
         allowedDayRange.contains(days)
     }
 
-    /// The web UI defaults to 90 days; the API itself has no default.
     public static let `default`: APIKeyExpiryChoice = .days90
 }
-
-// MARK: - Name validation
 
 enum APIKeyNameValidationError: Error, Equatable, Sendable {
     case required
@@ -219,9 +201,6 @@ enum APIKeyNameValidationError: Error, Equatable, Sendable {
     case invalidCharacters
 }
 
-/// Mirrors `ApiKeyName::new` in `backend/src/auth/domain.rs`: trim by Unicode
-/// whitespace, count Unicode scalars (Rust `chars()`), reject control and
-/// invisible formatting scalars, and require at least one visible scalar.
 enum APIKeyNameValidator {
     static let maximumScalarCount = 64
 
@@ -292,8 +271,6 @@ enum APIKeyNameValidator {
     }
 }
 
-// MARK: - Timestamp display
-
 enum APIKeyTimestamp {
     static func date(from raw: String) -> Date? {
         let withFractionalSeconds = ISO8601DateFormatter()
@@ -310,8 +287,6 @@ enum APIKeyTimestamp {
         return plain.date(from: raw)
     }
 
-    /// Formats the date portion in the user's locale. Unparseable values fall
-    /// back to their leading `YYYY-MM-DD` text rather than hiding metadata.
     static func displayString(
         from raw: String,
         locale: Locale = .current,
@@ -328,8 +303,6 @@ enum APIKeyTimestamp {
         return formatter.string(from: date)
     }
 }
-
-// MARK: - Service contract
 
 public enum APIKeyServiceError: Error, Equatable, Sendable {
     case unauthorized

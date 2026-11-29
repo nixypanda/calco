@@ -1,5 +1,3 @@
-// Diary preferences endpoint calls.
-
 import Foundation
 
 public extension CalCoAPIClient {

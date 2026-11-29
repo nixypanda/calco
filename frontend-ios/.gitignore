@@ -1,23 +1,18 @@
-# Xcode build and derived data
 build/
 .build/
 DerivedData/
 
-# Xcode test results
 *.xcresult
 *.xctestrun
 
-# Built app bundles, symbols, and archives
 *.app
 *.dSYM
 *.ipa
 
-# Xcode per-user data and state
 xcuserdata/
 xcuserdatad/
 *.xcuserstate
 
-# Xcode per-user artifacts
 *.pbxuser
 *.mode1v3
 *.mode2v3
@@ -28,10 +23,8 @@ xcuserdatad/
 *.xcscmblueprint
 timeline.xctimeline
 
-# macOS
 .DS_Store
 
-# Temporary credential-bearing test files
 *credentials*.json
 *.credentials
 *.secret

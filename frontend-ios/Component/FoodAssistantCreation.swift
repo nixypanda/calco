@@ -1,7 +1,6 @@
 import ComposableArchitecture
 import Foundation
 
-/// Owns the assistant child and forwards accepted drafts or session expiry.
 @Reducer
 public struct FoodAssistantCreation {
     @ObservableState
@@ -53,7 +52,6 @@ public struct FoodAssistantCreation {
                 )))
 
             case let .assistant(.delegate(.sessionExpired(generation))):
-                // A stale child cannot invalidate the current session.
                 guard generation == state.assistant.sessionGeneration else {
                     return .none
                 }

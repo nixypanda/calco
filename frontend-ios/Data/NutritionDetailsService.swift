@@ -1,5 +1,3 @@
-// Nutrition-details feature port, error vocabulary, and localized copy.
-
 import Foundation
 
 enum NutritionDetailsServiceError: Error, Equatable, Sendable {
@@ -88,8 +86,6 @@ func nutritionDetailsErrorMessage(_ error: Error) -> String {
     return generic
 }
 
-/// All catalog keys used by the feature. Keeping copy in one place makes the
-/// server's guidance branches explicit and keeps view code free of grammar.
 enum NutritionDetailsCopy {
     static var title: String {
         String(localized: "nutrition.title")

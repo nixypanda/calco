@@ -1,4 +1,3 @@
-// Bridges food detail, units, and log creation; createLog preserves caller date/timezone/slot/notes.
 import Foundation
 
 struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {

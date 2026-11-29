@@ -1,5 +1,3 @@
-// Goal endpoint calls.
-
 import Foundation
 
 public extension CalCoAPIClient {

@@ -2,11 +2,6 @@
 import ComposableArchitecture
 import XCTest
 
-/// Migration of the retired `AdHocLogViewModel` safety regressions. The
-/// per-100g truth invariant is retargeted to `FoodLogCreateAdHoc` below; the
-/// retained-food retry scenario maps exactly to
-/// `AdHocLogFeatureTests.testSaveAndLogRetainsFoodIDAndRetriesOnlyTheLog`
-/// (same create-once / submit-twice / product-id assertions).
 @MainActor
 final class SafetyRepairRegressionTests: XCTestCase {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 19)
@@ -36,7 +31,6 @@ final class SafetyRepairRegressionTests: XCTestCase {
         )
     }
 
-    /// Old `testAssistantAmountAndUnitChangesPreservePer100gTruth`.
     func testAssistantAmountAndUnitChangesPreservePer100gTruth() async throws {
         let definitions = LibraryTestFixtures.definitions
         let draft = try reviewedDraft()

@@ -261,7 +261,6 @@ final class FoodSearchQueryTests: XCTestCase {
 
         await clock.advance(by: .milliseconds(300))
 
-        // Only the latest debounced request should become loading.
         let secondRequestID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
         await store.receive(\.searchDebounced) {
             $0.phase = .loading(
@@ -280,7 +279,6 @@ final class FoodSearchQueryTests: XCTestCase {
             )
         }
 
-        // The stale first request, if delivered, must not change state.
         let firstRequestID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000000"))
         await store.send(.resultReceived(
             requestID: firstRequestID,
@@ -451,7 +449,6 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.continuousClock = clock
         }
 
-        // Pause past the debounce window while the field still shows a trailing space.
         await store.send(.queryChanged("oat ")) {
             $0.phase = .debouncing(
                 requestID: firstRequestID,
@@ -481,7 +478,6 @@ final class FoodSearchQueryTests: XCTestCase {
         }
         XCTAssertEqual(store.state.query, "oat ")
 
-        // The next keystroke must append after the preserved space, not replace it.
         await store.send(.queryChanged("oat m")) {
             $0.phase = .debouncing(
                 requestID: secondRequestID,
@@ -514,9 +510,6 @@ final class FoodSearchQueryTests: XCTestCase {
         await store.finish()
     }
 
-    /// Composed regression for the barcode -> history -> typed-query race.
-    /// The superseded in-flight catalog request is cancelled and cannot
-    /// overwrite the settled result of the newer query.
     func testComposedBarcodeToHistoryTypedQuerySettles() async {
         let clock = TestClock()
         let date = date
@@ -583,7 +576,6 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.history.categoryLookup = .loaded(requestID: UUID(2), query: "apple", suggestions: [])
         }
 
-        // Second keystroke supersedes the still-gated catalog request.
         await store.send(.queryChanged("apple pie")) {
             $0.catalog.phase = .debouncing(requestID: UUID(3), query: "apple pie", scope: .history, previousResults: [])
             $0.history.categoryLookup = .debouncing(requestID: UUID(4), query: "apple pie", visibleSuggestions: [])
@@ -614,7 +606,6 @@ final class FoodSearchQueryTests: XCTestCase {
             $0.history.categoryLookup = .loaded(requestID: UUID(4), query: "apple pie", suggestions: [])
         }
 
-        // Releasing the cancelled request must not emit a stale response.
         await gate.open()
         XCTAssertFalse(store.state.catalog.isSearching)
         XCTAssertEqual(store.state.catalog.results, [apple])

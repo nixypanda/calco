@@ -1,4 +1,3 @@
-// Shared boundary mapping between API/Data and feature models; consistent error translation.
 import Foundation
 
 enum CalCoStoreMapping {

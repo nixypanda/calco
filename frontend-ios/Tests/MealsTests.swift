@@ -3,12 +3,6 @@ import ComposableArchitecture
 import Dependencies
 import XCTest
 
-/// Migration of the retired Meals VM harness (C deleted MealsListViewModel,
-/// MealDetailViewModel, MealEditorViewModel and their views). The VM flow
-/// scenarios are owned by C's five new TestStore files; the per-test map is in
-/// `test-migration/test-mapping.md`. Pure quantity/draft contracts are
-/// preserved unchanged, and the two authority scenarios below are ported to
-/// `MealForm` against C's frozen `MealsRequestContext`.
 private actor MealsCreateGate {
     private var didEnter = false
     private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
@@ -123,9 +117,6 @@ final class MealsTests: XCTestCase {
         return state
     }
 
-    /// Old `testEditorCreateSaveBuildsValidatedRequest` / `testEditorSaveCannotCreateTwice`:
-    /// one explicit save produces exactly one create RPC with the captured
-    /// account/generation/owner context; a second tap while saving is ignored.
     func testMealsEditorSaveWritesOnceWithCapturedContext() async {
         let createCalls = LockIsolated(0)
         let gate = MealsCreateGate()
@@ -141,7 +132,6 @@ final class MealsTests: XCTestCase {
             $0.pendingSaveRequestID = UUID(0)
         }
         await gate.entered()
-        // The create RPC is genuinely in flight; a second tap must be a no-op.
         await store.send(.save)
         await gate.release()
         let created = createdMeal
@@ -149,11 +139,9 @@ final class MealsTests: XCTestCase {
             guard case let .saved(meal, context) = action else { return false }
             return meal == created && context == self.request(UUID(0))
         } assert: {
-            // `.saving` is retained through the delegate.
             $0.pendingSaveRequestID = nil
             $0.baseline = $0.currentSnapshot
         }
-        // Raw terminal response: busy must still be latched until the delegate.
         XCTAssertTrue(store.state.isWriteInFlight)
         await store.receive { action in
             guard case let .delegate(delegate) = action else { return false }
@@ -168,8 +156,6 @@ final class MealsTests: XCTestCase {
         XCTAssertEqual(createCalls.value, 1)
     }
 
-    /// Old `testUncertainCreateShowsOrdinaryErrorAndAllowsExplicitRetry`: an
-    /// uncertain create keeps the form and does not blindly retry.
     func testMealsUncertainCreateKeepsFormAndDoesNotRetry() async {
         let createCalls = LockIsolated(0)
         let store = TestStore(initialState: readyState()) {
@@ -204,8 +190,6 @@ final class MealsTests: XCTestCase {
         XCTAssertTrue(store.state.hasUnsavedChanges)
     }
 
-    /// A successful detail log holds its child busy from the raw terminal
-    /// response through the queued delegate; failures must not latch.
     func testMealDetailLogTerminalLatchesUntilDelegate() async throws {
         let requestID = UUID(0)
         var state = MealShow.State(context: context, mealID: createdMeal.id)
@@ -234,7 +218,6 @@ final class MealsTests: XCTestCase {
         }
 
         await store.send(.logSubmitted(payload)) {
-            // `.submitting` is retained until the delegate is processed.
             $0.pendingSubmissionID = nil
         }
         XCTAssertTrue(store.state.isLogging)
@@ -251,11 +234,6 @@ final class MealsTests: XCTestCase {
         XCTAssertFalse(store.state.isWriteInFlight)
     }
 
-    // MARK: - View dismissal protection
-
-    /// The sheet Close button and interactive dismissal are driven by this
-    /// predicate. A dirty editor stays on its own discard guard and must not
-    /// masquerade as a write.
     func testMealsFlowWriteBusyPredicateCoversAllWrites() {
         XCTAssertFalse(MealFlow.State(context: context).isWriteInFlight)
 
@@ -297,26 +275,16 @@ final class MealsTests: XCTestCase {
         withDirty.path.append(.editor(dirtyEditor))
         XCTAssertFalse(withDirty.isWriteInFlight)
 
-        // A queued fanout keeps the sheet latched even after the child's
-        // terminal state is already visible.
         var pending = MealFlow.State(context: context)
         pending.hasPendingMutationDelivery = true
         XCTAssertTrue(pending.isWriteInFlight)
 
-        // Child raw-terminal latches keep the flow busy before their delegates
-        // are even received by the flow.
         var childPending = MealFlow.State(context: context)
         childPending.list.pendingDeliveryRequestID = UUID(0)
         XCTAssertTrue(childPending.isWriteInFlight)
         childPending.list.pendingDeliveryRequestID = nil
-
-        // Detail/editor retain their existing busy lifecycle through the
-        // delegate; the retained `.submitting`/`.deleting`/`.saving` cases above
-        // already prove the flow predicate stays latched for those handoffs.
     }
 
-    /// View protection does not change the reducer: an idle flow still emits
-    /// the close delegate the parent uses for intentional teardown.
     func testMealsFlowCloseStillDelegatesWhenIdle() async {
         let store = TestStore(initialState: MealFlow.State(context: context)) {
             MealFlow()
@@ -333,9 +301,6 @@ final class MealsTests: XCTestCase {
         }
     }
 
-    /// A list quick-add must hold the sheet together until its fanout reaches
-    /// the parent. The predicate stays latched for the whole held write and
-    /// clears only after the terminal child action is processed.
     func testMealsFlowQuickAddKeepsDismissalBlockedUntilFanout() async throws {
         let gate = MealsCreateGate()
         var client = makeClient()
@@ -387,8 +352,6 @@ final class MealsTests: XCTestCase {
             $0.list.quickAddState = .added(mealID: self.createdMeal.id)
             $0.list.pendingDeliveryRequestID = requestID
         }
-        // RAW terminal: the child latch must already be set here — there is no
-        // window between the terminal row and its queued child delegate.
         XCTAssertTrue(store.state.list.hasPendingMutationDelivery)
         XCTAssertTrue(store.state.isWriteInFlight)
         await store.receive { action in
@@ -398,7 +361,6 @@ final class MealsTests: XCTestCase {
             else { return false }
             return receivedPayload == payload
         } assert: { state in
-            // Handoff: child clears, flow latches in the same action.
             state.list.pendingDeliveryRequestID = nil
             state.hasPendingMutationDelivery = true
         }
@@ -416,8 +378,6 @@ final class MealsTests: XCTestCase {
         XCTAssertFalse(store.state.hasPendingMutationDelivery)
         XCTAssertFalse(store.state.isWriteInFlight)
     }
-
-    // MARK: - Preserved pure domain contracts
 
     private func makeMeal(
         id: String = "meal-1",

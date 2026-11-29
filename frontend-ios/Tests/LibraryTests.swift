@@ -159,14 +159,10 @@ final class LibraryTests: XCTestCase {
         }
         XCTAssertEqual(store.state.filteredFoods.map(\.id), ["a"])
 
-        // The first request's retained completion cannot rewrite rows after a
-        // distinct refresh request has taken ownership.
         await store.send(.refresh) {
             $0.loadRequestID = UUID(1)
             $0.refreshError = nil
         }.finish()
-        // The refresh returns the already-loaded rows, so the accepted
-        // completion has no observable state mutation to assert.
         await store.receive(.loadCompleted(
             requestID: UUID(1),
             context: RequestContext(
@@ -257,7 +253,6 @@ final class LibraryTests: XCTestCase {
         let client = Library.Client(
             list: { _ in
                 listCalls.withValue { $0 += 1 }
-                // First call is the authoritative check after uncertain DELETE.
                 return []
             },
             customFood: { _, _ in food },
@@ -315,8 +310,6 @@ final class LibraryTests: XCTestCase {
         XCTAssertNil(store.state.detail)
     }
 
-    /// A first destructive tap opens the final confirmation only; Cancel keeps
-    /// the food and sends no DELETE. The explicit confirm sends exactly one.
     func testDeleteRequiresExplicitConfirmationBeforeAnyRequest() async throws {
         let food = LibraryTestFixtures.food(id: "food-y", name: "Oats")
         let deleteCalls = LockIsolated(0)
@@ -372,8 +365,6 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(deleteCalls.value, 1)
     }
 
-    /// A failed DELETE keeps its message; clearing it requires another explicit
-    /// confirmation before the single retry is issued.
     func testDeleteFailureClearsThenRequiresReconfirmBeforeRetry() async throws {
         let food = LibraryTestFixtures.food(id: "food-z", name: "Rice")
         let deleteCalls = LockIsolated(0)
@@ -436,8 +427,6 @@ final class LibraryTests: XCTestCase {
         await store.receive(.delegate(.deleted(id: "food-z", generation: generation)))
     }
 
-    /// A dismissal attempt during a held DELETE must not destroy the child and
-    /// drop its authoritative parent list refresh.
     func testDetailDismissedDuringDeletePreservesFanout() async throws {
         let gate = LibraryDeleteGate()
         let food = LibraryTestFixtures.food(id: "food-g", name: "Beans")
@@ -477,10 +466,6 @@ final class LibraryTests: XCTestCase {
         ))) {
             $0.detail?.deleteRequestID = nil
         }
-        // RAW success: the child is still busy. Its queued delegates cannot be
-        // interleaved with another `send` in TestStore, so the dismissal
-        // rejection at this exact state is covered by the seeded-state test
-        // below; here we only assert the latch before draining the delegates.
         XCTAssertTrue(store.state.detail?.isDeleting ?? false)
         XCTAssertEqual(store.state.foods.map(\.id), ["food-g"])
 
@@ -493,9 +478,6 @@ final class LibraryTests: XCTestCase {
         XCTAssertNil(store.state.detail)
     }
 
-    /// Seeded transition for the RAW-success state: TestStore queues
-    /// the child/parent delegates as soon as the terminal action is received,
-    /// so a second `send` cannot be interleaved there. No transport is involved.
     func testDetailDismissedAfterRawDeleteSuccessIsRejected() async {
         let food = LibraryTestFixtures.food(id: "food-raw", name: "Beans")
         var state = Library.State(
@@ -509,7 +491,7 @@ final class LibraryTests: XCTestCase {
         )
         detail.phase = .loaded(food)
         detail.deletePhase = .deleting
-        detail.deleteRequestID = nil // RAW success already consumed the request
+        detail.deleteRequestID = nil
         state.detail = detail
 
         let store = TestStore(initialState: state) { Library() }
@@ -520,9 +502,6 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(store.state.foods.map(\.id), ["food-raw"])
     }
 
-    /// Old create contract: a blank required macro still blocks Save; only
-    /// after the user enters the four known values does a single POST carry
-    /// exactly those amounts. No value is invented on load.
     func testBlankRequiredNutrientsBlockCreateThenEnteredValuesPostOnce() async throws {
         let createCount = LockIsolated(0)
         let capturedRequest = LockIsolated<CustomFoodWriteRequest?>(nil)

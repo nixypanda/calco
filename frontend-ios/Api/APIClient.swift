@@ -1,5 +1,3 @@
-// Configuration, error vocabulary, and cookie-backed request plumbing for the CalCo API.
-
 import Foundation
 
 #if canImport(FoundationNetworking)
@@ -76,9 +74,6 @@ enum CalCoAPIError: Error, Equatable, Sendable {
 }
 
 public struct CalCoAPIClient: @unchecked Sendable {
-    /// Lock-protected endpoint shared by every copy of a client and the session
-    /// coordinator. Runtime server changes update one place, so services built
-    /// from the same client immediately use the new origin.
     private final class Endpoint: @unchecked Sendable {
         private let lock = NSLock()
         private var configuration: CalCoAPIConfiguration
@@ -362,7 +357,7 @@ public struct CalCoAPIClient: @unchecked Sendable {
 
     private static func rawMessage(from data: Data) -> String? {
         guard !data.isEmpty else { return nil }
-        // Preserve readable error text by replacing malformed UTF-8 rather than dropping it.
+        // Replace malformed UTF-8 so a useful server error is not discarded.
         // swiftlint:disable:next optional_data_string_conversion
         let message = String(decoding: data, as: UTF8.self)
         return message.isEmpty ? nil : message

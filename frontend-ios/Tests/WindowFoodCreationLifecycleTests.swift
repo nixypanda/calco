@@ -2,10 +2,6 @@
 import ComposableArchitecture
 import XCTest
 
-/// Focused lifecycle regression coverage for the Window ↔ FoodCreation terminal
-/// handoff. Each test drives the *natural* child delegate through a real
-/// TestStore, so TCA 1.26.2's child-before-parent `.ifLet` contract is exercised
-/// rather than bypassed by manually sending parent-level actions.
 @MainActor
 final class WindowFoodCreationLifecycleTests: XCTestCase {
     private let generation: UInt64 = 42
@@ -36,8 +32,6 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             today: today,
             presentationID: UUID(2),
         )
-        // A retained food keeps `.refresh` from changing `phase`; only the
-        // request identity is asserted below.
         state.phase = .loaded
         state.foods = [LibraryTestFixtures.food(id: "food-existing")]
         return state
@@ -124,12 +118,6 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
         return predicate(childAction)
     }
 
-    /// The natural editor save path emits a concatenated `.foodSaved` →
-    /// `.finished` pair. Window must publish the Library fanout on the first
-    /// action, keep the child alive (no premature `ifLet` nil / no early write
-    /// re-enable), and perform the sole cleanup on the second. Exhaustive
-    /// receives also prove the fanout happens exactly once and that the
-    /// legitimate `.finished` child action produces no TCA issue.
     func testEditorSavedPublishesLibraryFanoutOnceThenFinishesWithoutIfLetIssue() async {
         let presentationID = UUID(7)
         let store = makeStore(
@@ -146,7 +134,6 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             presentationID: presentationID,
         )))))
 
-        // Publish-only: no child/presentation teardown on `.foodSaved`.
         await store.receive { action in
             self.isFoodSaved(
                 action,
@@ -159,9 +146,6 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
         XCTAssertNotNil(store.state.presentation)
         XCTAssertNotNil(store.state.searchFoodCreation)
 
-        // The single terminal cleanup. With the old publish-and-clear handler
-        // this child action arrived at a nil `.ifLet` state and TCA reported
-        // "ifLet received a child action when child state was nil".
         await store.receive { action in
             self.isFinished(
                 action,
@@ -174,7 +158,6 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             $0.searchFoodCreation = nil
         }
 
-        // Exactly one Library publication and its one guarded refresh.
         await store.receive { action in
             self.isLibraryAction(action) {
                 guard case let .foodSaved(id) = $0 else { return false }
@@ -202,8 +185,6 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
                     && foods.isEmpty
             }
         } assert: {
-            // Library.loadCompleted applies the returned rows but keeps
-            // the issued request identity; the refresh token is not cleared.
             $0.library?.foods = []
         }
 
@@ -214,9 +195,6 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
         await store.finish()
     }
 
-    /// View discard sends `.finished` without a preceding save. The cleanup
-    /// still belongs to `.finished`, including the search-origin presentation
-    /// that was previously cleared by `.foodSaved`.
     func testFinishedClosesPresentationAndClearsSearchOriginWithoutSavedDelegate() async {
         let presentationID = UUID(8)
         let store = makeStore(
@@ -285,9 +263,6 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             $0.presentation = nil
         }
 
-        // Window's `.logged` delegate emits the one authoritative Diary
-        // mutation delivery. The empty delivery yields no Diary child actions,
-        // but the parent action itself must be received exhaustively.
         await store.receive { action in
             guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
             return delivery.generation == self.generation

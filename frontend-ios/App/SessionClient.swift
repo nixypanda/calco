@@ -2,11 +2,6 @@ import Combine
 import ComposableArchitecture
 import Foundation
 
-// MARK: - Snapshot
-
-/// A Sendable, secret-free view of session state. It intentionally carries only
-/// phase and generation; credentials, cookies, and service objects stay in the
-/// coordinator and never enter reducer state.
 public struct SessionSnapshot: Equatable, Sendable {
     public let phase: SessionCoordinator.Phase
     public let generation: UInt64
@@ -23,12 +18,6 @@ public struct SessionSnapshot: Equatable, Sendable {
     }
 }
 
-// MARK: - Client boundary
-
-/// Process-wide session boundary for TCA features. Reducers depend on this
-/// instead of `CalCoSessionAuthority` or `SessionCoordinator`, so cookie storage,
-/// auth barriers, and generation bookkeeping remain owned by the existing
-/// session authority.
 public struct SessionClient: Sendable {
     public var restore: @Sendable () async -> SessionCoordinator.Phase
     public var start: @Sendable () async -> SessionCoordinator.Phase
@@ -174,7 +163,6 @@ public struct SessionClient: Sendable {
                     }
                     holder.cancellable = cancellable
 
-                    // Cleanup is intentionally asynchronous; registration is not.
                     continuation.onTermination = { _ in
                         Task { @MainActor in
                             holder.cancellable?.cancel()
@@ -201,14 +189,10 @@ public struct SessionClient: Sendable {
     }
 }
 
-// MARK: - Event stream helpers
-
 @MainActor
 private final class SubscriptionHolder {
     var cancellable: AnyCancellable?
 }
-
-// MARK: - Dependency registration
 
 private enum SessionClientDependencyKey: DependencyKey {
     static let liveValue: SessionClient = .unimplemented

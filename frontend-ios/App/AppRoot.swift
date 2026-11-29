@@ -2,12 +2,6 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
-/// Small root reducer for authentication/session projection.
-///
-/// `AppRoot` is the single root reducer: it owns the auth projection, the
-/// session bootstrap, foreground/day-change authority, and embeds `UsersLogin`
-/// while a
-/// login lifecycle is active, and embeds `WindowRoot` while signed in.
 @Reducer
 struct AppRoot {
     struct SignedInState: Equatable {
@@ -39,8 +33,6 @@ struct AppRoot {
 
         static let initial = State()
 
-        /// Derived storage for TCA composition. Login state lives only inside
-        /// `.signedOut` and `.signingIn`; it is never an independent property.
         var login: UsersLogin.State? {
             get {
                 switch phase {
@@ -58,15 +50,11 @@ struct AppRoot {
                 case .signingIn:
                     phase = .signingIn(newValue)
                 default:
-                    // Login writeback only updates an already-active login
-                    // lifecycle; it cannot fabricate a signed-in/out transition.
                     return
                 }
             }
         }
 
-        /// Derived storage for TCA composition. Window state lives only inside
-        /// `.signedIn`; it is never an independent property.
         var window: WindowRoot.State? {
             get {
                 guard case let .signedIn(signedIn) = phase else { return nil }
@@ -88,8 +76,6 @@ struct AppRoot {
         case sessionSnapshot(SessionSnapshot)
         case login(UsersLogin.Action)
         case window(WindowRoot.Action)
-        /// Root foreground/day-change authority. The scene-phase observation
-        /// lives once at the app root; children receive derived date changes.
         case foreground
         /// Calendar-day rollover observed once at the root, independent of
         /// scene-phase activity. `dayChanged` is idempotent, so an active
@@ -257,8 +243,6 @@ struct AppRoot {
                 return .send(.window(.present(.meals(context: context))))
 
             case let .window(.delegate(.openLogEditor(id, date, generation))):
-                // Root authority: captured generation must match both root and
-                // signed-in window before any editor destination is pushed.
                 guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
                 let context = WindowCaptureContext(
                     date: date,
@@ -283,8 +267,6 @@ struct AppRoot {
                 return .send(.window(.pushDestination(.search(context: context))))
 
             case .foreground:
-                // One root trigger only. Window's `todayChanged` drives the
-                // single Diary foreground/rollover path; no second refresh here.
                 guard case .signedIn = state.phase else { return .none }
                 return .send(.dayChanged(today()))
 
@@ -330,8 +312,6 @@ struct AppRoot {
         case sessionSubscription
     }
 
-    /// Root authority: a captured generation must match both the root and the
-    /// signed-in window before any typed destination/presentation is created.
     private func signedInWindow(for generation: UInt64, in state: State) -> SignedInState? {
         guard generation == state.sessionGeneration,
               case let .signedIn(signedIn) = state.phase,
@@ -360,9 +340,6 @@ struct AppRoot {
 }
 
 extension AppRoot {
-    /// Production app root. One `NativeWindowRuntime` owns one `Store<AppRoot>`
-    /// for the window lifetime; all foreground/day-change authority lives here and
-    /// the signed-in branch is the Store-driven `SignedInContent`.
     struct Content: View {
         let sessionAuthority: CalCoSessionAuthority
 
@@ -420,9 +397,6 @@ extension AppRoot {
         }
     }
 
-    /// Store-driven signed-in window. Every screen is scoped from the single
-    /// persistent `AppRoot`/`WindowRoot` store owned by `NativeWindowRuntime`.
-    /// There is no coordinator, no view-model factory and no per-feature Store.
     struct SignedInContent: View {
         private let store: StoreOf<AppRoot>
 

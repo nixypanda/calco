@@ -1,5 +1,3 @@
-// Library service contracts and shared error vocabulary.
-
 import Foundation
 
 public enum CustomFoodEditorMode: Equatable, Sendable {
@@ -40,7 +38,6 @@ public enum AdHocSaveMode: String, CaseIterable, Equatable, Sendable {
     case saveAndLog
 }
 
-/// In-memory intent for logging a custom food returned by a successful create.
 public struct SavedFoodLogIntent: Equatable, Sendable {
     public let date: LocalDiaryDate
     public let mealSlot: MealSlot?
@@ -114,9 +111,7 @@ public struct LibraryLogContext: Equatable, Hashable, Sendable {
 enum CustomFoodServiceError: Error, Equatable, Sendable {
     case unauthorized
     case notFound(String)
-    /// A definitive rejection: the server did not apply the request.
     case failed(String)
-    /// Transport or server ambiguity: the request may have been applied.
     case uncertain(String)
     case conflict(String)
     case rateLimited(retryAfterSeconds: Int?)
@@ -162,8 +157,6 @@ public extension LibraryServicing {
     }
 }
 
-// MARK: - Load state
-
 public enum LibraryLoadState: Equatable, Sendable {
     case loading
     case loaded
@@ -183,8 +176,6 @@ public enum LibrarySubmissionState: Equatable, Sendable {
 public enum SavedFoodLogState: Equatable, Sendable {
     case none
     case logging
-    /// The log was not confirmed. The user may check the diary and explicitly
-    /// retry the retained food if needed.
     case failed(message: String)
     case logged(logID: String?)
 }

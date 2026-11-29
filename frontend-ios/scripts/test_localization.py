@@ -33,8 +33,6 @@ EXCLUDED_DIRS = {".build", "build", "scripts", "Resources", "Tests", "UITests"}
 # markers and prose are rejected, so English literals are not treated as keys.
 KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9_]+)+$")
 
-# Canonical SwiftUI/Foundation localization lookups, plus the bare multiline
-# `localized:` argument used by TCA features with an inline defaultValue.
 STRING_LOCALIZED_RE = re.compile(r'\bString\(\s*localized:\s*"([^"]*)"', re.DOTALL)
 BARE_LOCALIZED_RE = re.compile(r'(?<!String\()\blocalized:\s*"([^"]*)"', re.DOTALL)
 TEXT_LABEL_RE = re.compile(r'\b(?:Text|Button)\(\s*"([^"]*)"', re.DOTALL)
@@ -105,9 +103,6 @@ class LocalizationCatalogContractTests(unittest.TestCase):
         cls.refs = referenced_keys()
 
     def test_every_referenced_literal_key_is_translated_in_english(self):
-        # No source file may render a literal key on screen because the
-        # catalog entry is absent, untranslated, or only exists under another
-        # language. This is the regression guard for `foodDetail.log.section`.
         missing = sorted(k for k in self.refs if k not in self.strings)
         untranslated = sorted(
             k
@@ -118,7 +113,6 @@ class LocalizationCatalogContractTests(unittest.TestCase):
         self.assertEqual(untranslated, [], "keys without a translated English value")
 
     def test_single_english_catalog(self):
-        # No new languages: every entry is English-only.
         languages = {
             lang
             for entry in self.strings.values()

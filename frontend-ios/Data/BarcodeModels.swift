@@ -1,7 +1,3 @@
-// Manual barcode validation and the reviewed handoff for a barcode that is not
-// in the local catalog or Open Food Facts. Lookup itself never creates a log or
-// a catalog record from this client's point of view.
-
 import Foundation
 
 public enum BarcodeValidationError: Error, Equatable, Sendable {
@@ -105,9 +101,6 @@ public enum BarcodeServiceError: Error, Equatable, Sendable {
     }
 }
 
-/// A barcode that produced no local or Open Food Facts match. The barcode is
-/// retained so the Library/ad-hoc editor can prefill it on a new custom food.
-/// Constructing this value performs no write.
 public struct BarcodeCustomFoodDraft: Equatable, Sendable {
     public let barcode: String
 
@@ -115,9 +108,6 @@ public struct BarcodeCustomFoodDraft: Equatable, Sendable {
         self.barcode = barcode
     }
 
-    /// Basic projection onto the app-shell handoff type. The preferred Library
-    /// handoff is `barcode` itself so an editor can prefill its barcode field
-    /// and leave the name editable instead of creating an empty-name draft.
     public var basicHandoff: AssistantFoodDraft {
         AssistantFoodDraft(
             purpose: .customFood,

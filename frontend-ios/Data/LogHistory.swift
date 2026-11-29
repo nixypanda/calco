@@ -1,5 +1,3 @@
-// Read models for recent usage, latest slots, categories, and barcode lookup.
-
 import Foundation
 
 public struct QuantityLogUsage: Equatable, Sendable {

@@ -1,5 +1,3 @@
-// Bridges goal and diary-preference endpoints to the settings feature.
-
 import Foundation
 
 struct CalCoSettingsServiceAdapter: DiarySettingsServicing {

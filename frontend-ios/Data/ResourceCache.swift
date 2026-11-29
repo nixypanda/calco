@@ -1,15 +1,3 @@
-// A tiny, pure value-type cache for request/response resources.
-//
-// `ResourceCache` owns the state machine for one resource family: whether a
-// keyed resource has not been requested, is currently in flight behind an
-// opaque token, or has settled with a success or failure. It deliberately has
-// no reference state, no persistence, and no service calls; callers compose it
-// into their own models.
-//
-// This is not TCA's `Store`. TCA's `Store` runs reducers and effects for
-// application state. `ResourceCache` is only the request-token bookkeeping that
-// keeps a stale response from overwriting newer data.
-
 // Session-wide reset across all resource families is an integration
 // responsibility: the session root must replace or reset every family cache
 // together at the boundary. This primitive is one family's pure value
@@ -18,7 +6,6 @@
 import Foundation
 
 public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
-    /// The lifecycle of one keyed resource.
     public enum Entry {
         case notRequested
         case inFlight(RequestToken)
@@ -37,7 +24,6 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
         fileprivate let requestID: Int
     }
 
-    /// Outcome of attempting to settle an in-flight request.
     public enum Settlement {
         case accepted(ResourceCache)
         case rejected
@@ -64,8 +50,6 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
         self.entries = entries
     }
 
-    // MARK: - Reads
-
     public func entry(for key: Key) -> Entry {
         entries[key] ?? .notRequested
     }
@@ -77,12 +61,6 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
         return result
     }
 
-    // MARK: - Requests
-
-    /// Issues a request only when the resource is `.notRequested`.
-    ///
-    /// A second call while the resource is in flight or settled returns `nil`,
-    /// so duplicate requests cannot be issued for the same live entry.
     public func request(_ key: Key) -> (ResourceCache, RequestToken)? {
         guard case .notRequested = entry(for: key) else {
             return nil
@@ -104,15 +82,6 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
         )
     }
 
-    // MARK: - Settlement
-
-    /// Redeems a token against the exact in-flight request in the current
-    /// generation.
-    ///
-    /// Returns `.accepted` only when the key is still in flight and both the
-    /// request id and session generation match. Duplicate completions,
-    /// invalidated entries, seeded entries, superseded request ids, and old
-    /// generations are rejected.
     public func settle(
         _ key: Key,
         token: RequestToken,
@@ -140,7 +109,6 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
         )
     }
 
-    /// Convenience for callers that prefer an optional updated cache.
     public func settling(
         _ key: Key,
         token: RequestToken,
@@ -154,9 +122,6 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
         }
     }
 
-    // MARK: - Mutations
-
-    /// Seeds a settled success without an in-flight request.
     public func seed(_ key: Key, value: Value) -> ResourceCache {
         var updatedEntries = entries
         updatedEntries[key] = .settled(.success(value))
@@ -168,7 +133,6 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
         )
     }
 
-    /// Makes a resource requestable again and rejects any prior token.
     public func invalidate(_ key: Key) -> ResourceCache {
         var updatedEntries = entries
         updatedEntries[key] = .notRequested
@@ -180,11 +144,6 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
         )
     }
 
-    /// Removes every entry whose key satisfies `predicate`.
-    ///
-    /// This is the family-clearing primitive: an all-date latest-slots cache can
-    /// clear every date key with `invalidateWhere { _ in true }`, while a more
-    /// selective predicate can target one family or date range.
     public func invalidateWhere(_ predicate: (Key) -> Bool) -> ResourceCache {
         let updatedEntries = entries.filter { key, _ in
             !predicate(key)
@@ -197,12 +156,9 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
         )
     }
 
-    /// Removes all entries.
     public func clearAll() -> ResourceCache {
         invalidateWhere { _ in true }
     }
-
-    // MARK: - Session generation
 
     /// Moves to a new session generation and clears every entry.
     ///
@@ -211,8 +167,6 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
     public func reset() -> ResourceCache {
         withGeneration(generation + 1)
     }
-
-    // MARK: - Internal helpers
 
     private func withGeneration(_ generation: Int) -> ResourceCache {
         ResourceCache(

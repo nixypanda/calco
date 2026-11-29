@@ -108,10 +108,6 @@ struct NutritionDetailsReportContent: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    // MARK: - Nutrient row
-
-    /// A shared Grid measures the number and unit columns across every row,
-    /// rather than aligning the trailing edge of combined "amount unit" labels.
     private func nutrientTable(
         _ nutrients: [NutritionDetailsNutrient],
         overview: Bool = false,
@@ -313,8 +309,6 @@ struct NutritionDetailsReportContent: View {
         }
         return .secondary
     }
-
-    // MARK: - Reference context
 
     private func referenceSection(_ reference: NutritionDetailsReference) -> some View {
         GroupBox {

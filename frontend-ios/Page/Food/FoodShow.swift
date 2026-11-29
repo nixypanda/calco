@@ -2,25 +2,16 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
-// Real TCA Food Detail feature. The durable single-food journal stays frozen:
-// this reducer only owns decision state and calls the existing store/service
-// through value clients. No new writer, replay, idempotency, or auto-retry.
-
 public enum FoodDetailLoadFailure: Error, Equatable, Sendable {
     case unauthorized
     case stale
     case message(String)
 }
 
-/// Cancellation scope for one logical write. A parent removing the detail
-/// child cancels this ID; terminal journal settlement still completes in the
-/// effect before any UI send is attempted.
 enum FoodDetailWriteCancelID: Hashable, Sendable {
     case current
 }
 
-/// Immutable record of a write whose terminal journal transition has already
-/// been persisted by the effect. The reducer uses it only for UI/delegates.
 public struct FoodDetailSettlement: Equatable, Sendable {
     public enum Outcome: Equatable, Sendable {
         case succeeded(created: CreatedFoodLog, entry: PendingLogSubmission?)
@@ -49,7 +40,6 @@ public enum FoodDetailSubmitFailure: Equatable, Sendable {
 public struct FoodShow {
     @ObservableState
     public struct State: Equatable {
-        // Immutable context captured when the detail was opened.
         public let foodID: String
         public let originDate: LocalDiaryDate
         public let originMealSlot: MealSlot?
@@ -60,8 +50,6 @@ public struct FoodShow {
         public let foodName: String?
 
         public var load: FoodDetailLoadState = .loading
-        /// Resolved food is separate from the public no-payload load state,
-        /// exactly as the retired VM kept it in its private resolved state.
         public var loadedFood: FoodDetail?
         public var units: [FoodUnit] = []
         public var amount = ""
@@ -224,19 +212,12 @@ public struct FoodShow {
         case checkDiary
         case journalRevision
         case refreshRecoveryEntries
-        /// Sent by the parent when the detail child is removed. Cancels only
-        /// the write effect; the effect still settles the frozen journal.
         case scopeTeardown
-        /// UI-only action. Terminal journal marks are already persisted by the
-        /// effect that produced this value; the reducer must not repeat them.
         case settled(settlement: FoodDetailSettlement)
         case delegate(Delegate)
     }
 
     public enum Delegate: Equatable, Sendable {
-        /// Delivered once per successful logical submission. `submission` carries
-        /// the frozen journal identity so the parent can deduplicate by source,
-        /// account, generation, and submission ID.
         case logged(
             date: LocalDiaryDate,
             slot: MealSlot?,
@@ -274,8 +255,6 @@ public struct FoodShow {
             self.timeZoneIdentifier = timeZoneIdentifier
         }
 
-        /// D supplies `isCurrent` from the live session authority. No metadata
-        /// transport is entered unless the captured owner is still current.
         public static func live(
             service: any FoodDetailServicing,
             isCurrent: @escaping RequestContextGuard,
@@ -304,13 +283,7 @@ public struct FoodShow {
         }
     }
 
-    /// Value facade over the frozen `LogSubmissionStore`. Each closure is a
-    /// direct call to the existing store method; the state machine and bytes
-    /// barriers entirely remain in that store.
     public struct JournalClient: Sendable {
-        // Function types must not carry argument labels; each closure takes
-        // positional arguments (the live adapter keeps the frozen store's
-        // labelled method calls intact).
         public var unresolved: @Sendable (String, String, LocalDiaryDate) -> [PendingLogSubmission]
         public var entry: @Sendable (String, String) -> PendingLogSubmission?
         public var requireEntry: @Sendable (String, String) throws -> PendingLogSubmission
@@ -329,9 +302,6 @@ public struct FoodShow {
         public var isLiveSubmission: @Sendable (String) -> Bool
         public var revisionUpdates: @Sendable () -> AsyncStream<Void>
         public static func live(store: LogSubmissionStore) -> Self {
-            // The store is @MainActor; TCA Store/TestStore reduce on the main
-            // actor. The unchecked wrapper only carries the reference into
-            // @Sendable closures; every call is still made with assumeIsolated.
             let journal = UncheckedJournal(store: store)
             return Self(
                 unresolved: { account, foodID, date in
@@ -636,8 +606,6 @@ public struct FoodShow {
                 return .none
 
             case .scopeTeardown:
-                // The effect owns durable settlement; cancellation only stops
-                // UI delivery. No journal action is taken here.
                 return .cancel(id: FoodDetailWriteCancelID.current)
 
             case let .settled(settlement):
@@ -647,8 +615,6 @@ public struct FoodShow {
                 state.activeWriteRequestID = nil
                 guard settlement.context == state.requestContext,
                       settlement.generation == state.sessionGeneration else { return .none }
-                // The effect already persisted the terminal journal transition.
-                // This reducer only applies UI state and one typed delegate.
                 switch settlement.outcome {
                 case let .succeeded(created, entry):
                     return applySettledSuccess(
@@ -664,8 +630,6 @@ public struct FoodShow {
                 }
 
             case let .delegate(delegate):
-                // The queued `.logged` action has now been processed; release
-                // the view-level dismissal latch only at that exact point.
                 if case .logged = delegate {
                     state.hasPendingMutationDelivery = false
                 }
@@ -673,8 +637,6 @@ public struct FoodShow {
             }
         }
     }
-
-    // MARK: - Effects
 
     private func submit(_ state: inout State, authorizingNewLogicalSubmission: Bool) -> Effect<Action> {
         guard !state.isBusy, !state.didSubmitSuccessfully,
@@ -814,8 +776,6 @@ public struct FoodShow {
         return startSend(attempt, recovery: true, state: &state)
     }
 
-    /// Reserve → markInFlight → requireEntry → single service write. The exact
-    /// stored body and key are used; no re-encode and no automatic retry.
     private func startSend(
         _ entry: PendingLogSubmission,
         recovery: Bool,
@@ -899,7 +859,6 @@ public struct FoodShow {
                         outcome: .failed(failure: failure, entry: settledEntry),
                     )
                 }
-                // Only UI delivery is scope-aware. The journal is durable now.
                 guard !Task.isCancelled else { return }
                 await send(.settled(settlement: settlement))
             }
@@ -915,12 +874,6 @@ public struct FoodShow {
         }
     }
 
-    // MARK: - UI-only settlement (the effect already persisted the journal)
-
-    /// Replays the authoritative result already stored in the frozen journal.
-    /// No transport, no new key, no new journal transition. The original
-    /// submission ID, account, date and slot stay the identity of the result;
-    /// a second delivery for the same submission is suppressed.
     private func deliverStoredSuccess(
         _ entry: PendingLogSubmission,
         recovery: Bool,
@@ -1037,9 +990,6 @@ public struct FoodShow {
             : .none
     }
 
-    /// Effect-side terminal settlement. Uses only the captured original
-    /// account/id/body/date/slot and the existing frozen store transitions.
-    /// No cancellation check is performed before the marks.
     private static func settleFailure(
         _ failure: FoodDetailSubmitFailure,
         attempt: PendingLogSubmission,
@@ -1176,8 +1126,6 @@ public struct FoodShow {
         return String(localized: "foodDetail.pending.invalidated")
     }
 
-    // MARK: - Error mapping
-
     private static func mapLoadError(_ error: Error) -> FoodDetailLoadFailure {
         if error is RequestContextError {
             return .stale
@@ -1260,7 +1208,6 @@ private enum FoodDetailClientKey: DependencyKey {
 }
 
 private enum FoodDetailJournalClientKey: DependencyKey {
-    /// This synchronous journal seam is consumed by main-actor Store reductions.
     static var liveValue: FoodShow.JournalClient {
         MainActor.assumeIsolated { .live(store: .shared) }
     }

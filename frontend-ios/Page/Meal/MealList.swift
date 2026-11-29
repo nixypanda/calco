@@ -2,16 +2,10 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
-// Meal list reducer: load/refresh and quick-add through the shared writer.
-// Every request captures account/generation/owner/requestID before any await;
-// completions are rejected if that authority or request identity changed.
-
 public enum MealsListPhase: Equatable, Sendable {
     case idle
     case loading
     case loaded([Meal])
-    /// Previous valid results stay visible while a refresh is in flight. This
-    /// is one lifecycle case, not an `isRefreshing` boolean beside `loaded`.
     case refreshing(previous: [Meal])
     case failed(String)
 
@@ -80,8 +74,6 @@ public struct MealList {
             pendingDeliveryRequestID != nil
         }
 
-        /// Includes the queued-delegate window; stale completions are excluded
-        /// by the existing request-identity guard at every terminal action.
         public var isWriteInFlight: Bool {
             if hasPendingMutationDelivery {
                 return true
@@ -284,9 +276,6 @@ public struct MealList {
                 switch payload.result {
                 case .success:
                     state.quickAddState = .added(mealID: mealID)
-                    // Keyed latch: the terminal row is durable, but the fanout
-                    // delegate is still queued. Do not release the dismissal
-                    // guard until that delegate is processed below.
                     state.pendingDeliveryRequestID = payload.requestID
                     return .send(.delegate(.logged(payload)))
                 case .failure(.unauthorized):
@@ -371,7 +360,6 @@ public extension MealList {
     struct Content: View {
         @Bindable private var store: StoreOf<MealList>
         private let showsAddButton: Bool
-        /// Flow-level dismissal lock (in-flight write or queued fanout delegate).
         private let dismissalLocked: Bool
 
         public init(
@@ -384,9 +372,6 @@ public extension MealList {
             self.dismissalLocked = dismissalLocked
         }
 
-        /// A held quick-add must keep the user at the list root, where the flow's
-        /// sheet-level dismissal guard applies. Pushing the editor would let that
-        /// screen's own `interactiveDismissDisabled(false)` override the guard.
         private var isQuickAddInFlight: Bool {
             if dismissalLocked {
                 return true

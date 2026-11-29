@@ -2,15 +2,7 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
-// Real TCA Library list + custom-food detail. Catalog CRUD only: the Library
-// management surface intentionally has no new logging product route. Log writes
-// belong to FoodLogCreateAdHoc/CustomFoodCreate through the shared writer.
-
-/// Immutable owner context captured for a single feature request. Every async
-/// metadata call carries it to the transport and back; a reply is accepted only
-/// when the owner (account, generation, presentation) still matches.
-/// Equatable success marker for a completed delete. `Void` is not `Equatable`,
-/// which prevents synthesized `Equatable` for actions carrying `Result`.
+/// `Void` is not `Equatable`, so use a success marker to synthesize equality for result actions.
 public struct LibraryDeleteSucceeded: Equatable, Sendable {}
 
 public struct RequestContext: Equatable, Sendable {
@@ -20,7 +12,6 @@ public struct RequestContext: Equatable, Sendable {
 }
 
 enum RequestContextError: Error, Equatable, Sendable {
-    /// The captured owner is no longer current; transport must not be called.
     case stale
 }
 
@@ -35,8 +26,6 @@ public typealias LibraryLogSubmitHandler = @MainActor @Sendable (
     _ completion: @escaping (LogSubmissionServiceResult) -> Void,
 ) -> Void
 
-/// Shared writer seam. `submit` is the existing app-shell generation-guarded
-/// handler; no feature posts logs directly and nothing is replayed here.
 public struct LibraryLogClient: Sendable {
     public var submit: LibraryLogSubmitHandler
     public var isCurrentOwner: @MainActor @Sendable (String, UInt64) -> Bool
@@ -57,9 +46,6 @@ public struct LibraryLogClient: Sendable {
     }
 }
 
-/// Typed authoritative mutation record. Window builds the single
-/// `DiaryMutationDelivery` from these fields; the writer must never flatten a
-/// success to a void notification or rely on a retained coordinator callback.
 public struct LibraryLoggedEvent: Equatable, Sendable {
     /// Existing per-logical-intent token (ad-hoc review ID / saved-food intent
     /// ID). It is context, not the mutation dedup ID: authoritative server rows
@@ -380,8 +366,6 @@ public struct Library {
         .ifLet(\.detail, action: \.detail) { CustomFoodShow() }
     }
 }
-
-// MARK: - Custom food detail
 
 public extension DependencyValues {
     var libraryClient: Library.Client {

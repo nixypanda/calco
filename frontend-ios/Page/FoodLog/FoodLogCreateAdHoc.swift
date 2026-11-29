@@ -2,10 +2,6 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
-// Real TCA ad-hoc logging feature. `.logOnly` uses the shared writer directly;
-// `.saveAndLog` creates the catalog entry once, retains its ID, and only an
-// explicit user retry logs that retained food. No blind create retry.
-
 @Reducer
 public struct FoodLogCreateAdHoc {
     public struct LoadPayload: Equatable, Sendable {
@@ -53,16 +49,12 @@ public struct FoodLogCreateAdHoc {
         public var assistantPortionWeightGrams: Decimal?
         public var assistantQuantityNeedsReview = false
         public var latestIssuedReviewID: String?
-        /// Immutable issued review retained after SwiftUI clears its alert
-        /// binding, so a captured confirmation can still be validated.
         public var latestIssuedReview: AdHocReview?
         public var latestIssuedReviewContext: RequestContext?
         /// Accepted confirmations are single-use even if the same captured
         /// action is delivered again after a failure or completion.
         public var confirmedReviewID: String?
 
-        /// Identity of the in-flight logical write. Every completion is checked
-        /// against request ID, generation, and account before it can settle.
         public var activeWriteRequestID: UUID?
         public var activeWriteGeneration: UInt64?
         public var activeWriteAccountID: String?
@@ -187,8 +179,6 @@ public struct FoodLogCreateAdHoc {
     }
 
     public enum Delegate: Equatable, Sendable {
-        /// Authoritative record for Window's single mutation delivery. The
-        /// shared writer does NOT also fan out; Window owns the one refresh.
         case logged(event: LibraryLoggedEvent)
         case sessionExpired(generation: UInt64)
     }
@@ -368,14 +358,9 @@ public struct FoodLogCreateAdHoc {
             case .reviewRequested:
                 return requestReview(&state)
             case .reviewBindingCleared:
-                // SwiftUI may clear the alert binding before the confirm
-                // button action runs. Keep the issued review authoritative for
-                // a captured confirmation, but hide the alert.
                 state.pendingReview = nil
                 return .none
             case .reviewCancelled:
-                // Explicit cancellation revokes confirmation authority while
-                // preserving the edited form and conversation.
                 state.pendingReview = nil
                 state.latestIssuedReviewID = nil
                 state.latestIssuedReview = nil
@@ -571,8 +556,6 @@ public struct FoodLogCreateAdHoc {
         }
     }
 
-    // MARK: - Effects
-
     private func requestReview(_ state: inout State) -> Effect<Action> {
         guard state.canReview else { return .none }
         state.hasAttemptedReview = true
@@ -753,8 +736,6 @@ public struct FoodLogCreateAdHoc {
             message
         }
     }
-
-    // MARK: - Assistant draft and serving conversion
 
     @discardableResult
     private func applyAssistantDraft(

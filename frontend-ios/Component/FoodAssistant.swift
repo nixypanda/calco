@@ -789,8 +789,6 @@ public extension FoodAssistant {
             }
         }
 
-        // MARK: - Status
-
         private var statusLoading: some View {
             VStack(spacing: 12) {
                 ProgressView()
@@ -840,8 +838,6 @@ public extension FoodAssistant {
             .padding()
             .accessibilityIdentifier("assistant.status.failed")
         }
-
-        // MARK: - Drafting
 
         private var draftingContent: some View {
             VStack(spacing: 0) {
@@ -1186,8 +1182,6 @@ public extension FoodAssistant {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
-
-        // MARK: - Helpers
 
         private func revealResponse(using proxy: ScrollViewProxy) {
             if isNearBottom || followsNextResponse {

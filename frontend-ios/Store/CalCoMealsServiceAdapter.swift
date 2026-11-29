@@ -1,6 +1,3 @@
-// Bridges meal CRUD, unit lookup, ingredient search, and nutrition preview to
-// the Meals feature. No log submissions happen here.
-
 import Foundation
 
 struct CalCoMealsServiceAdapter: MealsServicing {
@@ -173,8 +170,6 @@ struct CalCoMealsServiceAdapter: MealsServicing {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// The API currently signals an unresolvable meal component as a 404 with
-    /// a product-not-found message (directly or wrapped by the meal domain).
     private static func isMissingComponentMessage(_ message: String) -> Bool {
         let lowercased = message.lowercased()
         return lowercased.contains("product") && lowercased.contains("not found")

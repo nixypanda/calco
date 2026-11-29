@@ -3,11 +3,6 @@ import Dependencies
 import Foundation
 import SwiftUI
 
-// Meal detail reducer: recipe load, degraded/missing component resolution,
-// debounced server portion preview, last-used prefill, delete, and single-POST
-// logging. Every RPC carries captured account/generation/owner/requestID; the
-// live client guards before transport and completions re-check authority.
-
 @Reducer
 public struct MealShow {
     @ObservableState
@@ -32,7 +27,6 @@ public struct MealShow {
         public var mealSlot: MealSlot?
         public var logNotes: String = ""
 
-        // Request identity only; never a service, cache or authority.
         var loadedMeal: Meal?
         var portionWasEdited = false
         var loadToken = 0
@@ -489,8 +483,6 @@ public struct MealShow {
                 state.pendingSubmissionID = nil
                 switch payload.result {
                 case .success:
-                    // Retain `.submitting` until the delegate is processed;
-                    // a duplicate completion is blocked by the cleared ID.
                     return .send(.delegate(.logged(payload)))
                 case .failure(.unauthorized):
                     state.logState = .failed(String(localized: "foodDetail.error.sessionExpired"))
@@ -543,7 +535,6 @@ public struct MealShow {
                 guard Self.isAuthorized(state, request: request),
                       state.pendingDeleteRequestID == request.requestID else { return .none }
                 state.pendingDeleteRequestID = nil
-                // Retain `.deleting` until the delegate is processed.
                 return .send(.delegate(.deleted(
                     mealID: state.mealID,
                     generation: state.context.generation,
@@ -554,7 +545,6 @@ public struct MealShow {
                 guard Self.isAuthorized(state, request: request),
                       state.pendingDeleteRequestID == request.requestID else { return .none }
                 state.pendingDeleteRequestID = nil
-                // Retain `.deleting` until the delegate is processed.
                 return .send(.delegate(.deleted(
                     mealID: state.mealID,
                     generation: state.context.generation,
@@ -599,7 +589,6 @@ public struct MealShow {
         }
     }
 
-    /// Pure identity comparison; live @MainActor authority is awaited in effects.
     private static func isAuthorized(
         _ state: State, request: MealsRequestContext,
     ) -> Bool {
@@ -1072,7 +1061,6 @@ public extension MealShow {
     }
 }
 
-/// Logging is a temporary task over the recipe page, not another browsing page.
 struct MealLog: View {
     @Bindable private var store: StoreOf<MealShow>
     @Environment(\.dismiss) private var dismiss

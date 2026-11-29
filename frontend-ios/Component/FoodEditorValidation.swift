@@ -1,10 +1,6 @@
 import Foundation
 
-// Shared validated nutrient editor and Library form validation.
-//
-// "Optional versus zero": an empty optional row is omitted from the request.
-// An entered 0 is a known zero and is sent. Required rows must be present but
-// may be zero, matching the backend's validation.
+// Omitted nutrients are unknown; a submitted zero is a known amount.
 
 public enum NutrientEditorValidationError: Error, Equatable, Sendable {
     case missingRequired([String])
@@ -25,10 +21,6 @@ public struct NutrientEditorRow: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Reusable per-amount nutrient editor state. The custom-food editor labels
-/// rows "per 100 g"; the ad-hoc screen labels them as totals for the entered
-/// quantity. Both use the same parsing, units, required checks, and
-/// optional-versus-zero behavior.
 public struct NutrientEditorState: Equatable, Sendable {
     public private(set) var rows: [NutrientEditorRow]
     public let definitions: [NutrientDefinition]
@@ -203,8 +195,6 @@ public struct NutrientEditorState: Equatable, Sendable {
         return .success(values)
     }
 
-    /// Parsed values with decimals for request construction. Uses the same
-    /// validation as `validated()`.
     public func validatedDecimals() -> Result<[ValidatedNutrient], NutrientEditorValidationError> {
         switch validated() {
         case let .failure(error):
@@ -233,8 +223,6 @@ public struct ValidatedNutrient: Equatable, Sendable {
     public let amount: Decimal
     public let unit: String
 }
-
-// MARK: - Custom-food form
 
 public struct CustomFoodServingInput: Equatable, Sendable {
     public let unit: String
@@ -422,8 +410,6 @@ public struct CustomFoodFormValues: Equatable, Sendable {
         }
     }
 }
-
-// MARK: - Ad-hoc form
 
 public enum AdHocLogFormError: Error, Equatable, Sendable {
     case nameRequired

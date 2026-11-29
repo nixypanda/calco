@@ -1,12 +1,6 @@
 import ComposableArchitecture
 import Foundation
 
-/// Pure plan for the ONE Diary fanout after an authoritative typed submission.
-///
-/// This extracts the coordinator's former `installDiaryMutationCallback` work
-/// into a value the Window owns. It never writes, never retries, and never
-/// creates a service; it only derives the ordered set of Window actions from an
-/// existing `DiaryMutationDelivery` and the current visible date.
 public struct DiaryMutationFanoutPlan: Sendable {
     public let generation: UInt64
     public let affectedDates: [LocalDiaryDate]
@@ -19,7 +13,6 @@ public struct DiaryMutationFanoutPlan: Sendable {
         visibleDate: LocalDiaryDate?,
         sessionGeneration: UInt64,
     ) -> DiaryMutationFanoutPlan? {
-        // A stale delivery can never refresh or mutate a newer session.
         guard delivery.generation == sessionGeneration else { return nil }
 
         var actions: [WindowRoot.Action] = []
@@ -32,8 +25,6 @@ public struct DiaryMutationFanoutPlan: Sendable {
                 generation: delivery.generation,
                 date: editor.date,
             ))))
-            // Editor writes apply on their captured date regardless of what is
-            // visible; the read and notice are visible-gated only.
             switch editor {
             case let .saved(originalID, date, log, _):
                 actions.append(.diary(.diary(.applySavedLog(
@@ -51,8 +42,6 @@ public struct DiaryMutationFanoutPlan: Sendable {
             }
             let isVisible = visibleDate == editor.date
             if isVisible {
-                // Hold the notice; the Diary feature releases it only after the
-                // authoritative read actually settles.
                 actions.append(.diary(.diary(.queueMutationNotice(
                     generation: delivery.generation,
                     date: editor.date,
@@ -75,9 +64,6 @@ public struct DiaryMutationFanoutPlan: Sendable {
         let invalidatesLatest = !delivery.affectedDates.isEmpty
 
         for date in delivery.affectedDates {
-            // Retire any in-flight read for affected dates before local apply so
-            // stale tokens cannot settle. Nonvisible dates stay invalidated/no
-            // fetch; the visible date gets exactly one authoritative GET below.
             actions.append(.diary(.diary(.invalidateCachedDay(
                 generation: delivery.generation,
                 date: date,
@@ -100,7 +86,6 @@ public struct DiaryMutationFanoutPlan: Sendable {
 
         let visible = visibleDate.map { delivery.affectedDates.contains($0) } ?? false
         if visible {
-            // Exactly one authoritative read, after all local rows are applied.
             actions.append(.diary(.diary(.refresh)))
         }
         return DiaryMutationFanoutPlan(

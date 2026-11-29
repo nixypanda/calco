@@ -2,9 +2,6 @@ import ComposableArchitecture
 import Foundation
 import os
 
-/// Static, payload-free observability for the authoritative refresh path.
-/// Shares the DiaryRefresh category with the view callback logger; the message
-/// labels below distinguish reducer/effect checkpoints without any data values.
 private let diaryFeatureRefreshLogger = Logger(
     subsystem: "dev.calco.CalCo",
     category: "DiaryRefresh",
@@ -78,10 +75,7 @@ public struct DiaryEntries {
         public var pendingGoalOverride: PendingGoalOverride?
         public var pendingPrefsOverride: PendingPrefsOverride?
         public var mutationNotice: DiaryMutationNotice?
-        /// Held until the authoritative read for `date` actually settles.
         public var pendingMutationNotice: PendingMutationNotice?
-        /// Number of accepted diary reads for this state's lifetime. Incremented
-        /// once per authoritative `.diaryReceived` settle; never reset locally.
         public var completedFetchCount: Int = 0
 
         public var selectedDate: LocalDiaryDate {
@@ -190,15 +184,10 @@ public struct DiaryEntries {
         case diaryFailed(generation: UInt64, requestDate: LocalDiaryDate, token: Token, error: DiaryServiceError)
         case applySavedLog(generation: UInt64, log: DiaryLog, replacingID: String, onDate: LocalDiaryDate)
         case applyDeletedLog(generation: UInt64, id: String, onDate: LocalDiaryDate)
-        /// Explicit, generation-tagged cache invalidation for one date. Used when
-        /// a submission touched a non-visible date whose rows could not be
-        /// applied locally; the next visit then issues a fresh authoritative read.
         case invalidateCachedDay(generation: UInt64, date: LocalDiaryDate)
         case applySavedGoal(generation: UInt64, targets: DiaryGoalTargets, effectiveDate: LocalDiaryDate)
         case applySavedPreferences(generation: UInt64, prefs: DiaryPrefs)
         case showMutationNotice(generation: UInt64, date: LocalDiaryDate, notice: DiaryMutationNotice)
-        /// Queues a notice to be emitted only after the authoritative read for
-        /// that date settles. The notice is never shown on action enqueue.
         case queueMutationNotice(generation: UInt64, date: LocalDiaryDate, notice: DiaryMutationNotice)
         case clearMutationNotice
         case expireSession
@@ -210,8 +199,6 @@ public struct DiaryEntries {
         case addFood(slot: MealSlot, date: LocalDiaryDate, generation: UInt64)
         case openLogEditor(id: String, date: LocalDiaryDate, generation: UInt64)
         case openMeals(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
-        /// Emitted only after a real authoritative read completion, with
-        /// generation/date re-checked at completion time.
         case mutationNoticeReady(
             generation: UInt64,
             date: LocalDiaryDate,
@@ -276,9 +263,6 @@ public struct DiaryEntries {
             }
         }
 
-        /// Factory form for late base-client/service resolution. `base` is
-        /// invoked per call after the generation gate, so no service or
-        /// coordinator is captured long-term.
         public static func guarded(
             base: @escaping @Sendable (LocalDiaryDate, UInt64) async throws -> DiaryDaySnapshot,
             isCurrentGeneration: @escaping @MainActor @Sendable (UInt64) -> Bool,
@@ -306,7 +290,6 @@ public struct DiaryEntries {
             case .retry:
                 guard !state.isSessionExpired else { return .none }
                 let requestDate = state.selectedDate
-                // If we are in an inline failure activity, keep retained content.
                 if case let .loaded(day, .failure) = state.phase {
                     _ = day
                 }
@@ -349,8 +332,6 @@ public struct DiaryEntries {
                 state.mutationNotice = nil
                 state.pendingMutationNotice = nil
 
-                // Retire any in-flight request for the date we are leaving so a
-                // later revisit can issue a fresh request.
                 if case .inFlight = state.cache.entry(for: current) {
                     state.cache = state.cache.invalidate(current)
                 }
@@ -422,8 +403,6 @@ public struct DiaryEntries {
                 )))
 
             case let .diaryReceived(generation, requestDate, token, day):
-                // Captured request identity must be validated before any cache or
-                // phase side effects. A stale completion can never mutate state.
                 guard generation == state.sessionGeneration else { return .none }
                 guard requestDate == state.selectedDate else { return .none }
                 guard isTokenActive(state.phase, requestDate: requestDate, token: token) else { return .none }
@@ -435,9 +414,6 @@ public struct DiaryEntries {
                     if state.pendingPrefsOverride?.activeToken == token {
                         state.pendingPrefsOverride = nil
                     }
-                    // Wrong-day payload: only mutate if this token still owns the
-                    // cache entry. A rejected settle means the request was already
-                    // retired/superseded and must not change visible state.
                     guard let newCache = state.cache.settling(
                         requestDate,
                         token: token,
@@ -511,10 +487,6 @@ public struct DiaryEntries {
                     state.pendingPrefsOverride = nil
                 }
                 state.cache = newCache
-                // Count only a fully accepted read: identity guards passed, the
-                // payload day matched, and the cache redeemed this token. Stale,
-                // cancelled, failed, wrong-day and duplicate completions return
-                // before this point. Never reset locally.
                 state.completedFetchCount += 1
 
                 switch state.phase {
@@ -533,8 +505,6 @@ public struct DiaryEntries {
                     state.phase = .loaded(day: reconciledDay, activity: .settled)
                 }
 
-                // The authoritative read has settled. Only now may a held
-                // editor notice be shown, and only if identity still matches.
                 guard let pending = state.pendingMutationNotice,
                       pending.generation == generation,
                       pending.date == requestDate,
@@ -593,7 +563,6 @@ public struct DiaryEntries {
                     )))
                 }
 
-                // Consume pending overrides for this token.
                 if state.pendingGoalOverride?.activeToken == token {
                     state.pendingGoalOverride = nil
                 }
@@ -734,9 +703,6 @@ public struct DiaryEntries {
                 return .none
 
             case let .invalidateCachedDay(generation, date):
-                // Minimal feature-owned invalidation: no request, no visible
-                // phase change, no override/tombstone mutation. Only the cache
-                // entry for the named date is made requestable again.
                 guard generation == state.sessionGeneration else { return .none }
                 guard !state.isSessionExpired else { return .none }
                 state.cache = state.cache.invalidate(date)
@@ -825,8 +791,6 @@ public struct DiaryEntries {
                 guard generation == state.sessionGeneration else { return .none }
                 guard !state.isSessionExpired else { return .none }
                 guard date == state.selectedDate else { return .none }
-                // Hold, do not display: the notice is released only when the
-                // authoritative read for this date actually settles.
                 state.pendingMutationNotice = PendingMutationNotice(
                     generation: generation,
                     date: date,
@@ -855,8 +819,6 @@ public struct DiaryEntries {
         }
     }
 
-    // MARK: - Request helpers
-
     private enum RequestMode {
         case initial
         case refresh
@@ -875,13 +837,9 @@ public struct DiaryEntries {
             return .none
         }
 
-        // A new request is an authoritative read; pending one-shot overrides
-        // must not mask it.
         state.pendingGoalOverride = nil
         state.pendingPrefsOverride = nil
 
-        // Retire previous in-flight request on the target key if needed is handled
-        // by callers; here ensure we can issue (suppress duplicates).
         if case .inFlight = state.cache.entry(for: requestDate) {
             diaryFeatureRefreshLogger.notice("DiaryEntries startRequest skipped cacheInFlight")
             return .none

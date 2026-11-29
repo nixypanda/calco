@@ -38,8 +38,6 @@ public enum FoodSearchScope: String, CaseIterable, Sendable {
     case custom
 }
 
-/// Modes exposed by the native search screen. Barcode is a lookup mode rather
-/// than a catalog text-search scope.
 public enum SearchScopeOption: String, CaseIterable, Sendable {
     case all
     case history

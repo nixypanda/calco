@@ -1,8 +1,3 @@
-// Browser-session-only personal API-key management endpoints.
-//
-// These calls intentionally use the shared cookie session and never attach an
-// Authorization header. No response body or secret is logged here.
-
 import Foundation
 
 public extension CalCoAPIClient {
@@ -34,7 +29,6 @@ public extension CalCoAPIClient {
             path: ["api", "auth", "api-keys", id],
             timeout: Self.apiKeyManagementTimeout,
         )
-        // 204 has no response body; redirects are rejected by the client.
         try await sendVoidWithoutRedirects(request)
     }
 }

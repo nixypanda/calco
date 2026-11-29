@@ -1,25 +1,5 @@
-// File-level note: URLSession's shared HTTPCookieStorage applies Set-Cookie values
-// outside Swift's await boundaries. The coordinator therefore treats cookie
-// removal as temporal rather than instantaneous: an immediate clear for the jar
-// as it exists now, a queued clear for cookies a stale operation may still
-// write, and a final awaited clear after logout. `operationBarrier` serializes
-// the server/cookie portions of operations so a late Set-Cookie cannot resurrect
-// a session that has already been invalidated or signed out. The tests in
-// SessionCoordinatorTests.swift exercise these shared-jar timing invariants with
-// ephemeral HTTPCookieStorage instances.
-//
-// Additional invariants preserved here:
-// - The coordinator depends on narrow session/cookie-clearing protocols rather
-//   than Store adapters; no credential, API key, bearer token, or session token
-//   is stored by this file, and authentication is exclusively the backend's
-//   HttpOnly cookie.
-// - A valid admin or unrecognized-role cookie is not usable by this app; it is
-//   removed so a later restore cannot silently re-enter that state.
-// - Sign-in clears any earlier session cookie before login and does not retain a
-//   cookie from a failed or ambiguous attempt, so the next user starts from a
-//   clean cookie jar.
-// - A restore 401 is an expired or missing session, never a credential prompt
-//   with private data behind it.
+// URLSession applies Set-Cookie outside Swift’s await boundaries. `operationBarrier` serializes
+// server/cookie work and queues cleanup so a late response cannot resurrect a signed-out session.
 
 import Combine
 import Foundation
@@ -27,8 +7,6 @@ import Foundation
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
-
-// MARK: - Narrow session dependencies
 
 public enum SessionRestoreOutcome: Equatable, Sendable {
     case authenticated(LoginSession)
@@ -50,8 +28,6 @@ public protocol SessionCookieClearing: Sendable {
     func sessionCookies(for baseURL: URL) -> [HTTPCookie]
     func clearCookies(for baseURL: URL)
 }
-
-// MARK: - Default cookie-only service
 
 struct CalCoSessionService: SessionServicing {
     let client: CalCoAPIClient
@@ -235,12 +211,8 @@ public struct HostCookieSessionClearer: SessionCookieClearing {
     }
 }
 
-// MARK: - Coordinator
-
 @MainActor
 public final class SessionCoordinator: ObservableObject {
-    // MARK: Public state vocabulary
-
     public enum Phase: Equatable, Sendable {
         case idle
 
@@ -278,13 +250,9 @@ public final class SessionCoordinator: ObservableObject {
         case completedWithServerFailure(Failure)
     }
 
-    // MARK: Published state
-
     @Published public private(set) var phase: Phase = .idle
 
     public private(set) var sessionGeneration: UInt64 = 0
-
-    // MARK: Dependencies and internals
 
     private let service: any SessionServicing
     private let cookieClearer: any SessionCookieClearing
@@ -292,8 +260,6 @@ public final class SessionCoordinator: ObservableObject {
     private var restoreEnabled: Bool
 
     private var operationBarrier: Task<Void, Never>?
-
-    // MARK: Init
 
     public init(
         service: any SessionServicing,
@@ -320,13 +286,9 @@ public final class SessionCoordinator: ObservableObject {
         )
     }
 
-    /// The origin used for the current cookie scope. This is displayable,
-    /// non-secret session metadata.
     public var serverURL: URL {
         cookieBaseURL
     }
-
-    // MARK: Lifecycle
 
     @discardableResult
     public func start() async -> Phase {
@@ -509,15 +471,10 @@ public final class SessionCoordinator: ObservableObject {
         phase = .signedOut(.signedOut)
     }
 
-    /// Leaves a failed-restore screen for the login form. The stored session
-    /// cannot be reached, so its cookies are cleared; the saved login target
-    /// remains available for editing.
     public func returnToLogin() {
         _ = beginTransition(to: .signedOut(.signedOut))
         cookieClearer.clearCookies(for: cookieBaseURL)
     }
-
-    // MARK: Internals
 
     private enum OperationResult<Value: Sendable>: Sendable {
         case success(Value)
@@ -565,8 +522,6 @@ public final class SessionCoordinator: ObservableObject {
             await task.value
         }
     }
-
-    // MARK: Mapping
 
     private static func authUser(from session: LoginSession) -> AuthUser {
         AuthUser(

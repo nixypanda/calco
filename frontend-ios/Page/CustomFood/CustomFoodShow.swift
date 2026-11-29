@@ -13,7 +13,6 @@ public struct CustomFoodShow {
 
     public enum DeletePhase: Equatable, Sendable {
         case idle
-        /// Destructive intent acknowledged; no transport has been issued.
         case confirming
         case deleting
         case failed(String)
@@ -86,10 +85,8 @@ public struct CustomFoodShow {
     public enum Action: Equatable, Sendable {
         case load
         case loadCompleted(requestID: UUID, context: RequestContext, result: Result<CustomFood, LibraryFailure>)
-        /// First destructive tap: opens the final confirmation only.
         case delete
         case cancelDelete
-        /// Explicit confirmation: issues exactly one guarded DELETE.
         case confirmDelete
         case deleteCompleted(
             requestID: UUID,
@@ -162,8 +159,6 @@ public struct CustomFoodShow {
                 return .none
 
             case .delete:
-                // First tap never reaches the service. Re-entry while a delete
-                // is in flight is ignored; a failed delete can be reconfirmed.
                 guard !state.isDeleting, !state.isConfirmingDelete,
                       state.food != nil else { return .none }
                 state.deletePhase = .confirming
@@ -208,8 +203,6 @@ public struct CustomFoodShow {
                 state.deleteRequestID = nil
                 switch result {
                 case .success:
-                    // Retain `.deleting` until the delegate is processed; the
-                    // cleared request ID already blocks stale/duplicate replies.
                     return .send(.delegate(.deleted(
                         id: state.foodID, generation: state.sessionGeneration,
                     )))
@@ -219,14 +212,10 @@ public struct CustomFoodShow {
                         state.deletePhase = .failed(failure.message)
                         return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
                     case .notFound:
-                        // A repeated DELETE after a lost success is a success;
-                        // keep the busy lifecycle through the delegate too.
                         return .send(.delegate(.deleted(
                             id: state.foodID, generation: state.sessionGeneration,
                         )))
                     case .uncertain:
-                        // Refresh the authoritative list before offering another
-                        // destructive action; never blindly retry the DELETE.
                         let resolutionID = uuid()
                         state.deleteRequestID = resolutionID
                         let client = client
@@ -259,7 +248,6 @@ public struct CustomFoodShow {
                 if foods.contains(where: { $0.id == state.foodID }) {
                     state.deletePhase = .failed(String(localized: "library.detail.deleteUncertain"))
                 } else {
-                    // Known success: stay busy until the delegate lands.
                     return .send(.delegate(.deleted(
                         id: state.foodID, generation: state.sessionGeneration,
                     )))
@@ -273,8 +261,6 @@ public struct CustomFoodShow {
                 return .none
 
             case let .delegate(delegate):
-                // Terminal success is released only here, atomically with the
-                // parent consuming the deletion and removing this child.
                 if case .deleted = delegate {
                     state.deletePhase = .idle
                 }

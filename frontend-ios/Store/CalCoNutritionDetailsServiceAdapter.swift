@@ -1,7 +1,3 @@
-// Bridges the daily nutrient-report endpoint into the feature's typed service
-// errors. The endpoint is user-scoped and read-only; no client-side report
-// derivation or caching happens here.
-
 import Foundation
 
 struct CalCoNutritionDetailsServiceAdapter: NutritionDetailsServicing {

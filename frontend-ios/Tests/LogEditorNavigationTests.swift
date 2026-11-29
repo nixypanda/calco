@@ -3,13 +3,6 @@ import ComposableArchitecture
 import Foundation
 import XCTest
 
-/// Migration of the retired `AppShellCoordinator`-driven log-editor harness.
-/// The editor VM/dirty/back/row-switch/save/delete/unauthorized flows are now
-/// owned by `LogEditorFeatureTests` (A) and the Window's typed destination
-/// stack (`WindowTypedNavigationTests`); see `test-migration/test-mapping.md`
-/// for every old scenario. The pure navigation-value assertions and the
-/// account-scoped journal barrier are preserved below against the surviving
-/// frozen APIs (`NavigationState`, `LogSubmissionStore`).
 @MainActor
 final class LogEditorNavigationTests: XCTestCase {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
@@ -59,8 +52,6 @@ final class LogEditorNavigationTests: XCTestCase {
         return try XCTUnwrap(store.entry(id: entry.id, accountID: accountID))
     }
 
-    // MARK: - Pure navigation (unchanged behavior, surviving value type)
-
     func testOpenLogEditorKeepsDateAndAddsOneDetailPane() {
         var state = NavigationState(date: yesterday, mealSlot: .breakfast)
         state.openLogEditor(logID: "log-1")
@@ -82,9 +73,6 @@ final class LogEditorNavigationTests: XCTestCase {
         XCTAssertEqual(state.selectedDate, yesterday)
     }
 
-    /// Old `testLogEditorPanePlanIsConsistentAcrossLayouts`: the deleted
-    /// `AppShellPanePlan` is replaced by `NavigationState.visiblePanes`, with
-    /// the same compact-detail / expanded-split projection.
     func testLogEditorPaneProjectionIsConsistentAcrossLayouts() {
         var state = NavigationState(date: yesterday)
         state.openLogEditor(logID: "log-1")
@@ -111,12 +99,6 @@ final class LogEditorNavigationTests: XCTestCase {
         XCTAssertEqual(state.selectedDate, yesterday)
     }
 
-    // MARK: - Frozen journal barrier (no VM, no coordinator)
-
-    /// Old `testSignOutDuringHeldDeleteKeepsCapturedAccountBarrier`, reduced
-    /// to the frozen journal invariant it asserted: an account-scoped reset
-    /// invalidates only that account's uncertain entries and erases their
-    /// bodies, leaving another account's entry untouched. No new writer/retry.
     func testEditorJournalBarrierIsAccountScopedAndFailClosed() throws {
         let store = makeIsolatedSubmissionStore()
         let matching = try seedUncertainSubmission(in: store, accountID: "identity-1")
@@ -136,8 +118,6 @@ final class LogEditorNavigationTests: XCTestCase {
         XCTAssertEqual(untouched.state, .uncertain)
         XCTAssertNotNil(untouched.body)
     }
-
-    // MARK: - Parent navigation gating (D's deferred-confirmation API)
 
     private func makeLog() -> DiaryLog {
         DiaryLog(
@@ -170,9 +150,6 @@ final class LogEditorNavigationTests: XCTestCase {
         )
     }
 
-    /// Old `testBackAndRowSwitchAreBlockedWhileEditorIsSaving` and
-    /// `...WhileEditorIsDeleting`: a busy editor blocks both Back and tab
-    /// switching without opening a discard prompt.
     func testWindowBlocksBackAndTabSwitchWhileEditorIsBusy() async {
         for phase in [FoodLogEntry.Phase.saving(requestID: UUID()), .deleting(requestID: UUID())] {
             let store = TestStore(initialState: windowState(phase: phase)) {
@@ -186,9 +163,6 @@ final class LogEditorNavigationTests: XCTestCase {
         }
     }
 
-    /// Old `testDirtyBackRequiresExplicitDiscardAndKeepsEditsUntilConfirmed`:
-    /// Back defers to an explicit confirmation, cancel keeps the editor, and
-    /// confirm drops it before navigating to root.
     func testWindowDirtyBackRequiresExplicitDiscard() async {
         let store = TestStore(initialState: windowState(amount: "275")) {
             WindowRoot()
@@ -218,9 +192,6 @@ final class LogEditorNavigationTests: XCTestCase {
         }
     }
 
-    /// Old `testDirtyRowSwitchDiscardsFirstEditorOnlyAfterConfirmation`:
-    /// a tab switch from a dirty editor defers until confirmed; a fresh editor
-    /// is then created from the captured row, not from discarded edits.
     func testWindowDirtyRowSwitchDefersUntilConfirmation() async {
         let store = TestStore(initialState: windowState(amount: "175")) {
             WindowRoot()
@@ -247,8 +218,6 @@ final class LogEditorNavigationTests: XCTestCase {
         }
     }
 
-    /// Old `testReselectingSameLogKeepsUnsavedEdits`: the identity-matched
-    /// destination is not replaced while the live editor holds edits.
     func testWindowRetapsMatchingEditorKeepLiveEdits() async {
         let store = TestStore(initialState: windowState(amount: "275")) {
             WindowRoot()
@@ -267,11 +236,6 @@ final class LogEditorNavigationTests: XCTestCase {
         XCTAssertEqual(store.state.logEditor?.amount, "275")
     }
 
-    /// Old `testBackAndRowSwitchAreBlockedWhileEditorIsSaving` /
-    /// `...WhileEditorIsDeleting` (row-switch half, previously only proven for
-    /// Back/tab switching): opening a DIFFERENT row while the live editor is
-    /// busy must not replace the child, append a second destination, or drop
-    /// the unsaved edits. Loops both busy phases with distinct presentation IDs.
     func testWindowOpenNewRowWhileEditorIsBusyKeepsLiveEditor() async throws {
         for phase in [FoodLogEntry.Phase.saving(requestID: UUID()), .deleting(requestID: UUID())] {
             let store = TestStore(initialState: windowState(phase: phase, amount: "275")) {

@@ -87,7 +87,6 @@ final class SessionClientTests: XCTestCase {
         let collected = await collectedTask.value
 
         XCTAssertEqual(collected.count, 5)
-        // idle, restoring, signedOut, restoring, signedOut
         XCTAssertEqual(collected[0].phase, .idle)
         XCTAssertEqual(collected[1].phase, .restoring)
         XCTAssertEqual(collected[2].phase, .signedOut(.signedOut))
@@ -146,7 +145,6 @@ final class SessionClientTests: XCTestCase {
             }
             readyContinuation.yield()
             readyContinuation.finish()
-            // Block for the next event until the consuming task is cancelled.
             _ = await iterator.next()
         }
         var readyIterator = readyStream.makeAsyncIterator()

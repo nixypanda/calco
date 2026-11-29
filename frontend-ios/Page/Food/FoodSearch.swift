@@ -2,9 +2,6 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
-/// Shared synchronous state transitions keep coordinated search intents atomic.
-/// Both each child's Reduce and this coordinator use these helpers; reducers
-/// themselves are only invoked by the store.
 protocol FoodSearchActionHandling<State, Action>: Reducer {
     func handle(_ state: inout State, action: Action) -> Effect<Action>
 }
@@ -731,7 +728,6 @@ public struct FoodSearch {
     }
 }
 
-/// Store-backed search screen. Navigation and writes remain parent intents.
 public extension FoodSearch {
     struct Content: View {
         private let store: StoreOf<FoodSearch>
@@ -739,16 +735,10 @@ public extension FoodSearch {
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
         @FocusState private var barcodeIsFocused: Bool
-        /// Native header Meals control. The host wires this to a parent-level
-        /// intent; this view never switches tabs or mutates navigation itself.
         private let onOpenMeals: (() -> Void)?
 
-        /// Scope set shown by the picker. Defaults to the standalone (all four)
-        /// set; contextual Diary hosts pass `FoodSearch.Content.contextualScopes`.
         private let scopeOptions: [SearchScopeOption]
 
-        /// Captured at view construction; used to tag navigation-producing intents
-        /// with explicit lineage. Pure metadata, not mutable state.
         private let navigationOrigin: FoodSearch.NavigationOrigin
 
         public init(
@@ -762,8 +752,6 @@ public extension FoodSearch {
             self.scopeOptions = scopeOptions ?? SearchScopeOption.allCases
             self.navigationOrigin = navigationOrigin
         }
-
-        // MARK: Derived store state (read-only)
 
         private var catalog: FoodSearchQuery.State {
             store.catalog
@@ -785,16 +773,10 @@ public extension FoodSearch {
             dynamicTypeSize.isAccessibilitySize
         }
 
-        /// The three product-backed scopes used by the contextual Diary flow. The
-        /// product has no favorites backend, so the middle scope is the real
-        /// custom-food scope rather than an invented saved-favorites feature.
         public static var contextualScopes: [SearchScopeOption] {
             [.history, .custom, .all]
         }
 
-        /// `originDate`/`originMealSlot`/`sessionGeneration` are computed on the
-        /// parent from the catalog child; this view reads them through the catalog
-        /// child directly so it never duplicates context in local `@State`.
         public var contextSubtitle: String {
             let date = catalog.originDate.diaryDisplayTitle()
             guard let slot = catalog.originMealSlot else { return date }
@@ -806,11 +788,6 @@ public extension FoodSearch {
         }
 
         public var body: some View {
-            // One scroll container owns the whole screen. The search box and scope
-            // tabs are ordinary content at its top (not a pinned header above a
-            // nested List), so they scroll up with the results. Removing the nested
-            // Lists also removes the height reflow that made the screen jump while
-            // typing: the top section no longer fights a full-height list sibling.
             ScrollView {
                 VStack(spacing: 0) {
                     Label(
@@ -855,8 +832,6 @@ public extension FoodSearch {
                     {
                         store.send(.scopeChanged(initialScope))
                     }
-                    // Appearance is an intent. The parent owns the load-if-needed
-                    // decision; the view never force-fetches on every appearance.
                     store.send(.appeared)
                 }
                 .toolbar {
@@ -875,8 +850,6 @@ public extension FoodSearch {
                     {
                         ToolbarItem(placement: .automatic) {
                             Button(String(localized: "search.clear")) {
-                                // Parent owns the full clear semantics (query, chips,
-                                // quick-add message); no direct state write here.
                                 store.send(.clearQuery)
                             }
                             .accessibilityIdentifier("search.clear")
@@ -884,8 +857,6 @@ public extension FoodSearch {
                     }
                 }
         }
-
-        // MARK: - Scope picker
 
         @ViewBuilder
         private var scopePicker: some View {
@@ -913,8 +884,6 @@ public extension FoodSearch {
             .accessibilityIdentifier("search.scope")
         }
 
-        // MARK: - Inline progress
-
         /// A small inline progress row inside the scroll content. The results stay
         /// mounted while a new query is in flight, so typing no longer replaces the
         /// results with a differently-sized loading placeholder.
@@ -934,8 +903,6 @@ public extension FoodSearch {
                 .accessibilityIdentifier("search.loading.inline")
             }
         }
-
-        // MARK: - Search / barcode input
 
         private var searchField: some View {
             HStack(spacing: 8) {
@@ -972,8 +939,6 @@ public extension FoodSearch {
                 TextField(
                     String(localized: "search.barcode.prompt"),
                     text: Binding(
-                        // Barcode input is owned by the parent's persistent barcode
-                        // child; the view has no local duplicate.
                         get: { barcodeChild.barcodeInput },
                         set: { store.send(.barcode(.barcodeChanged($0))) },
                     ),
@@ -1002,15 +967,11 @@ public extension FoodSearch {
             .padding(.top, 8)
         }
 
-        // MARK: - Category chips
-
         private var categorySuggestions: some View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(history.visibleCategorySuggestions) { suggestion in
                         Button {
-                            // Parent constructs the exact category grammar, clears
-                            // the chips and runs the immediate search.
                             store.send(.categorySuggestionSelected(suggestion))
                         } label: {
                             Text("\(suggestion.value) (\(suggestion.count))")
@@ -1026,8 +987,6 @@ public extension FoodSearch {
             .padding(.top, 8)
             .accessibilityIdentifier("search.categories")
         }
-
-        // MARK: - Quick-add banner
 
         @ViewBuilder
         private var quickAddBanner: some View {
@@ -1090,8 +1049,6 @@ public extension FoodSearch {
             }
         }
 
-        // MARK: - Content switch
-
         @ViewBuilder
         private var content: some View {
             if catalog.scope == .barcode {
@@ -1103,16 +1060,12 @@ public extension FoodSearch {
             }
         }
 
-        // MARK: - Text results
-
         @ViewBuilder
         private var textResultsContent: some View {
             switch catalog.phase {
             case .idle:
                 recentsContent
             case .debouncing, .loading:
-                // Retained native delta: prior rows stay mounted during an
-                // in-flight query; the inline progress row reports the refresh.
                 if catalog.results.isEmpty {
                     loadingView(identifier: "search.loading")
                 } else {
@@ -1135,8 +1088,6 @@ public extension FoodSearch {
                     SearchResultRow(
                         result: result,
                         onSelect: {
-                            // Parent captures navigation origin + context/gen at
-                            // action time and emits a single outward delegate.
                             store.send(.selectCatalogResult(id: result.id, origin: navigationOrigin))
                         },
                     )
@@ -1145,8 +1096,6 @@ public extension FoodSearch {
             }
             .accessibilityIdentifier("search.results")
         }
-
-        // MARK: - Recents
 
         @ViewBuilder
         private var recentsContent: some View {
@@ -1195,12 +1144,6 @@ public extension FoodSearch {
             .accessibilityIdentifier("search.recents")
         }
 
-        /// Recents use the same native row composition as text results: leading
-        /// alignment, the same horizontal/vertical row padding, a full-width
-        /// `contentShape` tap target, the same name/brand/caption hierarchy and a
-        /// divider after every row. A row tap opens the real food detail (parent
-        /// intent); the quantity chips stay as separate buttons inside the same
-        /// aligned row so their hit areas never overlap the detail tap target.
         private func recentRow(_ item: RecentLogItem) -> some View {
             VStack(alignment: .leading, spacing: 4) {
                 Button {
@@ -1296,8 +1239,6 @@ public extension FoodSearch {
             }
         }
 
-        // MARK: - Barcode
-
         @ViewBuilder
         private var barcodeContent: some View {
             switch barcodeChild.lookup {
@@ -1390,15 +1331,10 @@ public extension FoodSearch {
             .accessibilityIdentifier("search.error")
         }
 
-        /// The create control emits a parent intent. The parent captures origin
-        /// + context/gen at action time and emits the outward creation delegate;
-        /// this view never constructs a request or writes an API itself.
         private func createBarcodeCustomFood() {
             store.send(.createBarcodeDraft(origin: navigationOrigin))
         }
 
-        /// Presentation-only helper: sends the lookup and synchronously clears focus
-        /// so the number-pad keyboard dismisses after an explicit Lookup submit.
         private func submitBarcodeLookup() {
             store.send(.barcode(.lookupSubmitted))
             barcodeIsFocused = false
@@ -1410,8 +1346,6 @@ public extension FoodSearch {
             case .openFoodFacts: meta.note ?? String(localized: "search.barcode.origin.openFoodFacts")
             }
         }
-
-        // MARK: - Shared states
 
         private var idleView: some View {
             VStack(alignment: .leading, spacing: 8) {
@@ -1464,7 +1398,6 @@ public extension FoodSearch {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(String(localized: "search.retry")) {
-                    // Explicit submit intent; the parent re-runs the current query.
                     store.send(.searchSubmitted)
                 }
                 .buttonStyle(.borderedProminent)

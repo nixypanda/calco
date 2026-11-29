@@ -1,8 +1,6 @@
 import ComposableArchitecture
 import Foundation
 
-/// Dependency seam for the FROZEN journal. No new writer or cache authority:
-/// the value is the existing shared store, overridable in tests.
 public extension DependencyValues {
     var logSubmissionStore: LogSubmissionStore {
         get { self[LogSubmissionStoreKey.self] }

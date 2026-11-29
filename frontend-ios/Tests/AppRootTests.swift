@@ -4,11 +4,6 @@ import XCTest
 
 @MainActor
 final class AppRootTests: XCTestCase {
-    // The former `RoutingRecorder` captured values passed to the deleted
-    // `LegacySearchRoutingClient`/`LegacyDiaryRoutingClient`. Those assertions
-    // now read the typed `WindowDestination`/`WindowPresentation` created by
-    // the root reducer, so no recorder/client fake is needed.
-
     private let requestID = UUID()
     private let user = AuthUser(
         id: "user-1",
@@ -637,14 +632,6 @@ final class AppRootTests: XCTestCase {
         await store.finish()
     }
 
-    // MARK: - Typed navigation delegates (formerly legacy routing clients)
-
-    //
-    // The recorder-based assertions below are replaced with assertions on the
-    // typed `WindowDestination`/`WindowPresentation` the root now builds. The
-    // captured date, slot, account, generation, origin and quantity are checked
-    // on the actual navigation payload, not on a fake closure.
-
     private let presentationID = UUID()
 
     private func typedStore(
@@ -795,9 +782,6 @@ final class AppRootTests: XCTestCase {
             id: "meal-42", date: selectedDate, mealSlot: .lunch, quantity: quantity,
             generation: generation, origin: .diaryPush,
         ))))
-        // A selected meal is a temporary logging task: it must use the native
-        // Meals sheet, never a pushed parent-stack `.mealDetail` (which nests
-        // MealFlow.Content's NavigationStack inside the tab's stack).
         await store.receive { action in
             guard case let .window(childAction) = action else { return false }
             guard case let .present(presentation) = childAction else { return false }
@@ -817,11 +801,6 @@ final class AppRootTests: XCTestCase {
                 generation: captured.generation,
                 origin: .sheet,
             )
-            // Build the expected flow WITHOUT `initialMealID`: that initializer
-            // appends via StackState and allocates id 1, while the production
-            // route seeds the detail at id 0. Insert explicitly at id 0 instead,
-            // preserving full state exhaustivity (no id churn, no blanket
-            // exhaustivity off).
             var expectedMeals = MealFlow.State(context: mealContext)
             expectedMeals.path[id: 0] = .detail(MealShow.State(
                 context: mealContext,
@@ -926,18 +905,12 @@ final class AppRootTests: XCTestCase {
         XCTAssertTrue(signedIn.window.destinationStack.isEmpty)
     }
 
-    // MARK: - Diary Add Food routing
-
     func testWindowDiaryAddFoodForwardsCapturedPayload() async {
         let generation = UInt64(42)
         let selectedDate = LocalDiaryDate(year: 2026, month: 11, day: 15)
         let captured = context(
             date: selectedDate, slot: .breakfast, generation: generation, origin: .diary,
         )
-        // A prior detail step left the one shared Search store on "apple" with
-        // History scope (results, not recents). A fresh contextual Add Food
-        // entry must clear that query via the existing child reducer while the
-        // immutable captured context survives unchanged.
         var seededSearch = FoodSearch.State(
             date: today, mealSlot: nil, generation: generation,
         )
@@ -967,10 +940,6 @@ final class AppRootTests: XCTestCase {
                 return
             }
             signedIn.window.destinationStack = [.search(context: captured)]
-            // Search entry context is bound from the SAME immutable captured
-            // payload as the pushed Search route: a historical Diary Add Food
-            // logs into that day/slot, not Today. The old expectation only
-            // asserted the route and left this context stale at `today`.
             signedIn.window.search.catalog.originDate = selectedDate
             signedIn.window.search.catalog.originMealSlot = .breakfast
             signedIn.window.search.history.contextDate = selectedDate
@@ -979,8 +948,6 @@ final class AppRootTests: XCTestCase {
             signedIn.window.search.quickAdd.originMealSlot = .breakfast
             $0.phase = .signedIn(signedIn)
         }
-        // The fresh push emits exactly one `.search(.clearQuery)` child action,
-        // which clears the catalog query/phase through the existing reducer.
         await store.receive { action in
             guard case let .window(childAction) = action else { return false }
             guard case let .search(searchAction) = childAction else { return false }

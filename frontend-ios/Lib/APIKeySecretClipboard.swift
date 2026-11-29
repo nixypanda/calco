@@ -24,9 +24,7 @@ public struct APIKeyClipboardReceipt: Equatable, Sendable {
 
 @MainActor
 public protocol APIKeySecretCopying {
-    /// Returns nil when the pasteboard rejected the write.
     func copySecretToClipboard(_ secret: String) -> APIKeyClipboardReceipt?
-    /// Clears only when the receipt still owns the current pasteboard item.
     func clearSecretFromClipboard(_ receipt: APIKeyClipboardReceipt)
 }
 

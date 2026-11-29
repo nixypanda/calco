@@ -1,14 +1,3 @@
-//
-//  CalCoApp.swift
-//
-//  App entry point and runtime configuration for CalCo. Resolves the API base
-//  URL from an environment override, the last successful login, or Info.plist
-//  and validates it: release requires a real HTTPS origin, debug/test permit
-//  loopback HTTP, and malformed or traversal-style URLs are rejected. A
-//  malformed explicit environment override stops launch; otherwise the login
-//  form lets the user enter or change the server.
-//
-
 import AppIntents
 import SwiftUI
 
@@ -46,9 +35,6 @@ public final class CalCoSessionAuthority: ObservableObject {
         )
     }
 
-    /// Validates the user-entered server, retargets the shared API client and
-    /// cookie scope, then signs in. Both the API client and coordinator must be
-    /// updated together: every feature service shares this one client.
     public func signIn(
         server: String,
         username: String,
@@ -139,10 +125,6 @@ enum CalCoRuntimeConfiguration {
             : nil
     }
 
-    // MARK: - Resolution
-
-    /// Startup server priority: explicit environment override, the last
-    /// successfully used login server, then the build-configured default.
     static func initialBaseURL(
         savedServer: String? = nil,
         environmentOverride: String? = ProcessInfo.processInfo.environment[baseURLEnvironmentKey],
@@ -173,10 +155,6 @@ enum CalCoRuntimeConfiguration {
         )
     }
 
-    // MARK: - Validation
-
-    /// Normalizes a user-entered server. Bare hosts get `http` only for the
-    /// loopback development hosts; everything else defaults to `https`.
     static func normalizedServerURL(
         from input: String,
         environment: Environment = currentEnvironment,

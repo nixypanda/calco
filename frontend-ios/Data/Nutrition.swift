@@ -1,5 +1,3 @@
-// Nutrient and quantity wire models with display math.
-
 import Foundation
 
 public enum NutrientCodes {

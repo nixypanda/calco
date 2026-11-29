@@ -1,8 +1,6 @@
 import ComposableArchitecture
 import Foundation
 
-/// TCA boundary for the persistent login target. Reducers never touch the
-/// keychain directly.
 public struct LoginCredentialsClient: Sendable {
     public var load: @Sendable () -> LoginCredentials?
     public var save: @Sendable (LoginCredentials) -> Void

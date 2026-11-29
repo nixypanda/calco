@@ -1,6 +1,3 @@
-// Bridges GET /api/foods/search and the fast-logging history endpoints to
-// Search; preserves cancellation passthrough.
-
 import Foundation
 
 struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHistoryServicing {
@@ -56,7 +53,6 @@ struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHistoryServ
             return FoodSearchServiceError.unauthorized
         }
         if let apiError = error as? CalCoAPIError {
-            // Not-found and validation payloads remain useful to the barcode UI.
             return apiError
         }
         return CalCoStoreMapping.foodSearchError(from: error)

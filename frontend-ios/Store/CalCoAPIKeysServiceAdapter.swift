@@ -1,9 +1,3 @@
-// Bridges the session-cookie API-key endpoints to Account Settings.
-//
-// The adapter preserves the difference between a definitive rejection and an
-// ambiguous create outcome so the view model never blindly creates a second
-// key after a lost response.
-
 import Foundation
 
 struct CalCoAPIKeysServiceAdapter: APIKeyServicing {

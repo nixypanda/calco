@@ -2,29 +2,13 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
-/// A single log-editing session, owned by a TCA store rather than an
-/// ObservableObject. Every failure path is an explicit lifecycle payload:
-/// transport/server failures surface a retryable message, cancellation returns
-/// to editing, and a 401 marks the session expired and delegates to the owner.
-///
-/// The captured identity (log ID, date, slot, account, generation and a unique
-/// presentation ID) is immutable for the editor's lifetime. It is the only
-/// authority used to stamp mutations and to reject stale completions; there is
-/// no service, journal or cache authority in `State`.
 @Reducer
 public struct FoodLogEntry {
-    /// Immutable session identity captured at every async boundary. It is a value
-    /// payload only — never a service or authority. The wiring owner verifies
-    /// current account/generation BEFORE transport, and every reply is checked
-    /// against the receiving store's captured context BEFORE any state mutation
-    /// or delegate emission.
     public struct RequestContext: Equatable, Sendable {
         public let accountID: String
         public let generation: UInt64
         public let ownerID: UUID
     }
-
-    // MARK: - Lifecycle
 
     public enum Phase: Equatable, Sendable {
         case editing
@@ -42,8 +26,6 @@ public struct FoodLogEntry {
             }
         }
 
-        /// Terminal editors are safe to replace on a later diary tap. Editing,
-        /// saving, deleting, failed and expired editors must be preserved.
         public var isTerminal: Bool {
             switch self {
             case .saved, .deleted: true
@@ -86,11 +68,8 @@ public struct FoodLogEntry {
         case blockedFallback
     }
 
-    // MARK: - State
-
     @ObservableState
     public struct State: Equatable {
-        // Captured context — immutable for this editor session.
         public let logID: String
         public let date: LocalDiaryDate
         public let originalSlot: MealSlot?
@@ -99,18 +78,14 @@ public struct FoodLogEntry {
         public let presentationID: UUID
         public let title: String
         public let subtitle: String?
-        /// Product identity used to conservatively invalidate journal attempts
-        /// if this log is deleted. Nil for non-product logs.
         public let productID: String?
 
-        // Form values.
         public var amount: String
         public var unit: String
         public var mealSlot: MealSlot?
         public var notes: String
         public var units: [FoodUnit]
 
-        // Dirty baseline, captured when the editor opened.
         private let initialAmount: String
         private let initialUnit: String
         private let initialMealSlot: MealSlot?
@@ -125,8 +100,6 @@ public struct FoodLogEntry {
         /// accumulates across retries so a later successful DELETE still
         /// explains why retry is no longer offered for those attempts.
         public var blockedPendingCount: Int = 0
-        /// Unresolved journal attempts matching this product/date at open time.
-        /// Defaults to zero; loaded on `.task` through the client (never State).
         public var matchingPendingCount: Int = 0
 
         public init(
@@ -159,8 +132,6 @@ public struct FoodLogEntry {
             self.units = Self.fallbackUnits(including: initialUnit, supplied: units)
         }
 
-        /// Saving and deleting states remain dirty until the owner leaves the
-        /// editor, so a back/row-switch cannot silently discard an in-flight edit.
         public var hasUnsavedChanges: Bool {
             amount != initialAmount
                 || unit != initialUnit
@@ -172,8 +143,6 @@ public struct FoodLogEntry {
             validateLogAmount(amount)?.message
         }
 
-        /// A delete that would disable an unresolved retry must warn that it is
-        /// about to block that attempt, not only show the normal warning.
         public var deleteConfirmationMessage: String {
             matchingPendingCount > 0
                 ? String(localized: "diary.editor.delete.confirmWithPending")
@@ -246,8 +215,6 @@ public struct FoodLogEntry {
         }
     }
 
-    // MARK: - Action
-
     public enum Action: Equatable, Sendable {
         case task
         case pendingCountLoaded(context: RequestContext, count: Int)
@@ -293,9 +260,6 @@ public struct FoodLogEntry {
         case sessionExpired(generation: UInt64)
     }
 
-    // MARK: - Client
-
-    /// Service closures live in `DependencyValues`, never in `State`.
     public struct Client: Sendable {
         public var fetchUnits: @Sendable (RequestContext) async throws -> [FoodUnit]
         public var updateLog: @Sendable (RequestContext, String, UpdateLogRequest) async throws -> DiaryLog
@@ -310,8 +274,6 @@ public struct FoodLogEntry {
 
     public init() {}
 
-    // MARK: - Reducer
-
     public var body: some Reducer<State, Action> {
         Reduce { state, action in
             switch action {
@@ -322,8 +284,6 @@ public struct FoodLogEntry {
                 let date = state.date
                 return .merge(
                     .run { send in
-                        // Units are a convenience, not a correctness requirement.
-                        // A failure keeps the local fallback list.
                         guard let fetched = try? await client.fetchUnits(context), !fetched.isEmpty else {
                             return
                         }
@@ -381,7 +341,6 @@ public struct FoodLogEntry {
                 let requestID = uuid()
                 state.phase = .saving(requestID: requestID)
 
-                // Match the create flow: trim and treat whitespace-only notes as cleared.
                 let trimmedNotes = state.notes.trimmingCharacters(in: .whitespacesAndNewlines)
                 let request = UpdateLogRequest(
                     mealSlot: state.mealSlot.map { OptionalField<MealSlot>.value($0) } ?? .null,
@@ -549,13 +508,9 @@ public struct FoodLogEntry {
         }
     }
 
-    /// Captured identity from the reply must equal the receiving store's
-    /// account, generation and presentation ID before any mutation or delegate.
     private static func isCurrent(_ context: RequestContext, in state: State) -> Bool {
         context == state.requestContext
     }
-
-    // MARK: - Error mapping
 
     private static func mapEditor(_ error: Error) -> EditorFailure {
         if isUnauthorizedDiaryError(error) {
@@ -620,8 +575,6 @@ public extension FoodLogEntry {
             dynamicTypeSize.isAccessibilitySize
         }
 
-        /// iOS moves Save to the navigation bar while a field is focused so it stays
-        /// above the keyboard accessory. macOS keeps the original bottom action bar.
         private var showsBottomSave: Bool {
             #if os(iOS)
                 focusedField == nil

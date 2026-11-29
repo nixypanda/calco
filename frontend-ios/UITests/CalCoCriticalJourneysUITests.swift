@@ -4,20 +4,6 @@ import XCTest
     import AppKit
 #endif
 
-// Critical native end-to-end acceptance journeys.
-//
-// The app under test is the real isolated Test app (dev.calco.CalCo.Test) on
-// the native UX; only the network fixture is fake. The loopback fixture is
-// NativeCompletionQAMockServer on 127.0.0.1:3932. No QA ownership flag is set:
-// the native Diary is the unconditional production UX, and the CALCO_TEST
-// fetch-completion marker is supplied by the Test build itself.
-//
-// Tests fail (never skip) when a journey's real UI or fixture fact is absent.
-// There are no sleeps, no index-based AX assumptions, and no direct DB or
-// private app routes — fixture state is read only through typed /__qa/state
-// fields with URLSession, and every action goes through real accessibility
-// controls. Bounded XCTest waits and predicates are used throughout.
-
 final class CalCoCriticalJourneysUITests: XCTestCase {
     private var app: XCUIApplication!
     private var ownedBatchHold = false
@@ -58,7 +44,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         static let historicalLogIDs = (1 ... 8).map { String(format: "diary.log.hist-log-%03d", $0) }
         static let historicalItemIDs = ["diary.latest.item.hist-log-001", "diary.latest.item.hist-log-002"]
 
-        // Settings surface (11th test only; old cases keep their bodies).
         static let settingsSheet = "settings.sheet"
         static let settingsCalories = "settings.goals.calories"
         static let settingsProtein = "settings.goals.protein"
@@ -69,7 +54,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         static let mutationNotice = "diary.mutationNotice"
         static let diaryTab = "app.tab.diary"
 
-        // 12th test: meal-slot preference writeback (row-toggles + bounded scroll).
         static let settingsSlotsSave = "settings.slots.save"
         static let settingsSlotsSaved = "settings.slots.saved"
         static let settingsBreakfast = "settings.slots.breakfast"
@@ -90,23 +74,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         static let long: TimeInterval = 40
     }
 
-    /// Opt-in named screenshot attachments for visual QA. Enabled ONLY when the
-    /// test process carries CALCO_VISUAL_QA=1; a no-op otherwise, so default
-    /// acceptance runs are byte-for-byte unchanged. Every call site sits after
-    /// an existing bounded wait/assertion, and `launchSignedIn()` has already
-    /// dismissed the post-login "Save Password" sheet. The password login form
-    /// and the API-key one-time-secret scene are never captured.
+    /// Visual QA must never capture the password form, the Save Password prompt, or the API-key secret.
     private func captureVisual(_ name: String) {
         guard ProcessInfo.processInfo.environment["CALCO_VISUAL_QA"] == "1" else { return }
         #if os(macOS)
-            // XCUIScreenshotProviding does not bypass occlusion: an unrelated front
-            // window would be captured. Bound the WHOLE attempt to 5s. Pre-capture
-            // require public frontmost/state plus a real, positive-frame app window;
-            // post-capture require ONLY public frontmost/state because screenshot()
-            // can transiently invalidate app.windows queries. Window isHittable is
-            // event-synthesis readiness, not occlusion, so it is not a gate either.
-            // These gates do NOT prove pixel content: final images need manual check.
-            // No writes, TCC, window-closing, NSScreen guessing, or nested long waits.
             let deadline = Date().addingTimeInterval(5)
             let bundle = "dev.calco.CalCo.Test"
             func frameKey(_ frame: CGRect) -> String {
@@ -133,9 +104,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 iterations += 1
                 let remaining = max(0, deadline.timeIntervalSinceNow)
                 app.activate()
-                // The 1s XCTest expectation can miss an already-true predicate on
-                // its first poll boundary. Evaluate synchronously first, then use
-                // the same predicate in a bounded fallback — no widening or skip.
                 let direct = captureReady()
                 let waited = direct ? true
                     : CalCoE2E.waitUntil(timeout: min(1, remaining), condition: captureReady)
@@ -151,8 +119,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                     continue
                 }
                 let image = app.screenshot()
-                // app.screenshot() can transiently invalidate app.windows queries.
-                // Post-capture acceptance requires only public app frontmost/state.
                 lastPostFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
                 lastPostState = String(describing: app.state)
                 if lastPostFrontmost == bundle, app.state == .runningForeground {
@@ -163,8 +129,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 lastStage = "post-frontness-failed"
             }
             guard let image = captured else {
-                // Compact geometry/state diagnostic only: no window values/text,
-                // credentials, images, or secret content.
                 let windows = app.windows
                 let first = windows.firstMatch
                 XCTFail("CalCo was not frontmost for a trustworthy screenshot \(name); "
@@ -186,13 +150,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         add(attachment)
     }
 
-    /// Opt-in Diary summary capture. `waitForSummary` reads AX values even when
-    /// the summary is scrolled off, so visual QA first returns to the real top
-    /// date control via the existing bounded hittable reveal, then requires the
-    /// summary card to be geometrically inside the app viewport. The fetch
-    /// counter is a 1x1 clear Text and `diary.summary.calories` is a non-hittable
-    /// AX Group, so neither is ever used as a hittability sentinel.
-    /// Default runs are an unconditional no-op — no scrolling, no attachment.
     private func captureDiarySummaryVisual(_ name: String) {
         guard ProcessInfo.processInfo.environment["CALCO_VISUAL_QA"] == "1" else { return }
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
@@ -206,10 +163,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         captureVisual(name)
     }
 
-    /// SwiftUI can expose several identical AX `Other` aliases for one rendered
-    /// overview row. Require every alias of the identifier to agree on both the
-    /// label and the canonical frame, then use that single label — never a
-    /// positional `first`/`firstMatch` pick.
     private func uniqueNutritionOverviewLabel(_ identifier: String) throws -> String {
         let predicate = NSPredicate(format: "identifier ==[c] %@", identifier)
         let matches = app.descendants(matching: .any).matching(predicate)
@@ -249,9 +202,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             && visible.height >= min(frame.height, 80)
     }
 
-    /// Opt-in dedicated-report capture. The report is a freshly pushed ScrollView,
-    /// but bound its top coverage banner to the visible viewport so the image
-    /// cannot show a stale low-scroll position. Default runs are a no-op.
     private func captureNutritionReportVisual(_ name: String) {
         guard ProcessInfo.processInfo.environment["CALCO_VISUAL_QA"] == "1" else { return }
         XCTAssertTrue(
@@ -289,7 +239,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let goal: Int
     }
 
-    /// Semantic, typed fixture fields — never AX labels or grouped strings.
     private struct FixtureLog: Decodable {
         let id: String
         let date: String
@@ -314,18 +263,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let logPostHold: Bool
         let fixtureEpoch: Int
         let logs: [FixtureLog]
-        /// Additive typed read of the existing `goal_calories` fixture field.
-        /// It never replaces the canonical full-state comparison.
         let typedGoalCalories: Int?
-        /// Opt-in diagnostic: present only after a reset with
-        /// `track_nutrition_reads`. Never defaulted to an empty array.
         let nutritionDetailsRequestedDates: [String]?
         let mealCount: Int?
         let mealCreateCount: Int?
         let mealUpdateCount: Int?
         let mealDeleteCount: Int?
-        /// Opt-in pull-refresh diagnostics: absent unless the fixture advertises
-        /// `logs_get_hold` and the test arms the next today LOG GET.
         let logsGetAttempts: Int?
         let logsGetInFlight: Int?
         let logsGetHoldArmed: Bool?
@@ -389,15 +332,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
-    // MARK: - Lifecycle
-
     override func setUpWithError() throws {
         continueAfterFailure = false
         #if os(iOS)
-            // Opt-in visual-QA orientation only. Unset means the simulator's
-            // existing orientation is never touched; an unknown value is a hard
-            // setup failure, never a silent fallback. Applied before the fixture
-            // check and therefore before any app launch in the test body.
             if let requested = ProcessInfo.processInfo.environment["CALCO_VISUAL_ORIENTATION"] {
                 switch requested {
                 case "portrait":
@@ -428,11 +365,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         app = nil
     }
 
-    // MARK: - Tests
-
-    /// 1. Initial native render: marker + exact semantic summary values, macro
-    /// targets, a fetch counter baseline (>= 1, not exactly 1), and the stable
-    /// control identifiers.
     func testNativeDiaryInitialRenderExactSummaryAndControls() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
@@ -486,9 +418,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         captureVisual("diary-today-initial")
 
         #if os(iOS)
-            // Expanded contract on iOS only: a real UIRefreshControl drag parks the
-            // authoritative today LOG GET on the fixture gate. The test name stays
-            // unchanged to preserve the 21-selector runner contract.
             try requireLogsGetHoldCapability()
             let refreshBaseline = try fixtureState()
             let attemptsBase = try XCTUnwrap(refreshBaseline.logsGetAttempts,
@@ -530,10 +459,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                     ownedLogsGetHold = false
                 }
             }
-            // NETWORK-ONLY observer starts before the gesture. XCTest gesture
-            // synthesis keeps the test thread in app-idle waits longer than the
-            // 15s fixture hold, so a same-thread fixture read is not a valid
-            // pending proof. This poller never touches UI or XCTest APIs.
             DispatchQueue(label: "calco.refresh.fixture.observer").async {
                 let deadline = Date().addingTimeInterval(14)
                 while Date() < deadline {
@@ -551,11 +476,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 proof.signal()
             }
 
-            // Anchor the public press-drag to the actually rendered, non-interactive
-            // summary identifier's centre inside the real Diary scroll view, and
-            // end at the live bottom safe area derived from the visible tab bar's
-            // AX frame (never a hardcoded device height). Hold at the end so the
-            // native refresh control can commit before release.
             let container = try XCTUnwrap(scrollContainer(marker: Identifier.calories))
             let caloriesNode = app.descendants(matching: .any)[Identifier.calories]
             XCTAssertTrue(caloriesNode.exists, "The summary node for the pull anchor is missing.")
@@ -566,10 +486,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             let tabFrame = tabLeaves.count == 1 ? tabLeaves[0].frame : .zero
             let visibleFrame = containerFrame.intersection(app.frame)
             let startY = caloriesNode.frame.midY
-            // Only trust a tab-frame bottom when it is genuinely BELOW the anchor;
-            // split-view/popover aliases can report a top or narrow frame. Native
-            // pull needs a bounded point travel (~80pt), not a fraction of a tall
-            // iPad screen; 120pt is conservative and device-scale invariant.
             let safeBottom = tabFrame.minY > startY + 120
                 ? tabFrame.minY - 8
                 : visibleFrame.maxY - 8
@@ -591,8 +507,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                           "The recorded held state is not exactly one parked authoritative logs GET.")
             XCTAssertEqual(held.logsGetCommits, commitsBase,
                            "The held GET committed before release.")
-            // An uncommitted authoritative GET proves the adapter cannot complete
-            // its authoritative fetch while held; do not run AX fetch/queries here.
             XCTAssertEqual(held.logPostAttempts, refreshBaseline.logPostAttempts,
                            "Pull refresh wrote a log while held.")
             XCTAssertEqual(held.batchCommits, refreshBaseline.batchCommits,
@@ -605,9 +519,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                            "Pull refresh changed the fixture today.")
 
             if externalRelease {
-                // The external runner captures the native pending pixels with
-                // public `simctl io screenshot` while held, rechecks in-flight, and
-                // releases. No XCTAttachment is fabricated from an expired state.
                 XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
                     self.fixtureStateBackground()?.logsGetInFlight == 0
                 }), "The external runner did not release the held logs GET.")
@@ -644,10 +555,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         #endif
     }
 
-    /// 5. Explicit submit of the two-item Breakfast review parks the batch POST
-    /// on an opt-in fixture gate. The busy barrier is the fixture's in-flight
-    /// counter plus disabled buttons — never a duration. Releasing the gate
-    /// commits exactly two 100 kcal logs into Today and reconciles the summary.
     func testNativeDiaryLatestBreakfastSubmitHoldsThenCommitsExactBatch() throws {
         try requireBatchWriteCapabilities()
         try resetFixture(holdBatchPost: true)
@@ -710,9 +617,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         captureDiarySummaryVisual("diary-today-after-batch-commit")
     }
 
-    /// 6. One fail-once batch returns the API-mapped transient error and keeps
-    /// the review (and both buttons) usable. No second POST happens without an
-    /// explicit second tap; that second tap commits the same captured payload.
     func testNativeDiaryLatestBreakfastFailOnceThenExplicitRetryCommits() throws {
         try requireBatchWriteCapabilities()
         let expectedMessage = try injectedTransientMessage()
@@ -745,8 +649,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         assertHistoricalReviewItems()
 
-        // Assert immediately after the error state: no arbitrary wait window,
-        // and no automatic second POST before the explicit retry below.
         let failed = try fixtureState()
         XCTAssertEqual(failed.logPostAttempts, 1, "A single tap made more than one POST.")
         XCTAssertEqual(failed.batchCommits, 0, "The failed batch committed logs.")
@@ -775,11 +677,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try assertCreatedBatchLogs(fixtureState(), day: before.today)
     }
 
-    /// 11. Settings goal writeback in the store-backed host. The fixture default
-    /// stays 2000; only the typed calorie value becomes 2230, the exact value
-    /// validated by macros 150/250/70. Today updates with no GET, no notice and
-    /// no log write; the historical day keeps 2000, and returning to Today
-    /// fetches the server's saved 2230 exactly once.
     func testNativeDiarySettingsGoalWritebackUpdatesTodayWithoutFetch() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
@@ -792,9 +689,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let stateBefore = try fixtureState()
         XCTAssertEqual(stateBefore.typedGoalCalories, 2000, "The fixture default goal must stay 2000.")
 
-        // Large text can push the real Edit Goals control below the viewport.
-        // Reveal it with the bounded diary scroll helper (upward content scroll
-        // using the summary marker), then keep the original hittable tap gate.
         XCTAssertNotNil(
             scrollToElement(Identifier.editGoals, marker: Identifier.calories, direction: .upward),
             "Edit Goals was not revealed by bounded diary scrolling.",
@@ -837,8 +731,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The fixture did not persist goal_calories 2230.",
         )
 
-        // Dismiss the settings surface itself, then require the Diary summary
-        // (and its counter) to be visible before reading any counter value.
         XCTAssertTrue(tap(Identifier.diaryTab), "The Diary destination is not reachable.")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
@@ -867,7 +759,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Goal save posted logs.",
         )
 
-        // Historical day keeps its own 2000 goal; one real read is added.
         let beforePrevious = try requireVisibleFetchCount(
             "The fetch counter was not readable before Previous Day.",
         )
@@ -904,12 +795,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(counterAfterNext, counterAfterPrevious + 1, "Next Day added more than one read.")
     }
 
-    /// 12. Settings preference writeback in the store-backed host. Preferences
-    /// are global/date-free: disabling two slots while a historical day is
-    /// visible keeps that day's logged rows (native parity) with no refetch,
-    /// while the disabled *empty* sections stay hidden on Today after exactly
-    /// one legitimate GET. Persistence is proved by reopening Settings (a real
-    /// GET), never by a QA state field.
     func testNativeDiarySettingsPreferencesWritebackKeepsHistoryAndHidesEmptyTodaySections() throws {
         try resetFixture()
         let initial = try fixtureState()
@@ -921,15 +806,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The native screen marker is missing; the QA host is not active.",
         )
 
-        // Historical day with the fixture's exact 800/1200/2000 summary.
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
             "The historical day did not settle at 800/1200/2000.",
         )
 
-        // Macro mode is a global UI setting; switch to Percent here and require
-        // it to survive both the save and the later date change.
         let macroMenu = app.descendants(matching: .any)[Identifier.macroMode]
         XCTAssertTrue(macroMenu.waitForExistence(timeout: Timeout.normal), "Macro menu is missing.")
         macroMenu.tap()
@@ -939,14 +821,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Macro mode did not switch to Percent.",
         )
 
-        // Capture the visible counter BEFORE opening settings. A nil read is a
-        // hard failure, never a fabricated sentinel.
         guard let baselineCount = fetchCount(), baselineCount >= 0 else {
             XCTFail("The diary fetch counter was not readable before Settings.")
             return
         }
 
-        // Open the real settings surface through the diary's Manage Slots route.
         XCTAssertTrue(tap(Identifier.manageSlots), "Manage Slots is not reachable.")
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.settingsSheet]
@@ -961,7 +840,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Settings did not load both the goal and meal-slot sections.",
         )
 
-        // Disable breakfast and lunch; leave dinner, snack and late-night on.
         setSlotToggle(Identifier.settingsBreakfast, on: false)
         setSlotToggle(Identifier.settingsLunch, on: false)
         setSlotToggle(Identifier.settingsDinner, on: true)
@@ -969,8 +847,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         setSlotToggle(Identifier.settingsLateNightSnack, on: true)
         captureVisual("settings-meal-slots")
 
-        // Save preferences independently of goal validation: the 2000 goal is
-        // untouched and no macro field is edited.
         let save = app.buttons[Identifier.settingsSlotsSave]
         XCTAssertTrue(save.waitForExistence(timeout: Timeout.normal), "settings.slots.save is missing.")
         XCTAssertTrue(save.isEnabled, "Save is disabled for a valid preference draft.")
@@ -981,7 +857,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The preferences save barrier never settled.",
         )
 
-        // Return through the real Diary tab (there is no fabricated Cancel).
         XCTAssertTrue(tap(Identifier.diaryTab), "The Diary destination is not reachable.")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
@@ -990,8 +865,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "settings.sheet was not dismissed.",
         )
 
-        // History is unchanged: same summary/date, all eight log rows, and the
-        // logged breakfast section still renders with its Add Food control.
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
             "The historical summary changed after the preference save.",
@@ -1013,9 +886,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs),
             "The historical log rows were not all retained.",
         )
-        // Start at the summary after collecting all rows, then visit both
-        // disabled-but-logged slots in their rendered order. Latest buttons
-        // belong only to empty sections; retained log rows prove these sections.
         XCTAssertTrue(
             revealDiaryTopControl(Identifier.calendar), "The historical date control is unreachable.",
         )
@@ -1032,7 +902,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTAssertTrue(control.isHittable, "The retained historical control is not reachable.")
         }
 
-        // Navigate to Today: one legitimate GET, measured as an exact +1.
         XCTAssertTrue(revealDiaryTopControl(Identifier.nextDay), "Next Day could not be revealed.")
         XCTAssertTrue(tap(Identifier.nextDay), "Next Day is not reachable.")
         XCTAssertTrue(
@@ -1053,16 +922,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             app.descendants(matching: .any)[Identifier.mutationNotice].exists,
             "A date change must not show a mutation notice.",
         )
-        // Disabled *empty* sections are not rendered; an enabled section still
-        // is. The bounded absence check runs on the loaded viewport.
         XCTAssertTrue(
             assertDisabledEmptySectionsAbsentOnToday(),
             "A disabled empty breakfast/lunch section was rendered on Today.",
         )
         captureVisual("diary-today-slots-hidden")
 
-        // Persistence is proved by reopening Settings (a real GET), not by a
-        // QA state field.
         XCTAssertTrue(
             revealDiaryTopControl(Identifier.manageSlots), "Today's Manage Slots could not be revealed.",
         )
@@ -1084,7 +949,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(slotToggleIsOn(Identifier.settingsSnack), true, "Snack did not persist ON.")
         XCTAssertEqual(slotToggleIsOn(Identifier.settingsLateNightSnack), true, "Late-night did not persist ON.")
 
-        // Returning to Diary performs no additional diary GET.
         XCTAssertTrue(tap(Identifier.diaryTab), "The Diary destination is not reachable.")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
@@ -1095,18 +959,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let afterReturn = try requireVisibleFetchCount("The counter was not readable after return.")
         XCTAssertEqual(afterReturn, todayCount, "Returning from Settings fetched the diary.")
 
-        // No log write and no fake cache row: the fixture log set is byte-equal.
         let final = try fixtureState()
         XCTAssertEqual(final.logCount, initial.logCount)
         XCTAssertEqual(final.logPostAttempts, initial.logPostAttempts)
         XCTAssertEqual(final.logs.map(\.id), initial.logs.map(\.id))
     }
 
-    // MARK: - App launch / sign-in
-
-    /// Derives the historical day from the fixture's stable `today` field when
-    /// it is published, so a reset at local midnight cannot race the wall clock.
-    /// Older fixtures that omit the field keep the previous wall-date fallback.
     private func historicalDayDate(fromFixtureToday fixtureToday: String) -> Date {
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")
@@ -1119,9 +977,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return Calendar.current.date(byAdding: .day, value: -1, to: anchor) ?? anchor
     }
 
-    /// Brings the diary summary counter back into view with bounded swipes and
-    /// an explicit AX existence check — no sleep, no time-based polling. Used
-    /// only by journey 8, immediately before its pre/post-write reads.
     private func waitForDiaryCounterVisible() -> Bool {
         let marker = app.descendants(matching: .any)[Identifier.fetchCount]
         if marker.exists, marker.frame.width > 0, marker.frame.height > 0 {
@@ -1139,11 +994,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return marker.waitForExistence(timeout: Timeout.normal)
     }
 
-    /// 8. Historical-day Add Food routes the captured date through the legacy
-    /// logging seam into the existing Search recents quick-add control. One
-    /// chip tap is one POST on that captured day; returning to Diary shows the
-    /// new row and exactly one authoritative read after the write (Search's
-    /// diaryChanged delegate must not trigger a second refresh).
     func testNativeDiaryAddFoodQuickAddReturnsToHistoricalDayWithOneWriteAndRead() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
@@ -1176,8 +1026,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let historicalDate = historicalDayDate(fromFixtureToday: baseline.today)
         let historicalDay = Self.isoDay(historicalDate)
 
-        // Add Food pushes the shared Search screen with the captured historical
-        // date and Breakfast slot, not the live tab's navigation state.
         guard let addFood = scrollToElement(
             Identifier.addFoodBreakfast,
             marker: Identifier.calories,
@@ -1193,11 +1041,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             context.waitForExistence(timeout: Timeout.long),
             "Add Food did not open the shared Search screen.",
         )
-        // Mirrors the app's own `LocalDiaryDate.diaryDisplayTitle()` used by
-        // `FoodSearch.Content.contextSubtitle`: a gregorian calendar formatted
-        // with wide weekday, wide month, default day and the current locale.
-        // That contract renders e.g. "Wednesday, 25 November · Breakfast";
-        // a fixed `EEEE, MMMM d` formatter reverses day/month for this locale.
         let components = Calendar.current.dateComponents([.year, .month, .day], from: historicalDate)
         var displayCalendar = Calendar(identifier: .gregorian)
         displayCalendar.locale = .current
@@ -1235,8 +1078,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Quick add did not report success.",
         )
 
-        // Return through the system Back affordance, selected by its semantic
-        // label rather than an AX index/order assumption.
         let back = app.navigationBars.buttons.matching(
             NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary"),
         ).firstMatch
@@ -1286,11 +1127,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
     }
 
-    /// 9. Store-backed editor saves a row created by the accepted historical
-    /// quick-add path. The fresh row is absent from the stale legacy VM but is
-    /// resolved from the TCA owner; the authoritative PUT is applied with the
-    /// same server ID and one visible read, and the notice carries that row's
-    /// own title. The counter delta is measured from the visible pre-save read.
     func testNativeDiaryEditorSaveFreshQuickAddedRowAppliesOnce() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
@@ -1304,8 +1140,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The accepted quick-add path did not create a fresh row.",
         )
 
-        // Capture the visible counter after the quick-add read settled, while
-        // the summary is still on screen and BEFORE the editor opens.
         guard waitForDiaryCounterVisible(), let preSaveCount = fetchCount() else {
             XCTFail("The diary fetch counter was not readable before the editor")
             return
@@ -1335,10 +1169,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(replaceAmount(with: "200"), "Could not set the editor amount to 200.")
         captureVisual("diary-editor-amount-200")
 
-        // Native nav-bar Save and the bottom action-bar Save share the
-        // identifier; require one visible, enabled Button leaf with a Save
-        // label and tap that exact leaf through the existing unique-leaf
-        // helper (which fails if two real interactive leaves exist).
         let saveButtons = app.buttons.matching(
             NSPredicate(format: "identifier ==[c] %@", "diary.editor.save"),
         )
@@ -1353,8 +1183,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         try tapFanoutButton("diary.editor.save")
 
-        // The same server ID now carries 200 kcal: 8 historical rows x 100 +
-        // 200 = 1000 logged, 1000 remaining. No second POST is expected.
         XCTAssertTrue(
             waitForSummary(logged: 1000, remaining: 1000, goal: 2000),
             "The saved row did not reconcile to 1000 / 1000 / 2000.",
@@ -1373,16 +1201,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(savedRow.amount, "200", "The PUT did not persist the new amount.")
         XCTAssertEqual(savedRow.date, created.date, "The PUT changed the captured date.")
 
-        // Bring the summary/notice band back into the rendered AX tree before
-        // reading either the notice or the counter.
         XCTAssertTrue(
             waitForDiaryCounterVisible(),
             "The summary/notice band did not return into view after Save.",
         )
         assertNotice(message: "Food saved", title: "Native QA Apple")
 
-        // The counter view is scrolled back into view and read with a hard
-        // guard — no sentinel fallback — then compared to the pre-save read.
         guard waitForDiaryCounterVisible(), let postSaveCount = fetchCount() else {
             XCTFail("The diary fetch counter was not readable after the save")
             return
@@ -1393,9 +1217,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
     }
 
-    /// 10. Store-backed editor deletes an existing historical row. The actual
-    /// destructive confirmation is used, the tombstone survives the follow-up
-    /// read, and exactly one read is counted from the visible pre-editor value.
     func testNativeDiaryEditorDeleteHistoricalRowAppliesOnce() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
@@ -1431,8 +1252,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         app.descendants(matching: .any)[rowID].tap()
 
-        // Editor-open barrier: the amount field is present with the historical
-        // row's unchanged 100 before any scroll. Never mutate it for Delete.
         let amount = app.textFields["diary.editor.amount"]
         XCTAssertTrue(
             amount.waitForExistence(timeout: Timeout.long),
@@ -1445,14 +1264,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         captureVisual("diary-editor-history")
 
-        // Capture the UNIQUE editor CollectionView while its amount/header
-        // marker is still on screen — never the diary summary's scroll
-        // container and never a global "first pane" fallback.
         guard let editorList = editorCollectionView() else {
             XCTFail("The editor CollectionView is not uniquely reachable; cannot reveal Delete.")
             return
         }
-        // Bounded reveal INSIDE the captured editor list only.
         guard let delete = revealEditorDeleteButton(in: editorList) else {
             XCTFail("The typed editor Delete button did not become present and hittable.")
             return
@@ -1463,11 +1278,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         delete.tap()
 
-        // The confirmation Sheet exposes two NESTED Buttons sharing the
-        // `diary.editor.delete.confirm` id and "Delete" label. Select the
-        // UNIQUE innermost leaf (no descendant Button with the same id) inside
-        // the actual sheet — never a blind firstMatch/index pick, and never the
-        // pre-confirmation Delete Food button or the Cancel action.
         guard let confirm = uniqueDeleteConfirmationButton() else {
             XCTFail("The unique destructive Delete confirmation leaf was not found in the sheet.")
             return
@@ -1521,9 +1331,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
     }
 
-    /// Reuses the accepted historical quick-add journey to create one fresh
-    /// row and return to the diary. Kept as a helper so tests 9 and 8 share the
-    /// same canonical AX path without changing test 8's body.
     private func quickAddHistoricalBreakfastApple(baseline: FixtureState) throws -> FixtureLog {
         guard let beforePrevious = fetchCount() else {
             throw HarnessError(description: "The initial fetch counter is missing.")
@@ -1582,10 +1389,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return created
     }
 
-    /// One native replacement path for every numeric text field. iOS clears by
-    /// the ACTUAL rendered value length (localized separators/signs included)
-    /// and requires the empty/placeholder state before typing; macOS uses
-    /// hardware ⌘A. Callers keep their exact persisted-value assertions.
     private func replaceFieldText(_ field: XCUIElement, with value: String) -> Bool {
         #if os(iOS)
             field.tap()
@@ -1602,8 +1405,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return (field.value as? String ?? "") == value
     }
 
-    /// Replaces the numeric editor amount via the field's AX label using the
-    /// shared native clear-and-type path.
     private func replaceAmount(with value: String) -> Bool {
         let field = app.textFields.matching(
             NSPredicate(
@@ -1617,10 +1418,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return replaceFieldText(field, with: value)
     }
 
-    /// Captures the UNIQUE editor CollectionView by its editor-specific marker
-    /// while that marker is still on screen — never the diary summary's scroll
-    /// container and never a global "first pane" fallback. A non-unique or
-    /// absent marker yields nil so the caller fails fast.
     private func editorCollectionView() -> XCUIElement? {
         let byAmount = app.collectionViews.containing(
             .textField, identifier: "diary.editor.amount",
@@ -1637,10 +1434,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return nil
     }
 
-    /// Reveals the editor's Delete Food row by swiping INSIDE the captured
-    /// editor list only, bounded to 8 swipes, until the typed Delete button is
-    /// both present and hittable. The diary summary scroll container is never
-    /// touched; no arbitrary "any container" fallback is used.
     private func revealEditorDeleteButton(in editorList: XCUIElement) -> XCUIElement? {
         let delete = app.buttons["diary.editor.delete"]
         if delete.exists, delete.isHittable {
@@ -1655,14 +1448,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return nil
     }
 
-    /// Selects the UNIQUE innermost destructive confirm Button of the actual
-    /// confirmation Sheet. SwiftUI renders two nested Buttons sharing the
-    /// `diary.editor.delete.confirm` id and "Delete" label; only the leaf with
-    /// no same-id descendant Button is the actionable one. The sheet container
-    /// is waited for first; candidates are filtered structurally by descendants
-    /// (never by AX order/index), and `.first` is used only after a count==1
-    /// uniqueness guard. No role/order inference and no tap of the Cancel or
-    /// pre-confirmation Delete Food button (both have different identifiers).
     private func uniqueDeleteConfirmationButton() -> XCUIElement? {
         let confirmID = "diary.editor.delete.confirm"
         func leafConfirm() -> XCUIElement? {
@@ -1683,12 +1468,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return leafConfirm()
     }
 
-    /// Asserts a mutation notice against the ACTUAL exported AX hierarchy: the
-    /// message is the unique typed StaticText carrying `diary.mutationNotice`
-    /// (the Image sibling shares the ID, so an untyped `.any` query is
-    /// ambiguous), and the title is the parent Other's AX value, selected by a
-    /// containing/matching query — never a broad title match that could hit a
-    /// log row. Polling happens only in waitUntil; every check is an XCT assert.
     private func assertNotice(message: String, title: String) {
         let noticeID = "diary.mutationNotice"
         let messageQuery = app.staticTexts.matching(identifier: noticeID)
@@ -1749,9 +1528,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         try CalCoE2E.requireFreshLogin(in: app)
         try signInFixture()
-        // iOS raises the system "Save Password?" sheet AFTER credential submit.
-        // The shared helper only dismisses it before login, so do the bounded
-        // semantic Not Now query here (never Save) before any Diary interaction.
         CalCoE2E.dismissSavePasswordPromptWhenPresent(in: app, timeout: Timeout.short)
         guard CalCoE2E.waitForLoadedDiary(in: app, timeout: Timeout.long) else {
             XCTFail(
@@ -1759,8 +1535,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             )
             return false
         }
-        // A late-arriving sheet can overlay the loaded Diary; dismiss it with
-        // the shared immediate query, then require its absence as a hard gate.
         CalCoE2E.dismissSavePasswordPrompt(in: app)
         guard app.descendants(matching: .any)[Identifier.nativeMarker]
             .waitForExistence(timeout: Timeout.normal)
@@ -1781,8 +1555,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return true
     }
 
-    /// The fixture password is a published nonsecret value. Direct typing keeps
-    /// this harness free of the simulator paste-permission skip path.
     private func signInFixture() throws {
         let username = app.textFields["auth.login.username"]
         let password = app.secureTextFields["auth.login.password"]
@@ -1794,13 +1566,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         #if os(iOS)
             username.tap()
         #else
-            // macOS has no touch events: activate the app and use the native click
-            // so the hardware keyboard targets this field, then prove the value.
             app.activate()
             username.click()
         #endif
-        // The login form may be prefilled with the saved username. Clear it so
-        // the fixture account is exactly what gets submitted.
         username.typeKey("a", modifierFlags: .command)
         username.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
         username.typeText(Fixture.username)
@@ -1811,14 +1579,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         #else
             password.click()
         #endif
-        // The form may be prefilled with the saved password. Clear it before
-        // typing the fixture credential.
         password.typeKey("a", modifierFlags: .command)
         password.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
-        // iPadOS can use a hardware/keyboard-less external input path where no
-        // on-screen keyboard is ever exposed. Do not gate on its appearance:
-        // the exact username value above, the non-empty secure field below, and
-        // the loaded-diary postcondition in launchSignedIn prove the login.
         password.typeText(Fixture.password)
         XCTAssertFalse(
             (password.value as? String ?? "").isEmpty,
@@ -1835,8 +1597,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             app.buttons["auth.login.submit"].click()
         #endif
         #if !os(iOS)
-            // macOS uses a hardware keyboard: prove the real screen postcondition
-            // instead of an on-screen keyboard that can never exist there.
             XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
                 !self.app.textFields["auth.login.username"].isHittable
                     || self.app.descendants(matching: .any)[Identifier.nativeMarker].exists
@@ -1844,14 +1604,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         #endif
     }
 
-    // MARK: - Stable AX readers
-
     private func tap(_ identifier: String) -> Bool {
         let matches = app.descendants(matching: .any).matching(identifier: identifier)
             .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-        // SwiftUI can expose a parent and a nested leaf with the same identifier.
-        // Prefer the innermost actionable leaf; fall back to the first hittable
-        // match only when no single leaf is present.
         let leaves = matches.filter { element in
             element.descendants(matching: .any).matching(identifier: identifier).count == 0
         }
@@ -1882,9 +1637,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let texts = app.descendants(matching: .any)[Identifier.calories]
             .descendants(matching: .staticText).allElementsBoundByIndex
         for text in texts {
-            // SwiftUI on macOS can expose the rendered string as AX `value`
-            // with an empty `label`; use the same label-or-value pattern as
-            // the remaining node and macro readers.
             let raw = text.label.isEmpty ? (text.value as? String ?? "") : text.label
             let label = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.identifier == Identifier.remaining {
@@ -1951,9 +1703,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return result
     }
 
-    /// Strip locale grouping separators, then parse the exact integer value.
-    /// Only digits and grouping separators are accepted; decimals and values
-    /// with surrounding words are rejected so exact boundaries are retained.
     private static func parseFormattedInteger(_ text: String) -> Int? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -2002,8 +1751,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return true
     }
 
-    // MARK: - Write helpers (explicit barriers, typed fixture state)
-
     private func openLatestBreakfastReview() throws {
         guard let latest = scrollToElement(
             Identifier.latestBreakfast,
@@ -2040,7 +1787,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return true
     }
 
-    /// The busy barrier is explicit state, never a sleep or duration guess.
     private func waitForSubmitBusy() -> Bool {
         CalCoE2E.waitUntil(timeout: Timeout.normal) {
             let submit = self.app.buttons[Identifier.latestSubmit]
@@ -2058,8 +1804,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func readSheetError() -> String? {
-        // SwiftUI propagates the error ID to both an Image and a StaticText.
-        // Query the text type only and require exactly one match before read.
         let matches = app.staticTexts.matching(identifier: Identifier.sheetLatestError)
         XCTAssertEqual(
             matches.count, 1,
@@ -2101,8 +1845,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func assertCreatedBatchLogs(_ state: FixtureState, day: String) {
-        // Baseline fixture IDs: len(state.logs)+index+1 is evaluated after each
-        // append, so two items on an 8-log seed are batch-log-9 and batch-log-11.
         let expectedIDs = ["batch-log-9", "batch-log-11"]
         for identifier in expectedIDs {
             XCTAssertTrue(
@@ -2119,8 +1861,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTAssertEqual(log.unit, "g", "\(log.id) lost the captured unit.")
         }
     }
-
-    // MARK: - Bounded scroll (no combined-text equality over the whole screen)
 
     private func scrollContainer(marker: String) -> XCUIElement? {
         let candidates = app.scrollViews.allElementsBoundByIndex
@@ -2173,10 +1913,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return found
     }
 
-    /// Replaces a settings goal field with an exact typed value after bounded
-    /// reveal, using the shared native clear-and-type path.
     private func replaceGoalField(_ identifier: String, with value: String) -> Bool {
-        // The goal field can exist but be clipped by an enlarged settings form.
         guard let field = try? revealFanoutControl(identifier, marker: "settings.sheet"),
               field.isHittable else { return false }
         return replaceFieldText(field, with: value)
@@ -2192,8 +1929,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return value.isEmpty ? nil : value
     }
 
-    /// Counter reads come only from the visible Diary summary marker. A hidden
-    /// surface is never reported as a fabricated sentinel.
     private func requireVisibleFetchCount(_ message: String) throws -> Int {
         guard waitForDiaryCounterVisible(), let count = fetchCount(), count >= 0 else {
             throw HarnessError(description: message)
@@ -2201,11 +1936,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return count
     }
 
-    // MARK: - Settings meal-slot helpers (12th test only)
-
-    /// An off-screen AX node may still have a nonzero frame. Scroll only until
-    /// the actual top-of-diary control is hittable; never overscroll a visible
-    /// control and accidentally trigger pull-to-refresh.
     private func revealDiaryTopControl(_ identifier: String) -> Bool {
         let control = app.descendants(matching: .any)[identifier]
         if control.exists, control.isHittable {
@@ -2221,8 +1951,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return false
     }
 
-    /// The settings Form is a collection/table/scroll view carrying both the
-    /// goal fields and the meal-slot rows. Bounded scrolls stay inside it.
     private func settingsForm() -> XCUIElement? {
         let candidates = app.collectionViews.allElementsBoundByIndex
             + app.tables.allElementsBoundByIndex
@@ -2233,9 +1961,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
-    /// SwiftUI can expose both the Form row and an inherited child under the
-    /// same identifier. The row is the element carrying a boolean value; a
-    /// scoped identifier predicate keeps this out of label-based heuristics.
     private func settingsRow(_ identifier: String) -> XCUIElement? {
         let predicate = NSPredicate(format: "identifier ==[c] %@", identifier)
         let matches = app.descendants(matching: .any)
@@ -2260,13 +1985,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return nil
     }
 
-    /// The floating tab-bar material can cover a row that AX still reports
-    /// hittable. Derive its top from public tab-bar/tab-button AX frames and
-    /// ignore whole-screen aliases; fall back to a conservative bottom reserve.
-    /// iPad exposes each floating tab as several AX aliases with the same
-    /// identifier and physical frame but different element types. Canonicalize
-    /// by (frame, label), then prefer the semantic Button leaf in that one
-    /// physical group. Never query `.frame` on an ambiguous single-match query.
     private func canonicalTabElements(_ identifier: String) -> [XCUIElement] {
         let matches = app.descendants(matching: .any).matching(identifier: identifier)
             .allElementsBoundByIndex.filter {
@@ -2329,8 +2047,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return settingsRow(identifier)
     }
 
-    /// The row and the Switch can share an identifier. Read and tap the single
-    /// innermost Switch leaf so value and interaction refer to the same control.
     private func uniqueSettingsSwitch(_ identifier: String) -> XCUIElement? {
         _ = scrollSettingsTo(identifier)
         let candidates = app.switches.matching(identifier: identifier)
@@ -2359,11 +2075,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return
         }
         if current != desired {
-            // The AX Switch identifier spans the whole Form row; pixel evidence
-            // shows the native track centred ~34pt in from its trailing edge.
-            // Derive the point from THIS row's real frame (never a normalized
-            // 0.9 that drifts on wider devices), and clamp for a genuinely
-            // small native Switch (inset <= half the row width).
             let frame = toggle.frame
             guard frame.width > 0, frame.height > 0 else {
                 XCTFail("The native switch \(identifier) has no rendered frame.")
@@ -2402,8 +2113,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
     }
 
-    /// Percent is a global UI setting; both the menu label and the macro rows
-    /// must agree, on either date.
     private func assertMacroModePercent() -> Bool {
         _ = waitForDiaryCounterVisible()
         let menu = app.descendants(matching: .any)[Identifier.macroMode]
@@ -2416,9 +2125,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return true
     }
 
-    /// Inspect successive materialized viewports from the summary to the last
-    /// slot. Every enabled slot must be reachable, and neither disabled slot
-    /// may expose its Add Food or latest control anywhere along that traversal.
     private func assertDisabledEmptySectionsAbsentOnToday() -> Bool {
         guard revealDiaryTopControl(Identifier.calendar) else { return false }
         guard let container = scrollContainer(marker: Identifier.calories) else { return false }
@@ -2448,8 +2154,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return false
     }
 
-    // MARK: - Loopback fixture helpers (small, scoped clones)
-
     private func requireMockFixture() throws {
         let response: MockResponse
         do {
@@ -2470,9 +2174,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
-    /// Mandatory capabilities: a missing opt-in is a hard failure, never a skip.
-    /// The current fixture advertises both names, so no capability is inferred
-    /// from a response shape.
     private func requireBatchWriteCapabilities() throws {
         let response = try mockRequest(method: "GET", path: "/__qa/health")
         guard response.status == 200,
@@ -2488,8 +2189,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
-    /// Mandatory for the native pull-refresh proof: a missing opt-in is a hard
-    /// failure, never a skip or a fake "one GET" pass.
     private func requireLogsGetHoldCapability() throws {
         let response = try mockRequest(method: "GET", path: "/__qa/health")
         guard response.status == 200,
@@ -2511,8 +2210,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return health.injectedTransientMessage
     }
 
-    /// Default arguments reproduce the historical reset body exactly; write
-    /// tests opt in explicitly. `ownedBatchHold` is armed only for a held test.
     private func resetFixture(
         failBatchOnce: Bool = false,
         holdBatchPost: Bool = false,
@@ -2574,8 +2271,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         else {
             throw HarnessError(description: "The fixture returned malformed state.")
         }
-        // The preexisting three fields keep their original JSONSerialization
-        // source; the additive fields are decoded only when advertised.
         let payload = try? JSONDecoder().decode(FixtureStatePayload.self, from: data)
         return FixtureState(
             canonical: canonical,
@@ -2614,8 +2309,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
-    /// Network-only fixture read for a background observer. No XCTest APIs and
-    /// no UI queries are used off the main thread.
     private func fixtureStateBackground() -> FixtureState? {
         guard let url = URL(string: Fixture.baseURL + "/__qa/state") else { return nil }
         var request = URLRequest(url: url)
@@ -2665,8 +2358,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         return MockResponse(status: box.status, data: box.data)
     }
-
-    // MARK: - External mutation fanout journeys (13–15)
 
     private struct FanoutBaseline {
         let state: FixtureState
@@ -2729,8 +2420,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try tapFanoutButton("meals.detail.log")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists },
                       "The meal log task did not dismiss after submission.")
-        // Successful logging dismisses only the task sheet. Close belongs to
-        // the Meals list root, so first leave the recipe via its semantic Back.
         let recipeBacks = app.navigationBars.buttons.matching(
             NSPredicate(format: "label == %@", "My Meals"),
         ).allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
@@ -2746,9 +2435,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try assertHistoricalFanout(baseline, addedCalories: 100)
     }
 
-    /// Library's current UI manages food metadata; it has no logging entry.
-    /// A genuine manual create must therefore leave the Diary owner untouched.
-    /// This is not GUI evidence for the separate Library logging callback.
     func testNativeDiaryLibraryMetadataSaveDoesNotRefreshOrMutateDiary() throws {
         let baseline = try prepareHistoricalFanout()
         let counters = try fanoutLibraryCounters()
@@ -2800,8 +2486,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Returning to Diary and inspecting Settings must not rewrite metadata.")
     }
 
-    /// Establish a nondefault global macro mode and persisted slot preference
-    /// before measuring the mutation. No Settings save is a log write.
     private func prepareHistoricalFanout() throws -> FanoutBaseline {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
@@ -2941,9 +2625,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tap(Identifier.manageSlots))
         XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsSheet]
             .waitForExistence(timeout: Timeout.normal))
-        // Settings retains its previous scroll position near meal slots. Each
-        // goal must be materialized before reading its exact value; nil is not
-        // an acceptable substitute for a preserved goal.
         for (identifier, expected) in [
             (Identifier.settingsCalories, "2000"), (Identifier.settingsProtein, "150"),
             (Identifier.settingsCarbs, "250"), (Identifier.settingsFat, "70"),
@@ -2986,10 +2667,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return try JSONDecoder().decode(FanoutLibraryCounters.self, from: response.data)
     }
 
-    /// The fixture's code `g` is displayed as the exact name `Gram`. Both
-    /// FoodDetailView and shared FoodLogForm render Text(unit.name), tagged by
-    /// unit.code. Select the real menu option, then verify its semantic token;
-    /// the authoritative POST unit is still asserted as exactly `g` separately.
     private func selectFanoutGramUnit() throws {
         let identifier = "foodDetail.unit.picker"
         try tapFanoutButton(identifier)
@@ -3067,11 +2744,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func dismissFanoutLibraryKeyboard() throws {
         #if os(iOS)
             if app.keyboards.firstMatch.exists {
-                // iPad can expose the Done accessory with a real on-screen frame yet
-                // not hittable behind the popover dismiss region. Use it when it is
-                // genuinely actionable; otherwise leave focus alone. Callers prove
-                // exact field values and the Save/counter postconditions, so this
-                // helper is not a domain gate.
                 if CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
                     self.app.buttons["library.editor.keyboard.done"].isHittable
                         && self.app.buttons["library.editor.keyboard.done"].isEnabled
@@ -3088,8 +2760,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                                "An unexpected on-screen keyboard is present.\n\(app.debugDescription)")
             }
         #else
-            // macOS has a hardware keyboard and no keyboard-toolbar Done accessory.
-            // Assert the platform truth; callers still prove exact field values.
             XCTAssertFalse(app.keyboards.firstMatch.exists,
                            "macOS must not present an on-screen keyboard.\n\(app.debugDescription)")
         #endif
@@ -3104,10 +2774,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return formatter.string(from: date)
     }
 
-    // MARK: - Opt-in latest-slot 401 diagnostics (new case only)
-
-    /// Strict decoder for the opt-in diagnostic fields. Every field is
-    /// required: an older or non-opted-in fixture must fail, never default.
     private struct LatestSlotsDiagnosticPayload: Decodable {
         let today: String
         let logs: [FixtureLog]
@@ -3134,9 +2800,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private struct LatestSlotsDiagnostics {
-        /// Full fixture state with EXACTLY the three new diagnostic fields
-        /// removed. Scoped to this new case only; the historical
-        /// `fixtureState().canonical` comparator is untouched.
         let canonicalWithoutDiagnostics: String
         let today: String
         let goalCalories: Int
@@ -3150,8 +2813,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let latestSlots401Consumed: Int
     }
 
-    /// Required capability is a hard failure: no XCTSkip, no optional-false
-    /// fallback. The capability is advertised statically by the fixture.
     private func requireLatestSlotsRead401Capability() throws {
         let response = try mockRequest(method: "GET", path: "/__qa/health")
         guard response.status == 200,
@@ -3189,8 +2850,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         domain.removeValue(forKey: "latest_slots_read_attempts")
         domain.removeValue(forKey: "latest_slots_401_armed")
         domain.removeValue(forKey: "latest_slots_401_consumed")
-        // Pull-refresh read diagnostics are not domain state; legitimate GETs
-        // change them between samples.
         for key in ["logs_get_attempts", "logs_get_in_flight",
                     "logs_get_hold_armed", "logs_get_commits"]
         {
@@ -3237,7 +2896,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return formatter.date(from: text)
     }
 
-    /// Default macro mode is Grams with the fixture's exact 150/250/70 targets.
     private func assertDefaultGramModeAndTargets() throws {
         let menu = app.descendants(matching: .any)[Identifier.macroMode]
         guard menu.waitForExistence(timeout: Timeout.normal) else {
@@ -3267,8 +2925,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
-    /// Default goal and all five enabled slots through the real Settings
-    /// surface, dismissed without saving anything.
     private func assertDefaultGoalAndSlots() throws {
         XCTAssertTrue(
             revealDiaryTopControl(Identifier.manageSlots),
@@ -3287,8 +2943,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             },
             "Settings did not load both the goal and meal-slot sections.",
         )
-        // Bounded-reveal EACH goal immediately before its exact value read;
-        // no offscreen assumption is permitted for any field.
         for (identifier, expected) in [
             (Identifier.settingsCalories, "2000"),
             (Identifier.settingsProtein, "150"),
@@ -3324,11 +2978,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
     }
 
-    /// 16. An empty-Today, user-initiated Latest Breakfast read returns 401,
-    /// consumes the armed fault exactly once without retry, then an explicit
-    /// same-account real UI relogin restores the diary. Domain, goal,
-    /// preferences, and the eight historical logs stay unchanged; the only
-    /// delta is the opt-in diagnostic counters.
     func testNativeDiaryLatestBreakfastRead401ThenRealRelogin() throws {
         try requireLatestSlotsRead401Capability()
         try resetFixtureLatestSlots401Once()
@@ -3427,8 +3076,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)[Identifier.nativeMarker].exists,
                        "The native diary survived the expired session.")
 
-        // Existing keyboard-aware sequence: prefers auth.login.keyboard.submit
-        // when present, otherwise the durable auth.login.submit button.
         try signInFixture()
         CalCoE2E.dismissSavePasswordPromptWhenPresent(in: app, timeout: Timeout.short)
         XCTAssertTrue(CalCoE2E.waitForLoadedDiary(in: app, timeout: Timeout.long),
@@ -3484,13 +3131,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
-    // MARK: - Library creation, assistant review, discoverability, secret safety
-
-    /// A library food and both assistant drafts are previews until the user
-    /// confirms: accepting a draft writes neither a food nor a log, and only
-    /// the explicit Save / Log food control issues the single authoritative POST.
     func testLibraryManualAndAssistantCreationRequireExplicitConfirm() throws {
-        // Disabled gate first: no draft-send control may be exposed.
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
@@ -3505,7 +3146,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertFalse(app.buttons["assistant.send"].exists,
                        "A disabled assistant exposed a draft-send control.")
 
-        // Manual creation: nothing is written before Save.
         app = nil
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
@@ -3521,8 +3161,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(beforeManual.foodCreates, try mockCounts().foodCreates,
                        "Typing a manual food wrote before Save.")
         try dismissFanoutLibraryKeyboard()
-        // Old create UX required the four nutrients; a name alone was rejected.
-        // Enter real values through the stable required-row field identifiers.
         for (code, value) in [("ENERGY_KCAL", "100"), ("PROTEIN_G", "4"),
                               ("CARBS_G", "10"), ("FAT_G", "2")]
         {
@@ -3552,7 +3190,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try mockCounts().logAttempts, beforeManual.logAttempts,
                        "A food save must not write a log.")
 
-        // Enabled assistant: draft preview is read-only until explicit review.
         app = nil
         try resetFixture(assistantEnabled: true)
         XCTAssertTrue(try launchSignedIn())
@@ -3586,10 +3223,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "A custom-food save must not write a log.")
     }
 
-    /// Explicit FoodDetail logging: open a positive Search result from a
-    /// historical Diary Add Food, edit amount/unit, require no write before the
-    /// Log button, then prove exactly one POST with the captured date/slot and
-    /// the reconciled Diary summary after returning.
     func testFoodDetailExplicitLogFromHistoricalDiaryWritesOnceAndRefreshes() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
@@ -3651,9 +3284,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         #endif
         XCTAssertFalse(app.keyboards.firstMatch.exists,
                        "An on-screen keyboard is still covering the Log form.")
-        // Upper portion inputs (amount, unit, meal slot) are visible before the
-        // CTA reveal scroll moves the viewport down. Require the typed amount
-        // field itself to intersect the app viewport (geometry, not hittable).
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
             let field = self.app.textFields["foodDetail.amount.field"]
             guard field.exists else { return false }
@@ -3664,7 +3294,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let submit = try revealFanoutControl("foodDetail.submit", marker: "foodDetail.amount.field")
         XCTAssertTrue(submit.isHittable && submit.isEnabled,
                       "foodDetail.submit is not an actionable Log control.")
-        // Lower viewport: live nutrition preview and the Log confirmation CTA.
         captureVisual("food-detail-log-confirm")
         submit.tap()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
@@ -3688,9 +3317,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(log.amount, "150", "The POST lost the edited 150 g amount.")
         XCTAssertEqual(log.unit, "g", "The POST lost the selected Gram unit.")
 
-        // Add Food pushed Search, then the result pushed FoodDetail. The
-        // `.logged` delegate only invalidates the Diary; it does not pop. The
-        // first Back must therefore land on the still-visible Search screen.
         try tapSemanticBack(labels: ["Back", "Search", "Diary"])
         XCTAssertTrue(app.textFields["search.field"]
             .waitForExistence(timeout: Timeout.long),
@@ -3721,9 +3347,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         captureDiarySummaryVisual("diary-after-food-detail-log")
     }
 
-    /// Library Hub → Meals recipe editor: create with an ingredient picked from
-    /// the real product search, edit metadata and delete through the destructive
-    /// confirmation. Only recipe metadata changes; logs and the Diary are intact.
     func testMealsRecipeCreateIngredientEditDeleteMetadataOnly() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
@@ -3743,8 +3366,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         name.typeText("Native QA Recipe")
         XCTAssertEqual(name.value as? String, "Native QA Recipe",
                        "The recipe name was not retained.")
-        // The name field still owns the keyboard. Dismiss it natively BEFORE
-        // focusing the total field — the total sits under the active keyboard.
         #if os(iOS)
             try tapFanoutButton("meals.editor.keyboard.done")
             XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
@@ -3763,9 +3384,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         total.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
                               count: oldTotal.count) + "1")
         XCTAssertEqual(total.value as? String, "1", "The recipe total was not retained.")
-        // The decimalPad has no Return key; use the product's native editor Done
-        // (iOS only), then require the keyboard to be gone before revealing the
-        // real Add Component CTA by bounded scroll — no coordinate hack.
         #if os(iOS)
             try tapFanoutButton("meals.editor.keyboard.done")
             XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
@@ -3813,9 +3431,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             componentPrefix + ".quantity", marker: "meals.editor.name",
         )
         quantity.tap()
-        // The component row ships with a native "100" value. A double tap does
-        // not select it, so clear by the exact existing length and require the
-        // empty/placeholder state before typing the replacement.
         let oldQuantity = try XCTUnwrap(quantity.value as? String)
         quantity.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
                                  count: oldQuantity.count))
@@ -3825,8 +3440,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(quantity.value as? String, "100", "The ingredient quantity was not retained.")
         XCTAssertFalse(app.descendants(matching: .any)["meals.editor.ingredientPicker"].exists,
                        "Selecting the ingredient did not close the picker.")
-        // Selecting a product focuses this component's quantity field; the same
-        // native editor Done control dismisses its decimalPad before the CTA.
         #if os(iOS)
             if app.keyboards.firstMatch.exists {
                 try tapFanoutButton("meals.editor.keyboard.done")
@@ -3894,10 +3507,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The Meals root Add control is not reachable after delete.")
         captureVisual("meals-library-root")
 
-        // LibraryHub embeds MealFlow.Content with showsClose=false, so there
-        // is no `meals.close` button. Leave the nested flow through its real
-        // Back bar and require exactly one hittable candidate — runtime proof
-        // that no duplicate bar was silently picked by index.
         let hubBacks = app.navigationBars.buttons.matching(
             NSCompoundPredicate(orPredicateWithSubpredicates: [
                 NSPredicate(format: "label ==[c] %@", "Back"),
@@ -3946,10 +3555,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return frames
     }
 
-    /// The saved name must be published by the loaded detail, not merely left in
-    /// the pre-Save editor field. Prefer the navigation title; fall back to the
-    /// rendered detail text. Either way require exactly one distinct visible
-    /// representation — never a positional first match.
     private func assertVisibleLibraryDetailName(_ expected: String) {
         let matchesLabel: (XCUIElement) -> Bool = { element in
             element.label.trimmingCharacters(in: .whitespacesAndNewlines) == expected
@@ -3970,14 +3575,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }, "Expected exactly one visible title \(expected) after the detail GET.")
     }
 
-    /// Scoped to the real `library.detail.nutrients` section: the table emits
-    /// combined AX rows with no per-code identifier, so assert the exact
-    /// formatted amounts through distinct visible labels with numeric boundaries
-    /// (never a fabricated row selector or an index guess).
     private func assertLibraryDetailNutrition() {
-        // SwiftUI repeats this identifier on the header and every column cell,
-        // so there is no single container node. Derive the physical section
-        // bounds from the union of all VISIBLE leaves carrying that identifier.
         let nutrientNodes = app.staticTexts.matching(identifier: "library.detail.nutrients")
             .allElementsBoundByIndex.filter { node in
                 guard node.exists, node.frame.width > 0, node.frame.height > 0 else { return false }
@@ -3991,14 +3589,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             let frame: CGRect
         }
         func axText(_ element: XCUIElement) -> String {
-            // SwiftUI renders as AX label on iOS and AX value on macOS.
             let raw = element.label.isEmpty ? (element.value as? String ?? "") : element.label
             return raw.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         func visibleTexts() -> [AXText] {
-            // A whole-app descendant snapshot goes stale while SwiftUI updates
-            // the detail (index 135 vanished mid-iteration). StaticText leaves
-            // are the only rendered nutrient cells, so scope the query there.
             app.staticTexts.allElementsBoundByIndex.compactMap { element in
                 guard element.exists else { return nil }
                 let frame = element.frame
@@ -4027,8 +3621,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return frames
         }
         func leafRows(_ items: [AXText]) -> [AXText] {
-            // StaticText query results are leaves already; do not re-walk the
-            // whole AX hierarchy here (that snapshot goes stale mid-read).
             items
         }
         func verticallyAligned(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
@@ -4070,10 +3662,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 continue
             }
 
-            // Separate column leaves: the name and amount must each be unique,
-            // then select the unit candidate by proven row geometry (several
-            // gram leaves legitimately exist on the screen). Only aligned unit
-            // leaves may enter the canonical uniqueness check.
             let names = leafRows(rows.filter { matches($0.text, namePattern) })
             let amounts = leafRows(rows.filter { matches($0.text, amountPattern) })
             XCTAssertEqual(canonicalFrames(names).count, 1, "Missing unique \(expectedRow.name) name leaf.")
@@ -4089,9 +3677,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTAssertEqual(canonicalFrames(alignedUnits).count, 1,
                            "Missing unique row-aligned \(expectedRow.unit) unit leaf for \(expectedRow.name).")
             guard let unitLeaf = alignedUnits.first else { continue }
-            // SwiftUI flattens these GridRow leaves instead of exposing one AX
-            // ancestor, so prove the rendered row by geometry: shared vertical
-            // band, left-to-right column order and bounded column gaps.
             XCTAssertTrue(verticalOverlap(nameLeaf.frame, amountLeaf.frame)
                 && verticalOverlap(amountLeaf.frame, unitLeaf.frame),
                 "\(expectedRow.name) name/amount/unit do not share one visible row band.")
@@ -4099,10 +3684,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 && amountLeaf.frame.minX < unitLeaf.frame.minX
                 && amountLeaf.frame.maxX <= unitLeaf.frame.minX + 1,
                 "\(expectedRow.name) columns are not ordered name -> amount -> unit.")
-            // SwiftUI places a flexible spacer between the name and trailing
-            // columns. Bound it by the ACTUAL rendered nutrient section frame
-            // (which adapts to iPad/split layouts), not a fraction of the app
-            // window or a fixed point cap.
             let frames = nutrientNodes.map(\.frame)
             let presentationFrame = CGRect(
                 x: frames.map(\.minX).min() ?? 0,
@@ -4144,19 +3725,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
-    /// Native SwiftUI confirmation dialogs may not expose the host identifier.
-    /// On compact iOS the confirmation renders as a popover, not a sheet/alert,
-    /// so include every public presented container. Prefer stable action/cancel
-    /// identifiers, then exactly one catalog-labelled semantic button; ambiguity
-    /// is a hard failure, never a positional pick.
     private func libraryDeleteFrameKey(_ frame: CGRect) -> String {
         "\(Int(frame.origin.x)),\(Int(frame.origin.y)),\(Int(frame.width)),\(Int(frame.height))"
     }
 
-    /// The same physical confirmation is often exposed by BOTH a Sheet and a
-    /// Popover with different outer bounds. Group cross-type aliases by their
-    /// shared visible title frame AND shared physical confirm-button frame;
-    /// two genuinely different confirmations stay in two groups and fail.
     private func libraryDeleteConfirmationContainer() -> XCUIElement? {
         let containers = app.sheets.allElementsBoundByIndex
             + app.alerts.allElementsBoundByIndex
@@ -4187,7 +3759,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             groups[fingerprint, default: []].append(container)
         }
         guard groups.count == 1, let group = groups.first?.value else { return nil }
-        // Collapse exact aliases of one container (same frame/type/identifier).
         var unique: [XCUIElement] = []
         for container in group {
             let key = "\(container.elementType.rawValue)|" + container.identifier + "|"
@@ -4198,8 +3769,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             }) else { continue }
             unique.append(container)
         }
-        // Deterministically select the most specific canonical container in the
-        // one physical group: smallest visible area, then a stable AX key.
         return unique.min { lhs, rhs in
             let lhsArea = lhs.frame.width * lhs.frame.height
             let rhsArea = rhs.frame.width * rhs.frame.height
@@ -4219,8 +3788,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let candidates = container.buttons.allElementsBoundByIndex.filter {
             $0.exists && $0.isHittable && $0.isEnabled
         }
-        // Prefer the innermost same-identifier leaf, then collapse any remaining
-        // aliases by role/identifier/label/canonical frame within THIS container.
         let leaves = candidates.filter {
             $0.descendants(matching: .button).matching(identifier: $0.identifier).count == 0
         }
@@ -4290,10 +3857,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return byLabel.count == 1 ? byLabel[0] : nil
     }
 
-    /// Cancel remains a real dismissal. Compact SwiftUI confirmation popovers can
-    /// omit a rendered Cancel button (outside-tap/Escape dismisses instead), so
-    /// use the public Escape key only when no unique accessible Cancel exists,
-    /// then require the confirmation to be gone — never a skipped proof.
     private func dismissLibraryDeleteConfirmation() throws {
         if let cancel = libraryDeleteCancelButton() {
             cancel.tap()
@@ -4367,8 +3930,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let oldName = try XCTUnwrap(editName.value as? String)
         editName.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
                                  count: oldName.count))
-        // SwiftUI reports the placeholder ("Name") as the empty text field's
-        // AX value, not an empty string.
         XCTAssertEqual(editName.placeholderValue, "Name",
                        "The name field placeholder is not the expected Name value.")
         XCTAssertEqual(editName.value as? String, editName.placeholderValue,
@@ -4381,8 +3942,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
         try tapFanoutButton("library.editor.save")
 
-        // Production `Library.foodSaved` clears the detail and refreshes
-        // the list, so the real post-Save surface is the renamed row on Foods.
         let editedRowPredicate = NSPredicate(
             format: "identifier BEGINSWITH %@ AND label ==[c] %@",
             "library.row.", "CRUD QA Food Edited",
@@ -4400,7 +3959,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
         XCTAssertEqual(editedRows.count, 1,
                        "The edited food row was not uniquely published on the Foods list.\n\(app.debugDescription)")
-        // Read the PUT counters only after the UI publication barrier settles.
         let afterEditCounters = try fanoutLibraryCounters()
         XCTAssertEqual(afterEditCounters.updates, beforeCounters.updates + 1,
                        "Edit did not issue exactly one food PUT.")
@@ -4416,7 +3974,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         assertVisibleLibraryDetailName("CRUD QA Food Edited")
         assertLibraryDetailNutrition()
 
-        // First delete request only opens the real confirmation: no transport.
         let beforeDeleteCounters = try fanoutLibraryCounters()
         try tapFanoutButton("library.detail.delete")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
@@ -4436,7 +3993,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["library.detail"].exists,
                       "Cancel left the saved food detail.")
 
-        // Reopen and confirm the second request: exactly one DELETE.
         try tapFanoutButton("library.detail.delete")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             self.hasLibraryDeleteConfirmAction()
@@ -4454,9 +4010,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(afterDelete.logCount, before.logCount,
                        "Food metadata CRUD changed the log set.")
 
-        // Prove the UI parent published the deletion, not just the fixture DELETE
-        // counter: the stale detail must be off top and the real Foods root with
-        // its Add control and empty state must be live before leaving the tab.
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             !self.app.descendants(matching: .any)["library.detail"].isHittable
         }, "The stale food detail is still on top after the confirmed delete.")
@@ -4473,10 +4026,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "Food metadata CRUD changed the Diary summary.")
     }
 
-    /// The native calendar card control opens the graphical date-picker sheet.
-    /// Cancel and Done on the unchanged day must both leave the exact same
-    /// Today diary with zero writes. No day-label guessing or month navigation:
-    /// the app's own calendar label is captured and compared verbatim.
     func testDiaryCalendarPickerCancelAndDoneUnchangedDayWriteNothing() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
@@ -4572,14 +4121,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "The calendar journey changed the fixture log identities.")
     }
 
-    /// The historical Diary's real `diary.nutrition` card control opens the
-    /// dedicated Nutrition details report (not the food-detail nutrient
-    /// figures). The fixture publishes a complete 800 kcal overview row and a
-    /// partial 8 g protein row with "Known minimum" semantics; it has no
-    /// unknown-amount or zero-amount nutrient, so those semantics are not
-    /// asserted here. Back must restore the exact same historical day. The
-    /// opt-in fixture diagnostic proves the app actually requested the report
-    /// for the captured historical day (no GUI-date inference).
+    /// The fixture has no zero or unknown nutrient amounts, so this journey cannot prove those display rules.
     func testDiaryHistoricalNutritionDetailsReportOpensAndReturnsWithExactHistory() throws {
         try resetFixture(trackNutritionReads: true)
         let seededState = try fixtureState()
@@ -4604,7 +4146,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let calendarBefore = app.descendants(matching: .any)[Identifier.calendar].label
         XCTAssertFalse(calendarBefore.isEmpty, "The historical calendar label is empty.")
 
-        // Real Diary card control — no fabricated route or direct API read.
         XCTAssertTrue(tap("diary.nutrition"), "diary.nutrition is not reachable.")
         XCTAssertTrue(
             app.descendants(matching: .any)["nutrition.details"]
@@ -4657,7 +4198,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let coverageLabel = try uniqueNutritionOverviewLabel("nutrition.coverage")
         XCTAssertTrue(coverageLabel.localizedCaseInsensitiveContains("incomplete nutrition data"),
                       "The coverage banner did not report partial coverage.")
-        // The opt-in diagnostic records the app's real parsed `date` query.
         let recordedDates = try XCTUnwrap(
             try (fixtureState()).nutritionDetailsRequestedDates,
             "The opt-in nutrition read diagnostic is absent from QA state.",
@@ -4695,14 +4235,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try fixtureState().logPostAttempts, 0, "The report journey wrote a log.")
     }
 
-    /// Barcode leading zeros, the reviewed not-found path, nutrition figures,
-    /// and the recents quick-add are all real Search/Food-detail UX flows. No
-    /// removed batch control may reappear; one chip is one log POST.
     func testSearchBarcodeNutritionAndRecentsJourney() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         let baseline = try mockCounts()
-        // Barcode is a full Search-tab scope; the Diary push uses contextualScopes.
         XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
         XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: Timeout.normal))
 
@@ -4725,7 +4261,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         captureVisual("search-barcode-not-found")
 
-        // Return to the product search and open authoritative nutrition detail.
         XCTAssertTrue(tapTab("Diary"))
         try revealFanoutControl(Identifier.addFoodBreakfast, marker: Identifier.calories).tap()
         let field = app.textFields["search.field"]
@@ -4735,8 +4270,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: Timeout.long))
         captureVisual("search-results")
         result.tap()
-        // Food detail's real loaded-state control (not the old nonexistent
-        // "foodDetail.foodName" marker). Require the form to actually load.
         XCTAssertTrue(app.textFields["foodDetail.amount.field"]
             .waitForExistence(timeout: Timeout.long),
             "Food detail did not load.\n\(app.debugDescription)")
@@ -4749,7 +4282,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Fat"].exists)
         captureVisual("nutrition-food-detail-live")
 
-        // One recents quantity chip is exactly one individual log intent.
         XCTAssertTrue(tapTab("Diary"))
         try revealFanoutControl(Identifier.addFoodBreakfast, marker: Identifier.calories).tap()
         let quickAdd = app.buttons["search.quickAdd.product:qa-apple.100.g"]
@@ -4771,9 +4303,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertNotNil(created.mealSlot)
     }
 
-    /// The one-time secret scene and clipboard control are real Settings UI.
-    /// Dirty-editor and dirty-settings discards are verified through the real
-    /// confirmation sheets, never by leaving a draft behind.
     func testAPIKeySecretSceneAndDiscardGuards() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
@@ -4842,11 +4371,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             !self.app.buttons["settings.apiKeys.revoke.qa-api-key-1"].exists
         }, "The revoked key remained listed.")
 
-        // Dirty Settings draft: Back must ask, Cancel must keep the draft.
         XCTAssertTrue(tapTab("Diary"))
         XCTAssertTrue(tap(Identifier.editGoals))
-        // Settings Form may be scrolled to the API-keys section on return;
-        // reveal the real goal field through the existing bounded helper.
         _ = try revealFanoutControl(Identifier.settingsCalories,
                                     marker: "settings.apiKeys.entry")
         XCTAssertTrue(app.textFields[Identifier.settingsCalories]
@@ -4866,17 +4392,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let draftAlert = app.alerts.firstMatch
         XCTAssertTrue(draftAlert.waitForExistence(timeout: Timeout.normal),
                       "Leaving a dirty Settings draft did not ask for confirmation.")
-        // The alert exposes a nested duplicate AX leaf for the same Cancel
-        // control; select the one unique hittable/enabled leaf with the
-        // existing strong helper (no firstMatch, no assertion drop).
         try tapFanoutButton("settings.discard.cancel")
         XCTAssertTrue(app.textFields[Identifier.settingsCalories].exists,
                       "Cancel discarded the dirty draft.")
         XCTAssertEqual(app.textFields[Identifier.settingsCalories].value as? String, "2299",
                        "Cancel did not retain the dirty draft.")
     }
-
-    // MARK: - Additional compact helpers
 
     private struct MockCounts: Decodable {
         let draftRequests: Int
@@ -4902,10 +4423,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return try JSONDecoder().decode(MockCounts.self, from: response.data)
     }
 
-    /// Tabs are real shell controls. Prefer the typed identifier when present;
-    /// otherwise use the shipped English tab label (never an AX index).
-    /// Semantic Back/Diary affordance, selected by label with a uniqueness
-    /// guard — never an AX index or an order assumption.
     private func tapSemanticBack(labels: [String] = ["Back", "Diary"]) throws {
         let predicate = NSCompoundPredicate(orPredicateWithSubpredicates: labels.map {
             NSPredicate(format: "label ==[c] %@", $0)

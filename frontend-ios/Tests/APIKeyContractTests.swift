@@ -131,8 +131,6 @@ final class APIKeyContractTests: XCTestCase {
         return data
     }
 
-    // MARK: - DTOs
-
     func testListDecodesMetadataAndPreservesUnknownScope() throws {
         let data = Data(
             """
@@ -225,8 +223,6 @@ final class APIKeyContractTests: XCTestCase {
         XCTAssertEqual(expiryObject["scope"] as? String, "read_write")
         XCTAssertEqual(expiryObject["expires_in_days"] as? Int, 30)
     }
-
-    // MARK: - Name / expiry / date rules
 
     func testNameValidationMatchesBackendTrimScalarAndInvisibleRules() {
         XCTAssertEqual(
@@ -330,8 +326,6 @@ final class APIKeyContractTests: XCTestCase {
         XCTAssertTrue(key.isExpired(at: now))
         XCTAssertFalse(key.isExpired(at: now.addingTimeInterval(-86401)))
     }
-
-    // MARK: - API / adapter contract
 
     func testListUsesSessionPathAndNoAuthorizationHeader() async throws {
         let recorder = APIKeyRequestRecorder()

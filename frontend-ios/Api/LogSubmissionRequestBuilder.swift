@@ -1,6 +1,3 @@
-// Builds plain single, batch, and ad-hoc request bodies for direct transport.
-// There is no idempotency key, journal, or replay state on this path.
-
 import Foundation
 
 public enum LogSubmissionRoute: String, Equatable, Sendable {
@@ -197,7 +194,6 @@ struct BatchLogSubmissionRequest: Encodable, Equatable, Sendable {
 }
 
 enum LogSubmissionRequestBuilder {
-    /// The existing backend batch validation limit.
     static let maxDrafts = 50
 
     static func prepare(
@@ -237,8 +233,6 @@ enum LogSubmissionRequestBuilder {
         )
     }
 
-    /// Batch and single lines must reference catalog product/meal IDs. Ad-hoc
-    /// data is only valid on its dedicated route, which carries nutrients.
     private static func routeMatches(
         route: LogSubmissionRoute,
         drafts: [LogSubmissionDraft],

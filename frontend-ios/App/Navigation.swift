@@ -1,14 +1,4 @@
-//
-//  Navigation.swift
-//
-//  A tiny, pure navigation / pane-context model for the CalCo native vertical
-//  slice: diary -> food search -> food detail -> log -> diary. It tracks the
-//  active pane and the shared diary-date / meal-slot context.
-//
-
 import Foundation
-
-// MARK: - Context value types
 
 public struct LocalDiaryDate: Equatable, Hashable, Codable, Sendable {
     public let year: Int
@@ -70,8 +60,6 @@ public enum MealSlot: String, Codable, CaseIterable, Hashable, Sendable {
     case lateNightSnack = "late_night_snack"
 }
 
-// MARK: - Panes and layout
-
 enum Pane: Equatable, Hashable, Codable, Sendable {
     case diary
     case foodSearch
@@ -99,8 +87,6 @@ enum PrimarySection: Equatable, Hashable, Sendable {
     case diary
     case search
 }
-
-// MARK: - Navigation state
 
 struct NavigationState: Equatable, Codable, Sendable {
     private(set) var selectedDate: LocalDiaryDate
@@ -139,8 +125,6 @@ struct NavigationState: Equatable, Codable, Sendable {
         try container.encodeIfPresent(mealSlot, forKey: .mealSlot)
         try container.encode(panesStorage, forKey: .panes)
     }
-
-    // MARK: Inspection
 
     var paneStack: [Pane] {
         panesStorage
@@ -184,10 +168,6 @@ struct NavigationState: Equatable, Codable, Sendable {
         }
     }
 
-    // MARK: Flow transitions
-
-    /// Opens the log editor over the diary without touching the selected date,
-    /// so backing out returns to the same day the log was tapped from.
     mutating func openLogEditor(logID: String) {
         guard activePane != .logEditor(logID: logID) else { return }
         panesStorage = [.diary, .logEditor(logID: logID)]

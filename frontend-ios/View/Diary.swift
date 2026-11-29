@@ -8,20 +8,6 @@ func macroColor(_ kind: DiaryMacroKind) -> Color {
     }
 }
 
-// Pairs a compact horizontal row with a full-width vertical fallback. At
-// accessibility text sizes the vertical branch is always used so labels stay
-// readable as whole words; otherwise ViewThatFits keeps the original horizontal
-// row whenever its intrinsic text fits, leaving the default layout untouched.
-//
-// Each horizontal-branch child is pinned to its one-line intrinsic width with
-// .fixedSize(horizontal: true, vertical: false). Without that, wrapping/compressing
-// text lets the HStack "fit" at any width, so ViewThatFits would never reach the
-// vertical fallback at narrow widths, long locales or large non-AX text. The
-// Spacer still expands to fill the row when the horizontal branch is chosen,
-// so the default side-by-side layout is unchanged.
-/// Passive native progress styling: a thick rounded track and fill instead of
-/// the platform's ~2pt linear bar. `ProgressView` keeps its value/label
-/// accessibility; the style only draws the geometry, with no interaction.
 struct BriefCapsuleProgressStyle: ProgressViewStyle {
     let fraction: Double
     let color: Color
@@ -153,10 +139,6 @@ struct MealArtHeader: View {
         .clipped()
     }
 
-    /// One continuous, clipped artwork surface covering the entire header,
-    /// sized at the asset's true aspect ratio and large enough to cover BOTH
-    /// container axes: on wide iPad columns width dominates, on accessibility-
-    /// tall headers height dominates. No letterboxing, stretching or tiling.
     private var artBackground: some View {
         GeometryReader { geo in
             let containerWidth = geo.size.width
@@ -178,15 +160,8 @@ struct MealArtHeader: View {
                 .frame(width: containerWidth, height: containerHeight, alignment: .topLeading)
                 .clipped()
                 .overlay {
-                    // The white title/total are vertically centred in the
-                    // header, above the old bottom-only scrim (~0.27 opacity at
-                    // the text, fading to 0 at the top). On bright breakfast /
-                    // lunch skies that leaves white-on-light text with weak
-                    // contrast, and the full-width cover can place the total
-                    // over open sky. Keep a continuous gradient with a ~0.35
-                    // floor so the whole text band is legible while the art
-                    // (sun, clouds, hills) stays clearly identifiable: no
-                    // faux panel, no band, no extra rounding.
+                    // The white text can land over bright sky, so the scrim needs an opacity floor across the text
+                    // band.
                     LinearGradient(
                         colors: [.black.opacity(0.55), .black.opacity(0.35)],
                         startPoint: .bottom,

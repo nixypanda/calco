@@ -7,8 +7,6 @@ struct NutritionTableRow: Identifiable {
     let unit: String
 }
 
-/// Three independently measured columns, not a trailing-aligned "amount unit" label.
-/// The name fills available space, keeping the aligned amount/unit columns trailing.
 struct NutritionTable: View {
     let rows: [NutritionTableRow]
 

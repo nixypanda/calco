@@ -28,9 +28,6 @@ FIXTURE_PROFILE_ID = "22222222-2222-4222-8222-222222222222"
 
 TRANSIENT_FAILURE_MESSAGE = "Injected transient failure; retry the submission."
 BATCH_HOLD_TIMEOUT_SECONDS = 15.0  # < the client's default 30s URLSession timeout
-# A parked /api/logs GET must finish well before the client's 30s request
-# timeout (APIClient.CalCoAPIConfiguration.requestTimeout default) so a stuck
-# pull-to-refresh always resolves deterministically instead of hanging.
 LOGS_GET_HOLD_TIMEOUT_SECONDS = 15.0
 
 
@@ -58,7 +55,6 @@ NUTRIENTS = [
     {"code": "FIBER_G", "amount": "2", "unit": "g"},
 ]
 
-# Client-required custom-food nutrients: all four are mandatory.
 REQUIRED_NUTRIENT_CATALOG = [
     {"code": "ENERGY_KCAL", "name": "Energy", "unit": "kcal", "category": "energy"},
     {"code": "PROTEIN_G", "name": "Protein", "unit": "g", "category": "macro"},
@@ -416,7 +412,6 @@ class FixtureState:
                 "carbs_target_g": 250,
                 "fat_target_g": 70,
             }
-            # Goal versions: a save is effective from its local_date.
             self.goal_history: list[tuple[str | None, dict]] = [
                 (None, copy.deepcopy(self.goal))
             ]
@@ -428,14 +423,10 @@ class FixtureState:
                 "late_night_snack",
             ]
             self.log_post_attempts = 0
-            # Batch opt-ins plus a generation guard; reset aborts stale holds.
             self.epoch = getattr(self, "epoch", 0) + 1
             self.fail_batch_once = body.get("fail_batch_once") is True
             self.batch_fail_once_armed = self.fail_batch_once
             self.log_post_hold = body.get("log_post_hold") is True
-            # Additive, one-shot /api/logs GET hold. Arming is an explicit QA
-            # control (POST /__qa/logs-get/arm); normal diary reads are never
-            # held. Counters are exact per generation and reset clears them.
             self.logs_get_attempts = 0
             self.logs_get_in_flight = 0
             self.logs_get_commits = 0
@@ -445,9 +436,6 @@ class FixtureState:
             self.latest_slots_401_armed = self.latest_diagnostics_enabled
             self.latest_slots_read_attempts = 0
             self.latest_slots_401_consumed = 0
-            # Additive opt-in: record the actual date parsed from each
-            # /api/nutrition/details read. Default resets keep the canonical
-            # QA state shape and record nothing.
             self.track_nutrition_reads = body.get("track_nutrition_reads") is True
             self.nutrition_details_requested_dates: list[str] = []
             for gate in getattr(self, "batch_post_gates", {}).values():
@@ -551,8 +539,6 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         pass
 
-    # MARK: - plumbing
-
     def _body(self) -> bytes:
         if self._request_body is not None:
             return self._request_body
@@ -646,8 +632,6 @@ class Handler(BaseHTTPRequestHandler):
                 return None
         return None
 
-    # MARK: - routes
-
     def do_GET(self) -> None:  # noqa: N802
         if self._reject_legacy_account_header():
             return
@@ -696,7 +680,6 @@ class Handler(BaseHTTPRequestHandler):
                     "meal_update_count": self.state.meal_update_count,
                     "meal_delete_count": self.state.meal_delete_count,
                 }
-                # Diagnostic fields are opt-in; default state stays canonical.
                 if self.state.latest_diagnostics_enabled:
                     payload["latest_slots_read_attempts"] = self.state.latest_slots_read_attempts
                     payload["latest_slots_401_armed"] = self.state.latest_slots_401_armed
@@ -725,14 +708,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/logs/latest-slots":
             with self.state.lock:
-                # Count and fault only under the explicit opt-in. Normal reads
-                # stay unobserved and always return the historical 200 body.
                 if self.state.latest_diagnostics_enabled:
                     self.state.latest_slots_read_attempts += 1
                     if self.state.latest_slots_401_armed:
                         self.state.latest_slots_401_armed = False
                         self.state.latest_slots_401_consumed += 1
-                        # No domain write and no session/cookie rotation here.
                         self._error(401, "unauthorized", "Sign in required.")
                         return
                 breakfast = [
@@ -786,8 +766,6 @@ class Handler(BaseHTTPRequestHandler):
             token: str | None = None
             epoch: int | None = None
             with self.state.lock:
-                # Every normal diary logs GET is counted exactly once, armed
-                # or not. Only a matching, armed GET parks; the arm is one-shot.
                 self.state.logs_get_attempts += 1
                 epoch = self.state.epoch
                 if (
@@ -807,7 +785,6 @@ class Handler(BaseHTTPRequestHandler):
                     self.state.logs_get_gates.pop(token, None)
                     generation_matches = self.state.epoch == epoch
                     if generation_matches:
-                        # Only the owning generation may decrement its counter.
                         self.state.logs_get_in_flight = max(
                             0, self.state.logs_get_in_flight - 1
                         )
@@ -1122,8 +1099,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, self.state.reset(self._json_body()))
             return
         if path == "/__qa/logs-get/arm":
-            # Unauthenticated QA control, like /__qa/reset. Arms exactly one
-            # future GET /api/logs whose log_date matches the selected day.
             body = self._json_body()
             with self.state.lock:
                 target = body.get("log_date")
@@ -1154,9 +1129,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"released": released})
             return
         if path == "/__qa/log-post/release":
-            # Unauthenticated QA control, like /__qa/reset. Setting the event
-            # under the lock is non-blocking; the parked request reacquires the
-            # lock itself before it commits.
             with self.state.lock:
                 released = len(self.state.batch_post_gates)
                 for gate in self.state.batch_post_gates.values():
@@ -1269,7 +1241,6 @@ class Handler(BaseHTTPRequestHandler):
                         self.state.batch_post_gates.pop(token, None)
                     generation_matches = self.state.epoch == epoch
                     if generation_matches:
-                        # Only the owning generation may decrement its counter.
                         self.state.log_batch_post_in_flight = max(
                             0, self.state.log_batch_post_in_flight - 1
                         )

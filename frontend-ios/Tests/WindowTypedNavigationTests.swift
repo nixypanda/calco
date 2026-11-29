@@ -2,10 +2,6 @@
 import ComposableArchitecture
 import XCTest
 
-/// Contract tests for the whole-port typed navigation authority owned by
-/// `WindowRoot`. Every typed payload must be generation/account guarded and
-/// request-identity deduplicated so a stale or wrong-account callback can never
-/// navigate or clear a newer presentation.
 @MainActor
 final class WindowTypedNavigationTests: XCTestCase {
     private let generation = UInt64(7)
@@ -85,8 +81,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         )
     }
 
-    /// Builds a Meals flow with exactly one write in flight. `isWriteInFlight`
-    /// is the single authority both the view and the window reducer consult.
     private func mealsState(presentationID: UUID, busy: MealsBusyKind) -> MealFlow.State {
         let capture = mealsCaptureContext(presentationID: presentationID)
         var meals = MealFlow.State(context: capture)
@@ -109,8 +103,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         return meals
     }
 
-    /// Same flow after the write settles: the child keeps its screen but is no
-    /// longer busy, so the same navigation intents must now be accepted.
     private func settledMealsState(presentationID: UUID, from busy: MealsBusyKind) -> MealFlow.State {
         let capture = mealsCaptureContext(presentationID: presentationID)
         switch busy {
@@ -218,8 +210,6 @@ final class WindowTypedNavigationTests: XCTestCase {
             $0.presentation = presentation
             $0.barcode = BarcodeScan.State(sessionGeneration: self.generation)
         }
-        // Settings is a real tab in the restored UX: switching to it creates
-        // the one guarded Settings child while clearing the prior stack/sheet.
         await store.send(.selectTab(.account)) {
             $0.selectedTab = .account
             $0.destinationStack = []
@@ -339,8 +329,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         await store.finish()
     }
 
-    // MARK: - Regressions for the current beam's typed-navigation fixes
-
     func testOpenNutritionYieldsDestinationWithoutDuplicatingOrDroppingReport() async {
         let nutritionID = UUID()
         var nutrition = NutritionDetails.State(
@@ -370,15 +358,10 @@ final class WindowTypedNavigationTests: XCTestCase {
         XCTAssertEqual(store.state.destinationStack, [destination])
         XCTAssertEqual(store.state.nutrition?.expandedNutrientCodes, ["PROTEIN"])
 
-        // Reopening the same day must not push a second destination or rebuild
-        // the report (expanded guidance survives).
         await store.send(.openNutrition(selectedDate: date, today: today))
         XCTAssertEqual(store.state.destinationStack, [destination])
         XCTAssertEqual(store.state.nutrition?.expandedNutrientCodes, ["PROTEIN"])
 
-        // A different day builds a fresh report AND replaces the existing
-        // destination payload in place, including a new request identity. A
-        // stale payload would still describe the previous selected day.
         let otherDate = LocalDiaryDate(year: 2026, month: 11, day: 18)
         let replacementID = UUID()
         store.dependencies.uuid = .constant(replacementID)
@@ -421,8 +404,6 @@ final class WindowTypedNavigationTests: XCTestCase {
             WindowRoot()
         }
 
-        // The shared Search screen is mid quick-add: neither entry route may
-        // navigate or silently rebind the logging date mid-write.
         await store.send(.selectTab(.search))
         XCTAssertEqual(store.state.selectedTab, .diary)
         XCTAssertEqual(store.state.search.originDate, capturedDate)
@@ -435,7 +416,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         XCTAssertEqual(store.state.search.quickAdd.originDate, capturedDate)
         await store.finish()
 
-        // Once the write settles, the same entry binds the selected Diary date.
         var settledSearch = busySearch
         settledSearch.quickAdd.phase = .idle
         let settledStore = TestStore(initialState: WindowRoot.State(
@@ -495,8 +475,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         settings.goalTexts[.protein] = "150"
         settings.goalTexts[.carbs] = "200"
         settings.goalTexts[.fat] = "70"
-        // The Diary is viewing an older day, so the derived foreground refresh
-        // is a pure today update with no extra network effect to assert.
         var diary = DiaryDay.State(
             date: LocalDiaryDate(year: 2026, month: 11, day: 17),
             today: previousDay,
@@ -548,8 +526,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         } assert: {
             $0.diary.diary.today = newDay
         }
-        // DiaryDay derives a Latest context change from the same
-        // rollover; drain it before driving the Settings save below.
         await store.receive { action in
             guard case let .diary(child) = action,
                   case let .latest(inner) = child,
@@ -563,7 +539,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         XCTAssertEqual(store.state.settings?.today, newDay)
         XCTAssertEqual(store.state.settings?.goalTexts[.calories], "2030")
 
-        // Saving after the rollover must be gated, not posted.
         await store.send(.settings(.saveGoals)) {
             $0.settings?.goalDayReview = .required(String(localized: "settings.goals.error.dayChanged"))
             $0.settings?.goalSave = .failed(String(localized: "settings.goals.error.dayChanged"))
@@ -634,8 +609,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         }
         XCTAssertNil(store.state.logEditor)
 
-        // The same log reopened after the tab switch is a NEW editor built from
-        // the current diary row, not the orphaned 150 g editor.
         let reopenContext = context(presentationID: reopenID)
         await store.send(.pushDestination(.logEditor(id: "log-1", context: reopenContext))) {
             $0.destinationStack = [.logEditor(id: "log-1", context: reopenContext)]
@@ -678,7 +651,6 @@ final class WindowTypedNavigationTests: XCTestCase {
             destinationStack: [parentRoute, editorRoute],
             logEditor: editor,
         )
-        // Unrelated state must survive an exact one-level Back.
         initial.libraryHubPath = [.foods]
         let store = TestStore(initialState: initial) { WindowRoot() }
 
@@ -754,8 +726,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         XCTAssertTrue(store.state.destinationStack.isEmpty)
         await store.finish()
 
-        // A plain Meals entry has no initial detail, so the sheet still opens at
-        // the list root and the selected-meal route is not the only entry.
         let plainID = UUID()
         let plain = WindowPresentation.meals(context: context(presentationID: plainID))
         let plainStore = TestStore(initialState: WindowRoot.State(
@@ -932,8 +902,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         let ctx = context(presentationID: presentationID)
         let presentation = WindowPresentation.meals(context: ctx)
         var meals = MealFlow.State(context: mealsCaptureContext(presentationID: presentationID))
-        // A dirty editor keeps its own discard confirmation in the view. The
-        // window must not turn that into a permanent navigation rejection.
         meals.hasDirtyEditor = true
         XCTAssertFalse(meals.isWriteInFlight)
         let store = TestStore(initialState: WindowRoot.State(
@@ -955,8 +923,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         }
         await store.finish()
     }
-
-    // MARK: - Library management Meals hub (single active NavigationStack)
 
     func testLibraryMealsHubOpenAndBackThroughTypedParentPath() async {
         let store = TestStore(initialState: WindowRoot.State(
@@ -980,8 +946,6 @@ final class WindowTypedNavigationTests: XCTestCase {
         XCTAssertEqual(store.state.libraryHubPath, [.meals])
         XCTAssertTrue(store.state.destinationStack.isEmpty)
 
-        // The root Back button sends this exact parent path request: it clears
-        // only the hub entry and keeps the Meals child stack untouched.
         await store.send(.requestPathChange(back))
         await store.receive(\.applyPathChange, back) {
             $0.libraryHubPath = []

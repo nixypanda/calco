@@ -1,12 +1,6 @@
-// Custom-food catalog wire models and validated write requests.
-//
-// The backend serializes decimals as JSON strings on reads but accepts either
-// strings or numbers on writes. All request amounts are rounded to six decimal
-// places here to match the catalog's stored nutrient scale.
+// Round request amounts to six decimal places to match the catalog’s stored nutrient scale.
 
 import Foundation
-
-// MARK: - Shared decimal input
 
 enum CatalogDecimal {
     /// Parses non-negative decimal text. A single comma is accepted as the
@@ -47,7 +41,6 @@ enum CatalogDecimal {
 }
 
 public enum CustomFoodNutrientCodes {
-    /// Required by the catalog for every custom food, in display order.
     public static let required = [
         NutrientCodes.energyKcal,
         NutrientCodes.proteinG,
@@ -55,8 +48,6 @@ public enum CustomFoodNutrientCodes {
         NutrientCodes.fatG,
     ]
 }
-
-// MARK: - Definitions
 
 public struct NutrientDefinition: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let code: String
@@ -79,8 +70,6 @@ public struct NutrientDefinition: Codable, Equatable, Hashable, Identifiable, Se
 struct NutrientDefinitionListResponse: Decodable, Equatable, Sendable {
     let items: [NutrientDefinition]
 }
-
-// MARK: - Managed food
 
 public struct CustomFoodNutrient: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let code: String
@@ -210,8 +199,6 @@ struct CustomFoodIDResponse: Decodable, Equatable, Sendable {
     let id: String
 }
 
-// MARK: - Write request
-
 public struct CustomFoodNutrientWrite: Codable, Equatable, Sendable {
     public let code: String
     public let amountPer100g: Decimal
@@ -242,9 +229,6 @@ public struct CustomFoodServingWrite: Codable, Equatable, Sendable {
     }
 }
 
-/// Full aggregate replacement body accepted by `POST /api/foods/custom` and
-/// `PUT /api/foods/custom/{id}`. Creation may omit servings and a default
-/// portion; editing supports both.
 public struct CustomFoodWriteRequest: Codable, Equatable, Sendable {
     public let name: String
     public let brand: String?

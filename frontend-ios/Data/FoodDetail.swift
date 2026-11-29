@@ -1,7 +1,5 @@
 import Foundation
 
-// MARK: - Lifecycle types
-
 public enum FoodDetailLoadState: Equatable, Sendable {
     case loading
     case loaded
@@ -25,8 +23,6 @@ public enum FoodDetailRecoveryState: Equatable, Sendable {
     case failed(String)
     case conflicted(String)
 }
-
-// MARK: - Food detail models
 
 public struct FoodUnit: Equatable, Hashable, Identifiable, Sendable {
     public let code: String
@@ -130,7 +126,6 @@ public struct FoodLogCreateRequest: Equatable, Sendable {
     /// Exact encoded body retained by the durable submission journal. When set,
     /// the adapter must send these bytes without re-encoding.
     public let encodedBody: Data?
-    /// Server the encoded body belongs to; retries are refused elsewhere.
     public let baseURLString: String?
 
     public init(
@@ -195,16 +190,12 @@ public struct CreatedFoodLog: Equatable, Sendable {
 
 enum FoodDetailServiceError: Error, Equatable, Sendable {
     case unauthorized
-    /// Definitive rejection: the request was not applied.
     case failed(String)
-    /// Transport/server ambiguity: the request may have been applied.
     case uncertain(String)
     /// The server rejected the idempotency key with a different request.
     case conflict(String)
     case rateLimited(retryAfterSeconds: Int?)
 }
-
-// MARK: - Helpers
 
 func sourceUnits(food: FoodDetail?, units: [FoodUnit]) -> [FoodUnit] {
     guard let food else { return units }
@@ -243,19 +234,12 @@ func makeNutritionPreview(for food: FoodDetail, amount: String, unit: String) ->
     }
 }
 
-// MARK: - Log screen nutrition display
-
-/// Derived, display-ready values for the Log Food screen. It never changes the
-/// submission payload or the server-calculated preview; it only formats the
-/// already-scaled nutrients so the live energy/macro summary can stay in sync
-/// with the quantity the user is editing.
 struct LogNutritionSummary: Equatable, Sendable {
     let energy: String?
     let protein: String?
     let carbs: String?
     let fat: String?
     let fiber: String?
-    /// All scaled nutrients, kept for the secondary "full nutrition" list.
     let nutrients: [NutrientAmount]
 
     /// A missing measurement is not a measured zero.
@@ -298,8 +282,6 @@ func makeLogNutritionSummary(from nutrients: [NutrientAmount]?) -> LogNutritionS
     )
 }
 
-/// Stable, native labels for the nutrients shown on the Log Food screen.
-/// Unknown codes keep their raw code so no data is silently hidden.
 func logNutritionLabel(for code: String) -> String {
     switch code.uppercased() {
     case NutrientCodes.energyKcal:
@@ -317,14 +299,10 @@ func logNutritionLabel(for code: String) -> String {
     }
 }
 
-// MARK: - Service protocol
-
 public protocol FoodDetailServicing: Sendable {
     func fetchFoodDetail(id: String) async throws -> FoodDetail
     func fetchUnits() async throws -> [FoodUnit]
     func createLog(_ request: FoodLogCreateRequest) async throws -> CreatedFoodLog
-    /// Most recent matching log for prefilling the amount. Optional so simple
-    /// test doubles keep compiling; a failure must not block the detail screen.
     func lastUsed(
         for item: LogSubmissionItem,
         date: LocalDiaryDate,

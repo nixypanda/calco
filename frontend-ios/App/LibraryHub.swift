@@ -2,18 +2,11 @@ import ComposableArchitecture
 import os
 import SwiftUI
 
-/// Static, payload-free observability for the Library hub -> Meals route. Distinct
-/// category so one public-log stream shows whether the My Meals button action was
-/// entered and whether the outgoing hub stack write-back was ignored. No account,
-/// name, UUID or date is logged — only fixed decision labels.
 private let libraryNavigationLogger = Logger(
     subsystem: "dev.calco.CalCo",
     category: "LibraryNavigation",
 )
 
-/// Production Library hub replacement for the retired `LibraryRootView`.
-/// One stack owns the hub and its two destinations; both child stores are
-/// scoped from the single Window store, with no fresh Store or view model.
 public enum LibraryHubDestination: Hashable, Sendable {
     case foods
     case meals
@@ -48,10 +41,6 @@ struct LibraryHub: View {
     var body: some View {
         Group {
             if store.libraryHubPath == [.meals] {
-                // Management Meals owns the ONLY active NavigationStack: the
-                // hub's stack is not mounted in this mode. Pushing Meals into
-                // the hub's path and nesting its own stack caused the outer
-                // path to bounce back to the hub (list never rendered).
                 mealsManagementView
             } else {
                 hubStack
@@ -103,9 +92,6 @@ struct LibraryHub: View {
                     .accessibilityIdentifier("library.foods")
 
                     Button {
-                        // Typed route into management mode. A NavigationLink
-                        // would push .hub(.meals) onto this stack and host
-                        // MealFlow.Content's own stack inside it.
                         libraryNavigationLogger.notice("myMeals button action entered")
                         store.send(.openLibraryHub(.meals))
                     } label: {
@@ -134,8 +120,6 @@ struct LibraryHub: View {
                 .navigationDestination(for: LibraryRoute.self) { route in
                     switch route {
                     case let .hub(hub):
-                        // Meals management is hosted outside this stack (see body);
-                        // never nest MealFlow.Content's NavigationStack here.
                         if hub == .foods, let child = store.scope(state: \.library, action: \.library) {
                             Library.Content(store: child)
                         }
@@ -155,13 +139,6 @@ struct LibraryHub: View {
                     + (store.selectedTab == .library ? store.destinationStack.map(LibraryRoute.global) : [])
             },
             set: { desired in
-                // Management Meals replaces this stack entirely (see body), so
-                // any write-back arriving while it is active is the outgoing
-                // hub stack being torn down. On iPad that teardown wrote [] and
-                // reverted `.openLibraryHub(.meals)` before the list could load.
-                // Ignore it here only; the real Back is libraryBack() below,
-                // which sends .requestPathChange directly and still honours the
-                // Meals write lock and the dirty-editor discard confirmation.
                 guard store.libraryHubPath != [.meals] else {
                     libraryNavigationLogger.notice("path setter ignored inactive hub teardown")
                     return

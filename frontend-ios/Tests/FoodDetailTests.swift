@@ -3,12 +3,6 @@ import CasePaths
 import ComposableArchitecture
 import XCTest
 
-/// In-memory stand-in for the frozen LogSubmissionStore. Every method maps to
-/// the same transition the real store performs; no new writer/authority.
-/// Thread-safe in-memory stand-in for the frozen LogSubmissionStore. All state
-/// is NSLock-protected so the synchronous @Sendable JournalClient closures can
-/// read and mutate it dynamically (later test mutations remain visible). No
-/// snapshots and no @MainActor isolation assumptions.
 private final class JournalFake: @unchecked Sendable {
     private let lock = NSLock()
     private var storedEntries: [String: PendingLogSubmission] = [:]
@@ -226,7 +220,6 @@ final class FoodDetailTests: XCTestCase {
     private let accountID = "account-a"
     private let generation: UInt64 = 42
     private let baseURL = URL(string: "https://calco.example.com")
-    /// Explicit deterministic request/identity fixtures for every load helper.
     private let loadRequestID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     private let presentationID = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
     private var expectedContext: RequestContext {
@@ -278,7 +271,6 @@ final class FoodDetailTests: XCTestCase {
         }
     }
 
-    /// Plain helper from explicit fixtures: no post-action store introspection.
     private func load(
         _ store: TestStore<FoodShow.State, FoodShow.Action>,
         service: DetailServiceFake,
@@ -332,8 +324,6 @@ final class FoodDetailTests: XCTestCase {
         ))
     }
 
-    /// Explicit submit-start state diff from known fixtures (idempotency key,
-    /// request ID and captured timezone). No after-action store introspection.
     private func sendSubmit(
         _ store: TestStore<FoodShow.State, FoodShow.Action>,
         attemptID: String,
@@ -350,11 +340,6 @@ final class FoodDetailTests: XCTestCase {
         }
     }
 
-    /// Drains the immutable settlement action produced by the write effect and
-    /// the single UI delegate, if any. Keeps TestStore exhaustivity at default.
-    /// Drains the immutable settlement action produced by the write effect and
-    /// the single UI delegate, if any. All expected rows are predicted from the
-    /// captured attempt + known server outcome, never from a post-action read.
     private func drainWrite(
         _ store: TestStore<FoodShow.State, FoodShow.Action>,
         journal: JournalFake,
@@ -368,7 +353,6 @@ final class FoodDetailTests: XCTestCase {
         let original = journal.reserved.values.first ?? journal.entries.values.first!
         let sessionExpiredMessage = String(localized: "foodDetail.error.sessionExpired")
 
-        // Predict the terminal journal row from the known outcome/failure.
         var predictedRow = original
         var hasPending = false
         switch outcome {
@@ -377,7 +361,7 @@ final class FoodDetailTests: XCTestCase {
         case let .failed(failure, _):
             switch failure {
             case .stale:
-                hasPending = true // still the in-flight snapshot
+                hasPending = true
             case .unauthorized:
                 predictedRow.state = .uncertain
                 predictedRow.lastStatus = 401
@@ -402,11 +386,10 @@ final class FoodDetailTests: XCTestCase {
                 predictedRow.retryAfterSeconds = retryAfter
                 hasPending = true
             case .failed:
-                predictedRow.state = .rejected // real store marks rejected, excluded from unresolved
+                predictedRow.state = .rejected
             }
         }
 
-        // One authoritative success record shared by state and delegate.
         var expectedSuccess: FoodLogSubmissionSuccess?
         if case let .succeeded(created, entry) = outcome {
             let attempt = entry ?? original
@@ -448,8 +431,6 @@ final class FoodDetailTests: XCTestCase {
                 state.newSubmissionConfirmationID = nil
                 state.lastSubmissionSuccess = expectedSuccess
                 state.submit = .succeeded
-                // The delegate is queued as a separate action; dismissal stays
-                // blocked until it is processed.
                 state.hasPendingMutationDelivery = true
             case let .failed(failure, _):
                 switch failure {
@@ -488,8 +469,6 @@ final class FoodDetailTests: XCTestCase {
             await store.receive(.delegate(.sessionExpired(generation: generation)))
         }
     }
-
-    // MARK: - Pure contracts preserved byte-for-byte
 
     func testValidateLogAmountRejectsInvalidValues() {
         XCTAssertNil(validateLogAmount("1"))
@@ -591,8 +570,6 @@ final class FoodDetailTests: XCTestCase {
         }
         return store.entry(id: entry.id, accountID: accountID) ?? entry
     }
-
-    // MARK: - Load / defaults
 
     func testLoadSuccessAppliesDefaults() async throws {
         let service = DetailServiceFake()
@@ -714,8 +691,6 @@ final class FoodDetailTests: XCTestCase {
         await store.receive(.delegate(.sessionExpired(generation: generation)))
         XCTAssertEqual(store.state.load, .failed(String(localized: "foodDetail.error.sessionExpired")))
     }
-
-    // MARK: - Validation / submit
 
     func testAmountValidationBlocksSubmit() async throws {
         let service = DetailServiceFake()
@@ -854,9 +829,6 @@ final class FoodDetailTests: XCTestCase {
         XCTAssertNil(store.state.submitErrorMessage)
     }
 
-    /// The view hides native Back from this exact predicate. It must cover both
-    /// first submit and frozen-journal retry, and clear on every settled outcome
-    /// so the user is never stranded on a screen without a Back affordance.
     func testBusyFlagCoversSubmitAndRetryButNotSettled() {
         var state = FoodShow.State(
             foodID: "food-1", date: date, generation: generation, accountID: accountID,
@@ -881,8 +853,6 @@ final class FoodDetailTests: XCTestCase {
         state.submit = .succeeded
         XCTAssertFalse(state.isBusy)
 
-        // The queued delegate is a separate action: busy stays latched even
-        // though the terminal state is already succeeded.
         state.hasPendingMutationDelivery = true
         XCTAssertTrue(state.isBusy)
         state.hasPendingMutationDelivery = false
@@ -923,8 +893,6 @@ final class FoodDetailTests: XCTestCase {
             outcome: .succeeded(created: created, entry: predictedEntry),
             context: expectedContext, expectLogged: true,
         ) {
-            // The post has settled and the journal is durable, but the `.logged`
-            // delegate is still queued — dismissal must remain blocked here.
             XCTAssertTrue(store.state.hasPendingMutationDelivery)
             XCTAssertTrue(store.state.isBusy)
             XCTAssertEqual(store.state.activeWriteRequestID, nil)
@@ -943,14 +911,10 @@ final class FoodDetailTests: XCTestCase {
         try await load(store, service: service, requestID: requestID)
         await sendSubmit(store, attemptID: "key-1", requestID: requestID)
         await gate.entered()
-        // The POST is genuinely in flight; duplicate taps must be no-ops and
-        // the view's dismissal predicate must stay latched until settlement.
         XCTAssertTrue(store.state.isBusy)
         XCTAssertEqual(store.state.activeWriteRequestID, requestID)
         await store.send(FoodShow.Action.submit)
         await store.send(FoodShow.Action.submit)
-        // Predict the terminal journal row from the captured in-flight fixture;
-        // the POST is still held, so no post-action state is used as an oracle.
         let inFlightEntry = try XCTUnwrap(journal.entries["key-1"])
         var predictedEntry = inFlightEntry
         predictedEntry.state = .succeeded
@@ -971,7 +935,6 @@ final class FoodDetailTests: XCTestCase {
             context: context, expectLogged: true,
         )
         XCTAssertEqual(service.requests.count, 1)
-        // This fixture injects a deterministic idempotency key via `makeID`.
         XCTAssertEqual(service.requests.first?.idempotencyKey, "key-1")
         XCTAssertFalse(store.state.isBusy)
         XCTAssertNil(store.state.activeWriteRequestID)
@@ -1021,8 +984,6 @@ final class FoodDetailTests: XCTestCase {
         XCTAssertEqual(service.requests.first?.notes, "note")
     }
 
-    // MARK: - Nutrition preview
-
     func testUncertainRetryResendsExactStoredBodyAndKey() async throws {
         let service = DetailServiceFake()
         service.createError = FoodDetailServiceError.uncertain("timeout")
@@ -1039,12 +1000,10 @@ final class FoodDetailTests: XCTestCase {
             context: expectedContext,
         )
         service.createError = nil
-        // Capture the uncertain fixture BEFORE sending retry: the settlement
-        // attempt is the original in-flight snapshot, not the terminal row.
         let uncertainFixture = try XCTUnwrap(journal.entries["key-1"])
         var expectedAttempt = uncertainFixture
         expectedAttempt.state = .inFlight
-        expectedAttempt.lastMessage = "timeout" // preserved by real markInFlight
+        expectedAttempt.lastMessage = "timeout"
         expectedAttempt.resultLogID = nil
         expectedAttempt.resultDate = nil
         expectedAttempt.resultMealSlot = nil
@@ -1222,8 +1181,6 @@ final class FoodDetailTests: XCTestCase {
         XCTAssertNil(store.state.nutritionPreview)
     }
 
-    // MARK: - Frozen journal recovery (real LogSubmissionStore contract)
-
     private func durableStore(
         food: FoodDetail = FoodDetail(id: "food-1", name: "Durable"),
         journalStore: LogSubmissionStore,
@@ -1355,11 +1312,6 @@ final class FoodDetailTests: XCTestCase {
         XCTAssertTrue(store.isRetryBlocked(id: seeded.id) == false)
     }
 
-    // MARK: - Real parent teardown regression
-
-    /// Minimal parent with an optional child. Removing the child cancels its
-    /// scope, but the write effect must still settle the frozen journal against
-    /// the ORIGINAL account.
     fileprivate struct Parent: Reducer {
         @ObservableState
         struct State: Equatable {
@@ -1474,8 +1426,6 @@ final class FoodDetailTests: XCTestCase {
         if expectedState == .succeeded || expectedState == .conflicted {
             XCTAssertNil(row.body)
         } else {
-            // Rejected/uncertain rows stay explicitly retryable with their
-            // exact original bytes (frozen store contract).
             XCTAssertEqual(row.body, inFlightAttempt.body)
         }
         XCTAssertEqual(service.requests.count, 1)

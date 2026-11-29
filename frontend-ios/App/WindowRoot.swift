@@ -3,18 +3,11 @@ import Foundation
 import os
 import SwiftUI
 
-/// Static, payload-free Library route probe (LibraryNavigation category). Presence
-/// and order of these fixed labels distinguish an unreceived action from a route
-/// applied then cleared by a different window action. No account, name, UUID or
-/// date is logged.
 private let libraryNavigationLogger = Logger(
     subsystem: "dev.calco.CalCo",
     category: "LibraryNavigation",
 )
 
-/// Pure TCA-owned presentation payload for search-originated custom food
-/// creation. It captures the exact search context so stale dismissals/completions
-/// cannot clear or overwrite a newer presentation.
 public struct SearchFoodCreationPresentation: Equatable, Identifiable, Sendable {
     public let id: UUID
     public let barcode: String
@@ -40,20 +33,12 @@ public struct SearchFoodCreationPresentation: Equatable, Identifiable, Sendable 
     }
 }
 
-/// Window owns signed-in destination state for migrated screens.
-///
-/// The window owns nutrition and search destinations, their selected/today
-/// context, and a single TCA-owned custom-food-creation presentation. It does
-/// not own services, closures, or legacy shell routing.
 @Reducer
 public struct WindowRoot {
     @ObservableState
     public struct State: Equatable {
         public let sessionGeneration: UInt64
-        /// Account identity for the current session; captured into every typed
-        /// navigation payload and re-checked before acting on a delegate.
         public var sessionAccountID: String
-        /// Non-secret display metadata: the server this session is connected to.
         public var serverURL: URL?
         public var today: LocalDiaryDate
         public var nutrition: NutritionDetails.State?
@@ -61,15 +46,11 @@ public struct WindowRoot {
         public var diary: DiaryDay.State
         public var searchFoodCreation: SearchFoodCreationPresentation?
 
-        /// Whole-port typed navigation authority. Legacy routing/shell ownership
-        /// is retired once every feature is composed from this state.
         public var selectedTab: WindowTab
         public var destinationStack: [WindowDestination]
         public var libraryHubPath: [LibraryHubDestination] = []
         public var presentation: WindowPresentation?
 
-        /// Composed child reducer state. Every screen is scoped from this one
-        /// window store; no feature creates its own Store/vm wrapper.
         public var foodDetail: FoodShow.State?
         public var logEditor: FoodLogEntry.State?
         public var library: Library.State?
@@ -80,8 +61,6 @@ public struct WindowRoot {
         public var barcode: BarcodeScan.State?
         public var assistant: FoodAssistant.State?
 
-        /// Global frozen-journal recovery banner state (migrated from the
-        /// retired shell). Derived from the shared journal; no new cache.
         public var pendingSubmissions: [PendingLogSubmission] = []
         public var dismissedSubmissionUpdatedAt: [String: Date] = [:]
         public var pendingBannerDiscard: PendingLogSubmission?
@@ -89,7 +68,6 @@ public struct WindowRoot {
             pendingSubmissions.first
         }
 
-        /// A dirty/busy log editor defers navigation until the user confirms.
         public var pendingEditorDiscard: WindowNavigationIntent?
 
         /// A dirty Settings form defers a tab switch until the user confirms
@@ -194,11 +172,7 @@ public struct WindowRoot {
         case openMeals(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
         case closeNutrition
         case todayChanged(LocalDiaryDate)
-        /// Typed replacement for the coordinator's `contextChanged` handler:
-        /// selected date/slot context flows into Search with a generation guard.
         case syncSearchContext(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
-        /// Typed replacements for the coordinator's settings writeback callbacks:
-        /// authority-server values are applied once, store-only, no Diary GET.
         case applySavedGoalWriteback(
             generation: UInt64,
             targets: DiaryGoalTargets,
@@ -206,7 +180,6 @@ public struct WindowRoot {
         )
         case applySavedPreferencesWriteback(generation: UInt64, prefs: DiaryPrefs)
 
-        // Whole-port typed navigation actions.
         case selectTab(WindowTab)
         case signOut
         case pushDestination(WindowDestination)
@@ -215,7 +188,6 @@ public struct WindowRoot {
         case present(WindowPresentation)
         case dismissPresentation(expectedPresentationID: UUID)
 
-        // Composed child reducers (one window store, no per-feature Store).
         case foodDetail(FoodShow.Action)
         case logEditor(FoodLogEntry.Action)
         case library(Library.Action)
@@ -226,15 +198,10 @@ public struct WindowRoot {
         case barcode(BarcodeScan.Action)
         case assistant(FoodAssistant.Action)
 
-        /// The single authoritative Diary fanout, built once from a typed
-        /// delegate's existing server rows/drafts and captured context.
         case applyAuthoritativeMutation(DiaryMutationDelivery)
 
-        /// Creates the Library hub's foods + recipes-only meals children from
-        /// this window store. No separate Store or view model is made.
         case ensureLibraryChildren
 
-        // Global recovery + navigation guard (typed, parent-owned).
         case refreshPendingSubmissions(accountID: String)
         case dismissPendingBanner
         case requestDiscardPending(PendingLogSubmission)
@@ -279,9 +246,6 @@ public struct WindowRoot {
     @Dependency(\.logSubmissionStore) var logSubmissionStore
     @Dependency(\.sessionClient) var sessionClient
 
-    /// Runs the account child's cleanup synchronously BEFORE the parent removes
-    /// it, so an owned clipboard receipt cannot outlive the child. The clipboard
-    /// adapter captures its receipt before child removal.
     private static func clearAccountSettingsClipboard(_ state: inout State) -> Effect<Action> {
         guard var child = state.accountSettings else { return .none }
         SettingsApiKeys().clearOnDismiss(&child)
@@ -325,7 +289,6 @@ public struct WindowRoot {
         meals?.isWriteInFlight == true
     }
 
-    /// Large switch extracted for tractable type-checking; semantics unchanged.
     private func reduceCore(_ state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case let .openNutrition(selectedDate, today):
@@ -339,10 +302,6 @@ public struct WindowRoot {
                 }
             }
 
-            // Reopening the same report instance preserves an in-flight or
-            // loaded report, including expanded guidance and the existing
-            // destination identity. Only materialize a destination if one is
-            // missing — never duplicate or re-key it.
             if let existing = state.nutrition,
                existing.selectedDate == requestedDate,
                existing.today == today
@@ -385,17 +344,12 @@ public struct WindowRoot {
             return .none
 
         case .signOut:
-            // The coordinator signs out locally before its server call, so the
-            // root returns to the prefilled login form even when revoking the
-            // cookie fails. Saved credentials are intentionally retained.
             return .run { _ in
                 _ = await sessionClient.signOut()
             }
 
         case let .todayChanged(today):
             state.today = today
-            // Root day-change authority owns the single Diary foreground/
-            // rollover read. Nutrition and Settings receive the derived day change.
             let nutritionEffect: Effect<Action> = state.nutrition != nil
                 ? .send(.nutrition(.todayChanged(today)))
                 : .none
@@ -412,7 +366,6 @@ public struct WindowRoot {
             )
 
         case let .nutrition(.delegate(.sessionExpired(selectedDate, generation))):
-            // A stale child cannot invalidate a newer session.
             guard generation == state.sessionGeneration else { return .none }
             state.nutrition = nil
             return .send(.delegate(.sessionExpired(
@@ -444,8 +397,6 @@ public struct WindowRoot {
 
         case let .search(.delegate(.createCustomFoodDraft(barcode, date, mealSlot, generation, origin))):
             guard generation == state.sessionGeneration else { return .none }
-            // Duplicate open must not overwrite or discard an existing
-            // presentation silently.
             guard state.searchFoodCreation == nil, state.presentation == nil else { return .none }
             let presentationID = uuid()
             state.searchFoodCreation = SearchFoodCreationPresentation(
@@ -485,8 +436,6 @@ public struct WindowRoot {
             )))
 
         case let .diary(.delegate(.sessionExpired(selectedDate, generation))):
-            // DiaryDay already latches and expires its own children;
-            // Window only forwards the single session-expired delegate.
             guard generation == state.sessionGeneration else { return .none }
             return .send(.delegate(.sessionExpired(
                 selectedDate: selectedDate,
@@ -495,9 +444,6 @@ public struct WindowRoot {
             )))
 
         case let .diary(.delegate(.addFood(slot, date, generation))):
-            // Add Food is the one diary delegate Window routes onward. The
-            // child already checks generation/session, but Window repeats the
-            // authority check so a stale or expired child can never navigate.
             guard generation == state.sessionGeneration else { return .none }
             guard !state.diary.diary.isSessionExpired else { return .none }
             return .send(.delegate(.addFood(
@@ -507,8 +453,6 @@ public struct WindowRoot {
             )))
 
         case let .diary(.delegate(.mutationNoticeReady(generation, date, notice))):
-            // Emitted by Diary only after the authoritative read settled.
-            // Re-check both authorities here before projecting the notice.
             guard generation == state.sessionGeneration,
                   state.diary.diary.selectedDate == date,
                   !state.diary.diary.isSessionExpired else { return .none }
@@ -519,10 +463,6 @@ public struct WindowRoot {
             ))))
 
         case let .diary(.delegate(.openLogEditor(id, date, generation))):
-            // The editor destination is still owned by the legacy shell.
-            // Window only forwards it after repeating the same authority
-            // checks Add Food uses, so a stale/expired child can never
-            // navigate a newer session into an editor.
             guard generation == state.sessionGeneration else { return .none }
             guard !state.diary.diary.isSessionExpired else { return .none }
             return .send(.delegate(.openLogEditor(
@@ -532,9 +472,6 @@ public struct WindowRoot {
             )))
 
         case let .diary(.delegate(.openMeals(date, mealSlot, generation))):
-            // Meals entry from Diary is a typed destination. Forward with the
-            // same authority checks as Add Food/Open Editor so the Meals
-            // child is created from the captured context.
             guard generation == state.sessionGeneration else { return .none }
             guard !state.diary.diary.isSessionExpired else { return .none }
             return .send(.delegate(.openMeals(
@@ -544,7 +481,6 @@ public struct WindowRoot {
             )))
 
         case .diary(.delegate(.copied)):
-            // Deferred copy remains owned by the legacy shell; no refresh.
             return .none
 
         case let .search(.delegate(.diaryChanged(_, generation))):
@@ -615,9 +551,6 @@ public struct WindowRoot {
                 )
             }
             if tab == .search {
-                // A newly entered Search tab logs into the currently
-                // selected Diary day, not the global `today`. Capture the
-                // value before the inout binding call (exclusivity).
                 let selectedDate = state.diary.diary.selectedDate
                 let generation = state.sessionGeneration
                 Self.bindSearchEntryContext(
@@ -643,8 +576,6 @@ public struct WindowRoot {
             return .send(.present(.meals(context: context)))
 
         case let .pushDestination(destination):
-            // A stale or wrong-account destination can never navigate a
-            // newer session. Request identity dedup prevents double push.
             guard destination.generation == state.sessionGeneration else { return .none }
             if !state.sessionAccountID.isEmpty, let accountID = destination.accountID {
                 guard accountID == state.sessionAccountID else { return .none }
@@ -664,9 +595,6 @@ public struct WindowRoot {
             if case .mealDetail = destination, Self.isMealsBusy(state.meals) {
                 return .none
             }
-            // A live editor must never be replaced by a new-row open.
-            // Same-row retap retains its edits; busy is ignored; dirty
-            // defers the exact intent until the user confirms discard.
             if case let .logEditor(id, context) = destination,
                let active = state.logEditor
             {
@@ -689,8 +617,6 @@ public struct WindowRoot {
             // so a full tab must keep its last query/scope) and never on
             // a returning FoodDetail or an in-flight quick-add write.
             var clearFreshSearchQuery = false
-            // Compose the child reducer state from the same typed payload;
-            // there is exactly one Store for the whole window.
             switch destination {
             case let .foodDetail(id, context):
                 state.foodDetail = FoodShow.State(
@@ -723,8 +649,6 @@ public struct WindowRoot {
                     clearFreshSearchQuery = true
                 }
             case .library:
-                // The Library hub creates and retains its scoped child on
-                // appearance; a typed destination must not mint a second one.
                 break
             case let .settings(context):
                 state.settings = DiarySettings.State(
@@ -766,8 +690,6 @@ public struct WindowRoot {
                     )
                 }
             case .mealEditor, .nutrition:
-                // Editor children are created when their authoritative row
-                // is available; meal editor lives in the MealsFlow stack.
                 break
             }
             state.destinationStack.append(destination)
@@ -921,10 +843,6 @@ public struct WindowRoot {
                     locale: .current,
                 )
             case .logFood:
-                // The presented Search screen is scoped from `state.search`.
-                // Bind its entry context from the immutable captured
-                // presentation payload so Add Food on a historical Diary
-                // day logs into that day (old-UX parity), not Today.
                 Self.bindSearchEntryContext(
                     &state,
                     date: context.date,
@@ -934,10 +852,6 @@ public struct WindowRoot {
             case .quickAdd:
                 break
             case let .meals(context):
-                // A selected meal arrives with its id/portion already in the
-                // immutable capture. Seeding the flow here pushes the detail
-                // on the sheet's own stack, preserving the selected portion
-                // without a second Store or a nested parent-stack page.
                 state.meals = MealFlow.State(
                     context: MealsCaptureContext(
                         id: context.presentationID,
@@ -970,11 +884,7 @@ public struct WindowRoot {
             state.presentation = nil
             return .none
 
-            // MARK: Composed child delegates — one authoritative fanout owner.
-
         case let .foodDetail(.delegate(.logged(date, _, generation, _))):
-            // The frozen journal carries its own authoritative record but no
-            // full server row; keep captured-date-only invalidation.
             guard generation == state.sessionGeneration else { return .none }
             return .send(.applyAuthoritativeMutation(
                 DiaryMutationDelivery(generation: generation, invalidating: date),
@@ -1185,8 +1095,6 @@ public struct WindowRoot {
         case let .foodCreation(.delegate(.finished(generation, presentationID))):
             guard generation == state.sessionGeneration,
                   state.foodCreation?.presentationID == presentationID else { return .none }
-            // The single terminal cleanup for every FoodCreation path
-            // (editor save, ad-hoc log, and view discard).
             state.foodCreation = nil
             state.presentation = nil
             state.destinationStack.removeAll { $0.id == presentationID }
@@ -1217,13 +1125,9 @@ public struct WindowRoot {
         case .barcode(.delegate(.selectedProduct)),
              .barcode(.delegate(.createCustomFoodDraft)),
              .assistant(.delegate(.acceptedReviewedDraft)):
-            // Consumed by the composing CustomFoodCreate, not a separate
-            // Window route; no new write or presentation is created here.
             return .none
 
         case let .refreshPendingSubmissions(accountID):
-            // UI preference only: dismissed entries remain in the frozen
-            // journal and inline recovery. No new writer or cache.
             let journal = logSubmissionStore
             let attention = MainActor.assumeIsolated {
                 journal.attentionEntries(accountID: accountID)
@@ -1314,9 +1218,6 @@ public struct WindowRoot {
             return .send(.selectTab(tab))
 
         case .requestPopDestination:
-            // Same request-layer rule as tab switches: a busy detail/Meals
-            // write ignores Back immediately instead of forwarding an
-            // action that will be rejected downstream.
             if state.foodDetail?.isBusy == true || Self.isMealsBusy(state.meals) {
                 return .none
             }
@@ -1799,10 +1700,6 @@ extension WindowRoot {
                     NutritionDetails.Content(store: child)
                 }
             case .mealDetail, .mealEditor:
-                // Legacy pushed route only. Production meal logging (including a
-                // selected meal from Search) goes through `.present(.meals(context:))`
-                // so MealFlow.Content's NavigationStack lives inside its sheet,
-                // never inside this tab's NavigationStack. No second Store is made.
                 if let child = store.scope(state: \.meals, action: \.meals) {
                     MealFlow.Content(store: child)
                 }

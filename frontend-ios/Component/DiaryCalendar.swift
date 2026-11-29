@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// A small sheet that lets the user jump to any day up to and including today.
-/// Selection is applied only on Done so dismissing never changes the diary date.
 struct DiaryCalendar: View {
     @Environment(\.dismiss) private var dismiss
 

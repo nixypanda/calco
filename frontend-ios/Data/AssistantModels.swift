@@ -1,6 +1,3 @@
-// Wire and reviewed models for server-gated AI food drafting. The assistant
-// only proposes data: nothing in this file writes a catalog product or a log.
-
 import Foundation
 
 public struct AssistantStatus: Decodable, Equatable, Sendable {
@@ -206,7 +203,6 @@ enum AssistantDraftResponseError: Error, Equatable, Sendable {
     case unexpectedSuggestedLog
 }
 
-/// The shared wire shape for every draft-ready or clarification response.
 struct AssistantDraftResponseEnvelope: Decodable {
     let assistantMessage: String
     let status: String
@@ -224,8 +220,6 @@ struct AssistantDraftResponseEnvelope: Decodable {
 }
 
 extension AssistantDraftTurn {
-    /// Decodes one endpoint response and enforces the purpose-specific shape
-    /// documented by the web client and backend handler.
     static func decode(
         envelope: AssistantDraftResponseEnvelope,
         purpose: AssistantDraftPurpose,
@@ -307,11 +301,6 @@ enum AssistantDraftValidationError: Error, Equatable, Sendable {
     }
 }
 
-/// Validated, editable-by-the-caller draft data. The purpose tells the
-/// Library/ad-hoc editor whether to prefill a reusable custom food or a
-/// one-off log. `nutrientsPer100g` preserves the server's decimal strings;
-/// the Library editor resolves nutrient units from its catalog, as the web
-/// editor does.
 public struct AssistantReviewedDraft: Equatable, Sendable {
     public static let coreNutrientCodes = [
         NutrientCodes.energyKcal,
@@ -364,14 +353,11 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
         self.warnings = Self.validatedWarnings(warnings)
     }
 
-    /// Per-100 g values required by the custom-food create contract.
     public var hasCoreNutrients: Bool {
         let codes = Set(nutrientsPer100g.map(\.code))
         return Self.coreNutrientCodes.allSatisfy(codes.contains)
     }
 
-    /// Per-100 g values with units resolved from the caller's nutrient catalog.
-    /// Missing units return nil rather than guessing one.
     public func per100gNutrients(
         unitsByCode: [String: String],
     ) -> [NutrientAmountValue]? {
@@ -401,9 +387,6 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
         )
     }
 
-    /// Scales the draft to the suggested log quantity for the ad-hoc endpoint.
-    /// Units must come from the caller's nutrient catalog; missing units return
-    /// nil rather than guessing a unit.
     public func scaledNutrientsForSuggestedLog(
         unitsByCode: [String: String],
     ) -> [NutrientAmountValue]? {
@@ -426,8 +409,6 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
         }
         return values
     }
-
-    // MARK: - Validation
 
     private static func validatedName(_ raw: String) throws -> String {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)

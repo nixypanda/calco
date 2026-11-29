@@ -57,8 +57,6 @@ CONFIGURATION = "Debug"
 BUNDLE_ID = "dev.calco.CalCo"
 APP_NAME = "CalCo.app"
 
-# Labels are mapped to EXACT simulator names. There is deliberately no
-# "closest model" fallback: a missing device is an error, not a guess.
 DEVICE_LABELS = {
     "ios": {
         "mini": "iPhone 13 mini",
@@ -86,21 +84,10 @@ JUST_COMMAND = {
 # dry-run output.
 SIGNING_NAME_MARKERS = ("CODE_SIGN", "PROVISIONING_", "KEYCHAIN", "DEVELOPMENT_TEAM")
 
-# Only these explicit values enable an opt-in boolean environment flag.
 TRUE_FLAG_VALUES = frozenset({"1", "true", "yes", "on"})
 
 APPLE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
-# Xcode refuses to run unapproved Swift macros from command-line builds
-# ("Target 'CasePathsMacros' must be enabled before it can be used"). The
-# documented fix is `-skipMacroValidation`, but that flag bypasses validation
-# for *every* macro in the build, so this helper only uses it when the resolved
-# package graph is exactly the graph reviewed for this recipe. Anything else
-# leaves validation in place and prints a note instead of silently trusting
-# unreviewed code. No Xcode user defaults or global trust store is touched.
-# The bypass is always paired with `-onlyUsePackageVersionsFromResolvedFile`
-# (documented by `xcodebuild -help`) so the same invocation cannot re-resolve
-# to a different graph than the one this helper audited.
 PACKAGE_RESOLVED = os.path.join(
     REPO_ROOT, "frontend-ios", "CalCo.xcodeproj", "project.xcworkspace",
     "xcshareddata", "swiftpm", "Package.resolved",
@@ -341,7 +328,6 @@ def resolve_device(
             f"({udids}). Pin one with {UDID_ENV}=<UDID>."
         )
 
-    # No booted match: choose deterministically, never by list order.
     matches.sort(key=lambda d: d["udid"])
     chosen = matches[0]
     note = (
@@ -444,8 +430,6 @@ def simulator_plan(
     destination = f"platform=iOS Simulator,id={udid}"
     app = os.path.join(DERIVED_DATA, "Build", "Products", "Debug-iphonesimulator", APP_NAME)
     commands = [build_command(destination, skip_macro_validation)]
-    # Never boot/shutdown/erase an already-booted simulator (e.g. the
-    # user's iPhone 13 mini). Boot only a shutdown target when necessary.
     if device["state"] != "Booted":
         commands.append(["/usr/bin/xcrun", "simctl", "boot", udid])
     commands += [
@@ -494,9 +478,6 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         dev_dir = developer_dir()
-        # Only skip Xcode's macro validation when the resolved graph is the
-        # reviewed snapshot. This is a per-build flag, never a global Xcode
-        # trust/defaults change, and it never skips any tests.
         skip_macro_validation = audited_pins_match()
 
         if args.target == "macos":

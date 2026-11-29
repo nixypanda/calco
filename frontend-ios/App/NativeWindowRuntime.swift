@@ -2,19 +2,11 @@ import ComposableArchitecture
 import os
 import SwiftUI
 
-/// Static, payload-free observability for the live diary client seam.
 private let diaryBaseClientLogger = Logger(
     subsystem: "dev.calco.CalCo",
     category: "DiaryRefresh",
 )
 
-/// Single per-window runtime. It owns exactly one `Store<AppRoot>` for the
-/// window lifetime and wires live clients directly from the existing session
-/// authority, service adapters and frozen submission/journal infrastructure.
-///
-/// There is no feature coordinator, no view-model factory, no legacy routing
-/// client and no QA ownership mode. The shared writer returns the authoritative
-/// result; the Window reducer owns the single Diary fanout from typed delegates.
 @MainActor
 final class NativeWindowRuntime: ObservableObject {
     let store: StoreOf<AppRoot>
@@ -48,9 +40,6 @@ final class NativeWindowRuntime: ObservableObject {
             else { return nil }
             return user.id
         }
-        // One atomic per-call guard against the CURRENT session authority.
-        // Never a generation captured at root init; caller-supplied account AND
-        // generation must both match the live signed-in session.
         let isCurrentSession: @MainActor @Sendable (String, UInt64)
             -> Bool = { [weak sessionAuthority] accountID, generation in
                 guard let sessionAuthority,
@@ -60,7 +49,6 @@ final class NativeWindowRuntime: ObservableObject {
                 else { return false }
                 return true
             }
-        // Lane B metadata guard (MainActor) and Lane A reply guard (sync).
         let isCurrentFeatureContext: RequestContextGuard = { context in
             isCurrentSession(context.accountID, context.generation)
         }
@@ -70,7 +58,6 @@ final class NativeWindowRuntime: ObservableObject {
         let editorContextIsCurrent: @MainActor @Sendable (FoodLogEntry.RequestContext) -> Bool = { context in
             isCurrentSession(context.accountID, context.generation)
         }
-        // The one existing writer. No fanout, no replay, no automatic retry.
         let submit: LogSubmissionHandler = { drafts, names, summary, completion in
             Task { @MainActor in
                 guard let accountID = currentAccountID() else {
@@ -165,7 +152,6 @@ final class NativeWindowRuntime: ObservableObject {
                 },
                 blockBeforeDeleting: { context, foodID, date, reason in
                     guard editorContextIsCurrent(context) else { throw DiaryServiceError.cancelled }
-                    // Count the invalidated matches BEFORE the DELETE is sent.
                     return try logStore.blockBeforeDeleting(
                         accountID: context.accountID,
                         foodID: foodID,

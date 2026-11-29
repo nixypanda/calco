@@ -1,8 +1,3 @@
-// Direct typed transport for quick-add, batch review, meal logging, repeat
-// latest, and ad-hoc logging. It is intentionally not a journal: a failed
-// request is reported to the user, and only an explicit user action sends it
-// again. The preexisting single-food FoodDetail journal remains separate.
-
 import Foundation
 
 public typealias LogSubmissionHandler = (
@@ -15,7 +10,6 @@ public typealias LogSubmissionHandler = (
 public enum LogSubmissionServiceFailure: Error, Equatable, Sendable {
     case unauthorized
     case failed(String)
-    /// Transport ambiguity: the request may or may not have been applied.
     case uncertain(String)
 
     public var message: String {
@@ -38,9 +32,6 @@ public enum LogSubmissionServiceResult: Equatable, Sendable {
     }
 }
 
-/// Ordinary session context used to cancel a normal submission when the
-/// signed-in account/generation changes mid-flight. It carries no profile
-/// binding and is never sent as a header.
 struct LogSubmissionSessionContext: Equatable, Sendable {
     let accountID: String
     let generation: UInt64
@@ -125,9 +116,6 @@ final class LogSubmissionService {
         self.sessionContextProvider = sessionContextProvider
     }
 
-    /// Sends one user-initiated submission. `baseURL` is retained for source
-    /// compatibility with older call sites; the client owns the configured
-    /// origin and no request is bound to a saved server.
     func submit(
         accountID: String,
         summary _: String,

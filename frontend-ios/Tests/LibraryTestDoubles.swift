@@ -1,5 +1,3 @@
-// Shared fixtures for Library feature tests.
-
 @testable import CalCo
 import Foundation
 

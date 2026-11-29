@@ -1,6 +1,3 @@
-// Bridges GET /api/foods/barcode/{barcode} to the manual barcode feature and
-// keeps not-found, upstream, validation, and session failures distinct.
-
 import Foundation
 
 struct CalCoBarcodeServiceAdapter: BarcodeServicing {
@@ -15,7 +12,6 @@ struct CalCoBarcodeServiceAdapter: BarcodeServicing {
         }
 
         do {
-            // Reuse the same endpoint call and DTOs as Search's barcode mode.
             return try await client.lookupBarcode(value)
         } catch let error as CalCoAPIError {
             throw Self.map(error, barcode: value)

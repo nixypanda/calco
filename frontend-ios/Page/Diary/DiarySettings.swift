@@ -3,39 +3,18 @@ import Foundation
 import os
 import SwiftUI
 
-/// Static, payload-free observability for the settings slot-toggle interaction.
-/// Distinct category so the parent can filter one probe stream alongside the
-/// existing DiaryRefresh diagnostics. No meal names, IDs or values are logged —
-/// only static decision labels.
 private let settingsInteractionLogger = Logger(
     subsystem: "dev.calco.CalCo",
     category: "SettingsInteraction",
 )
 
-/// Settings sheet reducer. Goal edits always target the device-local today; the
-/// selected diary date is context only and is never changed here. Goal and
-/// meal-slot preference loading/saving are independent sibling state machines:
-/// one can be loading or failed while the other is being edited or saved.
-///
-/// All service seams live in `DependencyValues`. `State` holds only captured
-/// context (account, generation, settings ID, today/timezone/locale), domain
-/// values and request identity. Successful writes are delivered to exactly one
-/// parent owner as typed, authoritative server payloads — no Diary GET, no
-/// notice, no dual apply.
 @Reducer
 public struct DiarySettings {
-    /// Immutable session identity captured at every async boundary. Value only —
-    /// never a service or authority. The wiring owner verifies current
-    /// account/generation BEFORE transport; each reply is checked against the
-    /// receiving store's captured context BEFORE token checks, state mutation
-    /// or delegate emission.
     public struct RequestContext: Equatable, Sendable {
         public let accountID: String
         public let generation: UInt64
         public let settingsID: UUID
     }
-
-    // MARK: - Lifecycle payloads
 
     public enum SettingsPhase<Value: Equatable & Sendable>: Equatable, Sendable {
         case idle
@@ -119,8 +98,6 @@ public struct DiarySettings {
         case required(String)
     }
 
-    /// One-shot session boundary. A retained completion from an expired session
-    /// cannot mutate state or emit a second expiry delegate.
     public enum Lifecycle: Equatable, Sendable {
         case active
         case expired
@@ -167,7 +144,6 @@ public struct DiarySettings {
         }
     }
 
-    /// Frozen payload of an ambiguous PUT, reused verbatim by reconciliation.
     public struct GoalReconciliation: Equatable, Sendable {
         public let context: RequestContext
         public let attempted: GoalTargetsDecimal
@@ -183,9 +159,7 @@ public struct DiarySettings {
 
     public enum Failure: Error, Equatable, Sendable {
         case unauthorized
-        /// A transport/server outcome that may or may not have applied.
         case ambiguous(String)
-        /// A definitive client rejection (validation, rate limit, conflict).
         case rejected(String)
         case cancelled
         case message(String)
@@ -200,8 +174,6 @@ public struct DiarySettings {
         }
     }
 
-    // MARK: - State
-
     @ObservableState
     public struct State: Equatable {
         public let id: UUID
@@ -210,10 +182,8 @@ public struct DiarySettings {
         public let timeZone: TimeZone
         public let locale: Locale
 
-        /// Device-local today. Updated by parent authority via `.todayChanged`.
         public var today: LocalDiaryDate
 
-        // Goal sibling.
         public var goalPhase: SettingsPhase<GoalSnapshot> = .idle
         public var goalTexts = GoalTexts()
         public var loadedGoalTexts: [GoalField: String] = [:]
@@ -222,13 +192,11 @@ public struct DiarySettings {
         public var goalDayReview: DayReview = .none
         public var goalLoadToken = 0
 
-        // Preferences sibling — independent lifecycle.
         public var prefsPhase: SettingsPhase<DiaryPreferences> = .idle
         public var selectedSlots: Set<MealSlot> = []
         public var prefsSave: PreferencesSaveState = .idle
         public var prefsLoadToken = 0
 
-        // Session / dismissal lifecycle.
         public var lifecycle: Lifecycle = .active
         public var confirmation: Confirmation = .none
 
@@ -373,8 +341,6 @@ public struct DiarySettings {
         }
     }
 
-    // MARK: - Action
-
     public enum Action: Equatable, Sendable {
         case task
         case load
@@ -417,7 +383,6 @@ public struct DiarySettings {
         case delegate(Delegate)
     }
 
-    /// Typed authoritative server callbacks for the single parent owner.
     public enum Delegate: Equatable, Sendable {
         case goalSaved(
             settingsID: UUID,
@@ -435,8 +400,6 @@ public struct DiarySettings {
         case accountSettingsDismissed(settingsID: UUID)
         case dismiss(settingsID: UUID)
     }
-
-    // MARK: - Client
 
     public struct Client: Sendable {
         public var fetchGoal: @Sendable (RequestContext, LocalDiaryDate) async throws -> GoalSnapshot
@@ -482,8 +445,6 @@ public struct DiarySettings {
     @Dependency(\.diarySettingsClient) private var client
 
     public init() {}
-
-    // MARK: - Reducer
 
     public var body: some Reducer<State, Action> {
         Reduce { state, action in
@@ -569,9 +530,6 @@ public struct DiarySettings {
                 return .none
 
             case let .toggleSlot(slot, enabled):
-                // Static, payload-free toggle probe (SettingsInteraction category).
-                // Presence/absence plus these decision labels distinguish an
-                // unreceived action, a dropped guard and an unchanged binding.
                 if enabled {
                     settingsInteractionLogger.notice("toggle action received desiredOn")
                 } else {
@@ -954,7 +912,6 @@ public struct DiarySettings {
                     state.goalSave = .failed(String(localized: "settings.goals.error.dayChanged"))
                 case let .success(snapshot) where snapshot.requestedDate == state.today:
                     if preserveDraft {
-                        // Baseline changes; the typed field values are kept.
                         state.goalPhase = .loaded(snapshot)
                         state.goalDayReview = .required(String(localized: "settings.goals.error.dayChanged"))
                         state.goalSave = .failed(String(localized: "settings.goals.error.dayChanged"))
@@ -974,8 +931,6 @@ public struct DiarySettings {
             }
         }
     }
-
-    // MARK: - Effects
 
     private func fetchGoal(context: RequestContext, token: Int, date: LocalDiaryDate) -> Effect<Action> {
         let client = client
@@ -1079,8 +1034,6 @@ public struct DiarySettings {
         }
     }
 
-    // MARK: - State transitions
-
     private func expire(state: inout State) -> Effect<Action> {
         guard state.lifecycle == .active else { return .none }
         state.lifecycle = .expired
@@ -1154,10 +1107,6 @@ public struct DiarySettings {
         )))
     }
 
-    // MARK: - Pure helpers
-
-    /// Captured identity from a reply must equal the receiving store's account,
-    /// generation and settings ID before token checks, mutation or delegation.
     private static func isCurrent(_ context: RequestContext, in state: State) -> Bool {
         context == state.requestContext
     }
@@ -1231,10 +1180,6 @@ private enum SettingsClientKey: DependencyKey {
     static let testValue: DiarySettings.Client = liveValue
 }
 
-/// Static, payload-free observability for the native slot-toggle binding seam.
-/// Shares the SettingsInteraction category with the reducer probe so one filtered
-/// stream shows both sides. No slot names, IDs or values are logged — only static
-/// decision labels for setter entry and the rendered edit gate.
 private let settingsSlotBindingLogger = Logger(
     subsystem: "dev.calco.CalCo",
     category: "SettingsInteraction",
@@ -1334,8 +1279,6 @@ public extension DiarySettings {
             Binding(
                 get: { store.selectedSlots.contains(slot) },
                 set: { desired in
-                    // Fires only if the native Toggle commits the binding. Static
-                    // desired label plus the gate the view rendered at that moment.
                     if desired {
                         settingsSlotBindingLogger.notice("slotBinding setter desiredOn")
                     } else {
@@ -1456,8 +1399,6 @@ public extension DiarySettings {
                     Button {
                         focusedField = nil
                         Task { @MainActor in
-                            // Let the focused field commit its binding before the
-                            // reducer reads the typed values.
                             await store.send(.saveGoals).finish()
                         }
                     } label: {

@@ -1,5 +1,3 @@
-// Food search and product endpoint calls.
-
 import Foundation
 
 public extension CalCoAPIClient {

@@ -7,11 +7,8 @@
 import Foundation
 
 public enum OptionalField<Value> {
-    /// Omit the key entirely; the server leaves the field unchanged.
     case absent
-    /// Encode an explicit JSON `null`; the server clears the field.
     case null
-    /// Encode the supplied value.
     case value(Value)
 }
 

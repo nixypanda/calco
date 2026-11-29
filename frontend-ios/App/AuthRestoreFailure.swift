@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Stateless presentation for a failed session restore. This mirrors the
-/// existing `AppShell` restore-failure screen so the TCA root does not replace
-/// its copy or accessibility identifiers with a generic unavailable state.
 struct AuthRestoreFailure: View {
     let failure: SessionCoordinator.Failure
     let onRetry: () -> Void

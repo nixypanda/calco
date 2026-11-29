@@ -2,9 +2,6 @@
 import ComposableArchitecture
 import XCTest
 
-/// Migration of the retired `AdHocLogViewModel` adversarial-safety harness.
-/// The same three invariants are now exercised on `FoodLogCreateAdHoc` with the
-/// captured assistant draft injected into `State` (no VM, no handoff wrapper).
 @MainActor
 final class AdversarialLibrarySafetyReviewTests: XCTestCase {
     private let accountID = "review-account"
@@ -175,8 +172,6 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
             defaultQuantity: 350,
             defaultUnit: "g",
             nutrients: [
-                // Per-100g truth is preserved when the serving unit changes;
-                // these are the original fixture values, not scaled absolute amounts.
                 CustomFoodNutrientWrite(code: "ENERGY_KCAL", amountPer100g: 100),
                 CustomFoodNutrientWrite(code: "PROTEIN_G", amountPer100g: 4),
                 CustomFoodNutrientWrite(code: "CARBS_G", amountPer100g: 10),
@@ -206,7 +201,6 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
         )
     }
 
-    /// Old `testAssistantSuggestedServingUnitIsSelectableInAdHocEditor`.
     func testAssistantSuggestedServingUnitIsSelectableInAdHocEditor() async throws {
         let store = try store(draft: draft(unit: "plate"))
         try await finishLoad(
@@ -224,7 +218,6 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
         )
     }
 
-    /// Old `testAssistantUnitChangeToGramsMustNotCorruptPer100g`.
     func testAssistantUnitChangeToGramsPreservesPer100g() async throws {
         let store = try store(draft: draft(unit: "plate"))
         try await finishLoad(
@@ -261,7 +254,6 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
         XCTAssertNotNil(store.state.pendingReview, "The converted draft must remain reviewable")
     }
 
-    /// Old `testAssistantAmountChangeScalesAbsoluteNutrients`.
     func testAssistantAmountChangeScalesAbsoluteNutrients() async throws {
         let store = try store(draft: draft(unit: "bowl", grams: "300"))
         try await finishLoad(

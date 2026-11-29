@@ -1,5 +1,3 @@
-// Auth endpoint calls.
-
 import Foundation
 
 public extension CalCoAPIClient {

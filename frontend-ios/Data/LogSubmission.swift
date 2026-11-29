@@ -4,8 +4,6 @@
 
 import Foundation
 
-// MARK: - Typed item reference
-
 public enum LogSubmissionItem: Equatable, Hashable, Sendable {
     case product(id: String)
     case meal(id: String)
@@ -97,8 +95,6 @@ extension LogSubmissionItem: Codable {
     }
 }
 
-// MARK: - Draft
-
 public struct LogSubmissionDraft: Equatable, Sendable {
     public let item: LogSubmissionItem
     public let date: LocalDiaryDate
@@ -108,7 +104,6 @@ public struct LogSubmissionDraft: Equatable, Sendable {
     public let notes: String?
     /// Frozen at first submit so a device timezone change cannot alter a retry.
     public let timeZone: String
-    /// Required only for ad-hoc logs; omitted from product and meal bodies.
     public let nutrients: [NutrientAmountValue]?
 
     public init(
@@ -131,8 +126,6 @@ public struct LogSubmissionDraft: Equatable, Sendable {
         self.nutrients = nutrients
     }
 
-    /// Source-compatible product initializer used by the legacy single-food
-    /// journal.
     public init(
         foodID: String,
         date: LocalDiaryDate,
@@ -153,7 +146,6 @@ public struct LogSubmissionDraft: Equatable, Sendable {
         )
     }
 
-    /// Product or meal ID for legacy product matching. Ad-hoc logs have no ID.
     public var foodID: String {
         switch item {
         case let .product(id), let .meal(id): id
@@ -184,7 +176,6 @@ extension LogSubmissionDraft: Codable {
         if let item = try container.decodeIfPresent(LogSubmissionItem.self, forKey: .item) {
             self.item = item
         } else {
-            // The preexisting journal stored only a product ID.
             item = try .product(id: container.decode(String.self, forKey: .foodID))
         }
         date = try container.decode(LocalDiaryDate.self, forKey: .date)
@@ -215,8 +206,6 @@ extension LogSubmissionDraft: Codable {
     }
 }
 
-// MARK: - Legacy single-log journal records
-
 public enum LogSubmissionState: String, Codable, Equatable, Sendable {
     case inFlight
     case uncertain
@@ -235,7 +224,6 @@ public struct PendingLogSubmission: Codable, Equatable, Identifiable, Sendable {
     public let foodName: String
     public let draft: LogSubmissionDraft
     public let idempotencyKey: String
-    /// Exact HTTP body. Cleared for terminal states that must never be retried.
     public var body: Data?
     public let baseURLString: String
     public let requestPath: String
@@ -293,8 +281,6 @@ public struct PendingLogSubmission: Codable, Equatable, Identifiable, Sendable {
         self.replayed = replayed
     }
 
-    /// Rebuilds the request wrapper around the stored key and bytes. It does
-    /// not re-encode the body.
     public var request: FoodLogCreateRequest? {
         guard let body else { return nil }
         return FoodLogCreateRequest(

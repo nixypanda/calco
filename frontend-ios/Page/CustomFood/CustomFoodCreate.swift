@@ -2,8 +2,6 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
-// Composes the assistant, custom-food editor, and ad-hoc review flow.
-
 public enum FoodCreationEntry: Equatable, Sendable {
     case assistant(purpose: AssistantDraftPurpose, barcode: String?)
     case barcode(String)
@@ -71,11 +69,7 @@ public struct CustomFoodCreate {
     }
 
     public enum Delegate: Equatable, Sendable {
-        /// Authoritative server-confirmed custom-food ID; typed propagation to
-        /// Library publication. Distinct from presentation cleanup.
         case foodSaved(id: String, generation: UInt64, presentationID: UUID)
-        /// The entire presentation is removed by the parent. Back retains the
-        /// retained draft; only a completed save/log clears the whole task.
         case finished(generation: UInt64, presentationID: UUID)
         case logged(event: LibraryLoggedEvent)
         case sessionExpired(generation: UInt64)

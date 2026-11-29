@@ -13,11 +13,7 @@ public struct DiaryLog: Equatable, Identifiable, Sendable {
     public let quantity: NutritionQuantity?
     public let notes: String?
     public let brand: String?
-    /// Backend item identity retained so deletion can match journal entries
-    /// that may have created this log. Nil for legacy/hand-built fixtures.
     public let itemReference: ItemReference?
-    /// Typed identity from the server response. Ad-hoc logs have no reference
-    /// but still need name/brand identity for conservative journal barriers.
     public let logItem: LogSubmissionItem?
 
     public init(
@@ -53,7 +49,6 @@ public struct DiaryLog: Equatable, Identifiable, Sendable {
         return itemReference.id
     }
 
-    /// Full typed identity, falling back to the legacy product/meal reference.
     public var submissionItem: LogSubmissionItem? {
         if let logItem {
             return logItem
@@ -140,8 +135,6 @@ public struct DiaryLatestReview: Equatable, Identifiable, Sendable {
         "\(sourceDate.formatted):\(destinationSlot.rawValue)"
     }
 
-    /// Builds one draft per copied row. Returns nil rather than guessing a
-    /// quantity or identity when a malformed row cannot be replayed safely.
     public func makeDrafts(timeZone: String) -> [LogSubmissionDraft]? {
         var drafts: [LogSubmissionDraft] = []
         drafts.reserveCapacity(items.count)
@@ -263,7 +256,6 @@ enum DiaryMacroKind: String, Sendable {
     case carbs
     case fat
 
-    /// Full localized name used in wide layouts and always for VoiceOver.
     var fullLabel: String {
         switch self {
         case .protein: String(localized: "diary.macro.protein")
@@ -290,8 +282,6 @@ public enum DiaryMutationKind: String, Equatable, Sendable {
 public struct DiaryMutationNotice: Equatable, Sendable {
     public let kind: DiaryMutationKind
     public let title: String
-    /// Non-zero when deleting the log also disabled attempts that could have
-    /// recreated it. The notice then explains why retry is no longer offered.
     public let blockedPendingCount: Int
 
     public init(kind: DiaryMutationKind, title: String, blockedPendingCount: Int = 0) {
@@ -402,8 +392,6 @@ extension LocalDiaryDate: Comparable {
         return lhs.day < rhs.day
     }
 }
-
-// MARK: - Calendar picker bridge
 
 //
 // Date-only values are represented at local noon so daylight-saving transitions

@@ -1,5 +1,3 @@
-// Authentication wire models.
-
 import Foundation
 
 public enum IdentityRole: String, Codable, Sendable {

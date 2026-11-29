@@ -2,12 +2,6 @@
 import ComposableArchitecture
 import XCTest
 
-/// The legacy global `foodCreationAssistantHandoff` dependency was removed:
-/// `FoodAssistantCreation` now emits typed parent delegates, and the
-/// composing `CustomFoodCreate` is the sole owner. These tests assert the
-/// exact delegate payloads (accepted-once, stale generation, matching expiry,
-/// wrong purpose) through TestStore receives — no handoff client, no second
-/// writer, no no-op dependency.
 @MainActor
 final class FoodAssistantCreationTests: XCTestCase {
     private let generation: UInt64 = 42
@@ -62,7 +56,6 @@ final class FoodAssistantCreationTests: XCTestCase {
         }
     }
 
-    /// Old `testActualChildAcceptForwardsReviewedDraftExactlyOnce`.
     func testActualChildAcceptForwardsReviewedDraftExactlyOnce() async throws {
         let reviewed = try reviewedDraft()
         let store = try await store(accepted: false)
@@ -85,13 +78,10 @@ final class FoodAssistantCreationTests: XCTestCase {
             ),
         ))
 
-        // A second accept is blocked by the child's accepted flag: no further
-        // parent delegate (and therefore no second flow write).
         await store.send(FoodAssistantCreation.Action.assistant(.acceptDraft))
         await store.finish()
     }
 
-    /// Old `testStaleGenerationPayloadIsIgnored`.
     func testStaleGenerationPayloadIsIgnored() async throws {
         let reviewed = try reviewedDraft()
         let store = try await store(accepted: true)
@@ -106,7 +96,6 @@ final class FoodAssistantCreationTests: XCTestCase {
         await store.finish()
     }
 
-    /// Old `testMatchingGenerationExpiryCallsBack`.
     func testMatchingGenerationExpiryForwardsTypedDelegateOnce() async throws {
         let store = try await store(accepted: false)
 
@@ -122,7 +111,6 @@ final class FoodAssistantCreationTests: XCTestCase {
         await store.finish()
     }
 
-    /// Old `testWrongPurposePayloadIsIgnored`.
     func testWrongPurposePayloadIsIgnored() async throws {
         let reviewed = try reviewedDraft()
         let store = try await store(accepted: true)

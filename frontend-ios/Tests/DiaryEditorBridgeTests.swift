@@ -2,15 +2,6 @@
 import ComposableArchitecture
 import XCTest
 
-/// Replacement for the retired coordinator/editor-VM bridge harness. Lane D
-/// deleted `AppShellCoordinator`, `DiaryEditorBridge` and the legacy editor VM;
-/// the accepted behavior is now owned by the `DiaryEntries` reducer's typed
-/// authoritative-apply and mutation-notice actions. These tests keep the old
-/// security/content assertions: a successful local row wins over a stale
-/// refetch, a delete tombstone survives reconciliation, notices are
-/// generation/date guarded, and a stale completion cannot mutate newer state.
-/// The held-GET-before-notice sequencing contract is tracked separately in
-/// `test-migration/test-mapping.md` until D lands the completion hook.
 @MainActor
 final class DiaryEditorBridgeTests: XCTestCase {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
@@ -51,8 +42,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         }
     }
 
-    /// Old bridge assertion: the authoritative PUT row must stay visible when
-    /// a later GET still returns the old row.
     func testAuthoritativeSavedLogWinsOverStaleRefetch() async {
         let original = log(amount: "150")
         let saved = log(amount: "200")
@@ -69,8 +58,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         }
         XCTAssertEqual(store.state.visibleDay?.logs.first?.quantity?.amount, "200")
 
-        // A stale refetch returns the old 150 g row; the local override wins.
-        // The token must come from the store's live cache, not a fresh one.
         await store.send(.invalidateCachedDay(generation: generation, date: date)) {
             $0.cache = $0.cache.invalidate(self.date)
         }
@@ -83,8 +70,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         XCTAssertEqual(store.state.visibleDay?.logs.first?.quantity?.amount, "200")
     }
 
-    /// Old bridge assertion: a successful DELETE removes the row and a stale
-    /// refetch cannot resurrect it.
     func testAuthoritativeDeleteTombstoneSurvivesStaleRefetch() async {
         let original = log(amount: "150")
         let initialDay = day(logs: [original])
@@ -112,8 +97,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         XCTAssertTrue(store.state.visibleDay?.logs.isEmpty ?? false)
     }
 
-    /// Old bridge assertion: mutation feedback belongs to its captured day and
-    /// generation; a stale or wrong-day notice can never rewrite current UI.
     func testMutationNoticeIsGenerationAndDateGuarded() async {
         let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
         let store = store(day: day(logs: [log(amount: "150")]))
@@ -134,8 +117,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         }
     }
 
-    /// Old bridge assertion: a retained completion from a replaced editor
-    /// cannot mutate a newer session/date.
     func testStaleCompletionCannotMutateNewerState() async {
         let cache = DiaryEntries.Cache().reset()
         guard let (inFlight, token) = cache.request(date) else {
@@ -162,10 +143,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         XCTAssertEqual(store.state.phase, .initialLoading(requestDate: date, token: token))
     }
 
-    // MARK: - Authoritative-read-before-notice (D's completion hook)
-
-    /// The notice is queued on the reducer but must not be displayed until the
-    /// authoritative GET for that date actually settles.
     func testMutationNoticeWaitsForAuthoritativeReadCompletion() async {
         let cache = DiaryEntries.Cache().reset()
         guard let (inFlight, token) = cache.request(date) else {
@@ -207,8 +184,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         )))
     }
 
-    /// A changed date or generation before the read settles must retire the
-    /// held notice rather than showing it on the wrong screen/session.
     func testMutationNoticeReadyIsRecheckedAfterRead() async {
         let cache = DiaryEntries.Cache().reset()
         guard let (inFlight, token) = cache.request(date) else {
@@ -247,8 +222,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         XCTAssertNil(store.state.mutationNotice)
     }
 
-    /// Window projects the notice only after Diary's real completion delegate,
-    /// and re-checks generation/date at that point.
     func testWindowProjectsNoticeOnlyAfterCompletionDelegate() async {
         let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
         let store = TestStore(
@@ -285,10 +258,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         }
     }
 
-    /// Regression: a REAL pre-write GET held in flight must not overwrite a
-    /// successful mutation or release its notice. Ordered fanout invalidates
-    /// the affected date before apply/notice/refresh so the stale token cannot
-    /// settle, then issues exactly one authoritative post-write GET.
     func testRealPreWriteHeldGetIsInvalidatedByOrderedFanoutBeforeAuthoritativeRead() async {
         let held = HeldDiaryFetch()
         let original = log(amount: "150")
@@ -313,7 +282,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
             })
         }
 
-        // Start a real pre-write GET effect and hold it.
         await store.send(.refresh) {
             var cache = $0.cache.invalidate(self.date)
             guard let (inFlight, preWriteToken) = cache.request(self.date) else {
@@ -334,14 +302,10 @@ final class DiaryEditorBridgeTests: XCTestCase {
             return XCTFail("Expected a held pre-write in-flight request")
         }
 
-        // Ordered mutation fanout: invalidate affected date first so stale
-        // token cannot settle, even if the old response arrives before refresh.
         await store.send(.invalidateCachedDay(generation: generation, date: date)) {
             $0.cache = $0.cache.invalidate(self.date)
         }
 
-        // Release the real pre-write GET after invalidation. Its token is dead
-        // in cache; the completion must not mutate state or release notice.
         await held.release(stalePreWriteDay, at: 0)
         await store.receive(DiaryEntries.Action.diaryReceived(
             generation: generation, requestDate: date, token: preWriteToken, day: stalePreWriteDay,
@@ -415,8 +379,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         XCTAssertEqual(store.state.completedFetchCount, 1)
     }
 
-    /// Ordinary duplicate refreshes must keep coalescing while a request is
-    /// already in flight; mutation invalidation is the explicit escape hatch.
     func testOrdinaryDuplicateRefreshCoalescesWhileInFlight() async {
         let held = HeldDiaryFetch()
         let initialDay = day(logs: [log(amount: "150")])
@@ -453,7 +415,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         }
         await held.waitForEntry(count: 1)
 
-        // Duplicate ordinary refresh is coalesced: no second request/effect.
         await store.send(.refresh)
         let calls = await held.recordedCalls()
         XCTAssertEqual(calls.count, 1)
@@ -473,11 +434,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         }
     }
 
-    /// A cancelled/superseded read must release its own in-flight token. If it
-    /// stays parked in the cache, `startRequest` coalesces every later explicit
-    /// `.refresh` on that date and the user's pull never issues a GET. This
-    /// exercises the real seam: a cancelled token in the cache, then a real
-    /// client-backed `.refresh` that must issue exactly one authoritative read.
     func testCancelledReadReleasesSlotSoNextPullRefreshIssuesExactlyOneGet() async {
         let initialDay = day(logs: [log(amount: "150")])
         var cache = DiaryEntries.Cache().seed(date, value: initialDay).invalidate(date)
@@ -506,9 +462,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
             })
         }
 
-        // Generation rejection/cancellation surfaces as `.cancelled`. The single
-        // guard that matters here is token identity: only this failed token's
-        // slot may be released.
         await store.send(.diaryFailed(
             generation: generation,
             requestDate: date,
@@ -522,7 +475,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
             return XCTFail("Cancelled read left its token parked in the cache")
         }
 
-        // The next real user refresh must reach the client exactly once.
         await store.send(.refresh) {
             var refreshed = $0.cache.invalidate(self.date)
             guard let (next, freshToken) = refreshed.request(self.date) else {
@@ -553,11 +505,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         }
     }
 
-    // MARK: - Real held dependency effect (no injected response action)
-
-    /// Deterministic gate on the REAL `diaryClient.fetchDay` dependency. The
-    /// editor's authoritative save must enter one GET, hold the notice, and
-    /// only display it after the real day reply settles.
     func testWindowEditorSaveWaitsForRealAuthoritativeFetchBeforeNotice() async {
         let held = HeldDiaryFetch()
         let original = log(amount: "150")
@@ -689,8 +636,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
             $0.diary.diary.pendingPrefsOverride = nil
         }
 
-        // The real dependency has now been entered exactly once with the
-        // captured selected date and generation. The notice is still held.
         await held.waitForEntry()
         let recordedCalls = await held.recordedCalls()
         XCTAssertEqual(recordedCalls.count, 1)
@@ -722,8 +667,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
             ) ?? $0.diary.diary.cache
             $0.diary.diary.phase = .loaded(day: authoritativeDay, activity: .settled)
         }
-        // The child DiaryEntries emits its notice-ready delegate first; the
-        // composed DiaryDay then forwards the same notice upward.
         await store.receive { action in
             guard case let .diary(screen) = action,
                   case let .diary(child) = screen,

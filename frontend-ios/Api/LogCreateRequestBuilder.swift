@@ -1,5 +1,3 @@
-// Builds the single-log JSON body once. Retries must send this Data unchanged.
-
 import Foundation
 
 enum LogCreateRequestBuilderError: Error, Equatable, Sendable {

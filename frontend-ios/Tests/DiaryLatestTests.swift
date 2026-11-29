@@ -1,8 +1,6 @@
 @testable import CalCo
 import XCTest
 
-/// One-writer consequence: a log mutation invalidates every date's latest
-/// suggestions, while only the visible date receives the single GET.
 @MainActor
 final class DiaryLatestTests: XCTestCase {
     private let generation: UInt64 = 42

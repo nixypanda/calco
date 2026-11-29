@@ -1,11 +1,3 @@
-// Value-type dependency client for the Account Settings / API keys TCA feature.
-// It wraps the frozen `APIKeyServicing` contract and the existing
-// `APIKeySecretCopying` clipboard seam. Services live here, never in State.
-//
-// Every RPC carries a captured account/generation/requestID context. The live
-// client checks it against the CURRENT session on the main actor before each
-// transport; a stale or foreign account can never read, create or revoke.
-
 import ComposableArchitecture
 import Foundation
 
@@ -19,8 +11,6 @@ public struct APIKeyClient: Sendable {
     public var listKeys: @Sendable (APIKeyRequestContext) async throws -> [APIKey]
     public var createKey: @Sendable (APIKeyCreateRequest, APIKeyRequestContext) async throws -> CreatedAPIKey
     public var revokeKey: @Sendable (String, APIKeyRequestContext) async throws -> Void
-    /// Guards the captured account/generation immediately before the MainActor
-    /// pasteboard write, so a stale session cannot copy a secret.
     public var copySecret: @Sendable (String, String, UInt64) -> APIKeyClipboardReceipt?
     public var clearSecret: @Sendable (APIKeyClipboardReceipt) -> Void
     public var isCurrentSession: @MainActor @Sendable (String, UInt64) -> Bool
@@ -95,7 +85,6 @@ public extension DependencyValues {
 }
 
 private enum APIKeyClientKey: DependencyKey {
-    /// Fail closed when a host forgets to wire the live client.
     static let liveValue: APIKeyClient = .init(
         listKeys: { _ in throw APIKeyServiceError.unauthorized },
         createKey: { _, _ in throw APIKeyServiceError.unauthorized },

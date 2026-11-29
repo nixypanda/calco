@@ -160,8 +160,6 @@ struct UsersLogin {
                     return .none
 
                 case .rejectedUnsupportedRole:
-                    // The shared session authority owns unsupported-account
-                    // presentation. The leaf only stops its own submission.
                     state.phase = .editing
                     state.password = ""
                     return .none

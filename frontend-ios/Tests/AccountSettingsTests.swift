@@ -3,12 +3,6 @@ import ComposableArchitecture
 import Dependencies
 import XCTest
 
-/// Migration of the retired `AccountSettingsViewModel` harness (C deleted the
-/// VM/view). Every safety scenario is now driven through `SettingsApiKeys`
-/// with C's frozen `APIKeyRequestContext(accountID, generation, requestID)` and
-/// memberwise `APIKeyClient`; pure `APIKeyContractTests` /
-/// `APIKeySecretClipboard` remain untouched. Selector-level mapping is in
-/// `test-migration/test-mapping.md`.
 @MainActor
 final class AccountSettingsTests: XCTestCase {
     private let generation: UInt64 = 55
@@ -89,11 +83,7 @@ final class AccountSettingsTests: XCTestCase {
         )
     }
 
-    // MARK: - Load / metadata
-
-    /// Old `testStaleListResponseCannotOverwriteNewerMetadata`.
     func testAccountStaleListResponseIsIgnored() async {
-        // Hold the real GET so the stale reply is injected while it is in flight.
         let gate = AsyncGate()
         let store = TestStore(initialState: state) {
             SettingsApiKeys()
@@ -121,7 +111,6 @@ final class AccountSettingsTests: XCTestCase {
         }
     }
 
-    /// Old `testUncertainCreateReportsMetadataRefreshFailureAndStillDoesNotRetry`.
     func testAccountUncertainCreateMetadataFailureKeepsFormAndRetriesOnlyMetadata() async {
         let createCalls = LockIsolated(0)
         var initial = state
@@ -175,7 +164,6 @@ final class AccountSettingsTests: XCTestCase {
         }
     }
 
-    /// Old `testLoadListsKeysAndRetriesAfterFailure` / `testDefinitiveCreateFailureAllowsExplicitRetry`.
     func testAccountDefinitiveCreateFailureAllowsExplicitRetry() async {
         let createCalls = LockIsolated(0)
         var initial = state
@@ -191,8 +179,6 @@ final class AccountSettingsTests: XCTestCase {
                 listKeys: { _ in [] },
                 createKey: { _, _ in
                     createCalls.withValue { $0 += 1 }
-                    // A definitive rejection is retryable; `.server` is an
-                    // ambiguous transport failure and must NOT be retried.
                     if shouldFail.current {
                         throw APIKeyServiceError.rejected("busy")
                     }
@@ -239,9 +225,6 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertEqual(createCalls.value, 2)
     }
 
-    // MARK: - Create form validation and reveal
-
-    /// Old `testInvalidNameBlocksRequestUntilCorrected`.
     func testAccountInvalidNameBlocksRequestUntilCorrected() async {
         let createCalls = LockIsolated(0)
         var initial = state
@@ -286,7 +269,6 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertEqual(createCalls.value, 1)
     }
 
-    /// Old `testCreateTrimsNameRevealsOnceAndDoesNotAutoCopy`.
     func testAccountCreateTrimsNameAndDoesNotAutoCopy() async {
         let names = LockIsolated<[String]>([])
         var initial = state
@@ -324,7 +306,6 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertNil(store.state.clipboardReceipt)
     }
 
-    /// Old `testDoubleTapSendsOneCreateRequest`.
     func testAccountDoubleTapCreateSendsOneRequest() async {
         let createCalls = LockIsolated(0)
         let gate = AsyncGate()
@@ -344,7 +325,6 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeCreateRequestID = UUID(0)
             $0.hasAttemptedCreate = true
         }
-        // Second tap while the POST is genuinely in flight must be ignored.
         await store.send(.submitCreate)
         await gate.open()
         await store.receive { action in
@@ -363,7 +343,6 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertEqual(createCalls.value, 1)
     }
 
-    /// Old `testCreateCompletingWhileInactiveStartsObscuredAndRequiresReveal`.
     func testAccountCreateCompletingInactiveStartsObscured() async {
         var initial = state
         initial.listPhase = .loaded([])
@@ -409,7 +388,6 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertTrue(store.state.isSecretRevealed)
     }
 
-    /// Old `testCopyFailureKeepsSecretSelectableAndReportsFailure`.
     func testAccountCopyFailureKeepsSecretSelectable() async {
         var initial = state
         initial.listPhase = .loaded([])
@@ -429,7 +407,6 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertTrue(store.state.canCopySecret)
     }
 
-    /// Old `testClipboardCleanupClearsOnlyOwnedSecret` / `testSignOutClearSecretAndMetadata`.
     func testAccountSignOutClearsReceiptAndSessionScopedState() async {
         let receipt = APIKeyClipboardReceipt(changeCount: 9)
         let cleared = LockIsolated<[APIKeyClipboardReceipt]>([])
@@ -473,13 +450,9 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertEqual(cleared.value, [receipt])
     }
 
-    /// Old `testHeldPostAccountSwitchKeepsOldAccountClearedAndAllowsFreshCreate`
-    /// and `testAccountChangeDuringCreateIgnoresLateSecret`.
     func testAccountLateSecretFromOldAccountIsIgnored() async {
         let generation = generation
         let created = created
-        // Hold the genuine POST reply; inject a late secret attributed to a
-        // different account while it is in flight, then release the real reply.
         let gate = AsyncGate()
         var initial = state
         initial.listPhase = .loaded([])
@@ -522,8 +495,6 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertEqual(store.state.keys, [created.key])
     }
 
-    /// Old `testAccountChangeAndSignOutClearSecretAndMetadata` (account-change
-    /// delegate path) and live-guard drop of a held secret reply.
     func testAccountLiveGuardDropsHeldSecretForFormerSession() async {
         let current = LockedBool(true)
         let gate = AsyncGate()
@@ -545,16 +516,13 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeCreateRequestID = UUID(0)
             $0.hasAttemptedCreate = true
         }
-        current.current = false // session switched while POST was in flight
+        current.current = false
         await gate.open()
         await store.finish()
         XCTAssertNil(store.state.createdKey)
         XCTAssertEqual(store.state.createState, .submitting)
     }
 
-    // MARK: - Revoke / limits
-
-    /// Old `testRevokeRequiresConfirmationAndRemovesKey`.
     func testAccountRevokeRequiresExplicitConfirmation() async {
         let revokeCalls = LockIsolated<[String]>([])
         var initial = state
@@ -598,7 +566,6 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertEqual(store.state.listPhase.keys, [])
     }
 
-    /// Old `testRevokeFailureKeepsKeyAndShowsError`.
     func testAccountRevokeFailureKeepsKeyAndShowsError() async {
         var initial = state
         initial.keys = [key]
@@ -628,7 +595,6 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertEqual(store.state.keys, [key])
     }
 
-    /// Old `testActiveKeyLimitDisablesCreateButExpiredKeysDoNot`.
     func testAccountActiveKeyLimitCountsOnlyUnexpiredKeys() {
         var initial = state
         initial.keys = (0 ..< 10).map { index in
@@ -645,9 +611,6 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertFalse(withExpired.hasReachedActiveKeyLimit)
     }
 
-    /// Old `testCreateTrimsNameRevealsOnceAndDoesNotAutoCopy` / copy-current-session
-    /// assertions: an explicit copy passes the full secret with the captured
-    /// account and generation to the clipboard seam, only once.
     func testAccountExplicitCopyCarriesFullSecretAndCurrentSession() async {
         let receipt = APIKeyClipboardReceipt(changeCount: 11)
         let copyCalls = LockIsolated<[(String, String, UInt64)]>([])

@@ -1,5 +1,3 @@
-// Food search and product wire models.
-
 import Foundation
 
 public enum SearchScope: String, Codable, CaseIterable, Sendable {
