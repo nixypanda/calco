@@ -18,8 +18,6 @@
 // - Sign-in clears any earlier session cookie before login and does not retain a
 //   cookie from a failed or ambiguous attempt, so the next user starts from a
 //   clean cookie jar.
-// - Session-state reset handlers are snapshotted before invocation so a handler
-//   may unregister itself or another feature while running.
 // - A restore 401 is an expired or missing session, never a credential prompt
 //   with private data behind it.
 
@@ -273,8 +271,6 @@ public final class SessionCoordinator: ObservableObject {
         case completedWithServerFailure(Failure)
     }
 
-    public typealias StateResetHandler = @MainActor () -> Void
-
     // MARK: Published state
 
     @Published public private(set) var phase: Phase = .idle
@@ -286,7 +282,6 @@ public final class SessionCoordinator: ObservableObject {
     private let service: any SessionServicing
     private let cookieClearer: any SessionCookieClearing
     private let cookieBaseURL: URL
-    private var stateResetHandlers: [UUID: StateResetHandler] = [:]
 
     private var operationBarrier: Task<Void, Never>?
 
@@ -311,21 +306,6 @@ public final class SessionCoordinator: ObservableObject {
             cookieBaseURL: client.configuration.baseURL,
             cookieClearer: cookieClearer,
         )
-    }
-
-    // MARK: Feature-state reset registration
-
-    @discardableResult
-    public func registerSessionStateReset(
-        _ handler: @escaping StateResetHandler,
-    ) -> UUID {
-        let id = UUID()
-        stateResetHandlers[id] = handler
-        return id
-    }
-
-    public func unregisterSessionStateReset(_ id: UUID) {
-        stateResetHandlers.removeValue(forKey: id)
     }
 
     // MARK: Lifecycle
@@ -432,7 +412,6 @@ public final class SessionCoordinator: ObservableObject {
         let initialCookies = cookieClearer.sessionCookies(for: cookieBaseURL)
 
         sessionGeneration &+= 1
-        resetFeatureState()
         cookieClearer.clearCookies(for: cookieBaseURL)
         phase = .signedOut(.signedOut)
 
@@ -477,7 +456,6 @@ public final class SessionCoordinator: ObservableObject {
         }
 
         sessionGeneration &+= 1
-        resetFeatureState()
         cookieClearer.clearCookies(for: cookieBaseURL)
         scheduleCookieClearAfterQueuedOperations()
         phase = .signedOut(reason)
@@ -509,16 +487,8 @@ public final class SessionCoordinator: ObservableObject {
 
     private func beginTransition(to next: Phase) -> UInt64 {
         sessionGeneration &+= 1
-        resetFeatureState()
         phase = next
         return sessionGeneration
-    }
-
-    private func resetFeatureState() {
-        let handlers = Array(stateResetHandlers.values)
-        for handler in handlers {
-            handler()
-        }
     }
 
     private func enqueue<Value: Sendable>(

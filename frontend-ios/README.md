@@ -190,15 +190,20 @@ native macOS**, with no failures or skips; UI acceptance was not rerun.
 
 The subsequent **2026-11-29 access-scope cleanup** resolves all 222 remaining
 redundant-public findings, including dependent declarations exposed by rescanning.
-The fresh merged scan now reports **142 findings and zero redundant-public
-findings**: 25 unused Swift items, 93 localization candidates, 19 test-only
-declarations, and 5 write-only fields. Only visibility and equivalent synthesized
-memberwise initializers changed; tests, localization, and wire contracts are intact.
+A following unused-Swift pass then removes 23 verified dead declarations and keeps
+two `MealsPath` cases that the TCA reducer macro and live meal navigation use.
+The fresh merged scan now reports **121 findings and zero redundant-public
+findings**: 95 localization candidates, 19 test-only declarations, 5 write-only
+fields, and the 2 `MealsPath` macro/navigation cases. Removing the unused
+`NutritionDetailsCopy.previousDay`/`nextDay` copy helpers exposed their two
+catalog keys as candidates; the keys themselves were preserved.
+Only visibility, dead declarations, and equivalent synthesized memberwise
+initializers changed; tests, localization, and wire contracts are intact.
 Formatting, SwiftLint, 47 helper tests, both platform builds, and **225/225 unit
 tests per platform** passed (0 failures/skips). UI acceptance and Release builds
 were not rerun. Unit result bundles are under `build/outskirts/`:
-`access-units-ios-20261129-185206.xcresult` and
-`access-units-macos-20261129-185206.xcresult`.
+`swift-cleanup-units-ios-20261129-190920.xcresult` and
+`swift-cleanup-units-macos-20261129-190920.xcresult`.
 
 ### Initial SwiftLint default-rule audit (2026-11-29)
 

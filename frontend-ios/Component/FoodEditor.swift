@@ -132,7 +132,6 @@ public struct FoodEditor {
     public enum Delegate: Equatable, Sendable {
         case saved(id: String, generation: UInt64, presentationID: UUID)
         case sessionExpired(generation: UInt64)
-        case dismiss(generation: UInt64)
     }
 
     public struct Client: Sendable {

@@ -191,7 +191,6 @@ public struct FoodLogCreateAdHoc {
         /// shared writer does NOT also fan out; Window owns the one refresh.
         case logged(event: LibraryLoggedEvent)
         case sessionExpired(generation: UInt64)
-        case dismiss(generation: UInt64)
     }
 
     public struct Client: Sendable {

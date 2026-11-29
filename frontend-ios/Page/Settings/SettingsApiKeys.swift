@@ -693,12 +693,9 @@ public extension SettingsApiKeys {
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @FocusState private var isNameFocused: Bool
         private let observedAccountID: String
-        private let onClose: () -> Void
-
-        public init(store: StoreOf<SettingsApiKeys>, onClose: @escaping () -> Void) {
+        public init(store: StoreOf<SettingsApiKeys>) {
             self.store = store
             observedAccountID = store.accountID
-            self.onClose = onClose
         }
 
         private var backPlacement: ToolbarItemPlacement {
@@ -773,13 +770,6 @@ public extension SettingsApiKeys {
                 .frame(minWidth: 440, idealWidth: 540, maxWidth: 680)
             #endif
                 .onDisappear { store.send(.clearOnDismiss) }
-        }
-
-        private func close() {
-            guard !store.isBusy else { return }
-            store.send(.clearOnDismiss)
-            store.send(.delegate(.dismiss(generation: store.generation)))
-            onClose()
         }
 
         // MARK: - List

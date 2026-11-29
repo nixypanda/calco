@@ -47,7 +47,6 @@ public struct SearchFoodCreationPresentation: Equatable, Identifiable, Sendable 
 /// not own services, closures, or legacy shell routing.
 @Reducer
 public struct WindowRoot {
-    public typealias PendingSettingsTab = State.PendingSettingsTab
     @ObservableState
     public struct State: Equatable {
         public let sessionGeneration: UInt64
@@ -1771,9 +1770,7 @@ extension WindowRoot {
                 }
             case .accountSettings:
                 if let child = store.scope(state: \.accountSettings, action: \.accountSettings) {
-                    SettingsApiKeys.Content(store: child) {
-                        store.send(.popDestinationToRoot)
-                    }
+                    SettingsApiKeys.Content(store: child)
                 }
             case .nutrition:
                 if let child = store.scope(state: \.nutrition, action: \.nutrition) {

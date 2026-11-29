@@ -5,14 +5,9 @@ import XCTest
 private final class UnreadableJournalPersistence: LogSubmissionPersisting, @unchecked Sendable {
     private let lock = NSLock()
     private var savedData: [Data] = []
-    private var quarantines = 0
 
     var saveCount: Int {
         lock.withLock { savedData.count }
-    }
-
-    var quarantineCount: Int {
-        lock.withLock { quarantines }
     }
 
     func load(accountID _: String) throws -> Data? {
@@ -23,9 +18,7 @@ private final class UnreadableJournalPersistence: LogSubmissionPersisting, @unch
         lock.withLock { savedData.append(data) }
     }
 
-    func quarantine(accountID _: String, reason _: String) {
-        lock.withLock { quarantines += 1 }
-    }
+    func quarantine(accountID _: String, reason _: String) {}
 }
 
 private final class CorruptJournalPersistence: LogSubmissionPersisting, @unchecked Sendable {

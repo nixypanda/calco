@@ -155,8 +155,6 @@ public struct CustomFoodCreate {
                         return .none
                     }
                     return .send(.delegate(.sessionExpired(generation: generation)))
-                case .delegate:
-                    break
                 default:
                     break
                 }
@@ -182,8 +180,6 @@ public struct CustomFoodCreate {
                         return .none
                     }
                     return .send(.delegate(.sessionExpired(generation: generation)))
-                case .delegate:
-                    break
                 default:
                     break
                 }

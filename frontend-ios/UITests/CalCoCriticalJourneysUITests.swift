@@ -54,7 +54,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         static let latestCancel = "diary.latest.cancel"
         static let latestSubmit = "diary.latest.submit"
         static let sheetLatestError = "diary.latest.error"
-        static let inlineLatestError = "diary.latestError"
 
         static let historicalLogIDs = (1 ... 8).map { String(format: "diary.log.hist-log-%03d", $0) }
         static let historicalItemIDs = ["diary.latest.item.hist-log-001", "diary.latest.item.hist-log-002"]

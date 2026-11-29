@@ -176,44 +176,6 @@ public enum DiaryServiceError: Error, Equatable, Sendable {
     case unknown
 }
 
-protocol DiaryServicing: Sendable {
-    func fetchDiary(for date: LocalDiaryDate) async throws -> DiaryDaySnapshot
-
-    // Log editing. Default implementations keep simpler fakes source-compatible;
-    // the real adapter implements all of them.
-    func fetchUnits() async throws -> [FoodUnit]
-    func updateLog(id: String, request: UpdateLogRequest) async throws -> DiaryLog
-    func deleteLog(id: String) async throws
-
-    /// Most recent non-empty logs before `date`, grouped by meal slot. Defaults
-    /// to none so existing lightweight fakes keep compiling.
-    func latestSlots(
-        before date: LocalDiaryDate,
-        lookbackDays: Int,
-    ) async throws -> [DiaryLatestSlot]
-}
-
-extension DiaryServicing {
-    func fetchUnits() async throws -> [FoodUnit] {
-        []
-    }
-
-    func updateLog(id _: String, request _: UpdateLogRequest) async throws -> DiaryLog {
-        throw DiaryServiceError.unknown
-    }
-
-    func deleteLog(id _: String) async throws {
-        throw DiaryServiceError.unknown
-    }
-
-    func latestSlots(
-        before _: LocalDiaryDate,
-        lookbackDays _: Int,
-    ) async throws -> [DiaryLatestSlot] {
-        []
-    }
-}
-
 func isUnauthorizedDiaryError(_ error: Error) -> Bool {
     if let serviceError = error as? DiaryServiceError {
         return serviceError == .unauthorized

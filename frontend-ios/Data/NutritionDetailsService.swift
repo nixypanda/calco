@@ -99,14 +99,6 @@ enum NutritionDetailsCopy {
         String(localized: "nutrition.loading")
     }
 
-    static var previousDay: String {
-        String(localized: "nutrition.previousDay")
-    }
-
-    static var nextDay: String {
-        String(localized: "nutrition.nextDay")
-    }
-
     static var retry: String {
         String(localized: "nutrition.retry")
     }

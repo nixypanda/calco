@@ -112,7 +112,6 @@ public enum LibraryFailure: Error, Equatable, Sendable {
 @Reducer
 public struct Library {
     public enum Phase: Equatable, Sendable {
-        case idle
         case loading
         case loaded
         case failed(String)

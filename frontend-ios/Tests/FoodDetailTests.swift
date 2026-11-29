@@ -1372,9 +1372,6 @@ final class FoodDetailTests: XCTestCase {
             case childRemoved
         }
 
-        @Dependency(\.foodDetailClient) var foodDetailClient
-        @Dependency(\.foodDetailJournalClient) var journal
-
         init() {}
 
         var body: some ReducerOf<Self> {

@@ -8,7 +8,7 @@ private let diaryAdapterLogger = Logger(
     category: "DiaryRefresh",
 )
 
-struct CalCoDiaryServiceAdapter: DiaryServicing {
+struct CalCoDiaryServiceAdapter: Sendable {
     let client: CalCoAPIClient
     private let onPreferencesFallback: @Sendable (String) -> Void
 

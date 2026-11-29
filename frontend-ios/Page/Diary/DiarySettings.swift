@@ -1263,14 +1263,6 @@ public extension DiarySettings {
             self.onSignOut = onSignOut
         }
 
-        private var backPlacement: ToolbarItemPlacement {
-            #if os(iOS)
-                .navigationBarLeading
-            #else
-                .navigation
-            #endif
-        }
-
         public var body: some View {
             Form {
                 goalSection
