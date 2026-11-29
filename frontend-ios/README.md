@@ -34,6 +34,14 @@ release decision.
 
 ## Status and acceptance
 
+> **Revalidation in progress (2026-11-28).** The acceptance figures below
+> describe the earlier migration candidate, not the current repaired source.
+> New navigation, mutation-delivery, localization and visual-QA changes require
+> fresh integrated tests and rendered-image review. Broader iPhone/iPad and
+> native Mac UI acceptance has not yet been established for this candidate.
+> See the [in-progress revalidation record](../docs/native-revalidation-2026-11-28.md)
+> for the new candidate's evidence and remaining gates.
+
 Current status: **whole-port TCA migration accepted.** The final coherent
 candidate passed the retained unit suite on both available unit destinations
 and the full device UI gate: **195/195 unit tests** (0 failures, 0 skips) on
@@ -82,8 +90,8 @@ bridges, coordinator, routing clients, and QA ownership flags are retired.
 - Camera/photo capture and image-based AI drafting remain deferred product
   decisions and are not exposed in the native UI.
 
-`docs/native-completion-qa.md` owns the current mini QA record and retains the
-old 26-test result as history. `docs/native-device-acceptance.md` owns the
+[`docs/native-completion-qa.md`](../docs/native-completion-qa.md) owns the mini QA record and retains the
+old 26-test result as history. [`docs/native-device-acceptance.md`](../docs/native-device-acceptance.md) owns the
 current portable acceptance record and retains the old 751/26 artifacts as
 history. No final Mac UI or Duo acceptance is claimed. Current and historical
 result-bundle paths are listed in those two documents.
@@ -224,14 +232,21 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
 ```
 
 **Swift package macro trust (CLI):** TCA and transitive dependencies include
-Swift macros. Command-line builds may require
-`-skipMacroValidation` until macros are approved for the machine/Xcode
-environment. Use it only with audited, pinned package versions (this repo pins
-TCA 1.26.2 and explicitly declares/links already-resolved `Dependencies` 1.17.2
-and `CasePaths` 1.10.0 for direct generated-symbol linkage; resolution is
-recorded in the repository's `Package.resolved`); the normal
-Xcode alternative is to approve the macros in the IDE prompt. Do not disable
-macro validation for unpinned or unreviewed packages.
+Swift macros, and Xcode rejects unapproved macros in command-line builds. The
+`just dev-frontend-ios` / `dev-frontend-ipados` / `dev-frontend-macos` recipes
+pass `-skipMacroValidation` to `xcodebuild` **only** when every pin in
+`CalCo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`
+matches the audited snapshot in `scripts/dev_simulator.py` (TCA 1.26.2, the
+explicitly linked `Dependencies` 1.17.2 and `CasePaths` 1.10.0, and the rest of
+the resolved graph). The bypass is always paired with
+`-onlyUsePackageVersionsFromResolvedFile`, so that same invocation cannot
+re-resolve to a different graph than the audited lockfile. A changed, added,
+missing or malformed pin leaves macro validation enabled with an actionable
+note: review the change and update `AUDITED_PINS` in the same commit. No Xcode
+user defaults or global macro trust store is changed, and no tests are skipped.
+Direct `xcodebuild` invocations can still use `-skipMacroValidation` after the
+same audit, or approve the macros in the Xcode IDE prompt. Do not disable macro
+validation for unpinned or unreviewed packages.
 
 The `CalCo` scheme uses `Debug` for Run/Test. The shared `CalCo-E2E` scheme uses
 the `Test` configuration (127.0.0.1:3002) for Run/Test. Device builds need a
@@ -304,8 +319,10 @@ Historical dates and retained logs remain available.
 - **Library** lists, creates, edits, and deletes custom foods with validated
   per-100 g nutrients, explicit units, optional servings, and confirmations.
   Existing diary snapshots are not rewritten when a custom food changes.
-- Library also provides one-off ad-hoc logging and **Save food and log**. Food
-  creation and logging use ordinary POST requests. An uncertain outcome is
+- Reducers and views implement one-off ad-hoc logging and **Save food and log**,
+  but the current Library UI exposes no entry to those flows. They are not
+  accepted as reachable user workflows. Food creation and logging use ordinary
+  POST requests. An uncertain outcome is
   reported to the user; a deliberate retry may create a duplicate food or log,
   which is acceptable and can be deleted manually.
 - The iOS Library **Add** action is a native menu
@@ -326,7 +343,8 @@ Historical dates and retained logs remain available.
   data.
 - **AI food drafting** is enabled only when
   `/api/ai/food-assistant/status` reports the assistant as available. Drafting is
-  text-only, supports custom-food and ad-hoc purposes, and always requires
+  text-only, exposes custom-food drafting (the ad-hoc purpose has no current UI
+  entry), and always requires
   explicit review in a separate editor before any save or log. An accepted draft
   writes nothing by itself. Even if the server reports image support, the native
   UI exposes no image picker or image upload.

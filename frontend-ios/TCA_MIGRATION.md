@@ -1,5 +1,11 @@
 # iOS TCA Migration Ledger
 
+> **2026-11-28 revalidation:** the checkpoint below belongs to the earlier
+> source manifest recorded in that section. It is not acceptance evidence for
+> the ongoing navigation, mutation-delivery and visual-QA repairs. Current
+> all-device verification is incomplete; new results must be recorded separately
+> without merging diagnostic failures into the historical accepted candidate.
+
 # iOS TCA Migration Ledger
 
 ## Final accepted checkpoint — whole-port TCA migration (2026-11-28)
