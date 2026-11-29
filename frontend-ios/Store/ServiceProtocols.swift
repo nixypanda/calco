@@ -26,7 +26,7 @@ public enum LoginValidation: Equatable, Sendable {
 
 public enum LoginFailure: Equatable, Sendable {
     case validation(LoginValidation)
-    case authentication(AuthFeatureError)
+    case authentication(AuthError)
 }
 
 public enum LoginPhase: Equatable, Sendable {

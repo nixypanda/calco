@@ -29,8 +29,8 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
         )
     }
 
-    private func libraryState() -> LibraryFeature.State {
-        var state = LibraryFeature.State(
+    private func libraryState() -> Library.State {
+        var state = Library.State(
             accountID: accountID,
             generation: generation,
             logContext: LibraryLogContext(date: date, mealSlot: .lunch),
@@ -48,13 +48,13 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
         presentationID: UUID,
         includeLibrary: Bool,
         includeSearchOrigin: Bool
-    ) -> WindowFeature.State {
-        var state = WindowFeature.State(
+    ) -> WindowRoot.State {
+        var state = WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID
         )
-        state.foodCreation = FoodCreationFeature.State(
+        state.foodCreation = CustomFoodCreate.State(
             entry: .barcode("0123456789012"),
             accountID: accountID,
             generation: generation,
@@ -80,13 +80,13 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
     }
 
     private func makeStore(
-        _ state: WindowFeature.State
-    ) -> TestStore<WindowFeature.State, WindowFeature.Action> {
+        _ state: WindowRoot.State
+    ) -> TestStore<WindowRoot.State, WindowRoot.Action> {
         TestStore(initialState: state) {
-            WindowFeature()
+            WindowRoot()
         } withDependencies: {
             $0.uuid = .incrementing
-            $0.libraryClient = LibraryFeature.Client(
+            $0.libraryClient = Library.Client(
                 list: { _ in [] },
                 customFood: { _, _ in LibraryTestFixtures.food(id: "food-extra") },
                 delete: { _, _ in }
@@ -95,7 +95,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
     }
 
     private func isFoodSaved(
-        _ action: WindowFeature.Action,
+        _ action: WindowRoot.Action,
         id: String,
         generation: UInt64,
         presentationID: UUID
@@ -107,7 +107,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
     }
 
     private func isFinished(
-        _ action: WindowFeature.Action,
+        _ action: WindowRoot.Action,
         generation: UInt64,
         presentationID: UUID
     ) -> Bool {
@@ -118,8 +118,8 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
     }
 
     private func isLibraryAction(
-        _ action: WindowFeature.Action,
-        _ predicate: (LibraryFeature.Action) -> Bool
+        _ action: WindowRoot.Action,
+        _ predicate: (Library.Action) -> Bool
     ) -> Bool {
         guard case let .library(childAction) = action else { return false }
         return predicate(childAction)
@@ -195,7 +195,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
                 guard case let .loadCompleted(requestID, context, result) = $0 else { return false }
                 guard case let .success(foods) = result else { return false }
                 return requestID == UUID(0)
-                    && context == FeatureRequestContext(
+                    && context == RequestContext(
                         accountID: self.accountID,
                         generation: self.generation,
                         presentationID: UUID(2)
@@ -203,7 +203,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
                     && foods.isEmpty
             }
         }) {
-            // LibraryFeature.loadCompleted applies the returned rows but keeps
+            // Library.loadCompleted applies the returned rows but keeps
             // the issued request identity; the refresh token is not cleared.
             $0.library?.foods = []
         }
@@ -249,7 +249,7 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
             includeLibrary: false,
             includeSearchOrigin: false
         )
-        state.foodCreation?.adHoc = AdHocLogFeature.State(
+        state.foodCreation?.adHoc = FoodLogCreateAdHoc.State(
             accountID: accountID,
             generation: generation,
             today: today,

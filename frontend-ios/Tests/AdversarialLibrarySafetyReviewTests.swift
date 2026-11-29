@@ -4,7 +4,7 @@ import XCTest
 @testable import CalCo
 
 /// Migration of the retired `AdHocLogViewModel` adversarial-safety harness.
-/// The same three invariants are now exercised on `AdHocLogFeature` with the
+/// The same three invariants are now exercised on `FoodLogCreateAdHoc` with the
 /// captured assistant draft injected into `State` (no VM, no handoff wrapper).
 @MainActor
 final class AdversarialLibrarySafetyReviewTests: XCTestCase {
@@ -14,8 +14,8 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
     private let presentationID = UUID(700)
     private let reviewID = "adversarial-review-1"
 
-    private var reviewContext: FeatureRequestContext {
-        FeatureRequestContext(
+    private var reviewContext: RequestContext {
+        RequestContext(
             accountID: accountID,
             generation: generation,
             presentationID: presentationID
@@ -76,11 +76,11 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
 
     private func store(
         draft: AssistantReviewedDraft
-    ) -> TestStore<AdHocLogFeature.State, AdHocLogFeature.Action> {
+    ) -> TestStore<FoodLogCreateAdHoc.State, FoodLogCreateAdHoc.Action> {
         let definitions = LibraryTestFixtures.definitions
         let reviewID = self.reviewID
         return TestStore(
-            initialState: AdHocLogFeature.State(
+            initialState: FoodLogCreateAdHoc.State(
                 accountID: accountID,
                 generation: generation,
                 today: date,
@@ -89,9 +89,9 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
                 assistantDraft: draft
             )
         ) {
-            AdHocLogFeature()
+            FoodLogCreateAdHoc()
         } withDependencies: {
-            $0.adHocLogClient = AdHocLogFeature.Client(
+            $0.adHocLogClient = FoodLogCreateAdHoc.Client(
                 definitions: { _ in definitions },
                 units: { _ in [ProductUnit(code: "g", name: "Gram", kind: "mass")] },
                 create: { _, _ in "new-food" },
@@ -107,7 +107,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
     }
 
     private func finishLoad(
-        _ store: TestStore<AdHocLogFeature.State, AdHocLogFeature.Action>,
+        _ store: TestStore<FoodLogCreateAdHoc.State, FoodLogCreateAdHoc.Action>,
         unit: String,
         weightText: String,
         weight: Decimal,
@@ -125,7 +125,7 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
         await store.receive(.loadCompleted(
             requestID: UUID(0),
             context: reviewContext,
-            result: .success(AdHocLogFeature.LoadPayload(
+            result: .success(FoodLogCreateAdHoc.LoadPayload(
                 definitions: definitions,
                 units: [ProductUnit(code: "g", name: "Gram", kind: "mass")]
             ))

@@ -63,8 +63,8 @@ private final class LastUsedServiceFake: @unchecked Sendable {
 
 @MainActor
 private final class EmptyJournal: @unchecked Sendable {
-    func client() -> FoodDetailFeature.JournalClient {
-        FoodDetailFeature.JournalClient(
+    func client() -> FoodShow.JournalClient {
+        FoodShow.JournalClient(
             unresolved: { _, _, _ in [] },
             entry: { _, _ in nil },
             requireEntry: { _, _ in throw LogSubmissionStoreError.missingEntry },
@@ -112,7 +112,7 @@ final class FoodDetailLastUsedTests: XCTestCase {
         slot: MealSlot? = nil,
         requestID: UUID = UUID(),
         presentationID: UUID? = nil
-    ) -> TestStore<FoodDetailFeature.State, FoodDetailFeature.Action> {
+    ) -> TestStore<FoodShow.State, FoodShow.Action> {
         let food = FoodDetail(
             id: "food-1", name: "Oats",
             defaultQuantity: "100", defaultUnit: "g",
@@ -120,15 +120,15 @@ final class FoodDetailLastUsedTests: XCTestCase {
         )
         let capturedDate = date
         return TestStore(
-            initialState: FoodDetailFeature.State(
+            initialState: FoodShow.State(
                 foodID: "food-1", date: date, slot: slot,
                 generation: generation, accountID: accountID,
                 presentationID: presentationID ?? self.presentationID
             )
         ) {
-            FoodDetailFeature()
+            FoodShow()
         } withDependencies: {
-            $0.foodDetailClient = FoodDetailFeature.Client(
+            $0.foodDetailClient = FoodShow.Client(
                 fetchFood: { _, _ in food },
                 fetchUnits: { _ in allowedUnits },
                 lastUsed: { _, item, day, slot in
@@ -141,18 +141,18 @@ final class FoodDetailLastUsedTests: XCTestCase {
         }
     }
 
-    private var expectedContext: FeatureRequestContext {
-        FeatureRequestContext(
+    private var expectedContext: RequestContext {
+        RequestContext(
             accountID: accountID, generation: generation, presentationID: presentationID
         )
     }
 
     /// Explicit load-start state diff; no post-action store introspection.
     private func sendLoad(
-        _ store: TestStore<FoodDetailFeature.State, FoodDetailFeature.Action>,
+        _ store: TestStore<FoodShow.State, FoodShow.Action>,
         requestID: UUID
     ) async {
-        await store.send(FoodDetailFeature.Action.load) {
+        await store.send(FoodShow.Action.load) {
             $0.load = .loading
             $0.loadedFood = nil
             $0.lastUsedNotice = nil
@@ -169,7 +169,7 @@ final class FoodDetailLastUsedTests: XCTestCase {
     }
 
     private func receiveLoad(
-        _ store: TestStore<FoodDetailFeature.State, FoodDetailFeature.Action>,
+        _ store: TestStore<FoodShow.State, FoodShow.Action>,
         allowedUnits: [FoodUnit],
         requestID: UUID,
         slot: MealSlot? = nil
@@ -182,7 +182,7 @@ final class FoodDetailLastUsedTests: XCTestCase {
         await store.receive(.loadCompleted(
             requestID: requestID,
             context: self.expectedContext,
-            result: .success(FoodDetailFeature.LoadPayload(food: food, units: allowedUnits))
+            result: .success(FoodShow.LoadPayload(food: food, units: allowedUnits))
         )) {
             $0.units = allowedUnits
             let defaults = food.defaultLogQuantity
@@ -196,10 +196,10 @@ final class FoodDetailLastUsedTests: XCTestCase {
     }
 
     private func receiveLastUsed(
-        _ store: TestStore<FoodDetailFeature.State, FoodDetailFeature.Action>,
+        _ store: TestStore<FoodShow.State, FoodShow.Action>,
         result: Result<RecentLogItem?, FoodDetailLoadFailure>,
         requestID: UUID,
-        mutation: ((inout FoodDetailFeature.State) -> Void)? = nil
+        mutation: ((inout FoodShow.State) -> Void)? = nil
     ) async {
         if let mutation {
             await store.receive(.lastUsedCompleted(

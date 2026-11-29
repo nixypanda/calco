@@ -602,7 +602,7 @@ public final class SessionCoordinator: ObservableObject {
             return failure
         }
 
-        if let authError = error as? AuthFeatureError {
+        if let authError = error as? AuthError {
             switch authError {
             case .invalidCredentials:
                 return .invalidCredentials

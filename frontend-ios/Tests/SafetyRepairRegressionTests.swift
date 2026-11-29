@@ -4,7 +4,7 @@ import XCTest
 @testable import CalCo
 
 /// Migration of the retired `AdHocLogViewModel` safety regressions. The
-/// per-100g truth invariant is retargeted to `AdHocLogFeature` below; the
+/// per-100g truth invariant is retargeted to `FoodLogCreateAdHoc` below; the
 /// retained-food retry scenario maps exactly to
 /// `AdHocLogFeatureTests.testSaveAndLogRetainsFoodIDAndRetriesOnlyTheLog`
 /// (same create-once / submit-twice / product-id assertions).
@@ -42,7 +42,7 @@ final class SafetyRepairRegressionTests: XCTestCase {
         let definitions = LibraryTestFixtures.definitions
         let draft = try reviewedDraft()
         let store = TestStore(
-            initialState: AdHocLogFeature.State(
+            initialState: FoodLogCreateAdHoc.State(
                 accountID: accountID,
                 generation: generation,
                 today: date,
@@ -51,9 +51,9 @@ final class SafetyRepairRegressionTests: XCTestCase {
                 assistantDraft: draft
             )
         ) {
-            AdHocLogFeature()
+            FoodLogCreateAdHoc()
         } withDependencies: {
-            $0.adHocLogClient = AdHocLogFeature.Client(
+            $0.adHocLogClient = FoodLogCreateAdHoc.Client(
                 definitions: { _ in definitions },
                 units: { _ in [ProductUnit(code: "g", name: "Gram", kind: "mass")] },
                 create: { _, _ in "new-food" },
@@ -77,12 +77,12 @@ final class SafetyRepairRegressionTests: XCTestCase {
         }.finish()
         await store.receive(.loadCompleted(
             requestID: UUID(0),
-            context: FeatureRequestContext(
+            context: RequestContext(
                 accountID: accountID,
                 generation: generation,
                 presentationID: presentationID
             ),
-            result: .success(AdHocLogFeature.LoadPayload(
+            result: .success(FoodLogCreateAdHoc.LoadPayload(
                 definitions: definitions,
                 units: [ProductUnit(code: "g", name: "Gram", kind: "mass")]
             ))

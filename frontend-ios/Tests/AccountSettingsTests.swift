@@ -5,9 +5,9 @@ import XCTest
 @testable import CalCo
 
 /// Migration of the retired `AccountSettingsViewModel` harness (C deleted the
-/// VM/view). Every safety scenario is now driven through `AccountSettingsFeature`
+/// VM/view). Every safety scenario is now driven through `SettingsApiKeys`
 /// with C's frozen `APIKeyRequestContext(accountID, generation, requestID)` and
-/// memberwise `APIKeyFeatureClient`; pure `APIKeyContractTests` /
+/// memberwise `APIKeyClient`; pure `APIKeyContractTests` /
 /// `APIKeySecretClipboard` remain untouched. Selector-level mapping is in
 /// `test-migration/test-mapping.md`.
 @MainActor
@@ -33,8 +33,8 @@ final class AccountSettingsTests: XCTestCase {
         )
     }
 
-    private var state: AccountSettingsFeature.State {
-        AccountSettingsFeature.State(accountID: accountID, generation: generation, now: now)
+    private var state: SettingsApiKeys.State {
+        SettingsApiKeys.State(accountID: accountID, generation: generation, now: now)
     }
 
     private func client(
@@ -51,9 +51,9 @@ final class AccountSettingsTests: XCTestCase {
         listGate: AsyncGate? = nil,
         createGate: AsyncGate? = nil,
         isCurrent: @escaping @Sendable (String, UInt64) -> Bool = { _, _ in true }
-    ) -> APIKeyFeatureClient {
+    ) -> APIKeyClient {
         let created = self.created
-        return APIKeyFeatureClient(
+        return APIKeyClient(
             listKeys: { _ in
                 if let listGate { await listGate.wait() }
                 if let listError { throw listError }
@@ -88,7 +88,7 @@ final class AccountSettingsTests: XCTestCase {
         // Hold the real GET so the stale reply is injected while it is in flight.
         let gate = AsyncGate()
         let store = TestStore(initialState: state) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(keys: [self.key], listGate: gate)
             $0.uuid = .incrementing
@@ -122,7 +122,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.isCreatePresented = true
         initial.draftName = "CI"
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(
                 keys: [self.key],
@@ -177,9 +177,9 @@ final class AccountSettingsTests: XCTestCase {
         let shouldFail = LockedBool(true)
         let created = self.created
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
-            $0.apiKeyClient = APIKeyFeatureClient(
+            $0.apiKeyClient = APIKeyClient(
                 listKeys: { _ in [] },
                 createKey: { _, _ in
                     createCalls.withValue { $0 += 1 }
@@ -239,7 +239,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.listPhase = .loaded([])
         initial.isCreatePresented = true
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(createCalls: createCalls)
             $0.uuid = .incrementing
@@ -285,7 +285,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.isCreatePresented = true
         initial.draftName = "  CI key  "
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(createNames: names)
             $0.uuid = .incrementing
@@ -324,7 +324,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.draftName = "CI"
         initial.listPhase = .loaded([self.key])
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(createCalls: createCalls, createGate: gate)
             $0.uuid = .incrementing
@@ -362,7 +362,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.draftName = "CI"
         initial.isSceneActive = false
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client()
             $0.uuid = .incrementing
@@ -407,7 +407,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.createdKey = created
         initial.createState = .created
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(copyReceipt: nil)
         }
@@ -432,7 +432,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.copyState = .copied
         initial.isCreatePresented = true
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(cleared: cleared)
         }
@@ -477,7 +477,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.isCreatePresented = true
         initial.draftName = "CI"
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(createGate: gate)
             $0.uuid = .incrementing
@@ -523,7 +523,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.isCreatePresented = true
         initial.draftName = "CI"
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(
                 createGate: gate, isCurrent: { _, _ in current.current }
@@ -552,7 +552,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.keys = [self.key]
         initial.listPhase = .loaded([self.key])
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(revokeCalls: revokeCalls)
             $0.uuid = .incrementing
@@ -596,7 +596,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.listPhase = .loaded([self.key])
         initial.revokeTarget = key
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(revokeError: APIKeyServiceError.server("busy"))
             $0.uuid = .incrementing
@@ -647,7 +647,7 @@ final class AccountSettingsTests: XCTestCase {
         initial.createdKey = created
         initial.createState = .created
         let store = TestStore(initialState: initial) {
-            AccountSettingsFeature()
+            SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(copyReceipt: receipt, copyCalls: copyCalls)
         }

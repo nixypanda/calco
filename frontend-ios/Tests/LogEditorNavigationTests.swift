@@ -148,21 +148,21 @@ final class LogEditorNavigationTests: XCTestCase {
     }
 
     private func windowState(
-        phase: LogEditorFeature.Phase = .editing,
+        phase: FoodLogEntry.Phase = .editing,
         amount: String = "150"
-    ) -> WindowFeature.State {
+    ) -> WindowRoot.State {
         let pid = UUID()
         let context = WindowCaptureContext(
             date: date, slot: nil, accountID: "acct-1", generation: 42,
             origin: .diary, presentationID: pid
         )
-        var editor = LogEditorFeature.State(
+        var editor = FoodLogEntry.State(
             log: makeLog(), date: date, accountID: "acct-1",
             sessionGeneration: 42, presentationID: pid
         )
         editor.phase = phase
         editor.amount = amount
-        return WindowFeature.State(
+        return WindowRoot.State(
             sessionGeneration: 42,
             today: date,
             sessionAccountID: "acct-1",
@@ -175,9 +175,9 @@ final class LogEditorNavigationTests: XCTestCase {
     /// `...WhileEditorIsDeleting`: a busy editor blocks both Back and tab
     /// switching without opening a discard prompt.
     func testWindowBlocksBackAndTabSwitchWhileEditorIsBusy() async {
-        for phase in [LogEditorFeature.Phase.saving(requestID: UUID()), .deleting(requestID: UUID())] {
+        for phase in [FoodLogEntry.Phase.saving(requestID: UUID()), .deleting(requestID: UUID())] {
             let store = TestStore(initialState: windowState(phase: phase)) {
-                WindowFeature()
+                WindowRoot()
             }
             let before = store.state
 
@@ -192,7 +192,7 @@ final class LogEditorNavigationTests: XCTestCase {
     /// confirm drops it before navigating to root.
     func testWindowDirtyBackRequiresExplicitDiscard() async {
         let store = TestStore(initialState: windowState(amount: "275")) {
-            WindowFeature()
+            WindowRoot()
         }
 
         await store.send(.requestPopDestination) {
@@ -222,7 +222,7 @@ final class LogEditorNavigationTests: XCTestCase {
     /// is then created from the captured row, not from discarded edits.
     func testWindowDirtyRowSwitchDefersUntilConfirmation() async {
         let store = TestStore(initialState: windowState(amount: "175")) {
-            WindowFeature()
+            WindowRoot()
         }
 
         await store.send(.requestSelectTab(.search)) {
@@ -248,7 +248,7 @@ final class LogEditorNavigationTests: XCTestCase {
     /// destination is not replaced while the live editor holds edits.
     func testWindowRetapsMatchingEditorKeepLiveEdits() async {
         let store = TestStore(initialState: windowState(amount: "275")) {
-            WindowFeature()
+            WindowRoot()
         }
         let before = store.state
         guard case let .logEditor(_, capturedContext) = before.destinationStack[0] else {
@@ -270,9 +270,9 @@ final class LogEditorNavigationTests: XCTestCase {
     /// busy must not replace the child, append a second destination, or drop
     /// the unsaved edits. Loops both busy phases with distinct presentation IDs.
     func testWindowOpenNewRowWhileEditorIsBusyKeepsLiveEditor() async throws {
-        for phase in [LogEditorFeature.Phase.saving(requestID: UUID()), .deleting(requestID: UUID())] {
+        for phase in [FoodLogEntry.Phase.saving(requestID: UUID()), .deleting(requestID: UUID())] {
             let store = TestStore(initialState: windowState(phase: phase, amount: "275")) {
-                WindowFeature()
+                WindowRoot()
             }
             let before = store.state
             let liveEditorID = try XCTUnwrap(before.destinationStack.first?.id)

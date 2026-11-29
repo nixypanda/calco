@@ -24,7 +24,7 @@ public struct WindowPathChange: Equatable, Sendable {
     }
 }
 
-/// Typed tabs owned by `WindowFeature.State`. The legacy `PrimarySection` enum
+/// Typed tabs owned by `WindowRoot.State`. The legacy `PrimarySection` enum
 /// remains only for the transitional shell until it is removed; this is the
 /// production authority for the whole-port migration.
 public enum WindowTab: String, Codable, Equatable, Hashable, Sendable {

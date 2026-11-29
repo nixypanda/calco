@@ -46,7 +46,7 @@ struct CalCoApp: App {
                 }
                 .padding()
             } else {
-                TCAAppRoot(sessionAuthority: sessionAuthority)
+                AppRoot.Content(sessionAuthority: sessionAuthority)
             }
         }
     }

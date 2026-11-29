@@ -4,7 +4,7 @@ import XCTest
 @testable import CalCo
 
 /// Contract tests for the whole-port typed navigation authority owned by
-/// `WindowFeature`. Every typed payload must be generation/account guarded and
+/// `WindowRoot`. Every typed payload must be generation/account guarded and
 /// request-identity deduplicated so a stale or wrong-account callback can never
 /// navigate or clear a newer presentation.
 @MainActor
@@ -29,15 +29,15 @@ final class WindowTypedNavigationTests: XCTestCase {
         )
     }
 
-    private func makeStore() -> TestStore<WindowFeature.State, WindowFeature.Action> {
+    private func makeStore() -> TestStore<WindowRoot.State, WindowRoot.Action> {
         TestStore(
-            initialState: WindowFeature.State(
+            initialState: WindowRoot.State(
                 sessionGeneration: generation,
                 today: today,
                 sessionAccountID: accountID
             )
         ) {
-            WindowFeature()
+            WindowRoot()
         }
     }
 
@@ -48,8 +48,8 @@ final class WindowTypedNavigationTests: XCTestCase {
         case editorSaving
     }
 
-    private func busySearchState() -> SearchScreenFeature.State {
-        var search = SearchScreenFeature.State(
+    private func busySearchState() -> FoodSearch.State {
+        var search = FoodSearch.State(
             date: LocalDiaryDate(year: 2026, month: 11, day: 12),
             mealSlot: nil,
             generation: generation
@@ -63,7 +63,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             notes: nil,
             timeZone: "UTC"
         )
-        search.quickAdd.phase = .submitting(SearchQuickAddFeature.Request(
+        search.quickAdd.phase = .submitting(FoodSearchQuickAdd.Request(
             requestID: UUID(),
             itemID: "item-1",
             itemName: "Yogurt",
@@ -88,22 +88,22 @@ final class WindowTypedNavigationTests: XCTestCase {
 
     /// Builds a Meals flow with exactly one write in flight. `isWriteInFlight`
     /// is the single authority both the view and the window reducer consult.
-    private func mealsState(presentationID: UUID, busy: MealsBusyKind) -> MealsFlowFeature.State {
+    private func mealsState(presentationID: UUID, busy: MealsBusyKind) -> MealFlow.State {
         let capture = mealsCaptureContext(presentationID: presentationID)
-        var meals = MealsFlowFeature.State(context: capture)
+        var meals = MealFlow.State(context: capture)
         switch busy {
         case .listQuickAdd:
             meals.list.quickAddState = .submitting(mealID: "meal-1")
         case .detailLogging:
-            var detail = MealDetailFeature.State(context: capture, mealID: "meal-1")
+            var detail = MealShow.State(context: capture, mealID: "meal-1")
             detail.logState = .submitting
             meals.path.append(.detail(detail))
         case .detailDeleting:
-            var detail = MealDetailFeature.State(context: capture, mealID: "meal-1")
+            var detail = MealShow.State(context: capture, mealID: "meal-1")
             detail.deleteState = .deleting
             meals.path.append(.detail(detail))
         case .editorSaving:
-            var editor = MealEditorFeature.State(context: capture, mode: .edit(id: "meal-1"))
+            var editor = MealForm.State(context: capture, mode: .edit(id: "meal-1"))
             editor.saveState = .saving
             meals.path.append(.editor(editor))
         }
@@ -112,18 +112,18 @@ final class WindowTypedNavigationTests: XCTestCase {
 
     /// Same flow after the write settles: the child keeps its screen but is no
     /// longer busy, so the same navigation intents must now be accepted.
-    private func settledMealsState(presentationID: UUID, from busy: MealsBusyKind) -> MealsFlowFeature.State {
+    private func settledMealsState(presentationID: UUID, from busy: MealsBusyKind) -> MealFlow.State {
         let capture = mealsCaptureContext(presentationID: presentationID)
         switch busy {
         case .listQuickAdd:
-            return MealsFlowFeature.State(context: capture)
+            return MealFlow.State(context: capture)
         case .detailLogging, .detailDeleting:
-            var meals = MealsFlowFeature.State(context: capture)
-            meals.path.append(.detail(MealDetailFeature.State(context: capture, mealID: "meal-1")))
+            var meals = MealFlow.State(context: capture)
+            meals.path.append(.detail(MealShow.State(context: capture, mealID: "meal-1")))
             return meals
         case .editorSaving:
-            var meals = MealsFlowFeature.State(context: capture)
-            meals.path.append(.editor(MealEditorFeature.State(context: capture, mode: .edit(id: "meal-1"))))
+            var meals = MealFlow.State(context: capture)
+            meals.path.append(.editor(MealForm.State(context: capture, mode: .edit(id: "meal-1"))))
             return meals
         }
     }
@@ -185,7 +185,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         await store.send(.pushDestination(second)) {
             $0.destinationStack = [first, second]
             if case let .meals(ctx) = second {
-                $0.meals = MealsFlowFeature.State(
+                $0.meals = MealFlow.State(
                     context: MealsCaptureContext(
                         id: secondID,
                         date: ctx.date,
@@ -217,7 +217,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         }
         await store.send(.present(presentation)) {
             $0.presentation = presentation
-            $0.barcode = BarcodeFeature.State(sessionGeneration: self.generation)
+            $0.barcode = BarcodeScan.State(sessionGeneration: self.generation)
         }
         // Settings is a real tab in the restored UX: switching to it creates
         // the one guarded Settings child while clearing the prior stack/sheet.
@@ -226,7 +226,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             $0.destinationStack = []
             $0.presentation = nil
             $0.barcode = nil
-            $0.settings = SettingsFeature.State(
+            $0.settings = DiarySettings.State(
                 accountID: self.accountID,
                 today: self.today,
                 timeZone: .current,
@@ -268,10 +268,10 @@ final class WindowTypedNavigationTests: XCTestCase {
         let second = WindowDestination.search(context: context(presentationID: UUID()))
         let third = WindowDestination.logEditor(id: "missing", context: context(presentationID: UUID()))
         let stack = [first, second, third]
-        let store = TestStore(initialState: WindowFeature.State(
+        let store = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation, today: today, sessionAccountID: accountID,
             destinationStack: stack
-        )) { WindowFeature() }
+        )) { WindowRoot() }
         await store.send(.requestPathChange(WindowPathChange(tab: .search, expected: stack, desired: [])))
         await store.send(.requestPathChange(WindowPathChange(tab: .diary, expected: stack, desired: [second])))
         let change = WindowPathChange(tab: .diary, expected: stack, desired: [first])
@@ -288,21 +288,21 @@ final class WindowTypedNavigationTests: XCTestCase {
         let editorContext = context(presentationID: UUID())
         let first = WindowDestination.search(context: context(presentationID: UUID()))
         let editorRoute = WindowDestination.logEditor(id: "log-1", context: editorContext)
-        var editor = LogEditorFeature.State(
+        var editor = FoodLogEntry.State(
             log: DiaryLog(id: "log-1", mealSlot: .breakfast, title: "Oats", calories: 300,
                           quantity: NutritionQuantity(amount: "150", unit: "g")),
             date: date, accountID: accountID, sessionGeneration: generation,
             presentationID: editorContext.presentationID
         )
         editor.amount = "275"
-        var initial = WindowFeature.State(
+        var initial = WindowRoot.State(
             sessionGeneration: generation, today: today, sessionAccountID: accountID,
             selectedTab: .library, destinationStack: [first, editorRoute], logEditor: editor
         )
         initial.libraryHubPath = [.foods]
         let change = WindowPathChange(tab: .library, expected: [first, editorRoute], desired: [],
                                       expectedHub: [.foods], desiredHub: [])
-        let store = TestStore(initialState: initial) { WindowFeature() }
+        let store = TestStore(initialState: initial) { WindowRoot() }
         await store.send(.requestPathChange(change)) { $0.pendingEditorDiscard = .path(change) }
         await store.send(.cancelEditorDiscard) { $0.pendingEditorDiscard = nil }
         await store.send(.requestPathChange(change)) { $0.pendingEditorDiscard = .path(change) }
@@ -313,10 +313,10 @@ final class WindowTypedNavigationTests: XCTestCase {
             $0.logEditor = nil
         }
         await store.finish()
-        for phase in [LogEditorFeature.Phase.saving(requestID: UUID()), .deleting(requestID: UUID())] {
+        for phase in [FoodLogEntry.Phase.saving(requestID: UUID()), .deleting(requestID: UUID())] {
             var busy = initial
             busy.logEditor?.phase = phase
-            let busyStore = TestStore(initialState: busy) { WindowFeature() }
+            let busyStore = TestStore(initialState: busy) { WindowRoot() }
             await busyStore.send(.requestPathChange(change))
             await busyStore.finish()
         }
@@ -325,12 +325,12 @@ final class WindowTypedNavigationTests: XCTestCase {
     func testLibraryGlobalPopPreservesHubAndSupportsNextRealPush() async {
         let first = WindowDestination.library(context: context(presentationID: UUID()))
         let second = WindowDestination.logEditor(id: "missing", context: context(presentationID: UUID()))
-        var initial = WindowFeature.State(
+        var initial = WindowRoot.State(
             sessionGeneration: generation, today: today, sessionAccountID: accountID,
             selectedTab: .library, destinationStack: [first, second]
         )
         initial.libraryHubPath = [.foods]
-        let store = TestStore(initialState: initial) { WindowFeature() }
+        let store = TestStore(initialState: initial) { WindowRoot() }
         let change = WindowPathChange(tab: .library, expected: [first, second], desired: [],
                                       expectedHub: [.foods], desiredHub: [.foods])
         await store.send(.requestPathChange(change))
@@ -344,17 +344,17 @@ final class WindowTypedNavigationTests: XCTestCase {
 
     func testOpenNutritionYieldsDestinationWithoutDuplicatingOrDroppingReport() async {
         let nutritionID = UUID()
-        var nutrition = NutritionDetailsFeature.State(
+        var nutrition = NutritionDetails.State(
             date: date, today: today, sessionGeneration: generation
         )
         nutrition.expandedNutrientCodes = ["PROTEIN"]
-        let store = TestStore(initialState: WindowFeature.State(
+        let store = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
             nutrition: nutrition
         )) {
-            WindowFeature()
+            WindowRoot()
         } withDependencies: {
             $0.uuid = .constant(nutritionID)
         }
@@ -390,7 +390,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             presentationID: replacementID
         )
         await store.send(.openNutrition(selectedDate: otherDate, today: today)) {
-            $0.nutrition = NutritionDetailsFeature.State(
+            $0.nutrition = NutritionDetails.State(
                 date: otherDate, today: self.today, sessionGeneration: self.generation
             )
             $0.destinationStack = [replacement]
@@ -412,13 +412,13 @@ final class WindowTypedNavigationTests: XCTestCase {
     func testBusySearchEntryIsRejectedAndKeepsCapturedLoggingDate() async {
         let busySearch = busySearchState()
         let capturedDate = busySearch.originDate
-        let store = TestStore(initialState: WindowFeature.State(
+        let store = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
             search: busySearch
         )) {
-            WindowFeature()
+            WindowRoot()
         }
 
         // The shared Search screen is mid quick-add: neither entry route may
@@ -438,13 +438,13 @@ final class WindowTypedNavigationTests: XCTestCase {
         // Once the write settles, the same entry binds the selected Diary date.
         var settledSearch = busySearch
         settledSearch.quickAdd.phase = .idle
-        let settledStore = TestStore(initialState: WindowFeature.State(
+        let settledStore = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
             search: settledSearch
         )) {
-            WindowFeature()
+            WindowRoot()
         }
         await settledStore.send(.selectTab(.search)) {
             $0.selectedTab = .search
@@ -478,7 +478,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         }
         let baseline = goalSnapshot(previousDay)
         let fresh = goalSnapshot(newDay)
-        var settings = SettingsFeature.State(
+        var settings = DiarySettings.State(
             accountID: accountID,
             today: previousDay,
             timeZone: .current,
@@ -497,23 +497,23 @@ final class WindowTypedNavigationTests: XCTestCase {
         settings.goalTexts[.fat] = "70"
         // The Diary is viewing an older day, so the derived foreground refresh
         // is a pure today update with no extra network effect to assert.
-        var diary = DiaryScreenFeature.State(
+        var diary = DiaryDay.State(
             date: LocalDiaryDate(year: 2026, month: 11, day: 17),
             today: previousDay,
             sessionGeneration: generation
         )
         diary.diary.today = previousDay
 
-        let store = TestStore(initialState: WindowFeature.State(
+        let store = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
             diary: diary,
             settings: settings
         )) {
-            WindowFeature()
+            WindowRoot()
         } withDependencies: {
-            $0.diarySettingsClient = SettingsFeature.Client(
+            $0.diarySettingsClient = DiarySettings.Client(
                 fetchGoal: { _, _ in fresh },
                 saveGoal: { _, _ in
                     XCTFail("day change must block the POST")
@@ -548,7 +548,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         }) {
             $0.diary.diary.today = newDay
         }
-        // DiaryScreenFeature derives a Latest context change from the same
+        // DiaryDay derives a Latest context change from the same
         // rollover; drain it before driving the Settings save below.
         await store.receive({ action in
             guard case let .diary(child) = action,
@@ -598,13 +598,13 @@ final class WindowTypedNavigationTests: XCTestCase {
             id: "log-1", mealSlot: .breakfast, title: "Oats", calories: 400,
             quantity: NutritionQuantity(amount: "200", unit: "g")
         )
-        var diary = DiaryScreenFeature.State(
+        var diary = DiaryDay.State(
             date: date, today: today, sessionGeneration: generation
         )
         diary.diary.phase = .loaded(
-            day: DiaryDay(date: date, logs: [currentLog]), activity: .settled
+            day: DiaryDaySnapshot(date: date, logs: [currentLog]), activity: .settled
         )
-        let staleEditor = LogEditorFeature.State(
+        let staleEditor = FoodLogEntry.State(
             log: staleLog,
             date: date,
             accountID: accountID,
@@ -612,7 +612,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             presentationID: staleID
         )
         let staleContext = context(presentationID: staleID)
-        let store = TestStore(initialState: WindowFeature.State(
+        let store = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
@@ -620,7 +620,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             destinationStack: [.logEditor(id: "log-1", context: staleContext)],
             logEditor: staleEditor
         )) {
-            WindowFeature()
+            WindowRoot()
         }
 
         await store.send(.requestSelectTab(.library))
@@ -639,7 +639,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         let reopenContext = context(presentationID: reopenID)
         await store.send(.pushDestination(.logEditor(id: "log-1", context: reopenContext))) {
             $0.destinationStack = [.logEditor(id: "log-1", context: reopenContext)]
-            $0.logEditor = LogEditorFeature.State(
+            $0.logEditor = FoodLogEntry.State(
                 log: currentLog,
                 date: self.date,
                 accountID: self.accountID,
@@ -663,7 +663,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             id: "log-1", mealSlot: .breakfast, title: "Oats", calories: 300,
             quantity: NutritionQuantity(amount: "150", unit: "g")
         )
-        var editor = LogEditorFeature.State(
+        var editor = FoodLogEntry.State(
             log: log,
             date: date,
             accountID: accountID,
@@ -671,7 +671,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             presentationID: editorID
         )
         editor.amount = "275"
-        var initial = WindowFeature.State(
+        var initial = WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
@@ -680,7 +680,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         )
         // Unrelated state must survive an exact one-level Back.
         initial.libraryHubPath = [.foods]
-        let store = TestStore(initialState: initial) { WindowFeature() }
+        let store = TestStore(initialState: initial) { WindowRoot() }
 
         await store.send(.requestPopDestination) {
             $0.pendingEditorDiscard = .popDestination
@@ -725,16 +725,16 @@ final class WindowTypedNavigationTests: XCTestCase {
         )
         let presentation = WindowPresentation.meals(context: selected)
         let capture = mealsCaptureContext(presentationID: presentationID)
-        let store = TestStore(initialState: WindowFeature.State(
+        let store = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID
         )) {
-            WindowFeature()
+            WindowRoot()
         }
         await store.send(.present(presentation)) {
             $0.presentation = presentation
-            $0.meals = MealsFlowFeature.State(
+            $0.meals = MealFlow.State(
                 context: capture,
                 initialMealID: "meal-9",
                 initialPortion: quantity
@@ -753,16 +753,16 @@ final class WindowTypedNavigationTests: XCTestCase {
         // the list root and the selected-meal route is not the only entry.
         let plainID = UUID()
         let plain = WindowPresentation.meals(context: context(presentationID: plainID))
-        let plainStore = TestStore(initialState: WindowFeature.State(
+        let plainStore = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID
         )) {
-            WindowFeature()
+            WindowRoot()
         }
         await plainStore.send(.present(plain)) {
             $0.presentation = plain
-            $0.meals = MealsFlowFeature.State(
+            $0.meals = MealFlow.State(
                 context: self.mealsCaptureContext(presentationID: plainID)
             )
         }
@@ -773,7 +773,7 @@ final class WindowTypedNavigationTests: XCTestCase {
     func testFoodDetailBusyBlocksPopPathAndTabUntilSettled() async {
         let ctx = context(presentationID: UUID())
         let destination = WindowDestination.foodDetail(id: "food-1", context: ctx)
-        var detail = FoodDetailFeature.State(
+        var detail = FoodShow.State(
             foodID: "food-1",
             date: date,
             slot: .breakfast,
@@ -782,14 +782,14 @@ final class WindowTypedNavigationTests: XCTestCase {
             presentationID: ctx.presentationID
         )
         detail.submit = .submitting
-        let initial = WindowFeature.State(
+        let initial = WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
             destinationStack: [destination],
             foodDetail: detail
         )
-        let store = TestStore(initialState: initial) { WindowFeature() }
+        let store = TestStore(initialState: initial) { WindowRoot() }
         let change = WindowPathChange(tab: .diary, expected: [destination], desired: [])
         await store.send(.requestPopDestination)
         await store.send(.popDestinationToRoot)
@@ -802,14 +802,14 @@ final class WindowTypedNavigationTests: XCTestCase {
 
         var settledDetail = detail
         settledDetail.submit = .idle
-        let settled = WindowFeature.State(
+        let settled = WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
             destinationStack: [destination],
             foodDetail: settledDetail
         )
-        let popStore = TestStore(initialState: settled) { WindowFeature() }
+        let popStore = TestStore(initialState: settled) { WindowRoot() }
         await popStore.send(.requestPopDestination)
         await popStore.receive({ action in
             if case .popDestination = action { return true } else { return false }
@@ -818,7 +818,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         }
         await popStore.finish()
 
-        let pathStore = TestStore(initialState: settled) { WindowFeature() }
+        let pathStore = TestStore(initialState: settled) { WindowRoot() }
         await pathStore.send(.requestPathChange(change))
         await pathStore.receive({ action in
             if case .applyPathChange = action { return true } else { return false }
@@ -835,7 +835,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             let ctx = context(presentationID: presentationID)
             let presentation = WindowPresentation.meals(context: ctx)
             let destination = WindowDestination.meals(context: ctx)
-            let initial = WindowFeature.State(
+            let initial = WindowRoot.State(
                 sessionGeneration: generation,
                 today: today,
                 sessionAccountID: accountID,
@@ -843,7 +843,7 @@ final class WindowTypedNavigationTests: XCTestCase {
                 presentation: presentation,
                 meals: mealsState(presentationID: presentationID, busy: busy)
             )
-            let store = TestStore(initialState: initial) { WindowFeature() }
+            let store = TestStore(initialState: initial) { WindowRoot() }
             let otherContext = context(presentationID: UUID())
             let change = WindowPathChange(tab: .diary, expected: [destination], desired: [])
 
@@ -862,7 +862,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             XCTAssertTrue(store.state.meals?.isWriteInFlight ?? false)
             await store.finish()
 
-            let settled = WindowFeature.State(
+            let settled = WindowRoot.State(
                 sessionGeneration: generation,
                 today: today,
                 sessionAccountID: accountID,
@@ -870,7 +870,7 @@ final class WindowTypedNavigationTests: XCTestCase {
                 presentation: presentation,
                 meals: settledMealsState(presentationID: presentationID, from: busy)
             )
-            let settledStore = TestStore(initialState: settled) { WindowFeature() }
+            let settledStore = TestStore(initialState: settled) { WindowRoot() }
             await settledStore.send(.requestDismissPresentation(presentationID))
             await settledStore.receive({ action in
                 guard case let .dismissPresentation(id) = action else { return false }
@@ -894,7 +894,7 @@ final class WindowTypedNavigationTests: XCTestCase {
             }
             await settledStore.finish()
 
-            let pathStore = TestStore(initialState: settled) { WindowFeature() }
+            let pathStore = TestStore(initialState: settled) { WindowRoot() }
             await pathStore.send(.requestPathChange(change))
             await pathStore.receive({ action in
                 if case .applyPathChange = action { return true } else { return false }
@@ -910,19 +910,19 @@ final class WindowTypedNavigationTests: XCTestCase {
         let presentationID = UUID()
         let ctx = context(presentationID: presentationID)
         let presentation = WindowPresentation.meals(context: ctx)
-        var meals = MealsFlowFeature.State(context: mealsCaptureContext(presentationID: presentationID))
+        var meals = MealFlow.State(context: mealsCaptureContext(presentationID: presentationID))
         // A dirty editor keeps its own discard confirmation in the view. The
         // window must not turn that into a permanent navigation rejection.
         meals.hasDirtyEditor = true
         XCTAssertFalse(meals.isWriteInFlight)
-        let store = TestStore(initialState: WindowFeature.State(
+        let store = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
             presentation: presentation,
             meals: meals
         )) {
-            WindowFeature()
+            WindowRoot()
         }
         await store.send(.requestDismissPresentation(presentationID))
         await store.receive({ action in
@@ -938,13 +938,13 @@ final class WindowTypedNavigationTests: XCTestCase {
     // MARK: - Library management Meals hub (single active NavigationStack)
 
     func testLibraryMealsHubOpenAndBackThroughTypedParentPath() async {
-        let store = TestStore(initialState: WindowFeature.State(
+        let store = TestStore(initialState: WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
             selectedTab: .library
         )) {
-            WindowFeature()
+            WindowRoot()
         }
         let back = WindowPathChange(
             tab: .library,
@@ -973,7 +973,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         let presentationID = UUID()
         let busyMeals = mealsState(presentationID: presentationID, busy: .detailLogging)
         XCTAssertTrue(busyMeals.isWriteInFlight)
-        var initial = WindowFeature.State(
+        var initial = WindowRoot.State(
             sessionGeneration: generation,
             today: today,
             sessionAccountID: accountID,
@@ -982,7 +982,7 @@ final class WindowTypedNavigationTests: XCTestCase {
         )
         initial.libraryHubPath = [.meals]
         let store = TestStore(initialState: initial) {
-            WindowFeature()
+            WindowRoot()
         }
         let back = WindowPathChange(
             tab: .library,

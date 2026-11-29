@@ -22,7 +22,7 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
         }
     }
 
-    public func fetchDiary(for date: LocalDiaryDate) async throws -> DiaryDay {
+    public func fetchDiary(for date: LocalDiaryDate) async throws -> DiaryDaySnapshot {
         // Distinguishes a task already cancelled at entry (before the async-let
         // children start) from cancellation arriving during the awaits.
         if Task.isCancelled {
@@ -47,7 +47,7 @@ public struct CalCoDiaryServiceAdapter: DiaryServicing {
 
         do {
             let (logs, goal) = try await (logsRequest, goalRequest)
-            return DiaryDay(
+            return DiaryDaySnapshot(
                 date: date,
                 logs: logs.map(CalCoStoreMapping.diaryLog(from:)),
                 goal: CalCoStoreMapping.diaryGoal(from: goal),

@@ -16,7 +16,7 @@ generated-symbol references; `Clocks` 1.1.1 is linked only to the unit-test targ
 UI uses native SwiftUI styling with Apple-default appearance and English-only
 copy.
 
-The TCA migration is complete: one production `AppFeature`/`WindowFeature`
+The TCA migration is complete: one production `AppRoot`/`WindowRoot`
 store owns the signed-in shell, typed Window tabs/destinations/presentations,
 and all feature children. No legacy VMs, bridges, coordinator, or QA ownership
 flags remain; production Diary is the default TCA screen. See
@@ -260,13 +260,16 @@ no team.
 | :--- | :--- | :--- |
 | `App/CalCoApp.swift` | scaffold (reserved) | The only `@main` entry point |
 | `App/` (other files) | app implementor | Navigation, feature sheets, session-scoped wiring |
-| `API/`, `Data/`, `Store/`, `Features/` | shared feature implementation | Network, models, adapters, state, views |
-| `Features/Library/` | feature implementation | Custom-food list/editor/detail, ad-hoc logging, save-and-log |
-| `Features/Meals/` | feature implementation | Meal list/editor/detail/flow and portion logging |
-| `Features/NutritionDetails/` | feature implementation | Selected-day nutrient report |
-| `Features/Assistant/` | feature implementation | Server-gated, text-only reviewed AI drafting |
-| `Features/AccountSettings/` | feature implementation | Personal API-key list/create/revoke and one-time secret flow |
-| `Components/`, `Views/` | shared | Reusable UI |
+| `Api/`, `Data/`, `Store/` | shared implementation | Network, models, service adapters |
+| `Page/` | screens | A page's TCA reducer and SwiftUI content together |
+| `Page/CustomFood/`, `Page/Library.swift` | screens | Custom-food creation, listing and detail |
+| `Page/Food/`, `Page/FoodLog/` | screens | Search, food detail, log creation and editing |
+| `Page/Diary/`, `Page/Meal/` | screens | Diary, preferences and meal management |
+| `Page/NutritionDetails.swift` | screen | Selected-day nutrient report |
+| `Page/Settings/` | screens | Personal API keys and one-time secret flow |
+| `Component/` | shared | Stateful forms, nested reducers and reviewed AI drafting |
+| `View/` | shared | Domain-specific presentation |
+| `Lib/` | shared | Formatting, JSON coding and platform utilities |
 | `Resources/` | scaffold | `Localizable.xcstrings` |
 | `Tests/` | shared | Unit tests |
 | `Config/` | scaffold | xcconfigs and Info.plists |
@@ -274,11 +277,24 @@ no team.
 
 **Source discovery is automatic.** Every shared source directory is an Xcode
 *synchronized folder* (`PBXFileSystemSynchronizedRootGroup`): any `.swift` file
-added under `App/`, `API/`, `Data/`, `Store/`, `Features/`, `Components/`,
-`Views/` or `Resources/` is compiled into the `CalCo` app target, and anything
+added under `App/`, `Api/`, `Data/`, `Store/`, `Page/`, `Component/`,
+`View/`, `Lib/` or `Resources/` is compiled into the `CalCo` app target, and anything
 under `Tests/` into `CalCoTests`, **without editing `project.pbxproj`**. Nested
 subdirectories are included too. Do not add a second `@main`; keep the app
 entry point in `App/CalCoApp.swift`.
+
+Folder roles and domain vocabulary follow `frontend-web/src/`. Swift source
+basenames must be unique within the app target, so use `FoodShow.swift` and
+`MealShow.swift` rather than two files named `Show.swift`. Do not add `Feature`
+or `View` suffixes to app-owned filenames or type names.
+
+A page or stateful component keeps its reducer and rendering in the same file.
+For example, `Page/Food/FoodShow.swift` declares `@Reducer struct FoodShow`
+and `extension FoodShow { struct Content: View { ... } }`. Hosts render it
+with `FoodShow.Content(store: store)`. Keep supporting types next to their
+owner unless they are genuinely shared; do not split reducer/content pairs
+just because they have different responsibilities. Shared presentation-only
+types can live in `View/`; native app/session composition stays in `App/`.
 
 ## Implemented workflows
 

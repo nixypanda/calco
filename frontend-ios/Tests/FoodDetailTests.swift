@@ -61,8 +61,8 @@ private final class JournalFake: @unchecked Sendable {
         storedEntries[id] = entry
     }
 
-    func client() -> FoodDetailFeature.JournalClient {
-        FoodDetailFeature.JournalClient(
+    func client() -> FoodShow.JournalClient {
+        FoodShow.JournalClient(
             unresolved: { [weak self] accountID, foodID, date in
                 guard let self else { return [] }
                 return self.entries.values.filter {
@@ -203,10 +203,10 @@ private final class DetailServiceFake: @unchecked Sendable {
     var createError: Error?
     var lastUsed: RecentLogItem?
     var requests: [FoodLogCreateRequest] = []
-    var createContexts: [FeatureRequestContext] = []
+    var createContexts: [RequestContext] = []
     var postGate: PostGate?
 
-    func recordCreateContext(_ context: FeatureRequestContext) {
+    func recordCreateContext(_ context: RequestContext) {
         createContexts.append(context)
     }
 
@@ -235,8 +235,8 @@ final class FoodDetailTests: XCTestCase {
     /// Explicit deterministic request/identity fixtures for every load helper.
     private let loadRequestID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     private let presentationID = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
-    private var expectedContext: FeatureRequestContext {
-        FeatureRequestContext(
+    private var expectedContext: RequestContext {
+        RequestContext(
             accountID: accountID, generation: generation, presentationID: presentationID
         )
     }
@@ -263,11 +263,11 @@ final class FoodDetailTests: XCTestCase {
         requestID: UUID? = nil,
         presentationID: UUID? = nil,
         makeID: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
-        initialState: FoodDetailFeature.State? = nil
-    ) -> TestStore<FoodDetailFeature.State, FoodDetailFeature.Action> {
+        initialState: FoodShow.State? = nil
+    ) -> TestStore<FoodShow.State, FoodShow.Action> {
         let resolvedRequestID = requestID ?? self.loadRequestID
         let resolvedPresentationID = presentationID ?? self.presentationID
-        let state = initialState ?? FoodDetailFeature.State(
+        let state = initialState ?? FoodShow.State(
             foodID: foodID,
             date: date,
             slot: slot,
@@ -279,9 +279,9 @@ final class FoodDetailTests: XCTestCase {
         let units = service.units
         let lastUsedItem = service.lastUsed
         return TestStore(initialState: state) {
-            FoodDetailFeature()
+            FoodShow()
         } withDependencies: {
-            $0.foodDetailClient = FoodDetailFeature.Client(
+            $0.foodDetailClient = FoodShow.Client(
                 fetchFood: { _, _ in try await service.fetch() },
                 fetchUnits: { _ in units },
                 lastUsed: { _, _, _, _ in lastUsedItem },
@@ -299,19 +299,19 @@ final class FoodDetailTests: XCTestCase {
 
     /// Plain helper from explicit fixtures: no post-action store introspection.
     private func load(
-        _ store: TestStore<FoodDetailFeature.State, FoodDetailFeature.Action>,
+        _ store: TestStore<FoodShow.State, FoodShow.Action>,
         service: DetailServiceFake,
         lastUsed: RecentLogItem? = nil,
         requestID: UUID? = nil,
         slot: MealSlot? = nil
     ) async throws {
         let expectedRequestID = requestID ?? self.loadRequestID
-        let expectedContext = FeatureRequestContext(
+        let expectedContext = RequestContext(
             accountID: self.accountID,
             generation: self.generation,
             presentationID: self.presentationID
         )
-        await store.send(FoodDetailFeature.Action.load) {
+        await store.send(FoodShow.Action.load) {
             $0.load = .loading
             $0.loadedFood = nil
             $0.lastUsedNotice = nil
@@ -328,7 +328,7 @@ final class FoodDetailTests: XCTestCase {
         await store.receive(.loadCompleted(
             requestID: expectedRequestID,
             context: expectedContext,
-            result: .success(FoodDetailFeature.LoadPayload(
+            result: .success(FoodShow.LoadPayload(
                 food: service.food,
                 units: service.units
             ))
@@ -352,12 +352,12 @@ final class FoodDetailTests: XCTestCase {
     /// Explicit submit-start state diff from known fixtures (idempotency key,
     /// request ID and captured timezone). No after-action store introspection.
     private func sendSubmit(
-        _ store: TestStore<FoodDetailFeature.State, FoodDetailFeature.Action>,
+        _ store: TestStore<FoodShow.State, FoodShow.Action>,
         attemptID: String,
         requestID: UUID,
         timeZone: String = "America/New_York"
     ) async {
-        await store.send(FoodDetailFeature.Action.submit) {
+        await store.send(FoodShow.Action.submit) {
             $0.hasAttemptedSubmission = true
             $0.frozenTimeZone = timeZone
             $0.newSubmissionConfirmationID = nil
@@ -373,11 +373,11 @@ final class FoodDetailTests: XCTestCase {
     /// the single UI delegate, if any. All expected rows are predicted from the
     /// captured attempt + known server outcome, never from a post-action read.
     private func drainWrite(
-        _ store: TestStore<FoodDetailFeature.State, FoodDetailFeature.Action>,
+        _ store: TestStore<FoodShow.State, FoodShow.Action>,
         journal: JournalFake,
         requestID: UUID,
         outcome: FoodDetailSettlement.Outcome,
-        context: FeatureRequestContext,
+        context: RequestContext,
         expectLogged: Bool = false,
         expectExpiry: Bool = false,
         betweenSettlementAndDelegate: (() async -> Void)? = nil
@@ -671,11 +671,11 @@ final class FoodDetailTests: XCTestCase {
         service.foodError = FoodDetailServiceError.failed("boom")
         let store = makeStore(service: service, journal: JournalFake())
         let requestID = self.loadRequestID
-        let expectedContext = FeatureRequestContext(
+        let expectedContext = RequestContext(
             accountID: self.accountID, generation: self.generation,
             presentationID: self.presentationID
         )
-        await store.send(FoodDetailFeature.Action.load) {
+        await store.send(FoodShow.Action.load) {
             $0.load = .loading
             $0.loadedFood = nil
             $0.lastUsedNotice = nil
@@ -704,11 +704,11 @@ final class FoodDetailTests: XCTestCase {
         service.foodError = FoodDetailServiceError.unauthorized
         let store = makeStore(service: service, journal: JournalFake())
         let requestID = self.loadRequestID
-        let expectedContext = FeatureRequestContext(
+        let expectedContext = RequestContext(
             accountID: self.accountID, generation: self.generation,
             presentationID: self.presentationID
         )
-        await store.send(FoodDetailFeature.Action.load) {
+        await store.send(FoodShow.Action.load) {
             $0.load = .loading
             $0.loadedFood = nil
             $0.lastUsedNotice = nil
@@ -747,7 +747,7 @@ final class FoodDetailTests: XCTestCase {
             $0.submit = .idle
             $0.amount = "   "
         }
-        await store.send(FoodDetailFeature.Action.submit) {
+        await store.send(FoodShow.Action.submit) {
             $0.submit = .failed(validateLogAmount("   ")?.message ?? "")
         }
         if case .failed = store.state.submit {} else { return XCTFail("Expected failed submit") }
@@ -873,7 +873,7 @@ final class FoodDetailTests: XCTestCase {
     /// first submit and frozen-journal retry, and clear on every settled outcome
     /// so the user is never stranded on a screen without a Back affordance.
     func testBusyFlagCoversSubmitAndRetryButNotSettled() {
-        var state = FoodDetailFeature.State(
+        var state = FoodShow.State(
             foodID: "food-1", date: date, generation: generation, accountID: accountID
         )
         XCTAssertFalse(state.isBusy)
@@ -962,8 +962,8 @@ final class FoodDetailTests: XCTestCase {
         // the view's dismissal predicate must stay latched until settlement.
         XCTAssertTrue(store.state.isBusy)
         XCTAssertEqual(store.state.activeWriteRequestID, requestID)
-        await store.send(FoodDetailFeature.Action.submit)
-        await store.send(FoodDetailFeature.Action.submit)
+        await store.send(FoodShow.Action.submit)
+        await store.send(FoodShow.Action.submit)
         // Predict the terminal journal row from the captured in-flight fixture;
         // the POST is still held, so no post-action state is used as an oracle.
         let inFlightEntry = try XCTUnwrap(journal.entries["key-1"])
@@ -1006,7 +1006,7 @@ final class FoodDetailTests: XCTestCase {
             ),
             context: self.expectedContext, expectLogged: true
         )
-        await store.send(FoodDetailFeature.Action.submit)
+        await store.send(FoodShow.Action.submit)
         XCTAssertEqual(service.requests.count, 1)
         XCTAssertTrue(store.state.didSubmitSuccessfully)
     }
@@ -1072,7 +1072,7 @@ final class FoodDetailTests: XCTestCase {
         expectedTerminal.body = nil
         expectedTerminal.lastStatus = 201
         expectedTerminal.lastMessage = nil
-        await store.send(FoodDetailFeature.Action.retryPending(id: "key-1")) {
+        await store.send(FoodShow.Action.retryPending(id: "key-1")) {
             $0.newSubmissionConfirmationID = nil
             $0.recovery = .retrying("key-1")
             $0.activeWriteRequestID = requestID
@@ -1242,19 +1242,19 @@ final class FoodDetailTests: XCTestCase {
         food: FoodDetail = FoodDetail(id: "food-1", name: "Durable"),
         journalStore: LogSubmissionStore,
         accountID: String = "account-a"
-    ) -> TestStore<FoodDetailFeature.State, FoodDetailFeature.Action> {
+    ) -> TestStore<FoodShow.State, FoodShow.Action> {
         let service = DetailServiceFake()
         service.food = food
         let units = service.units
         return TestStore(
-            initialState: FoodDetailFeature.State(
+            initialState: FoodShow.State(
                 foodID: food.id, date: date, slot: .lunch,
                 generation: generation, accountID: accountID, baseURL: baseURL
             )
         ) {
-            FoodDetailFeature()
+            FoodShow()
         } withDependencies: {
-            $0.foodDetailClient = FoodDetailFeature.Client(
+            $0.foodDetailClient = FoodShow.Client(
                 fetchFood: { _, _ in try await service.fetch() },
                 fetchUnits: { _ in units },
                 lastUsed: { _, _, _, _ in nil },
@@ -1276,7 +1276,7 @@ final class FoodDetailTests: XCTestCase {
         XCTAssertNotNil(seeded.body)
         XCTAssertEqual(seeded.state, .uncertain)
         let feature = durableStore(journalStore: store)
-        await feature.send(FoodDetailFeature.Action.refreshRecoveryEntries) {
+        await feature.send(FoodShow.Action.refreshRecoveryEntries) {
             $0.pending = [seeded]
             $0.visiblePending = [seeded]
             $0.lastPendingIDs = [seeded.id]
@@ -1345,7 +1345,7 @@ final class FoodDetailTests: XCTestCase {
             idempotencyKey: "missing-id", body: Data("{}".utf8), baseURLString: "",
             state: .uncertain, createdAt: Date(), updatedAt: Date()
         )
-        var initial = FoodDetailFeature.State(
+        var initial = FoodShow.State(
             foodID: "food-1", date: date, slot: .lunch,
             generation: generation, accountID: accountID, baseURL: baseURL
         )
@@ -1374,15 +1374,15 @@ final class FoodDetailTests: XCTestCase {
     /// Minimal parent with an optional child. Removing the child cancels its
     /// scope, but the write effect must still settle the frozen journal against
     /// the ORIGINAL account.
-    fileprivate struct ParentFeature: Reducer {
+    fileprivate struct Parent: Reducer {
         @ObservableState
         struct State: Equatable {
-            var child: FoodDetailFeature.State?
+            var child: FoodShow.State?
         }
 
         @CasePathable
         enum Action: Equatable, Sendable {
-            case child(FoodDetailFeature.Action)
+            case child(FoodShow.Action)
             case childRemoved
         }
 
@@ -1402,7 +1402,7 @@ final class FoodDetailTests: XCTestCase {
                 }
             }
             .ifLet(\.child, action: \.child) {
-                FoodDetailFeature()
+                FoodShow()
             }
         }
     }
@@ -1422,7 +1422,7 @@ final class FoodDetailTests: XCTestCase {
         let presentationID = self.presentationID
         let food = FoodDetail(id: "food-1", name: "Food", defaultQuantity: "100", defaultUnit: "g")
         let units = [FoodUnit(code: "g", name: "Gram")]
-        var child = FoodDetailFeature.State(
+        var child = FoodShow.State(
             foodID: "food-1", date: date, slot: nil,
             generation: generation, accountID: accountID,
             presentationID: presentationID, baseURL: baseURL
@@ -1434,11 +1434,11 @@ final class FoodDetailTests: XCTestCase {
         child.unit = "g"
 
         let store = TestStore(
-            initialState: ParentFeature.State(child: child)
+            initialState: Parent.State(child: child)
         ) {
-            ParentFeature()
+            Parent()
         } withDependencies: {
-            $0.foodDetailClient = FoodDetailFeature.Client(
+            $0.foodDetailClient = FoodShow.Client(
                 fetchFood: { _, _ in food },
                 fetchUnits: { _ in units },
                 lastUsed: { _, _, _, _ in nil },
@@ -1453,7 +1453,7 @@ final class FoodDetailTests: XCTestCase {
             $0.uuid = .constant(requestID)
         }
 
-        await store.send(ParentFeature.Action.child(.submit)) {
+        await store.send(Parent.Action.child(.submit)) {
             guard var child = $0.child else {
                 XCTFail("Expected an attached child")
                 return
@@ -1468,7 +1468,7 @@ final class FoodDetailTests: XCTestCase {
         await gate.entered()
         let inFlightAttempt = try XCTUnwrap(journal.reserved["key-1"])
 
-        await store.send(ParentFeature.Action.childRemoved) {
+        await store.send(Parent.Action.childRemoved) {
             $0.child = nil
         }
         XCTAssertNil(store.state.child)

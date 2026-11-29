@@ -1188,7 +1188,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Add Food did not open the shared Search screen."
         )
         // Mirrors the app's own `LocalDiaryDate.diaryDisplayTitle()` used by
-        // `SearchScreenView.contextSubtitle`: a gregorian calendar formatted
+        // `FoodSearch.Content.contextSubtitle`: a gregorian calendar formatted
         // with wide weekday, wide month, default day and the current locale.
         // That contract renders e.g. "Wednesday, 25 November · Breakfast";
         // a fixed `EEEE, MMMM d` formatter reverses day/month for this locale.
@@ -2899,7 +2899,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     /// The fixture's code `g` is displayed as the exact name `Gram`. Both
-    /// FoodDetailView and shared LogFormView render Text(unit.name), tagged by
+    /// FoodDetailView and shared FoodLogForm render Text(unit.name), tagged by
     /// unit.code. Select the real menu option, then verify its semantic token;
     /// the authoritative POST unit is still asserted as exactly `g` separately.
     private func selectFanoutGramUnit() throws {
@@ -3794,7 +3794,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "The Meals root Add control is not reachable after delete.")
         captureVisual("meals-library-root")
 
-        // LibraryHub embeds MealsFlowFeatureView with showsClose=false, so there
+        // LibraryHub embeds MealFlow.Content with showsClose=false, so there
         // is no `meals.close` button. Leave the nested flow through its real
         // Back bar and require exactly one hittable candidate — runtime proof
         // that no duplicate bar was silently picked by index.
@@ -4273,7 +4273,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
         try tapFanoutButton("library.editor.save")
 
-        // Production `LibraryFeature.foodSaved` clears the detail and refreshes
+        // Production `Library.foodSaved` clears the detail and refreshes
         // the list, so the real post-Save surface is the renamed row on Foods.
         let editedRowPredicate = NSPredicate(
             format: "identifier BEGINSWITH %@ AND label ==[c] %@",

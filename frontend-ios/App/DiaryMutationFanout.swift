@@ -10,7 +10,7 @@ import Foundation
 public struct DiaryMutationFanoutPlan: Sendable {
     public let generation: UInt64
     public let affectedDates: [LocalDiaryDate]
-    public let actions: [WindowFeature.Action]
+    public let actions: [WindowRoot.Action]
     public let invalidatesLatestSuggestions: Bool
     public let refreshesVisibleDate: Bool
 
@@ -22,7 +22,7 @@ public struct DiaryMutationFanoutPlan: Sendable {
         // A stale delivery can never refresh or mutate a newer session.
         guard delivery.generation == sessionGeneration else { return nil }
 
-        var actions: [WindowFeature.Action] = []
+        var actions: [WindowRoot.Action] = []
 
         if let editor = delivery.editor {
             // Retire any in-flight read for the affected date before local apply
