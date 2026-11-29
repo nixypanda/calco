@@ -116,10 +116,10 @@ public struct DiaryDaySnapshot: Equatable, Sendable {
     }
 }
 
-public struct DiarySection: Equatable, Identifiable, Sendable {
-    public let id: String
-    public let slot: MealSlot?
-    public let logs: [DiaryLog]
+struct DiarySection: Equatable, Identifiable, Sendable {
+    let id: String
+    let slot: MealSlot?
+    let logs: [DiaryLog]
 }
 
 /// One previously logged slot returned by `/api/logs/latest-slots`. The
@@ -176,7 +176,7 @@ public enum DiaryServiceError: Error, Equatable, Sendable {
     case unknown
 }
 
-public protocol DiaryServicing: Sendable {
+protocol DiaryServicing: Sendable {
     func fetchDiary(for date: LocalDiaryDate) async throws -> DiaryDaySnapshot
 
     // Log editing. Default implementations keep simpler fakes source-compatible;
@@ -193,7 +193,7 @@ public protocol DiaryServicing: Sendable {
     ) async throws -> [DiaryLatestSlot]
 }
 
-public extension DiaryServicing {
+extension DiaryServicing {
     func fetchUnits() async throws -> [FoodUnit] {
         []
     }
@@ -214,14 +214,14 @@ public extension DiaryServicing {
     }
 }
 
-public func isUnauthorizedDiaryError(_ error: Error) -> Bool {
+func isUnauthorizedDiaryError(_ error: Error) -> Bool {
     if let serviceError = error as? DiaryServiceError {
         return serviceError == .unauthorized
     }
     return (error as NSError).code == 401
 }
 
-public func isCancelledDiaryError(_ error: Error) -> Bool {
+func isCancelledDiaryError(_ error: Error) -> Bool {
     if let serviceError = error as? DiaryServiceError {
         return serviceError == .cancelled
     }
@@ -235,7 +235,7 @@ public func isCancelledDiaryError(_ error: Error) -> Bool {
     return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
 }
 
-public func diaryErrorMessage(_ error: Error) -> String {
+func diaryErrorMessage(_ error: Error) -> String {
     let generic = String(localized: "diary.error.generic")
     if let serviceError = error as? DiaryServiceError {
         switch serviceError {
@@ -279,8 +279,8 @@ public func diaryErrorMessage(_ error: Error) -> String {
     return generic
 }
 
-public enum DiaryValueFormat {
-    public static func amount(_ value: Double) -> String {
+enum DiaryValueFormat {
+    static func amount(_ value: Double) -> String {
         guard value.isFinite else { return "—" }
         let rounded = value.rounded()
         guard rounded != 0 else { return "0" }
@@ -296,13 +296,13 @@ public enum DiaryMacroDisplayMode: String, Equatable, Sendable {
     case percent
 }
 
-public enum DiaryMacroKind: String, Sendable {
+enum DiaryMacroKind: String, Sendable {
     case protein
     case carbs
     case fat
 
     /// Full localized name used in wide layouts and always for VoiceOver.
-    public var fullLabel: String {
+    var fullLabel: String {
         switch self {
         case .protein: String(localized: "diary.macro.protein")
         case .carbs: String(localized: "diary.macro.carbs")
@@ -312,7 +312,7 @@ public enum DiaryMacroKind: String, Sendable {
 
     /// VoiceOver label that always includes both the full nutrient name and
     /// the displayed value, even when the visual column uses a short glyph.
-    public func voiceOverLabel(
+    func voiceOverLabel(
         progress: DiaryGoalProgress,
         mode: DiaryMacroDisplayMode,
     ) -> String {
@@ -354,8 +354,8 @@ public struct DiaryMutationNotice: Equatable, Sendable {
     }
 }
 
-public enum DiaryMacroDisplay {
-    public static func text(for progress: DiaryGoalProgress, mode: DiaryMacroDisplayMode) -> String {
+enum DiaryMacroDisplay {
+    static func text(for progress: DiaryGoalProgress, mode: DiaryMacroDisplayMode) -> String {
         switch mode {
         case .grams:
             return "\(progress.summary) g"
@@ -366,27 +366,27 @@ public enum DiaryMacroDisplay {
     }
 }
 
-public struct DiaryGoalProgress: Equatable, Sendable {
-    public let current: Double
-    public let target: Double
-    public var hasTarget: Bool {
+struct DiaryGoalProgress: Equatable, Sendable {
+    let current: Double
+    let target: Double
+    var hasTarget: Bool {
         target.isFinite && target > 0
     }
 
-    public var currentText: String {
+    var currentText: String {
         DiaryValueFormat.amount(current)
     }
 
-    public var targetText: String? {
+    var targetText: String? {
         hasTarget ? DiaryValueFormat.amount(target) : nil
     }
 
-    public var summary: String {
+    var summary: String {
         guard let targetText else { return currentText }
         return "\(currentText) / \(targetText)"
     }
 
-    public var fraction: Double? {
+    var fraction: Double? {
         guard current.isFinite, hasTarget else { return nil }
         return min(max(current / target, 0), 1)
     }
@@ -447,8 +447,8 @@ extension LocalDiaryDate: Comparable {
 // Date-only values are represented at local noon so daylight-saving transitions
 // cannot shift the day when a `DatePicker` hands a `Date` back.
 
-public enum DiaryDateConversion {
-    public static func date(from day: LocalDiaryDate, calendar: Calendar = diaryCalendar) -> Date? {
+enum DiaryDateConversion {
+    static func date(from day: LocalDiaryDate, calendar: Calendar = diaryCalendar) -> Date? {
         let components = DateComponents(
             calendar: calendar,
             timeZone: calendar.timeZone,
@@ -460,7 +460,7 @@ public enum DiaryDateConversion {
         return components.date
     }
 
-    public static func day(from date: Date, calendar: Calendar = diaryCalendar) -> LocalDiaryDate? {
+    static func day(from date: Date, calendar: Calendar = diaryCalendar) -> LocalDiaryDate? {
         let components = calendar.dateComponents([.year, .month, .day], from: date)
         guard let year = components.year, let month = components.month, let day = components.day else {
             return nil
@@ -468,15 +468,15 @@ public enum DiaryDateConversion {
         return LocalDiaryDate(year: year, month: month, day: day)
     }
 
-    public static var diaryCalendar: Calendar {
+    static var diaryCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
         return calendar
     }
 }
 
-public enum DiaryLabels {
-    public static func mealSlotName(_ slot: MealSlot) -> String {
+enum DiaryLabels {
+    static func mealSlotName(_ slot: MealSlot) -> String {
         switch slot {
         case .breakfast: String(localized: "foodDetail.mealSlot.breakfast")
         case .lunch: String(localized: "foodDetail.mealSlot.lunch")
@@ -486,7 +486,7 @@ public enum DiaryLabels {
         }
     }
 
-    public static func addFood(for slot: MealSlot) -> String {
+    static func addFood(for slot: MealSlot) -> String {
         "\(String(localized: "diary.addFood")), \(mealSlotName(slot))"
     }
 }

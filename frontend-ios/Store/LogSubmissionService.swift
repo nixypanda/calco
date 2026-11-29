@@ -41,39 +41,29 @@ public enum LogSubmissionServiceResult: Equatable, Sendable {
 /// Ordinary session context used to cancel a normal submission when the
 /// signed-in account/generation changes mid-flight. It carries no profile
 /// binding and is never sent as a header.
-public struct LogSubmissionSessionContext: Equatable, Sendable {
-    public let accountID: String
-    public let generation: UInt64
-    public let baseURL: URL
-
-    public init(accountID: String, generation: UInt64, baseURL: URL) {
-        self.accountID = accountID
-        self.generation = generation
-        self.baseURL = baseURL
-    }
+struct LogSubmissionSessionContext: Equatable, Sendable {
+    let accountID: String
+    let generation: UInt64
+    let baseURL: URL
 }
 
-public typealias LogSubmissionSessionContextProvider =
+typealias LogSubmissionSessionContextProvider =
     @MainActor () -> LogSubmissionSessionContext?
 
-public enum LogSubmissionSendError: Error, Equatable, Sendable {
+enum LogSubmissionSendError: Error, Equatable, Sendable {
     case unauthorized
     case failed(String)
     case uncertain(String)
 }
 
-public protocol LogSubmissionSending: Sendable {
+protocol LogSubmissionSending: Sendable {
     func send(_ request: LogSubmissionRequest) async throws -> [FoodLog]
 }
 
-public struct CalCoLogSubmissionSender: LogSubmissionSending {
-    public let client: CalCoAPIClient
+struct CalCoLogSubmissionSender: LogSubmissionSending {
+    let client: CalCoAPIClient
 
-    public init(client: CalCoAPIClient) {
-        self.client = client
-    }
-
-    public func send(_ request: LogSubmissionRequest) async throws -> [FoodLog] {
+    func send(_ request: LogSubmissionRequest) async throws -> [FoodLog] {
         do {
             let response = try await client.createSubmissionRaw(request)
             return response.logs
@@ -84,7 +74,7 @@ public struct CalCoLogSubmissionSender: LogSubmissionSending {
         }
     }
 
-    public static func map(_ error: CalCoAPIError) -> LogSubmissionSendError {
+    static func map(_ error: CalCoAPIError) -> LogSubmissionSendError {
         switch error {
         case .unauthorized:
             .unauthorized
@@ -123,11 +113,11 @@ public struct CalCoLogSubmissionSender: LogSubmissionSending {
 }
 
 @MainActor
-public final class LogSubmissionService {
+final class LogSubmissionService {
     private let sender: any LogSubmissionSending
     private let sessionContextProvider: LogSubmissionSessionContextProvider?
 
-    public init(
+    init(
         sender: any LogSubmissionSending,
         sessionContextProvider: LogSubmissionSessionContextProvider? = nil,
     ) {
@@ -138,7 +128,7 @@ public final class LogSubmissionService {
     /// Sends one user-initiated submission. `baseURL` is retained for source
     /// compatibility with older call sites; the client owns the configured
     /// origin and no request is bound to a saved server.
-    public func submit(
+    func submit(
         accountID: String,
         summary _: String,
         drafts: [LogSubmissionDraft],
@@ -217,8 +207,8 @@ public final class LogSubmissionService {
     }
 }
 
-public enum LogSubmissionSummary {
-    public static func text(for _: [LogSubmissionDraft], names: [String]) -> String {
+enum LogSubmissionSummary {
+    static func text(for _: [LogSubmissionDraft], names: [String]) -> String {
         guard let first = names.first, !first.isEmpty else {
             return String(localized: "search.quickAdd")
         }

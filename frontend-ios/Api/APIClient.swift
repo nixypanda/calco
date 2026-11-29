@@ -22,17 +22,12 @@ public struct CalCoAPIConfiguration: Equatable, Sendable {
     }
 }
 
-public struct APIErrorPayload: Decodable, Equatable, Sendable {
-    public let code: String
-    public let message: String
-
-    public init(code: String, message: String) {
-        self.code = code
-        self.message = message
-    }
+struct APIErrorPayload: Decodable, Equatable, Sendable {
+    let code: String
+    let message: String
 }
 
-public enum CalCoAPIError: Error, Equatable, Sendable {
+enum CalCoAPIError: Error, Equatable, Sendable {
     case invalidURL
     case invalidResponse
     case timeout
@@ -44,18 +39,18 @@ public enum CalCoAPIError: Error, Equatable, Sendable {
     case decoding(String)
     case encoding(String)
 
-    public var isUnauthorized: Bool {
+    var isUnauthorized: Bool {
         if case .unauthorized = self {
             return true
         }
         return false
     }
 
-    public var isInvalidCredentials: Bool {
+    var isInvalidCredentials: Bool {
         isUnauthorized && payload?.code == "invalid_credentials"
     }
 
-    public var payload: APIErrorPayload? {
+    var payload: APIErrorPayload? {
         switch self {
         case let .unauthorized(payload):
             payload
@@ -66,7 +61,7 @@ public enum CalCoAPIError: Error, Equatable, Sendable {
         }
     }
 
-    public var statusCode: Int? {
+    var statusCode: Int? {
         switch self {
         case .unauthorized:
             401

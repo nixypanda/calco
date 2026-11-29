@@ -165,8 +165,8 @@ public struct Meal: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-public struct MealListResponse: Codable, Equatable, Sendable {
-    public let items: [Meal]
+struct MealListResponse: Codable, Equatable, Sendable {
+    let items: [Meal]
 }
 
 public struct MealNutritionResponse: Codable, Equatable, Sendable {
@@ -263,18 +263,18 @@ public struct MealWriteRequest: Codable, Equatable, Sendable {
     }
 }
 
-public enum MealQuantityRules {
+enum MealQuantityRules {
     /// Units the backend's meal calculation can convert to grams for portions.
-    public static let massUnitCodes: Set<String> = ["g", "kg", "mg", "ug"]
+    static let massUnitCodes: Set<String> = ["g", "kg", "mg", "ug"]
 
-    public static func isMassUnit(_ code: String) -> Bool {
+    static func isMassUnit(_ code: String) -> Bool {
         massUnitCodes.contains(code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
 
     /// Returns a backend-safe decimal string, or nil when the value is not a
     /// finite positive plain decimal. Scientific notation, signs, comma
     /// decimals, zero, and negatives are rejected before a request is built.
-    public static func normalizedPositiveDecimal(_ raw: String) -> String? {
+    static func normalizedPositiveDecimal(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 32 else { return nil }
         let pattern = #"^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$"#
@@ -293,20 +293,20 @@ public enum MealQuantityRules {
         return normalized
     }
 
-    public static func massUnits(from units: [ProductUnit]) -> [ProductUnit] {
+    static func massUnits(from units: [ProductUnit]) -> [ProductUnit] {
         let mass = units.filter { $0.kind == "mass" || isMassUnit($0.code) }
         return mass.isEmpty ? [ProductUnit(code: "g", name: "Gram", kind: "mass")] : mass
     }
 
     /// Units used by the editor. The server list is preferred, with a safe gram
     /// fallback so a failed unit fetch cannot create a blank picker.
-    public static func editorUnits(from units: [ProductUnit]) -> [ProductUnit] {
+    static func editorUnits(from units: [ProductUnit]) -> [ProductUnit] {
         units.isEmpty ? [ProductUnit(code: "g", name: "Gram", kind: "mass")] : units
     }
 
     /// Preserve an existing meal unit that the current server unit list does not
     /// contain, so editing does not silently rewrite the value.
-    public static func merging(_ unit: String?, into units: [ProductUnit]) -> [ProductUnit] {
+    static func merging(_ unit: String?, into units: [ProductUnit]) -> [ProductUnit] {
         guard let unit else { return units }
         let trimmed = unit.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !units.contains(where: { $0.code == trimmed }) else {

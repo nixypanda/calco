@@ -188,6 +188,18 @@ methods. The scan remains advisory; remaining findings are not a deletion list.
 This cleanup passed **225/225 retained unit tests on each of iOS Simulator and
 native macOS**, with no failures or skips; UI acceptance was not rerun.
 
+The subsequent **2026-11-29 access-scope cleanup** resolves all 222 remaining
+redundant-public findings, including dependent declarations exposed by rescanning.
+The fresh merged scan now reports **142 findings and zero redundant-public
+findings**: 25 unused Swift items, 93 localization candidates, 19 test-only
+declarations, and 5 write-only fields. Only visibility and equivalent synthesized
+memberwise initializers changed; tests, localization, and wire contracts are intact.
+Formatting, SwiftLint, 47 helper tests, both platform builds, and **225/225 unit
+tests per platform** passed (0 failures/skips). UI acceptance and Release builds
+were not rerun. Unit result bundles are under `build/outskirts/`:
+`access-units-ios-20261129-185206.xcresult` and
+`access-units-macos-20261129-185206.xcresult`.
+
 ### Initial SwiftLint default-rule audit (2026-11-29)
 
 SwiftLint 0.65.1 reported **569 findings across 86 files**: 477 warnings and

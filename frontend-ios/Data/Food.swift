@@ -24,8 +24,8 @@ public struct ProductUnit: Codable, Equatable, Hashable, Identifiable, Sendable 
     }
 }
 
-public struct ProductUnitListResponse: Codable, Equatable, Sendable {
-    public let items: [ProductUnit]
+struct ProductUnitListResponse: Codable, Equatable, Sendable {
+    let items: [ProductUnit]
 }
 
 public struct ProductServing: Codable, Equatable, Hashable, Sendable {
@@ -138,6 +138,6 @@ public struct FoodSearchItem: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-public struct FoodSearchResponse: Codable, Equatable, Sendable {
-    public let items: [FoodSearchItem]
+struct FoodSearchResponse: Codable, Equatable, Sendable {
+    let items: [FoodSearchItem]
 }

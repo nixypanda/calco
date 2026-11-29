@@ -15,7 +15,7 @@ public enum FoodDetailLoadFailure: Error, Equatable, Sendable {
 /// Cancellation scope for one logical write. A parent removing the detail
 /// child cancels this ID; terminal journal settlement still completes in the
 /// effect before any UI send is attempted.
-public enum FoodDetailWriteCancelID: Hashable, Sendable {
+enum FoodDetailWriteCancelID: Hashable, Sendable {
     case current
 }
 

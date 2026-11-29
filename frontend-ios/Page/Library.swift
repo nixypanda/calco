@@ -19,7 +19,7 @@ public struct RequestContext: Equatable, Sendable {
     public let presentationID: UUID
 }
 
-public enum RequestContextError: Error, Equatable, Sendable {
+enum RequestContextError: Error, Equatable, Sendable {
     /// The captured owner is no longer current; transport must not be called.
     case stale
 }

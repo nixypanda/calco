@@ -9,18 +9,13 @@ import SwiftUI
 /// while a
 /// login lifecycle is active, and embeds `WindowRoot` while signed in.
 @Reducer
-public struct AppRoot {
-    public struct SignedInState: Equatable {
-        public var user: AuthUser
-        public var window: WindowRoot.State
-
-        public init(user: AuthUser, window: WindowRoot.State) {
-            self.user = user
-            self.window = window
-        }
+struct AppRoot {
+    struct SignedInState: Equatable {
+        var user: AuthUser
+        var window: WindowRoot.State
     }
 
-    public enum Phase: Equatable {
+    enum Phase: Equatable {
         case restoring
         case signedOut(SessionUnavailableReason?, UsersLogin.State)
         case signingIn(UsersLogin.State)
@@ -30,11 +25,11 @@ public struct AppRoot {
     }
 
     @ObservableState
-    public struct State: Equatable {
-        public var phase: Phase
-        public var sessionGeneration: UInt64
+    struct State: Equatable {
+        var phase: Phase
+        var sessionGeneration: UInt64
 
-        public init(
+        init(
             phase: Phase = .restoring,
             sessionGeneration: UInt64 = 0,
         ) {
@@ -42,11 +37,11 @@ public struct AppRoot {
             self.sessionGeneration = sessionGeneration
         }
 
-        public static let initial = State()
+        static let initial = State()
 
         /// Derived storage for TCA composition. Login state lives only inside
         /// `.signedOut` and `.signingIn`; it is never an independent property.
-        public var login: UsersLogin.State? {
+        var login: UsersLogin.State? {
             get {
                 switch phase {
                 case let .signedOut(_, loginState), let .signingIn(loginState):
@@ -72,7 +67,7 @@ public struct AppRoot {
 
         /// Derived storage for TCA composition. Window state lives only inside
         /// `.signedIn`; it is never an independent property.
-        public var window: WindowRoot.State? {
+        var window: WindowRoot.State? {
             get {
                 guard case let .signedIn(signedIn) = phase else { return nil }
                 return signedIn.window
@@ -88,7 +83,7 @@ public struct AppRoot {
         }
     }
 
-    public enum Action: Sendable {
+    enum Action: Sendable {
         case task
         case sessionSnapshot(SessionSnapshot)
         case login(UsersLogin.Action)
@@ -110,9 +105,9 @@ public struct AppRoot {
     @Dependency(\.uuid) private var uuid
     @Dependency(\.apiKeyClient) private var apiKeyClient
 
-    public init() {}
+    init() {}
 
-    public var body: some Reducer<State, Action> {
+    var body: some Reducer<State, Action> {
         Reduce { state, action in
             switch action {
             case .task:

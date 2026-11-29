@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-public enum LogFormValidationError: Equatable, Sendable {
+enum LogFormValidationError: Equatable, Sendable {
     case amountRequired
     case amountInvalid
 }
@@ -20,7 +20,7 @@ func parsePositiveLogAmount(_ raw: String) -> Decimal? {
     return value
 }
 
-public extension LogFormValidationError {
+extension LogFormValidationError {
     var message: String {
         switch self {
         case .amountRequired: String(localized: "foodDetail.error.amountRequired")
@@ -40,7 +40,7 @@ func validateLogAmount(_ amount: String) -> LogFormValidationError? {
     return nil
 }
 
-public enum LogFormField: Hashable, Sendable {
+enum LogFormField: Hashable, Sendable {
     case amount
     case notes
 }

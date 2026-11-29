@@ -72,7 +72,7 @@ public enum MealSlot: String, Codable, CaseIterable, Hashable, Sendable {
 
 // MARK: - Panes and layout
 
-public enum Pane: Equatable, Hashable, Codable, Sendable {
+enum Pane: Equatable, Hashable, Codable, Sendable {
     case diary
     case foodSearch
     case foodDetail(foodID: String)
@@ -80,41 +80,36 @@ public enum Pane: Equatable, Hashable, Codable, Sendable {
     case logEditor(logID: String)
 }
 
-public enum PaneRole: String, Codable, Hashable, Sendable {
+enum PaneRole: String, Codable, Hashable, Sendable {
     case main
     case detail
 }
 
-public struct VisiblePane: Equatable, Hashable, Sendable {
-    public let role: PaneRole
-    public let pane: Pane
-
-    public init(role: PaneRole, pane: Pane) {
-        self.role = role
-        self.pane = pane
-    }
+struct VisiblePane: Equatable, Hashable, Sendable {
+    let role: PaneRole
+    let pane: Pane
 }
 
-public enum PaneLayout: Equatable, Hashable, Sendable {
+enum PaneLayout: Equatable, Hashable, Sendable {
     case compact
     case expanded
 }
 
-public enum PrimarySection: Equatable, Hashable, Sendable {
+enum PrimarySection: Equatable, Hashable, Sendable {
     case diary
     case search
 }
 
 // MARK: - Navigation state
 
-public struct NavigationState: Equatable, Codable, Sendable {
-    public private(set) var selectedDate: LocalDiaryDate
+struct NavigationState: Equatable, Codable, Sendable {
+    private(set) var selectedDate: LocalDiaryDate
 
-    public private(set) var mealSlot: MealSlot?
+    private(set) var mealSlot: MealSlot?
 
     private var panesStorage: [Pane]
 
-    public init(date: LocalDiaryDate, mealSlot: MealSlot? = nil, panes: [Pane] = [.diary]) {
+    init(date: LocalDiaryDate, mealSlot: MealSlot? = nil, panes: [Pane] = [.diary]) {
         selectedDate = date
         self.mealSlot = mealSlot
         panesStorage = Self.normalized(panes)
@@ -130,7 +125,7 @@ public struct NavigationState: Equatable, Codable, Sendable {
         case panes
     }
 
-    public init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         selectedDate = try container.decode(LocalDiaryDate.self, forKey: .selectedDate)
         mealSlot = try container.decodeIfPresent(MealSlot.self, forKey: .mealSlot)
@@ -138,7 +133,7 @@ public struct NavigationState: Equatable, Codable, Sendable {
         panesStorage = Self.normalized(decodedPanes)
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(selectedDate, forKey: .selectedDate)
         try container.encodeIfPresent(mealSlot, forKey: .mealSlot)
@@ -147,33 +142,33 @@ public struct NavigationState: Equatable, Codable, Sendable {
 
     // MARK: Inspection
 
-    public var paneStack: [Pane] {
+    var paneStack: [Pane] {
         panesStorage
     }
 
-    public var activePane: Pane {
+    var activePane: Pane {
         panesStorage.last!
     }
 
-    public var hasDetail: Bool {
+    var hasDetail: Bool {
         panesStorage.count > 1
     }
 
-    public var editingLogID: String? {
+    var editingLogID: String? {
         switch activePane {
         case let .logEditor(logID): logID
         default: nil
         }
     }
 
-    public var primarySection: PrimarySection {
+    var primarySection: PrimarySection {
         switch activePane {
         case .diary, .logEditor: .diary
         case .foodSearch, .foodDetail, .foodLog: .search
         }
     }
 
-    public func visiblePanes(for layout: PaneLayout) -> [VisiblePane] {
+    func visiblePanes(for layout: PaneLayout) -> [VisiblePane] {
         switch layout {
         case .compact:
             return [VisiblePane(role: hasDetail ? .detail : .main, pane: activePane)]
@@ -193,13 +188,13 @@ public struct NavigationState: Equatable, Codable, Sendable {
 
     /// Opens the log editor over the diary without touching the selected date,
     /// so backing out returns to the same day the log was tapped from.
-    public mutating func openLogEditor(logID: String) {
+    mutating func openLogEditor(logID: String) {
         guard activePane != .logEditor(logID: logID) else { return }
         panesStorage = [.diary, .logEditor(logID: logID)]
     }
 
     @discardableResult
-    public mutating func back() -> Bool {
+    mutating func back() -> Bool {
         guard panesStorage.count > 1 else { return false }
         panesStorage.removeLast()
         return true

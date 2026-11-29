@@ -57,10 +57,10 @@ public struct RecentLogItem: Equatable, Identifiable, Sendable {
     }
 }
 
-public struct RecentItemsResponse: Decodable, Equatable, Sendable {
-    public let items: [RecentLogItem]
+struct RecentItemsResponse: Decodable, Equatable, Sendable {
+    let items: [RecentLogItem]
 
-    public init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         items = try container.decode([RecentLogItem].self, forKey: .items)
     }
@@ -124,10 +124,10 @@ public struct LatestSlotLogs: Equatable, Identifiable, Sendable {
     }
 }
 
-public struct LatestSlotsResponse: Decodable, Equatable, Sendable {
-    public let slots: [LatestSlotLogs]
+struct LatestSlotsResponse: Decodable, Equatable, Sendable {
+    let slots: [LatestSlotLogs]
 
-    public init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         slots = try container.decode([LatestSlotLogs].self, forKey: .slots)
     }
@@ -160,8 +160,8 @@ extension LatestSlotLogs: Decodable {
     }
 }
 
-public struct BatchLogResponse: Decodable, Equatable, Sendable {
-    public let items: [FoodLog]
+struct BatchLogResponse: Decodable, Equatable, Sendable {
+    let items: [FoodLog]
 }
 
 public struct LastUsedItemsRequest: Encodable, Equatable, Sendable {
@@ -207,8 +207,8 @@ public struct CategorySuggestion: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-public struct CategorySuggestionResponse: Decodable, Equatable, Sendable {
-    public let items: [CategorySuggestion]
+struct CategorySuggestionResponse: Decodable, Equatable, Sendable {
+    let items: [CategorySuggestion]
 }
 
 public enum BarcodeLookupOrigin: String, Decodable, Equatable, Sendable {

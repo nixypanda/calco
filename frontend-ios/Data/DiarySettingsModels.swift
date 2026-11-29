@@ -2,7 +2,7 @@
 
 import Foundation
 
-public enum DiarySettingsServiceError: Error, Equatable, Sendable {
+enum DiarySettingsServiceError: Error, Equatable, Sendable {
     case unauthorized
     case networkUnavailable
     /// A transport/server outcome that may or may not have applied.
@@ -22,7 +22,7 @@ public protocol DiarySettingsServicing: Sendable {
     func updateDiaryPreferences(_ preferences: DiaryPreferences) async throws -> DiaryPreferences
 }
 
-public func isUnauthorizedDiarySettingsError(_ error: Error) -> Bool {
+func isUnauthorizedDiarySettingsError(_ error: Error) -> Bool {
     if let serviceError = error as? DiarySettingsServiceError {
         return serviceError == .unauthorized
     }
@@ -31,7 +31,7 @@ public func isUnauthorizedDiarySettingsError(_ error: Error) -> Bool {
 
 /// A failed PUT that may still have reached the server. Definitive rejections
 /// and auth failures are excluded; callers should reconcile ambiguous writes.
-public func isAmbiguousDiarySettingsError(_ error: Error) -> Bool {
+func isAmbiguousDiarySettingsError(_ error: Error) -> Bool {
     if let serviceError = error as? DiarySettingsServiceError {
         switch serviceError {
         case .unauthorized, .rejected:
@@ -60,7 +60,7 @@ public func isAmbiguousDiarySettingsError(_ error: Error) -> Bool {
     return true
 }
 
-public func diarySettingsErrorMessage(_ error: Error) -> String {
+func diarySettingsErrorMessage(_ error: Error) -> String {
     if let serviceError = error as? DiarySettingsServiceError {
         switch serviceError {
         case .unauthorized:
@@ -97,13 +97,13 @@ public func diarySettingsErrorMessage(_ error: Error) -> String {
     return String(localized: "settings.error.generic")
 }
 
-public enum DiaryGoalValidationError: Error, Equatable, Sendable {
+enum DiaryGoalValidationError: Error, Equatable, Sendable {
     case invalidNumbers
     case caloriesNotPositive
     case macrosNegative
     case formulaMismatch
 
-    public var message: String {
+    var message: String {
         switch self {
         case .invalidNumbers: String(localized: "settings.goals.error.invalidNumbers")
         case .caloriesNotPositive: String(localized: "settings.goals.error.caloriesPositive")
@@ -113,11 +113,11 @@ public enum DiaryGoalValidationError: Error, Equatable, Sendable {
     }
 }
 
-public enum DiaryGoalForm {
-    public static let maximumMagnitude = Decimal(1_000_000_000)
-    public static let maximumFractionDigits = 5
+enum DiaryGoalForm {
+    static let maximumMagnitude = Decimal(1_000_000_000)
+    static let maximumFractionDigits = 5
 
-    public static func validate(
+    static func validate(
         calories: String,
         protein: String,
         carbs: String,
@@ -153,7 +153,7 @@ public enum DiaryGoalForm {
 
     /// Plain decimal input only for the current locale. Grouping separators,
     /// spaces, and mixed separators are rejected rather than truncated.
-    public static func decimal(
+    static func decimal(
         _ raw: String,
         locale: Locale = .current,
     ) -> Decimal? {
@@ -213,12 +213,12 @@ public enum DiaryGoalForm {
     /// Locale-consistent, grouping-free formatting. Never force-unwraps or
     /// converts through a fixed-width integer, and never rounds unsupported
     /// precision silently.
-    public static func text(for value: Double, locale: Locale = .current) -> String {
+    static func text(for value: Double, locale: Locale = .current) -> String {
         guard let decimal = GoalDecimalMath.exactDecimal(for: value) else { return "" }
         return text(forDecimal: decimal, locale: locale)
     }
 
-    public static func text(forDecimal value: Decimal, locale: Locale = .current) -> String {
+    static func text(forDecimal value: Decimal, locale: Locale = .current) -> String {
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.numberStyle = .decimal
@@ -233,7 +233,7 @@ public enum DiaryGoalForm {
         return ascii.replacingOccurrences(of: ".", with: decimalSeparator)
     }
 
-    public static func isSupportedDecimal(_ value: Decimal) -> Bool {
+    static func isSupportedDecimal(_ value: Decimal) -> Bool {
         let magnitude = value < 0 ? -value : value
         guard magnitude <= maximumMagnitude else { return false }
         let text = text(forDecimal: value, locale: Locale(identifier: "en_US_POSIX"))
@@ -243,7 +243,7 @@ public enum DiaryGoalForm {
     }
 
     /// Compare a server Double target with an exact edited Decimal target.
-    public static func matches(
+    static func matches(
         _ value: Double,
         _ exact: Decimal,
         locale: Locale = .current,

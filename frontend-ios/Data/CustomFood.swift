@@ -8,10 +8,10 @@ import Foundation
 
 // MARK: - Shared decimal input
 
-public enum CatalogDecimal {
+enum CatalogDecimal {
     /// Parses non-negative decimal text. A single comma is accepted as the
     /// decimal separator because some regions expose it on the decimal keypad.
-    public static func parseNonNegative(_ raw: String) -> Decimal? {
+    static func parseNonNegative(_ raw: String) -> Decimal? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         if text.contains(",") {
@@ -31,7 +31,7 @@ public enum CatalogDecimal {
         return value
     }
 
-    public static func round(_ value: Decimal, scale: Int = 6) -> Decimal {
+    static func round(_ value: Decimal, scale: Int = 6) -> Decimal {
         var source = value
         var rounded = Decimal()
         NSDecimalRound(&rounded, &source, scale, .plain)
@@ -41,7 +41,7 @@ public enum CatalogDecimal {
     /// Canonical text for comparison and persistence. Six fractional digits
     /// retain the catalog's nutrient resolution without depending on the scale
     /// of the incoming decimal.
-    public static func canonical(_ value: Decimal, scale: Int = 6) -> String {
+    static func canonical(_ value: Decimal, scale: Int = 6) -> String {
         NSDecimalNumber(decimal: round(value, scale: scale)).stringValue
     }
 }
@@ -76,8 +76,8 @@ public struct NutrientDefinition: Codable, Equatable, Hashable, Identifiable, Se
     }
 }
 
-public struct NutrientDefinitionListResponse: Decodable, Equatable, Sendable {
-    public let items: [NutrientDefinition]
+struct NutrientDefinitionListResponse: Decodable, Equatable, Sendable {
+    let items: [NutrientDefinition]
 }
 
 // MARK: - Managed food
@@ -202,12 +202,12 @@ public struct CustomFood: Equatable, Identifiable, Sendable {
     }
 }
 
-public struct CustomFoodListResponse: Decodable, Equatable, Sendable {
-    public let items: [ProductDetail]
+struct CustomFoodListResponse: Decodable, Equatable, Sendable {
+    let items: [ProductDetail]
 }
 
-public struct CustomFoodIDResponse: Decodable, Equatable, Sendable {
-    public let id: String
+struct CustomFoodIDResponse: Decodable, Equatable, Sendable {
+    let id: String
 }
 
 // MARK: - Write request

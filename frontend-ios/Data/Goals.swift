@@ -80,8 +80,8 @@ public struct GoalTargetsDecimal: Equatable, Sendable {
     }
 }
 
-public enum GoalDecimalMath {
-    public static func exactDecimal(for value: Double) -> Decimal? {
+enum GoalDecimalMath {
+    static func exactDecimal(for value: Double) -> Decimal? {
         guard value.isFinite else { return nil }
         let raw = String(value)
         if let decimal = Decimal(

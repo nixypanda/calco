@@ -2,7 +2,7 @@
 
 import Foundation
 
-public enum LogCreateRequestBuilderError: Error, Equatable, Sendable {
+enum LogCreateRequestBuilderError: Error, Equatable, Sendable {
     case invalidKey
     case invalidItem
     case bodyTooLarge

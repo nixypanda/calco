@@ -1,6 +1,6 @@
 import SwiftUI
 
-public enum AuthSessionStatus: Equatable, Sendable {
+enum AuthSessionStatus: Equatable, Sendable {
     case restoring
     case unavailable(SessionUnavailableReason)
 }

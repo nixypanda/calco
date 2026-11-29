@@ -96,7 +96,7 @@ public struct FoodSearchServiceError: Error, Equatable, Sendable {
     public static let unauthorized = FoodSearchServiceError("", isUnauthorized: true)
 }
 
-public func isUnauthorizedFoodSearchError(_ error: Error) -> Bool {
+func isUnauthorizedFoodSearchError(_ error: Error) -> Bool {
     if let serviceError = error as? FoodSearchServiceError, serviceError.isUnauthorized {
         return true
     }
@@ -106,7 +106,7 @@ public func isUnauthorizedFoodSearchError(_ error: Error) -> Bool {
     return false
 }
 
-public func isCancelledFoodSearchError(_ error: Error) -> Bool {
+func isCancelledFoodSearchError(_ error: Error) -> Bool {
     if error is CancellationError {
         return true
     }
@@ -117,7 +117,7 @@ public func isCancelledFoodSearchError(_ error: Error) -> Bool {
     return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
 }
 
-public func foodSearchErrorMessage(_ error: Error) -> String {
+func foodSearchErrorMessage(_ error: Error) -> String {
     let rawMessage: String = if let serviceError = error as? FoodSearchServiceError {
         serviceError.message
     } else if let apiError = error as? CalCoAPIError,

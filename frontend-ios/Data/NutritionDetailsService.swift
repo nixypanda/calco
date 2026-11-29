@@ -2,7 +2,7 @@
 
 import Foundation
 
-public enum NutritionDetailsServiceError: Error, Equatable, Sendable {
+enum NutritionDetailsServiceError: Error, Equatable, Sendable {
     case unauthorized
     case cancelled
     case networkUnavailable
@@ -15,7 +15,7 @@ public protocol NutritionDetailsServicing: Sendable {
     func fetchNutritionDetails(for date: LocalDiaryDate) async throws -> NutritionDetailsReport
 }
 
-public func isUnauthorizedNutritionDetailsError(_ error: Error) -> Bool {
+func isUnauthorizedNutritionDetailsError(_ error: Error) -> Bool {
     if let serviceError = error as? NutritionDetailsServiceError {
         return serviceError == .unauthorized
     }
@@ -25,7 +25,7 @@ public func isUnauthorizedNutritionDetailsError(_ error: Error) -> Bool {
     return (error as NSError).code == 401
 }
 
-public func isCancelledNutritionDetailsError(_ error: Error) -> Bool {
+func isCancelledNutritionDetailsError(_ error: Error) -> Bool {
     if let serviceError = error as? NutritionDetailsServiceError {
         return serviceError == .cancelled
     }
@@ -42,7 +42,7 @@ public func isCancelledNutritionDetailsError(_ error: Error) -> Bool {
     return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
 }
 
-public func nutritionDetailsErrorMessage(_ error: Error) -> String {
+func nutritionDetailsErrorMessage(_ error: Error) -> String {
     let generic = String(localized: "nutrition.error.generic")
     if let serviceError = error as? NutritionDetailsServiceError {
         switch serviceError {

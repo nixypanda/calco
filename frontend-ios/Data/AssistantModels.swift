@@ -23,13 +23,13 @@ public enum AssistantConversationRole: String, Codable, Equatable, Sendable {
     case assistant
 }
 
-public enum AssistantConversationError: Error, Equatable, Sendable {
+enum AssistantConversationError: Error, Equatable, Sendable {
     case empty
     case tooManyTurns
     case emptyMessage
     case messageTooLong
 
-    public var message: String {
+    var message: String {
         switch self {
         case .empty, .emptyMessage:
             String(localized: "assistant.error.conversationEmpty")
@@ -197,7 +197,7 @@ public enum AssistantDraftTurn: Equatable, Sendable {
     }
 }
 
-public enum AssistantDraftResponseError: Error, Equatable, Sendable {
+enum AssistantDraftResponseError: Error, Equatable, Sendable {
     case invalidResponse
     case unsupportedStatus
     case missingDraft
@@ -283,7 +283,7 @@ extension AssistantDraftTurn {
     }
 }
 
-public enum AssistantDraftValidationError: Error, Equatable, Sendable {
+enum AssistantDraftValidationError: Error, Equatable, Sendable {
     case invalidName
     case invalidBrand
     case invalidCategories
@@ -297,7 +297,7 @@ public enum AssistantDraftValidationError: Error, Equatable, Sendable {
     case invalidSuggestedLog
     case invalidBarcode
 
-    public var message: String {
+    var message: String {
         switch self {
         case .missingCoreNutrients:
             String(localized: "assistant.draft.missingNutrients")

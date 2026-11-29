@@ -21,21 +21,21 @@ public enum BarcodeValidationError: Error, Equatable, Sendable {
     }
 }
 
-public enum BarcodeValidation {
+enum BarcodeValidation {
     /// The server accepts 4...24 ASCII digits for external lookups. Local
     /// products are matched before that check, but the manual flow uses the
     /// same contract so a barcode can always fall through to Open Food Facts.
-    public static let minimumLength = 4
-    public static let maximumLength = 24
+    static let minimumLength = 4
+    static let maximumLength = 24
 
     /// Keeps the digits a scanner or paste could provide. Leading zeros are
     /// data, not padding, so they are never stripped or normalised away.
-    public static func sanitizedInput(_ raw: String, limit: Int = maximumLength) -> String {
+    static func sanitizedInput(_ raw: String, limit: Int = maximumLength) -> String {
         let digits = raw.filter { $0.isASCII && $0.isNumber }
         return String(digits.prefix(max(0, limit)))
     }
 
-    public static func validated(_ raw: String) -> Result<String, BarcodeValidationError> {
+    static func validated(_ raw: String) -> Result<String, BarcodeValidationError> {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return .failure(.empty) }
         guard value.allSatisfy({ $0.isASCII && $0.isNumber }) else {

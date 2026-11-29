@@ -37,11 +37,11 @@ public struct LogSubmissionRequest: Equatable, Sendable {
     }
 }
 
-public struct LogCreateItemRef: Encodable, Equatable, Sendable {
-    public let type: String
-    public let id: String?
+struct LogCreateItemRef: Encodable, Equatable, Sendable {
+    let type: String
+    let id: String?
 
-    public init(_ item: LogSubmissionItem) {
+    init(_ item: LogSubmissionItem) {
         switch item {
         case let .product(id):
             type = "product"
@@ -55,7 +55,7 @@ public struct LogCreateItemRef: Encodable, Equatable, Sendable {
         }
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(type, forKey: .type)
         try container.encodeIfPresent(id, forKey: .id)
@@ -67,15 +67,15 @@ public struct LogCreateItemRef: Encodable, Equatable, Sendable {
     }
 }
 
-public struct LogCreateLineRequest: Encodable, Equatable, Sendable {
-    public let logDate: LocalDiaryDate
-    public let deviceTimeZone: String?
-    public let mealSlot: MealSlot?
-    public let item: LogCreateItemRef
-    public let quantity: NutritionQuantity
-    public let notes: String?
+struct LogCreateLineRequest: Encodable, Equatable, Sendable {
+    let logDate: LocalDiaryDate
+    let deviceTimeZone: String?
+    let mealSlot: MealSlot?
+    let item: LogCreateItemRef
+    let quantity: NutritionQuantity
+    let notes: String?
 
-    public init(draft: LogSubmissionDraft) {
+    init(draft: LogSubmissionDraft) {
         logDate = draft.date
         deviceTimeZone = draft.timeZone
         mealSlot = draft.mealSlot
@@ -84,7 +84,7 @@ public struct LogCreateLineRequest: Encodable, Equatable, Sendable {
         notes = draft.notes
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeLocalDiaryDate(logDate, forKey: .logDate)
         try container.encodeIfPresent(deviceTimeZone, forKey: .deviceTimeZone)
@@ -104,41 +104,41 @@ public struct LogCreateLineRequest: Encodable, Equatable, Sendable {
     }
 }
 
-public struct SingleLogSubmissionRequest: Encodable, Equatable, Sendable {
-    public let line: LogCreateLineRequest
+struct SingleLogSubmissionRequest: Encodable, Equatable, Sendable {
+    let line: LogCreateLineRequest
 
-    public init(draft: LogSubmissionDraft) {
+    init(draft: LogSubmissionDraft) {
         line = LogCreateLineRequest(draft: draft)
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         try line.encode(to: encoder)
     }
 }
 
-public struct AdHocNutrientRequest: Encodable, Equatable, Sendable {
-    public let code: String
-    public let amount: String
-    public let unit: String
+struct AdHocNutrientRequest: Encodable, Equatable, Sendable {
+    let code: String
+    let amount: String
+    let unit: String
 
-    public init(_ nutrient: NutrientAmountValue) {
+    init(_ nutrient: NutrientAmountValue) {
         code = nutrient.code
         amount = nutrient.amount
         unit = nutrient.unit
     }
 }
 
-public struct AdHocLogSubmissionRequest: Encodable, Equatable, Sendable {
-    public let logDate: LocalDiaryDate
-    public let deviceTimeZone: String?
-    public let mealSlot: MealSlot?
-    public let name: String
-    public let brand: String?
-    public let quantity: NutritionQuantity
-    public let nutrients: [AdHocNutrientRequest]
-    public let notes: String?
+struct AdHocLogSubmissionRequest: Encodable, Equatable, Sendable {
+    let logDate: LocalDiaryDate
+    let deviceTimeZone: String?
+    let mealSlot: MealSlot?
+    let name: String
+    let brand: String?
+    let quantity: NutritionQuantity
+    let nutrients: [AdHocNutrientRequest]
+    let notes: String?
 
-    public init(draft: LogSubmissionDraft) throws {
+    init(draft: LogSubmissionDraft) throws {
         guard case let .adHoc(name, brand) = draft.item else {
             throw LogCreateRequestBuilderError.invalidItem
         }
@@ -152,7 +152,7 @@ public struct AdHocLogSubmissionRequest: Encodable, Equatable, Sendable {
         notes = draft.notes
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeLocalDiaryDate(logDate, forKey: .logDate)
         try container.encodeIfPresent(deviceTimeZone, forKey: .deviceTimeZone)
@@ -176,31 +176,31 @@ public struct AdHocLogSubmissionRequest: Encodable, Equatable, Sendable {
     }
 }
 
-public struct BatchLogSubmissionItemRequest: Encodable, Equatable, Sendable {
-    public let line: LogCreateLineRequest
+struct BatchLogSubmissionItemRequest: Encodable, Equatable, Sendable {
+    let line: LogCreateLineRequest
 
-    public init(draft: LogSubmissionDraft) {
+    init(draft: LogSubmissionDraft) {
         line = LogCreateLineRequest(draft: draft)
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         try line.encode(to: encoder)
     }
 }
 
-public struct BatchLogSubmissionRequest: Encodable, Equatable, Sendable {
-    public let items: [BatchLogSubmissionItemRequest]
+struct BatchLogSubmissionRequest: Encodable, Equatable, Sendable {
+    let items: [BatchLogSubmissionItemRequest]
 
-    public init(drafts: [LogSubmissionDraft]) {
+    init(drafts: [LogSubmissionDraft]) {
         items = drafts.map(BatchLogSubmissionItemRequest.init)
     }
 }
 
-public enum LogSubmissionRequestBuilder {
+enum LogSubmissionRequestBuilder {
     /// The existing backend batch validation limit.
-    public static let maxDrafts = 50
+    static let maxDrafts = 50
 
-    public static func prepare(
+    static func prepare(
         drafts: [LogSubmissionDraft],
     ) throws -> (route: LogSubmissionRoute, request: LogSubmissionRequest) {
         guard !drafts.isEmpty, drafts.count <= maxDrafts else {

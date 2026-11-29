@@ -46,12 +46,7 @@ public struct LoginSession: Codable, Equatable, Sendable {
     }
 }
 
-public struct LoginRequest: Encodable, Equatable, Sendable {
-    public let username: String
-    public let password: String
-
-    public init(username: String, password: String) {
-        self.username = username
-        self.password = password
-    }
+struct LoginRequest: Encodable, Equatable, Sendable {
+    let username: String
+    let password: String
 }

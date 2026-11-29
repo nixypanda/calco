@@ -53,14 +53,10 @@ public protocol SessionCookieClearing: Sendable {
 
 // MARK: - Default cookie-only service
 
-public struct CalCoSessionService: SessionServicing {
-    public let client: CalCoAPIClient
+struct CalCoSessionService: SessionServicing {
+    let client: CalCoAPIClient
 
-    public init(client: CalCoAPIClient) {
-        self.client = client
-    }
-
-    public func restoreSession() async throws -> SessionRestoreOutcome {
+    func restoreSession() async throws -> SessionRestoreOutcome {
         do {
             return try await .authenticated(client.currentSession())
         } catch let error as CalCoAPIError where error.isUnauthorized {
@@ -68,11 +64,11 @@ public struct CalCoSessionService: SessionServicing {
         }
     }
 
-    public func login(username: String, password: String) async throws -> LoginSession {
+    func login(username: String, password: String) async throws -> LoginSession {
         try await client.login(username: username, password: password)
     }
 
-    public func logout(sessionCookies: [HTTPCookie]) async throws {
+    func logout(sessionCookies: [HTTPCookie]) async throws {
         try await client.logout(sessionCookies: sessionCookies)
     }
 

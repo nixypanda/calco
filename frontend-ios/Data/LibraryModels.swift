@@ -111,7 +111,7 @@ public struct LibraryLogContext: Equatable, Hashable, Sendable {
     }
 }
 
-public enum CustomFoodServiceError: Error, Equatable, Sendable {
+enum CustomFoodServiceError: Error, Equatable, Sendable {
     case unauthorized
     case notFound(String)
     /// A definitive rejection: the server did not apply the request.
@@ -121,7 +121,7 @@ public enum CustomFoodServiceError: Error, Equatable, Sendable {
     case conflict(String)
     case rateLimited(retryAfterSeconds: Int?)
 
-    public var message: String {
+    var message: String {
         switch self {
         case .unauthorized:
             String(localized: "foodDetail.error.sessionExpired")
@@ -133,7 +133,7 @@ public enum CustomFoodServiceError: Error, Equatable, Sendable {
         }
     }
 
-    public var isUnauthorized: Bool {
+    var isUnauthorized: Bool {
         if case .unauthorized = self {
             true
         } else {

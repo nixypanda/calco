@@ -31,7 +31,7 @@ public struct MealProduct: Equatable, Identifiable, Sendable {
     }
 }
 
-public enum MealServiceError: Error, Equatable, Sendable {
+enum MealServiceError: Error, Equatable, Sendable {
     case unauthorized
     case cancelled
     case notFound(String)
@@ -82,7 +82,7 @@ public extension MealsServicing {
     }
 }
 
-public func mealServiceMessage(_ error: Error) -> String {
+func mealServiceMessage(_ error: Error) -> String {
     guard let error = error as? MealServiceError else {
         return String(localized: "meals.error.server")
     }
@@ -112,7 +112,7 @@ public func mealServiceMessage(_ error: Error) -> String {
     }
 }
 
-public func isUnauthorizedMealError(_ error: Error) -> Bool {
+func isUnauthorizedMealError(_ error: Error) -> Bool {
     if let serviceError = error as? MealServiceError, serviceError == .unauthorized {
         return true
     }
@@ -122,7 +122,7 @@ public func isUnauthorizedMealError(_ error: Error) -> Bool {
     return false
 }
 
-public func isMissingComponentsMealError(_ error: Error) -> Bool {
+func isMissingComponentsMealError(_ error: Error) -> Bool {
     if let serviceError = error as? MealServiceError,
        case .missingComponents = serviceError
     {
@@ -134,8 +134,8 @@ public func isMissingComponentsMealError(_ error: Error) -> Bool {
 /// Builds a typed meal log draft for the shared submission handler. Returns nil
 /// when the quantity is not a positive plain decimal or the unit is not one the
 /// meal nutrition contract can convert to grams.
-public enum MealLogDraftBuilder {
-    public static func makeDraft(
+enum MealLogDraftBuilder {
+    static func makeDraft(
         meal: Meal,
         date: LocalDiaryDate,
         mealSlot: MealSlot?,

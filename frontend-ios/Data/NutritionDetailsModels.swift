@@ -303,13 +303,13 @@ public struct NutritionDetailsReport: Decodable, Equatable, Sendable {
     }
 }
 
-public enum NutritionDetailsFormat {
+enum NutritionDetailsFormat {
     /// Nutrition tables always show exactly two decimal places.
-    public static func decimal(_ value: Decimal) -> String {
+    static func decimal(_ value: Decimal) -> String {
         DisplayNumberFormat.decimal(value, fixed: true)
     }
 
-    public static func amount(_ value: Decimal, unit: String) -> String {
+    static func amount(_ value: Decimal, unit: String) -> String {
         let text = decimal(value)
         let trimmedUnit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmedUnit.isEmpty ? text : "\(text) \(trimmedUnit)"

@@ -1073,16 +1073,16 @@ public extension MealShow {
 }
 
 /// Logging is a temporary task over the recipe page, not another browsing page.
-public struct MealLog: View {
+struct MealLog: View {
     @Bindable private var store: StoreOf<MealShow>
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedField: LogFormField?
 
-    public init(store: StoreOf<MealShow>) {
+    init(store: StoreOf<MealShow>) {
         self.store = store
     }
 
-    public var body: some View {
+    var body: some View {
         NavigationStack {
             Form {
                 Section {

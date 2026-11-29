@@ -261,39 +261,39 @@ public struct FoodLog: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-public struct FoodLogListResponse: Codable, Equatable, Sendable {
-    public let logDate: LocalDiaryDate
-    public let items: [FoodLog]
+struct FoodLogListResponse: Codable, Equatable, Sendable {
+    let logDate: LocalDiaryDate
+    let items: [FoodLog]
 
     private enum CodingKeys: String, CodingKey {
         case logDate = "log_date"
         case items
     }
 
-    public init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         logDate = try container.decodeLocalDiaryDate(forKey: .logDate)
         items = try container.decode([FoodLog].self, forKey: .items)
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeLocalDiaryDate(logDate, forKey: .logDate)
         try container.encode(items, forKey: .items)
     }
 }
 
-public struct CreateLogRequest: Encodable, Equatable, Sendable {
-    public let logDate: LocalDiaryDate
-    public let deviceTimeZone: String?
-    public let mealSlot: MealSlot?
-    public let item: ItemReference
-    public let quantity: NutritionQuantity
-    public let notes: String?
+struct CreateLogRequest: Encodable, Equatable, Sendable {
+    let logDate: LocalDiaryDate
+    let deviceTimeZone: String?
+    let mealSlot: MealSlot?
+    let item: ItemReference
+    let quantity: NutritionQuantity
+    let notes: String?
     /// Optional single-create retry key sent as `idempotency_key`. Omitted when nil.
-    public let idempotencyKey: String?
+    let idempotencyKey: String?
 
-    public init(
+    init(
         logDate: LocalDiaryDate,
         deviceTimeZone: String? = TimeZone.current.identifier,
         mealSlot: MealSlot? = nil,
@@ -311,7 +311,7 @@ public struct CreateLogRequest: Encodable, Equatable, Sendable {
         self.idempotencyKey = idempotencyKey
     }
 
-    public init(
+    init(
         logDate: LocalDiaryDate,
         deviceTimeZone: String? = TimeZone.current.identifier,
         mealSlot: MealSlot? = nil,
@@ -341,7 +341,7 @@ public struct CreateLogRequest: Encodable, Equatable, Sendable {
         case idempotencyKey = "idempotency_key"
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeLocalDiaryDate(logDate, forKey: .logDate)
         try container.encodeIfPresent(deviceTimeZone, forKey: .deviceTimeZone)

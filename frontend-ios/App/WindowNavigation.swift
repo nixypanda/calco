@@ -2,7 +2,7 @@ import ComposableArchitecture
 import Foundation
 
 /// The Library stack has a hub prefix followed by window-owned destinations.
-public enum LibraryRoute: Hashable, Sendable {
+enum LibraryRoute: Hashable, Sendable {
     case hub(LibraryHubDestination)
     case global(WindowDestination)
 }

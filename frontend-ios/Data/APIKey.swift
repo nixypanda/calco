@@ -102,8 +102,8 @@ public struct APIKey: Decodable, Identifiable, Equatable, Sendable {
     }
 }
 
-public struct APIKeyListResponse: Decodable, Equatable, Sendable {
-    public let items: [APIKey]
+struct APIKeyListResponse: Decodable, Equatable, Sendable {
+    let items: [APIKey]
 }
 
 // MARK: - Create
@@ -213,7 +213,7 @@ public enum APIKeyExpiryChoice: String, CaseIterable, Hashable, Sendable {
 
 // MARK: - Name validation
 
-public enum APIKeyNameValidationError: Error, Equatable, Sendable {
+enum APIKeyNameValidationError: Error, Equatable, Sendable {
     case required
     case tooLong
     case invalidCharacters
@@ -222,10 +222,10 @@ public enum APIKeyNameValidationError: Error, Equatable, Sendable {
 /// Mirrors `ApiKeyName::new` in `backend/src/auth/domain.rs`: trim by Unicode
 /// whitespace, count Unicode scalars (Rust `chars()`), reject control and
 /// invisible formatting scalars, and require at least one visible scalar.
-public enum APIKeyNameValidator {
-    public static let maximumScalarCount = 64
+enum APIKeyNameValidator {
+    static let maximumScalarCount = 64
 
-    public static func validatedName(
+    static func validatedName(
         from raw: String,
     ) -> Result<String, APIKeyNameValidationError> {
         let scalars = Array(raw.unicodeScalars)
@@ -294,8 +294,8 @@ public enum APIKeyNameValidator {
 
 // MARK: - Timestamp display
 
-public enum APIKeyTimestamp {
-    public static func date(from raw: String) -> Date? {
+enum APIKeyTimestamp {
+    static func date(from raw: String) -> Date? {
         let withFractionalSeconds = ISO8601DateFormatter()
         withFractionalSeconds.formatOptions = [
             .withInternetDateTime,
@@ -312,7 +312,7 @@ public enum APIKeyTimestamp {
 
     /// Formats the date portion in the user's locale. Unparseable values fall
     /// back to their leading `YYYY-MM-DD` text rather than hiding metadata.
-    public static func displayString(
+    static func displayString(
         from raw: String,
         locale: Locale = .current,
         timeZone: TimeZone = .current,

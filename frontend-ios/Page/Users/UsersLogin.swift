@@ -3,20 +3,20 @@ import Foundation
 import SwiftUI
 
 @Reducer
-public struct UsersLogin {
-    public enum Phase: Equatable, Sendable {
+struct UsersLogin {
+    enum Phase: Equatable, Sendable {
         case editing
         case submitting(requestID: UUID)
         case failed(LoginFailure)
     }
 
     @ObservableState
-    public struct State: Equatable {
-        public var username: String = ""
-        public var password: String = ""
-        public var phase: Phase = .editing
+    struct State: Equatable {
+        var username: String = ""
+        var password: String = ""
+        var phase: Phase = .editing
 
-        public init(
+        init(
             username: String = "",
             password: String = "",
             phase: Phase = .editing,
@@ -26,7 +26,7 @@ public struct UsersLogin {
             self.phase = phase
         }
 
-        public var isSubmitting: Bool {
+        var isSubmitting: Bool {
             if case .submitting = phase {
                 true
             } else {
@@ -35,7 +35,7 @@ public struct UsersLogin {
         }
     }
 
-    public enum Action: Equatable, Sendable {
+    enum Action: Equatable, Sendable {
         case usernameChanged(String)
         case passwordChanged(String)
         case submit
@@ -49,9 +49,9 @@ public struct UsersLogin {
     @Dependency(\.sessionClient) private var sessionClient
     @Dependency(\.uuid) private var uuid
 
-    public init() {}
+    init() {}
 
-    public var body: some Reducer<State, Action> {
+    var body: some Reducer<State, Action> {
         Reduce { state, action in
             switch action {
             case let .usernameChanged(username):
@@ -129,7 +129,7 @@ public struct UsersLogin {
     }
 }
 
-public extension UsersLogin {
+extension UsersLogin {
     struct Content: View {
         @Bindable var store: StoreOf<UsersLogin>
         private var failureMessage: String? {
@@ -155,7 +155,7 @@ public extension UsersLogin {
             }
         }
 
-        public var body: some View {
+        var body: some View {
             NavigationStack {
                 Form {
                     Section {

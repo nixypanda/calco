@@ -193,7 +193,7 @@ public struct CreatedFoodLog: Equatable, Sendable {
     }
 }
 
-public enum FoodDetailServiceError: Error, Equatable, Sendable {
+enum FoodDetailServiceError: Error, Equatable, Sendable {
     case unauthorized
     /// Definitive rejection: the request was not applied.
     case failed(String)
@@ -206,17 +206,17 @@ public enum FoodDetailServiceError: Error, Equatable, Sendable {
 
 // MARK: - Helpers
 
-public func sourceUnits(food: FoodDetail?, units: [FoodUnit]) -> [FoodUnit] {
+func sourceUnits(food: FoodDetail?, units: [FoodUnit]) -> [FoodUnit] {
     guard let food else { return units }
     return food.allowedUnits.isEmpty ? units : food.allowedUnits
 }
 
-public func positiveAmount(_ raw: String) -> Double? {
+func positiveAmount(_ raw: String) -> Double? {
     guard let value = Double(raw.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
     return value > 0 ? value : nil
 }
 
-public func servingGrams(amount: String, unit: String, servings: [FoodServing]) -> Double? {
+func servingGrams(amount: String, unit: String, servings: [FoodServing]) -> Double? {
     guard let amountValue = positiveAmount(amount) else { return nil }
     if unit == "g" {
         return amountValue
@@ -229,7 +229,7 @@ public func servingGrams(amount: String, unit: String, servings: [FoodServing]) 
     return amountValue * gramsPerUnit
 }
 
-public func makeNutritionPreview(for food: FoodDetail, amount: String, unit: String) -> [NutrientAmount]? {
+func makeNutritionPreview(for food: FoodDetail, amount: String, unit: String) -> [NutrientAmount]? {
     guard let grams = servingGrams(amount: amount, unit: unit, servings: food.servings) else {
         return nil
     }
@@ -249,34 +249,34 @@ public func makeNutritionPreview(for food: FoodDetail, amount: String, unit: Str
 /// submission payload or the server-calculated preview; it only formats the
 /// already-scaled nutrients so the live energy/macro summary can stay in sync
 /// with the quantity the user is editing.
-public struct LogNutritionSummary: Equatable, Sendable {
-    public let energy: String?
-    public let protein: String?
-    public let carbs: String?
-    public let fat: String?
-    public let fiber: String?
+struct LogNutritionSummary: Equatable, Sendable {
+    let energy: String?
+    let protein: String?
+    let carbs: String?
+    let fat: String?
+    let fiber: String?
     /// All scaled nutrients, kept for the secondary "full nutrition" list.
-    public let nutrients: [NutrientAmount]
+    let nutrients: [NutrientAmount]
 
     /// A missing measurement is not a measured zero.
-    public var energyDisplay: String {
+    var energyDisplay: String {
         energy ?? "—"
     }
 
-    public var proteinDisplay: String {
+    var proteinDisplay: String {
         protein ?? "—"
     }
 
-    public var carbsDisplay: String {
+    var carbsDisplay: String {
         carbs ?? "—"
     }
 
-    public var fatDisplay: String {
+    var fatDisplay: String {
         fat ?? "—"
     }
 }
 
-public func makeLogNutritionSummary(from nutrients: [NutrientAmount]?) -> LogNutritionSummary? {
+func makeLogNutritionSummary(from nutrients: [NutrientAmount]?) -> LogNutritionSummary? {
     guard let nutrients, !nutrients.isEmpty else { return nil }
 
     func displayed(_ code: String) -> String? {
@@ -300,7 +300,7 @@ public func makeLogNutritionSummary(from nutrients: [NutrientAmount]?) -> LogNut
 
 /// Stable, native labels for the nutrients shown on the Log Food screen.
 /// Unknown codes keep their raw code so no data is silently hidden.
-public func logNutritionLabel(for code: String) -> String {
+func logNutritionLabel(for code: String) -> String {
     switch code.uppercased() {
     case NutrientCodes.energyKcal:
         String(localized: "meals.nutrient.energy")
@@ -346,7 +346,7 @@ public extension FoodDetailServicing {
     }
 }
 
-public func isUnauthorizedFoodDetailError(_ error: Error) -> Bool {
+func isUnauthorizedFoodDetailError(_ error: Error) -> Bool {
     if let serviceError = error as? FoodDetailServiceError, serviceError == .unauthorized {
         return true
     }
@@ -354,7 +354,7 @@ public func isUnauthorizedFoodDetailError(_ error: Error) -> Bool {
     return nsError.code == 401
 }
 
-public func foodDetailErrorMessage(_ error: Error) -> String {
+func foodDetailErrorMessage(_ error: Error) -> String {
     if let serviceError = error as? FoodDetailServiceError {
         switch serviceError {
         case .unauthorized:

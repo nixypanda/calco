@@ -122,13 +122,13 @@ public enum MealEditorValidationError: Equatable, Sendable {
     }
 }
 
-public enum MealNutrientDisplay {
-    public static func label(for code: String) -> String {
+enum MealNutrientDisplay {
+    static func label(for code: String) -> String {
         guard code == code.uppercased() else { return code }
         return logNutritionLabel(for: code)
     }
 
-    public static func kcal(_ summary: NutritionSummary?) -> String? {
+    static func kcal(_ summary: NutritionSummary?) -> String? {
         guard let amount = summary?.energyKcal,
               let value = Double(amount.trimmingCharacters(in: .whitespacesAndNewlines))
         else {
@@ -137,7 +137,7 @@ public enum MealNutrientDisplay {
         return String(format: String(localized: "meals.value.kcal"), Int(value.rounded()))
     }
 
-    public static func quantity(_ quantity: NutritionQuantity?) -> String? {
+    static func quantity(_ quantity: NutritionQuantity?) -> String? {
         guard let quantity else { return nil }
         let amount = quantity.amount.trimmingCharacters(in: .whitespacesAndNewlines)
         let unit = quantity.unit.trimmingCharacters(in: .whitespacesAndNewlines)

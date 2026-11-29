@@ -13,7 +13,7 @@ public struct AuthUser: Equatable, Sendable, Identifiable {
     public let displayName: String?
 }
 
-public enum AuthError: Error, Equatable, Sendable {
+enum AuthError: Error, Equatable, Sendable {
     case invalidCredentials
     case networkUnavailable
     case server(String)

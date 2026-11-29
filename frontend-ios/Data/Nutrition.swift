@@ -104,15 +104,15 @@ public struct NutritionQuantity: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-public enum NutritionMath {
-    public static func safeAmount(_ raw: String) -> Double {
+enum NutritionMath {
+    static func safeAmount(_ raw: String) -> Double {
         guard let value = Double(raw.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             return 0
         }
         return max(0, value)
     }
 
-    public static func safeAmount(_ raw: String?) -> Double {
+    static func safeAmount(_ raw: String?) -> Double {
         guard let raw else { return 0 }
         return safeAmount(raw)
     }
