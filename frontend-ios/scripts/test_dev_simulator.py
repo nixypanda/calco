@@ -421,8 +421,53 @@ class MacroValidationPinTests(unittest.TestCase):
             json.dump(data, handle)
         return path
 
+    def write_resolution_text(self, text: str) -> str:
+        path = os.path.join(self.tmp.name, "resolved-raw.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+    def canonical_text(self) -> str:
+        with open(dv.PACKAGE_RESOLVED, encoding="utf-8") as handle:
+            return handle.read()
+
+    def duplicate_version_lockfile(self) -> str:
+        text = self.canonical_text().replace(
+            '  "pins" : [', '  "version" : 3,\n  "pins" : [', 1
+        )
+        self.assertNotEqual(text, self.canonical_text())
+        return self.write_resolution_text(text)
+
+    def assert_audit_rejects(self, path: str, note: str) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertFalse(dv.audited_pins_match(path))
+        self.assertIn(note, err.getvalue())
+        self.assertIn("left enabled", err.getvalue())
+
     def test_checked_in_resolution_matches_audited_snapshot(self):
         self.assertTrue(dv.audited_pins_match())
+
+    def test_pre_swift_64_issue_reporting_pin_disables_skip(self):
+        def use_old_package(data):
+            pin = next(p for p in data["pins"] if p["identity"] == "swift-issue-reporting")
+            pin.update(
+                identity="xctest-dynamic-overlay",
+                location="https://github.com/pointfreeco/xctest-dynamic-overlay",
+                state={
+                    "version": "1.13.1",
+                    "revision": "d9308ad679143c26a30dec52daefe82f54af2b82",
+                },
+            )
+
+        self.assert_audit_rejects(self.write_resolution(use_old_package), "xctest-dynamic-overlay")
+
+    def test_excessively_nested_json_leaves_macro_validation_enabled(self):
+        # Decoder recursion limits differ by Python version.
+        with mock.patch.object(dv.json, "load", side_effect=RecursionError):
+            self.assert_audit_rejects(
+                dv.PACKAGE_RESOLVED, "could not verify audited package pins"
+            )
 
     def test_build_command_flags_are_opt_in_and_not_actions(self):
         plain = dv.build_command("dest")
@@ -554,6 +599,188 @@ class MacroValidationPinTests(unittest.TestCase):
         self.assertLess(build_line.index(dv.LOCKFILE_FLAG),
                         build_line.index(dv.MACRO_SKIP_FLAG))
         self.assertIn("skipped for the audited", out.getvalue())
+
+    def test_duplicate_identity_disables_skip(self):
+        """A repeated identity must fail closed, not overwrite an earlier pin."""
+        for copy_kind in ("identical", "conflicting"):
+            with self.subTest(copy_kind=copy_kind):
+                def duplicate(data, copy_kind=copy_kind):
+                    pin = dict(data["pins"][4])
+                    if copy_kind == "conflicting":
+                        pin["state"] = {**pin["state"], "revision": "0" * 40}
+                    data["pins"].append(pin)
+
+                path = self.write_resolution(duplicate)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertFalse(dv.audited_pins_match(path))
+                self.assertIn("duplicate identity", err.getvalue())
+                self.assertIn("swift-composable-architecture", err.getvalue())
+                self.assertIn("left enabled", err.getvalue())
+
+    def test_redirected_pin_source_disables_skip(self):
+        """Kind and location are guarded dimensions in the canonical lockfile."""
+        for field, value in (
+            ("kind", "fileSystem"),
+            ("location", "https://example.invalid/swift-composable-architecture"),
+        ):
+            with self.subTest(field=field):
+                def redirect(data, field=field, value=value):
+                    data["pins"][4][field] = value
+
+                path = self.write_resolution(redirect)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertFalse(dv.audited_pins_match(path))
+                self.assertIn("swift-composable-architecture", err.getvalue())
+                self.assertIn("left enabled", err.getvalue())
+
+    def test_invalid_guarded_pin_fields_disable_skip(self):
+        mutations = (
+            ("empty identity", lambda pin: pin.update(identity="")),
+            ("missing identity", lambda pin: pin.pop("identity")),
+            ("non-dict state", lambda pin: pin.update(state="1.26.2")),
+            ("missing version", lambda pin: pin["state"].pop("version")),
+            ("non-string version", lambda pin: pin["state"].update(version=1)),
+            ("empty revision", lambda pin: pin["state"].update(revision="")),
+            ("missing kind", lambda pin: pin.pop("kind")),
+            ("empty location", lambda pin: pin.update(location="")),
+        )
+        for label, mutate in mutations:
+            with self.subTest(label=label):
+                def break_pin(data, mutate=mutate):
+                    mutate(data["pins"][4])
+
+                path = self.write_resolution(break_pin)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertFalse(dv.audited_pins_match(path))
+                self.assertIn("malformed pin", err.getvalue())
+                self.assertIn("left enabled", err.getvalue())
+
+    def test_canonical_pins_expose_all_audited_dimensions(self):
+        """The guarded fields exist in the real lockfile, not just in tests."""
+        with open(dv.PACKAGE_RESOLVED, encoding="utf-8") as handle:
+            data = json.load(handle)
+        self.assertTrue(data["pins"])
+        for pin in data["pins"]:
+            with self.subTest(identity=pin.get("identity")):
+                self.assertTrue({"identity", "kind", "location", "state"} <= set(pin))
+                self.assertTrue({"version", "revision"} <= set(pin["state"]))
+
+    def test_duplicate_identity_never_plans_macro_bypass(self):
+        """The fail-closed decision reaches the actual build command plan."""
+        devices = os.path.join(self.tmp.name, "dup-devices.json")
+        with open(devices, "w", encoding="utf-8") as handle:
+            json.dump(payload([device("iPhone 13 mini", "BOOTED", "Booted")]), handle)
+
+        def duplicate(data):
+            data["pins"].append(dict(data["pins"][0]))
+
+        lockfile = self.write_resolution(duplicate)
+        env = mock.patch.dict(os.environ, {
+            dv.DEVELOPER_DIR_ENV: self.tmp.name,
+            dv.DRY_RUN_ENV: "1",
+            dv.SIMCTL_JSON_ENV: devices,
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        with mock.patch.object(dv.subprocess, "run", side_effect=AssertionError("ran!")):
+            with mock.patch.object(dv, "PACKAGE_RESOLVED", lockfile):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    code = dv.main(["ios", "mini"])
+        self.assertEqual(code, 0)
+        self.assertNotIn(dv.MACRO_SKIP_FLAG, out.getvalue())
+        self.assertNotIn(dv.LOCKFILE_FLAG, out.getvalue())
+        self.assertIn("left enabled", out.getvalue())
+
+    def test_missing_or_wrong_v3_version_disables_skip(self):
+        for label, mutate in (
+            ("missing", lambda data: data.pop("version")),
+            ("v2", lambda data: data.update(version=2)),
+            ("string", lambda data: data.update(version="3")),
+            ("bool", lambda data: data.update(version=True)),
+        ):
+            with self.subTest(label=label):
+                self.assert_audit_rejects(self.write_resolution(mutate), "schema")
+
+    def test_malformed_or_missing_origin_hash_disables_skip(self):
+        for label, mutate in (
+            ("missing", lambda data: data.pop("originHash")),
+            ("short", lambda data: data.update(originHash="abc")),
+            ("non-hex", lambda data: data.update(originHash="z" * 64)),
+            ("uppercase", lambda data: data.update(originHash="A" * 64)),
+            ("wrong type", lambda data: data.update(originHash=123)),
+        ):
+            with self.subTest(label=label):
+                self.assert_audit_rejects(self.write_resolution(mutate), "schema")
+
+    def test_unexpected_envelope_slots_disable_skip(self):
+        for label, note, mutate in (
+            ("top-level", "schema", lambda data: data.update(unexpected="x")),
+            ("pin", "malformed pin", lambda data: data["pins"][4].update(unexpected="x")),
+            ("state", "malformed pin",
+             lambda data: data["pins"][4]["state"].update(unexpected="x")),
+        ):
+            with self.subTest(label=label):
+                self.assert_audit_rejects(self.write_resolution(mutate), note)
+
+    def test_duplicate_json_member_names_disable_skip(self):
+        text = self.canonical_text()
+        cases = (
+            ("top-level", '  "pins" : [', '  "version" : 3,'),
+            ("pin", '      "kind" : "remoteSourceControl",',
+             '      "identity" : "swift-composable-architecture",'),
+            ("state", '        "version" : "1.26.2"',
+             '        "revision" : "377da4061db10d26337a71bb279c506bb951f50f",'),
+        )
+        for label, needle, injected in cases:
+            with self.subTest(label=label):
+                self.assertIn(needle, text)
+                path = self.write_resolution_text(
+                    text.replace(needle, injected + "\n" + needle, 1)
+                )
+                self.assert_audit_rejects(path, "duplicate JSON member")
+
+    def test_malformed_envelopes_never_plan_macro_flags(self):
+        # Each subtest writes its mutant immediately before evaluating it:
+        # write_resolution reuses one path, so prebuilding all mutants here
+        # would overwrite the earlier ones with the last envelope.
+        devices = os.path.join(self.tmp.name, "env-devices.json")
+        with open(devices, "w", encoding="utf-8") as handle:
+            json.dump(payload([device("iPhone 13 mini", "BOOTED", "Booted")]), handle)
+        env = mock.patch.dict(os.environ, {
+            dv.DEVELOPER_DIR_ENV: self.tmp.name,
+            dv.DRY_RUN_ENV: "1",
+            dv.SIMCTL_JSON_ENV: devices,
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        cases = (
+            ("wrong version", lambda: self.write_resolution(
+                lambda data: data.update(version=2))),
+            ("bad originHash", lambda: self.write_resolution(
+                lambda data: data.update(originHash="z"))),
+            ("unexpected slot", lambda: self.write_resolution(
+                lambda data: data["pins"][4]["state"].update(unexpected="x"))),
+            ("duplicate JSON member", self.duplicate_version_lockfile),
+        )
+        for label, make_lockfile in cases:
+            with self.subTest(label=label):
+                lockfile = make_lockfile()
+                with mock.patch.object(
+                    dv.subprocess, "run", side_effect=AssertionError("ran!")
+                ):
+                    with mock.patch.object(dv, "PACKAGE_RESOLVED", lockfile):
+                        out = io.StringIO()
+                        with contextlib.redirect_stdout(out):
+                            with contextlib.redirect_stderr(io.StringIO()):
+                                code = dv.main(["ios", "mini"])
+                self.assertEqual(code, 0)
+                self.assertNotIn(dv.MACRO_SKIP_FLAG, out.getvalue())
+                self.assertNotIn(dv.LOCKFILE_FLAG, out.getvalue())
+                self.assertIn("left enabled", out.getvalue())
 
 
 if __name__ == "__main__":

@@ -18,9 +18,10 @@ Safety / verification seams:
                              error, not a traceback.
   * CALCO_IOS_SIM_UDID=UDID  pin an exact simulator when names are ambiguous.
   * CALCO_XCODE_DEVELOPER_DIR=PATH  override the Xcode Developer directory.
-  * Macro validation is bypassed with `-skipMacroValidation` only when
-    Package.resolved matches the audited pin snapshot (AUDITED_PINS). Never
-    via Xcode user defaults or the global macro trust store.
+  * Macro validation is bypassed with `-skipMacroValidation` only when the
+    canonical v3 Package.resolved passes schema checks and its exact graph
+    matches the audited pin snapshot (AUDITED_PINS). Never via Xcode user
+    defaults or the global macro trust store.
 
 Dry-run still queries the installed device list (read-only ``simctl list
 devices -j``, or the saved JSON) so resolution is real; it never boots,
@@ -95,33 +96,80 @@ PACKAGE_RESOLVED = os.path.join(
 LOCKFILE_FLAG = "-onlyUsePackageVersionsFromResolvedFile"
 MACRO_SKIP_FLAG = "-skipMacroValidation"
 
-# Audited snapshot of Package.resolved: identity -> (version, revision).
-# Update in the same reviewed change that updates Package.resolved; the helper
-# refuses to skip macro validation until the two agree exactly.
+# Audited snapshot of Package.resolved: identity ->
+# (version, revision, kind, location). Update in the same reviewed change that
+# updates Package.resolved; the helper refuses to skip macro validation until
+# every pin (including its source) agrees exactly, with no repeated identity.
 AUDITED_PINS = {
-    "combine-schedulers": ("1.2.2", "114354e8c1667a2edc4993700fb9fa4f90157b56"),
-    "swift-case-paths": ("1.10.0", "cb4cba6a8a46a86db0d37dbe09935ead6b24c91a"),
-    "swift-clocks": ("1.1.1", "82440fa0a8b1c381a6d1e8e0fc7bbba53ec63204"),
-    "swift-collections": ("1.7.6", "88754449ab766a739610b660e117762115fabc9c"),
+    "combine-schedulers": (
+        "1.2.2", "114354e8c1667a2edc4993700fb9fa4f90157b56",
+        "remoteSourceControl", "https://github.com/pointfreeco/combine-schedulers",
+    ),
+    "swift-case-paths": (
+        "1.10.0", "cb4cba6a8a46a86db0d37dbe09935ead6b24c91a",
+        "remoteSourceControl", "https://github.com/pointfreeco/swift-case-paths",
+    ),
+    "swift-clocks": (
+        "1.1.1", "82440fa0a8b1c381a6d1e8e0fc7bbba53ec63204",
+        "remoteSourceControl", "https://github.com/pointfreeco/swift-clocks",
+    ),
+    "swift-collections": (
+        "1.7.6", "88754449ab766a739610b660e117762115fabc9c",
+        "remoteSourceControl", "https://github.com/apple/swift-collections",
+    ),
     "swift-composable-architecture": (
-        "1.26.2", "377da4061db10d26337a71bb279c506bb951f50f"
+        "1.26.2", "377da4061db10d26337a71bb279c506bb951f50f",
+        "remoteSourceControl", "https://github.com/pointfreeco/swift-composable-architecture",
     ),
     "swift-concurrency-extras": (
-        "1.4.3", "8a4260f7373493435bd21194585c95b72bfdd401"
+        "1.4.3", "8a4260f7373493435bd21194585c95b72bfdd401",
+        "remoteSourceControl", "https://github.com/pointfreeco/swift-concurrency-extras",
     ),
-    "swift-custom-dump": ("1.7.3", "4fb9e7cbb4b8f5a7354005db39447f570d6b3e19"),
-    "swift-dependencies": ("1.17.2", "2f83b70a6fbf45795dd40ccaa907bad3c8d93fe1"),
+    "swift-custom-dump": (
+        "1.7.3", "4fb9e7cbb4b8f5a7354005db39447f570d6b3e19",
+        "remoteSourceControl", "https://github.com/pointfreeco/swift-custom-dump",
+    ),
+    "swift-dependencies": (
+        "1.17.2", "2f83b70a6fbf45795dd40ccaa907bad3c8d93fe1",
+        "remoteSourceControl", "https://github.com/pointfreeco/swift-dependencies",
+    ),
     "swift-identified-collections": (
-        "1.1.1", "322d9ffeeba85c9f7c4984b39422ec7cc3c56597"
+        "1.1.1", "322d9ffeeba85c9f7c4984b39422ec7cc3c56597",
+        "remoteSourceControl", "https://github.com/pointfreeco/swift-identified-collections",
     ),
-    "swift-navigation": ("2.11.2", "7e95e5e9ff0a64f6ad8bca59083f8d6ba381b6ff"),
-    "swift-perception": ("2.0.12", "597afd46249f4a71885b95d26b26cc5b893daf32"),
-    "swift-sharing": ("2.10.1", "3552faf8a6c18ce896ec5a72bd8c34755f0f03e0"),
-    "swift-syntax": ("604.0.0", "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf"),
-    "xctest-dynamic-overlay": (
-        "1.13.1", "d9308ad679143c26a30dec52daefe82f54af2b82"
+    "swift-issue-reporting": (
+        "2.1.2", "b23bb4493c439d3e05152bc167014235ba3d47fc",
+        "remoteSourceControl", "https://github.com/pointfreeco/swift-issue-reporting",
+    ),
+    "swift-navigation": (
+        "2.11.2", "7e95e5e9ff0a64f6ad8bca59083f8d6ba381b6ff",
+        "remoteSourceControl", "https://github.com/pointfreeco/swift-navigation",
+    ),
+    "swift-perception": (
+        "2.0.12", "597afd46249f4a71885b95d26b26cc5b893daf32",
+        "remoteSourceControl", "https://github.com/pointfreeco/swift-perception",
+    ),
+    "swift-sharing": (
+        "2.10.1", "3552faf8a6c18ce896ec5a72bd8c34755f0f03e0",
+        "remoteSourceControl", "https://github.com/pointfreeco/swift-sharing",
+    ),
+    "swift-syntax": (
+        "604.0.0", "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
+        "remoteSourceControl", "https://github.com/swiftlang/swift-syntax",
     ),
 }
+
+# Canonical Package.resolved shape in the deployed Xcode 27.2 toolchain:
+# format v3, exactly these members, a 64-hex originHash and 40-hex revisions.
+# Schema checks establish the file's shape; AUDITED_PINS still has to match the
+# exact graph before macro validation may be skipped.
+RESOLVED_VERSION = 3
+RESOLVED_TOP_LEVEL_KEYS = frozenset({"version", "originHash", "pins"})
+RESOLVED_PIN_KEYS = frozenset({"identity", "kind", "location", "state"})
+RESOLVED_STATE_KEYS = frozenset({"version", "revision"})
+ORIGIN_HASH_LENGTH = 64
+REVISION_LENGTH = 40
+HEX_DIGITS = frozenset("0123456789abcdef")
 
 
 class UsageError(Exception):
@@ -298,18 +346,11 @@ def resolve_device(
 
     if not matches:
         hint = ""
-        if label == "18-pro":
+        if label in {"18-pro", "duo"}:
             hint = (
-                "\nNo fallback model is used. The installed Xcode 26.6 does not "
-                "ship 'iPhone 18 Pro'; install a compatible Xcode/runtime and "
-                f"set {DEVELOPER_DIR_ENV} to its Developer directory."
-            )
-        elif label == "duo":
-            hint = (
-                "\nThe 'duo' label requires a compatible Xcode/runtime that "
-                "provides 'iPhone Duo' (not present in Xcode 26.6). Set "
-                f"{DEVELOPER_DIR_ENV} to that Xcode's Developer directory and "
-                "retry."
+                f"\nNo fallback model is used. Install the exact '{expected_name}' "
+                "simulator with a compatible Xcode/runtime. If using another "
+                f"Xcode, set {DEVELOPER_DIR_ENV} to its Developer directory."
             )
         raise UsageError(
             f"No installed simulator named '{expected_name}' for {target} "
@@ -338,49 +379,121 @@ def resolve_device(
     return chosen, note
 
 
-def audited_pins_match(resolved_path: str | None = None) -> bool:
-    """Whether the resolved Swift package graph is exactly the audited one.
+def _pin_audit_note(message: str) -> None:
+    """One actionable note for a lockfile that cannot be trusted as audited."""
+    print(f"Note: {message} macro validation is left enabled.", file=sys.stderr)
 
-    True only when every pin in Package.resolved matches AUDITED_PINS by
-    identity, version and revision. A missing, malformed or changed graph is a
-    "no": the caller leaves Xcode's macro validation enabled and prints an
-    actionable note rather than trusting unreviewed macros. This check is
-    read-only and never writes to Xcode's trust store or user defaults.
+
+def _nonempty_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value)
+
+
+def _reject_duplicate_json_members(pairs: list[tuple[str, object]]) -> dict:
+    """json.load hook: reject repeated member names instead of keeping the last."""
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON member '{key}'")
+        result[key] = value
+    return result
+
+
+def _is_lower_hex(value: object, length: int) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == length
+        and all(char in HEX_DIGITS for char in value)
+    )
+
+
+def read_resolved_pins(resolved_path: str) -> dict[str, tuple[str, str, str, str]] | None:
+    """Read a canonical v3 lockfile's pins as identity -> (version, revision, kind, location).
+
+    Two distinct gates, both failing closed with one actionable note:
+
+    * **Schema** — v3 with exactly originHash/version/pins at the top level, a
+      64-hex originHash, and pins/state with exactly the canonical members and
+      non-empty string values (40-hex revision). Repeated JSON member names at
+      any depth are rejected by the decoder instead of silently overwriting.
+    * **Graph** — `audited_pins_match` compares the resulting map to
+      AUDITED_PINS. A schema-valid file does not by itself skip validation.
+
+    A repeated pin identity fails closed rather than overwriting an earlier
+    entry. The file is read once: this is a snapshot check, not protection
+    against a concurrent rewrite between audit and build. Read-only — no Xcode
+    defaults or global trust store is touched.
+    """
+    try:
+        with open(resolved_path, encoding="utf-8") as handle:
+            data = json.load(handle, object_pairs_hook=_reject_duplicate_json_members)
+    except (OSError, ValueError, RecursionError) as exc:
+        _pin_audit_note(f"could not verify audited package pins ({exc});")
+        return None
+
+    if not isinstance(data, dict) or set(data) != RESOLVED_TOP_LEVEL_KEYS:
+        _pin_audit_note(
+            "Package.resolved has an unexpected v3 schema (top-level members);"
+        )
+        return None
+    version = data["version"]
+    if (
+        isinstance(version, bool)
+        or not isinstance(version, int)
+        or version != RESOLVED_VERSION
+    ):
+        _pin_audit_note(
+            f"Package.resolved has an unexpected v3 schema (version={version!r});"
+        )
+        return None
+    if not _is_lower_hex(data["originHash"], ORIGIN_HASH_LENGTH):
+        _pin_audit_note("Package.resolved has an unexpected v3 schema (originHash);")
+        return None
+    pins = data["pins"]
+    if not isinstance(pins, list):
+        _pin_audit_note("Package.resolved has an unexpected v3 schema (pins);")
+        return None
+
+    resolved: dict[str, tuple[str, str, str, str]] = {}
+    for pin in pins:
+        if not isinstance(pin, dict) or set(pin) != RESOLVED_PIN_KEYS:
+            _pin_audit_note("Package.resolved has a malformed pin;")
+            return None
+        state = pin["state"]
+        if not isinstance(state, dict) or set(state) != RESOLVED_STATE_KEYS:
+            _pin_audit_note("Package.resolved has a malformed pin;")
+            return None
+        identity, kind, location = pin["identity"], pin["kind"], pin["location"]
+        tag, revision = state["version"], state["revision"]
+        if not all(
+            _nonempty_text(value)
+            for value in (identity, kind, location, tag, revision)
+        ):
+            _pin_audit_note("Package.resolved has a malformed pin;")
+            return None
+        if not _is_lower_hex(revision, REVISION_LENGTH):
+            _pin_audit_note("Package.resolved has a malformed pin (revision);")
+            return None
+        if identity in resolved:
+            _pin_audit_note(f"Package.resolved has duplicate identity '{identity}';")
+            return None
+        resolved[identity] = (tag, revision, kind, location)
+    return resolved
+
+
+def audited_pins_match(resolved_path: str | None = None) -> bool:
+    """Whether the canonical v3 lockfile carries exactly the audited graph.
+
+    `read_resolved_pins` checks the file's schema; this function then requires
+    every pin to equal AUDITED_PINS by identity, version, revision, kind and
+    location. A schema-valid but different graph, a duplicate/malformed entry,
+    or an unreadable lockfile is a "no": the caller leaves Xcode's macro
+    validation enabled with an actionable note. Read-only; no Xcode defaults or
+    global trust store is touched.
     """
     path = resolved_path or PACKAGE_RESOLVED
-    try:
-        with open(path, encoding="utf-8") as handle:
-            data = json.load(handle)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        print(
-            f"Note: could not verify audited package pins ({exc}); "
-            "macro validation is left enabled.",
-            file=sys.stderr,
-        )
+    resolved = read_resolved_pins(path)
+    if resolved is None:
         return False
-
-    pins = data.get("pins") if isinstance(data, dict) else None
-    if not isinstance(pins, list):
-        print(
-            "Note: Package.resolved has no pin list; macro validation is left "
-            "enabled.",
-            file=sys.stderr,
-        )
-        return False
-
-    resolved: dict[str, tuple[str | None, str | None]] = {}
-    for pin in pins:
-        identity = pin.get("identity") if isinstance(pin, dict) else None
-        state = pin.get("state") if isinstance(pin, dict) else None
-        if not isinstance(identity, str) or not isinstance(state, dict):
-            print(
-                "Note: Package.resolved has a malformed pin; macro validation "
-                "is left enabled.",
-                file=sys.stderr,
-            )
-            return False
-        resolved[identity] = (state.get("version"), state.get("revision"))
-
     if resolved == AUDITED_PINS:
         return True
 

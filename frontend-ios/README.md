@@ -3,9 +3,9 @@
 A native SwiftUI client for CalCo, targeting **iOS 26, iPadOS 26 and macOS 26**.
 It uses Apple frameworks plus Swift Package dependencies pinned in the Xcode
 project. `swift-composable-architecture` **1.26.2** (exact) is the sole
-architecture dependency choice, resolved through its `Package@swift-6.1.swift`
-manifest variant for compatibility with the installed Xcode 26.6 / Swift 6.3.3
-toolchain. Because app/test code directly references generated symbols from TCA
+architecture dependency choice. Xcode 27.2 / Swift 6.4 selects the current
+manifests, which use `swift-issue-reporting` 2.1.2 instead of
+`xctest-dynamic-overlay`. Because app/test code directly references generated symbols from TCA
 transitives already in the same resolved graph, the project also explicitly
 declares and links `swift-dependencies` **1.17.2** (exact, product
 `Dependencies`) and `swift-case-paths` **1.10.0** (exact, product `CasePaths`);
@@ -41,7 +41,7 @@ capture and image-based AI drafting are not exposed in the native UI.
 
 ## Requirements
 
-- macOS with **Xcode 26.6** installed at `/Applications/Xcode.app`.
+- macOS with **Xcode 27.2** installed at `/Applications/Xcode.app`.
 - Force that Xcode for command-line builds with
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`; do not rely on a
   global `xcode-select` setting.
@@ -75,7 +75,7 @@ From the repository root (inside `nix develop` as usual):
 Formatting uses [Nick Lockwood's SwiftFormat](https://github.com/nicklockwood/SwiftFormat),
 provided by the pinned Nix development shell, with its default style and cleanup
 rules plus a 120-character wrapping width matching SwiftLint. The root
-`.swiftformat` declares the Swift 6.3 compiler version and excludes
+`.swiftformat` declares the Swift 6.4 compiler version and excludes
 `frontend-ios/build` so generated code and dependency checkouts are not formatted.
 `just format` includes native
 formatting; `just check` includes the native formatting check (not Xcode builds
@@ -140,8 +140,8 @@ Labels are exact, with no "closest model" fallback:
 An unknown label, or a label whose simulator is not installed, exits with a
 clear error and the list of installed simulators for that platform only
 (iPhones for `dev-frontend-ios`, iPads for `dev-frontend-ipados`). Labels are
-never silently mapped to another model. The exact iPhone Duo device/type is
-absent from Xcode 26.6; it is unavailable and no substitute is allowed.
+never silently mapped to another model. `duo` requires an installed iPhone
+Duo simulator, not just a device type listed by Xcode.
 To use a label that is not installed,
 install the matching Xcode/runtime and point the recipes at it:
 
@@ -238,24 +238,45 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -project frontend-ios/CalCo.xcodeproj -scheme CalCo \
   -configuration Release -destination 'generic/platform=macOS' \
   CALCO_API_BASE_URL=https://your-host.example.com build
+
+# Optional audited direct build, from the repository root. A failed audit
+# stops this example before xcodebuild is invoked with the bypass. Use a
+# clean Apple toolchain environment even if the calling shell is in Nix.
+PYTHONPATH=frontend-ios/scripts python3 -c \
+  'import dev_simulator; raise SystemExit(0 if dev_simulator.audited_pins_match() else 1)' &&
+  /usr/bin/env -i HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" \
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer /usr/bin/xcodebuild \
+    -project frontend-ios/CalCo.xcodeproj -scheme CalCo \
+    -configuration Debug -destination 'generic/platform=iOS Simulator' \
+    -onlyUsePackageVersionsFromResolvedFile -skipMacroValidation build
 ```
 
 **Swift package macro trust (CLI):** TCA and transitive dependencies include
 Swift macros, and Xcode rejects unapproved macros in command-line builds. The
 `just dev-frontend-ios` / `dev-frontend-ipados` / `dev-frontend-macos` recipes
-pass `-skipMacroValidation` to `xcodebuild` **only** when every pin in
+(and `just scan-frontend-ios-unused`) pass `-skipMacroValidation` **only** when
+`scripts/dev_simulator.py` audits
 `CalCo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`
-matches the audited snapshot in `scripts/dev_simulator.py` (TCA 1.26.2, the
-explicitly linked `Dependencies` 1.17.2 and `CasePaths` 1.10.0, and the rest of
-the resolved graph). The bypass is always paired with
-`-onlyUsePackageVersionsFromResolvedFile`, so that same invocation cannot
-re-resolve to a different graph than the audited lockfile. A changed, added,
-missing or malformed pin leaves macro validation enabled with an actionable
-note: review the change and update `AUDITED_PINS` in the same commit. No Xcode
-user defaults or global macro trust store is changed, and no tests are skipped.
-Direct `xcodebuild` invocations can still use `-skipMacroValidation` after the
-same audit, or approve the macros in the Xcode IDE prompt. Do not disable macro
-validation for unpinned or unreviewed packages.
+as the canonical v3 lockfile and finds exactly the pinned graph in
+`AUDITED_PINS`: format `version` 3, a 64-hex `originHash`, no duplicate JSON
+members or repeated pin identities, and pins with only `identity`, `kind`,
+`location` and `state` (`version` plus a 40-hex `revision`), each matching the
+audited version, revision, kind and location. The bypass is always paired with
+`-onlyUsePackageVersionsFromResolvedFile` in the same invocation, so that
+command cannot re-resolve to a different graph than the audited lockfile. A
+changed, added, missing or malformed pin or envelope leaves macro validation
+enabled with an actionable note: review the change and update `AUDITED_PINS`
+in the same reviewed change. The check reads the lockfile once and establishes
+its shape and pinned graph; it is not a claim of tamper-proofing or protection
+against a rewrite between the audit and the build. No Xcode user defaults or
+global macro trust store is changed, and no tests are skipped.
+
+For a direct `xcodebuild` invocation, add both flags together (as in the
+audited example above) only after the same audit succeeds. Never pass
+`-skipMacroValidation` on its own, and never skip validation for an unaudited
+or unreviewed graph — leave both flags out and let Xcode validate the macros,
+or approve them in the Xcode IDE prompt.
 
 The `CalCo` scheme uses `Debug` for Run/Test. The shared `CalCo-E2E` scheme uses
 the `Test` configuration (127.0.0.1:3002) for Run/Test. Device builds need a
