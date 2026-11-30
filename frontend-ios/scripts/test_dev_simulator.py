@@ -266,7 +266,11 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn("erase", flat)
         self.assertIn("simctl install BOOTED", flat)
         self.assertIn("simctl launch BOOTED dev.calco.CalCo", flat)
-        self.assertIn("-CurrentDeviceUDID BOOTED", flat)
+        self.assertEqual(commands[-1], [
+            "/usr/bin/open", "-a",
+            "/Applications/Xcode.app/Contents/Applications/DeviceHub.app",
+            "devices://device/open?id=BOOTED",
+        ])
 
     def test_shutdown_target_is_booted_then_installed(self):
         commands, _ = dv.simulator_plan(device("iPad mini (A17 Pro)", "IPAD"))
@@ -289,6 +293,28 @@ class PlanTests(unittest.TestCase):
         self.assertIn("[dry-run] /usr/bin/xcodebuild", text)
         self.assertIn("[dry-run] /usr/bin/xcrun simctl install", text)
         self.assertNotIn("simctl boot", text)
+
+    def test_device_hub_uses_selected_xcode_and_encodes_device_url(self):
+        commands, _ = dv.simulator_plan(
+            device("iPhone 13 mini", "ID&other=value", "Booted"),
+            dev_dir="/Applications/Xcode Beta.app/Contents/Developer",
+        )
+        self.assertEqual(commands[-1], [
+            "/usr/bin/open", "-a",
+            "/Applications/Xcode Beta.app/Contents/Applications/DeviceHub.app",
+            "devices://device/open?id=ID%26other%3Dvalue",
+        ])
+
+    def test_all_command_failures_remain_fatal(self):
+        commands, _ = dv.simulator_plan(device("iPhone 13 mini", "BOOTED", "Booted"))
+        mac_commands, _ = dv.macos_plan()
+        for command in commands + mac_commands:
+            with self.subTest(command=command):
+                failure = dv.subprocess.CalledProcessError(1, command)
+                with mock.patch.object(dv.subprocess, "run", side_effect=failure):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        with self.assertRaises(dv.subprocess.CalledProcessError):
+                            dv.run_plan([command], "/D", dry_run=False)
 
 
 class MainDryRunTests(unittest.TestCase):
@@ -320,6 +346,13 @@ class MainDryRunTests(unittest.TestCase):
         self.assertIn("iPhone 13 mini", text)
         self.assertIn("UDID BOOTED", text)
         self.assertIn("[dry-run] /usr/bin/xcrun simctl launch BOOTED", text)
+        self.assertIn(
+            os.path.normpath(
+                os.path.join(self.tmp.name, "..", "Applications", "DeviceHub.app")
+            ),
+            text,
+        )
+        self.assertIn("devices://device/open?id=BOOTED", text)
         self.assertNotIn("simctl boot", text)
 
     def test_unavailable_target_exits_with_message(self):

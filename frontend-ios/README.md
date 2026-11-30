@@ -167,7 +167,11 @@ Simulator safety and overrides:
 - Set `CALCO_IOS_SIM_UDID=<UDID>` to pin an exact simulator.
 - The recipes never `erase` or `shutdown` a simulator. An already-booted
   device (your `iPhone 13 mini`) is installed/launched as-is; only a shutdown
-  target is booted. The matching Simulator window is then brought forward.
+  target is booted. The matching device window is then brought forward in
+  Device Hub (which replaces Simulator.app in Xcode 27), using
+  `devices://device/open?id=<UDID>` and the selected Xcode's
+  `Contents/Applications/DeviceHub.app`. Opening failures, like build,
+  install and launch failures, fail the recipe.
 - `CALCO_DEV_IOS_DRY_RUN=1` resolves the target and prints the exact commands
   without booting, installing, launching, or opening anything — useful for
   checking a label or override safely. Dry-run is **read-only with respect to

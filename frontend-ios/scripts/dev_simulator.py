@@ -42,6 +42,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from urllib.parse import urlencode
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -536,7 +537,8 @@ def build_command(destination: str, skip_macro_validation: bool = False) -> list
 
 
 def simulator_plan(
-    device: dict, skip_macro_validation: bool = False
+    device: dict, skip_macro_validation: bool = False,
+    dev_dir: str = DEFAULT_DEVELOPER_DIR,
 ) -> tuple[list[list[str]], str]:
     """Build + (only if needed) boot + install + launch + focus window."""
     udid = device["udid"]
@@ -548,7 +550,11 @@ def simulator_plan(
     commands += [
         ["/usr/bin/xcrun", "simctl", "install", udid, app],
         ["/usr/bin/xcrun", "simctl", "launch", udid, BUNDLE_ID],
-        ["/usr/bin/open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", udid],
+        [
+            "/usr/bin/open", "-a",
+            os.path.normpath(os.path.join(dev_dir, "..", "Applications", "DeviceHub.app")),
+            "devices://device/open?" + urlencode({"id": udid}),
+        ],
     ]
     return commands, app
 
@@ -602,7 +608,7 @@ def main(argv: list[str] | None = None) -> int:
             device, note = resolve_device(args.target, args.label, simctl_devices(
                 dev_dir, args.simctl_json
             ), args.udid)
-            commands, app = simulator_plan(device, skip_macro_validation)
+            commands, app = simulator_plan(device, skip_macro_validation, dev_dir)
             target_line = (
                 f"{args.target} '{device['name']}' "
                 f"(UDID {device['udid']}, {device['state']}) -> {app}"
