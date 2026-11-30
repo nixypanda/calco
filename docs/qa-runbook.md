@@ -30,6 +30,13 @@ confirmation flows at each applicable size before signing off. Record the
 actual browser/device and dimensions; simulator results are not physical-device
 coverage.
 
+For the native login server preference, edit **Server**, terminate the app
+without signing in, then relaunch without `CALCO_API_BASE_URL`: the exact text
+must remain. Repeat after a rejected login and with empty/unfinished input.
+Changing to a different server must not prefill the previous server's
+credentials. An explicit environment override takes precedence without
+replacing the remembered edit. Mac UI acceptance remains deferred as above.
+
 ## Shared journeys
 
 | Flow | Expected outcome on both clients | Platform variations |

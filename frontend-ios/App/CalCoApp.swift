@@ -23,6 +23,7 @@ public final class CalCoSessionAuthority: ObservableObject {
         let savedServer = credentialsStore.load()?.server
         let resolvedBaseURL = CalCoRuntimeConfiguration.initialBaseURL(
             savedServer: savedServer,
+            rememberedServer: LoginServerStore.shared.load(),
         )
         let resolvedClient = CalCoAPIClient(
             baseURL: resolvedBaseURL
@@ -127,12 +128,16 @@ enum CalCoRuntimeConfiguration {
 
     static func initialBaseURL(
         savedServer: String? = nil,
+        rememberedServer: String? = nil,
         environmentOverride: String? = ProcessInfo.processInfo.environment[baseURLEnvironmentKey],
         configured: String? = Bundle.main.object(forInfoDictionaryKey: "CALCOAPIBaseURL") as? String,
         environment: Environment = currentEnvironment,
     ) -> URL? {
         if let override = environmentOverride, !override.isEmpty {
             return validatedBaseURL(override, environment: environment)
+        }
+        if let rememberedServer {
+            return normalizedServerURL(from: rememberedServer, environment: environment)
         }
         if let savedServer,
            let saved = normalizedServerURL(from: savedServer, environment: environment)

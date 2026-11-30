@@ -66,7 +66,17 @@ struct UsersLogin {
                 state.hasLoadedSavedCredentials = true
 
                 let saved = loginCredentials.load()
-                if let saved {
+                if let override = loginCredentials.serverOverride() {
+                    state.server = override
+                } else if let remembered = loginCredentials.loadServer() {
+                    state.server = remembered
+                } else if let saved, !saved.server.isEmpty {
+                    state.server = saved.server
+                } else if state.server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    state.server = loginCredentials.defaultServer()
+                }
+
+                if let saved, sameServer(state.server, saved.server) {
                     if state.username.isEmpty {
                         state.username = saved.username
                     }
@@ -75,17 +85,17 @@ struct UsersLogin {
                     }
                 }
 
-                if let override = loginCredentials.serverOverride() {
-                    state.server = override
-                } else if let saved, !saved.server.isEmpty {
-                    state.server = saved.server
-                } else if state.server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    state.server = loginCredentials.defaultServer()
-                }
                 return .none
 
             case let .serverChanged(server):
+                if !sameServer(state.server, server) {
+                    state.password = ""
+                    if let saved = loginCredentials.load(), state.username == saved.username {
+                        state.username = ""
+                    }
+                }
                 state.server = server
+                loginCredentials.saveServer(server)
                 state.phase = .editing
                 return .cancel(id: CancelID.submit)
 
@@ -125,7 +135,6 @@ struct UsersLogin {
                     return .none
                 }
 
-                state.server = serverURL.absoluteString
                 state.username = trimmedUsername
                 let requestID = uuid()
                 state.phase = .submitting(requestID: requestID)
@@ -150,8 +159,11 @@ struct UsersLogin {
 
                 switch result {
                 case .signedIn:
+                    guard let serverURL = CalCoRuntimeConfiguration.normalizedServerURL(
+                        from: state.server,
+                    ) else { return .none }
                     loginCredentials.save(LoginCredentials(
-                        server: state.server,
+                        server: serverURL.absoluteString,
                         username: state.username,
                         password: state.password,
                     ))
@@ -170,6 +182,13 @@ struct UsersLogin {
                 }
             }
         }
+    }
+
+    private func sameServer(_ lhs: String, _ rhs: String) -> Bool {
+        guard let left = CalCoRuntimeConfiguration.normalizedServerURL(from: lhs),
+              let right = CalCoRuntimeConfiguration.normalizedServerURL(from: rhs)
+        else { return false }
+        return left == right
     }
 
     private func map(_ failure: SessionCoordinator.Failure) -> AuthError {
@@ -226,6 +245,7 @@ extension UsersLogin {
                                 get: { store.server },
                                 set: { store.send(.serverChanged($0)) },
                             ),
+                            prompt: Text(verbatim: "https://your-server.example"),
                         )
                         .textContentType(.URL)
                         .autocorrectionDisabled()

@@ -237,11 +237,11 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -derivedDataPath frontend-ios/build/tests-macos \
   -only-testing:CalCoTests test
 
-# Release build (HTTPS only; explicit CALCO_API_BASE_URL is mandatory)
+# Release build (no default backend; user enters their HTTPS URL at login)
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -project frontend-ios/CalCo.xcodeproj -scheme CalCo \
   -configuration Release -destination 'generic/platform=macOS' \
-  CALCO_API_BASE_URL=https://your-host.example.com build
+   build
 
 # Optional audited direct build, from the repository root. A failed audit
 # stops this example before xcodebuild is invoked with the bypass. Use a
@@ -513,13 +513,11 @@ The `Test` app uses a distinct bundle identifier (`dev.calco.CalCo.Test`) and
 `127.0.0.1` so its cookie jar cannot collide with the `Debug` app on
 `localhost:3001`; browsers and WebKit ignore ports when scoping cookies.
 
-**Release requires an explicit URL.** `https://calco.example.com` is only a
-placeholder: the app target's "Validate Release API base URL" build phase fails
-a Release build whose URL is still that placeholder, is empty, or is not
-HTTPS. Set the real deployment URL before archiving — either edit
-`CALCO_API_BASE_URL` for the `Release` configuration in
-`CalCo.xcodeproj/project.pbxproj`, or override it on the command line
-(command-line assignments take precedence over project build settings):
+**Release is user-configured by default.** The backend setting is empty, so a
+fresh install shows an HTTPS URL placeholder in the login form and makes no
+session-restore request until a server is entered. A deployment may optionally
+bake in an HTTPS default using `CALCO_API_BASE_URL`; the validation build phase
+rejects nonempty HTTP defaults. For example:
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
@@ -530,6 +528,13 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
 
 Release must be HTTPS. Do not add an ATS exception to
 `Config/Info-Release.plist` to accommodate a plain-HTTP server.
+
+For installation on your own iPhone with a free Apple developer account, use
+Apple Development signing with your Personal Team and a provisioning profile
+that includes the phone. Such profiles normally expire after seven days, so
+the app must be rebuilt/reinstalled periodically. Enable Developer Mode on
+the phone and trust the developer if prompted. This is device-specific
+development distribution, not Ad Hoc, App Store, or TestFlight distribution.
 
 **Runtime override.** `CalCoRuntimeConfiguration.baseURL` in
 `App/CalCoApp.swift` checks the `CALCO_API_BASE_URL` environment variable
@@ -545,16 +550,24 @@ exception in `Info-Debug.plist` / `Info-Test.plist`.
 
 **Login-time server.** The login screen also has an editable **Server** field.
 It is prefilled from the `CALCO_API_BASE_URL` override when one is set;
-otherwise it uses the last successfully used server, then the build default.
+otherwise it uses the last edited server, the last successfully used server
+(for existing installs without a remembered edit), then the build default.
+Edits are saved immediately as a preference, including empty or unfinished
+input, and survive relaunch without requiring a successful login. The field
+keeps the exact entered text; only the request URL is normalized. Overrides
+do not overwrite the remembered preference unless the user edits the field.
 A bare host such as `calco.example.com` defaults to HTTPS, while `localhost`,
 `127.0.0.1`, and `::1` default to HTTP for local development. The server,
 username, and password are saved together in the app keychain after a successful
-sign-in and are never cleared by sign-out, so the login form reopens prefilled.
+sign-in and are never cleared by sign-out. Saved credentials are prefilled
+only when the selected server matches their normalized server URL; changing
+servers clears the password and any prefilled username.
 Sign in with different values, or use **Change Server or Account** on a failed
 restore screen, to change them. Account Settings shows **Connected to** with the
 active server. Switching servers retargets the shared API client and cookie
-scope; cookies for the previous origin are cleared. A server changed at login is
-saved only after that login succeeds.
+scope; cookies for the previous origin are cleared. An empty or invalid
+remembered server disables session restoration rather than silently restoring
+against an older server.
 
 ## Simulator vs. real device
 
