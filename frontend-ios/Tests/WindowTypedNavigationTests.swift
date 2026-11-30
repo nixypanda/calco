@@ -200,21 +200,29 @@ final class WindowTypedNavigationTests: XCTestCase {
     func testSelectTabResetsDestinationStackAndPresentation() async {
         let store = makeStore()
         let settingsID = UUID()
+        let presentationID = UUID()
         store.dependencies.uuid = .constant(settingsID)
         let destination = WindowDestination.library(context: context(presentationID: UUID()))
-        let presentation = WindowPresentation.barcode(context: context(presentationID: UUID()))
+        let presentation = WindowPresentation.foodCreation(context: context(presentationID: presentationID))
         await store.send(.pushDestination(destination)) {
             $0.destinationStack = [destination]
         }
         await store.send(.present(presentation)) {
             $0.presentation = presentation
-            $0.barcode = BarcodeScan.State(sessionGeneration: self.generation)
+            $0.foodCreation = CustomFoodCreate.State(
+                entry: .assistant(purpose: .customFood, barcode: nil),
+                accountID: self.accountID,
+                generation: self.generation,
+                today: self.today,
+                logContext: LibraryLogContext(date: self.date, mealSlot: .breakfast),
+                presentationID: presentationID,
+            )
         }
         await store.send(.selectTab(.account)) {
             $0.selectedTab = .account
             $0.destinationStack = []
             $0.presentation = nil
-            $0.barcode = nil
+            $0.foodCreation = nil
             $0.settings = DiarySettings.State(
                 accountID: self.accountID,
                 today: self.today,
@@ -230,22 +238,32 @@ final class WindowTypedNavigationTests: XCTestCase {
     func testDismissPresentationRequiresMatchingIdentity() async {
         let store = makeStore()
         let presentationID = UUID()
-        let presentation = WindowPresentation.quickAdd(
-            context: context(presentationID: presentationID),
-        )
+        let ctx = context(presentationID: presentationID)
+        let presentation = WindowPresentation.meals(context: ctx)
         await store.send(.present(presentation)) {
             $0.presentation = presentation
+            $0.meals = MealFlow.State(
+                context: MealsCaptureContext(
+                    id: presentationID,
+                    date: ctx.date,
+                    mealSlot: ctx.slot,
+                    accountID: ctx.accountID,
+                    generation: ctx.generation,
+                    origin: .sheet,
+                ),
+            )
         }
         await store.send(.dismissPresentation(expectedPresentationID: UUID()))
         await store.send(.dismissPresentation(expectedPresentationID: presentationID)) {
             $0.presentation = nil
+            $0.meals = nil
         }
         await store.finish()
     }
 
     func testPresentRejectsStaleGeneration() async {
         let store = makeStore()
-        let presentation = WindowPresentation.assistant(
+        let presentation = WindowPresentation.meals(
             context: context(generation: generation + 1, presentationID: UUID()),
         )
         await store.send(.present(presentation))

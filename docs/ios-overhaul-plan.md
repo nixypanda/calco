@@ -68,8 +68,8 @@ the findings on a simulator before anything changes.
   `MealForm` (1510), `FoodShow` (1470), `FoodSearch` (1411) and
   `SettingsApiKeys` (1347).
 - 48 `#if os(...)` branches, mostly for macOS.
-- `HANDOFF.md`, `WORKAROUNDS.md` and an 875-line `README.md` are mostly
-  historical acceptance logs.
+- `README.md` was condensed; historical acceptance logs in `HANDOFF.md` and
+  `WORKAROUNDS.md` were removed.
 
 ## Phases
 

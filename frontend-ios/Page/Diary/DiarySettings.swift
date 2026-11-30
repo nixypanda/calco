@@ -1,12 +1,6 @@
 import ComposableArchitecture
 import Foundation
-import os
 import SwiftUI
-
-private let settingsInteractionLogger = Logger(
-    subsystem: "dev.calco.CalCo",
-    category: "SettingsInteraction",
-)
 
 @Reducer
 public struct DiarySettings {
@@ -530,46 +524,11 @@ public struct DiarySettings {
                 return .none
 
             case let .toggleSlot(slot, enabled):
-                if enabled {
-                    settingsInteractionLogger.notice("toggle action received desiredOn")
-                } else {
-                    settingsInteractionLogger.notice("toggle action received desiredOff")
-                }
-                let toggleInactive = state.lifecycle != .active
-                let toggleGoalSaving = state.goalSave.isSaving
-                let togglePrefsSaving = state.prefsSave.isSaving
-                let toggleReconciling = state.prefsSave.isReconciliation
-                if toggleInactive {
-                    settingsInteractionLogger.notice("toggle guard inactive skip")
-                } else {
-                    settingsInteractionLogger.notice("toggle guard inactive allow")
-                }
-                if toggleGoalSaving {
-                    settingsInteractionLogger.notice("toggle guard goalSaving skip")
-                } else {
-                    settingsInteractionLogger.notice("toggle guard goalSaving allow")
-                }
-                if togglePrefsSaving {
-                    settingsInteractionLogger.notice("toggle guard prefsSaving skip")
-                } else {
-                    settingsInteractionLogger.notice("toggle guard prefsSaving allow")
-                }
-                if toggleReconciling {
-                    settingsInteractionLogger.notice("toggle guard reconciling skip")
-                } else {
-                    settingsInteractionLogger.notice("toggle guard reconciling allow")
-                }
                 guard state.canEditPreferenceFields else { return .none }
-                let slotsBefore = state.selectedSlots
                 if enabled {
                     state.selectedSlots.insert(slot)
                 } else {
                     state.selectedSlots.remove(slot)
-                }
-                if state.selectedSlots == slotsBefore {
-                    settingsInteractionLogger.notice("toggle actual state unchanged")
-                } else {
-                    settingsInteractionLogger.notice("toggle actual state changed")
                 }
                 switch state.prefsSave {
                 case .saved, .failed:
@@ -1180,11 +1139,6 @@ private enum SettingsClientKey: DependencyKey {
     static let testValue: DiarySettings.Client = liveValue
 }
 
-private let settingsSlotBindingLogger = Logger(
-    subsystem: "dev.calco.CalCo",
-    category: "SettingsInteraction",
-)
-
 public extension DiarySettings {
     struct Content: View {
         @Bindable private var store: StoreOf<DiarySettings>
@@ -1272,16 +1226,6 @@ public extension DiarySettings {
             Binding(
                 get: { store.selectedSlots.contains(slot) },
                 set: { desired in
-                    if desired {
-                        settingsSlotBindingLogger.notice("slotBinding setter desiredOn")
-                    } else {
-                        settingsSlotBindingLogger.notice("slotBinding setter desiredOff")
-                    }
-                    if store.canEditPreferenceFields {
-                        settingsSlotBindingLogger.notice("slot gate at setter allow")
-                    } else {
-                        settingsSlotBindingLogger.notice("slot gate at setter skip")
-                    }
                     store.send(.toggleSlot(slot, desired))
                 },
             )
@@ -1460,20 +1404,6 @@ public extension DiarySettings {
                         }
                         .disabled(!store.canEditPreferenceFields)
                         .accessibilityIdentifier("settings.slots.\(slot.rawValue)")
-                    }
-                    .onAppear {
-                        if store.canEditPreferenceFields {
-                            settingsSlotBindingLogger.notice("slot gate initial allow")
-                        } else {
-                            settingsSlotBindingLogger.notice("slot gate initial skip")
-                        }
-                    }
-                    .onChange(of: store.canEditPreferenceFields) { _, allows in
-                        if allows {
-                            settingsSlotBindingLogger.notice("slot gate rendered allow")
-                        } else {
-                            settingsSlotBindingLogger.notice("slot gate rendered skip")
-                        }
                     }
 
                     if let message = store.preferencesValidationMessage {

@@ -1,11 +1,5 @@
 import ComposableArchitecture
-import os
 import SwiftUI
-
-private let libraryNavigationLogger = Logger(
-    subsystem: "dev.calco.CalCo",
-    category: "LibraryNavigation",
-)
 
 public enum LibraryHubDestination: Hashable, Sendable {
     case foods
@@ -13,7 +7,7 @@ public enum LibraryHubDestination: Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .foods: "Foods"
+        case .foods: String(localized: "library.hub.foods")
         case .meals: String(localized: "meals.title")
         }
     }
@@ -82,7 +76,7 @@ struct LibraryHub: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(String(localized: "library.hub.foods"))
                                     .font(.headline)
-                                Text("Browse and manage your saved foods.")
+                                Text(String(localized: "library.hub.foods.subtitle"))
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }
@@ -95,14 +89,13 @@ struct LibraryHub: View {
                     .accessibilityIdentifier("library.foods")
 
                     Button {
-                        libraryNavigationLogger.notice("myMeals button action entered")
                         store.send(.openLibraryHub(.meals))
                     } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(String(localized: "library.hub.meals"))
                                     .font(.headline)
-                                Text("Browse and manage your saved meals.")
+                                Text(String(localized: "library.hub.meals.subtitle"))
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                             }

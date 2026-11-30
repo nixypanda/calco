@@ -32,10 +32,10 @@ public enum WindowTab: String, Codable, Equatable, Hashable, Sendable {
 
     public var title: String {
         switch self {
-        case .diary: "Diary"
+        case .diary: String(localized: "tab.diary")
         case .search: String(localized: "search.title")
         case .library: String(localized: "library.title")
-        case .account: "Settings"
+        case .account: String(localized: "tab.settings")
         }
     }
 
@@ -171,22 +171,12 @@ public enum WindowDestination: Equatable, Hashable, Identifiable, Sendable {
 }
 
 public enum WindowPresentation: Equatable, Identifiable, Sendable {
-    case logFood(context: WindowCaptureContext)
-    case quickAdd(context: WindowCaptureContext)
-    case barcode(context: WindowCaptureContext)
-    case assistant(context: WindowCaptureContext)
     case foodCreation(context: WindowCaptureContext)
-    case settings(context: WindowCaptureContext)
     case meals(context: WindowCaptureContext)
 
     public var id: UUID {
         switch self {
-        case let .logFood(context),
-             let .quickAdd(context),
-             let .barcode(context),
-             let .assistant(context),
-             let .foodCreation(context),
-             let .settings(context),
+        case let .foodCreation(context),
              let .meals(context):
             context.presentationID
         }
@@ -194,12 +184,7 @@ public enum WindowPresentation: Equatable, Identifiable, Sendable {
 
     public var context: WindowCaptureContext {
         switch self {
-        case let .logFood(context),
-             let .quickAdd(context),
-             let .barcode(context),
-             let .assistant(context),
-             let .foodCreation(context),
-             let .settings(context),
+        case let .foodCreation(context),
              let .meals(context):
             context
         }

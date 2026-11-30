@@ -1,6 +1,5 @@
 import ComposableArchitecture
 import Foundation
-import os
 import SwiftUI
 
 @Reducer
@@ -192,11 +191,6 @@ public struct DiaryDay {
 }
 
 import UIKit
-
-private let diaryRefreshLogger = Logger(
-    subsystem: "dev.calco.CalCo",
-    category: "DiaryRefresh",
-)
 
 public extension DiaryDay {
     struct Content: View {
@@ -482,14 +476,12 @@ public extension DiaryDay {
             }
             .clipped()
             .refreshable {
-                diaryRefreshLogger.notice("Diary refresh started")
                 let pullID = UUID()
                 defer {
                     // Releases the registration if this observer ends for any
                     // reason. Normally `settle` already removed it. The read
                     // itself is never cancelled by observer teardown.
                     DiaryRefreshWaiter.shared.abandon(id: pullID)
-                    diaryRefreshLogger.notice("Diary refresh finished")
                 }
                 DiaryRefreshWaiter.shared.register(id: pullID)
                 // `StoreTask.finish()` propagates SwiftUI's caller cancellation

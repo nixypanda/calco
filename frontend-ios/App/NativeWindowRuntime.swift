@@ -1,11 +1,5 @@
 import ComposableArchitecture
-import os
 import SwiftUI
-
-private let diaryBaseClientLogger = Logger(
-    subsystem: "dev.calco.CalCo",
-    category: "DiaryRefresh",
-)
 
 @MainActor
 final class NativeWindowRuntime: ObservableObject {
@@ -97,12 +91,9 @@ final class NativeWindowRuntime: ObservableObject {
             let diaryService = CalCoDiaryServiceAdapter(client: sessionAuthority.client)
             $0.diaryClient = DiaryEntries.Client.guarded(
                 base: { date, expectedGeneration in
-                    diaryBaseClientLogger.notice("DiaryBaseClient entered")
                     guard await MainActor.run(body: { isCurrentGeneration(expectedGeneration) }) else {
-                        diaryBaseClientLogger.notice("DiaryBaseClient generationRejected")
                         throw DiaryServiceError.cancelled
                     }
-                    diaryBaseClientLogger.notice("DiaryBaseClient calling fetchDiary")
                     return try await diaryService.fetchDiary(for: date)
                 },
                 isCurrentGeneration: isCurrentGeneration,

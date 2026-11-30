@@ -68,7 +68,7 @@ struct CalCoApp: App {
                 Color.clear
             } else if let message = CalCoRuntimeConfiguration.startupConfigurationError {
                 VStack(spacing: 12) {
-                    Text("Configuration Error")
+                    Text(String(localized: "app.config.error.title"))
                         .font(.headline)
                     Text(message)
                         .multilineTextAlignment(.center)

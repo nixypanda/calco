@@ -6,55 +6,6 @@ import XCTest
 @MainActor
 final class LogEditorNavigationTests: XCTestCase {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
-    private let yesterday = LocalDiaryDate(year: 2026, month: 11, day: 16)
-    private let baseURL = URL(string: "https://calco.example.com")!
-
-    func testOpenLogEditorKeepsDateAndAddsOneDetailPane() {
-        var state = NavigationState(date: yesterday, mealSlot: .breakfast)
-        state.openLogEditor(logID: "log-1")
-
-        XCTAssertEqual(state.selectedDate, yesterday)
-        XCTAssertEqual(state.mealSlot, .breakfast)
-        XCTAssertEqual(state.paneStack, [.diary, .logEditor(logID: "log-1")])
-        XCTAssertEqual(state.editingLogID, "log-1")
-        XCTAssertEqual(state.primarySection, .diary)
-        XCTAssertTrue(state.hasDetail)
-    }
-
-    func testBackFromLogEditorReturnsToDiaryKeepingDate() {
-        var state = NavigationState(date: yesterday)
-        state.openLogEditor(logID: "log-1")
-
-        XCTAssertTrue(state.back())
-        XCTAssertEqual(state.paneStack, [.diary])
-        XCTAssertEqual(state.selectedDate, yesterday)
-    }
-
-    func testLogEditorPaneProjectionIsConsistentAcrossLayouts() {
-        var state = NavigationState(date: yesterday)
-        state.openLogEditor(logID: "log-1")
-
-        XCTAssertEqual(
-            state.visiblePanes(for: .compact),
-            [VisiblePane(role: .detail, pane: .logEditor(logID: "log-1"))],
-        )
-        XCTAssertEqual(
-            state.visiblePanes(for: .expanded),
-            [
-                VisiblePane(role: .main, pane: .diary),
-                VisiblePane(role: .detail, pane: .logEditor(logID: "log-1")),
-            ],
-        )
-    }
-
-    func testReselectingOpenEditorPaneIsANoOp() {
-        var state = NavigationState(date: yesterday)
-        state.openLogEditor(logID: "log-1")
-        state.openLogEditor(logID: "log-1")
-
-        XCTAssertEqual(state.paneStack, [.diary, .logEditor(logID: "log-1")])
-        XCTAssertEqual(state.selectedDate, yesterday)
-    }
 
     private func makeLog() -> DiaryLog {
         DiaryLog(

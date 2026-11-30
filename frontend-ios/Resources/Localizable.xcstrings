@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "app.config.error.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configuration Error"
+          }
+        }
+      }
+    },
     "app.moreActions" : {
       "localizations" : {
         "en" : {
@@ -17,16 +27,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "CalCo"
-          }
-        }
-      }
-    },
-    "Native app scaffold" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Native app scaffold"
           }
         }
       }
@@ -431,16 +431,6 @@
         }
       }
     },
-    "apiKeys.keyboard.done" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Done"
-          }
-        }
-      }
-    },
     "apiKeys.lastUsed" : {
       "localizations" : {
         "en" : {
@@ -651,16 +641,6 @@
         }
       }
     },
-    "apiKeys.secret.done" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Done"
-          }
-        }
-      }
-    },
     "apiKeys.secret.hidden" : {
       "localizations" : {
         "en" : {
@@ -747,16 +727,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "API Keys"
-          }
-        }
-      }
-    },
-    "app.configuration.missingAPIURL" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CalCo is not configured with an API URL. Check the build configuration and try again."
           }
         }
       }
@@ -1051,16 +1021,6 @@
         }
       }
     },
-    "diary.calories" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Calories"
-          }
-        }
-      }
-    },
     "diary.brief.kcalLogged" : {
       "localizations" : {
         "en" : {
@@ -1117,56 +1077,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Today"
-          }
-        }
-      }
-    },
-    "diary.calories.eaten" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "kcal eaten"
-          }
-        }
-      }
-    },
-    "diary.calories.goalMet" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Goal met"
-          }
-        }
-      }
-    },
-    "diary.calories.left" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ kcal left"
-          }
-        }
-      }
-    },
-    "diary.calories.ofTarget" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "of %@ kcal"
-          }
-        }
-      }
-    },
-    "diary.calories.over" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ kcal over"
           }
         }
       }
@@ -1237,16 +1147,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Select Date"
-          }
-        }
-      }
-    },
-    "diary.editor.back" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Back"
           }
         }
       }
@@ -1471,32 +1371,12 @@
         }
       }
     },
-    "diary.macroMode.label" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Macro units"
-          }
-        }
-      }
-    },
     "diary.macroMode.percent" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Percent"
-          }
-        }
-      }
-    },
-    "diary.macros" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Protein, carbs and fat"
           }
         }
       }
@@ -1537,16 +1417,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Previous day"
-          }
-        }
-      }
-    },
-    "diary.refresh" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Refresh"
           }
         }
       }
@@ -1821,16 +1691,6 @@
         }
       }
     },
-    "foodDetail.logged" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logged"
-          }
-        }
-      }
-    },
     "foodDetail.logging" : {
       "localizations" : {
         "en" : {
@@ -2011,22 +1871,32 @@
         }
       }
     },
-    "foodDetail.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Food"
-          }
-        }
-      }
-    },
     "foodDetail.unit" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unit"
+          }
+        }
+      }
+    },
+    "library.hub.foods.subtitle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse and manage your saved foods."
+          }
+        }
+      }
+    },
+    "library.hub.meals.subtitle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browse and manage your saved meals."
           }
         }
       }
@@ -2117,16 +1987,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search"
-          }
-        }
-      }
-    },
-    "settings.cancel" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancel"
           }
         }
       }
@@ -2367,16 +2227,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Loading settings…"
-          }
-        }
-      }
-    },
-    "settings.open" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Settings"
           }
         }
       }
@@ -2671,112 +2521,12 @@
         }
       }
     },
-    "search.batch.review" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review (%lld)"
-          }
-        }
-      }
-    },
-    "search.batch.select" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select for batch"
-          }
-        }
-      }
-    },
-    "search.batch.selected" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selected"
-          }
-        }
-      }
-    },
-    "search.batch.notSelected" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not selected"
-          }
-        }
-      }
-    },
     "search.batch.summary" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ and %lld more"
-          }
-        }
-      }
-    },
-    "search.batch.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review batch"
-          }
-        }
-      }
-    },
-    "search.batch.date" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Date"
-          }
-        }
-      }
-    },
-    "search.batch.slot" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meal"
-          }
-        }
-      }
-    },
-    "search.batch.items" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Items"
-          }
-        }
-      }
-    },
-    "search.batch.remove" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove"
-          }
-        }
-      }
-    },
-    "search.batch.cancel" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancel"
           }
         }
       }
@@ -2837,16 +2587,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Look up"
-          }
-        }
-      }
-    },
-    "search.barcode.invalid" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter a valid barcode number."
           }
         }
       }
@@ -2997,16 +2737,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Log all"
-          }
-        }
-      }
-    },
-    "diary.latest.logged" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Latest meal logged"
           }
         }
       }
@@ -4081,16 +3811,6 @@
         }
       }
     },
-    "nutrition.nextDay" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Next day"
-          }
-        }
-      }
-    },
     "nutrition.noDailyReference" : {
       "localizations" : {
         "en" : {
@@ -4157,16 +3877,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Partial data"
-          }
-        }
-      }
-    },
-    "nutrition.previousDay" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Previous day"
           }
         }
       }
@@ -4531,82 +4241,12 @@
         }
       }
     },
-    "meals.detail.logged" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meal logged"
-          }
-        }
-      }
-    },
-    "meals.detail.logging" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logging…"
-          }
-        }
-      }
-    },
     "meals.detail.missingComponents" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Some ingredients are unavailable."
-          }
-        }
-      }
-    },
-    "meals.detail.preview" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Portion nutrition"
-          }
-        }
-      }
-    },
-    "meals.detail.preview.empty" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No nutrient data is available for this portion."
-          }
-        }
-      }
-    },
-    "meals.detail.preview.loading" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Calculating nutrition…"
-          }
-        }
-      }
-    },
-    "meals.detail.preview.prompt" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter a portion to preview nutrition."
-          }
-        }
-      }
-    },
-    "meals.detail.preview.retry" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retry preview"
           }
         }
       }
@@ -5343,26 +4983,6 @@
         }
       }
     },
-    "diary.common.close" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Close"
-          }
-        }
-      }
-    },
-    "diary.more" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "More"
-          }
-        }
-      }
-    },
     "library.common.back" : {
       "localizations" : {
         "en" : {
@@ -5403,36 +5023,6 @@
         }
       }
     },
-    "assistant.entry.customFood" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Draft custom food"
-          }
-        }
-      }
-    },
-    "assistant.entry.adHocLog" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Draft a meal log"
-          }
-        }
-      }
-    },
-    "assistant.entry.barcodeCustomFood" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Draft food with assistant"
-          }
-        }
-      }
-    },
     "library.adHoc.brand" : {
       "localizations" : {
         "en" : {
@@ -5449,16 +5039,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Date"
-          }
-        }
-      }
-    },
-    "library.adHoc.details" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Details"
           }
         }
       }
@@ -5523,16 +5103,6 @@
         }
       }
     },
-    "library.adHoc.loadFailed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The ad-hoc food could not be loaded."
-          }
-        }
-      }
-    },
     "library.adHoc.loading" : {
       "localizations" : {
         "en" : {
@@ -5593,42 +5163,12 @@
         }
       }
     },
-    "library.adHoc.nutrients.help" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter the nutrient totals for this portion."
-          }
-        }
-      }
-    },
-    "library.adHoc.nutrients.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nutrition"
-          }
-        }
-      }
-    },
     "library.adHoc.portionWeight" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Portion weight (g)"
-          }
-        }
-      }
-    },
-    "library.adHoc.portionWeight.help" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Used to save per-100 g values for the new food."
           }
         }
       }
@@ -5643,62 +5183,12 @@
         }
       }
     },
-    "library.adHoc.review.message" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log %@ (%@ %@) on %@?"
-          }
-        }
-      }
-    },
     "library.adHoc.review.title" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Review log"
-          }
-        }
-      }
-    },
-    "library.adHoc.saveAndLogReview.confirm" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save and log"
-          }
-        }
-      }
-    },
-    "library.adHoc.saveAndLogReview.message" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save this food and log %@ (%@ %@) on %@?"
-          }
-        }
-      }
-    },
-    "library.adHoc.saveAndLogReview.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save food and log"
-          }
-        }
-      }
-    },
-    "library.adHoc.submit" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review"
           }
         }
       }
@@ -5973,52 +5463,12 @@
         }
       }
     },
-    "library.add.adhoc" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ad-Hoc Food"
-          }
-        }
-      }
-    },
     "library.add.custom" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Custom Food"
-          }
-        }
-      }
-    },
-    "library.create.manually" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create manually"
-          }
-        }
-      }
-    },
-    "library.create.withAI" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create with AI"
-          }
-        }
-      }
-    },
-    "library.assistant.barcodeNotice" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ will be kept as a note. This API does not save barcodes for custom foods."
           }
         }
       }
@@ -6113,32 +5563,12 @@
         }
       }
     },
-    "library.detail.deleteFailed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The food could not be deleted."
-          }
-        }
-      }
-    },
     "library.detail.deleteUncertain" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The delete may not have completed. Refresh before trying again."
-          }
-        }
-      }
-    },
-    "library.detail.deleting" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deleting\u2026"
           }
         }
       }
@@ -6159,26 +5589,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ g per serving"
-          }
-        }
-      }
-    },
-    "library.detail.loadFailed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The food could not be loaded."
-          }
-        }
-      }
-    },
-    "library.detail.notFound" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This food no longer exists."
           }
         }
       }
@@ -6213,16 +5623,6 @@
         }
       }
     },
-    "library.editor.brand.placeholder" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Optional brand"
-          }
-        }
-      }
-    },
     "library.editor.categories" : {
       "localizations" : {
         "en" : {
@@ -6233,82 +5633,12 @@
         }
       }
     },
-    "library.editor.categories.help" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comma-separated; saved in lowercase."
-          }
-        }
-      }
-    },
-    "library.editor.categories.placeholder" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "e.g. breakfast, dairy"
-          }
-        }
-      }
-    },
-    "library.editor.create.servingsNote" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can add servings and a default portion after creating this food."
-          }
-        }
-      }
-    },
     "library.editor.create.title" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Create Custom Food"
-          }
-        }
-      }
-    },
-    "library.editor.default.help" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Used when you start logging this food."
-          }
-        }
-      }
-    },
-    "library.editor.default.quantity" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default amount"
-          }
-        }
-      }
-    },
-    "library.editor.default.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default portion"
-          }
-        }
-      }
-    },
-    "library.editor.default.unit" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default unit"
           }
         }
       }
@@ -6393,52 +5723,12 @@
         }
       }
     },
-    "library.editor.loadFailed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The custom food could not be loaded."
-          }
-        }
-      }
-    },
     "library.editor.name" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Name"
-          }
-        }
-      }
-    },
-    "library.editor.name.placeholder" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Food name"
-          }
-        }
-      }
-    },
-    "library.editor.nutrients.help" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Values are per 100 g. Required nutrients must be present."
-          }
-        }
-      }
-    },
-    "library.editor.nutrients.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nutrition per 100 g"
           }
         }
       }
@@ -6459,106 +5749,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Save"
-          }
-        }
-      }
-    },
-    "library.editor.servings.add" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add serving"
-          }
-        }
-      }
-    },
-    "library.editor.servings.grams" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grams per serving"
-          }
-        }
-      }
-    },
-    "library.editor.servings.help" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Optional serving sizes for this food."
-          }
-        }
-      }
-    },
-    "library.editor.servings.remove" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove serving"
-          }
-        }
-      }
-    },
-    "library.editor.servings.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Servings"
-          }
-        }
-      }
-    },
-    "library.editor.servings.unit" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Serving unit"
-          }
-        }
-      }
-    },
-    "library.editor.snapshotNote" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edits and deletion do not change nutrition already logged in the diary."
-          }
-        }
-      }
-    },
-    "library.empty.message" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create a custom food to reuse it in your diary."
-          }
-        }
-      }
-    },
-    "library.empty.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No Custom Foods"
-          }
-        }
-      }
-    },
-    "library.error.load" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The library could not be loaded."
           }
         }
       }
@@ -6599,76 +5789,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Loading library\u2026"
-          }
-        }
-      }
-    },
-    "library.log.failed.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Food was not logged"
-          }
-        }
-      }
-    },
-    "library.log.logged" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Food logged"
-          }
-        }
-      }
-    },
-    "library.log.logging" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logging\u2026"
-          }
-        }
-      }
-    },
-    "library.log.retry" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retry log"
-          }
-        }
-      }
-    },
-    "library.log.saved.help" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The food was saved. Retrying logs that saved food instead of creating another."
-          }
-        }
-      }
-    },
-    "library.log.saved.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Food saved"
-          }
-        }
-      }
-    },
-    "library.log.savedFoodID" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved food ID: %@"
           }
         }
       }
@@ -6719,16 +5839,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unknown nutrient: %@."
-          }
-        }
-      }
-    },
-    "library.row.calories" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ kcal per 100 g"
           }
         }
       }
@@ -6813,16 +5923,6 @@
         }
       }
     },
-    "search.barcode.notFound.create" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create custom food"
-          }
-        }
-      }
-    },
     "diary.latest.tooMany" : {
       "localizations" : {
         "en" : {
@@ -6853,16 +5953,6 @@
         }
       }
     },
-    "library.log.intent" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ %@ on %@ \u00b7 %@"
-          }
-        }
-      }
-    },
     "meals.list.missing" : {
       "localizations" : {
         "en" : {
@@ -6889,6 +5979,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Done"
+          }
+        }
+      }
+    },
+    "tab.diary" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diary"
+          }
+        }
+      }
+    },
+    "tab.settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings"
           }
         }
       }

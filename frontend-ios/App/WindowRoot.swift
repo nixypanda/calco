@@ -1,12 +1,6 @@
 import ComposableArchitecture
 import Foundation
-import os
 import SwiftUI
-
-private let libraryNavigationLogger = Logger(
-    subsystem: "dev.calco.CalCo",
-    category: "LibraryNavigation",
-)
 
 public struct SearchFoodCreationPresentation: Equatable, Identifiable, Sendable {
     public let id: UUID
@@ -58,8 +52,6 @@ public struct WindowRoot {
         public var settings: DiarySettings.State?
         public var accountSettings: SettingsApiKeys.State?
         public var foodCreation: CustomFoodCreate.State?
-        public var barcode: BarcodeScan.State?
-        public var assistant: FoodAssistant.State?
 
         public var pendingEditorDiscard: WindowNavigationIntent?
 
@@ -77,21 +69,6 @@ public struct WindowRoot {
         }
 
         public var pendingSettingsTab: PendingSettingsTab?
-
-        public var pendingSettingsDiscard: PendingSettingsTab? {
-            get { pendingSettingsTab }
-            set { pendingSettingsTab = newValue }
-        }
-
-        public var pendingSettingsTabDiscard: PendingSettingsTab? {
-            get { pendingSettingsTab }
-            set { pendingSettingsTab = newValue }
-        }
-
-        public var pendingSettingsTabIntent: PendingSettingsTab? {
-            get { pendingSettingsTab }
-            set { pendingSettingsTab = newValue }
-        }
 
         public enum WindowNavigationIntent: Equatable, Sendable {
             case tab(WindowTab)
@@ -120,8 +97,6 @@ public struct WindowRoot {
             settings: DiarySettings.State? = nil,
             accountSettings: SettingsApiKeys.State? = nil,
             foodCreation: CustomFoodCreate.State? = nil,
-            barcode: BarcodeScan.State? = nil,
-            assistant: FoodAssistant.State? = nil,
         ) {
             self.sessionGeneration = sessionGeneration
             self.sessionAccountID = sessionAccountID
@@ -149,8 +124,6 @@ public struct WindowRoot {
             self.settings = settings
             self.accountSettings = accountSettings
             self.foodCreation = foodCreation
-            self.barcode = barcode
-            self.assistant = assistant
         }
     }
 
@@ -188,8 +161,6 @@ public struct WindowRoot {
         case settings(DiarySettings.Action)
         case accountSettings(SettingsApiKeys.Action)
         case foodCreation(CustomFoodCreate.Action)
-        case barcode(BarcodeScan.Action)
-        case assistant(FoodAssistant.Action)
 
         case applyAuthoritativeMutation(DiaryMutationDelivery)
 
@@ -240,11 +211,10 @@ public struct WindowRoot {
     }
 
     /// The single owner of the Search *entry* context. Every production route
-    /// into the shared Search screen (the `.logFood` presentation from a Diary
-    /// Add Food, a `.selectTab(.search)` entry, and the typed
-    /// `syncSearchContext` replacement for the retired coordinator handler)
-    /// funnels through here, so the logging date/slot always come from one
-    /// immutable captured context rather than a stale global root-date copy.
+    /// into the shared Search screen (a `.selectTab(.search)` entry and the
+    /// typed `syncSearchContext` replacement for the retired coordinator
+    /// handler) funnels through here, so the logging date/slot always come from
+    /// one immutable captured context rather than a stale global root-date copy.
     ///
     /// The capture is bound only once per Search entry: a stale generation or
     /// a still-submitting quick-add child is never silently rebound to a newer
@@ -581,8 +551,6 @@ public struct WindowRoot {
             state.selectedTab = tab
             state.destinationStack = []
             state.presentation = nil
-            state.barcode = nil
-            state.assistant = nil
             state.foodCreation = nil
             state.logEditor = nil
             if tab == .account, state.settings == nil {
@@ -772,26 +740,10 @@ public struct WindowRoot {
             return .none
 
         case let .openLibraryHub(destination):
-            switch destination {
-            case .foods:
-                libraryNavigationLogger.notice("openLibraryHub action entered foods")
-            case .meals:
-                libraryNavigationLogger.notice("openLibraryHub action entered meals")
-            }
-            guard state.selectedTab == .library else {
-                libraryNavigationLogger.notice("openLibraryHub rejected wrongTab")
-                return .none
-            }
-            guard state.destinationStack.isEmpty else {
-                libraryNavigationLogger.notice("openLibraryHub rejected nonEmptyStack")
-                return .none
-            }
-            guard state.libraryHubPath.isEmpty else {
-                libraryNavigationLogger.notice("openLibraryHub rejected nonEmptyHub")
-                return .none
-            }
+            guard state.selectedTab == .library else { return .none }
+            guard state.destinationStack.isEmpty else { return .none }
+            guard state.libraryHubPath.isEmpty else { return .none }
             state.libraryHubPath = [destination]
-            libraryNavigationLogger.notice("openLibraryHub applied")
             return .none
 
         case let .requestPathChange(change):
@@ -857,9 +809,6 @@ public struct WindowRoot {
             }
             state.destinationStack = change.desired
             if change.tab == .library {
-                if change.expectedHub.contains(.meals), change.desiredHub.isEmpty {
-                    libraryNavigationLogger.notice("applyPathChange cleared meals hub")
-                }
                 state.libraryHubPath = change.desiredHub
             }
             return clear
@@ -890,34 +839,6 @@ public struct WindowRoot {
                     ),
                     presentationID: context.presentationID,
                 )
-            case .barcode:
-                state.barcode = BarcodeScan.State(
-                    sessionGeneration: context.generation,
-                )
-            case .assistant:
-                state.assistant = FoodAssistant.State(
-                    purpose: .customFood,
-                    sessionGeneration: context.generation,
-                )
-            case let .settings(context):
-                guard state.settings == nil else { return .none }
-                state.settings = DiarySettings.State(
-                    accountID: state.sessionAccountID,
-                    today: state.today,
-                    timeZone: .current,
-                    sessionGeneration: state.sessionGeneration,
-                    id: context.presentationID,
-                    locale: .current,
-                )
-            case .logFood:
-                Self.bindSearchEntryContext(
-                    &state,
-                    date: context.date,
-                    slot: context.slot,
-                    generation: context.generation,
-                )
-            case .quickAdd:
-                break
             case let .meals(context):
                 state.meals = MealFlow.State(
                     context: MealsCaptureContext(
@@ -944,11 +865,8 @@ public struct WindowRoot {
             }
             switch state.presentation {
             case .foodCreation: state.foodCreation = nil
-            case .barcode: state.barcode = nil
-            case .assistant: state.assistant = nil
-            case .settings: state.settings = nil
             case .meals: state.meals = nil
-            default: break
+            case .none: break
             }
             state.presentation = nil
             return .none
@@ -1176,20 +1094,13 @@ public struct WindowRoot {
                 ),
             ))
 
-        case let .foodCreation(.delegate(.sessionExpired(generation))),
-             let .barcode(.delegate(.sessionExpired(_, generation))),
-             let .assistant(.delegate(.sessionExpired(generation))):
+        case let .foodCreation(.delegate(.sessionExpired(generation))):
             guard generation == state.sessionGeneration else { return .none }
             return .send(.delegate(.sessionExpired(
                 selectedDate: state.search.originDate,
                 generation: generation,
                 reason: .expired,
             )))
-
-        case .barcode(.delegate(.selectedProduct)),
-             .barcode(.delegate(.createCustomFoodDraft)),
-             .assistant(.delegate(.acceptedReviewedDraft)):
-            return .none
 
         case let .requestSelectTab(tab):
             guard tab != state.selectedTab else { return .none }
@@ -1376,8 +1287,7 @@ public struct WindowRoot {
             return .none
 
         case .nutrition, .search, .diary, .foodDetail, .logEditor, .library,
-             .meals, .settings, .accountSettings, .foodCreation, .barcode,
-             .assistant, .delegate:
+             .meals, .settings, .accountSettings, .foodCreation, .delegate:
             return .none
         }
     }
@@ -1430,12 +1340,6 @@ public struct WindowRoot {
         }
         .ifLet(\.foodCreation, action: \.foodCreation) {
             CustomFoodCreate()
-        }
-        .ifLet(\.barcode, action: \.barcode) {
-            BarcodeScan()
-        }
-        .ifLet(\.assistant, action: \.assistant) {
-            FoodAssistant()
         }
     }
 }
@@ -1634,31 +1538,6 @@ extension WindowRoot {
         @ViewBuilder
         private func presentationView(_ presentation: WindowPresentation) -> some View {
             switch presentation {
-            case .logFood, .quickAdd:
-                FoodSearch.Content(
-                    store: store.scope(state: \.search, action: \.search),
-                    onOpenMeals: nil,
-                    scopeOptions: FoodSearch.Content.contextualScopes,
-                    navigationOrigin: .diaryPush,
-                )
-            case .settings:
-                if let child = store.scope(state: \.settings, action: \.settings) {
-                    NavigationStack {
-                        DiarySettings.Content(
-                            store: child,
-                            onSignOut: { store.send(.signOut) },
-                            connectedServer: store.serverURL,
-                        )
-                    }
-                }
-            case .barcode:
-                if let child = store.scope(state: \.barcode, action: \.barcode) {
-                    BarcodeScan.Content(store: child)
-                }
-            case .assistant:
-                if let child = store.scope(state: \.assistant, action: \.assistant) {
-                    FoodAssistant.Content(store: child)
-                }
             case .foodCreation:
                 if let child = store.scope(state: \.foodCreation, action: \.foodCreation) {
                     NavigationStack {

@@ -1,10 +1,4 @@
 import Foundation
-import os
-
-private let diaryAdapterLogger = Logger(
-    subsystem: "dev.calco.CalCo",
-    category: "DiaryRefresh",
-)
 
 struct CalCoDiaryServiceAdapter: Sendable {
     let client: CalCoAPIClient
@@ -21,11 +15,6 @@ struct CalCoDiaryServiceAdapter: Sendable {
     }
 
     func fetchDiary(for date: LocalDiaryDate) async throws -> DiaryDaySnapshot {
-        if Task.isCancelled {
-            diaryAdapterLogger.notice("DiaryAdapter entry taskCancelled")
-        } else {
-            diaryAdapterLogger.notice("DiaryAdapter entry taskActive")
-        }
         async let logsRequest = client.listLogs(on: date)
         async let goalRequest = client.getGoal(on: date)
 
@@ -50,22 +39,7 @@ struct CalCoDiaryServiceAdapter: Sendable {
                 prefs: prefs,
             )
         } catch {
-            // Classify the ORIGINAL child failure before the adapter converts it
-            // to a DiaryServiceError (which erases the concrete origin).
-            if error is CancellationError {
-                diaryAdapterLogger.notice("DiaryAdapter finalAwait cancellationError")
-            } else if error is CalCoAPIError {
-                diaryAdapterLogger.notice("DiaryAdapter finalAwait apiError")
-            } else if let urlError = error as? URLError, urlError.code == .cancelled {
-                diaryAdapterLogger.notice("DiaryAdapter finalAwait urlCancelled")
-            } else {
-                diaryAdapterLogger.notice("DiaryAdapter finalAwait otherError")
-            }
-            let mapped = CalCoStoreMapping.diaryError(from: error)
-            if mapped == .cancelled {
-                diaryAdapterLogger.notice("DiaryAdapter mapped serviceCancelled")
-            }
-            throw mapped
+            throw CalCoStoreMapping.diaryError(from: error)
         }
     }
 
