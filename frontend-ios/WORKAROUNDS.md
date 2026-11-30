@@ -39,7 +39,10 @@ retain their history; their remaining work is split here:
   no-write clear/retype test is not acceptance of this journey.
 - [ ] Replace the remaining switch/dialog and Meals nutrient fallbacks only
   after replacement-only acceptance, including compact popovers, duplicate
-  accessibility elements, and floating tab bars. Outside this follow-up.
+  accessibility elements, and floating tab bars. Implemented in the
+  semantic-selector follow-up below: replacement-only portrait runs pass on
+  both minis, with three selected journeys also passing on iPad landscape.
+  This broad item stays open for the remaining landscape-readiness failures.
 - [ ] Verify macOS screenshot/text helper replacements. Deferred: macOS UI
   runner attempts and permission changes require separate approval.
 
@@ -53,7 +56,7 @@ credential privacy guarantees. No credentialed tests are part of this follow-up.
 - [ ] [`dev_simulator.py`](scripts/dev_simulator.py): Replace the per-build macro validation bypass with a supported approval workflow if one is available. Until then, keep the reviewed package graph and resolved-file enforcement paired. No supported unattended approval workflow remains, so the bypass stays. The audited exact-v3 pin check now fails closed on schema drift, duplicate/malformed pins, or a changed identity/version/revision/kind/location, and is still paired with resolved-file-only resolution; it does not approve macros.
 - [x] [`AppRootTests`](Tests/AppRootTests.swift) and [`LibraryTests`](Tests/LibraryTests.swift): Remove hardcoded Meals stack IDs and synthetic intermediate delete state if the real transitions can be asserted without weakening TestStore exhaustivity. Verified on the HEAD `02139207` working tree: 253 independent unit tests pass on each macOS and iOS Simulator destination, and the reviewer confirms exhaustivity is intact (Meals detail ID comes from the peeked stack element ID; delete/dismissal is driven through real transitions in a separate store instead of a synthetic intermediate state).
 - [x] [`DiaryDay`](Page/Diary/DiaryDay.swift) and [`CalCoCriticalJourneysUITests`](UITests/CalCoCriticalJourneysUITests.swift): Replace the 1×1 accessibility markers and coordinate-based pull-refresh proof where reliable semantic controls exist. Preserve proof that a real read starts, stays pending, and settles. Implemented under that explicit condition: both hidden AX markers are gone. Targeted frozen working-tree checks based on HEAD (not a full green suite), each passing on iPhone 13 mini and iPad mini: initial genuine pull (`finalmarker`), Meals +1 (`backreadiness`), metadata +0 with single Save (`single-save`), and preferences (`finalmarker`). One real native pull gesture is deliberately retained: no reliable semantic refresh action exists, so it is not replaced with a toolbar control. Earlier hold-expiry / one-extra-GET failure notes are superseded.
-- [ ] [`CalCoCriticalJourneysUITests`](UITests/CalCoCriticalJourneysUITests.swift): Replace coordinate taps on meal-slot switches and geometry or label guesses for nutrient rows and dialogs with unique semantic targets where possible. Cover compact popovers, duplicate accessibility elements, and floating tab bars without weakening assertions. Independent rebuild3: both previously failing iPad Library Save journeys now pass on iPad mini and iPhone 13 mini with a single Save and authoritative assertions (supersedes the earlier still-failing note). Item stays unchecked: the combined full-row meal-slot switch semantic tap did not toggle on either iPhone or iPad, `NutritionTable`'s combined rows do not reliably expose row IDs in Meals, and some Library confirmations still need the scoped container/title fallback; Diary delete is distinct and already has a stable confirm action. Compact popover and floating-tab coverage also remains, so semantic-selector success is not claimed.
+- [ ] [`CalCoCriticalJourneysUITests`](UITests/CalCoCriticalJourneysUITests.swift): Selector replacements are implemented and pass four targeted journeys on both minis in portrait. The final follow-up below supersedes the earlier full-row-switch, Meals nutrient-ID and Library container/title blockers. Native child switches and unique action/text leaves replace those fallbacks without weakening persisted-write or layout assertions. The broad item remains open because the full landscape matrix still fails on field/Diary-control readiness; it is not missing selector implementation.
 - [ ] [`CalCoCriticalJourneysUITests`](UITests/CalCoCriticalJourneysUITests.swift): Simplify screenshot readiness and text entry when XCUITest offers reliable APIs. Remove synchronous polling fallbacks, stale window-query workarounds, and delete-by-character-count only when their replacements work across supported platforms. The `diary-today-initial` PNG was exported on iPhone 13 mini and iPad mini. Select All plus one software Delete passed Library CRUD in isolated runs on both devices. An isolated iPad Meals probe also passed exact numeric and alphabetic clear/retype after scrolling the focused field above the keyboard. The integrated conditional scroll needs its own run; the probe did not cover Save or full Meals CRUD, which still has a separate keyboard Done failure. macOS UI is deferred and synchronous polling is retained.
 - [x] [`CalCoCriticalJourneysUITests`](UITests/CalCoCriticalJourneysUITests.swift) and [`NativeCompletionQAMockServer`](UITests/NativeCompletionQAMockServer.py): Make batch fixture IDs independent of the changing collection length and make meal preview and persisted nutrition agree. Keep tests asserting the authoritative saved rows. Verified on the HEAD `02139207` working tree: 33 fixture tests pass, and batch/retry/meal authoritative-row journeys pass on both iPhone 13 mini and iPad mini. Fixture meal preview and persisted readback agree, and assertions still use the authoritative saved rows.
 - [ ] [`CalCoSmokeUITests`](UITests/CalCoSmokeUITests.swift): Replace the pasteboard, gesture retry, and paste-prompt sequence if a private native credential-entry path becomes available. Keep credentials out of typing logs, screenshots, attachments, and pasteboard readback. No private native credential-entry path is available; credential entry is unchanged.
@@ -283,3 +286,69 @@ The audited builds retained the exact-pin gate and paired package flags.
 This closes the scoped Meals keyboard follow-up only; semantic-selector
 cleanup, `WindowRoot`, macOS UI, macro approval and credential entry remain
 outside this change.
+
+### Semantic-selector follow-up
+
+Working-tree source based on `97839b53`, not an unmodified commit:
+
+- Settings switches are resolved through the uniquely identified row to its
+  unique native Switch leaf, even when that child has no identifier. The old
+  trailing-edge coordinate fallback is removed. The app's original Toggle
+  rendering and accessible labels are unchanged.
+- Meals log preview now uses `meals.log.nutrients.<code>.<column>` text-leaf IDs.
+  It shares Library's exact name/amount/unit, column-order, spacing, overlap
+  and distinct-row-band checks; authoritative saved-row assertions remain.
+- Library confirm and Cancel use unique button IDs directly, with no container
+  type, label, geometry, or Escape fallback. Ancestor aliases are excluded;
+  distinct matching leaves fail rather than being coalesced by their frames.
+  The confirmation title and cancel/no-write/exact-delete assertions remain.
+- Diary's existing confirm ID is no longer restricted to a Sheet container,
+  allowing the same semantic action query in native popovers.
+
+The native-switch child is important: the identified SwiftUI wrapper can span
+the entire row and does not reliably toggle when tapped. Attempts to resize
+the app row or hide its duplicated label were discarded after combined tests
+exposed this; no production settings-layout workaround remains.
+
+**Final portrait acceptance:** The source below passed all 253 native unit
+tests and four selected UI journeys on each iPhone 13 mini and iPad mini
+(A17 Pro), with zero failures or skips. Both used iOS 26.5, Xcode 27.2
+(`27B52`) and the synthetic loopback fixture at `127.0.0.1:3932`:
+
+- `testLibraryCustomFoodEditDeleteMetadataOnly`
+- `testNativeDiarySettingsPreferencesWritebackKeepsHistoryAndHidesEmptyTodaySections`
+- `testNativeDiaryMealsMutationRefreshesHistoricalOwnerExactlyOnce`
+- `testNativeDiaryEditorDeleteHistoricalRowAppliesOnce`
+
+The macOS Debug build and unit-only run also passed all 253 tests.
+
+The same snapshot's iPad landscape run passed Library CRUD/confirm/Cancel,
+Diary historical deletion and Meals preview/logging, including a semantic
+settings-switch change. The floating top tab bar is visible in the exported
+iPad attachments. Its preferences journey failed later on `diary.manageSlots`
+hittability. All four iPhone landscape journeys failed on existing
+field/Diary-control readiness before completing selector acceptance.
+These are real failures, not skips; the landscape matrix is not accepted.
+
+Landscape launch also reproduced fixture password-focus failures before
+assertions. For layout-only runs, the opt-in UI-runner environment combination
+`CALCO_VISUAL_ORIENTATION=landscape` and `CALCO_VISUAL_ROTATE_AFTER_LOGIN=1`
+signs into the synthetic fixture in portrait, then rotates and checks the app
+frame. It does not verify landscape sign-in, modify private credential entry,
+or change the default orientation path.
+
+| File | Blob |
+| --- | --- |
+| `Page/Meal/MealShow.swift` | `d90bc1c0cd2ce3e5eb5cd165289a9eb973c93d4b` |
+| `UITests/CalCoCriticalJourneysUITests.swift` | `8c5dad13db1677f91f358cdde976c177e228fc96` |
+
+Artifacts are under `${TMPDIR%/}/opencode/calco-selectors.MxHNnS`:
+`accepted-portrait/{iphone,ipad}.xcresult` (257 passed each),
+`native-portrait/` (earlier
+all-green snapshot), `rotated-landscape/` (current landscape failures and iPad
+passes), `landscape-ipad-attachments/`, `macos-units-rotated-selectors.xcresult`
+(253 passed), `ios-rotated-selectors-build.log`,
+`macos-rotated-selectors-build.log`, corresponding source-blob records,
+and `quality-*.log` (59 script tests, 35 fixture tests, SwiftFormat, SwiftLint).
+The audited build keeps the exact-pin gate and paired package flags.
+No full critical-journey suite, macOS UI, or credentialed tests ran.

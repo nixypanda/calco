@@ -358,7 +358,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 case "portrait":
                     XCUIDevice.shared.orientation = .portrait
                 case "landscape":
-                    XCUIDevice.shared.orientation = .landscapeLeft
+                    // Layout-only runs can isolate rotation from fixture
+                    // credential entry without changing the normal login path.
+                    XCUIDevice.shared.orientation =
+                        ProcessInfo.processInfo.environment["CALCO_VISUAL_ROTATE_AFTER_LOGIN"] == "1"
+                            ? .portrait : .landscapeLeft
                 default:
                     throw HarnessError(description:
                         "Unsupported CALCO_VISUAL_ORIENTATION '\(requested)': "
@@ -1364,7 +1368,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         delete.tap()
 
         guard let confirm = uniqueDeleteConfirmationButton() else {
-            XCTFail("The unique destructive Delete confirmation leaf was not found in the sheet.")
+            XCTFail("The unique destructive Delete confirmation leaf was not found in the presentation.")
             return
         }
         XCTAssertTrue(
@@ -1688,9 +1692,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func uniqueDeleteConfirmationButton() -> XCUIElement? {
         let confirmID = "diary.editor.delete.confirm"
         func leafConfirm() -> XCUIElement? {
-            let sheets = app.sheets
-            guard sheets.count == 1, sheets.element.exists else { return nil }
-            let candidates = sheets.element.descendants(matching: .button)
+            let candidates = app.descendants(matching: .button)
                 .matching(identifier: confirmID).allElementsBoundByIndex
             let leaves = candidates.filter { candidate in
                 candidate.descendants(matching: .button)
@@ -1779,6 +1781,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             },
             "The Save Password sheet still covers the Diary after Not Now.",
         )
+        #if os(iOS)
+            if ProcessInfo.processInfo.environment["CALCO_VISUAL_ROTATE_AFTER_LOGIN"] == "1",
+               ProcessInfo.processInfo.environment["CALCO_VISUAL_ORIENTATION"] == "landscape"
+            {
+                XCUIDevice.shared.orientation = .landscapeLeft
+                XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                    self.app.frame.width > self.app.frame.height
+                }, "The signed-in layout did not rotate to landscape.")
+            }
+        #endif
         guard waitForDiarySummaryVisible() else {
             XCTFail("The signed-in diary summary is not visible.")
             return false
@@ -2278,7 +2290,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return settingsRow(identifier)
     }
 
-    private func uniqueSettingsSwitch(_ identifier: String) -> XCUIElement? {
+    private struct SettingsSwitch {
+        let row: XCUIElement
+        let control: XCUIElement
+    }
+
+    private func uniqueSettingsSwitch(_ identifier: String) -> SettingsSwitch? {
         _ = scrollSettingsTo(identifier)
         let candidates = app.switches.matching(identifier: identifier)
             .allElementsBoundByIndex.filter(\.exists)
@@ -2286,8 +2303,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             $0.descendants(matching: .switch).matching(identifier: identifier).count == 0
         }
         let pool = leaves.isEmpty ? candidates : leaves
-        guard pool.count == 1 else { return nil }
-        return pool[0]
+        guard pool.count == 1, let row = pool.first else { return nil }
+        // SwiftUI gives the labelled wrapper the identifier, while its native
+        // switch child may have none. Resolve by role inside that unique row,
+        // not by label, frame, or an assumed trailing-edge tap point.
+        let controls = ([row] + row.descendants(matching: .switch).allElementsBoundByIndex).filter {
+            $0.exists && $0.descendants(matching: .switch).count == 0
+        }
+        guard controls.count == 1, let control = controls.first else { return nil }
+        return SettingsSwitch(row: row, control: control)
     }
 
     /// SwiftUI can publish duplicate accessibility wrappers for the same
@@ -2307,18 +2331,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func slotToggleIsOn(_ identifier: String) -> Bool? {
         guard let toggle = uniqueSettingsSwitch(identifier) else { return nil }
-        return slotToggleValue(toggle)
+        return slotToggleValue(toggle.control)
     }
 
     private func setSlotToggle(_ identifier: String, on desired: Bool) {
-        guard let toggle = uniqueSettingsSwitch(identifier) else {
+        guard let target = uniqueSettingsSwitch(identifier) else {
             XCTFail("The unique native switch \(identifier) is not reachable.")
             return
         }
+        let toggle = target.control
         guard toggle.isEnabled else {
             XCTFail("The settings switch \(identifier) is disabled.")
             return
         }
+        XCTAssertFalse(target.row.label.isEmpty, "The switch row \(identifier) lost its accessible meal-slot label.")
         guard toggle.isHittable else {
             XCTFail("The unique native switch \(identifier) is not hittable.")
             return
@@ -2328,45 +2354,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return
         }
         if current != desired {
-            // Semantic tap is attempted first, but SwiftUI publishes the whole
-            // row as one hittable switch whose frame spans the row; on some
-            // layouts the semantic tap does not reach the inner UISwitch. Keep
-            // the previously verified trailing-edge coordinate tap as a narrow
-            // fallback rather than leaving the tree regressed.
-            var changed = false
-            if toggle.isHittable {
-                toggle.tap()
-                changed = CalCoE2E.waitUntil(timeout: Timeout.short) {
+            toggle.tap()
+            XCTAssertTrue(
+                CalCoE2E.waitUntil(timeout: Timeout.short) {
                     self.slotToggleValue(toggle) == desired
-                }
-            }
-            if !changed {
-                let frame = toggle.frame
-                guard frame.width > 0, frame.height > 0 else {
-                    XCTFail("The native switch \(identifier) has no rendered frame.")
-                    return
-                }
-                let inset = min(34, frame.width / 2)
-                let point = CGPoint(x: frame.maxX - inset, y: frame.midY)
-                let barTop = settingsBarTop()
-                guard app.frame.contains(point), point.y <= barTop - 8 else {
-                    XCTFail("The native switch point for \(identifier) is not reachable above the tab bar: "
-                        + "point=\(point), barTop=\(barTop).")
-                    return
-                }
-                toggle.coordinate(withNormalizedOffset: CGVector(
-                    dx: max(0, min(1, (frame.width - inset) / frame.width)),
-                    dy: 0.5,
-                )).tap()
-                XCTAssertTrue(
-                    CalCoE2E.waitUntil(timeout: Timeout.short) {
-                        self.slotToggleValue(toggle) == desired
-                    },
-                    "The settings switch \(identifier) did not change from \(current) to \(desired): "
-                        + "value=\(String(describing: toggle.value)), "
-                        + "hittable=\(toggle.isHittable), frame=\(toggle.frame).",
-                )
-            }
+                },
+                "The settings switch \(identifier) did not change from \(current) to \(desired): "
+                    + "frame=\(toggle.frame), value=\(String(describing: toggle.value)).\n\(app.debugDescription)",
+            )
         }
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
@@ -2660,14 +2655,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // The fixture meal preview and its persisted readback now agree at the
         // default 100 g quantity. Keep asserting the authoritative saved row
         // separately after submission.
-        let nutrients = [("Calories", "100.00", "kcal"), ("Protein", "1.00", "g"),
-                         ("Carbohydrates", "20.00", "g"), ("Fat", "0.50", "g")]
+        let nutrients = [
+            ("ENERGY_KCAL", "Calories", "100.00", "kcal"),
+            ("PROTEIN_G", "Protein", "1.00", "g"),
+            ("CARBS_G", "Carbohydrates", "20.00", "g"),
+            ("FAT_G", "Fat", "0.50", "g"),
+        ]
         func previewVisible() -> Bool {
             nutrients.allSatisfy { nutrient in
-                [nutrient.0, nutrient.1, nutrient.2].allSatisfy { label in
-                    sheet.descendants(matching: .staticText)
-                        .matching(NSPredicate(format: "label == %@", label))
-                        .allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+                ["name", "amount", "unit"].allSatisfy { column in
+                    let leaves = sheet.staticTexts.matching(
+                        identifier: "meals.log.nutrients.\(nutrient.0).\(column)",
+                    )
+                    return leaves.count == 1 && leaves.element(boundBy: 0).isHittable
                 }
             }
         }
@@ -2677,6 +2677,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { previewVisible() },
                       "The four exact meal preview nutrients are missing.")
+        assertNutritionTable(scope: "meals.log.nutrients", expected: nutrients)
         captureVisual("meals-log-editor-preview")
         XCTAssertEqual(try fixtureState().canonical, baseline.state.canonical,
                        "Opening the Meals preview must not write.")
@@ -3950,7 +3951,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func assertLibraryDetailNutrition() {
-        let scope = "library.detail.nutrients"
+        assertNutritionTable(scope: "library.detail.nutrients", expected: [
+            ("ENERGY_KCAL", "Calories", "175.00", "kcal"),
+            ("PROTEIN_G", "Protein", "10.00", "g"),
+            ("CARBS_G", "Carbohydrates", "20.00", "g"),
+            ("FAT_G", "Fat", "5.00", "g"),
+        ])
+    }
+
+    private func assertNutritionTable(
+        scope: String,
+        expected: [(code: String, name: String, amount: String, unit: String)],
+    ) {
         func hasIdentifier(_ identifier: String) -> NSPredicate {
             NSPredicate(format: "identifier == %@", identifier)
         }
@@ -3995,12 +4007,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
 
         var provenRowFrames: [CGRect] = []
-        let expected: [(code: String, name: String, amount: String, unit: String)] = [
-            ("ENERGY_KCAL", "Calories", "175.00", "kcal"),
-            ("PROTEIN_G", "Protein", "10.00", "g"),
-            ("CARBS_G", "Carbohydrates", "20.00", "g"),
-            ("FAT_G", "Fat", "5.00", "g"),
-        ]
         for expectedRow in expected {
             guard let nameLeaf = leaf(expectedRow.code, "name"),
                   let amountLeaf = leaf(expectedRow.code, "amount"),
@@ -4055,143 +4061,41 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         "\(Int(frame.origin.x)),\(Int(frame.origin.y)),\(Int(frame.width)),\(Int(frame.height))"
     }
 
-    private func libraryDeleteConfirmationContainer() -> XCUIElement? {
-        let containers = app.sheets.allElementsBoundByIndex
-            + app.alerts.allElementsBoundByIndex
-            + app.popovers.allElementsBoundByIndex
-            + app.dialogs.allElementsBoundByIndex
-        var groups: [String: [XCUIElement]] = [:]
-        for container in containers {
-            guard container.exists, container.frame.width > 0, container.frame.height > 0 else { continue }
-            let shown = container.frame.intersection(app.frame)
-            guard shown.width > 0, shown.height > 0 else { continue }
-            let titles = container.descendants(matching: .any).allElementsBoundByIndex.filter { node in
-                node.exists
-                    && node.label.trimmingCharacters(in: .whitespacesAndNewlines) == "Delete food?"
-                    && node.frame.intersection(app.frame).width > 0
-                    && node.frame.intersection(app.frame).height > 0
-            }
-            let titleFrames = Set(titles.map { libraryDeleteFrameKey($0.frame) })
-            guard titleFrames.count == 1 else { continue }
-            let actions = container.buttons.allElementsBoundByIndex.filter { button in
-                button.exists && button.isHittable && button.isEnabled
-                    && (button.identifier == "library.detail.delete.confirm.action"
-                        || button.label.localizedCaseInsensitiveCompare("Delete food") == .orderedSame)
-            }
-            let actionFrames = Set(actions.map { libraryDeleteFrameKey($0.frame) })
-            guard actionFrames.count == 1, let action = actions.first else { continue }
-            let fingerprint = titleFrames.first! + "|" + actionFrames.first!
-                + "|" + action.identifier + "|" + action.label
-            groups[fingerprint, default: []].append(container)
-        }
-        guard groups.count == 1, let group = groups.first?.value else { return nil }
-        var unique: [XCUIElement] = []
-        for container in group {
-            let key = "\(container.elementType.rawValue)|" + container.identifier + "|"
-                + libraryDeleteFrameKey(container.frame)
-            guard !unique.contains(where: {
-                "\($0.elementType.rawValue)|\($0.identifier)|"
-                    + libraryDeleteFrameKey($0.frame) == key
-            }) else { continue }
-            unique.append(container)
-        }
-        return unique.min { lhs, rhs in
-            let lhsArea = lhs.frame.width * lhs.frame.height
-            let rhsArea = rhs.frame.width * rhs.frame.height
-            if lhsArea != rhsArea {
-                return lhsArea < rhsArea
-            }
-            let lhsKey = "\(lhs.elementType.rawValue)|" + lhs.identifier + "|"
-                + libraryDeleteFrameKey(lhs.frame)
-            let rhsKey = "\(rhs.elementType.rawValue)|" + rhs.identifier + "|"
-                + libraryDeleteFrameKey(rhs.frame)
-            return lhsKey < rhsKey
-        }
-    }
-
-    private func libraryDeleteDialogButtons() -> [XCUIElement] {
-        guard let container = libraryDeleteConfirmationContainer() else { return [] }
-        let candidates = container.buttons.allElementsBoundByIndex.filter {
-            $0.exists && $0.isHittable && $0.isEnabled
-        }
-        let leaves = candidates.filter {
-            $0.descendants(matching: .button).matching(identifier: $0.identifier).count == 0
-        }
-        let pool = leaves.isEmpty ? candidates : leaves
-        var seen: Set<String> = []
-        return pool.filter { element in
-            let frame = element.frame
-            let key = element.identifier + "|" + element.label + "|"
-                + "\(frame.origin.x),\(frame.origin.y),\(frame.width),\(frame.height)"
-            guard !seen.contains(key) else { return false }
-            seen.insert(key)
-            return true
-        }
-    }
-
     private func hasLibraryDeleteConfirmAction() -> Bool {
-        let buttons = libraryDeleteDialogButtons()
-        func has(_ identifier: String, label: String) -> Bool {
-            buttons.filter { $0.identifier == identifier }.count == 1
-                || buttons.filter {
-                    $0.label.localizedCaseInsensitiveCompare(label) == .orderedSame
-                }.count == 1
+        libraryDeleteAction("library.detail.delete.confirm.action") != nil
+    }
+
+    private func libraryDeleteAction(_ identifier: String) -> XCUIElement? {
+        // Presentation containers vary between compact alerts and popovers.
+        // Ignore ancestor aliases, but reject distinct buttons sharing an ID.
+        let buttons = app.buttons.matching(identifier: identifier).allElementsBoundByIndex.filter {
+            $0.exists && $0.descendants(matching: .button).matching(identifier: identifier).count == 0
         }
-        guard let container = libraryDeleteConfirmationContainer() else { return false }
-        let titleVisible = container.descendants(matching: .any).allElementsBoundByIndex.contains { node in
-            node.exists
-                && node.label.trimmingCharacters(in: .whitespacesAndNewlines) == "Delete food?"
-                && node.frame.intersection(app.frame).width > 0
-                && node.frame.intersection(app.frame).height > 0
-        }
-        return titleVisible
-            && has("library.detail.delete.confirm.action", label: "Delete food")
+        guard buttons.count == 1, let button = buttons.first else { return nil }
+        return button.isEnabled && button.isHittable ? button : nil
     }
 
     private func libraryDeleteConfirmButton() throws -> XCUIElement {
-        let buttons = libraryDeleteDialogButtons()
-        func pick(_ identifier: String, label: String, role: String) throws -> XCUIElement {
-            let byID = buttons.filter { $0.identifier == identifier }
-            XCTAssertTrue(byID.count <= 1, "Ambiguous \(role) identifier: \(byID.count).")
-            if byID.count == 1 {
-                return byID[0]
-            }
-            let byLabel = buttons.filter {
-                $0.label.localizedCaseInsensitiveCompare(label) == .orderedSame
-            }
-            XCTAssertEqual(byLabel.count, 1,
-                           "Expected exactly one \(role) button by semantic label; "
-                               + "ids=\(byID.count), labels=\(byLabel.count).")
-            guard byLabel.count == 1, let button = byLabel.first else {
-                throw HarnessError(description: "No unique \(role) button in the delete confirmation.")
-            }
-            return button
-        }
-        return try pick("library.detail.delete.confirm.action", label: "Delete food", role: "confirm")
+        let title = app.staticTexts.matching(NSPredicate(format: "label == %@", "Delete food?"))
+        XCTAssertEqual(title.count, 1, "Expected one visible delete confirmation title.")
+        let titleFrame = title.element(boundBy: 0).frame
+        XCTAssertFalse(titleFrame.isEmpty)
+        XCTAssertTrue(titleFrame.intersects(app.frame), "The delete confirmation title is offscreen.")
+        return try XCTUnwrap(libraryDeleteAction("library.detail.delete.confirm.action"),
+                             "Expected one identifier-addressable destructive action.\n\(app.debugDescription)")
     }
 
     private func libraryDeleteCancelButton() -> XCUIElement? {
-        let buttons = libraryDeleteDialogButtons()
-        let byID = buttons.filter { $0.identifier == "library.detail.delete.confirm.cancel" }
-        if byID.count == 1 {
-            return byID[0]
-        }
-        guard byID.isEmpty else { return nil }
-        let byLabel = buttons.filter {
-            $0.label.localizedCaseInsensitiveCompare("Cancel") == .orderedSame
-        }
-        return byLabel.count == 1 ? byLabel[0] : nil
+        libraryDeleteAction("library.detail.delete.confirm.cancel")
     }
 
     private func dismissLibraryDeleteConfirmation() throws {
-        if let cancel = libraryDeleteCancelButton() {
-            cancel.tap()
-        } else {
-            app.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
-        }
+        let cancel = try XCTUnwrap(libraryDeleteCancelButton(),
+                                   "Expected one identifier-addressable Cancel action.\n\(app.debugDescription)")
+        cancel.tap()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             !self.hasLibraryDeleteConfirmAction()
-        }, "Neither Cancel nor the native Escape dismissal closed the delete confirmation.\n\(app.debugDescription)")
+        }, "Cancel did not close the delete confirmation.\n\(app.debugDescription)")
     }
 
     /// The current Library UI exposes no ad-hoc Log-only / Save-food-and-log
@@ -4307,7 +4211,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try tapFanoutButton("library.detail.delete")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             self.hasLibraryDeleteConfirmAction()
-        }, "The destructive delete confirmation did not expose actionable buttons.")
+        }, "The destructive delete confirmation did not expose actionable buttons.\n\(app.debugDescription)")
         _ = try libraryDeleteConfirmButton()
         captureVisual("library-delete-confirmation")
         XCTAssertEqual(try fanoutLibraryCounters().deletes, beforeDeleteCounters.deletes,
@@ -4325,7 +4229,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try tapFanoutButton("library.detail.delete")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             self.hasLibraryDeleteConfirmAction()
-        }, "The second delete request did not reopen the confirmation.")
+        }, "The second delete request did not reopen the confirmation.\n\(app.debugDescription)")
         let confirm = try libraryDeleteConfirmButton()
         confirm.tap()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {

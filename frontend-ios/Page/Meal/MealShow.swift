@@ -1178,7 +1178,7 @@ struct MealLog: View {
                 NutritionTable(rows: response.nutrients.map {
                     NutritionTableRow(id: $0.code, name: MealNutrientDisplay.label(for: $0.code),
                                       amount: $0.amount, unit: $0.unit)
-                })
+                }, accessibilityScope: "meals.log.nutrients")
             case let .failed(message), let .unavailable(message):
                 Text(message).foregroundStyle(.secondary)
                 Button(String(localized: "diary.common.retry")) {
