@@ -891,6 +891,7 @@ class Handler(BaseHTTPRequestHandler):
                     "assistant_draft_request_count": self.state.assistant_draft_request_count,
                     "assistant_last_purpose": self.state.assistant_last_purpose,
                     "meal_count": len(self.state.meals),
+                    "meals": self.state.meals,
                     "meal_create_count": self.state.meal_create_count,
                     "meal_update_count": self.state.meal_update_count,
                     "meal_delete_count": self.state.meal_delete_count,

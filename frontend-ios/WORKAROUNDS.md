@@ -17,11 +17,38 @@ the three checked build/test fixes; that exact revision passed 47 script tests,
 - [x] [`Diary`](View/Diary.swift): Make `AdaptiveLabeledRow` own horizontal fit measurement instead of relying on each caller to pin its labels to their intrinsic widths. Keep the vertical fallback at narrow widths and large text sizes.
 - [x] [`SettingsApiKeys`](Page/Settings/SettingsApiKeys.swift): Remove the need to synchronize `keys` with `listPhase` manually after revoke. A revoked key should disappear immediately.
 - [x] [`FoodShow`](Page/Food/FoodShow.swift) and [`MealFlow`](Page/Meal/MealFlow.swift): Review the unchecked journal reference and the manual Sendable case paths. Prefer an actor-safe dependency and generated paths when the toolchain supports them without changing settlement or routing.
-- [ ] [`WindowRoot`](App/WindowRoot.swift): Check whether the reducer still needs its separate switch to avoid type-checker limits. Simplify only if it compiles without changing action order. (Untouched/unverified.)
+- [ ] [`WindowRoot`](App/WindowRoot.swift): Check whether the reducer still needs its separate switch to avoid type-checker limits. Simplify only if it compiles without changing action order. (Untouched/unverified; outside the current Meals keyboard follow-up.)
 - [x] [`LogSubmissionService`](Store/LogSubmissionService.swift), [`LogSubmission`](Data/LogSubmission.swift), [`FoodDetail`](Data/FoodDetail.swift), and [`MealService`](Data/MealService.swift): Retire source-compatibility parameters, initializers, and default methods once the remaining callers and test doubles migrate. Keep persisted journal decoding compatible. (Compatibility cleanup complete: source-compat params/defaults removed; DiaryLatest migrated; persisted journal decoding stays compatible.)
 - [x] [`CalCoMealsServiceAdapter`](Store/CalCoMealsServiceAdapter.swift): Use a structured missing-component error instead of inferring it from the text of a 404. Keep recipe repair and deletion available. Old-server narrowly scoped structured-error fallback intentionally retained.
 
 ## Build and tests
+
+### Current scope and remaining acceptance
+
+The final Xcode 27.2 combined run below supersedes the earlier migration,
+runner, text-entry and nutrient-candidate blockers. Its passes apply to the
+identified snapshot, not to future edits. The broad checklist entries below
+retain their history; their remaining work is split here:
+
+- [x] Migrate and audit the Xcode 27.2 dependency graph; build fresh products.
+- [x] Verify ordinary iOS text replacement, Diary PNG export, and Library
+  nutrient leaf selectors in the combined candidate on both minis.
+- [x] Fix and verify the full Meals create/edit/delete keyboard journey,
+  including Done after name and numeric entry, ingredient selection, Save,
+  persisted readback, and exact write counts on both minis. The focused
+  no-write clear/retype test is not acceptance of this journey.
+- [ ] Replace the remaining switch/dialog and Meals nutrient fallbacks only
+  after replacement-only acceptance, including compact popovers, duplicate
+  accessibility elements, and floating tab bars. Outside this follow-up.
+- [ ] Verify macOS screenshot/text helper replacements. Deferred: macOS UI
+  runner attempts and permission changes require separate approval.
+
+The macro bypass and guarded credential paste path are conditional retained
+exceptions, not mandatory deletions: no supported replacement has been
+demonstrated. Preserve the exact graph audit and paired build flags, and the
+credential privacy guarantees. No credentialed tests are part of this follow-up.
+
+### Historical checklist
 
 - [ ] [`dev_simulator.py`](scripts/dev_simulator.py): Replace the per-build macro validation bypass with a supported approval workflow if one is available. Until then, keep the reviewed package graph and resolved-file enforcement paired. No supported unattended approval workflow remains, so the bypass stays. The audited exact-v3 pin check now fails closed on schema drift, duplicate/malformed pins, or a changed identity/version/revision/kind/location, and is still paired with resolved-file-only resolution; it does not approve macros.
 - [x] [`AppRootTests`](Tests/AppRootTests.swift) and [`LibraryTests`](Tests/LibraryTests.swift): Remove hardcoded Meals stack IDs and synthetic intermediate delete state if the real transitions can be asserted without weakening TestStore exhaustivity. Verified on the HEAD `02139207` working tree: 253 independent unit tests pass on each macOS and iOS Simulator destination, and the reviewer confirms exhaustivity is intact (Meals detail ID comes from the peeked stack element ID; delete/dismissal is driven through real transitions in a separate store instead of a synthetic intermediate state).
@@ -199,3 +226,60 @@ and SwiftLint. This completes the iOS text/screenshot and Library nutrient
 portions. The broader checklist items stay open for macOS UI, the separate
 full Meals keyboard Done issue, and any verified replacements for the
 remaining switch/dialog fallbacks. No macOS UI or credentialed tests ran.
+
+### Full Meals keyboard follow-up
+
+The saved combined products reproduced the full Meals CRUD failure on iPad:
+the decimal pad appeared as a floating numeric popover, while the app's
+keyboard Done accessory was outside its actionable surface. Moving Done to
+the navigation bar did not make it actionable through that popover.
+
+The current candidate retains the iPhone decimal pad and uses the standard
+numbers-and-punctuation keyboard on iPad for recipe total and component
+amounts. One focus-conditional keyboard Done clears the owning SwiftUI focus
+binding; the earlier global UIKit first-responder experiment is removed.
+The ordinary edit-menu clear helper is retained. Its scroll readiness now
+uses the actual accessory-toolbar bounds as well as the keyboard bounds:
+on iPad the accessory overlapped a field that XCTest still called hittable,
+so a fixed 56-point inset could not prove the field was exposed.
+
+The full CRUD test additionally requires keyboard/focus dismissal after name,
+total and component entry and after editing the name, with exact retained
+values. The fixture state now exposes saved meals; create/edit assertions
+check the saved name, total quantity, component identity and quantity, and
+delete must restore the original meal ID set. Exact POST/PUT/DELETE counts
+and unchanged Diary logs remain required. The fixture contract test covers
+this saved-state readback through create, update and delete.
+
+**Final acceptance:** The numbers-and-punctuation candidate passed on iPhone
+13 mini and iPad mini (A17 Pro), each running iOS 26.5 with Xcode 27.2 and the
+synthetic loopback fixture at `127.0.0.1:3932`. Both devices passed 253 native
+unit tests and all three selected UI tests, with zero failures or skips:
+
+- `testMealsRecipeCreateIngredientEditDeleteMetadataOnly`
+- `testFocusedMealsEditMenuClearBothKeyboardTypes`
+- `testLibraryCustomFoodEditDeleteMetadataOnly`
+
+Full Meals CRUD then passed a second independent run on each device using the
+same products. The macOS Debug build and unit-only run passed 253 tests.
+The final source also passed 59 script tests, 35 fixture contract tests,
+SwiftFormat and SwiftLint. No full critical-journey suite, macOS UI,
+credentialed tests, or additional orientation matrix ran.
+
+Tested working-tree source blobs (not an unmodified commit):
+
+| File | Blob |
+| --- | --- |
+| `Component/Meal/MealForm.swift` | `19bdc5ae2d1a06c2e0799eaa6f68b204ee1859a1` |
+| `UITests/CalCoCriticalJourneysUITests.swift` | `78df7d9b999a57f1709c0b10424846e5709c7578` |
+| `UITests/NativeCompletionQAMockServer.py` | `34e6ed7f945d6ab0d7187ddbd92f8f9210032005` |
+| `UITests/NativeCompletionQAMockServerTests.py` | `c31e49dda162301a5265c00e8ea96da8c931ec93` |
+
+Artifacts are under `${TMPDIR%/}/opencode/calco-meals.uTHTCh`:
+`final/{iphone,ipad}.xcresult`, `repeat/{iphone,ipad}.xcresult`,
+`macos-units.xcresult`, adjacent logs, `ios-verified-build.log`,
+`macos-verified-build.log`, `quality-*.log`, and `ios-source-blobs.txt`.
+The audited builds retained the exact-pin gate and paired package flags.
+This closes the scoped Meals keyboard follow-up only; semantic-selector
+cleanup, `WindowRoot`, macOS UI, macro approval and credential entry remain
+outside this change.

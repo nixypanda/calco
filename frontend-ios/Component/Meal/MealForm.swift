@@ -966,6 +966,21 @@ public extension MealForm {
         @SwiftUI.State private var confirmDiscard = false
         @SwiftUI.State private var selectingIngredient: Int?
 
+        #if os(iOS)
+            /// iPad's numeric popover blocks the keyboard Done accessory.
+            /// Its standard numeric keyboard keeps text editing and Done available.
+            private var amountKeyboardType: UIKeyboardType {
+                UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .decimalPad
+            }
+
+            private var keyboardDoneButton: some View {
+                Button(String(localized: "library.common.done")) {
+                    focusedField = nil
+                }
+                .accessibilityIdentifier("meals.editor.keyboard.done")
+            }
+        #endif
+
         private var backPlacement: ToolbarItemPlacement {
             #if os(iOS)
                 .topBarLeading
@@ -1006,16 +1021,12 @@ public extension MealForm {
                 }
                 .toolbar {
                     #if os(iOS)
-                        // One focus-conditional Done for the whole editor, including the
-                        // component amount rows. The picker destination hides this toolbar
-                        // while open, so parent and child can never both contribute Done.
+                        // One focus-conditional Done owns dismissal for all
+                        // editor fields. The picker contributes no second action.
                         if focusedField != nil, selectingIngredient == nil {
                             ToolbarItemGroup(placement: .keyboard) {
                                 Spacer()
-                                Button(String(localized: "library.common.done")) {
-                                    focusedField = nil
-                                }
-                                .accessibilityIdentifier("meals.editor.keyboard.done")
+                                keyboardDoneButton
                             }
                         }
                     #endif
@@ -1162,7 +1173,7 @@ public extension MealForm {
                         text: totalAmountBinding,
                     )
                     #if os(iOS)
-                    .keyboardType(.decimalPad)
+                    .keyboardType(amountKeyboardType)
                     .submitLabel(.done)
                     .onSubmit { focusedField = nil }
                     #endif
@@ -1291,7 +1302,7 @@ public extension MealForm {
                     text: componentAmountBinding(rowID: rowID),
                 )
                 #if os(iOS)
-                .keyboardType(.decimalPad)
+                .keyboardType(amountKeyboardType)
                 .submitLabel(.done)
                 .onSubmit { focusedField = nil }
                 #endif

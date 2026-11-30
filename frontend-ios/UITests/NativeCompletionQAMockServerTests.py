@@ -348,6 +348,21 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(state["log_post_attempts"], 0)
 
     def test_meal_crud_is_faithful(self) -> None:
+        def assert_saved_meal(expected: dict) -> None:
+            saved = self.request("GET", "/__qa/state")[1]["meals"]
+            saved_meal = next(row for row in saved if row["id"] == meal_id)
+            self.assertEqual(
+                {key: saved_meal[key] for key in ("name", "notes", "total_quantity")},
+                {key: expected[key] for key in ("name", "notes", "total_quantity")},
+            )
+            self.assertEqual(
+                [
+                    {key: component[key] for key in ("item", "quantity")}
+                    for component in saved_meal["components"]
+                ],
+                expected["components"],
+            )
+
         body = {
             "name": "Contract Meal",
             "notes": "contract notes",
@@ -374,6 +389,7 @@ class MockContractTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(detail["notes"], "contract notes")
+        assert_saved_meal(body)
         status, preview, _ = self.request(
             "GET",
             f"/api/meals/{meal_id}/nutrients?amount=100&unit=g",
@@ -390,6 +406,7 @@ class MockContractTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(updated["notes"], "updated contract notes")
+        assert_saved_meal(repaired)
         status, preview, _ = self.request(
             "GET",
             f"/api/meals/{meal_id}/nutrients?amount=100&unit=g",
@@ -405,6 +422,7 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(state["meal_update_count"], 1)
         self.assertEqual(state["meal_delete_count"], 1)
         self.assertEqual(state["meal_count"], 1)
+        self.assertNotIn(meal_id, [row["id"] for row in state["meals"]])
 
     def test_normal_log_create_batch_and_ad_hoc_are_unkeyed(self) -> None:
         log_body = {

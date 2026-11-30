@@ -1510,10 +1510,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return !frame.isEmpty && viewport.contains(frame) && field.isHittable
         }
         let appFrame = app.frame
-        let keyboardTop = keyboard.exists ? keyboard.frame.minY : appFrame.maxY
+        let keyboardTop = keyboard.exists ? min(keyboard.frame.minY, appFrame.maxY) : appFrame.maxY
+        // iPad's input assistant and our accessory can sit well above the
+        // keyboard's AX frame. A fixed inset leaves a "hittable" field behind
+        // the transparent accessory, where a long press cannot edit its text.
+        let donePredicate = NSPredicate(format: "identifier ENDSWITH %@", ".keyboard.done")
+        let accessoryTop = app.toolbars.allElementsBoundByIndex.compactMap { toolbar -> CGFloat? in
+            guard toolbar.buttons.matching(donePredicate).count > 0 else { return nil }
+            let frame = toolbar.frame
+            guard !frame.isEmpty, frame.intersects(appFrame) else { return nil }
+            return frame.minY
+        }.min() ?? keyboardTop
         let nav = app.navigationBars.firstMatch
         let top = nav.exists ? max(appFrame.minY, nav.frame.maxY) : appFrame.minY
-        let bottom = keyboardTop - (keyboard.exists ? 56 : 0)
+        let bottom = min(keyboardTop, accessoryTop) - (keyboard.exists ? 8 : 0)
         let exposed = CGRect(x: appFrame.minX, y: top, width: appFrame.width, height: bottom - top)
         if ready(in: exposed) {
             return true
@@ -1588,7 +1598,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             guard items.count == 1, let selectAll = items.first else {
                 XCTFail("Expected exactly one hittable Select All edit-menu item for "
                     + "\(field.identifier); found \(items.count). "
-                    + "menuItems=\(app.menuItems.allElementsBoundByIndex.map(\.label)).")
+                    + "menuItems=\(app.menuItems.allElementsBoundByIndex.map(\.label)), "
+                    + "field=\(field.frame), keyboard=\(app.keyboards.firstMatch.frame).\n"
+                    + app.debugDescription)
                 return false
             }
             selectAll.tap()
@@ -3660,10 +3672,71 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
+    private struct SavedFixtureMeal: Decodable {
+        struct Quantity: Decodable, Equatable {
+            let amount: String
+            let unit: String
+        }
+
+        struct Component: Decodable {
+            struct Item: Decodable {
+                let type: String
+                let id: String
+            }
+
+            let item: Item
+            let quantity: Quantity
+        }
+
+        let id: String
+        let name: String
+        let totalQuantity: Quantity
+        let components: [Component]
+
+        enum CodingKeys: String, CodingKey {
+            case id, name, components
+            case totalQuantity = "total_quantity"
+        }
+    }
+
+    private func savedFixtureMeals() throws -> [SavedFixtureMeal] {
+        struct Payload: Decodable {
+            let meals: [SavedFixtureMeal]
+        }
+        let response = try mockRequest(method: "GET", path: "/__qa/state")
+        XCTAssertEqual(response.status, 200)
+        return try JSONDecoder().decode(Payload.self, from: response.data).meals
+    }
+
+    private func assertSavedRecipe(_ meal: SavedFixtureMeal, name: String) throws {
+        XCTAssertEqual(meal.name, name)
+        XCTAssertEqual(meal.totalQuantity, .init(amount: "1", unit: "g"))
+        XCTAssertEqual(meal.components.count, 1)
+        let component = try XCTUnwrap(meal.components.first)
+        XCTAssertEqual(component.item.type, "product")
+        XCTAssertEqual(component.item.id, "qa-apple")
+        XCTAssertEqual(component.quantity, .init(amount: "100", unit: "g"))
+    }
+
+    private func dismissMealsKeyboard() throws {
+        #if os(iOS)
+            XCTAssertTrue(app.keyboards.firstMatch.exists,
+                          "The Meals field did not present its software keyboard.")
+            try tapFanoutButton("meals.editor.keyboard.done")
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                !self.app.keyboards.firstMatch.exists
+                    && !self.app.buttons["meals.editor.keyboard.done"].exists
+            }, "The unique Meals Done control did not dismiss the keyboard and clear focus.")
+        #endif
+        XCTAssertFalse(app.keyboards.firstMatch.exists,
+                       "An on-screen keyboard is still covering the recipe editor.")
+    }
+
     func testMealsRecipeCreateIngredientEditDeleteMetadataOnly() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         let before = try fixtureState()
+        let originalMealIDs = try Set(savedFixtureMeals().map(\.id))
         XCTAssertEqual(before.logCount, 8, "Unexpected fixture log baseline.")
         XCTAssertEqual(before.logPostAttempts, 0, "The fixture already saw a log write.")
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
@@ -3679,14 +3752,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         name.typeText("Native QA Recipe")
         XCTAssertEqual(name.value as? String, "Native QA Recipe",
                        "The recipe name was not retained.")
-        #if os(iOS)
-            try tapFanoutButton("meals.editor.keyboard.done")
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-                !self.app.keyboards.firstMatch.exists
-            }, "The meals editor Done control did not dismiss the keyboard.")
-        #endif
-        XCTAssertFalse(app.keyboards.firstMatch.exists,
-                       "An on-screen keyboard is still covering the recipe name field.")
+        try dismissMealsKeyboard()
+        XCTAssertEqual(name.value as? String, "Native QA Recipe",
+                       "Done changed the recipe name.")
         let total = try revealFanoutControl(
             "meals.editor.total.amount", marker: "meals.editor.name",
         )
@@ -3695,14 +3763,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(replaceFieldText(total, with: "1"),
                       "The recipe total amount was not replaced.")
         XCTAssertEqual(total.value as? String, "1", "The recipe total was not retained.")
-        #if os(iOS)
-            try tapFanoutButton("meals.editor.keyboard.done")
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-                !self.app.keyboards.firstMatch.exists
-            }, "The meals editor Done control did not dismiss the keyboard.")
-        #endif
-        XCTAssertFalse(app.keyboards.firstMatch.exists,
-                       "An on-screen keyboard is still covering the recipe editor.")
+        try dismissMealsKeyboard()
+        XCTAssertEqual(total.value as? String, "1", "Done changed the recipe total.")
         // Create mode already seeds one component row; tapping Add Component
         // would create two genuine "Search Food" choosers, not AX aliases.
         // Use the pre-seeded row and require it to be strictly unique.
@@ -3749,16 +3811,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(quantity.value as? String, "100", "The ingredient quantity was not retained.")
         XCTAssertFalse(app.descendants(matching: .any)["meals.editor.ingredientPicker"].exists,
                        "Selecting the ingredient did not close the picker.")
-        #if os(iOS)
-            if app.keyboards.firstMatch.exists {
-                try tapFanoutButton("meals.editor.keyboard.done")
-                XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-                    !self.app.keyboards.firstMatch.exists
-                }, "The meals quantity Done control did not dismiss the keyboard.")
-            }
-        #endif
-        XCTAssertFalse(app.keyboards.firstMatch.exists,
-                       "An on-screen keyboard is still covering the recipe editor before Save.")
+        try dismissMealsKeyboard()
+        XCTAssertEqual(quantity.value as? String, "100", "Done changed the ingredient quantity.")
         captureVisual("meals-recipe-editor")
         try tapFanoutButton("meals.editor.save")
         XCTAssertTrue(app.descendants(matching: .any)["meals.detail"]
@@ -3768,12 +3822,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Create did not issue exactly one meal POST.")
         XCTAssertEqual(try XCTUnwrap(afterCreate.mealCount), (before.mealCount ?? 0) + 1,
                        "Create did not persist exactly one meal.")
+        let createdMeals = try savedFixtureMeals().filter { !originalMealIDs.contains($0.id) }
+        XCTAssertEqual(createdMeals.count, 1)
+        let createdMeal = try XCTUnwrap(createdMeals.first)
+        try assertSavedRecipe(createdMeal, name: "Native QA Recipe")
         captureVisual("meals-recipe-detail")
 
         try tapFanoutButton("meals.detail.edit")
         XCTAssertTrue(app.textFields["meals.editor.name"]
             .waitForExistence(timeout: Timeout.long), "The edit editor did not open.")
         let editName = app.textFields["meals.editor.name"]
+        XCTAssertEqual(editName.value as? String, "Native QA Recipe",
+                       "Reopening the saved recipe lost its name.")
         XCTAssertTrue(clearFieldText(editName),
                       "The recipe name could not be cleared before editing.")
         XCTAssertEqual(editName.value as? String ?? "", editName.placeholderValue ?? "",
@@ -3781,6 +3841,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         editName.typeText("Native QA Recipe Edited")
         XCTAssertEqual(editName.value as? String, "Native QA Recipe Edited",
                        "The edited recipe name was not retained.")
+        try dismissMealsKeyboard()
+        XCTAssertEqual(editName.value as? String, "Native QA Recipe Edited",
+                       "Done changed the edited recipe name.")
         try tapFanoutButton("meals.editor.save")
         XCTAssertTrue(app.descendants(matching: .any)["meals.detail"]
             .waitForExistence(timeout: Timeout.long), "Edit save did not return to the detail.")
@@ -3788,6 +3851,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(afterEdit.mealUpdateCount), (before.mealUpdateCount ?? 0) + 1,
                        "Edit did not issue exactly one meal PUT.")
         XCTAssertEqual(afterEdit.mealCount, afterCreate.mealCount, "Edit changed the meal count.")
+        let editedMeal = try XCTUnwrap(try savedFixtureMeals().first { $0.id == createdMeal.id })
+        try assertSavedRecipe(editedMeal, name: "Native QA Recipe Edited")
 
         try tapFanoutButton("meals.detail.delete")
         let alert = app.alerts.firstMatch
@@ -3804,6 +3869,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Delete did not issue exactly one meal DELETE.")
         XCTAssertEqual(afterDelete.mealCount, before.mealCount,
                        "The recipe CRUD did not restore the meal count.")
+        try XCTAssertEqual(Set(savedFixtureMeals().map(\.id)), originalMealIDs,
+                           "Delete did not restore the original persisted meal set.")
         XCTAssertEqual(afterDelete.logPostAttempts, before.logPostAttempts,
                        "Recipe metadata wrote a log.")
         XCTAssertEqual(afterDelete.logCount, before.logCount,
