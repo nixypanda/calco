@@ -282,26 +282,18 @@ public enum DiaryMutationKind: String, Equatable, Sendable {
 public struct DiaryMutationNotice: Equatable, Sendable {
     public let kind: DiaryMutationKind
     public let title: String
-    public let blockedPendingCount: Int
 
-    public init(kind: DiaryMutationKind, title: String, blockedPendingCount: Int = 0) {
+    public init(kind: DiaryMutationKind, title: String) {
         self.kind = kind
         self.title = title
-        self.blockedPendingCount = blockedPendingCount
     }
 
     public var message: String {
         switch kind {
         case .saved:
-            return String(localized: "diary.mutation.saved")
+            String(localized: "diary.mutation.saved")
         case .deleted:
-            guard blockedPendingCount > 0 else {
-                return String(localized: "diary.mutation.deleted")
-            }
-            return String(
-                format: String(localized: "diary.mutation.deleted.blockedPending"),
-                blockedPendingCount,
-            )
+            String(localized: "diary.mutation.deleted")
         }
     }
 }

@@ -43,7 +43,7 @@ public struct MealList {
         public var quickAddState: MealQuickAddState = .idle
 
         var pendingLoadID: UUID?
-        var pendingSubmissionID: UUID?
+        var activeSubmissionRequestID: UUID?
         /// Ephemeral, keyed by the same request as the write. Latched at the
         /// successful terminal response and cleared when the matching child
         /// delegate is processed, so no gap exists before the parent fanout.
@@ -248,7 +248,7 @@ public struct MealList {
                 let requestID = uuid()
                 let request = state.context.requestContext(requestID: requestID)
                 let drafts = [draft]
-                state.pendingSubmissionID = requestID
+                state.activeSubmissionRequestID = requestID
                 state.quickAddState = .submitting(mealID: mealID)
                 return .run { send in
                     let result = await client.submitDraft(drafts, request)
@@ -268,11 +268,11 @@ public struct MealList {
             case let .quickAddSubmitted(mealID, payload):
                 guard case let .submitting(submittingID) = state.quickAddState,
                       submittingID == mealID,
-                      state.pendingSubmissionID == payload.requestID,
+                      state.activeSubmissionRequestID == payload.requestID,
                       payload.accountID == state.context.accountID,
                       payload.generation == state.context.generation,
                       payload.presentationID == state.context.id else { return .none }
-                state.pendingSubmissionID = nil
+                state.activeSubmissionRequestID = nil
                 switch payload.result {
                 case .success:
                     state.quickAddState = .added(mealID: mealID)
@@ -300,7 +300,7 @@ public struct MealList {
                     return .none
                 }
                 state.quickAddState = .idle
-                state.pendingSubmissionID = nil
+                state.activeSubmissionRequestID = nil
                 return .none
 
             case let .delegate(delegate):

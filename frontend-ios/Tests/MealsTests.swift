@@ -195,7 +195,7 @@ final class MealsTests: XCTestCase {
         var state = MealShow.State(context: context, mealID: createdMeal.id)
         state.loadedMeal = createdMeal
         state.logState = .submitting
-        state.pendingSubmissionID = requestID
+        state.activeSubmissionRequestID = requestID
         let draft = try XCTUnwrap(
             MealLogDraftBuilder.makeDraft(
                 meal: createdMeal, date: date, mealSlot: nil, timeZone: context.timeZone,
@@ -218,7 +218,7 @@ final class MealsTests: XCTestCase {
         }
 
         await store.send(.logSubmitted(payload)) {
-            $0.pendingSubmissionID = nil
+            $0.activeSubmissionRequestID = nil
         }
         XCTAssertTrue(store.state.isLogging)
         XCTAssertTrue(store.state.isWriteInFlight)
@@ -320,7 +320,7 @@ final class MealsTests: XCTestCase {
         }
 
         await store.send(.list(.quickAdd(mealID: createdMeal.id, portion: nil))) {
-            $0.list.pendingSubmissionID = requestID
+            $0.list.activeSubmissionRequestID = requestID
             $0.list.quickAddState = .submitting(mealID: self.createdMeal.id)
         }
         XCTAssertTrue(store.state.isWriteInFlight)
@@ -348,7 +348,7 @@ final class MealsTests: XCTestCase {
             else { return false }
             return receivedMealID == self.createdMeal.id && receivedPayload == payload
         } assert: {
-            $0.list.pendingSubmissionID = nil
+            $0.list.activeSubmissionRequestID = nil
             $0.list.quickAddState = .added(mealID: self.createdMeal.id)
             $0.list.pendingDeliveryRequestID = requestID
         }

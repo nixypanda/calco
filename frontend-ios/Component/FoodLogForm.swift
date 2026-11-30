@@ -7,7 +7,7 @@ enum LogFormValidationError: Equatable, Sendable {
 }
 
 /// Strictly bounded positive decimal input shared by the log form, builders,
-/// and journal validation. It accepts one comma or dot decimal separator for
+/// and validation. It accepts one comma or dot decimal separator for
 /// keypad locale compatibility, but rejects exponent/hex/leading-sign forms and
 /// amounts above the catalog's sane UI bound.
 func parsePositiveLogAmount(_ raw: String) -> Decimal? {

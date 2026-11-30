@@ -464,35 +464,18 @@ additional-language scope is implied by the current client.
 
 ### Creation and manual retry
 
-- Single, batch, ad-hoc, quick-add, repeat, and meal log creation are ordinary
-  authenticated POSTs. New flows do not use capability negotiation, a durable
-  operation journal, request fingerprints, tombstones, prepared-intent ledgers,
-  or automatic replay.
-- If a create is retried or submitted twice, a duplicate food log is
-  acceptable. The user can see the duplicate and delete it manually. Retry is
-  an explicit user action; the client does not silently replay an uncertain
-  write.
-- Ordinary validation, authentication, ownership, and atomic batch behavior
-  remain. A failed batch must not leave partial writes, and errors are shown to
-  the user.
-- The preexisting baseline legacy single-food FoodDetail journal in
-  `Store/LogSubmissionStore.swift` and the server's existing optional key
-  behavior predate this rollback and remain outside it. The policy does not
-  claim they were removed. `Store/LogSubmissionService.swift` is the ordinary
-  direct transport for new submissions and is not a journal. No new flow should
-  depend on the legacy journal or advertise automatic replay safety.
-- There are no new request fingerprints except that baseline legacy path, and no
-  generic durable catalog, meal, or API-key intent ledgers.
-- The operation migrations are removed, not pending rollout. Any old instruction
-  to apply `20261119000000` or `20261119000001` is historical and must not be
-  followed; their source files are deleted, confirmed unapplied, and no schema
-  or migration-history change was made.
+- Logging a food is one ordinary request. There is no offline queue, durable
+  submission journal, request-fingerprint ledger, or automatic replay.
+- If a create fails, the app shows an inline error and a Retry action while
+  preserving the entered amount, unit, slot, and notes. Retry reuses the same
+  idempotency key, so the server can dedupe it and it cannot create a
+  duplicate. Editing the form after a failure creates a new logical log with a
+  new idempotency key.
+- `Store/LogSubmissionService.swift` is the ordinary direct transport for
+  submissions. Ordinary validation, authentication, ownership, and atomic batch
+  behavior remain; a failed batch must not leave partial writes.
 - Log deletion is confirmed. Deleting a duplicate or unwanted log is the normal
-  user-facing cleanup path; there is no permanent operation tombstone or
-  key-reuse window.
-- Historical API documentation that describes the abandoned idempotency-key or
-  operation API is pre-decision documentation and does not override the
-  [no-replay decision](../docs/decisions/2026-11-20-no-replay-protection.md).
+  user-facing cleanup path.
 
 ## API base URL configuration
 
@@ -598,7 +581,7 @@ simple when several feature agents add keys concurrently. Do not create extra
 locales or extra String Catalog tables.
 
 Keys are grouped under `app.*`, `auth.*`, `diary.*`, `foodDetail.*`,
-`settings.*`, `search.*`, `submission.*`, `journal.*`, `library.*`, `meals.*`,
+`settings.*`, `search.*`, `submission.*`, `library.*`, `meals.*`,
 `nutrition.*`, `assistant.*`, and `apiKeys.*`, plus the app display name.
 Search the catalog before adding a key rather than duplicating copy.
 

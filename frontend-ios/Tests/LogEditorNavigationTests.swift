@@ -9,49 +9,6 @@ final class LogEditorNavigationTests: XCTestCase {
     private let yesterday = LocalDiaryDate(year: 2026, month: 11, day: 16)
     private let baseURL = URL(string: "https://calco.example.com")!
 
-    private func makeIsolatedSubmissionStore() -> LogSubmissionStore {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("calco-editor-flow-\(UUID().uuidString)", isDirectory: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: directory)
-        }
-        return LogSubmissionStore(
-            persistence: FileLogSubmissionPersistence(directoryURL: directory),
-        )
-    }
-
-    private func seedUncertainSubmission(
-        in store: LogSubmissionStore,
-        accountID: String,
-    ) throws -> PendingLogSubmission {
-        let prepared = try LogCreateRequestBuilder.prepare(
-            foodID: "food-1",
-            foodName: "Oats",
-            date: date,
-            mealSlot: .breakfast,
-            amount: "150",
-            unit: "g",
-            notes: "with milk",
-            timeZoneIdentifier: "Asia/Kolkata",
-            baseURL: baseURL,
-            idempotencyKey: UUID().uuidString.lowercased(),
-        )
-        let entry = try store.reserve(
-            accountID: accountID,
-            foodName: "Oats",
-            draft: prepared.draft,
-            request: prepared.request,
-            body: prepared.body,
-        )
-        try store.markUncertain(
-            id: entry.id,
-            accountID: accountID,
-            status: nil,
-            message: "offline",
-        )
-        return try XCTUnwrap(store.entry(id: entry.id, accountID: accountID))
-    }
-
     func testOpenLogEditorKeepsDateAndAddsOneDetailPane() {
         var state = NavigationState(date: yesterday, mealSlot: .breakfast)
         state.openLogEditor(logID: "log-1")
@@ -97,26 +54,6 @@ final class LogEditorNavigationTests: XCTestCase {
 
         XCTAssertEqual(state.paneStack, [.diary, .logEditor(logID: "log-1")])
         XCTAssertEqual(state.selectedDate, yesterday)
-    }
-
-    func testEditorJournalBarrierIsAccountScopedAndFailClosed() throws {
-        let store = makeIsolatedSubmissionStore()
-        let matching = try seedUncertainSubmission(in: store, accountID: "identity-1")
-        let other = try seedUncertainSubmission(in: store, accountID: "identity-2")
-
-        try store.invalidateUnresolved(
-            accountID: "identity-1",
-            foodID: "food-1",
-            date: date,
-            reason: "session ended",
-        )
-
-        let blocked = try XCTUnwrap(store.entry(id: matching.id, accountID: "identity-1"))
-        XCTAssertEqual(blocked.state, .invalidated)
-        XCTAssertNil(blocked.body)
-        let untouched = try XCTUnwrap(store.entry(id: other.id, accountID: "identity-2"))
-        XCTAssertEqual(untouched.state, .uncertain)
-        XCTAssertNotNil(untouched.body)
     }
 
     private func makeLog() -> DiaryLog {

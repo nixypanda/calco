@@ -41,8 +41,9 @@ and behavior with the web, not its pixels or navigation mechanics.
   portion and unit; the row itself should still let the user review and edit.
   Keep search and the selected date/slot intact when a logging task is canceled.
 - Loading, failure, and empty states must be distinguishable. Keep retry near
-  the affected action and preserve the entered quantity and notes. Never imply
-  an uncertain write is safe to replay automatically.
+  the affected action and preserve the entered quantity and notes. Retry is an
+  explicit user action; it reuses the same idempotency key so it cannot create
+  a duplicate. There is no offline queue or automatic replay.
 - Assistant suggestions are drafts. Give review and confirmation their own
   clear states; don't write from a preview. Never display or capture API-key
   secrets outside the intended one-time display.

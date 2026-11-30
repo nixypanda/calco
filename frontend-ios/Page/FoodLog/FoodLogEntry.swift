@@ -60,14 +60,6 @@ public struct FoodLogEntry {
         case message(String)
     }
 
-    public enum BarrierFailure: Equatable, Sendable {
-        case journalUnavailable
-        case persistence
-        case liveSubmission
-        case accountUnavailable
-        case blockedFallback
-    }
-
     @ObservableState
     public struct State: Equatable {
         public let logID: String
@@ -96,11 +88,6 @@ public struct FoodLogEntry {
         /// Last authoritative PUT response. The owner applies it immediately so
         /// a failed or stale refetch cannot hide the save.
         public var lastSavedLog: DiaryLog?
-        /// Journal attempts durably blocked by this editor's deletes. It
-        /// accumulates across retries so a later successful DELETE still
-        /// explains why retry is no longer offered for those attempts.
-        public var blockedPendingCount: Int = 0
-        public var matchingPendingCount: Int = 0
 
         public init(
             log: DiaryLog,
@@ -144,9 +131,7 @@ public struct FoodLogEntry {
         }
 
         public var deleteConfirmationMessage: String {
-            matchingPendingCount > 0
-                ? String(localized: "diary.editor.delete.confirmWithPending")
-                : String(localized: "diary.editor.delete.confirm")
+            String(localized: "diary.editor.delete.confirm")
         }
 
         public var errorMessage: String? {
@@ -217,7 +202,6 @@ public struct FoodLogEntry {
 
     public enum Action: Equatable, Sendable {
         case task
-        case pendingCountLoaded(context: RequestContext, count: Int)
         case unitsLoaded(context: RequestContext, units: [FoodUnit])
         case amountChanged(String)
         case unitChanged(String)
@@ -230,17 +214,15 @@ public struct FoodLogEntry {
         case confirmDelete
         case saveSucceeded(context: RequestContext, requestID: UUID, log: DiaryLog)
         case saveFailed(context: RequestContext, requestID: UUID, failure: EditorFailure)
-        case deleteSucceeded(context: RequestContext, requestID: UUID, blockedPendingCount: Int)
-        case deleteFailed(context: RequestContext, requestID: UUID, failure: EditorFailure, blockedPendingCount: Int)
-        case barrierFailed(context: RequestContext, requestID: UUID, failure: BarrierFailure)
+        case deleteSucceeded(context: RequestContext, requestID: UUID)
+        case deleteFailed(context: RequestContext, requestID: UUID, failure: EditorFailure)
         case delegate(Delegate)
     }
 
-    /// Typed, authoritative server callbacks. The notice is built from the
-    /// captured title (and delete barrier count) before the asynchronous handoff,
-    /// so a later generation/date change cannot rewrite what the user did.
-    /// Exactly one success is emitted per presentation ID; the owner is the sole
-    /// applier (no second POST, no refetch, no notice from this child).
+    /// Typed, authoritative server callbacks. The notice is built before the
+    /// asynchronous handoff so a later generation/date change cannot rewrite
+    /// what the user did. Exactly one success is emitted per presentation ID;
+    /// the owner is the sole applier.
     public enum Delegate: Equatable, Sendable {
         case saved(
             presentationID: UUID,
@@ -264,9 +246,6 @@ public struct FoodLogEntry {
         public var fetchUnits: @Sendable (RequestContext) async throws -> [FoodUnit]
         public var updateLog: @Sendable (RequestContext, String, UpdateLogRequest) async throws -> DiaryLog
         public var deleteLog: @Sendable (RequestContext, String) async throws -> Void
-        public var blockBeforeDeleting: @MainActor @Sendable (RequestContext, String, LocalDiaryDate, String) throws
-            -> Int
-        public var matchingPendingCount: @MainActor @Sendable (RequestContext, String, LocalDiaryDate) -> Int
     }
 
     @Dependency(\.logEditorClient) private var client
@@ -289,22 +268,7 @@ public struct FoodLogEntry {
                         }
                         await send(.unitsLoaded(context: context, units: fetched))
                     },
-                    .run { send in
-                        guard let productID,
-                              !context.accountID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        else {
-                            await send(.pendingCountLoaded(context: context, count: 0))
-                            return
-                        }
-                        let count = await MainActor.run { client.matchingPendingCount(context, productID, date) }
-                        await send(.pendingCountLoaded(context: context, count: count))
-                    },
                 )
-
-            case let .pendingCountLoaded(context, count):
-                guard Self.isCurrent(context, in: state) else { return .none }
-                state.matchingPendingCount = count
-                return .none
 
             case let .unitsLoaded(context, units):
                 guard Self.isCurrent(context, in: state), !units.isEmpty else { return .none }
@@ -410,95 +374,46 @@ public struct FoodLogEntry {
                 state.phase = .deleting(requestID: requestID)
                 let client = client
                 let context = state.requestContext
-                let date = state.date
                 let logID = state.logID
-                let productID = state.productID
                 return .run { send in
-                    // Fail closed before the backend DELETE. The journal barrier
-                    // must be durable first; otherwise a late POST replay could
-                    // recreate the log. Only after user confirmation is it safe
-                    // to invalidate matching attempts. Non-product logs have no
-                    // journal identity and skip the barrier entirely.
-                    var blocked = 0
-                    if let productID {
-                        do {
-                            blocked = try await MainActor.run {
-                                try client.blockBeforeDeleting(
-                                    context,
-                                    productID,
-                                    date,
-                                    String(localized: "foodDetail.pending.invalidated"),
-                                )
-                            }
-                        } catch {
-                            await send(.barrierFailed(
-                                context: context,
-                                requestID: requestID,
-                                failure: Self.mapBarrier(error),
-                            ))
-                            return
-                        }
-                    }
                     do {
                         try await client.deleteLog(context, logID)
-                        await send(.deleteSucceeded(
-                            context: context,
-                            requestID: requestID,
-                            blockedPendingCount: blocked,
-                        ))
+                        await send(.deleteSucceeded(context: context, requestID: requestID))
                     } catch {
                         await send(.deleteFailed(
                             context: context,
                             requestID: requestID,
                             failure: Self.mapEditor(error),
-                            blockedPendingCount: blocked,
                         ))
                     }
                 }
 
-            case let .barrierFailed(context, requestID, failure):
-                guard Self.isCurrent(context, in: state),
-                      case let .deleting(active) = state.phase,
-                      active == requestID else { return .none }
-                state.phase = .failed(Self.barrierMessage(failure))
-                return .none
-
-            case let .deleteSucceeded(context, requestID, blocked):
+            case let .deleteSucceeded(context, requestID):
                 guard Self.isCurrent(context, in: state),
                       case let .deleting(active) = state.phase,
                       active == requestID else { return .none }
                 state.phase = .deleted
-                state.blockedPendingCount += blocked
                 return .send(.delegate(.deleted(
                     presentationID: state.presentationID,
                     logID: state.logID,
                     date: state.date,
-                    notice: DiaryMutationNotice(
-                        kind: .deleted,
-                        title: state.title,
-                        blockedPendingCount: state.blockedPendingCount,
-                    ),
+                    notice: DiaryMutationNotice(kind: .deleted, title: state.title),
                     generation: state.sessionGeneration,
                 )))
 
-            case let .deleteFailed(context, requestID, failure, blocked):
+            case let .deleteFailed(context, requestID, failure):
                 guard Self.isCurrent(context, in: state),
                       case let .deleting(active) = state.phase,
                       active == requestID else { return .none }
-                state.blockedPendingCount += blocked
                 switch failure {
                 case .unauthorized:
                     state.phase = .sessionExpired
                     return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
                 case .cancelled:
-                    state.phase = .failed(blocked > 0
-                        ? String(localized: "diary.editor.delete.cancelledWithBarrier")
-                        : String(localized: "diary.editor.delete.cancelled"))
+                    state.phase = .failed(String(localized: "diary.editor.delete.cancelled"))
                     return .none
                 case let .message(message):
-                    state.phase = .failed(blocked > 0
-                        ? String(format: String(localized: "diary.editor.delete.failedWithBarrier"), message)
-                        : message)
+                    state.phase = .failed(message)
                     return .none
                 }
 
@@ -521,30 +436,6 @@ public struct FoodLogEntry {
         }
         return .message(diaryErrorMessage(error))
     }
-
-    private static func mapBarrier(_ error: Error) -> BarrierFailure {
-        guard let storeError = error as? LogSubmissionStoreError else {
-            return .blockedFallback
-        }
-        switch storeError {
-        case .unreadableJournal: return .journalUnavailable
-        case .persistence: return .persistence
-        case .submissionInFlight: return .liveSubmission
-        case .invalidAccount: return .accountUnavailable
-        case .missingEntry, .invalidRequest, .bodyTooLarge, .tooManyEntries:
-            return .blockedFallback
-        }
-    }
-
-    private static func barrierMessage(_ failure: BarrierFailure) -> String {
-        switch failure {
-        case .journalUnavailable: String(localized: "diary.editor.delete.journalUnavailable")
-        case .persistence: String(localized: "diary.editor.delete.persistenceFailed")
-        case .liveSubmission: String(localized: "diary.editor.delete.liveSubmission")
-        case .accountUnavailable: String(localized: "diary.editor.delete.accountUnavailable")
-        case .blockedFallback: String(localized: "diary.editor.delete.blockedFallback")
-        }
-    }
 }
 
 public extension DependencyValues {
@@ -559,8 +450,6 @@ private enum LogEditorClientKey: DependencyKey {
         fetchUnits: { _ in [] },
         updateLog: { _, _, _ in throw DiaryServiceError.unknown },
         deleteLog: { _, _ in throw DiaryServiceError.unknown },
-        blockBeforeDeleting: { _, _, _, _ in 0 },
-        matchingPendingCount: { _, _, _ in 0 },
     )
     static let testValue: FoodLogEntry.Client = liveValue
 }

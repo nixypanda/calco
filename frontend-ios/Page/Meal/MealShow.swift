@@ -36,7 +36,7 @@ public struct MealShow {
         var activePreviewRequestID: UUID?
         var activeLastUsedRequestID: UUID?
         var pendingDeleteRequestID: UUID?
-        var pendingSubmissionID: UUID?
+        var activeSubmissionRequestID: UUID?
 
         public init(
             context: MealsCaptureContext,
@@ -475,7 +475,7 @@ public struct MealShow {
                 let requestID = uuid()
                 let request = state.context.requestContext(requestID: requestID)
                 let drafts = [draft]
-                state.pendingSubmissionID = requestID
+                state.activeSubmissionRequestID = requestID
                 return .run { send in
                     let result = await client.submitDraft(drafts, request)
                     guard await Self.isCurrent(request, client: client) else { return }
@@ -493,11 +493,11 @@ public struct MealShow {
 
             case let .logSubmitted(payload):
                 guard case .submitting = state.logState,
-                      state.pendingSubmissionID == payload.requestID,
+                      state.activeSubmissionRequestID == payload.requestID,
                       payload.accountID == state.context.accountID,
                       payload.generation == state.context.generation,
                       payload.presentationID == state.context.id else { return .none }
-                state.pendingSubmissionID = nil
+                state.activeSubmissionRequestID = nil
                 switch payload.result {
                 case .success:
                     return .send(.delegate(.logged(payload)))
@@ -522,7 +522,7 @@ public struct MealShow {
                 switch state.logState {
                 case .succeeded, .failed:
                     state.logState = .idle
-                    state.pendingSubmissionID = nil
+                    state.activeSubmissionRequestID = nil
                 case .idle, .submitting: break
                 }
                 return .none

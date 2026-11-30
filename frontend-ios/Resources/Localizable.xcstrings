@@ -1271,16 +1271,6 @@
         }
       }
     },
-    "diary.editor.delete.confirmWithPending" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete this food? An earlier attempt for the same food and date is unresolved. Deleting disables retrying that saved attempt on this device."
-          }
-        }
-      }
-    },
     "diary.editor.delete.confirm.action" : {
       "localizations" : {
         "en" : {
@@ -1291,82 +1281,12 @@
         }
       }
     },
-    "diary.editor.delete.accountUnavailable" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CalCo couldn't verify pending retries, so the log was not deleted. Sign in again, then retry."
-          }
-        }
-      }
-    },
-    "diary.editor.delete.blockedFallback" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CalCo couldn't safely block pending retries, so the log was not deleted. Try again."
-          }
-        }
-      }
-    },
     "diary.editor.delete.cancelled" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "The delete was cancelled, so the log was not removed. Try again."
-          }
-        }
-      }
-    },
-    "diary.editor.delete.cancelledWithBarrier" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The delete was cancelled, so the log was not removed. Pending retries for this food and date are disabled on this device. Check the diary before trying again."
-          }
-        }
-      }
-    },
-    "diary.editor.delete.failedWithBarrier" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The log was not deleted. %@ Pending retries for this food and date are disabled on this device. Check the diary, then try deleting again if needed."
-          }
-        }
-      }
-    },
-    "diary.editor.delete.journalUnavailable" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CalCo can't read the pending-save journal, so the log was not deleted. Restart CalCo and try again."
-          }
-        }
-      }
-    },
-    "diary.editor.delete.liveSubmission" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A save for this food and date is still in progress. Wait for it to finish, then delete."
-          }
-        }
-      }
-    },
-    "diary.editor.delete.persistenceFailed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CalCo couldn't block pending retries, so the log was not deleted. Try again; if this keeps happening, restart CalCo."
           }
         }
       }
@@ -1591,16 +1511,6 @@
         }
       }
     },
-    "diary.mutation.deleted.blockedPending" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Food deleted. %lld pending attempt(s) for it can no longer be retried on this device."
-          }
-        }
-      }
-    },
     "diary.mutation.saved" : {
       "localizations" : {
         "en" : {
@@ -1691,6 +1601,16 @@
         }
       }
     },
+    "foodDetail.error.uncertainRetry" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We couldn't confirm the log was saved. Retry is safe — it won't create a duplicate."
+          }
+        }
+      }
+    },
     "foodDetail.log.section" : {
       "localizations" : {
         "en" : {
@@ -1711,62 +1631,12 @@
         }
       }
     },
-    "foodDetail.pending.discard.action" : {
+    "foodDetail.retryLog" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discard attempt"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.discard.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Discard this conflict?"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.notice" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pending log attempts"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.resolve.new" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create new log"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.resolve.retry" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retry earlier attempt"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.resolve.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create a new log?"
+            "value" : "Retry"
           }
         }
       }
@@ -1857,16 +1727,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enter an amount."
-          }
-        }
-      }
-    },
-    "foodDetail.error.conflict" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This save conflicts with an earlier attempt. Check your diary before logging again."
           }
         }
       }
@@ -2137,86 +1997,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nutrition"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.banner" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An earlier food log may not have been saved."
-          }
-        }
-      }
-    },
-    "foodDetail.pending.checkDiary" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check diary"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.conflicted" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This earlier attempt conflicts with another save. Check your diary."
-          }
-        }
-      }
-    },
-    "foodDetail.pending.invalidated" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A delete was started for this food on this date. Retrying this earlier attempt is disabled because it could recreate a log you removed."
-          }
-        }
-      }
-    },
-    "foodDetail.pending.later" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not now"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.retry" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retry earlier attempt"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.review" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An earlier attempt to log this food may not have been saved."
           }
         }
       }
@@ -2767,146 +2547,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Review Today's Goal"
-          }
-        }
-      }
-    },
-    "foodDetail.error.journalUnavailable" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CalCo can't read the pending-save journal, so nothing was sent. Restart CalCo before logging again."
-          }
-        }
-      }
-    },
-    "foodDetail.pending.recoveryTitle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pending log attempts"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.newSubmission" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log as new…"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.newSubmission.confirmTitle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create a new log?"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.newSubmission.confirmMessage" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "An earlier attempt with these details is still unresolved. Creating a new log can add a duplicate entry to your diary."
-          }
-        }
-      }
-    },
-    "foodDetail.pending.newSubmission.confirmAction" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create new log"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.cancel" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancel"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.discard" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Discard attempt…"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.discard.confirmTitle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Discard this conflict?"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.discard.confirmMessage" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This removes only the unresolved local record. Check your diary first; CalCo will not delete any log already saved."
-          }
-        }
-      }
-    },
-    "foodDetail.pending.discard.confirmAction" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Discard record"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.reviewAll" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review all"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.dismissBanner" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dismiss pending log notice"
-          }
-        }
-      }
-    },
-    "foodDetail.pending.banner.count" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld log attempts need attention."
           }
         }
       }

@@ -10,18 +10,7 @@ public enum FoodDetailSubmitState: Equatable, Sendable {
     case idle
     case submitting
     case failed(String)
-    case uncertain(String)
-    case conflict(String)
-    case rateLimited(String)
     case succeeded
-}
-
-public enum FoodDetailRecoveryState: Equatable, Sendable {
-    case idle
-    case retrying(String)
-    case succeeded(String)
-    case failed(String)
-    case conflicted(String)
 }
 
 public struct FoodUnit: Equatable, Hashable, Identifiable, Sendable {
@@ -123,8 +112,8 @@ public struct FoodLogCreateRequest: Equatable, Sendable {
     /// Stable identifier for retrying the same logical create. Reuse it only
     /// while every other field is unchanged.
     public let idempotencyKey: String?
-    /// Exact encoded body retained by the durable submission journal. When set,
-    /// the adapter must send these bytes without re-encoding.
+    /// Exact encoded body for the request. When set, the adapter sends these
+    /// bytes without re-encoding.
     public let encodedBody: Data?
     public let baseURLString: String?
 

@@ -131,7 +131,6 @@ final class NativeWindowRuntime: ObservableObject {
                     }
                 }
 
-            let logStore = LogSubmissionStore.shared
             $0.logEditorClient = FoodLogEntry.Client(
                 fetchUnits: { context in
                     guard await MainActor.run(body: { editorContextIsCurrent(context) })
@@ -148,23 +147,6 @@ final class NativeWindowRuntime: ObservableObject {
                     else { throw DiaryServiceError.cancelled }
                     try await diaryService.deleteLog(id: id)
                 },
-                blockBeforeDeleting: { context, foodID, date, reason in
-                    guard editorContextIsCurrent(context) else { throw DiaryServiceError.cancelled }
-                    return try logStore.blockBeforeDeleting(
-                        accountID: context.accountID,
-                        foodID: foodID,
-                        date: date,
-                        reason: reason,
-                    ).count
-                },
-                matchingPendingCount: { context, foodID, date in
-                    guard editorContextIsCurrent(context) else { return 0 }
-                    return logStore.unresolved(
-                        accountID: context.accountID,
-                        foodID: foodID,
-                        date: date,
-                    ).count
-                },
             )
             $0.diarySettingsClient = DiarySettings.Client.live(
                 service: CalCoSettingsServiceAdapter(client: sessionAuthority.client),
@@ -175,8 +157,6 @@ final class NativeWindowRuntime: ObservableObject {
                 service: CalCoFoodDetailServiceAdapter(client: sessionAuthority.client),
                 isCurrent: isCurrentFeatureContext,
             )
-            $0.foodDetailJournalClient = FoodShow.JournalClient.live(store: logStore)
-
             let libraryService = CalCoLibraryServiceAdapter(client: sessionAuthority.client)
             let libraryLogClient = LibraryLogClient(
                 submit: { drafts, accountID, generation, completion in

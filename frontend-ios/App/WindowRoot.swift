@@ -61,13 +61,6 @@ public struct WindowRoot {
         public var barcode: BarcodeScan.State?
         public var assistant: FoodAssistant.State?
 
-        public var pendingSubmissions: [PendingLogSubmission] = []
-        public var dismissedSubmissionUpdatedAt: [String: Date] = [:]
-        public var pendingBannerDiscard: PendingLogSubmission?
-        public var pendingSubmission: PendingLogSubmission? {
-            pendingSubmissions.first
-        }
-
         public var pendingEditorDiscard: WindowNavigationIntent?
 
         /// A dirty Settings form defers a tab switch until the user confirms
@@ -202,12 +195,6 @@ public struct WindowRoot {
 
         case ensureLibraryChildren
 
-        case refreshPendingSubmissions(accountID: String)
-        case dismissPendingBanner
-        case requestDiscardPending(PendingLogSubmission)
-        case confirmDiscardPending
-        case cancelDiscardPending
-        case reviewPendingSubmission(PendingLogSubmission)
         case requestSelectTab(WindowTab)
         case requestPopDestination
         case requestPathChange(WindowPathChange)
@@ -243,7 +230,6 @@ public struct WindowRoot {
     }
 
     @Dependency(\.uuid) var uuid
-    @Dependency(\.logSubmissionStore) var logSubmissionStore
     @Dependency(\.sessionClient) var sessionClient
 
     private static func clearAccountSettingsClipboard(_ state: inout State) -> Effect<Action> {
@@ -973,11 +959,6 @@ public struct WindowRoot {
                 DiaryMutationDelivery(generation: generation, invalidating: date),
             ))
 
-        case let .foodDetail(.delegate(.checkDiary(date, generation))):
-            guard generation == state.sessionGeneration,
-                  state.diary.diary.selectedDate == date else { return .none }
-            return .send(.diary(.diary(.refresh)))
-
         case let .foodDetail(.delegate(.sessionExpired(generation))):
             guard generation == state.sessionGeneration else { return .none }
             return .send(.delegate(.sessionExpired(
@@ -1209,65 +1190,6 @@ public struct WindowRoot {
              .barcode(.delegate(.createCustomFoodDraft)),
              .assistant(.delegate(.acceptedReviewedDraft)):
             return .none
-
-        case let .refreshPendingSubmissions(accountID):
-            let journal = logSubmissionStore
-            let attention = MainActor.assumeIsolated {
-                journal.attentionEntries(accountID: accountID)
-            }
-            state.pendingSubmissions = attention
-                .filter { dismissed in
-                    guard let stamped = state.dismissedSubmissionUpdatedAt[dismissed.id] else {
-                        return true
-                    }
-                    return stamped != dismissed.updatedAt
-                }
-            return .none
-
-        case .dismissPendingBanner:
-            for pending in state.pendingSubmissions {
-                state.dismissedSubmissionUpdatedAt[pending.id] = pending.updatedAt
-            }
-            state.pendingSubmissions = []
-            return .none
-
-        case let .requestDiscardPending(pending):
-            guard pending.state == .conflicted,
-                  pending.accountID == state.sessionAccountID else { return .none }
-            state.pendingBannerDiscard = pending
-            return .none
-
-        case .cancelDiscardPending:
-            state.pendingBannerDiscard = nil
-            return .none
-
-        case .confirmDiscardPending:
-            guard let pending = state.pendingBannerDiscard,
-                  pending.state == .conflicted,
-                  pending.accountID == state.sessionAccountID
-            else {
-                state.pendingBannerDiscard = nil
-                return .none
-            }
-            state.pendingBannerDiscard = nil
-            let journal = logSubmissionStore
-            MainActor.assumeIsolated {
-                try? journal.remove(id: pending.id, accountID: pending.accountID)
-            }
-            state.dismissedSubmissionUpdatedAt.removeValue(forKey: pending.id)
-            return .send(.refreshPendingSubmissions(accountID: pending.accountID))
-
-        case let .reviewPendingSubmission(pending):
-            guard pending.accountID == state.sessionAccountID else { return .none }
-            let context = WindowCaptureContext(
-                date: pending.draft.date,
-                slot: pending.draft.mealSlot,
-                accountID: pending.accountID,
-                generation: state.sessionGeneration,
-                origin: .diary,
-                presentationID: uuid(),
-            )
-            return .send(.pushDestination(.foodDetail(id: pending.draft.foodID, context: context)))
 
         case let .requestSelectTab(tab):
             guard tab != state.selectedTab else { return .none }
@@ -1556,94 +1478,71 @@ extension WindowRoot {
         }
 
         var body: some View {
-            VStack(spacing: 0) {
-                if let pending = store.pendingSubmission {
-                    pendingSubmissionBanner(pending)
+            TabView(selection: tabSelection) {
+                NavigationStack(path: destinationPath(for: .diary)) {
+                    DiaryDay.Content(
+                        store: store.scope(state: \.diary, action: \.diary),
+                        onOpenSettings: openSettings,
+                        onOpenNutrition: openNutrition,
+                    )
+                    .navigationDestination(for: WindowDestination.self) { destination in
+                        destinationView(destination)
+                    }
                 }
-                TabView(selection: tabSelection) {
-                    NavigationStack(path: destinationPath(for: .diary)) {
-                        DiaryDay.Content(
-                            store: store.scope(state: \.diary, action: \.diary),
-                            onOpenSettings: openSettings,
-                            onOpenNutrition: openNutrition,
-                        )
-                        .navigationDestination(for: WindowDestination.self) { destination in
-                            destinationView(destination)
-                        }
-                    }
-                    .tabItem {
-                        Label(WindowTab.diary.title, systemImage: WindowTab.diary.systemImage)
-                            .accessibilityIdentifier("app.tab.diary")
-                    }
-                    .tag(WindowTab.diary)
-
-                    NavigationStack(path: destinationPath(for: .search)) {
-                        FoodSearch.Content(
-                            store: store.scope(state: \.search, action: \.search),
-                            onOpenMeals: openMeals,
-                        )
-                        .navigationDestination(for: WindowDestination.self) { destination in
-                            destinationView(destination)
-                        }
-                    }
-                    .tabItem {
-                        Label(WindowTab.search.title, systemImage: WindowTab.search.systemImage)
-                            .accessibilityIdentifier("app.tab.search")
-                    }
-                    .tag(WindowTab.search)
-
-                    LibraryHub(store: store, destinationView: { destination in
-                        AnyView(destinationView(destination))
-                    })
-                    .tabItem {
-                        Label(WindowTab.library.title, systemImage: WindowTab.library.systemImage)
-                            .accessibilityIdentifier("app.tab.library")
-                    }
-                    .tag(WindowTab.library)
-
-                    NavigationStack(path: destinationPath(for: .account)) {
-                        Group {
-                            if let settingsStore = store.scope(state: \.settings, action: \.settings) {
-                                DiarySettings.Content(
-                                    store: settingsStore,
-                                    onSignOut: { store.send(.signOut) },
-                                    connectedServer: store.serverURL,
-                                )
-                            } else {
-                                Text("")
-                            }
-                        }
-                        .navigationDestination(for: WindowDestination.self) { destination in
-                            destinationView(destination)
-                        }
-                    }
-                    .tabItem {
-                        Label(WindowTab.account.title, systemImage: WindowTab.account.systemImage)
-                            .accessibilityIdentifier("app.tab.settings")
-                    }
-                    .tag(WindowTab.account)
+                .tabItem {
+                    Label(WindowTab.diary.title, systemImage: WindowTab.diary.systemImage)
+                        .accessibilityIdentifier("app.tab.diary")
                 }
+                .tag(WindowTab.diary)
+
+                NavigationStack(path: destinationPath(for: .search)) {
+                    FoodSearch.Content(
+                        store: store.scope(state: \.search, action: \.search),
+                        onOpenMeals: openMeals,
+                    )
+                    .navigationDestination(for: WindowDestination.self) { destination in
+                        destinationView(destination)
+                    }
+                }
+                .tabItem {
+                    Label(WindowTab.search.title, systemImage: WindowTab.search.systemImage)
+                        .accessibilityIdentifier("app.tab.search")
+                }
+                .tag(WindowTab.search)
+
+                LibraryHub(store: store, destinationView: { destination in
+                    AnyView(destinationView(destination))
+                })
+                .tabItem {
+                    Label(WindowTab.library.title, systemImage: WindowTab.library.systemImage)
+                        .accessibilityIdentifier("app.tab.library")
+                }
+                .tag(WindowTab.library)
+
+                NavigationStack(path: destinationPath(for: .account)) {
+                    Group {
+                        if let settingsStore = store.scope(state: \.settings, action: \.settings) {
+                            DiarySettings.Content(
+                                store: settingsStore,
+                                onSignOut: { store.send(.signOut) },
+                                connectedServer: store.serverURL,
+                            )
+                        } else {
+                            Text("")
+                        }
+                    }
+                    .navigationDestination(for: WindowDestination.self) { destination in
+                        destinationView(destination)
+                    }
+                }
+                .tabItem {
+                    Label(WindowTab.account.title, systemImage: WindowTab.account.systemImage)
+                        .accessibilityIdentifier("app.tab.settings")
+                }
+                .tag(WindowTab.account)
             }
             .sheet(item: activePresentation) { presentation in
                 presentationView(presentation)
-            }
-            .alert(
-                String(localized: "foodDetail.pending.discard.confirmTitle"),
-                isPresented: Binding(
-                    get: { store.pendingBannerDiscard != nil },
-                    set: {
-                        if !$0 {
-                            store.send(.cancelDiscardPending)
-                        }
-                    },
-                ),
-            ) {
-                Button(String(localized: "foodDetail.pending.discard.confirmAction"), role: .destructive) {
-                    store.send(.confirmDiscardPending)
-                }
-                Button(String(localized: "foodDetail.pending.cancel"), role: .cancel) {}
-            } message: {
-                Text(String(localized: "foodDetail.pending.discard.confirmMessage"))
             }
             .confirmationDialog(
                 String(localized: "diary.editor.discard.title"),
@@ -1660,77 +1559,8 @@ extension WindowRoot {
                 Button(String(localized: "diary.editor.discard.action"), role: .destructive) {
                     store.send(.confirmEditorDiscard)
                 }
-                Button(String(localized: "foodDetail.pending.cancel"), role: .cancel) {}
+                Button(String(localized: "diary.common.cancel"), role: .cancel) {}
             }
-            .task {
-                store.send(.refreshPendingSubmissions(accountID: store.sessionAccountID))
-            }
-        }
-
-        private func pendingSubmissionBanner(_ pending: PendingLogSubmission) -> some View {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 12) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .foregroundStyle(.orange)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(store.pendingSubmissions.count) pending")
-                            .font(.footnote.weight(.semibold))
-                        Text("\(pending.foodName) · \(pending.draft.date.formatted)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 8)
-                    Button(String(localized: "foodDetail.pending.review")) {
-                        store.send(.reviewPendingSubmission(pending))
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .accessibilityIdentifier("foodDetail.pending.review")
-                    if store.pendingSubmissions.count > 1 {
-                        Menu {
-                            ForEach(store.pendingSubmissions) { entry in
-                                Button {
-                                    store.send(.reviewPendingSubmission(entry))
-                                } label: {
-                                    Text("\(entry.foodName) · \(entry.draft.date.formatted)")
-                                }
-                            }
-                        } label: {
-                            Text(String(localized: "foodDetail.pending.reviewAll"))
-                                .font(.footnote.weight(.semibold))
-                        }
-                        .accessibilityIdentifier("foodDetail.pending.reviewAll")
-                    }
-                    Button {
-                        store.send(.dismissPendingBanner)
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.semibold))
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "foodDetail.pending.dismissBanner"))
-                    .accessibilityIdentifier("foodDetail.pending.dismiss")
-                }
-                if pending.state == .conflicted {
-                    HStack(spacing: 8) {
-                        Text(String(localized: "foodDetail.pending.conflicted"))
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Button(String(localized: "foodDetail.pending.discard"), role: .destructive) {
-                            store.send(.requestDiscardPending(pending))
-                        }
-                        .font(.footnote.weight(.semibold))
-                        .accessibilityIdentifier("foodDetail.pending.banner.discard")
-                    }
-                }
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            .accessibilityIdentifier("app.pendingSubmission.banner")
         }
 
         private func openSettings() {

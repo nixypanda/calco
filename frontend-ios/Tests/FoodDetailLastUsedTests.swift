@@ -68,27 +68,6 @@ private final class LastUsedServiceFake: @unchecked Sendable {
 }
 
 @MainActor
-private final class EmptyJournal: @unchecked Sendable {
-    func client() -> FoodShow.JournalClient {
-        FoodShow.JournalClient(
-            unresolved: { _, _, _ in [] },
-            entry: { _, _ in nil },
-            requireEntry: { _, _ in throw LogSubmissionStoreError.missingEntry },
-            reserve: { _, _, _, _, _ in throw LogSubmissionStoreError.persistence("test fixture unavailable") },
-            markInFlight: { _, _ in throw LogSubmissionStoreError.missingEntry },
-            markUncertain: { _, _, _, _, _ in throw LogSubmissionStoreError.missingEntry },
-            markSucceeded: { _, _, _, _, _, _ in throw LogSubmissionStoreError.missingEntry },
-            markRejected: { _, _, _, _ in throw LogSubmissionStoreError.missingEntry },
-            markConflicted: { _, _, _ in throw LogSubmissionStoreError.missingEntry },
-            remove: { _, _ in },
-            isRetryBlocked: { _ in false },
-            isLiveSubmission: { _ in false },
-            revisionUpdates: { AsyncStream { $0.finish() } },
-        )
-    }
-}
-
-@MainActor
 final class FoodDetailLastUsedTests: XCTestCase {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let generation: UInt64 = 42
@@ -144,7 +123,6 @@ final class FoodDetailLastUsedTests: XCTestCase {
                 },
                 createLog: { _, _ in CreatedFoodLog(id: "log-1", date: capturedDate) },
             )
-            $0.foodDetailJournalClient = EmptyJournal().client()
             $0.uuid = .constant(requestID)
         }
     }
@@ -166,11 +144,7 @@ final class FoodDetailLastUsedTests: XCTestCase {
             $0.quantityWasEdited = false
             $0.formWasEdited = false
             $0.hasAttemptedSubmission = false
-            $0.currentAttemptID = nil
-            $0.frozenTimeZone = nil
-            $0.newSubmissionConfirmationID = nil
             $0.submit = .idle
-            $0.recovery = .idle
             $0.loadRequestID = requestID
         }
     }
@@ -302,18 +276,12 @@ final class FoodDetailLastUsedTests: XCTestCase {
         await store.send(.amountChanged("175")) {
             $0.quantityWasEdited = true
             $0.formWasEdited = true
-            $0.currentAttemptID = nil
-            $0.frozenTimeZone = nil
-            $0.newSubmissionConfirmationID = nil
             $0.submit = .idle
             $0.amount = "175"
         }
         await store.send(.unitChanged("serving")) {
             $0.quantityWasEdited = true
             $0.formWasEdited = true
-            $0.currentAttemptID = nil
-            $0.frozenTimeZone = nil
-            $0.newSubmissionConfirmationID = nil
             $0.submit = .idle
             $0.unit = "serving"
         }
@@ -355,17 +323,11 @@ final class FoodDetailLastUsedTests: XCTestCase {
         await gate.entered()
         await store.send(.mealSlotChanged(.dinner)) {
             $0.formWasEdited = true
-            $0.currentAttemptID = nil
-            $0.frozenTimeZone = nil
-            $0.newSubmissionConfirmationID = nil
             $0.submit = .idle
             $0.mealSlot = .dinner
         }
         await store.send(.notesChanged("extra sauce")) {
             $0.formWasEdited = true
-            $0.currentAttemptID = nil
-            $0.frozenTimeZone = nil
-            $0.newSubmissionConfirmationID = nil
             $0.submit = .idle
             $0.notes = "extra sauce"
         }
