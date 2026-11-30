@@ -1014,9 +1014,7 @@ public extension FoodLogCreateAdHoc {
                     get: { store.amount },
                     set: { store.send(.amountChanged($0)) },
                 ))
-                #if os(iOS)
                 .keyboardType(.decimalPad)
-                #endif
                 .disabled(store.isFormDisabled)
                 Picker(String(localized: "library.adHoc.unit"), selection: Binding(
                     get: { store.unit },
@@ -1031,9 +1029,7 @@ public extension FoodLogCreateAdHoc {
                     get: { store.portionWeightText },
                     set: { store.send(.portionWeightChanged($0)) },
                 ))
-                #if os(iOS)
                 .keyboardType(.decimalPad)
-                #endif
                 .disabled(store.isFormDisabled)
                 TextField(String(localized: "library.adHoc.notes"), text: Binding(
                     get: { store.notes },

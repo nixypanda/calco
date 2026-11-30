@@ -576,11 +576,7 @@ public extension FoodLogEntry {
         }
 
         private var showsBottomSave: Bool {
-            #if os(iOS)
-                focusedField == nil
-            #else
-                true
-            #endif
+            focusedField == nil
         }
 
         public init(store: StoreOf<FoodLogEntry>) {
@@ -614,41 +610,39 @@ public extension FoodLogEntry {
                 actionBar
             }
             .navigationTitle(String(localized: "diary.editor.title"))
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .keyboard) {
-                        Button(String(localized: "diary.editor.keyboardDone")) {
-                            focusedField = nil
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .keyboard) {
+                    Button(String(localized: "diary.editor.keyboardDone")) {
+                        focusedField = nil
+                    }
+                    .accessibilityIdentifier("diary.editor.keyboardDone")
+                }
+                if focusedField != nil {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(String(localized: "diary.editor.save")) {
+                            save()
                         }
-                        .accessibilityIdentifier("diary.editor.keyboardDone")
-                    }
-                    if focusedField != nil {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button(String(localized: "diary.editor.save")) {
-                                save()
-                            }
-                            .disabled(!store.canSave)
-                            .accessibilityIdentifier("diary.editor.save")
-                        }
+                        .disabled(!store.canSave)
+                        .accessibilityIdentifier("diary.editor.save")
                     }
                 }
-            #endif
-                .confirmationDialog(
-                    store.deleteConfirmationMessage,
-                    isPresented: deleteConfirmationBinding,
-                ) {
-                    Button(String(localized: "diary.editor.delete.confirm.action"), role: .destructive) {
-                        Task { await store.send(.confirmDelete).finish() }
-                    }
-                    .accessibilityIdentifier("diary.editor.delete.confirm")
-                    Button(String(localized: "diary.common.cancel"), role: .cancel) {
-                        store.send(.deleteCancelled)
-                    }
+            }
+            .confirmationDialog(
+                store.deleteConfirmationMessage,
+                isPresented: deleteConfirmationBinding,
+            ) {
+                Button(String(localized: "diary.editor.delete.confirm.action"), role: .destructive) {
+                    Task { await store.send(.confirmDelete).finish() }
                 }
-                .task {
-                    await store.send(.task).finish()
+                .accessibilityIdentifier("diary.editor.delete.confirm")
+                Button(String(localized: "diary.common.cancel"), role: .cancel) {
+                    store.send(.deleteCancelled)
                 }
+            }
+            .task {
+                await store.send(.task).finish()
+            }
         }
 
         private var deleteConfirmationBinding: Binding<Bool> {

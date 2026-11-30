@@ -274,11 +274,7 @@ public extension MealFlow {
         private let onRootBack: (() -> Void)?
 
         private var libraryBackPlacement: ToolbarItemPlacement {
-            #if os(iOS)
-                .navigationBarLeading
-            #else
-                .navigation
-            #endif
+            .navigationBarLeading
         }
 
         public init(

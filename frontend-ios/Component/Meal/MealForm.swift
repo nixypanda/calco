@@ -966,27 +966,21 @@ public extension MealForm {
         @SwiftUI.State private var confirmDiscard = false
         @SwiftUI.State private var selectingIngredient: Int?
 
-        #if os(iOS)
-            /// iPad's numeric popover blocks the keyboard Done accessory.
-            /// Its standard numeric keyboard keeps text editing and Done available.
-            private var amountKeyboardType: UIKeyboardType {
-                UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .decimalPad
-            }
+        /// iPad's numeric popover blocks the keyboard Done accessory.
+        /// Its standard numeric keyboard keeps text editing and Done available.
+        private var amountKeyboardType: UIKeyboardType {
+            UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .decimalPad
+        }
 
-            private var keyboardDoneButton: some View {
-                Button(String(localized: "library.common.done")) {
-                    focusedField = nil
-                }
-                .accessibilityIdentifier("meals.editor.keyboard.done")
+        private var keyboardDoneButton: some View {
+            Button(String(localized: "library.common.done")) {
+                focusedField = nil
             }
-        #endif
+            .accessibilityIdentifier("meals.editor.keyboard.done")
+        }
 
         private var backPlacement: ToolbarItemPlacement {
-            #if os(iOS)
-                .topBarLeading
-            #else
-                .navigation
-            #endif
+            .topBarLeading
         }
 
         public init(store: StoreOf<MealForm>) {
@@ -1008,86 +1002,82 @@ public extension MealForm {
                 }
             }
             .navigationTitle(store.editorTitle)
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
-                .navigationBarBackButtonHidden(
-                    selectingIngredient == nil && (store.hasUnsavedChanges || store.isSaving),
-                )
-                .navigationDestination(isPresented: ingredientPickerPresented) {
-                    if let rowID = selectingIngredient {
-                        ingredientPicker(rowID: rowID)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(
+                selectingIngredient == nil && (store.hasUnsavedChanges || store.isSaving),
+            )
+            .navigationDestination(isPresented: ingredientPickerPresented) {
+                if let rowID = selectingIngredient {
+                    ingredientPicker(rowID: rowID)
+                }
+            }
+            .toolbar {
+                // One focus-conditional Done owns dismissal for all
+                // editor fields. The picker contributes no second action.
+                if focusedField != nil, selectingIngredient == nil {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        keyboardDoneButton
                     }
                 }
-                .toolbar {
-                    #if os(iOS)
-                        // One focus-conditional Done owns dismissal for all
-                        // editor fields. The picker contributes no second action.
-                        if focusedField != nil, selectingIngredient == nil {
-                            ToolbarItemGroup(placement: .keyboard) {
-                                Spacer()
-                                keyboardDoneButton
-                            }
+                if selectingIngredient == nil, store.hasUnsavedChanges || store.isSaving {
+                    ToolbarItem(placement: backPlacement) {
+                        Button {
+                            requestClose()
+                        } label: {
+                            Label(String(localized: "library.common.back"), systemImage: "chevron.left")
                         }
-                    #endif
-                    if selectingIngredient == nil, store.hasUnsavedChanges || store.isSaving {
-                        ToolbarItem(placement: backPlacement) {
-                            Button {
-                                requestClose()
-                            } label: {
-                                Label(String(localized: "library.common.back"), systemImage: "chevron.left")
-                            }
-                            .disabled(store.isSaving)
-                            .accessibilityIdentifier("meals.editor.back")
-                        }
+                        .disabled(store.isSaving)
+                        .accessibilityIdentifier("meals.editor.back")
                     }
-                    if selectingIngredient == nil {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button {
-                                focusedField = nil
-                                store.send(.save)
-                            } label: {
-                                if store.isSaving {
-                                    HStack(spacing: 6) {
-                                        ProgressView()
-                                            .controlSize(.small)
-                                        Text(String(localized: "meals.editor.saving"))
-                                    }
-                                } else {
-                                    Text(String(localized: "meals.editor.save"))
+                }
+                if selectingIngredient == nil {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button {
+                            focusedField = nil
+                            store.send(.save)
+                        } label: {
+                            if store.isSaving {
+                                HStack(spacing: 6) {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                    Text(String(localized: "meals.editor.saving"))
                                 }
+                            } else {
+                                Text(String(localized: "meals.editor.save"))
                             }
-                            .disabled(!store.isReady || store.isSaving || store.isSaveBlocked)
-                            .accessibilityIdentifier("meals.editor.save")
                         }
+                        .disabled(!store.isReady || store.isSaving || store.isSaveBlocked)
+                        .accessibilityIdentifier("meals.editor.save")
                     }
                 }
-                .interactiveDismissDisabled(store.hasUnsavedChanges || store.isSaving)
-                .onAppear { store.send(.dirtyChanged(store.hasUnsavedChanges)) }
-                .onChange(of: store.hasUnsavedChanges) { _, dirty in
-                    store.send(.dirtyChanged(dirty))
+            }
+            .interactiveDismissDisabled(store.hasUnsavedChanges || store.isSaving)
+            .onAppear { store.send(.dirtyChanged(store.hasUnsavedChanges)) }
+            .onChange(of: store.hasUnsavedChanges) { _, dirty in
+                store.send(.dirtyChanged(dirty))
+            }
+            .onDisappear {
+                if selectingIngredient == nil {
+                    store.send(.dirtyChanged(false))
                 }
-                .onDisappear {
-                    if selectingIngredient == nil {
-                        store.send(.dirtyChanged(false))
-                    }
+            }
+            .alert(
+                String(localized: "meals.editor.discard.title"),
+                isPresented: $confirmDiscard,
+            ) {
+                Button(role: .destructive) {
+                    store.send(.cancelTapped)
+                } label: {
+                    Text(String(localized: "meals.editor.discard.confirm"))
                 }
-                .alert(
-                    String(localized: "meals.editor.discard.title"),
-                    isPresented: $confirmDiscard,
-                ) {
-                    Button(role: .destructive) {
-                        store.send(.cancelTapped)
-                    } label: {
-                        Text(String(localized: "meals.editor.discard.confirm"))
-                    }
-                    Button(role: .cancel) {} label: {
-                        Text(String(localized: "meals.editor.discard.keepEditing"))
-                    }
-                } message: {
-                    Text(String(localized: "meals.editor.discard.message"))
+                Button(role: .cancel) {} label: {
+                    Text(String(localized: "meals.editor.discard.keepEditing"))
                 }
-                .task { store.send(.loadIfNeeded) }
+            } message: {
+                Text(String(localized: "meals.editor.discard.message"))
+            }
+            .task { store.send(.loadIfNeeded) }
         }
 
         private func failedView(_ message: String) -> some View {
@@ -1172,11 +1162,9 @@ public extension MealForm {
                         String(localized: "meals.editor.total.amount"),
                         text: totalAmountBinding,
                     )
-                    #if os(iOS)
                     .keyboardType(amountKeyboardType)
                     .submitLabel(.done)
                     .onSubmit { focusedField = nil }
-                    #endif
                     .focused($focusedField, equals: .totalAmount)
                     .labelsHidden()
                     .accessibilityLabel(String(localized: "meals.editor.total.amount"))
@@ -1301,11 +1289,9 @@ public extension MealForm {
                     String(localized: "meals.editor.quantity"),
                     text: componentAmountBinding(rowID: rowID),
                 )
-                #if os(iOS)
                 .keyboardType(amountKeyboardType)
                 .submitLabel(.done)
                 .onSubmit { focusedField = nil }
-                #endif
                 .focused($focusedField, equals: .componentAmount(rowID))
                 .labelsHidden()
                 .accessibilityLabel(String(localized: "meals.editor.quantity"))
@@ -1447,9 +1433,7 @@ public extension MealForm {
                 TextField(String(localized: "meals.editor.searchFood"),
                           text: componentQueryBinding(rowID: rowID))
                     .autocorrectionDisabled()
-                #if os(iOS)
                     .textInputAutocapitalization(.never)
-                #endif
                     .accessibilityIdentifier("meals.editor.component.\(rowID).search")
                 if let row = store.components.first(where: { $0.id == rowID }) {
                     searchResults(for: row)

@@ -47,12 +47,10 @@ public struct FileLogSubmissionPersistence: LogSubmissionPersisting {
         try createDirectoryIfNeeded()
         let url = fileURL(accountID: accountID)
         try data.write(to: url, options: [.atomic])
-        #if os(iOS)
-            try? FileManager.default.setAttributes(
-                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-                ofItemAtPath: url.path,
-            )
-        #endif
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: url.path,
+        )
     }
 
     public func quarantine(accountID: String, reason _: String) {

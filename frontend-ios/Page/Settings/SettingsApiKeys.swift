@@ -689,76 +689,65 @@ public extension SettingsApiKeys {
         }
 
         private var backPlacement: ToolbarItemPlacement {
-            #if os(iOS)
-                .navigationBarLeading
-            #else
-                .navigation
-            #endif
+            .navigationBarLeading
         }
 
         public var body: some View {
-            Group {
-                list
-                    .navigationTitle(String(localized: "apiKeys.title"))
-                #if os(iOS)
-                    .navigationBarTitleDisplayMode(.inline)
-                #endif
-                    .toolbar {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button {
-                                store.send(.presentCreateForm)
-                            } label: {
-                                Image(systemName: "plus")
-                            }
-                            .disabled(
-                                store.hasReachedActiveKeyLimit
-                                    || store.isLoadingFirstPage
-                                    || store.isSessionExpired
-                                    || store.isBusy
-                                    || !store.isMetadataReady,
-                            )
-                            .accessibilityLabel(String(localized: "apiKeys.create"))
-                            .accessibilityIdentifier("settings.apiKeys.create")
+            list
+                .navigationTitle(String(localized: "apiKeys.title"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            store.send(.presentCreateForm)
+                        } label: {
+                            Image(systemName: "plus")
                         }
-                    }
-                    .refreshable { store.send(.refresh) }
-                    .task { store.send(.onAppear) }
-                    .onChange(of: scenePhase) { _, phase in
-                        store.send(.scenePhaseChanged(isActive: phase == .active))
-                    }
-                    .onChange(of: observedAccountID) { _, newValue in
-                        store.send(.accountChanged(newValue))
-                    }
-                    .sheet(isPresented: createSheetBinding) {
-                        createSheet
-                    }
-                    .alert(
-                        String(localized: "apiKeys.revoke.title"),
-                        isPresented: revokeAlertBinding,
-                        presenting: store.revokeTarget,
-                    ) { _ in
-                        Button(String(localized: "apiKeys.revoke.confirm"), role: .destructive) {
-                            store.send(.confirmRevoke)
-                        }
-                        Button(String(localized: "diary.common.cancel"), role: .cancel) {
-                            store.send(.cancelRevoke)
-                        }
-                    } message: { key in
-                        Text(
-                            String(
-                                format: String(localized: "apiKeys.revoke.message"),
-                                key.name,
-                                key.tokenHint,
-                            ),
+                        .disabled(
+                            store.hasReachedActiveKeyLimit
+                                || store.isLoadingFirstPage
+                                || store.isSessionExpired
+                                || store.isBusy
+                                || !store.isMetadataReady,
                         )
+                        .accessibilityLabel(String(localized: "apiKeys.create"))
+                        .accessibilityIdentifier("settings.apiKeys.create")
                     }
-                    .interactiveDismissDisabled(store.isCreatePresented || store.isRevoking)
-            }
-            .navigationBarBackButtonHidden(store.isBusy)
-            .accessibilityIdentifier("settings.apiKeys")
-            #if os(macOS)
-                .frame(minWidth: 440, idealWidth: 540, maxWidth: 680)
-            #endif
+                }
+                .refreshable { store.send(.refresh) }
+                .task { store.send(.onAppear) }
+                .onChange(of: scenePhase) { _, phase in
+                    store.send(.scenePhaseChanged(isActive: phase == .active))
+                }
+                .onChange(of: observedAccountID) { _, newValue in
+                    store.send(.accountChanged(newValue))
+                }
+                .sheet(isPresented: createSheetBinding) {
+                    createSheet
+                }
+                .alert(
+                    String(localized: "apiKeys.revoke.title"),
+                    isPresented: revokeAlertBinding,
+                    presenting: store.revokeTarget,
+                ) { _ in
+                    Button(String(localized: "apiKeys.revoke.confirm"), role: .destructive) {
+                        store.send(.confirmRevoke)
+                    }
+                    Button(String(localized: "diary.common.cancel"), role: .cancel) {
+                        store.send(.cancelRevoke)
+                    }
+                } message: { key in
+                    Text(
+                        String(
+                            format: String(localized: "apiKeys.revoke.message"),
+                            key.name,
+                            key.tokenHint,
+                        ),
+                    )
+                }
+                .interactiveDismissDisabled(store.isCreatePresented || store.isRevoking)
+                .navigationBarBackButtonHidden(store.isBusy)
+                .accessibilityIdentifier("settings.apiKeys")
                 .onDisappear { store.send(.clearOnDismiss) }
         }
 
@@ -1001,9 +990,7 @@ public extension SettingsApiKeys {
                         ? String(localized: "apiKeys.create.title")
                         : String(localized: "apiKeys.secret.title"),
                 )
-                #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
-                #endif
                 .toolbar {
                     if store.createdKey == nil {
                         ToolbarItem(placement: backPlacement) {
@@ -1024,13 +1011,8 @@ public extension SettingsApiKeys {
                 }
                 .onDisappear { store.send(.createSheetDidDisappear) }
             }
-            #if os(iOS)
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
-            #endif
-            #if os(macOS)
-            .frame(minWidth: 440, idealWidth: 540, maxWidth: 680)
-            #endif
         }
 
         private var createForm: some View {

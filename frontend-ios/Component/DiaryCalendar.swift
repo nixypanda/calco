@@ -40,39 +40,35 @@ struct DiaryCalendar: View {
                 .padding()
             }
             .navigationTitle(String(localized: "diary.calendar"))
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "diary.common.cancel")) {
-                            dismiss()
-                        }
-                        .accessibilityIdentifier("diary.datePicker.cancel")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "diary.common.cancel")) {
+                        dismiss()
                     }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "diary.datePicker.done")) {
-                            // Commit once. Dismiss immediately; the network-backed
-                            // selection runs after the sheet is gone so a slow fetch
-                            // can never hold the calendar on screen.
-                            guard !didCommit else { return }
-                            didCommit = true
-                            let day = min(
-                                DiaryDateConversion.day(from: pickedDate) ?? today,
-                                today,
-                            )
-                            dismiss()
-                            Task { await onSelect(day) }
-                        }
-                        .disabled(didCommit)
-                        .accessibilityIdentifier("diary.datePicker.done")
-                    }
+                    .accessibilityIdentifier("diary.datePicker.cancel")
                 }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "diary.datePicker.done")) {
+                        // Commit once. Dismiss immediately; the network-backed
+                        // selection runs after the sheet is gone so a slow fetch
+                        // can never hold the calendar on screen.
+                        guard !didCommit else { return }
+                        didCommit = true
+                        let day = min(
+                            DiaryDateConversion.day(from: pickedDate) ?? today,
+                            today,
+                        )
+                        dismiss()
+                        Task { await onSelect(day) }
+                    }
+                    .disabled(didCommit)
+                    .accessibilityIdentifier("diary.datePicker.done")
+                }
+            }
         }
-        #if os(iOS)
         // Full-height sheet keeps the graphical calendar from being clipped on
         // small phones and in landscape on iPad mini.
         .presentationDetents([.large])
-        #endif
     }
 }

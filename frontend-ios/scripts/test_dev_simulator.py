@@ -55,13 +55,6 @@ class LabelValidationTests(unittest.TestCase):
                 self.assertIn("Usage:", message)
                 self.assertIn("labels:", message)
 
-    def test_macos_takes_no_label(self):
-        self.assertIsNone(dv.validate_target_and_label("macos", None))
-        with self.assertRaises(dv.UsageError) as ctx:
-            dv.validate_target_and_label("macos", "mini")
-        self.assertIn("takes no device label", str(ctx.exception))
-
-
 class DryRunEnvParsingTests(unittest.TestCase):
     """Only explicit true values enable dry-run; false/0/unset mean execute.
 
@@ -276,13 +269,6 @@ class PlanTests(unittest.TestCase):
         commands, _ = dv.simulator_plan(device("iPad mini (A17 Pro)", "IPAD"))
         self.assertEqual(commands[1], ["/usr/bin/xcrun", "simctl", "boot", "IPAD"])
 
-    def test_macos_plan_builds_and_opens(self):
-        commands, app = dv.macos_plan()
-        self.assertIn("-destination", commands[0])
-        self.assertEqual(commands[0][commands[0].index("-destination") + 1],
-                         "generic/platform=macOS")
-        self.assertEqual(commands[-1], ["/usr/bin/open", app])
-
     def test_dry_run_executes_nothing(self):
         commands, _ = dv.simulator_plan(device("iPhone 13 mini", "BOOTED", "Booted"))
         out = io.StringIO()
@@ -307,8 +293,7 @@ class PlanTests(unittest.TestCase):
 
     def test_all_command_failures_remain_fatal(self):
         commands, _ = dv.simulator_plan(device("iPhone 13 mini", "BOOTED", "Booted"))
-        mac_commands, _ = dv.macos_plan()
-        for command in commands + mac_commands:
+        for command in commands:
             with self.subTest(command=command):
                 failure = dv.subprocess.CalledProcessError(1, command)
                 with mock.patch.object(dv.subprocess, "run", side_effect=failure):
@@ -371,15 +356,6 @@ class MainDryRunTests(unittest.TestCase):
                 code = dv.main(["ipados", "duo"])
         self.assertEqual(code, 2)
         self.assertIn("Unknown ipados label 'duo'", err.getvalue())
-
-    def test_macos_dry_run(self):
-        out = io.StringIO()
-        with mock.patch.object(dv.subprocess, "run", side_effect=AssertionError("ran!")):
-            with contextlib.redirect_stdout(out):
-                code = dv.main(["macos"])
-        self.assertEqual(code, 0)
-        self.assertIn("[dry-run] /usr/bin/xcodebuild", out.getvalue())
-        self.assertIn("[dry-run] /usr/bin/open", out.getvalue())
 
     def test_signing_secret_is_not_printed(self):
         secret = "SUPER-SECRET-CODE-SIGN-VALUE"
@@ -524,11 +500,10 @@ class MacroValidationPinTests(unittest.TestCase):
         mini = device("iPhone 13 mini", "BOOTED", "Booted")
         for commands, _ in (
             dv.simulator_plan(mini, True),
-            dv.macos_plan(True),
         ):
             self.assertIn(dv.MACRO_SKIP_FLAG, commands[0])
             self.assertIn(dv.LOCKFILE_FLAG, commands[0])
-        for commands, _ in (dv.simulator_plan(mini), dv.macos_plan()):
+        for commands, _ in (dv.simulator_plan(mini),):
             self.assertNotIn(dv.MACRO_SKIP_FLAG, commands[0])
             self.assertNotIn(dv.LOCKFILE_FLAG, commands[0])
 

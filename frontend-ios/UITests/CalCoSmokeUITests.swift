@@ -356,7 +356,7 @@ enum CalCoE2E {
             throw XCTSkip(
                 "Credentialed E2E requires the iOS Simulator shared pasteboard and "
                     +
-                    "native paste path; macOS secure password entry is not supported/verified "
+                    "native paste path; a physical device is not supported "
                     + "by this simulator-only E2E harness.",
             )
         #endif
@@ -403,7 +403,7 @@ final class CalCoSmokeUITests: XCTestCase {
         guard CalCoE2E.supportsSecurePasswordEntry else {
             throw XCTSkip(
                 "Credentialed E2E requires the iOS Simulator secure paste path; "
-                    + "macOS secure password entry is not supported/verified by this simulator-only E2E harness.",
+                    + "a physical device is not supported by this simulator-only E2E harness.",
             )
         }
         guard let credentials = CalCoE2E.credentials() else {

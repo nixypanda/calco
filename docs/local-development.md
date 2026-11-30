@@ -137,7 +137,7 @@ just check-frontend-review
 just check-frontend-line-length
 ```
 
-### Native clients (iOS / iPadOS / macOS)
+### Native clients (iOS / iPadOS)
 
 The native SwiftUI client lives in `frontend-ios/`. From the repository root:
 
@@ -151,7 +151,6 @@ just dev-frontend-ios 18-pro       # iPhone 18 Pro — needs a newer Xcode/runti
 just dev-frontend-ios duo          # iPhone Duo — needs a newer Xcode/runtime
 just dev-frontend-ipados mini      # iPad mini (A17 Pro)
 just dev-frontend-ipados air       # iPad Air 11-inch (M4)
-just dev-frontend-macos            # native macOS build, then open the app
 
 just format-frontend-ios           # SwiftFormat formatting and cleanup
 just check-frontend-ios-format     # read-only SwiftFormat lint

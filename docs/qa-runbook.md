@@ -23,7 +23,7 @@ client and destination as **pass**, **fail**, **not run** (give the reason), or
 | Client | Destinations and platform checks |
 | --- | --- |
 | Web | Phone (375 × 667), tablet (768 × 1024), desktop (1440 × 900). Vary the preset between flows and cover all three. Check browser Back, direct routes, reload, and console errors. Use iOS Safari for safe areas and browser chrome. |
-| Native | Small iPhone and an iPad in portrait and landscape. Check native Back/Cancel, tabs, sheets, focus, and session restoration on relaunch. Test macOS units separately. Mac UI remains deferred: do not retry its runner or change Automation/Accessibility permissions without approval. |
+| Native | Small iPhone and an iPad in portrait and landscape. Check native Back/Cancel, tabs, sheets, focus, and session restoration on relaunch. |
 
 On each client repeat the high-risk diary, search, logging, and destructive
 confirmation flows at each applicable size before signing off. Record the

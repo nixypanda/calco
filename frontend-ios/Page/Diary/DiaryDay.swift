@@ -191,11 +191,7 @@ public struct DiaryDay {
     }
 }
 
-#if os(iOS)
-    import UIKit
-#elseif os(macOS)
-    import AppKit
-#endif
+import UIKit
 
 private let diaryRefreshLogger = Logger(
     subsystem: "dev.calco.CalCo",
@@ -228,11 +224,7 @@ public extension DiaryDay {
         }
 
         private var briefSurfaceFill: Color {
-            #if os(iOS)
-                Color(uiColor: .secondarySystemBackground)
-            #else
-                Color(nsColor: .controlBackgroundColor)
-            #endif
+            Color(uiColor: .secondarySystemBackground)
         }
 
         private func briefNumber(_ value: Double) -> String {

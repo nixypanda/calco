@@ -399,26 +399,24 @@ public extension MealList {
                 }
             }
             .navigationTitle("My Meals")
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.large)
-            #endif
-                .toolbar {
-                    if showsAddButton {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button {
-                                store.send(.createMeal)
-                            } label: {
-                                Label(
-                                    String(localized: "meals.list.add"),
-                                    systemImage: "plus",
-                                )
-                            }
-                            .disabled(isQuickAddInFlight)
-                            .accessibilityIdentifier("meals.list.add")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                if showsAddButton {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            store.send(.createMeal)
+                        } label: {
+                            Label(
+                                String(localized: "meals.list.add"),
+                                systemImage: "plus",
+                            )
                         }
+                        .disabled(isQuickAddInFlight)
+                        .accessibilityIdentifier("meals.list.add")
                     }
                 }
-                .task { store.send(.onAppear) }
+            }
+            .task { store.send(.onAppear) }
         }
 
         private var emptyView: some View {
@@ -526,11 +524,7 @@ public extension MealList {
                     }
                 }
             }
-            #if os(iOS)
             .listStyle(.insetGrouped)
-            #else
-            .listStyle(.inset)
-            #endif
             .refreshable { store.send(.refresh) }
             .overlay(alignment: .top) {
                 if store.phase.isRefreshing {

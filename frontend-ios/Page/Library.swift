@@ -399,11 +399,7 @@ public extension Library {
         @Bindable public var store: StoreOf<Library>
 
         private var searchFieldPlacement: SearchFieldPlacement {
-            #if os(iOS)
-                .navigationBarDrawer(displayMode: .always)
-            #else
-                .automatic
-            #endif
+            .navigationBarDrawer(displayMode: .always)
         }
 
         public var body: some View {

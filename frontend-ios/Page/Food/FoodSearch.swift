@@ -815,47 +815,45 @@ public extension FoodSearch {
                 }
             }
             .navigationTitle(String(localized: "search.title"))
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
-                .task {
-                    // A contextual host can inherit a scope that is not part of its
-                    // picker (for example Barcode carried over from the full Search
-                    // tab). Normalize such an inherited, invalid selection through the
-                    // reducer's existing scope transition before the normal appearance
-                    // load-if-needed pass. Full Search keeps every scope, so this only
-                    // affects contextual hosts. Never normalize while a quick-add write
-                    // is in flight, and never touch the current entry context.
-                    if !store.quickAdd.isBusy,
-                       !scopeOptions.contains(store.catalog.scope),
-                       let initialScope = scopeOptions.first
-                    {
-                        store.send(.scopeChanged(initialScope))
-                    }
-                    store.send(.appeared)
+            .navigationBarTitleDisplayMode(.inline)
+            .task {
+                // A contextual host can inherit a scope that is not part of its
+                // picker (for example Barcode carried over from the full Search
+                // tab). Normalize such an inherited, invalid selection through the
+                // reducer's existing scope transition before the normal appearance
+                // load-if-needed pass. Full Search keeps every scope, so this only
+                // affects contextual hosts. Never normalize while a quick-add write
+                // is in flight, and never touch the current entry context.
+                if !store.quickAdd.isBusy,
+                   !scopeOptions.contains(store.catalog.scope),
+                   let initialScope = scopeOptions.first
+                {
+                    store.send(.scopeChanged(initialScope))
                 }
-                .toolbar {
-                    if let onOpenMeals {
-                        ToolbarItem(placement: .automatic) {
-                            Button {
-                                onOpenMeals()
-                            } label: {
-                                Label(String(localized: "meals.title"), systemImage: "square.stack.3d.up")
-                            }
-                            .accessibilityIdentifier("search.openMeals")
+                store.send(.appeared)
+            }
+            .toolbar {
+                if let onOpenMeals {
+                    ToolbarItem(placement: .automatic) {
+                        Button {
+                            onOpenMeals()
+                        } label: {
+                            Label(String(localized: "meals.title"), systemImage: "square.stack.3d.up")
                         }
-                    }
-                    if !catalog.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                       catalog.scope != .barcode
-                    {
-                        ToolbarItem(placement: .automatic) {
-                            Button(String(localized: "search.clear")) {
-                                store.send(.clearQuery)
-                            }
-                            .accessibilityIdentifier("search.clear")
-                        }
+                        .accessibilityIdentifier("search.openMeals")
                     }
                 }
+                if !catalog.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   catalog.scope != .barcode
+                {
+                    ToolbarItem(placement: .automatic) {
+                        Button(String(localized: "search.clear")) {
+                            store.send(.clearQuery)
+                        }
+                        .accessibilityIdentifier("search.clear")
+                    }
+                }
+            }
         }
 
         @ViewBuilder
@@ -945,14 +943,12 @@ public extension FoodSearch {
                 )
                 .textFieldStyle(.plain)
                 .font(.body.monospacedDigit())
-                #if os(iOS)
-                    .keyboardType(.numberPad)
-                #endif
-                    .lineLimit(1)
-                    .submitLabel(.search)
-                    .focused($barcodeIsFocused)
-                    .onSubmit { submitBarcodeLookup() }
-                    .accessibilityIdentifier("search.barcode.field")
+                .keyboardType(.numberPad)
+                .lineLimit(1)
+                .submitLabel(.search)
+                .focused($barcodeIsFocused)
+                .onSubmit { submitBarcodeLookup() }
+                .accessibilityIdentifier("search.barcode.field")
                 Button(String(localized: "search.barcode.lookup")) {
                     submitBarcodeLookup()
                 }

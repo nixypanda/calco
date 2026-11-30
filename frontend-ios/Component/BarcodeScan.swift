@@ -441,13 +441,9 @@ public extension BarcodeScan {
 
 private struct BarcodeKeyboardModifier: ViewModifier {
     func body(content: Content) -> some View {
-        #if os(iOS)
-            content
-                .keyboardType(.numberPad)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-        #else
-            content
-        #endif
+        content
+            .keyboardType(.numberPad)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
     }
 }

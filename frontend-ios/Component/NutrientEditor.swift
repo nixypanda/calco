@@ -61,7 +61,6 @@ struct NutrientEditor: View {
         }
     }
 
-    @ViewBuilder
     private func rowView(_ row: NutrientEditorRow) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -76,7 +75,6 @@ struct NutrientEditor: View {
                 amountField(row)
             }
         }
-        #if os(iOS)
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if !row.isRequired, !isDisabled {
                 Button(role: .destructive) {
@@ -92,7 +90,6 @@ struct NutrientEditor: View {
                 .accessibilityIdentifier("library.nutrient.\(row.code).remove")
             }
         }
-        #endif
     }
 
     private func nutrientLabel(_ row: NutrientEditorRow) -> some View {
@@ -108,25 +105,6 @@ struct NutrientEditor: View {
                     .background(.quaternary, in: Capsule())
                     .accessibilityLabel(String(localized: "library.common.required"))
             }
-            #if os(macOS)
-                if !row.isRequired, !isDisabled {
-                    Button(role: .destructive) {
-                        onRemove(row.code)
-                    } label: {
-                        Image(systemName: "minus.circle")
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.red)
-                    .accessibilityLabel(
-                        String(
-                            format: String(localized: "library.nutrient.remove"),
-                            row.name,
-                        ),
-                    )
-                    .accessibilityIdentifier("library.nutrient.\(row.code).remove")
-                }
-            #endif
         }
     }
 
@@ -145,9 +123,7 @@ struct NutrientEditor: View {
                     set: { onAmountChange($0, row.code) },
                 ),
             )
-            #if os(iOS)
             .keyboardType(.decimalPad)
-            #endif
             .multilineTextAlignment(.trailing)
             .focused($focusedNutrient, equals: row.code)
             .disabled(isDisabled)

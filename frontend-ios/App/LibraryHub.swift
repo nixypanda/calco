@@ -117,21 +117,19 @@ struct LibraryHub: View {
                 }
             }
             .navigationTitle(String(localized: "library.title"))
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.large)
-            #endif
-                .navigationDestination(for: LibraryRoute.self) { route in
-                    switch route {
-                    case let .hub(hub):
-                        if hub == .foods, let child = store.scope(state: \.library, action: \.library) {
-                            Library.Content(store: child)
-                        }
-                    case let .global(destination):
-                        if let destinationView {
-                            destinationView(destination)
-                        }
+            .navigationBarTitleDisplayMode(.large)
+            .navigationDestination(for: LibraryRoute.self) { route in
+                switch route {
+                case let .hub(hub):
+                    if hub == .foods, let child = store.scope(state: \.library, action: \.library) {
+                        Library.Content(store: child)
+                    }
+                case let .global(destination):
+                    if let destinationView {
+                        destinationView(destination)
                     }
                 }
+            }
         }
     }
 

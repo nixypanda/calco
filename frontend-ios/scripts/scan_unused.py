@@ -23,7 +23,6 @@ OUTPUT = ROOT / "build" / "outskirts"
 TOOL = OUTPUT / "tool" / VERSION / "outskirts"
 VARIANTS = (
     ("ios", "generic/platform=iOS Simulator"),
-    ("macos", "generic/platform=macOS"),
 )
 
 
@@ -82,7 +81,7 @@ def markdown_report(findings: list[dict]) -> str:
     lines = [
         f"# Native unused-code audit — Outskirts {VERSION}",
         "",
-        "Scope: CalCo-E2E / Test, iOS Simulator + native macOS, including tests.",
+        "Scope: CalCo-E2E / Test, iOS Simulator, including tests.",
         "Advisory findings, not confirmed defects or authorization to delete.",
         "Codable and Equatable/Hashable properties are conservatively retained.",
         "Release-only branches are not indexed. Test-only does not mean redundant.",

@@ -31,7 +31,7 @@ Use [Native Design](../docs/ios-design.md) for UI conventions and the
 ## Verification
 
 - Run `python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py'`.
-- Build for macOS and iOS Simulator, then run the retained native unit suite.
+- Build for iOS Simulator, then run the retained native unit suite.
   See `README.md` for Xcode commands and the audited package-macro policy.
 - Preserve UI accessibility identifiers, localization keys and API contracts
   during structural refactors.

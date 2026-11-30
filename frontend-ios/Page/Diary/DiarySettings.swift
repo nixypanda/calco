@@ -1219,10 +1219,7 @@ public extension DiarySettings {
             }
             .accessibilityIdentifier("settings.sheet")
             .navigationTitle(String(localized: "settings.title"))
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
-            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -1232,7 +1229,6 @@ public extension DiarySettings {
                     .accessibilityIdentifier("settings.keyboard.done")
                 }
             }
-            #endif
             .interactiveDismissDisabled(store.isSaving || store.hasUnsavedChanges)
             .alert(
                 String(localized: "settings.discard.title"),
@@ -1252,9 +1248,6 @@ public extension DiarySettings {
             .task {
                 await store.send(.task).finish()
             }
-            #if os(macOS)
-            .frame(minWidth: 440, idealWidth: 520, maxWidth: 640)
-            #endif
         }
 
         private var discardConfirmationBinding: Binding<Bool> {
@@ -1442,9 +1435,7 @@ public extension DiarySettings {
                     .accessibilityIdentifier(identifier)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                #if os(iOS)
                     .keyboardType(.decimalPad)
-                #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

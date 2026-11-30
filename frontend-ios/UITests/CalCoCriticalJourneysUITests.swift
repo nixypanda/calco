@@ -1,8 +1,5 @@
 import Foundation
 import XCTest
-#if os(macOS)
-    import AppKit
-#endif
 
 final class CalCoCriticalJourneysUITests: XCTestCase {
     private var app: XCUIApplication!
@@ -75,94 +72,26 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// Visual QA must never capture the password form, the Save Password prompt, or the API-key secret.
     private func captureVisual(_ name: String) {
         guard ProcessInfo.processInfo.environment["CALCO_VISUAL_QA"] == "1" else { return }
-        #if os(macOS)
-            let deadline = Date().addingTimeInterval(5)
-            let bundle = "dev.calco.CalCo.Test"
-            func frameKey(_ frame: CGRect) -> String {
-                "\(Int(frame.origin.x)),\(Int(frame.origin.y)),\(Int(frame.width)),\(Int(frame.height))"
-            }
-            func captureReady() -> Bool {
-                app.state == .runningForeground
-                    && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundle
-                    && app.windows.firstMatch.exists
-                    && app.windows.firstMatch.frame.width > 0
-                    && app.windows.firstMatch.frame.height > 0
-            }
-            var captured: XCUIScreenshot?
-            var iterations = 0
-            var lastReadyDirect = false
-            var lastReadyWait = false
-            var lastStage = "start"
-            var lastPreFrontmost = "none"
-            var lastPreState = "unknown"
-            var lastPostFrontmost = "none"
-            var lastPostState = "unknown"
-            var lastBefore = "none"
-            while Date() < deadline {
-                iterations += 1
-                let remaining = max(0, deadline.timeIntervalSinceNow)
-                app.activate()
-                let direct = captureReady()
-                let waited = direct ? true
-                    : CalCoE2E.waitUntil(timeout: min(1, remaining), condition: captureReady)
-                lastReadyDirect = direct
-                lastReadyWait = waited
-                let ready = direct || waited
-                lastPreFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
-                lastPreState = String(describing: app.state)
-                let beforeWindow = app.windows.firstMatch
-                lastBefore = "id=\(beforeWindow.identifier),frame=\(frameKey(beforeWindow.frame))"
-                guard ready, lastPreFrontmost == bundle, app.state == .runningForeground else {
-                    lastStage = "pre-not-ready"
-                    continue
-                }
-                let image = app.screenshot()
-                lastPostFrontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
-                lastPostState = String(describing: app.state)
-                if lastPostFrontmost == bundle, app.state == .runningForeground {
-                    lastStage = "attached"
-                    captured = image
-                    break
-                }
-                lastStage = "post-frontness-failed"
-            }
-            guard let image = captured else {
-                let windows = app.windows
-                let first = windows.firstMatch
-                XCTFail("CalCo was not frontmost for a trustworthy screenshot \(name); "
-                    + "stage=\(lastStage), iterations=\(iterations), "
-                    + "directReady=\(lastReadyDirect), waitReady=\(lastReadyWait), "
-                    + "preFrontmost=\(lastPreFrontmost), preState=\(lastPreState), "
-                    + "postFrontmost=\(lastPostFrontmost), postState=\(lastPostState), "
-                    + "windowCount=\(windows.count), exists=\(first.exists), "
-                    + "frame=\(frameKey(first.frame)), enabled=\(first.isEnabled), "
-                    + "hittable=\(first.isHittable), before=[\(lastBefore)].")
-                return
-            }
-            let attachment = XCTAttachment(screenshot: image)
-        #else
-            // Fail fast: an unready screenshot must never be attached. The
-            // macOS frontmost/window proof is left untouched (Mac UI deferred).
-            guard app.wait(for: .runningForeground, timeout: Timeout.short) else {
-                XCTFail("CalCo was not foreground for \(name); no screenshot was attached.")
-                return
-            }
-            // App-visible readiness, read once instead of re-querying a proxy.
-            // This only gates capture; the explicit layout checks in the
-            // summary/report capture helpers remain in force.
-            let hasVisibleWindow = app.windows.allElementsBoundByIndex.contains { window in
-                guard window.exists else { return false }
-                let frame = window.frame
-                return frame.width > 0 && frame.height > 0
-                    && frame.intersection(app.frame).width > 0
-                    && frame.intersection(app.frame).height > 0
-            }
-            guard hasVisibleWindow else {
-                XCTFail("CalCo had no visible app window for \(name); no screenshot was attached.")
-                return
-            }
-            let attachment = XCTAttachment(screenshot: app.screenshot())
-        #endif
+        // Fail fast: an unready screenshot must never be attached.
+        guard app.wait(for: .runningForeground, timeout: Timeout.short) else {
+            XCTFail("CalCo was not foreground for \(name); no screenshot was attached.")
+            return
+        }
+        // App-visible readiness, read once instead of re-querying a proxy.
+        // This only gates capture; the explicit layout checks in the
+        // summary/report capture helpers remain in force.
+        let hasVisibleWindow = app.windows.allElementsBoundByIndex.contains { window in
+            guard window.exists else { return false }
+            let frame = window.frame
+            return frame.width > 0 && frame.height > 0
+                && frame.intersection(app.frame).width > 0
+                && frame.intersection(app.frame).height > 0
+        }
+        guard hasVisibleWindow else {
+            XCTFail("CalCo had no visible app window for \(name); no screenshot was attached.")
+            return
+        }
+        let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
@@ -352,24 +281,22 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        #if os(iOS)
-            if let requested = ProcessInfo.processInfo.environment["CALCO_VISUAL_ORIENTATION"] {
-                switch requested {
-                case "portrait":
-                    XCUIDevice.shared.orientation = .portrait
-                case "landscape":
-                    // Layout-only runs can isolate rotation from fixture
-                    // credential entry without changing the normal login path.
-                    XCUIDevice.shared.orientation =
-                        ProcessInfo.processInfo.environment["CALCO_VISUAL_ROTATE_AFTER_LOGIN"] == "1"
-                            ? .portrait : .landscapeLeft
-                default:
-                    throw HarnessError(description:
-                        "Unsupported CALCO_VISUAL_ORIENTATION '\(requested)': "
-                            + "expected exactly 'portrait' or 'landscape'.")
-                }
+        if let requested = ProcessInfo.processInfo.environment["CALCO_VISUAL_ORIENTATION"] {
+            switch requested {
+            case "portrait":
+                XCUIDevice.shared.orientation = .portrait
+            case "landscape":
+                // Layout-only runs can isolate rotation from fixture
+                // credential entry without changing the normal login path.
+                XCUIDevice.shared.orientation =
+                    ProcessInfo.processInfo.environment["CALCO_VISUAL_ROTATE_AFTER_LOGIN"] == "1"
+                        ? .portrait : .landscapeLeft
+            default:
+                throw HarnessError(description:
+                    "Unsupported CALCO_VISUAL_ORIENTATION '\(requested)': "
+                        + "expected exactly 'portrait' or 'landscape'.")
             }
-        #endif
+        }
         try requireMockFixture()
     }
 
@@ -432,186 +359,184 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         captureVisual("diary-today-initial")
 
-        #if os(iOS)
-            try requireLogsGetHoldCapability()
-            let refreshBaseline = try fixtureState()
-            let attemptsBase = try XCTUnwrap(refreshBaseline.logsGetAttempts,
-                                             "The logs_get_attempts diagnostic is absent.")
-            let commitsBase = try XCTUnwrap(refreshBaseline.logsGetCommits,
-                                            "The logs_get_commits diagnostic is absent.")
-            XCTAssertEqual(refreshBaseline.logsGetInFlight, 0,
-                           "A logs GET was already parked before the gesture.")
-            XCTAssertEqual(refreshBaseline.logsGetHoldArmed, false,
-                           "The logs GET hold was already armed.")
-            let calendarBefore = app.descendants(matching: .any)[Identifier.calendar].label
-            XCTAssertTrue(isTodaySelected(), "Today was not selected before pull refresh.")
-            XCTAssertTrue(waitForDiarySummaryVisible(),
-                          "The summary/counter band was not visible before pull refresh.")
-            XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
-                          "The top date control was not visible before pull refresh.")
-            // The held GET cannot append the row; this UI absence is supplementary.
-            XCTAssertFalse(app.descendants(matching: .any)["diary.log.refresh-log-1"].exists,
-                           "The server-added refresh row appeared before pull refresh.")
+        try requireLogsGetHoldCapability()
+        let refreshBaseline = try fixtureState()
+        let attemptsBase = try XCTUnwrap(refreshBaseline.logsGetAttempts,
+                                         "The logs_get_attempts diagnostic is absent.")
+        let commitsBase = try XCTUnwrap(refreshBaseline.logsGetCommits,
+                                        "The logs_get_commits diagnostic is absent.")
+        XCTAssertEqual(refreshBaseline.logsGetInFlight, 0,
+                       "A logs GET was already parked before the gesture.")
+        XCTAssertEqual(refreshBaseline.logsGetHoldArmed, false,
+                       "The logs GET hold was already armed.")
+        let calendarBefore = app.descendants(matching: .any)[Identifier.calendar].label
+        XCTAssertTrue(isTodaySelected(), "Today was not selected before pull refresh.")
+        XCTAssertTrue(waitForDiarySummaryVisible(),
+                      "The summary/counter band was not visible before pull refresh.")
+        XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
+                      "The top date control was not visible before pull refresh.")
+        // The held GET cannot append the row; this UI absence is supplementary.
+        XCTAssertFalse(app.descendants(matching: .any)["diary.log.refresh-log-1"].exists,
+                       "The server-added refresh row appeared before pull refresh.")
 
-            let arm = try mockRequest(
-                method: "POST", path: "/__qa/logs-get/arm",
-                json: ["log_date": refreshBaseline.today, "changed_row": true],
-            )
-            XCTAssertEqual(arm.status, 200, "The logs GET gate could not be armed.")
-            ownedLogsGetHold = true
-            let externalRelease = ProcessInfo.processInfo.environment["CALCO_REFRESH_EXTERNAL_RELEASE"] == "1"
-            func parked(_ state: FixtureState) -> Bool {
-                state.logsGetInFlight == 1 && state.logsGetAttempts == attemptsBase + 1
+        let arm = try mockRequest(
+            method: "POST", path: "/__qa/logs-get/arm",
+            json: ["log_date": refreshBaseline.today, "changed_row": true],
+        )
+        XCTAssertEqual(arm.status, 200, "The logs GET gate could not be armed.")
+        ownedLogsGetHold = true
+        let externalRelease = ProcessInfo.processInfo.environment["CALCO_REFRESH_EXTERNAL_RELEASE"] == "1"
+        func parked(_ state: FixtureState) -> Bool {
+            state.logsGetInFlight == 1 && state.logsGetAttempts == attemptsBase + 1
+        }
+        let heldLock = NSLock()
+        var observedHeld: FixtureState?
+        let proof = DispatchSemaphore(value: 0)
+        let cancelLock = NSLock()
+        var observerCancelled = false
+        let releaseLock = NSLock()
+        var holdReleased = false
+        func releaseHeldIfNeeded() {
+            releaseLock.lock()
+            defer { releaseLock.unlock() }
+            guard !holdReleased else { return }
+            holdReleased = true
+            if ownedLogsGetHold {
+                try? mockRequest(method: "POST", path: "/__qa/logs-get/release")
+                ownedLogsGetHold = false
             }
-            let heldLock = NSLock()
-            var observedHeld: FixtureState?
-            let proof = DispatchSemaphore(value: 0)
-            let cancelLock = NSLock()
-            var observerCancelled = false
-            let releaseLock = NSLock()
-            var holdReleased = false
-            func releaseHeldIfNeeded() {
-                releaseLock.lock()
-                defer { releaseLock.unlock() }
-                guard !holdReleased else { return }
-                holdReleased = true
-                if ownedLogsGetHold {
-                    try? mockRequest(method: "POST", path: "/__qa/logs-get/release")
-                    ownedLogsGetHold = false
+        }
+        defer {
+            cancelLock.lock(); observerCancelled = true; cancelLock.unlock()
+            releaseHeldIfNeeded()
+        }
+        DispatchQueue(label: "calco.refresh.fixture.observer").async {
+            let deadline = Date().addingTimeInterval(14)
+            while Date() < deadline {
+                cancelLock.lock(); let stop = observerCancelled; cancelLock.unlock()
+                if stop {
+                    break
                 }
-            }
-            defer {
-                cancelLock.lock(); observerCancelled = true; cancelLock.unlock()
-                releaseHeldIfNeeded()
-            }
-            DispatchQueue(label: "calco.refresh.fixture.observer").async {
-                let deadline = Date().addingTimeInterval(14)
-                while Date() < deadline {
-                    cancelLock.lock(); let stop = observerCancelled; cancelLock.unlock()
-                    if stop {
-                        break
+                if let state = self.fixtureStateBackground(), parked(state) {
+                    heldLock.lock(); observedHeld = state; heldLock.unlock()
+                    // Release as soon as the definitely parked GET is observed so
+                    // the fixture's bounded hold cannot expire before release.
+                    if !externalRelease {
+                        releaseHeldIfNeeded()
                     }
-                    if let state = self.fixtureStateBackground(), parked(state) {
-                        heldLock.lock(); observedHeld = state; heldLock.unlock()
-                        // Release as soon as the definitely parked GET is observed so
-                        // the fixture's bounded hold cannot expire before release.
-                        if !externalRelease {
-                            releaseHeldIfNeeded()
-                        }
-                        proof.signal()
-                        return
-                    }
-                    Thread.sleep(forTimeInterval: 0.1)
+                    proof.signal()
+                    return
                 }
-                proof.signal()
+                Thread.sleep(forTimeInterval: 0.1)
             }
+            proof.signal()
+        }
 
-            let container = try XCTUnwrap(scrollContainer(marker: Identifier.calories))
-            let caloriesNode = app.descendants(matching: .any)[Identifier.calories]
-            XCTAssertTrue(caloriesNode.exists, "The summary node for the pull anchor is missing.")
-            let containerFrame = container.frame
-            let tabLeaves = canonicalTabElements(Identifier.diaryTab)
-            XCTAssertEqual(tabLeaves.count, 1,
-                           "Expected one unique Diary tab leaf for gesture geometry.")
-            let tabFrame = tabLeaves.count == 1 ? tabLeaves[0].frame : .zero
-            let visibleFrame = containerFrame.intersection(app.frame)
-            let startY = caloriesNode.frame.midY
-            let safeBottom = tabFrame.minY > startY + 120
-                ? tabFrame.minY - 8
-                : visibleFrame.maxY - 8
-            let endY = min(safeBottom, visibleFrame.maxY - 8)
-            XCTAssertTrue(endY > startY && endY - startY >= 120,
-                          "Insufficient real vertical travel for a native pull gesture: "
-                              + "start=\(startY), end=\(endY), visible=\(visibleFrame), tab=\(tabFrame).")
-            let start = caloriesNode.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            let endDy = max(0, min(1, (endY - containerFrame.minY) / max(1, containerFrame.height)))
-            let end = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endDy))
-            // No public semantic API invokes SwiftUI's native .refreshable; this
-            // single coordinate gesture is the smallest equivalent proof.
-            start.press(forDuration: 0.05, thenDragTo: end,
-                        withVelocity: .slow, thenHoldForDuration: 1.0)
+        let container = try XCTUnwrap(scrollContainer(marker: Identifier.calories))
+        let caloriesNode = app.descendants(matching: .any)[Identifier.calories]
+        XCTAssertTrue(caloriesNode.exists, "The summary node for the pull anchor is missing.")
+        let containerFrame = container.frame
+        let tabLeaves = canonicalTabElements(Identifier.diaryTab)
+        XCTAssertEqual(tabLeaves.count, 1,
+                       "Expected one unique Diary tab leaf for gesture geometry.")
+        let tabFrame = tabLeaves.count == 1 ? tabLeaves[0].frame : .zero
+        let visibleFrame = containerFrame.intersection(app.frame)
+        let startY = caloriesNode.frame.midY
+        let safeBottom = tabFrame.minY > startY + 120
+            ? tabFrame.minY - 8
+            : visibleFrame.maxY - 8
+        let endY = min(safeBottom, visibleFrame.maxY - 8)
+        XCTAssertTrue(endY > startY && endY - startY >= 120,
+                      "Insufficient real vertical travel for a native pull gesture: "
+                          + "start=\(startY), end=\(endY), visible=\(visibleFrame), tab=\(tabFrame).")
+        let start = caloriesNode.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let endDy = max(0, min(1, (endY - containerFrame.minY) / max(1, containerFrame.height)))
+        let end = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endDy))
+        // No public semantic API invokes SwiftUI's native .refreshable; this
+        // single coordinate gesture is the smallest equivalent proof.
+        start.press(forDuration: 0.05, thenDragTo: end,
+                    withVelocity: .slow, thenHoldForDuration: 1.0)
 
-            let observed = proof.wait(timeout: .now() + 12) == .success
-            heldLock.lock(); let heldSnapshot = observedHeld; heldLock.unlock()
-            let held = try XCTUnwrap(heldSnapshot,
-                                     "The background observer never captured the held logs GET state.")
-            XCTAssertTrue(observed && parked(held),
-                          "The recorded held state is not exactly one parked authoritative logs GET.")
-            XCTAssertEqual(held.logsGetCommits, commitsBase,
-                           "The held GET committed before release.")
-            XCTAssertEqual(held.logPostAttempts, refreshBaseline.logPostAttempts,
-                           "Pull refresh wrote a log while held.")
-            XCTAssertEqual(held.batchCommits, refreshBaseline.batchCommits,
-                           "Pull refresh committed a batch while held.")
-            XCTAssertEqual(held.mealCreateCount, refreshBaseline.mealCreateCount,
-                           "Pull refresh wrote meal metadata while held.")
-            XCTAssertEqual(held.logCount, refreshBaseline.logCount,
-                           "Pull refresh changed logs while held.")
-            XCTAssertEqual(held.today, refreshBaseline.today,
-                           "Pull refresh changed the fixture today.")
+        let observed = proof.wait(timeout: .now() + 12) == .success
+        heldLock.lock(); let heldSnapshot = observedHeld; heldLock.unlock()
+        let held = try XCTUnwrap(heldSnapshot,
+                                 "The background observer never captured the held logs GET state.")
+        XCTAssertTrue(observed && parked(held),
+                      "The recorded held state is not exactly one parked authoritative logs GET.")
+        XCTAssertEqual(held.logsGetCommits, commitsBase,
+                       "The held GET committed before release.")
+        XCTAssertEqual(held.logPostAttempts, refreshBaseline.logPostAttempts,
+                       "Pull refresh wrote a log while held.")
+        XCTAssertEqual(held.batchCommits, refreshBaseline.batchCommits,
+                       "Pull refresh committed a batch while held.")
+        XCTAssertEqual(held.mealCreateCount, refreshBaseline.mealCreateCount,
+                       "Pull refresh wrote meal metadata while held.")
+        XCTAssertEqual(held.logCount, refreshBaseline.logCount,
+                       "Pull refresh changed logs while held.")
+        XCTAssertEqual(held.today, refreshBaseline.today,
+                       "Pull refresh changed the fixture today.")
 
-            if externalRelease {
-                XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
+        if externalRelease {
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
+                self.fixtureStateBackground()?.logsGetInFlight == 0
+            }), "The external runner did not release the held logs GET.")
+            releaseHeldIfNeeded()
+        } else {
+            releaseHeldIfNeeded()
+            XCTAssertTrue(
+                CalCoE2E.waitUntil(timeout: Timeout.short) {
                     self.fixtureStateBackground()?.logsGetInFlight == 0
-                }), "The external runner did not release the held logs GET.")
-                releaseHeldIfNeeded()
-            } else {
-                releaseHeldIfNeeded()
-                XCTAssertTrue(
-                    CalCoE2E.waitUntil(timeout: Timeout.short) {
-                        self.fixtureStateBackground()?.logsGetInFlight == 0
-                    },
-                    "The held logs GET did not settle after release.",
-                )
-            }
-            XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label,
-                           calendarBefore, "Pull refresh changed the selected day.")
-            let releasedSummaryNode = app.descendants(matching: .any)[Identifier.calories]
-            let releasedSummaryShown = releasedSummaryNode.exists
-                ? releasedSummaryNode.frame.intersection(app.frame)
-                : .zero
-            XCTAssertTrue(releasedSummaryNode.exists && releasedSummaryShown.width > 0
-                && releasedSummaryShown.height > 0,
-                "The diary summary is not visible immediately after release.")
+                },
+                "The held logs GET did not settle after release.",
+            )
+        }
+        XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label,
+                       calendarBefore, "Pull refresh changed the selected day.")
+        let releasedSummaryNode = app.descendants(matching: .any)[Identifier.calories]
+        let releasedSummaryShown = releasedSummaryNode.exists
+            ? releasedSummaryNode.frame.intersection(app.frame)
+            : .zero
+        XCTAssertTrue(releasedSummaryNode.exists && releasedSummaryShown.width > 0
+            && releasedSummaryShown.height > 0,
+            "The diary summary is not visible immediately after release.")
 
-            var refreshRowVisible = CalCoE2E.waitUntil(timeout: Timeout.normal) {
-                self.diaryRefreshRowVisible()
-            }
-            // Reveal the server-added row only by scrolling away from the
-            // refresh edge. Scrolling down can trigger another pull refresh.
-            if !refreshRowVisible {
-                for _ in 0 ..< 8 {
-                    if let container = scrollContainer(marker: Identifier.calories) {
-                        container.swipeUp()
-                    }
-                    if diaryRefreshRowVisible() {
-                        refreshRowVisible = true
-                        break
-                    }
+        var refreshRowVisible = CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.diaryRefreshRowVisible()
+        }
+        // Reveal the server-added row only by scrolling away from the
+        // refresh edge. Scrolling down can trigger another pull refresh.
+        if !refreshRowVisible {
+            for _ in 0 ..< 8 {
+                if let container = scrollContainer(marker: Identifier.calories) {
+                    container.swipeUp()
+                }
+                if diaryRefreshRowVisible() {
+                    refreshRowVisible = true
+                    break
                 }
             }
+        }
 
-            XCTAssertTrue(refreshRowVisible,
-                          "The server-added refresh row did not become visible after release. "
-                              + "fixture=\(String(describing: fixtureStateBackground()))")
-            XCTAssertTrue(diaryRefreshRowVisible(),
-                          "The server-added refresh row is not truly visible after release.")
-            XCTAssertTrue(app.descendants(matching: .any)["diary.log.refresh-log-1"].label
-                .localizedCaseInsensitiveContains("Native QA Refresh Row"),
-                "The visible refresh row is not the server-added row.")
-            let settled = try fixtureState()
-            XCTAssertEqual(settled.logsGetAttempts, attemptsBase + 1,
-                           "Pull refresh did not issue exactly one authoritative logs GET.")
-            XCTAssertEqual(settled.logsGetCommits, commitsBase + 1,
-                           "The held GET did not commit exactly once after release.")
-            XCTAssertEqual(settled.logsGetInFlight, 0, "A logs GET is still parked.")
-            XCTAssertEqual(settled.logPostAttempts, refreshBaseline.logPostAttempts,
-                           "Pull refresh wrote a log after release.")
-            XCTAssertEqual(settled.batchCommits, refreshBaseline.batchCommits,
-                           "Pull refresh committed a batch after release.")
-            XCTAssertEqual(settled.logCount, refreshBaseline.logCount,
-                           "The response-only refresh row must not be persisted.")
-        #endif
+        XCTAssertTrue(refreshRowVisible,
+                      "The server-added refresh row did not become visible after release. "
+                          + "fixture=\(String(describing: fixtureStateBackground()))")
+        XCTAssertTrue(diaryRefreshRowVisible(),
+                      "The server-added refresh row is not truly visible after release.")
+        XCTAssertTrue(app.descendants(matching: .any)["diary.log.refresh-log-1"].label
+            .localizedCaseInsensitiveContains("Native QA Refresh Row"),
+            "The visible refresh row is not the server-added row.")
+        let settled = try fixtureState()
+        XCTAssertEqual(settled.logsGetAttempts, attemptsBase + 1,
+                       "Pull refresh did not issue exactly one authoritative logs GET.")
+        XCTAssertEqual(settled.logsGetCommits, commitsBase + 1,
+                       "The held GET did not commit exactly once after release.")
+        XCTAssertEqual(settled.logsGetInFlight, 0, "A logs GET is still parked.")
+        XCTAssertEqual(settled.logPostAttempts, refreshBaseline.logPostAttempts,
+                       "Pull refresh wrote a log after release.")
+        XCTAssertEqual(settled.batchCommits, refreshBaseline.batchCommits,
+                       "Pull refresh committed a batch after release.")
+        XCTAssertEqual(settled.logCount, refreshBaseline.logCount,
+                       "The response-only refresh row must not be persisted.")
     }
 
     func testNativeDiaryLatestBreakfastSubmitHoldsThenCommitsExactBatch() throws {
@@ -1493,11 +1418,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func focusTextField(_ field: XCUIElement) {
-        #if os(iOS)
-            field.tap()
-        #else
-            field.click()
-        #endif
+        field.tap()
     }
 
     /// Drag inside the exposed form, not over the keyboard. Full-frame
@@ -1570,50 +1491,44 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// Public iOS edit-menu Select All, independently verified on iPhone and
     /// iPad by the Library CRUD journey. Focus + long press, tap the uniquely
     /// hittable actual "Select All" edit-menu item, then one software
-    /// text-input Delete and an exact empty/placeholder check. The macOS
-    /// branch and the credential path are untouched.
+    /// text-input Delete and an exact empty/placeholder check.
     private func clearFieldText(_ field: XCUIElement) -> Bool {
         guard field.elementType != .secureTextField else {
             XCTFail("Fixture text helpers must not operate on secure fields.")
             return false
         }
         focusTextField(field)
-        #if os(iOS)
-            let existing = field.value as? String ?? ""
-            // XCTest can report the placeholder as the value of an empty field.
-            // No edit menu is needed, or expected, for an already empty field.
-            if existing.isEmpty || existing == field.placeholderValue {
-                return true
-            }
-            guard revealFieldAboveKeyboard(field) else { return false }
-            field.press(forDuration: 0.6)
-            let predicate = NSPredicate(format: "label ==[c] %@", "Select All")
-            let matches = app.menuItems.matching(predicate).allElementsBoundByIndex
-                + app.buttons.matching(predicate).allElementsBoundByIndex
-            var seenFrames: Set<String> = []
-            let items = matches.filter { element in
-                guard element.exists, element.isHittable else { return false }
-                let frame = element.frame
-                guard frame.width > 0, frame.height > 0 else { return false }
-                let key = "\(Int(frame.origin.x)),\(Int(frame.origin.y)),"
-                    + "\(Int(frame.width)),\(Int(frame.height))"
-                return seenFrames.insert(key).inserted
-            }
-            guard items.count == 1, let selectAll = items.first else {
-                XCTFail("Expected exactly one hittable Select All edit-menu item for "
-                    + "\(field.identifier); found \(items.count). "
-                    + "menuItems=\(app.menuItems.allElementsBoundByIndex.map(\.label)), "
-                    + "field=\(field.frame), keyboard=\(app.keyboards.firstMatch.frame).\n"
-                    + app.debugDescription)
-                return false
-            }
-            selectAll.tap()
-            // A hardware typeKey(Delete) was a no-op after menu selection.
-            field.typeText(XCUIKeyboardKey.delete.rawValue)
-        #else
-            field.typeKey("a", modifierFlags: .command)
-            field.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
-        #endif
+        let existing = field.value as? String ?? ""
+        // XCTest can report the placeholder as the value of an empty field.
+        // No edit menu is needed, or expected, for an already empty field.
+        if existing.isEmpty || existing == field.placeholderValue {
+            return true
+        }
+        guard revealFieldAboveKeyboard(field) else { return false }
+        field.press(forDuration: 0.6)
+        let predicate = NSPredicate(format: "label ==[c] %@", "Select All")
+        let matches = app.menuItems.matching(predicate).allElementsBoundByIndex
+            + app.buttons.matching(predicate).allElementsBoundByIndex
+        var seenFrames: Set<String> = []
+        let items = matches.filter { element in
+            guard element.exists, element.isHittable else { return false }
+            let frame = element.frame
+            guard frame.width > 0, frame.height > 0 else { return false }
+            let key = "\(Int(frame.origin.x)),\(Int(frame.origin.y)),"
+                + "\(Int(frame.width)),\(Int(frame.height))"
+            return seenFrames.insert(key).inserted
+        }
+        guard items.count == 1, let selectAll = items.first else {
+            XCTFail("Expected exactly one hittable Select All edit-menu item for "
+                + "\(field.identifier); found \(items.count). "
+                + "menuItems=\(app.menuItems.allElementsBoundByIndex.map(\.label)), "
+                + "field=\(field.frame), keyboard=\(app.keyboards.firstMatch.frame).\n"
+                + app.debugDescription)
+            return false
+        }
+        selectAll.tap()
+        // A hardware typeKey(Delete) was a no-op after menu selection.
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
         let cleared = field.value as? String ?? ""
         guard cleared.isEmpty || cleared == field.placeholderValue else {
             XCTFail("Edit-menu Select All + Delete did not clear \(field.identifier): "
@@ -1625,16 +1540,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func replaceFieldText(_ field: XCUIElement, with value: String) -> Bool {
-        #if os(iOS)
-            guard clearFieldText(field) else { return false }
-        #else
-            guard field.elementType != .secureTextField else {
-                XCTFail("Fixture text helpers must not operate on secure fields.")
-                return false
-            }
-            focusTextField(field)
-            field.typeKey("a", modifierFlags: .command)
-        #endif
+        guard clearFieldText(field) else { return false }
         field.typeText(value)
         let observed = field.value as? String ?? ""
         guard observed == value else {
@@ -1781,16 +1687,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             },
             "The Save Password sheet still covers the Diary after Not Now.",
         )
-        #if os(iOS)
-            if ProcessInfo.processInfo.environment["CALCO_VISUAL_ROTATE_AFTER_LOGIN"] == "1",
-               ProcessInfo.processInfo.environment["CALCO_VISUAL_ORIENTATION"] == "landscape"
-            {
-                XCUIDevice.shared.orientation = .landscapeLeft
-                XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-                    self.app.frame.width > self.app.frame.height
-                }, "The signed-in layout did not rotate to landscape.")
-            }
-        #endif
+        if ProcessInfo.processInfo.environment["CALCO_VISUAL_ROTATE_AFTER_LOGIN"] == "1",
+           ProcessInfo.processInfo.environment["CALCO_VISUAL_ORIENTATION"] == "landscape"
+        {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                self.app.frame.width > self.app.frame.height
+            }, "The signed-in layout did not rotate to landscape.")
+        }
         guard waitForDiarySummaryVisible() else {
             XCTFail("The signed-in diary summary is not visible.")
             return false
@@ -1814,22 +1718,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         else {
             throw HarnessError(description: "The fixture login form did not appear.")
         }
-        #if os(iOS)
-            username.tap()
-        #else
-            app.activate()
-            username.click()
-        #endif
+        username.tap()
         username.typeKey("a", modifierFlags: .command)
         username.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
         username.typeText(Fixture.username)
         XCTAssertEqual(username.value as? String ?? "", Fixture.username,
                        "The fixture username did not populate the login field.")
-        #if os(iOS)
-            password.tap()
-        #else
-            password.click()
-        #endif
+        password.tap()
         password.typeKey("a", modifierFlags: .command)
         password.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
         password.typeText(Fixture.password)
@@ -1837,22 +1732,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             (password.value as? String ?? "").isEmpty,
             "The fixture password did not populate the secure field.",
         )
-        #if os(iOS)
-            let keyboardSubmit = app.buttons["auth.login.keyboard.submit"]
-            if keyboardSubmit.exists, keyboardSubmit.isHittable {
-                keyboardSubmit.tap()
-            } else {
-                app.buttons["auth.login.submit"].tap()
-            }
-        #else
-            app.buttons["auth.login.submit"].click()
-        #endif
-        #if !os(iOS)
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-                !self.app.textFields["auth.login.username"].isHittable
-                    || self.app.descendants(matching: .any)[Identifier.calories].exists
-            }, "Hardware-keyboard fixture login did not leave the login form.")
-        #endif
+        let keyboardSubmit = app.buttons["auth.login.keyboard.submit"]
+        if keyboardSubmit.exists, keyboardSubmit.isHittable {
+            keyboardSubmit.tap()
+        } else {
+            app.buttons["auth.login.submit"].tap()
+        }
     }
 
     private func tap(_ identifier: String) -> Bool {
@@ -3021,27 +2906,22 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func dismissFanoutLibraryKeyboard() throws {
-        #if os(iOS)
-            if app.keyboards.firstMatch.exists {
-                if CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
-                    self.app.buttons["library.editor.keyboard.done"].isHittable
-                        && self.app.buttons["library.editor.keyboard.done"].isEnabled
-                }) {
-                    try tapFanoutButton("library.editor.keyboard.done")
-                    XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-                        !self.app.keyboards.firstMatch.exists
-                    }, "The manual Library editor keyboard did not dismiss.\n\(app.debugDescription)")
-                }
-            } else {
-                // iPadOS with hardware/external input has no software keyboard and
-                // no Done accessory; callers still prove exact field values.
-                XCTAssertFalse(app.keyboards.firstMatch.exists,
-                               "An unexpected on-screen keyboard is present.\n\(app.debugDescription)")
+        if app.keyboards.firstMatch.exists {
+            if CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
+                self.app.buttons["library.editor.keyboard.done"].isHittable
+                    && self.app.buttons["library.editor.keyboard.done"].isEnabled
+            }) {
+                try tapFanoutButton("library.editor.keyboard.done")
+                XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                    !self.app.keyboards.firstMatch.exists
+                }, "The manual Library editor keyboard did not dismiss.\n\(app.debugDescription)")
             }
-        #else
+        } else {
+            // iPadOS with hardware/external input has no software keyboard and
+            // no Done accessory; callers still prove exact field values.
             XCTAssertFalse(app.keyboards.firstMatch.exists,
-                           "macOS must not present an on-screen keyboard.\n\(app.debugDescription)")
-        #endif
+                           "An unexpected on-screen keyboard is present.\n\(app.debugDescription)")
+        }
     }
 
     private static func isoDay(_ date: Date) -> String {
@@ -3552,15 +3432,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Amount/unit edits wrote before Log.")
 
         // iOS decimalPad has no Return key; the product's explicit LogForm Done
-        // control is the native dismissal path (no coordinate hack). macOS has
-        // a hardware keyboard and no Done control, so only iOS taps it. The
-        // whole Log flow and its one-POST proof still run on every platform.
-        #if os(iOS)
-            try tapFanoutButton("logForm.keyboard.done")
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-                !self.app.keyboards.firstMatch.exists
-            }, "The LogForm Done control did not dismiss the decimal keyboard.")
-        #endif
+        // control is the native dismissal path (no coordinate hack).
+        try tapFanoutButton("logForm.keyboard.done")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+            !self.app.keyboards.firstMatch.exists
+        }, "The LogForm Done control did not dismiss the decimal keyboard.")
         XCTAssertFalse(app.keyboards.firstMatch.exists,
                        "An on-screen keyboard is still covering the Log form.")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
@@ -3720,15 +3596,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func dismissMealsKeyboard() throws {
-        #if os(iOS)
-            XCTAssertTrue(app.keyboards.firstMatch.exists,
-                          "The Meals field did not present its software keyboard.")
-            try tapFanoutButton("meals.editor.keyboard.done")
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-                !self.app.keyboards.firstMatch.exists
-                    && !self.app.buttons["meals.editor.keyboard.done"].exists
-            }, "The unique Meals Done control did not dismiss the keyboard and clear focus.")
-        #endif
+        XCTAssertTrue(app.keyboards.firstMatch.exists,
+                      "The Meals field did not present its software keyboard.")
+        try tapFanoutButton("meals.editor.keyboard.done")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+            !self.app.keyboards.firstMatch.exists
+                && !self.app.buttons["meals.editor.keyboard.done"].exists
+        }, "The unique Meals Done control did not dismiss the keyboard and clear focus.")
         XCTAssertFalse(app.keyboards.firstMatch.exists,
                        "An on-screen keyboard is still covering the recipe editor.")
     }
@@ -4612,14 +4486,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.textFields[Identifier.settingsCalories]
             .waitForExistence(timeout: Timeout.normal))
         replaceGoalField(Identifier.settingsCalories, with: "2299")
-        #if os(iOS)
-            try tapFanoutButton("settings.keyboard.done")
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
-                          "The Settings keyboard did not dismiss.\n\(app.debugDescription)")
-        #else
-            XCTAssertFalse(app.keyboards.firstMatch.exists,
-                           "macOS must not present an on-screen keyboard in Settings.\n\(app.debugDescription)")
-        #endif
+        try tapFanoutButton("settings.keyboard.done")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
+                      "The Settings keyboard did not dismiss.\n\(app.debugDescription)")
         XCTAssertEqual(app.textFields[Identifier.settingsCalories].value as? String, "2299",
                        "The dirty calories draft was not retained after closing the keyboard.")
         XCTAssertTrue(tapTab("Diary"))
@@ -4761,12 +4630,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(quantity.value as? String, "125", "Numeric replacement was not retained.")
 
         // Alphabetic keyboard second.
-        #if os(iOS)
-            XCTAssertTrue(
-                revealFieldAboveKeyboard(name, scrollAnchor: quantity),
-                "Could not scroll back to the name field.",
-            )
-        #endif
+        XCTAssertTrue(
+            revealFieldAboveKeyboard(name, scrollAnchor: quantity),
+            "Could not scroll back to the name field.",
+        )
         XCTAssertTrue(name.isHittable, "The alphabetic name field is not reachable after quantity.")
         XCTAssertTrue(clearFieldText(name), "Alphabetic name was not cleared by Select All.")
         XCTAssertEqual(name.value as? String ?? "", name.placeholderValue ?? "",

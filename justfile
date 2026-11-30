@@ -111,10 +111,6 @@ dev-frontend-ios LABEL:
 dev-frontend-ipados LABEL:
     python3 frontend-ios/scripts/dev_simulator.py ipados {{quote(LABEL)}}
 
-# Build and open the native macOS app.
-dev-frontend-macos:
-    python3 frontend-ios/scripts/dev_simulator.py macos
-
 # Run the native dev-helper tests (device resolution, errors, dry-run).
 test-ios-scripts:
     python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py' -v
@@ -131,7 +127,7 @@ check-frontend-ios-format:
 check-frontend-ios-lint:
     DEVELOPER_DIR="${CALCO_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}" PATH="/usr/bin:$PATH" swiftlint lint --config .swiftlint.yml --strict
 
-# Advisory unused-code audit; builds iOS/macOS indexes without running tests.
+# Advisory unused-code audit; builds iOS indexes without running tests.
 scan-frontend-ios-unused *ARGS:
     python3 frontend-ios/scripts/scan_unused.py {{ARGS}}
 

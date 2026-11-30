@@ -23,7 +23,7 @@ class ScanUnusedTests(unittest.TestCase):
             self.assertNotIn("simctl", command)
 
     def test_macro_bypass_requires_audit_and_preserves_locked_resolution(self):
-        command = audit.build_command("generic/platform=macOS", Path("/audit"), True)
+        command = audit.build_command("generic/platform=iOS Simulator", Path("/audit"), True)
         self.assertIn(native.MACRO_SKIP_FLAG, command)
         self.assertIn(native.LOCKFILE_FLAG, command)
 

@@ -456,9 +456,7 @@ private enum CustomFoodEditorClientKey: DependencyKey {
     static let testValue = liveValue
 }
 
-#if canImport(UIKit)
-    import UIKit
-#endif
+import UIKit
 
 public extension FoodEditor {
     struct Content: View {
@@ -480,18 +478,16 @@ public extension FoodEditor {
             }
             .navigationTitle(Text(LocalizedStringKey(store.titleKey)))
             .toolbar {
-                #if os(iOS)
-                    ToolbarItemGroup(placement: .keyboard) {
-                        Spacer()
-                        Button(String(localized: "library.common.done")) {
-                            UIApplication.shared.sendAction(
-                                #selector(UIResponder.resignFirstResponder),
-                                to: nil, from: nil, for: nil,
-                            )
-                        }
-                        .accessibilityIdentifier("library.editor.keyboard.done")
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(String(localized: "library.common.done")) {
+                        UIApplication.shared.sendAction(
+                            #selector(UIResponder.resignFirstResponder),
+                            to: nil, from: nil, for: nil,
+                        )
                     }
-                #endif
+                    .accessibilityIdentifier("library.editor.keyboard.done")
+                }
             }
             .onAppear {
                 guard case .loading = store.loadPhase, store.loadRequestID == nil else { return }

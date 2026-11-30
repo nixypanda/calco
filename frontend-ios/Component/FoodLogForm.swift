@@ -88,14 +88,12 @@ struct FoodLogForm: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 TextField(String(localized: "foodDetail.amount"), text: $amount)
-                #if os(iOS)
                     .keyboardType(.decimalPad)
                     // A decimal pad has no Return key; when a keyboard variant
                     // does offer one, finishing only clears focus. No binding
                     // or store/domain state is changed here.
                     .submitLabel(.done)
                     .onSubmit { focusedField.wrappedValue = nil }
-                #endif
                     .focused(focusedField, equals: .amount)
                     .disabled(isSubmitting)
                     .labelsHidden()

@@ -1,9 +1,8 @@
 # CalCo Native Design
 
 This is the iOS and iPadOS companion to the
-[web design direction](frontend.md#design-direction). The shared SwiftUI
-client applies the same principles on macOS with native desktop controls.
-Keep the diary as the center of the app, make repeat logging fast, and surface
+[web design direction](frontend.md#design-direction). Keep the diary as the
+center of the app, make repeat logging fast, and surface
 nutrition without turning the diary into a dashboard. Share product vocabulary
 and behavior with the web, not its pixels or navigation mechanics.
 
@@ -13,7 +12,7 @@ and behavior with the web, not its pixels or navigation mechanics.
 | Restrained typography and muted metadata | Use system text styles, Dynamic Type, and semantic secondary text. Keep food name and portion easy to scan; let longer names and validation messages wrap. |
 | Consistent primary, secondary, and danger actions | Use native button styles and roles. Reserve prominence for the task's commit action, keep contextual controls compact, and use `.destructive` for deletion. |
 | Macro colors and compact stats | Keep protein pink/red, carbs green, and fat amber as semantic accents where readable. Pair each with a label and value; never convey meaning by color alone. Don't copy web-specific contrast exceptions. |
-| Fluid layout with a few structural changes | Start with the narrow phone, adapt for iPad width and landscape, and handle resizable macOS windows with suitable content widths and native toolbars. Don't infer input method from width. |
+| Fluid layout with a few structural changes | Start with the narrow phone, adapt for iPad width and landscape. Don't infer input method from width. |
 | Stable loading geometry | Keep navigation and context in place. Use native progress or placeholders for the affected content, with a readable empty/error state and local recovery. Don't replace an entire screen for an inline fetch. |
 
 ## Navigation and editing
@@ -52,7 +51,6 @@ and behavior with the web, not its pixels or navigation mechanics.
 
 Prefer system controls and shared native components before adding page-specific
 styles. Check compact iPhone, iPad portrait/landscape, large Dynamic Type, dark
-mode, VoiceOver, and keyboard focus. On macOS, consider resizing and keyboard
-navigation without claiming UI verification when it was not run. Use the
+mode, VoiceOver, and keyboard focus. Use the
 [shared QA runbook](qa-runbook.md) for acceptance; this guide does not add
 platform features or define a second product contract.

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Build and run the native CalCo Debug app (just recipes, not a build tool).
 
-Used by the ``dev-frontend-ios``, ``dev-frontend-ipados`` and
-``dev-frontend-macos`` just recipes. It keeps Apple tools isolated from the
+Used by the ``dev-frontend-ios`` and ``dev-frontend-ipados`` just recipes. It keeps Apple tools isolated from the
 Nix dev shell (which shadows xcrun and injects SDKROOT / NIX_* / LD_* flags),
 resolves simulators dynamically from ``simctl`` instead of hardcoded UDIDs,
 and never erases, shuts down, or otherwise changes an already-booted
@@ -74,7 +73,6 @@ DEVICE_LABELS = {
 JUST_COMMAND = {
     "ios": "just dev-frontend-ios LABEL",
     "ipados": "just dev-frontend-ipados LABEL",
-    "macos": "just dev-frontend-macos",
 }
 
 # Signing material must survive the environment reset, but Nix linker/SDK
@@ -236,14 +234,7 @@ def apple_env(dev_dir: str) -> dict[str, str]:
 
 
 def validate_target_and_label(target: str, label: str | None) -> str | None:
-    """Validate args, returning the exact simulator name (None for macOS)."""
-    if target == "macos":
-        if label is not None:
-            raise UsageError(
-                f"macOS takes no device label (got '{label}').\n"
-                f"Usage: {JUST_COMMAND['macos']}"
-            )
-        return None
+    """Validate args, returning the exact simulator name."""
     labels = DEVICE_LABELS[target]
     if not label:
         raise UsageError(
@@ -559,13 +550,6 @@ def simulator_plan(
     return commands, app
 
 
-def macos_plan(skip_macro_validation: bool = False) -> tuple[list[list[str]], str]:
-    app = os.path.join(DERIVED_DATA, "Build", "Products", "Debug", APP_NAME)
-    commands = [build_command("generic/platform=macOS", skip_macro_validation)]
-    commands.append(["/usr/bin/open", app])
-    return commands, app
-
-
 def run_plan(commands: list[list[str]], dev_dir: str, dry_run: bool) -> None:
     for command in commands:
         rendered = shlex.join(command)
@@ -581,7 +565,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         prog="dev_simulator.py",
         description="Build and run the native CalCo Debug app.",
     )
-    parser.add_argument("target", choices=("ios", "ipados", "macos"))
+    parser.add_argument("target", choices=("ios", "ipados"))
     parser.add_argument("label", nargs="?")
     parser.add_argument("--dry-run", action="store_true", help="print commands, run none")
     parser.add_argument("--simctl-json", help="resolve against a saved simctl JSON payload")
@@ -599,20 +583,14 @@ def main(argv: list[str] | None = None) -> int:
         dev_dir = developer_dir()
         skip_macro_validation = audited_pins_match()
 
-        if args.target == "macos":
-            validate_target_and_label("macos", args.label)
-            commands, app = macos_plan(skip_macro_validation)
-            target_line = f"macOS native app -> {app}"
-            note = ""
-        else:
-            device, note = resolve_device(args.target, args.label, simctl_devices(
-                dev_dir, args.simctl_json
-            ), args.udid)
-            commands, app = simulator_plan(device, skip_macro_validation, dev_dir)
-            target_line = (
-                f"{args.target} '{device['name']}' "
-                f"(UDID {device['udid']}, {device['state']}) -> {app}"
-            )
+        device, note = resolve_device(args.target, args.label, simctl_devices(
+            dev_dir, args.simctl_json
+        ), args.udid)
+        commands, app = simulator_plan(device, skip_macro_validation, dev_dir)
+        target_line = (
+            f"{args.target} '{device['name']}' "
+            f"(UDID {device['udid']}, {device['state']}) -> {app}"
+        )
     except UsageError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

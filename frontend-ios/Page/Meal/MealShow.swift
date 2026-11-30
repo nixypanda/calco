@@ -836,64 +836,62 @@ public extension MealShow {
                 }
             }
             .navigationTitle(store.displayName)
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
-                .toolbar {
-                    if let meal = store.meal {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button(String(localized: "meals.detail.edit")) {
-                                store.send(.editTapped(meal))
-                            }
-                            .disabled(store.isDeleting || store.isLogging)
-                            .accessibilityIdentifier("meals.detail.edit")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let meal = store.meal {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(String(localized: "meals.detail.edit")) {
+                            store.send(.editTapped(meal))
                         }
-                    }
-                    if focusedField != nil {
-                        ToolbarItemGroup(placement: .keyboard) {
-                            Spacer()
-                            Button(String(localized: "meals.detail.keyboardDone")) {
-                                focusedField = nil
-                            }
-                            .accessibilityIdentifier("meals.detail.keyboardDone")
-                        }
+                        .disabled(store.isDeleting || store.isLogging)
+                        .accessibilityIdentifier("meals.detail.edit")
                     }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if store.supportsLogging, store.meal?.isDegraded == false {
-                        Button {
-                            store.send(.dismissLogResult)
-                            isLoggingPresented = true
-                        } label: {
-                            Text(String(localized: "meals.detail.log"))
-                                .frame(maxWidth: .infinity, minHeight: 44)
+                if focusedField != nil {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button(String(localized: "meals.detail.keyboardDone")) {
+                            focusedField = nil
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!store.canLog)
-                        .accessibilityIdentifier("meals.detail.openLog")
-                        .padding()
-                        .background(.bar)
+                        .accessibilityIdentifier("meals.detail.keyboardDone")
                     }
                 }
-                .sheet(isPresented: $isLoggingPresented) {
-                    MealLog(store: store)
-                }
-                .task { store.send(.loadIfNeeded) }
-                .alert(
-                    String(localized: "meals.detail.delete.confirmTitle"),
-                    isPresented: $confirmDelete,
-                ) {
-                    Button(role: .destructive) {
-                        store.send(.confirmDelete)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if store.supportsLogging, store.meal?.isDegraded == false {
+                    Button {
+                        store.send(.dismissLogResult)
+                        isLoggingPresented = true
                     } label: {
-                        Text(String(localized: "meals.detail.delete.confirmAction"))
+                        Text(String(localized: "meals.detail.log"))
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    Button(role: .cancel) {} label: {
-                        Text(String(localized: "meals.editor.cancel"))
-                    }
-                } message: {
-                    Text(String(localized: "meals.detail.delete.confirmMessage"))
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!store.canLog)
+                    .accessibilityIdentifier("meals.detail.openLog")
+                    .padding()
+                    .background(.bar)
                 }
+            }
+            .sheet(isPresented: $isLoggingPresented) {
+                MealLog(store: store)
+            }
+            .task { store.send(.loadIfNeeded) }
+            .alert(
+                String(localized: "meals.detail.delete.confirmTitle"),
+                isPresented: $confirmDelete,
+            ) {
+                Button(role: .destructive) {
+                    store.send(.confirmDelete)
+                } label: {
+                    Text(String(localized: "meals.detail.delete.confirmAction"))
+                }
+                Button(role: .cancel) {} label: {
+                    Text(String(localized: "meals.editor.cancel"))
+                }
+            } message: {
+                Text(String(localized: "meals.detail.delete.confirmMessage"))
+            }
         }
 
         private func failedView(message: String, missingComponents: Bool) -> some View {
@@ -1128,42 +1126,40 @@ struct MealLog: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(String(localized: "meals.detail.log"))
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "diary.common.cancel")) { dismiss() }
-                            .disabled(store.isLogging)
-                            .accessibilityIdentifier("meals.log.cancel")
-                    }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "diary.common.cancel")) { dismiss() }
+                        .disabled(store.isLogging)
+                        .accessibilityIdentifier("meals.log.cancel")
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    Button {
-                        focusedField = nil
-                        store.send(.logMeal)
-                    } label: {
-                        HStack {
-                            if store.isLogging {
-                                ProgressView()
-                            }
-                            Text(String(localized: "meals.detail.log"))
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button {
+                    focusedField = nil
+                    store.send(.logMeal)
+                } label: {
+                    HStack {
+                        if store.isLogging {
+                            ProgressView()
                         }
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        Text(String(localized: "meals.detail.log"))
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!store.canLog || store.amountValidationMessage != nil)
-                    .accessibilityIdentifier("meals.detail.log")
-                    .padding()
-                    .background(.bar)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .interactiveDismissDisabled(store.isLogging)
-                .task { store.send(.loadIfNeeded) }
-                .onChange(of: store.didLog) { _, didLog in
-                    if didLog {
-                        dismiss()
-                    }
+                .buttonStyle(.borderedProminent)
+                .disabled(!store.canLog || store.amountValidationMessage != nil)
+                .accessibilityIdentifier("meals.detail.log")
+                .padding()
+                .background(.bar)
+            }
+            .interactiveDismissDisabled(store.isLogging)
+            .task { store.send(.loadIfNeeded) }
+            .onChange(of: store.didLog) { _, didLog in
+                if didLog {
+                    dismiss()
                 }
+            }
         }
         .presentationDetents([.large])
         .accessibilityIdentifier("meals.log.sheet")

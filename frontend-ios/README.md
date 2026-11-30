@@ -1,6 +1,6 @@
 # CalCo native client (`frontend-ios`)
 
-A native SwiftUI client for CalCo, targeting **iOS 26, iPadOS 26 and macOS 26**.
+A native SwiftUI client for CalCo, targeting **iOS 26 and iPadOS 26**.
 It uses Apple frameworks plus Swift Package dependencies pinned in the Xcode
 project. `swift-composable-architecture` **1.26.2** (exact) is the sole
 architecture dependency choice. Xcode 27.2 / Swift 6.4 selects the current
@@ -66,11 +66,10 @@ From the repository root (inside `nix develop` as usual):
 | `just dev` | PostgreSQL + backend + **web** frontend, as before |
 | `just dev-frontend-ios LABEL` | Build Debug `CalCo`, install/launch on the chosen iPhone simulator |
 | `just dev-frontend-ipados LABEL` | Same on the chosen iPad simulator |
-| `just dev-frontend-macos` | Build Debug `CalCo` natively for macOS and open the app |
 | `just format-frontend-ios` | Format native Swift sources, including tests |
 | `just check-frontend-ios-format` | Check Swift formatting without changing files |
 | `just check-frontend-ios-lint` | Check the configured SwiftLint rules without changing files |
-| `just scan-frontend-ios-unused` | Advisory Outskirts scan of iOS Simulator + macOS; builds test bundles, never runs them |
+| `just scan-frontend-ios-unused` | Advisory Outskirts scan of iOS Simulator; builds test bundles, never runs them |
 
 Formatting uses [Nick Lockwood's SwiftFormat](https://github.com/nicklockwood/SwiftFormat),
 provided by the pinned Nix development shell, with its default style and cleanup

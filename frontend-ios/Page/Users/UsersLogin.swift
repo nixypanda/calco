@@ -249,11 +249,9 @@ extension UsersLogin {
                         )
                         .textContentType(.URL)
                         .autocorrectionDisabled()
-                        #if os(iOS)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                        #endif
-                            .accessibilityIdentifier("auth.login.server")
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .accessibilityIdentifier("auth.login.server")
 
                         TextField(
                             String(localized: "auth.login.username",
@@ -265,10 +263,8 @@ extension UsersLogin {
                         )
                         .textContentType(.username)
                         .autocorrectionDisabled()
-                        #if os(iOS)
-                            .textInputAutocapitalization(.never)
-                        #endif
-                            .accessibilityIdentifier("auth.login.username")
+                        .textInputAutocapitalization(.never)
+                        .accessibilityIdentifier("auth.login.username")
 
                         SecureField(
                             String(localized: "auth.login.password",
@@ -316,7 +312,6 @@ extension UsersLogin {
                         .accessibilityIdentifier("auth.login.submit")
                     }
                 }
-                #if os(iOS)
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()
@@ -327,7 +322,6 @@ extension UsersLogin {
                         .accessibilityIdentifier("auth.login.keyboard.submit")
                     }
                 }
-                #endif
                 .navigationTitle(
                     String(localized: "auth.login.title",
                            comment: "Login screen title / section header"),
