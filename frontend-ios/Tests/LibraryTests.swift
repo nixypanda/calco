@@ -478,28 +478,54 @@ final class LibraryTests: XCTestCase {
         XCTAssertNil(store.state.detail)
     }
 
-    func testDetailDismissedAfterRawDeleteSuccessIsRejected() async {
+    func testDetailDismissedAfterRawDeleteSuccessIsRejected() async throws {
         let food = LibraryTestFixtures.food(id: "food-raw", name: "Beans")
-        var state = Library.State(
-            accountID: accountID, generation: generation,
-            logContext: context, today: date, presentationID: presentationID,
+        let client = Library.Client(
+            list: { _ in [food] },
+            customFood: { _, _ in food },
+            delete: { _, _ in },
         )
-        state.foods = [food]
-        var detail = CustomFoodShow.State(
-            foodID: food.id, accountID: accountID, generation: generation,
-            presentationID: UUID(99),
+        let store = makeStore(client: client)
+        await load(store, requestID: UUID(0))
+        await receiveLoad(store, requestID: UUID(0), foods: [food], sortedFoods: [food])
+        try await openAndLoadDetail(
+            store, food: food, detailPresentationID: UUID(1), loadRequestID: UUID(2),
         )
-        detail.phase = .loaded(food)
-        detail.deletePhase = .deleting
-        detail.deleteRequestID = nil
-        state.detail = detail
+        let detailContext = RequestContext(
+            accountID: accountID, generation: generation, presentationID: UUID(1),
+        )
 
-        let store = TestStore(initialState: state) { Library() }
-        await store.send(.detailDismissed)
+        await store.send(.detail(.delete)) {
+            $0.detail?.deletePhase = .confirming
+        }
+        await store.send(.detail(.confirmDelete)) {
+            $0.detail?.deletePhase = .deleting
+            $0.detail?.deleteRequestID = UUID(3)
+        }
 
-        XCTAssertNotNil(store.state.detail, "Dismissal after RAW success must not remove the child")
-        XCTAssertTrue(store.state.detail?.isDeleting ?? false)
-        XCTAssertEqual(store.state.foods.map(\.id), ["food-raw"])
+        var intermediateState: Library.State?
+        await store.receive(.detail(.deleteCompleted(
+            requestID: UUID(3), context: detailContext, generation: generation,
+            result: .success(LibraryDeleteSucceeded()),
+        ))) {
+            $0.detail?.deleteRequestID = nil
+            intermediateState = $0
+        }
+        let capturedIntermediate = try XCTUnwrap(intermediateState)
+        XCTAssertTrue(capturedIntermediate.detail?.isDeleting ?? false)
+        XCTAssertEqual(capturedIntermediate.foods.map(\.id), ["food-raw"])
+
+        await store.receive(.detail(.delegate(.deleted(id: "food-raw", generation: generation)))) {
+            $0.detail = nil
+            $0.foods = []
+        }
+        await store.receive(.delegate(.deleted(id: "food-raw", generation: generation)))
+
+        let dismissedStore = TestStore(initialState: capturedIntermediate) { Library() }
+        await dismissedStore.send(.detailDismissed)
+        XCTAssertNotNil(dismissedStore.state.detail, "Dismissal after RAW success must not remove the child")
+        XCTAssertTrue(dismissedStore.state.detail?.isDeleting ?? false)
+        XCTAssertEqual(dismissedStore.state.foods.map(\.id), ["food-raw"])
     }
 
     func testBlankRequiredNutrientsBlockCreateThenEnteredValuesPostOnce() async throws {

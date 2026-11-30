@@ -28,7 +28,7 @@ FIXTURE_PROFILE_ID = "22222222-2222-4222-8222-222222222222"
 
 TRANSIENT_FAILURE_MESSAGE = "Injected transient failure; retry the submission."
 BATCH_HOLD_TIMEOUT_SECONDS = 15.0  # < the client's default 30s URLSession timeout
-LOGS_GET_HOLD_TIMEOUT_SECONDS = 15.0
+LOGS_GET_HOLD_TIMEOUT_SECONDS = 20.0
 
 
 class BatchPostGate:
@@ -42,8 +42,9 @@ class BatchPostGate:
 class LogsGetGate:
     """One parked, one-shot /api/logs GET. Reset releases it so it cannot hang."""
 
-    def __init__(self, epoch: int) -> None:
+    def __init__(self, epoch: int, changed_row: bool = False) -> None:
         self.epoch = epoch
+        self.changed_row = changed_row
         self.event = threading.Event()
 
 
@@ -65,6 +66,13 @@ NUTRIENT_CATALOG = REQUIRED_NUTRIENT_CATALOG + [
     {"code": "FIBER_G", "name": "Fiber", "unit": "g", "category": "macro"},
 ]
 CATALOG_UNITS = {row["code"]: row["unit"] for row in NUTRIENT_CATALOG}
+
+MASS_FACTORS = {
+    "g": 1.0,
+    "kg": 1000.0,
+    "mg": 0.001,
+    "ug": 0.000001,
+}
 
 
 def today_from_reset(body: dict) -> dt.date:
@@ -103,14 +111,20 @@ def make_product(
         {"code": "PROTEIN_G", "amount_per_100g": "1", "unit": "g"},
         {"code": "CARBS_G", "amount_per_100g": "20", "unit": "g"},
         {"code": "FAT_G", "amount_per_100g": "0.5", "unit": "g"},
+        {"code": "FIBER_G", "amount_per_100g": "2", "unit": "g"},
     ]
-    summary = {
-        "energy_kcal": "100",
-        "protein_g": "1",
-        "carbs_g": "20",
-        "fat_g": "0.5",
-        "fiber_g": "2",
+    summary = {"energy_kcal": "0", "protein_g": "0", "carbs_g": "0", "fat_g": "0", "fiber_g": "0"}
+    code_map = {
+        "ENERGY_KCAL": "energy_kcal",
+        "PROTEIN_G": "protein_g",
+        "CARBS_G": "carbs_g",
+        "FAT_G": "fat_g",
+        "FIBER_G": "fiber_g",
     }
+    for row in nutrient_rows:
+        code = str(row.get("code") or "")
+        if code in code_map:
+            summary[code_map[code]] = str(row.get("amount_per_100g") or "0")
     return {
         "id": product_id,
         "source": "custom",
@@ -174,15 +188,29 @@ def make_custom_product(product_id: str, body: dict) -> dict:
 
 
 PRODUCT_BASES = {
-    "qa-apple": {"name": "Native QA Apple", "energy": 100.0, "protein": 1.0, "carbs": 20.0, "fat": 0.5},
-    "qa-pear": {"name": "Native QA Pear", "energy": 80.0, "protein": 0.5, "carbs": 18.0, "fat": 0.2},
+    "qa-apple": {"name": "Native QA Apple", "energy": 100.0, "protein": 1.0, "carbs": 20.0, "fat": 0.5, "fiber": 2.0, "servings": [{"unit": "serving", "grams_per_unit": 100.0}], "nutrients": [
+        {"code": "ENERGY_KCAL", "amount": "100", "unit": "kcal"},
+        {"code": "PROTEIN_G", "amount": "1", "unit": "g"},
+        {"code": "CARBS_G", "amount": "20", "unit": "g"},
+        {"code": "FAT_G", "amount": "0.5", "unit": "g"},
+        {"code": "FIBER_G", "amount": "2", "unit": "g"},
+    ]},
+    "qa-pear": {"name": "Native QA Pear", "energy": 80.0, "protein": 0.5, "carbs": 18.0, "fat": 0.2, "fiber": 3.0, "servings": [{"unit": "serving", "grams_per_unit": 100.0}], "nutrients": [
+        {"code": "ENERGY_KCAL", "amount": "80", "unit": "kcal"},
+        {"code": "PROTEIN_G", "amount": "0.5", "unit": "g"},
+        {"code": "CARBS_G", "amount": "18", "unit": "g"},
+        {"code": "FAT_G", "amount": "0.2", "unit": "g"},
+        {"code": "FIBER_G", "amount": "3", "unit": "g"},
+    ]},
 }
 
 
 def product_name(state: "FixtureState", product_id: str) -> str | None:
     base = PRODUCT_BASES.get(product_id)
     if base is not None:
-        return base["name"]
+        result = dict(base)
+        result.setdefault("servings", base.get("servings", []))
+        return result["name"]
     for food in state.custom_foods:
         if food["id"] == product_id:
             return food["name"]
@@ -196,14 +224,193 @@ def product_nutrition(state: "FixtureState", product_id: str) -> dict:
     for food in state.custom_foods:
         if food["id"] == product_id:
             summary = food.get("nutrition_summary", {}).get("per_100g", {})
+            servings = [
+                {"unit": str(item.get("unit") or ""), "grams_per_unit": float(item.get("grams_per_unit") or 0)}
+                for item in (food.get("servings") or [])
+            ]
             return {
                 "name": food["name"],
                 "energy": float(summary.get("energy_kcal", "0")),
                 "protein": float(summary.get("protein_g", "0")),
                 "carbs": float(summary.get("carbs_g", "0")),
                 "fat": float(summary.get("fat_g", "0")),
+                "fiber": float(summary.get("fiber_g", "0")),
+                "servings": servings,
             }
-    return {"name": "", "energy": 0.0, "protein": 0.0, "carbs": 0.0, "fat": 0.0}
+    return {"name": "", "energy": 0.0, "protein": 0.0, "carbs": 0.0, "fat": 0.0, "fiber": 0.0, "servings": []}
+
+
+def product_quantity_to_grams(state: "FixtureState", product_id: str, amount: str, unit: str) -> float | None:
+    try:
+        amount_value = float(amount)
+    except (TypeError, ValueError):
+        return None
+    if unit in MASS_FACTORS:
+        return amount_value * MASS_FACTORS[unit]
+    info = product_nutrition(state, product_id)
+    for serving in info.get("servings") or []:
+        if str(serving.get("unit")) == unit:
+            try:
+                return amount_value * float(serving.get("grams_per_unit") or 0)
+            except (TypeError, ValueError):
+                return None
+    # base product servings fallback
+    base = PRODUCT_BASES.get(product_id)
+    if base is not None:
+        for serving in base.get("servings") or []:
+            if str(serving.get("unit")) == unit:
+                try:
+                    return amount_value * float(serving.get("grams_per_unit") or 0)
+                except (TypeError, ValueError):
+                    return None
+    # custom food servings
+    for food in state.custom_foods:
+        if food["id"] == product_id:
+            for serving in food.get("servings") or []:
+                if str(serving.get("unit")) == unit:
+                    try:
+                        return amount_value * float(serving.get("grams_per_unit") or 0)
+                    except (TypeError, ValueError):
+                        return None
+    return None
+
+
+def product_nutrients_for(state: "FixtureState", product_id: str, amount: str, unit: str) -> list[dict] | None:
+    grams = product_quantity_to_grams(state, product_id, amount, unit)
+    if grams is None or grams <= 0:
+        return None
+    info = product_nutrition(state, product_id)
+    rows = info.get("nutrients") or []
+    # base product nutrients fallback
+    base = PRODUCT_BASES.get(product_id)
+    if not rows and base is not None:
+        rows = [
+            {"code": item["code"], "amount_per_100g": item["amount"], "unit": item["unit"]}
+            for item in base.get("nutrients", [])
+        ]
+    # custom product nutrients
+    if not rows:
+        for food in state.custom_foods:
+            if food["id"] == product_id:
+                rows = food.get("nutrients") or []
+                break
+    result: list[dict] = []
+    for row in rows:
+        code = str(row.get("code") or "")
+        per_raw = row.get("amount_per_100g", row.get("amount"))
+        try:
+            per = float(per_raw or 0)
+        except (TypeError, ValueError):
+            return None
+        row_unit = str(row.get("unit") or "")
+        value = per * grams / 100.0
+        result.append({"code": code, "amount": f"{value:g}", "unit": row_unit})
+    if not result:
+        return None
+    return result
+
+
+def meal_component_grams(item: dict, state: "FixtureState" | None = None, product_id: str | None = None) -> float:
+    quantity = item.get("quantity") or {}
+    amount = str(quantity.get("amount") or "0")
+    unit = str(quantity.get("unit") or "g")
+    pid = product_id or str((item.get("item") or {}).get("id") or "")
+    if state is not None:
+        grams = product_quantity_to_grams(state, pid, amount, unit)
+        return grams if grams is not None else 0.0
+    if unit in MASS_FACTORS:
+        try:
+            return float(amount) * MASS_FACTORS[unit]
+        except (TypeError, ValueError):
+            return 0.0
+    return 0.0
+
+
+def meal_nutrients_for(state: "FixtureState", meal_id: str, amount: str, unit: str) -> list[dict]:
+    meal = next((item for item in state.meals if item["id"] == meal_id), None)
+    if meal is None:
+        return nutrient_amounts(float(amount) if _is_number(amount) else 0.0)
+    total_component_grams = 0.0
+    totals = {"energy": 0.0, "protein": 0.0, "carbs": 0.0, "fat": 0.0, "fiber": 0.0}
+    for component in meal.get("components") or []:
+        product_id = str((component.get("item") or {}).get("id") or "")
+        base = product_nutrition(state, product_id)
+        comp_grams = meal_component_grams(component)
+        total_component_grams += comp_grams
+        factor = comp_grams / 100.0
+        totals["energy"] += base.get("energy", 0.0) * factor
+        totals["protein"] += base.get("protein", 0.0) * factor
+        totals["carbs"] += base.get("carbs", 0.0) * factor
+        totals["fat"] += base.get("fat", 0.0) * factor
+        totals["fiber"] += base.get("fiber", 0.0) * factor
+    requested_grams = float(amount) if unit == "g" else 0.0
+    if total_component_grams <= 0.0 or requested_grams <= 0.0:
+        return nutrient_amounts(0.0)
+    scale = requested_grams / total_component_grams
+    energy = totals["energy"] * scale
+    protein = totals["protein"] * scale
+    carbs = totals["carbs"] * scale
+    fat = totals["fat"] * scale
+    fiber = totals["fiber"] * scale
+    return [
+        {"code": "ENERGY_KCAL", "amount": f"{energy:g}", "unit": "kcal"},
+        {"code": "PROTEIN_G", "amount": f"{protein:g}", "unit": "g"},
+        {"code": "CARBS_G", "amount": f"{carbs:g}", "unit": "g"},
+        {"code": "FAT_G", "amount": f"{fat:g}", "unit": "g"},
+        {"code": "FIBER_G", "amount": f"{fiber:g}", "unit": "g"},
+    ]
+
+
+def _is_number(value: str) -> bool:
+    try:
+        float(value)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def compute_meal_nutrients(state: "FixtureState", meal_id: str, amount: str, unit: str):
+    with state.lock:
+        meal = next((item for item in state.meals if item["id"] == meal_id), None)
+        if meal is None:
+            return ("not_found", None)
+        if unit not in MASS_FACTORS:
+            return ("validation", None)
+        try:
+            requested_grams = float(amount) * MASS_FACTORS[unit]
+        except (TypeError, ValueError):
+            return ("validation", None)
+        if requested_grams <= 0:
+            return ("validation", None)
+        total_component_grams = 0.0
+        totals = {"energy": 0.0, "protein": 0.0, "carbs": 0.0, "fat": 0.0, "fiber": 0.0}
+        for component in meal.get("components") or []:
+            item = component.get("item") or {}
+            product_id = str(item.get("id") or "")
+            base = product_nutrition(state, product_id)
+            comp_amount = str((component.get("quantity") or {}).get("amount") or "0")
+            comp_unit = str((component.get("quantity") or {}).get("unit") or "g")
+            comp_grams = product_quantity_to_grams(state, product_id, comp_amount, comp_unit)
+            if comp_grams is None or comp_grams <= 0:
+                return ("validation", None)
+            total_component_grams += comp_grams
+            factor = comp_grams / 100.0
+            totals["energy"] += base.get("energy", 0.0) * factor
+            totals["protein"] += base.get("protein", 0.0) * factor
+            totals["carbs"] += base.get("carbs", 0.0) * factor
+            totals["fat"] += base.get("fat", 0.0) * factor
+            totals["fiber"] += base.get("fiber", 0.0) * factor
+        if total_component_grams <= 0:
+            return ("validation", None)
+        scale = requested_grams / total_component_grams
+        nutrients = [
+            {"code": "ENERGY_KCAL", "amount": f"{totals['energy'] * scale:g}", "unit": "kcal"},
+            {"code": "PROTEIN_G", "amount": f"{totals['protein'] * scale:g}", "unit": "g"},
+            {"code": "CARBS_G", "amount": f"{totals['carbs'] * scale:g}", "unit": "g"},
+            {"code": "FAT_G", "amount": f"{totals['fat'] * scale:g}", "unit": "g"},
+            {"code": "FIBER_G", "amount": f"{totals['fiber'] * scale:g}", "unit": "g"},
+        ]
+        return (None, nutrients)
 
 
 def make_meal(
@@ -213,7 +420,7 @@ def make_meal(
     existing: dict | None = None,
 ) -> dict:
     components: list[dict] = []
-    energy = protein = carbs = fat = 0.0
+    energy = protein = carbs = fat = fiber = 0.0
     total_grams = 0.0
     for index, item in enumerate(body.get("components") or []):
         reference = item.get("item") or {}
@@ -221,7 +428,9 @@ def make_meal(
         quantity = item.get("quantity") or {}
         amount = str(quantity.get("amount") or "100")
         unit = str(quantity.get("unit") or "g")
-        grams = float(amount) if unit == "g" else 0.0
+        grams = product_quantity_to_grams(state, product_id, amount, unit)
+        if grams is None:
+            grams = 0.0
         total_grams += grams
         base = product_nutrition(state, product_id)
         factor = grams / 100.0
@@ -229,6 +438,7 @@ def make_meal(
         protein += base["protein"] * factor
         carbs += base["carbs"] * factor
         fat += base["fat"] * factor
+        fiber += base.get("fiber", 0.0) * factor
         components.append(
             {
                 "id": f"{meal_id}-component-{index + 1}",
@@ -239,6 +449,7 @@ def make_meal(
                     "protein_g": f"{base['protein'] * factor:g}",
                     "carbs_g": f"{base['carbs'] * factor:g}",
                     "fat_g": f"{base['fat'] * factor:g}",
+                    "fiber_g": f"{base.get('fiber', 0.0) * factor:g}",
                 },
             }
         )
@@ -262,6 +473,7 @@ def make_meal(
             "protein_g": f"{protein:g}",
             "carbs_g": f"{carbs:g}",
             "fat_g": f"{fat:g}",
+            "fiber_g": f"{fiber:g}",
         },
         "components": components,
         "created_at": (existing or {}).get("created_at", timestamp),
@@ -403,6 +615,7 @@ class FixtureState:
                         notes="Retained slot",
                     ),
                 ]
+            self.next_batch_log_number = len(self.logs) + 1
             self.goal = {
                 "requested_date": self.today,
                 "effective_from": None,
@@ -432,6 +645,7 @@ class FixtureState:
             self.logs_get_commits = 0
             self.logs_get_hold_armed = False
             self.logs_get_hold_date: str | None = None
+            self.logs_get_hold_changed = False
             self.latest_diagnostics_enabled = body.get("latest_slots_401_once") is True
             self.latest_slots_401_armed = self.latest_diagnostics_enabled
             self.latest_slots_read_attempts = 0
@@ -468,7 +682,7 @@ class FixtureState:
                         "protein_g": "2",
                         "carbs_g": "40",
                         "fat_g": "1",
-                        "fiber_g": "4",
+                        "fiber_g": "2",
                     },
                     "components": [
                         {
@@ -660,6 +874,7 @@ class Handler(BaseHTTPRequestHandler):
                     "logs_get_attempts": self.state.logs_get_attempts,
                     "logs_get_in_flight": self.state.logs_get_in_flight,
                     "logs_get_hold_armed": self.state.logs_get_hold_armed,
+                    "logs_get_hold_changed": self.state.logs_get_hold_changed,
                     "logs_get_commits": self.state.logs_get_commits,
                     "fail_batch_once": self.state.fail_batch_once,
                     "batch_fail_once_armed": self.state.batch_fail_once_armed,
@@ -773,8 +988,10 @@ class Handler(BaseHTTPRequestHandler):
                     and requested == self.state.logs_get_hold_date
                 ):
                     self.state.logs_get_hold_armed = False
+                    changed_row = self.state.logs_get_hold_changed
+                    self.state.logs_get_hold_changed = False
                     token = uuid.uuid4().hex
-                    gate = LogsGetGate(epoch)
+                    gate = LogsGetGate(epoch, changed_row)
                     self.state.logs_get_gates[token] = gate
                     self.state.logs_get_in_flight += 1
             if gate is not None:
@@ -794,6 +1011,18 @@ class Handler(BaseHTTPRequestHandler):
                             for log in self.state.logs
                             if log["log_date"] == requested
                         ]
+                        if getattr(gate, "changed_row", False):
+                            items = items + [
+                                make_log(
+                                    "refresh-log-1",
+                                    requested,
+                                    "breakfast",
+                                    "Native QA Refresh Row",
+                                    amount="100",
+                                    unit="g",
+                                    notes="Simulated remote refresh row",
+                                )
+                            ]
                         self.state.logs_get_commits += 1
                 if not released or not generation_matches:
                     self._error(
@@ -916,7 +1145,7 @@ class Handler(BaseHTTPRequestHandler):
                 "protein_g": f"{base['protein']:g}",
                 "carbs_g": f"{base['carbs']:g}",
                 "fat_g": f"{base['fat']:g}",
-                "fiber_g": "2",
+                "fiber_g": f"{base['fiber']:g}",
             }
             self._send(
                 200,
@@ -940,7 +1169,7 @@ class Handler(BaseHTTPRequestHandler):
                             "source": "fixture",
                             "confidence": "high",
                         }
-                        for item in NUTRIENTS
+                        for item in base["nutrients"]
                     ],
                     "servings": [
                         {"unit": "serving", "grams_per_unit": "100"}
@@ -982,49 +1211,42 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith("/api/meals/") and path.endswith("/nutrients"):
             meal_id = path.split("/")[-2]
-            with self.state.lock:
-                meal = next(
-                    (item for item in self.state.meals if item["id"] == meal_id),
-                    None,
-                )
-                if meal is None:
-                    self._error(404, "not_found", "Meal not found.")
-                    return
-                decorated = decorate_meal(self.state, meal)
             query = self._query()
             amount = (query.get("amount") or ["100"])[0]
             unit = (query.get("unit") or ["g"])[0]
-            summary = decorated.get("nutrition_summary") or {}
-            self._send(
-                200,
-                {
-                    "meal_id": meal_id,
-                    "quantity": {"amount": amount, "unit": unit},
-                    "nutrition_summary": summary,
-                    "nutrients": [
-                        {
-                            "code": "ENERGY_KCAL",
-                            "amount": str(summary.get("energy_kcal", "0")),
-                            "unit": "kcal",
-                        },
-                        {
-                            "code": "PROTEIN_G",
-                            "amount": str(summary.get("protein_g", "0")),
-                            "unit": "g",
-                        },
-                        {
-                            "code": "CARBS_G",
-                            "amount": str(summary.get("carbs_g", "0")),
-                            "unit": "g",
-                        },
-                        {
-                            "code": "FAT_G",
-                            "amount": str(summary.get("fat_g", "0")),
-                            "unit": "g",
-                        },
-                    ],
-                },
-            )
+            with self.state.lock:
+                error, nutrients = compute_meal_nutrients(self.state, meal_id, amount, unit)
+                if error == "not_found":
+                    self._error(404, "not_found", "Meal not found.")
+                    return
+                if error is not None:
+                    self._error(400, "validation", "Unsupported quantity unit.")
+                    return
+                summary_map = {row["code"]: row["amount"] for row in nutrients}
+                summary = {
+                    "energy_kcal": summary_map.get("ENERGY_KCAL", "0"),
+                    "protein_g": summary_map.get("PROTEIN_G", "0"),
+                    "carbs_g": summary_map.get("CARBS_G", "0"),
+                    "fat_g": summary_map.get("FAT_G", "0"),
+                    "fiber_g": summary_map.get("FIBER_G", "0"),
+                }
+                preview_nutrients = [
+                    {
+                        "code": row["code"],
+                        "amount": row["amount"],
+                        "unit": row["unit"],
+                    }
+                    for row in nutrients
+                ]
+                self._send(
+                    200,
+                    {
+                        "meal_id": meal_id,
+                        "quantity": {"amount": amount, "unit": unit},
+                        "nutrition_summary": summary,
+                        "nutrients": preview_nutrients,
+                    },
+                )
             return
         if path.startswith("/api/meals/"):
             meal_id = path.rsplit("/", 1)[-1]
@@ -1104,6 +1326,7 @@ class Handler(BaseHTTPRequestHandler):
                 target = body.get("log_date")
                 if target is None:
                     target = self.state.today
+                changed_row = body.get("changed_row") is True
             if not isinstance(target, str) or not target:
                 self._error(
                     400,
@@ -1114,7 +1337,8 @@ class Handler(BaseHTTPRequestHandler):
             with self.state.lock:
                 self.state.logs_get_hold_date = target
                 self.state.logs_get_hold_armed = True
-            self._send(200, {"armed": True, "log_date": target})
+                self.state.logs_get_hold_changed = changed_row
+            self._send(200, {"armed": True, "log_date": target, "changed_row": changed_row})
             return
         if path == "/__qa/logs-get/release":
             # Non-blocking under the lock; the parked GET reacquires the lock
@@ -1126,6 +1350,7 @@ class Handler(BaseHTTPRequestHandler):
                     gate.event.set()
                 self.state.logs_get_hold_armed = False
                 self.state.logs_get_hold_date = None
+                self.state.logs_get_hold_changed = False
             self._send(200, {"released": released})
             return
         if path == "/__qa/log-post/release":
@@ -1259,11 +1484,21 @@ class Handler(BaseHTTPRequestHandler):
                         TRANSIENT_FAILURE_MESSAGE,
                     )
                     return
+                try:
+                    item_list = list(items)
+                except TypeError:
+                    self._error(400, "validation", "items must be a list.")
+                    return
                 created: list[dict] = []
-                for index, line in enumerate(items):
+                base_number = self.state.next_batch_log_number
+                for index, line in enumerate(item_list):
+                    if not isinstance(line, dict):
+                        self._error(400, "validation", "batch item must be an object.")
+                        return
                     item = line.get("item") or {}
                     quantity = line.get("quantity") or {}
                     item_id = str(item.get("id") or "qa-apple")
+                    item_type = str(item.get("type") or "product")
                     name = (
                         "Native QA Apple"
                         if item_id == "qa-apple"
@@ -1271,22 +1506,65 @@ class Handler(BaseHTTPRequestHandler):
                         if item_id == "qa-pear"
                         else str(item.get("name") or "Native QA meal")
                     )
+                    amount = str(quantity.get("amount") or "100")
+                    unit = str(quantity.get("unit") or "g")
+                    try:
+                        amount_value = float(amount)
+                    except (TypeError, ValueError):
+                        self._error(400, "validation", "quantity amount must be a number.")
+                        return
+                    if amount_value <= 0:
+                        self._error(400, "validation", "quantity amount must be positive.")
+                        return
+                    if item_type == "product":
+                        computed = product_nutrients_for(self.state, item_id, amount, unit)
+                        if computed is None:
+                            self._error(400, "validation", "Unsupported quantity unit.")
+                            return
+                    elif item_type == "meal":
+                        error, computed = compute_meal_nutrients(
+                            self.state, item_id, amount, unit
+                        )
+                        if error == "not_found":
+                            self._error(404, "not_found", "Meal not found.")
+                            return
+                        if error is not None:
+                            self._error(400, "validation", "Unsupported quantity unit.")
+                            return
+                    else:
+                        computed = nutrient_amounts(amount_value)
                     log = make_log(
-                        f"batch-log-{len(self.state.logs)+index+1}",
+                        f"batch-log-{base_number + index}",
                         str(line.get("log_date") or self.state.today),
                         str(line.get("meal_slot") or "breakfast"),
                         name,
-                        amount=str(quantity.get("amount") or "100"),
+                        amount=amount,
+                        unit=unit,
                         notes=line.get("notes"),
                     )
-                    if item.get("type") == "meal":
+                    if item_type == "meal":
                         log["item"] = {
                             "type": "meal",
                             "id": item_id,
                             "name": name,
                         }
-                    self.state.logs.append(log)
+                    elif item_type == "product":
+                        log["item"] = {
+                            "type": "product",
+                            "id": item_id,
+                            "name": name,
+                        }
+                    else:
+                        log["item"] = {
+                            "type": item_type,
+                            "id": item_id,
+                            "name": name,
+                        }
+                    log["nutrients"] = computed
                     created.append(log)
+                for log in created:
+                    self.state.logs.append(log)
+                self.state.next_batch_log_number = base_number + len(created)
                 self.state.log_batch_post_commits += 1
                 self._send(201, {"items": created})
             return
@@ -1346,13 +1624,37 @@ class Handler(BaseHTTPRequestHandler):
                     or (custom or {}).get("name")
                     or ("Native QA Meal" if item_type == "meal" else "Native QA Apple")
                 )
+                unit = str(quantity.get("unit") or "g")
+                try:
+                    amount_value = float(amount)
+                except (TypeError, ValueError):
+                    self._error(400, "validation", "quantity amount must be a number.")
+                    return
+                if amount_value <= 0:
+                    self._error(400, "validation", "quantity amount must be positive.")
+                    return
+                if item_type == "product":
+                    computed = product_nutrients_for(self.state, item_id, amount, unit)
+                    if computed is None:
+                        self._error(400, "validation", "Unsupported quantity unit.")
+                        return
+                elif item_type == "meal":
+                    error, computed = compute_meal_nutrients(self.state, item_id, amount, unit)
+                    if error == "not_found":
+                        self._error(404, "not_found", "Meal not found.")
+                        return
+                    if error is not None:
+                        self._error(400, "validation", "Unsupported quantity unit.")
+                        return
+                else:
+                    computed = nutrient_amounts(amount_value)
                 log = make_log(
                     "new-log-" + uuid.uuid4().hex[:8],
                     str(body.get("log_date") or self.state.today),
                     str(body.get("meal_slot") or "breakfast"),
                     name,
                     amount=amount,
-                    unit=str(quantity.get("unit") or "g"),
+                    unit=unit,
                     notes=body.get("notes"),
                 )
                 log["item"] = {
@@ -1363,6 +1665,7 @@ class Handler(BaseHTTPRequestHandler):
                 brand = item.get("brand") or (custom or {}).get("brand")
                 if brand is not None:
                     log["item"]["brand"] = brand
+                log["nutrients"] = computed
                 self.state.logs.append(log)
                 self._send(201, log)
             return
@@ -1496,11 +1799,63 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 quantity = body.get("quantity") or log["quantity"]
                 amount = str(quantity.get("amount") or "100")
-                log["quantity"] = {
-                    "amount": amount,
-                    "unit": str(quantity.get("unit") or "g"),
-                }
-                log["nutrients"] = nutrient_amounts(float(amount))
+                unit = str(quantity.get("unit") or log["quantity"].get("unit") or "g")
+                try:
+                    amount_value = float(amount)
+                except (TypeError, ValueError):
+                    self._error(400, "validation", "quantity amount must be a number.")
+                    return
+                if amount_value <= 0:
+                    self._error(400, "validation", "quantity amount must be positive.")
+                    return
+                item = log.get("item") or {}
+                item_type = str(item.get("type") or "product")
+                item_id = str(item.get("id") or "qa-apple")
+                new_nutrients = None
+                if item_type == "product":
+                    new_nutrients = product_nutrients_for(
+                        self.state, item_id, amount, unit
+                    )
+                    if new_nutrients is None:
+                        self._error(400, "validation", "Unsupported quantity unit.")
+                        return
+                elif item_type == "meal":
+                    error, computed = compute_meal_nutrients(
+                        self.state, item_id, amount, unit
+                    )
+                    if error == "not_found":
+                        self._error(404, "not_found", "Meal not found.")
+                        return
+                    if error is not None:
+                        self._error(400, "validation", "Unsupported quantity unit.")
+                        return
+                    new_nutrients = computed
+                elif item_type == "ad_hoc":
+                    old_unit = str((log.get("quantity") or {}).get("unit") or "g")
+                    if unit != old_unit:
+                        self._error(
+                            400,
+                            "validation",
+                            "the unit of an ad-hoc food log cannot be changed.",
+                        )
+                        return
+                    old_amount = float((log.get("quantity") or {}).get("amount") or "0")
+                    if old_amount <= 0:
+                        self._error(400, "validation", "quantity amount must be positive.")
+                        return
+                    scale = amount_value / old_amount
+                    new_nutrients = [
+                        {
+                            "code": row.get("code"),
+                            "amount": f"{float(row.get('amount') or '0') * scale:g}",
+                            "unit": row.get("unit"),
+                        }
+                        for row in (log.get("nutrients") or [])
+                    ]
+                if new_nutrients is None:
+                    new_nutrients = nutrient_amounts(amount_value)
+                log["quantity"] = {"amount": amount, "unit": unit}
+                log["nutrients"] = new_nutrients
                 if "meal_slot" in body:
                     log["meal_slot"] = body["meal_slot"]
                 if "notes" in body:

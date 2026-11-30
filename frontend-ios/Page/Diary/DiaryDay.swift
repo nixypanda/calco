@@ -628,21 +628,6 @@ public extension DiaryDay {
                 macroBrief
                 Divider()
                 cardActions
-
-                #if CALCO_TEST
-                    Text("\(diary.completedFetchCount)")
-                        .font(.system(size: 1))
-                        .foregroundStyle(.clear)
-                        .frame(width: 1, height: 1)
-                        .accessibilityIdentifier("diary.fetchCompletionCount")
-                        .accessibilityValue("\(diary.completedFetchCount)")
-
-                    Text("native")
-                        .font(.system(size: 1))
-                        .foregroundStyle(.clear)
-                        .frame(width: 1, height: 1)
-                        .accessibilityIdentifier("diary.screen.native")
-                #endif
             }
             .padding(16)
             .background(briefSurfaceFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))

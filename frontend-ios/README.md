@@ -580,7 +580,7 @@ required.
 All test files import the app module normally with `@testable import CalCo`;
 no module aliases or per-import Swift flags are used. The `Test` configuration
 does define the `DEBUG` and `CALCO_TEST` Swift compilation conditions (for the
-loopback-HTTP allowance and the test-only `diary.fetchCompletionCount` marker),
+loopback-HTTP allowance),
 but those are build settings rather than special flags needed by the test
 imports. If `AuthFeature` ever becomes a real framework target, add that
 framework to `CalCoTests` and change the auth tests' import then.
@@ -633,12 +633,10 @@ states are failures, not a valid initial state.
 
 The `CalCo-E2E` scheme selects the project's `Test` configuration. That
 configuration defines Swift's `DEBUG` compilation condition for the
-loopback-HTTP allowance and `CALCO_TEST` for the test-only
-`diary.fetchCompletionCount` accessibility marker; no command-line Swift flag
-override is needed. The marker is compiled only for the Test app, so Debug and
-Release builds contain no `diary.fetchCompletionCount` element or VoiceOver
-pollution. If a Test build reports an invalid HTTPS API base URL, do not run
-credentialed E2E until the Test configuration is corrected.
+loopback-HTTP allowance; no command-line Swift flag override is needed. Debug
+and Release builds contain no test-only accessibility pollution. If a Test
+build reports an invalid HTTPS API base URL, do not run credentialed E2E
+until the Test configuration is corrected.
 
 #### Credentialed E2E
 
@@ -792,9 +790,8 @@ vertically scrolling notes field is a `UITextView` and would be invisible to a
 `textFields` query. These label assertions share the credentialed journey, so
 they only run when private credentials are supplied. It also asserts an
 immediate return to the loaded diary after `foodDetail.submit`. Completion of a
-real fetch is observed through the accessibility marker
-`diary.fetchCompletionCount`, which `DiaryViewModel` advances only when a fetch
-actually publishes fresh content; it is not inferred from a refresh button that
+real fetch is observed through visible diary publication and the fixture's
+GET attempt/commit counters; it is not inferred from a refresh button that
 is already enabled or a diary that is already loaded. Because the app shell
 also refreshes the diary automatically after a successful submit, the test waits
 for that automatic fetch to complete first, then taps `diary.refresh` and waits
@@ -812,7 +809,7 @@ Baseline and post-refresh `diary.log.*` ID/label maps are collected across the
 full scrollable list (not just the currently rendered cells) by walking until
 both edges are observed. "At top" is detected by AX existence plus a visible,
 non-empty frame of a stable first-section sentinel (`diary.summary.calories`,
-its macro summaries, or `diary.fetchCompletionCount`) in the upper portion of
+its macro summaries) in the upper portion of
 the screen — **not** by `isHittable`. The `diary.summary.calories` identifier is
 attached to a SwiftUI `Group` that becomes an AX *container*: it exists but is
 routinely not hittable, so a hittability-based top check can swipe forever even
@@ -830,9 +827,7 @@ backing type or an arbitrary `firstMatch`.
 Because the diary did load, an incomplete traversal is a real **failure**
 (`XCTFail`), not an inconclusive skip — only unmet environmental prerequisites
 (no simulator paste path, no credentials) may call `XCTSkip`. The Calories
-summary is read only after a successful return to the top, and the initial
-`diary.fetchCompletionCount` must reach at least 1 before any baseline is
-trusted.
+summary is read only after a successful return to the top.
 
 After that refresh the test asserts exactly one newly observed UI row (using its
 captured label) and an exact +100 kcal summary delta (100 Gram at 100 kcal/100

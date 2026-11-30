@@ -1,5 +1,5 @@
 @testable import CalCo
-import ComposableArchitecture
+@_spi(Internals) import ComposableArchitecture
 import XCTest
 
 @MainActor
@@ -697,12 +697,7 @@ final class AppRootTests: XCTestCase {
                 generation: context.generation,
                 origin: .sheet,
             )
-            resolvedMeals = MealFlow.State(context: mealContext)
-            var path = StackState<MealsPath.State>()
-            path[id: 0] = .detail(
-                MealShow.State(context: mealContext, mealID: id),
-            )
-            resolvedMeals?.path = path
+            resolvedMeals = MealFlow.State(context: mealContext, initialMealID: id)
         }
         signedIn.window.destinationStack.append(destination)
         signedIn.window.foodDetail = foodDetail
@@ -801,8 +796,11 @@ final class AppRootTests: XCTestCase {
                 generation: captured.generation,
                 origin: .sheet,
             )
+            let usedID = StackElementID(
+                generation: store.dependencies.stackElementID.peek().generation - 1,
+            )
             var expectedMeals = MealFlow.State(context: mealContext)
-            expectedMeals.path[id: 0] = .detail(MealShow.State(
+            expectedMeals.path[id: usedID] = .detail(MealShow.State(
                 context: mealContext,
                 mealID: "meal-42",
                 initialPortion: quantity,

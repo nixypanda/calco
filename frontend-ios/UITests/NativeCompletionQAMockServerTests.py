@@ -521,7 +521,7 @@ class MockContractTests(unittest.TestCase):
         status, batch, _ = self.request("POST", "/api/logs/batch", self.batch_body())
         self.assertEqual(status, 201)
         self.assertEqual([row["id"] for row in batch["items"]],
-                         ["batch-log-9", "batch-log-11"])
+                         ["batch-log-9", "batch-log-10"])
         final = self.state()
         self.assertEqual(final["log_post_attempts"], 2)
         self.assertEqual(final["log_batch_post_commits"], 1)
@@ -791,7 +791,7 @@ class MockContractTests(unittest.TestCase):
     def test_arm_holds_only_the_next_matching_logs_get(self) -> None:
         arm = self.request("POST", "/__qa/logs-get/arm", {"log_date": "2026-11-19"})
         self.assertEqual(arm[0], 200)
-        self.assertEqual(arm[1], {"armed": True, "log_date": "2026-11-19"})
+        self.assertEqual(arm[1], {"armed": True, "log_date": "2026-11-19", "changed_row": False})
         self.assertTrue(self.logs_get_counts()["logs_get_hold_armed"])
 
         status, historical, _ = self.request("GET", "/api/logs?log_date=2026-11-18")
@@ -909,6 +909,369 @@ class MockContractTests(unittest.TestCase):
             self.assertEqual(counts["logs_get_commits"], 0)
             self.assertEqual(counts["logs_get_in_flight"], 0)
             self.assertFalse(counts["logs_get_hold_armed"])
+
+    def test_batch_ids_are_independent_of_collection_length(self) -> None:
+        status, _, _ = self.request("DELETE", "/api/logs/hist-log-001")
+        self.assertEqual(status, 204)
+        status, batch, _ = self.request("POST", "/api/logs/batch", self.batch_body())
+        self.assertEqual(status, 201)
+        self.assertEqual(
+            [row["id"] for row in batch["items"]],
+            ["batch-log-9", "batch-log-10"],
+        )
+        status, second, _ = self.request("POST", "/api/logs/batch", self.batch_body())
+        self.assertEqual(status, 201)
+        self.assertEqual(
+            [row["id"] for row in second["items"]],
+            ["batch-log-11", "batch-log-12"],
+        )
+
+    def test_meal_preview_matches_saved_log_nutrition(self) -> None:
+        amount = "150"
+        status, preview, _ = self.request(
+            "GET", f"/api/meals/qa-meal-1/nutrients?amount={amount}&unit=g"
+        )
+        self.assertEqual(status, 200)
+        full_codes = {"ENERGY_KCAL", "PROTEIN_G", "CARBS_G", "FAT_G", "FIBER_G"}
+        preview_codes = {row["code"] for row in preview["nutrients"]}
+        self.assertEqual(preview_codes, full_codes)
+        preview_by_code = {row["code"]: row for row in preview["nutrients"]}
+        preview_summary = preview["nutrition_summary"]
+        self.assertEqual(str(preview_summary["energy_kcal"]), preview_by_code["ENERGY_KCAL"]["amount"])
+        self.assertEqual(str(preview_summary["protein_g"]), preview_by_code["PROTEIN_G"]["amount"])
+        self.assertEqual(str(preview_summary["carbs_g"]), preview_by_code["CARBS_G"]["amount"])
+        self.assertEqual(str(preview_summary["fat_g"]), preview_by_code["FAT_G"]["amount"])
+        self.assertEqual(str(preview_summary["fiber_g"]), preview_by_code["FIBER_G"]["amount"])
+        self.assertEqual(preview_by_code["FIBER_G"]["amount"], "3")
+
+        status, created, _ = self.request(
+            "POST",
+            "/api/logs",
+            {
+                "log_date": "2026-11-19",
+                "meal_slot": "breakfast",
+                "item": {"type": "meal", "id": "qa-meal-1"},
+                "quantity": {"amount": amount, "unit": "g"},
+            },
+        )
+        self.assertEqual(status, 201)
+        saved_by_code = {row["code"]: row for row in created["nutrients"]}
+        saved_codes = set(saved_by_code)
+        self.assertTrue(full_codes.issubset(saved_codes))
+        for code in full_codes:
+            self.assertEqual(
+                saved_by_code[code]["amount"],
+                preview_by_code[code]["amount"],
+                f"{code} differs between preview and saved log",
+            )
+            self.assertEqual(saved_by_code[code]["unit"], preview_by_code[code]["unit"])
+
+        get_status, fetched, _ = self.request("GET", f"/api/logs/{created['id']}")
+        self.assertEqual(get_status, 200)
+        fetched_by_code = {row["code"]: row for row in fetched["nutrients"]}
+        for code in full_codes:
+            self.assertEqual(
+                fetched_by_code[code]["amount"],
+                preview_by_code[code]["amount"],
+                f"{code} differs between preview and authoritative saved row",
+            )
+
+
+    def test_meal_preview_supports_mass_units_and_rejects_servings(self) -> None:
+        for amount, unit, expected_energy in [
+            ("0.1", "kg", "100"),
+            ("100000", "mg", "100"),
+            ("100000000", "ug", "100"),
+        ]:
+            status, preview, _ = self.request(
+                "GET", f"/api/meals/qa-meal-1/nutrients?amount={amount}&unit={unit}"
+            )
+            if expected_energy is None:
+                self.assertEqual(status, 400)
+            else:
+                self.assertEqual(status, 200)
+                self.assertEqual(preview["nutrition_summary"]["energy_kcal"], expected_energy)
+        status, _, _ = self.request(
+            "GET", "/api/meals/qa-meal-1/nutrients?amount=1&unit=serving"
+        )
+        self.assertEqual(status, 400)
+
+    def test_product_serving_conversion_and_custom_macros(self) -> None:
+        status, created, _ = self.request(
+            "POST",
+            "/api/logs",
+            {
+                "log_date": "2026-11-19",
+                "meal_slot": "breakfast",
+                "item": {"type": "product", "id": "qa-apple"},
+                "quantity": {"amount": "1", "unit": "serving"},
+            },
+        )
+        self.assertEqual(status, 201)
+        energy = next(row["amount"] for row in created["nutrients"] if row["code"] == "ENERGY_KCAL")
+        self.assertEqual(str(energy), "100")
+
+        status, product, _ = self.request(
+            "POST",
+            "/api/foods/custom",
+            {
+                "name": "Custom Macro Food",
+                "nutrients": [
+                    {"code": "ENERGY_KCAL", "amount_per_100g": "175"},
+                    {"code": "PROTEIN_G", "amount_per_100g": "10"},
+                    {"code": "CARBS_G", "amount_per_100g": "20"},
+                    {"code": "FAT_G", "amount_per_100g": "5"},
+                    {"code": "FIBER_G", "amount_per_100g": "7"},
+                ],
+            },
+        )
+        self.assertEqual(status, 201)
+        product_id = product["id"] if "id" in product else None
+        # create returns {"id": ...}
+        product_id = product["id"]
+        status, detail, _ = self.request("GET", f"/api/foods/{product_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(detail["nutrition_summary"]["per_100g"]["energy_kcal"], "175")
+        self.assertEqual(detail["nutrition_summary"]["per_100g"]["fiber_g"], "7")
+
+        status, logged, _ = self.request(
+            "POST",
+            "/api/logs",
+            {
+                "log_date": "2026-11-19",
+                "meal_slot": "lunch",
+                "item": {"type": "product", "id": product_id},
+                "quantity": {"amount": "100", "unit": "g"},
+            },
+        )
+        self.assertEqual(status, 201)
+        logged_energy = next(row["amount"] for row in logged["nutrients"] if row["code"] == "ENERGY_KCAL")
+        logged_fiber = next(row["amount"] for row in logged["nutrients"] if row["code"] == "FIBER_G")
+        self.assertEqual(str(logged_energy), "175")
+        self.assertEqual(str(logged_fiber), "7")
+
+    def test_put_meal_log_recomputes_and_preserves_invalid_state(self) -> None:
+        status, created, _ = self.request(
+            "POST",
+            "/api/logs",
+            {
+                "log_date": "2026-11-19",
+                "meal_slot": "breakfast",
+                "item": {"type": "meal", "id": "qa-meal-1"},
+                "quantity": {"amount": "100", "unit": "g"},
+            },
+        )
+        self.assertEqual(status, 201)
+        log_id = created["id"]
+        original_nutrients = created["nutrients"]
+
+        status, updated, _ = self.request(
+            "PUT",
+            f"/api/logs/{log_id}",
+            {"quantity": {"amount": "150", "unit": "g"}},
+        )
+        self.assertEqual(status, 200)
+        updated_energy = next(row["amount"] for row in updated["nutrients"] if row["code"] == "ENERGY_KCAL")
+        self.assertEqual(str(updated_energy), "150")
+
+        status, _, _ = self.request(
+            "PUT",
+            f"/api/logs/{log_id}",
+            {"quantity": {"amount": "1", "unit": "serving"}},
+        )
+        self.assertEqual(status, 400)
+        status, fetched, _ = self.request("GET", f"/api/logs/{log_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(fetched["quantity"], {"amount": "150", "unit": "g"})
+        fetched_energy = next(row["amount"] for row in fetched["nutrients"] if row["code"] == "ENERGY_KCAL")
+        self.assertEqual(str(fetched_energy), "150")
+
+    def test_batch_rejects_malformed_second_quantity_without_partial_or_id_reuse(self) -> None:
+        bad_body = {
+            "items": [
+                {
+                    "log_date": "2026-11-19",
+                    "meal_slot": "breakfast",
+                    "item": {"type": "product", "id": "qa-apple"},
+                    "quantity": {"amount": "100", "unit": "g"},
+                },
+                {
+                    "log_date": "2026-11-19",
+                    "meal_slot": "lunch",
+                    "item": {"type": "product", "id": "qa-pear"},
+                    "quantity": {"amount": "bad", "unit": "g"},
+                },
+            ]
+        }
+        baseline_count = self.state()["log_count"]
+        status, _, _ = self.request("POST", "/api/logs/batch", bad_body)
+        self.assertEqual(status, 400)
+        self.assertEqual(self.state()["log_count"], baseline_count)
+
+        status, batch, _ = self.request("POST", "/api/logs/batch", self.batch_body())
+        self.assertEqual(status, 201)
+        self.assertEqual(
+            [row["id"] for row in batch["items"]],
+            ["batch-log-9", "batch-log-10"],
+        )
+
+    def test_meal_preview_disappeared_meal_returns_404(self) -> None:
+        status, _, _ = self.request("DELETE", "/api/meals/qa-meal-1")
+        self.assertEqual(status, 204)
+        status, _, _ = self.request(
+            "GET", "/api/meals/qa-meal-1/nutrients?amount=100&unit=g"
+        )
+        self.assertEqual(status, 404)
+
+    def test_batch_validates_meal_before_append(self) -> None:
+        bad_body = {
+            "items": [
+                {
+                    "log_date": "2026-11-19",
+                    "meal_slot": "breakfast",
+                    "item": {"type": "meal", "id": "qa-missing-meal"},
+                    "quantity": {"amount": "100", "unit": "g"},
+                }
+            ]
+        }
+        baseline_count = self.state()["log_count"]
+        status, _, _ = self.request("POST", "/api/logs/batch", bad_body)
+        self.assertEqual(status, 404)
+        self.assertEqual(self.state()["log_count"], baseline_count)
+
+
+    def test_qa_pear_uses_pear_nutrition_source(self) -> None:
+        status, detail, _ = self.request("GET", "/api/foods/qa-pear")
+        self.assertEqual(status, 200)
+        pear_nutrients = {row["code"]: row["amount_per_100g"] for row in detail["nutrients"]}
+        self.assertEqual(pear_nutrients["ENERGY_KCAL"], "80")
+        self.assertEqual(pear_nutrients["PROTEIN_G"], "0.5")
+        self.assertEqual(pear_nutrients["CARBS_G"], "18")
+        self.assertEqual(pear_nutrients["FAT_G"], "0.2")
+        self.assertEqual(pear_nutrients["FIBER_G"], "3")
+        self.assertEqual(detail["nutrition_summary"]["per_100g"]["energy_kcal"], "80")
+        self.assertEqual(detail["nutrition_summary"]["per_100g"]["fiber_g"], "3")
+
+        status, created, _ = self.request(
+            "POST",
+            "/api/logs",
+            {
+                "log_date": "2026-11-19",
+                "meal_slot": "breakfast",
+                "item": {"type": "product", "id": "qa-pear"},
+                "quantity": {"amount": "100", "unit": "g"},
+            },
+        )
+        self.assertEqual(status, 201)
+        created_energy = next(row["amount"] for row in created["nutrients"] if row["code"] == "ENERGY_KCAL")
+        created_fiber = next(row["amount"] for row in created["nutrients"] if row["code"] == "FIBER_G")
+        self.assertEqual(str(created_energy), "80")
+        self.assertEqual(str(created_fiber), "3")
+
+        status, batch, _ = self.request(
+            "POST",
+            "/api/logs/batch",
+            {
+                "items": [
+                    {
+                        "log_date": "2026-11-19",
+                        "meal_slot": "breakfast",
+                        "item": {"type": "product", "id": "qa-pear"},
+                        "quantity": {"amount": "50", "unit": "g"},
+                    }
+                ]
+            },
+        )
+        self.assertEqual(status, 201)
+        batch_energy = next(row["amount"] for row in batch["items"][0]["nutrients"] if row["code"] == "ENERGY_KCAL")
+        self.assertEqual(str(batch_energy), "40")
+
+        log_id = created["id"]
+        status, updated, _ = self.request(
+            "PUT",
+            f"/api/logs/{log_id}",
+            {"quantity": {"amount": "200", "unit": "g"}},
+        )
+        self.assertEqual(status, 200)
+        updated_energy = next(row["amount"] for row in updated["nutrients"] if row["code"] == "ENERGY_KCAL")
+        self.assertEqual(str(updated_energy), "160")
+
+
+    def test_logs_get_changed_row_only_on_captured_date(self) -> None:
+        arm = self.request(
+            "POST",
+            "/__qa/logs-get/arm",
+            {"log_date": "2026-11-19", "changed_row": True},
+        )
+        self.assertEqual(arm[0], 200)
+        self.assertTrue(arm[1]["changed_row"])
+
+        outcome: dict = {}
+        thread = self.start_logs_get("2026-11-19", outcome)
+        self.wait_for_logs_get_in_flight(1)
+        status, release, _ = self.request("POST", "/__qa/logs-get/release")
+        self.assertEqual(status, 200)
+        thread.join(timeout=10)
+        self.assertFalse(thread.is_alive())
+        status, payload, _ = outcome["response"]
+        self.assertEqual(status, 200)
+        ids = [row["id"] for row in payload["items"]]
+        self.assertIn("refresh-log-1", ids)
+        changed = [row for row in payload["items"] if row["id"] == "refresh-log-1"][0]
+        self.assertEqual(changed["item"]["name"], "Native QA Refresh Row")
+        self.assertEqual(changed["quantity"], {"amount": "100", "unit": "g"})
+
+        # Subsequent GET for same date does not include changed row.
+        status, followup, _ = self.request("GET", "/api/logs?log_date=2026-11-19")
+        self.assertEqual(status, 200)
+        self.assertNotIn("refresh-log-1", [row["id"] for row in followup["items"]])
+
+        # Other date is never mutated by the changed arm.
+        status, other, _ = self.request("GET", "/api/logs?log_date=2026-11-18")
+        self.assertEqual(status, 200)
+        self.assertNotIn("refresh-log-1", [row["id"] for row in other["items"]])
+
+    def test_logs_get_changed_row_reset_and_expiry_isolation(self) -> None:
+        arm = self.request(
+            "POST",
+            "/__qa/logs-get/arm",
+            {"log_date": "2026-11-19", "changed_row": True},
+        )
+        self.assertEqual(arm[0], 200)
+
+        # Reset before release: no changed row leaks.
+        outcome: dict = {}
+        thread = self.start_logs_get("2026-11-19", outcome)
+        self.wait_for_logs_get_in_flight(1)
+        reset = self.request("POST", "/__qa/reset", {"today": "2026-11-19"})
+        self.assertEqual(reset[0], 200)
+        self.login()
+        thread.join(timeout=10)
+        self.assertFalse(thread.is_alive())
+        status, payload, _ = outcome["response"]
+        self.assertEqual(status, 503)
+        status, after, _ = self.request("GET", "/api/logs?log_date=2026-11-19")
+        self.assertEqual(status, 200)
+        self.assertNotIn("refresh-log-1", [row["id"] for row in after["items"]])
+
+        # Expiry path with patched timeout also does not leak changed row.
+        arm = self.request(
+            "POST",
+            "/__qa/logs-get/arm",
+            {"log_date": "2026-11-19", "changed_row": True},
+        )
+        self.assertEqual(arm[0], 200)
+        outcome = {}
+        with unittest.mock.patch.object(mock, "LOGS_GET_HOLD_TIMEOUT_SECONDS", 0.1):
+            thread = self.start_logs_get("2026-11-19", outcome)
+            self.wait_for_logs_get_in_flight(1)
+            thread.join(timeout=5)
+            self.assertFalse(thread.is_alive())
+            status, payload, _ = outcome["response"]
+            self.assertEqual(status, 503)
+        status, after, _ = self.request("GET", "/api/logs?log_date=2026-11-19")
+        self.assertEqual(status, 200)
+        self.assertNotIn("refresh-log-1", [row["id"] for row in after["items"]])
 
 
 if __name__ == "__main__":

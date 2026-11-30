@@ -17,7 +17,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private enum Identifier {
-        static let nativeMarker = "diary.screen.native"
         static let calories = "diary.summary.calories"
         static let remaining = "diary.summary.remaining"
         static let progress = "diary.summary.progress"
@@ -30,7 +29,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         static let nextDay = "diary.nextDay"
         static let manageSlots = "diary.manageSlots"
         static let editGoals = "diary.editGoals"
-        static let fetchCount = "diary.fetchCompletionCount"
         static let datePicker = "diary.datePicker"
         static let datePickerCancel = "diary.datePicker.cancel"
         static let datePickerDone = "diary.datePicker.done"
@@ -367,11 +365,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     func testNativeDiaryInitialRenderExactSummaryAndControls() throws {
         try resetFixture()
-        XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
-
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.nativeMarker].exists,
-            "The native screen marker is missing; the QA host is not active.",
+            try launchSignedIn(),
+            "The QA-gated native diary did not load.",
         )
 
         let summary = try XCTUnwrap(readCalorieSummary(), "The calorie summary was not readable.")
@@ -389,11 +385,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTAssertEqual(macro.target, target, "\(identifier) has the wrong macro target.")
         }
 
-        let baselineCount = try XCTUnwrap(fetchCount(), "The fetch counter marker is missing.")
-        XCTAssertGreaterThanOrEqual(baselineCount, 1, "No initial fetch was counted.")
-
         for identifier in [
-            Identifier.nativeMarker,
             Identifier.calories,
             Identifier.remaining,
             Identifier.progress,
@@ -406,7 +398,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             Identifier.nextDay,
             Identifier.manageSlots,
             Identifier.editGoals,
-            Identifier.fetchCount,
             Identifier.latestBreakfast,
             Identifier.addFoodBreakfast,
         ] {
@@ -428,18 +419,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                            "A logs GET was already parked before the gesture.")
             XCTAssertEqual(refreshBaseline.logsGetHoldArmed, false,
                            "The logs GET hold was already armed.")
-            let preRefreshFetch = try XCTUnwrap(fetchCount(),
-                                                "The authoritative fetch counter was not visible.")
             let calendarBefore = app.descendants(matching: .any)[Identifier.calendar].label
             XCTAssertTrue(isTodaySelected(), "Today was not selected before pull refresh.")
-            XCTAssertTrue(waitForDiaryCounterVisible(),
+            XCTAssertTrue(waitForDiarySummaryVisible(),
                           "The summary/counter band was not visible before pull refresh.")
             XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
                           "The top date control was not visible before pull refresh.")
+            // The held GET cannot append the row; this UI absence is supplementary.
+            XCTAssertFalse(app.descendants(matching: .any)["diary.log.refresh-log-1"].exists,
+                           "The server-added refresh row appeared before pull refresh.")
 
             let arm = try mockRequest(
                 method: "POST", path: "/__qa/logs-get/arm",
-                json: ["log_date": refreshBaseline.today],
+                json: ["log_date": refreshBaseline.today, "changed_row": true],
             )
             XCTAssertEqual(arm.status, 200, "The logs GET gate could not be armed.")
             ownedLogsGetHold = true
@@ -452,12 +444,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             let proof = DispatchSemaphore(value: 0)
             let cancelLock = NSLock()
             var observerCancelled = false
-            defer {
-                cancelLock.lock(); observerCancelled = true; cancelLock.unlock()
+            let releaseLock = NSLock()
+            var holdReleased = false
+            func releaseHeldIfNeeded() {
+                releaseLock.lock()
+                defer { releaseLock.unlock() }
+                guard !holdReleased else { return }
+                holdReleased = true
                 if ownedLogsGetHold {
                     try? mockRequest(method: "POST", path: "/__qa/logs-get/release")
                     ownedLogsGetHold = false
                 }
+            }
+            defer {
+                cancelLock.lock(); observerCancelled = true; cancelLock.unlock()
+                releaseHeldIfNeeded()
             }
             DispatchQueue(label: "calco.refresh.fixture.observer").async {
                 let deadline = Date().addingTimeInterval(14)
@@ -468,6 +469,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                     }
                     if let state = self.fixtureStateBackground(), parked(state) {
                         heldLock.lock(); observedHeld = state; heldLock.unlock()
+                        // Release as soon as the definitely parked GET is observed so
+                        // the fixture's bounded hold cannot expire before release.
+                        if !externalRelease {
+                            releaseHeldIfNeeded()
+                        }
                         proof.signal()
                         return
                     }
@@ -496,6 +502,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             let start = caloriesNode.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             let endDy = max(0, min(1, (endY - containerFrame.minY) / max(1, containerFrame.height)))
             let end = container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: endDy))
+            // No public semantic API invokes SwiftUI's native .refreshable; this
+            // single coordinate gesture is the smallest equivalent proof.
             start.press(forDuration: 0.05, thenDragTo: end,
                         withVelocity: .slow, thenHoldForDuration: 1.0)
 
@@ -522,25 +530,52 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
                     self.fixtureStateBackground()?.logsGetInFlight == 0
                 }), "The external runner did not release the held logs GET.")
-                if ownedLogsGetHold {
-                    try? mockRequest(method: "POST", path: "/__qa/logs-get/release")
-                    ownedLogsGetHold = false
-                }
+                releaseHeldIfNeeded()
             } else {
-                let release = try mockRequest(method: "POST", path: "/__qa/logs-get/release")
-                XCTAssertEqual(release.status, 200, "The logs GET gate could not be released.")
-                ownedLogsGetHold = false
+                releaseHeldIfNeeded()
+                XCTAssertTrue(
+                    CalCoE2E.waitUntil(timeout: Timeout.short) {
+                        self.fixtureStateBackground()?.logsGetInFlight == 0
+                    },
+                    "The held logs GET did not settle after release.",
+                )
             }
             XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label,
                            calendarBefore, "Pull refresh changed the selected day.")
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-                self.fetchCount() == preRefreshFetch + 1
-            }, "The authoritative fetch did not complete exactly once after release. "
-                + "marker=\(String(describing: fetchCount())) baseline=\(preRefreshFetch) "
-                + "fixture=\(String(describing: fixtureStateBackground()))")
+            let releasedSummaryNode = app.descendants(matching: .any)[Identifier.calories]
+            let releasedSummaryShown = releasedSummaryNode.exists
+                ? releasedSummaryNode.frame.intersection(app.frame)
+                : .zero
+            XCTAssertTrue(releasedSummaryNode.exists && releasedSummaryShown.width > 0
+                && releasedSummaryShown.height > 0,
+                "The diary summary is not visible immediately after release.")
+
+            var refreshRowVisible = CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                self.diaryRefreshRowVisible()
+            }
+            // Reveal the server-added row only by scrolling away from the
+            // refresh edge. Scrolling down can trigger another pull refresh.
+            if !refreshRowVisible {
+                for _ in 0 ..< 8 {
+                    if let container = scrollContainer(marker: Identifier.calories) {
+                        container.swipeUp()
+                    }
+                    if diaryRefreshRowVisible() {
+                        refreshRowVisible = true
+                        break
+                    }
+                }
+            }
+
+            XCTAssertTrue(refreshRowVisible,
+                          "The server-added refresh row did not become visible after release. "
+                              + "fixture=\(String(describing: fixtureStateBackground()))")
+            XCTAssertTrue(diaryRefreshRowVisible(),
+                          "The server-added refresh row is not truly visible after release.")
+            XCTAssertTrue(app.descendants(matching: .any)["diary.log.refresh-log-1"].label
+                .localizedCaseInsensitiveContains("Native QA Refresh Row"),
+                "The visible refresh row is not the server-added row.")
             let settled = try fixtureState()
-            XCTAssertEqual(try XCTUnwrap(fetchCount()), preRefreshFetch + 1,
-                           "The final fetch count is not exactly one above baseline.")
             XCTAssertEqual(settled.logsGetAttempts, attemptsBase + 1,
                            "Pull refresh did not issue exactly one authoritative logs GET.")
             XCTAssertEqual(settled.logsGetCommits, commitsBase + 1,
@@ -551,9 +586,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTAssertEqual(settled.batchCommits, refreshBaseline.batchCommits,
                            "Pull refresh committed a batch after release.")
             XCTAssertEqual(settled.logCount, refreshBaseline.logCount,
-                           "Pull refresh changed logs after release.")
-            XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
-                          "The stable top date control was not visible after refresh.")
+                           "The response-only refresh row must not be persisted.")
         #endif
     }
 
@@ -683,12 +716,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.nativeMarker].exists,
+            isSignedInDiaryVisible(),
             "The native screen marker is missing; the QA host is not active.",
         )
-        let baselineCount = try XCTUnwrap(fetchCount(), "The fetch counter marker is missing.")
-        XCTAssertGreaterThanOrEqual(baselineCount, 1, "No initial fetch was counted.")
-        let stateBefore = try fixtureState()
+        let baselineState = try fixtureState()
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(baselineState.logsGetCommits), 1,
+                                    "No initial logs GET was counted.")
+        let stateBefore = baselineState
         XCTAssertEqual(stateBefore.typedGoalCalories, 2000, "The fixture default goal must stay 2000.")
 
         XCTAssertNotNil(
@@ -749,11 +783,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             app.descendants(matching: .any)[Identifier.mutationNotice].exists,
             "A goal save must not show a mutation notice.",
         )
-        let afterSaveCount = try requireVisibleFetchCount(
-            "The fetch counter was not readable after the goal save.",
-        )
-        XCTAssertEqual(afterSaveCount, baselineCount, "The local goal save must not fetch.")
-        let stateAfterSave = try fixtureState()
+        let afterSaveState = try fixtureState()
+        XCTAssertEqual(try XCTUnwrap(afterSaveState.logsGetCommits),
+                       try XCTUnwrap(baselineState.logsGetCommits),
+                       "The local goal save must not fetch.")
+        let stateAfterSave = afterSaveState
         XCTAssertEqual(stateAfterSave.typedGoalCalories, 2230)
         XCTAssertEqual(stateAfterSave.logCount, stateBefore.logCount, "Goal save appended logs.")
         XCTAssertEqual(
@@ -761,40 +795,42 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Goal save posted logs.",
         )
 
-        let beforePrevious = try requireVisibleFetchCount(
-            "The fetch counter was not readable before Previous Day.",
-        )
+        let beforePreviousState = try fixtureState()
         XCTAssertTrue(revealDiaryTopControl(Identifier.previousDay),
                       "Previous Day was not revealed by bounded diary scrolling.")
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
-        XCTAssertTrue(
-            waitForFetchCount(greaterThan: beforePrevious),
-            "Previous Day did not complete a real fetch.",
-        )
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
             "The historical day did not keep its 2000 goal.",
         )
         captureVisual("diary-history-goal-2000")
-        // Separate baseline captured AFTER the previous-day read, so the next
-        // day's single read is measured exactly (+1), not against the launch.
-        let counterAfterPrevious = try requireVisibleFetchCount(
-            "The fetch counter was not readable on the historical day.",
+        let afterPreviousState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(afterPreviousState.logsGetCommits),
+            try XCTUnwrap(beforePreviousState.logsGetCommits) + 1,
+            "Previous Day did not complete a real logs GET.",
         )
+        XCTAssertEqual(
+            try XCTUnwrap(afterPreviousState.logsGetInFlight), 0,
+            "A logs GET is still parked after Previous Day.",
+        )
+        let beforeNextState = afterPreviousState
         XCTAssertTrue(tap(Identifier.nextDay), "Next Day is not reachable.")
-        XCTAssertTrue(
-            waitForFetchCount(greaterThan: counterAfterPrevious),
-            "Next Day did not complete a real fetch.",
-        )
         XCTAssertTrue(
             waitForSummary(logged: 0, remaining: 2230, goal: 2230),
             "Returning to Today did not show the saved 2230 goal.",
         )
         captureVisual("diary-today-goal-2230")
-        let counterAfterNext = try requireVisibleFetchCount(
-            "The fetch counter was not readable after Next Day.",
+        let afterNextState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(afterNextState.logsGetCommits),
+            try XCTUnwrap(beforeNextState.logsGetCommits) + 1,
+            "Next Day did not complete a real logs GET.",
         )
-        XCTAssertEqual(counterAfterNext, counterAfterPrevious + 1, "Next Day added more than one read.")
+        XCTAssertEqual(
+            try XCTUnwrap(afterNextState.logsGetInFlight), 0,
+            "A logs GET is still parked after Next Day.",
+        )
     }
 
     func testNativeDiarySettingsPreferencesWritebackKeepsHistoryAndHidesEmptyTodaySections() throws {
@@ -804,7 +840,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(initial.logPostAttempts, 0, "The fixture already saw a log write.")
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.nativeMarker].exists,
+            isSignedInDiaryVisible(),
             "The native screen marker is missing; the QA host is not active.",
         )
 
@@ -823,10 +859,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Macro mode did not switch to Percent.",
         )
 
-        guard let baselineCount = fetchCount(), baselineCount >= 0 else {
-            XCTFail("The diary fetch counter was not readable before Settings.")
-            return
-        }
+        let baselineState = try fixtureState()
 
         XCTAssertTrue(tap(Identifier.manageSlots), "Manage Slots is not reachable.")
         XCTAssertTrue(
@@ -880,10 +913,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             app.descendants(matching: .any)[Identifier.mutationNotice].exists,
             "A preference save must not show a mutation notice.",
         )
-        let afterSaveCount = try requireVisibleFetchCount(
-            "The fetch counter was not readable after the save.",
+        let afterSaveState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(afterSaveState.logsGetCommits),
+            try XCTUnwrap(baselineState.logsGetCommits),
+            "The save must not issue a diary GET.",
         )
-        XCTAssertEqual(afterSaveCount, baselineCount, "The save must not issue a diary GET.")
+        XCTAssertEqual(
+            try XCTUnwrap(afterSaveState.logsGetInFlight), 0,
+            "A logs GET is still parked after the preference save.",
+        )
         XCTAssertEqual(
             collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs),
             "The historical log rows were not all retained.",
@@ -907,15 +946,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(revealDiaryTopControl(Identifier.nextDay), "Next Day could not be revealed.")
         XCTAssertTrue(tap(Identifier.nextDay), "Next Day is not reachable.")
         XCTAssertTrue(
-            waitForFetchCount(greaterThan: afterSaveCount),
-            "Today did not complete a real fetch.",
-        )
-        XCTAssertTrue(
             waitForSummary(logged: 0, remaining: 2000, goal: 2000),
             "Today did not settle at 0/2000/2000.",
         )
-        let todayCount = try requireVisibleFetchCount("Today's fetch counter was not readable.")
-        XCTAssertEqual(todayCount, afterSaveCount + 1, "Today added more than one read.")
+        let afterNextState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(afterNextState.logsGetCommits),
+            try XCTUnwrap(afterSaveState.logsGetCommits) + 1,
+            "Today did not complete a real logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(afterNextState.logsGetInFlight), 0,
+            "A logs GET is still parked after Next Day.",
+        )
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) { self.assertMacroModePercent() },
             "Macro mode did not survive on Today.",
@@ -958,8 +1001,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             },
             "settings.sheet was not dismissed after the persistence check.",
         )
-        let afterReturn = try requireVisibleFetchCount("The counter was not readable after return.")
-        XCTAssertEqual(afterReturn, todayCount, "Returning from Settings fetched the diary.")
+        let afterReturnState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(afterReturnState.logsGetCommits),
+            try XCTUnwrap(afterNextState.logsGetCommits),
+            "Returning from Settings fetched the diary.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(afterReturnState.logsGetInFlight), 0,
+            "A logs GET is still parked after returning from Settings.",
+        )
 
         let final = try fixtureState()
         XCTAssertEqual(final.logCount, initial.logCount)
@@ -979,21 +1030,28 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return Calendar.current.date(byAdding: .day, value: -1, to: anchor) ?? anchor
     }
 
-    private func waitForDiaryCounterVisible() -> Bool {
-        let marker = app.descendants(matching: .any)[Identifier.fetchCount]
-        if marker.exists, marker.frame.width > 0, marker.frame.height > 0 {
+    private func diaryRefreshRowVisible() -> Bool {
+        let row = app.descendants(matching: .any)["diary.log.refresh-log-1"]
+        guard row.exists else { return false }
+        let shown = row.frame.intersection(app.frame)
+        return shown.width > 0 && shown.height > 0 && row.isHittable
+    }
+
+    private func waitForDiarySummaryVisible() -> Bool {
+        let node = app.descendants(matching: .any)[Identifier.calories]
+        if node.exists, node.frame.width > 0, node.frame.height > 0 {
             return true
         }
         guard let container = scrollContainer(marker: Identifier.calories) else {
-            return marker.waitForExistence(timeout: Timeout.normal)
+            return node.waitForExistence(timeout: Timeout.normal)
         }
         for _ in 0 ..< 8 {
             container.swipeDown()
-            if marker.exists, marker.frame.width > 0, marker.frame.height > 0 {
+            if node.exists, node.frame.width > 0, node.frame.height > 0 {
                 return true
             }
         }
-        return marker.waitForExistence(timeout: Timeout.normal)
+        return node.waitForExistence(timeout: Timeout.normal)
     }
 
     func testNativeDiaryAddFoodQuickAddReturnsToHistoricalDayWithOneWriteAndRead() throws {
@@ -1002,28 +1060,34 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let baseline = try fixtureState()
         XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log write.")
 
-        let beforePrevious = fetchCount() ?? -1
+        let preNavigationState = try fixtureState()
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
-        XCTAssertTrue(
-            waitForFetchCount(greaterThan: beforePrevious),
-            "Previous Day did not complete a real fetch.",
-        )
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
             "The historical day did not settle at 800 logged / 1200 remaining.",
+        )
+        let navigationState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(navigationState.logsGetAttempts), try XCTUnwrap(preNavigationState.logsGetAttempts) + 1,
+            "Previous Day did not issue exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(navigationState.logsGetCommits), try XCTUnwrap(preNavigationState.logsGetCommits) + 1,
+            "Previous Day did not complete exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(navigationState.logsGetInFlight), 0,
+            "A logs GET is still parked after Previous Day.",
         )
 
         // Capture the pre-write counter HERE, while the Diary summary is still
         // on screen. It is absent once Add Food scrolls/navigates to Search, so
         // a later `fetchCount() ?? -1` would fabricate a baseline of -1.
-        guard waitForDiaryCounterVisible(),
-              let prewriteCount = fetchCount()
-        else {
-            XCTFail("The diary fetch counter was not readable before Add Food")
-            return
-        }
-        XCTAssertGreaterThanOrEqual(prewriteCount, 1, "No settled fetch before the write")
-        XCTAssertGreaterThan(prewriteCount, beforePrevious, "The historical fetch had not settled")
+        let preWriteState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(preWriteState.logsGetCommits), try XCTUnwrap(navigationState.logsGetCommits),
+            "An unexpected logs GET settled before Add Food.",
+        )
 
         let historicalDate = historicalDayDate(fromFixtureToday: baseline.today)
         let historicalDay = Self.isoDay(historicalDate)
@@ -1108,24 +1172,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The historical summary did not include the newly logged 100 kcal.",
         )
         captureDiarySummaryVisual("diary-history-after-quickadd")
-        XCTAssertTrue(
-            waitForDiaryCounterVisible(),
-            "The diary fetch counter was not readable after returning from Search",
-        )
-        XCTAssertTrue(
-            CalCoE2E.waitUntil(timeout: Timeout.long) {
-                guard let count = self.fetchCount() else { return false }
-                return count == prewriteCount + 1
-            },
-            "The post-write read did not settle at exactly one above the pre-write count",
-        )
-        guard let postwriteCount = fetchCount() else {
-            XCTFail("The diary fetch counter vanished after the write")
-            return
-        }
+        let postWriteState = try fixtureState()
         XCTAssertEqual(
-            postwriteCount, prewriteCount + 1,
-            "The store-backed owner must issue exactly one read after the write.",
+            try XCTUnwrap(postWriteState.logsGetAttempts), try XCTUnwrap(preWriteState.logsGetAttempts) + 1,
+            "Add Food must trigger exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(postWriteState.logsGetCommits), try XCTUnwrap(preWriteState.logsGetCommits) + 1,
+            "Add Food must complete exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(postWriteState.logsGetInFlight), 0,
+            "A logs GET is still parked after Add Food.",
         )
     }
 
@@ -1142,10 +1200,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The accepted quick-add path did not create a fresh row.",
         )
 
-        guard waitForDiaryCounterVisible(), let preSaveCount = fetchCount() else {
-            XCTFail("The diary fetch counter was not readable before the editor")
-            return
-        }
+        let preSaveState = try fixtureState()
 
         let row = app.descendants(matching: .any)["diary.log.\(created.id)"]
         guard scrollToElement(
@@ -1204,18 +1259,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(savedRow.date, created.date, "The PUT changed the captured date.")
 
         XCTAssertTrue(
-            waitForDiaryCounterVisible(),
+            waitForDiarySummaryVisible(),
             "The summary/notice band did not return into view after Save.",
         )
         assertNotice(message: "Food saved", title: "Native QA Apple")
 
-        guard waitForDiaryCounterVisible(), let postSaveCount = fetchCount() else {
-            XCTFail("The diary fetch counter was not readable after the save")
-            return
-        }
+        let postSaveState = try fixtureState()
         XCTAssertEqual(
-            postSaveCount, preSaveCount + 1,
-            "The store-backed editor must issue exactly one visible read after Save.",
+            try XCTUnwrap(postSaveState.logsGetAttempts), try XCTUnwrap(preSaveState.logsGetAttempts) + 1,
+            "The store-backed editor must trigger exactly one logs GET after Save.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(postSaveState.logsGetCommits), try XCTUnwrap(preSaveState.logsGetCommits) + 1,
+            "The store-backed editor must complete exactly one logs GET after Save.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(postSaveState.logsGetInFlight), 0,
+            "A logs GET is still parked after Save.",
         )
     }
 
@@ -1226,24 +1286,27 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(seed.logCount, 8, "Unexpected fixture log baseline.")
         XCTAssertEqual(seed.logPostAttempts, 0, "The fixture already saw a log write.")
 
-        guard let beforePrevious = fetchCount() else {
-            XCTFail("The initial fetch counter is missing.")
-            return
-        }
+        let preNavigationState = try fixtureState()
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
-        XCTAssertTrue(
-            waitForFetchCount(greaterThan: beforePrevious),
-            "Previous Day did not complete a real fetch.",
-        )
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
             "The historical day did not settle at 800 / 1200 / 2000.",
         )
+        let navigationState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(navigationState.logsGetAttempts), try XCTUnwrap(preNavigationState.logsGetAttempts) + 1,
+            "Previous Day did not issue exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(navigationState.logsGetCommits), try XCTUnwrap(preNavigationState.logsGetCommits) + 1,
+            "Previous Day did not complete exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(navigationState.logsGetInFlight), 0,
+            "A logs GET is still parked after Previous Day.",
+        )
 
-        guard waitForDiaryCounterVisible(), let preDeleteCount = fetchCount() else {
-            XCTFail("The diary fetch counter was not readable before the editor")
-            return
-        }
+        let preDeleteState = try fixtureState()
 
         let rowID = "diary.log.hist-log-001"
         guard scrollToElement(
@@ -1318,33 +1381,47 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
 
         XCTAssertTrue(
-            waitForDiaryCounterVisible(),
+            waitForDiarySummaryVisible(),
             "The summary/notice band did not return into view after Delete.",
         )
         assertNotice(message: "Food deleted", title: "Historical Oats")
 
-        guard waitForDiaryCounterVisible(), let postDeleteCount = fetchCount() else {
-            XCTFail("The diary fetch counter was not readable after the delete")
-            return
-        }
+        let postDeleteState = try fixtureState()
         XCTAssertEqual(
-            postDeleteCount, preDeleteCount + 1,
-            "The store-backed editor must issue exactly one visible read after Delete.",
+            try XCTUnwrap(postDeleteState.logsGetAttempts), try XCTUnwrap(preDeleteState.logsGetAttempts) + 1,
+            "Delete must trigger exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(postDeleteState.logsGetCommits), try XCTUnwrap(preDeleteState.logsGetCommits) + 1,
+            "Delete must complete exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(postDeleteState.logsGetInFlight), 0,
+            "A logs GET is still parked after Delete.",
         )
     }
 
     private func quickAddHistoricalBreakfastApple(baseline: FixtureState) throws -> FixtureLog {
-        guard let beforePrevious = fetchCount() else {
-            throw HarnessError(description: "The initial fetch counter is missing.")
-        }
+        let beforePreviousState = try fixtureState()
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
-        XCTAssertTrue(
-            waitForFetchCount(greaterThan: beforePrevious),
-            "Previous Day did not complete a real fetch.",
-        )
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
             "The historical day did not settle at 800 / 1200 / 2000.",
+        )
+        let navigationState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(navigationState.logsGetAttempts),
+            try XCTUnwrap(beforePreviousState.logsGetAttempts) + 1,
+            "Previous Day did not issue exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(navigationState.logsGetCommits),
+            try XCTUnwrap(beforePreviousState.logsGetCommits) + 1,
+            "Previous Day did not complete exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(navigationState.logsGetInFlight), 0,
+            "A logs GET is still parked after Previous Day.",
         )
 
         guard let addFood = scrollToElement(
@@ -1538,20 +1615,22 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return false
         }
         CalCoE2E.dismissSavePasswordPrompt(in: app)
-        guard app.descendants(matching: .any)[Identifier.nativeMarker]
-            .waitForExistence(timeout: Timeout.normal)
-        else {
-            XCTFail("The native diary marker is absent on the production UX.")
-            return false
-        }
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) {
                 !self.app.buttons["Not Now"].exists
             },
             "The Save Password sheet still covers the Diary after Not Now.",
         )
-        guard waitForFetchCount(atLeast: 1) else {
-            XCTFail("The diary never completed its initial fixture fetch.")
+        guard waitForDiarySummaryVisible() else {
+            XCTFail("The signed-in diary summary is not visible.")
+            return false
+        }
+        guard let summary = readCalorieSummary(),
+              summary.logged == 0,
+              summary.remaining == 2000,
+              summary.goal == 2000
+        else {
+            XCTFail("The signed-in diary summary is not the expected initial state.")
             return false
         }
         return true
@@ -1601,7 +1680,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         #if !os(iOS)
             XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
                 !self.app.textFields["auth.login.username"].isHittable
-                    || self.app.descendants(matching: .any)[Identifier.nativeMarker].exists
+                    || self.app.descendants(matching: .any)[Identifier.calories].exists
             }, "Hardware-keyboard fixture login did not leave the login form.")
         #endif
     }
@@ -1621,6 +1700,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func hittableCount(_ identifier: String) -> Int {
         app.descendants(matching: .any).matching(identifier: identifier)
             .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }.count
+    }
+
+    private func isSignedInDiaryVisible() -> Bool {
+        let calories = app.descendants(matching: .any)[Identifier.calories]
+        let calendar = app.descendants(matching: .any)[Identifier.calendar]
+        return calories.exists
+            && calories.frame.width > 0
+            && calories.frame.height > 0
+            && calendar.exists
+            && calendar.isHittable
     }
 
     private func isTodaySelected() -> Bool {
@@ -1720,22 +1809,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let digits = trimmed.filter { ("0" ... "9").contains($0) }
         guard !digits.isEmpty else { return nil }
         return Int(digits)
-    }
-
-    private func fetchCount() -> Int? {
-        let marker = app.descendants(matching: .any)[Identifier.fetchCount]
-        guard marker.exists else { return nil }
-        let raw = ((marker.value as? String) ?? marker.label)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return Int(raw)
-    }
-
-    private func waitForFetchCount(atLeast minimum: Int) -> Bool {
-        CalCoE2E.waitUntil(timeout: Timeout.long) { (self.fetchCount() ?? -1) >= minimum }
-    }
-
-    private func waitForFetchCount(greaterThan previous: Int) -> Bool {
-        CalCoE2E.waitUntil(timeout: Timeout.long) { (self.fetchCount() ?? -1) > previous }
     }
 
     private func waitForSummary(logged: Int, remaining: Int, goal: Int) -> Bool {
@@ -1852,7 +1925,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func assertCreatedBatchLogs(_ state: FixtureState, day: String) {
-        let expectedIDs = ["batch-log-9", "batch-log-11"]
+        let expectedIDs = ["batch-log-9", "batch-log-10"]
         for identifier in expectedIDs {
             XCTAssertTrue(
                 state.logs.contains { $0.id == identifier },
@@ -1934,13 +2007,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let value = (field.value as? String ?? field.label)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? nil : value
-    }
-
-    private func requireVisibleFetchCount(_ message: String) throws -> Int {
-        guard waitForDiaryCounterVisible(), let count = fetchCount(), count >= 0 else {
-            throw HarnessError(description: message)
-        }
-        return count
     }
 
     private func revealDiaryTopControl(_ identifier: String) -> Bool {
@@ -2121,7 +2187,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func assertMacroModePercent() -> Bool {
-        _ = waitForDiaryCounterVisible()
+        _ = waitForDiarySummaryVisible()
         let menu = app.descendants(matching: .any)[Identifier.macroMode]
         guard menu.exists, menu.label.localizedCaseInsensitiveContains("Percent") else {
             return false
@@ -2370,7 +2436,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let state: FixtureState
         let day: String
         let calendarLabel: String
-        let fetches: Int
+        let logsGetCommits: Int
     }
 
     private struct FanoutLibraryCounters: Decodable, Equatable {
@@ -2401,11 +2467,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try selectFanoutGramUnit()
         assertFanoutBreakfastSelection("Meals")
 
-        // The existing fixture previews 200 kcal, but its generic POST handler
-        // authoritatively persists 100 kcal for this default 100 g quantity.
-        // Do not conflate the preview with the returned server log nutrition.
-        let nutrients = [("Calories", "200.00", "kcal"), ("Protein", "2.00", "g"),
-                         ("Carbohydrates", "40.00", "g"), ("Fat", "1.00", "g")]
+        // The fixture meal preview and its persisted readback now agree at the
+        // default 100 g quantity. Keep asserting the authoritative saved row
+        // separately after submission.
+        let nutrients = [("Calories", "100.00", "kcal"), ("Protein", "1.00", "g"),
+                         ("Carbohydrates", "20.00", "g"), ("Fat", "0.50", "g")]
         func previewVisible() -> Bool {
             nutrients.allSatisfy { nutrient in
                 [nutrient.0, nutrient.1, nutrient.2].allSatisfy { label in
@@ -2521,8 +2587,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             !self.app.descendants(matching: .any)[Identifier.settingsSheet].exists
         })
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
-        let fetches = try requireVisibleFetchCount("Missing pre-mutation Diary fetch count.")
         let state = try fixtureState()
+        let logsGetCommits = try XCTUnwrap(state.logsGetCommits, "Missing pre-mutation logs GET count.")
         XCTAssertEqual(state.logCount, 8)
         XCTAssertEqual(state.logs.count, 8)
         XCTAssertEqual(state.logPostAttempts, 0)
@@ -2532,7 +2598,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let calendarLabel = app.descendants(matching: .any)[Identifier.calendar].label
         XCTAssertFalse(calendarLabel.isEmpty)
         XCTAssertFalse(isTodaySelected())
-        return FanoutBaseline(state: state, day: day, calendarLabel: calendarLabel, fetches: fetches)
+        return FanoutBaseline(state: state, day: day, calendarLabel: calendarLabel, logsGetCommits: logsGetCommits)
     }
 
     private func openHistoricalFanoutSearch() throws {
@@ -2553,16 +2619,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func assertHistoricalFanout(_ baseline: FanoutBaseline, addedCalories: Int) throws {
-        XCTAssertTrue(app.descendants(matching: .any)[Identifier.nativeMarker]
-            .waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            self.app.descendants(matching: .any)[Identifier.calories].exists
+                && self.app.descendants(matching: .any)[Identifier.calendar].exists
+        })
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         XCTAssertTrue(waitForSummary(logged: 800 + addedCalories,
                                      remaining: 1200 - addedCalories, goal: 2000))
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, baseline.calendarLabel)
         XCTAssertTrue(assertMacroModePercent(), "The mutation reset Percent macro mode.")
-        let count = try requireVisibleFetchCount("Missing post-mutation Diary fetch count.")
-        XCTAssertEqual(count, baseline.fetches + 1, "External mutation must refresh Diary exactly once.")
         let after = try fixtureState()
+        XCTAssertEqual(try XCTUnwrap(after.logsGetCommits), baseline.logsGetCommits + 1,
+                       "External mutation must refresh Diary exactly once.")
+        XCTAssertEqual(try XCTUnwrap(after.logsGetInFlight), 0,
+                       "A logs GET is still parked after the external mutation.")
+
         XCTAssertEqual(after.logPostAttempts, baseline.state.logPostAttempts + 1,
                        "One external log submission must issue exactly one POST.")
         XCTAssertEqual(after.logCount, baseline.state.logCount + 1,
@@ -2590,20 +2661,24 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let row = try revealFanoutControl("diary.log.\(log.id)", marker: Identifier.calories)
         XCTAssertTrue(row.exists && row.isHittable, "The authoritative new row is missing.")
         try assertFanoutSettingsPreserved(baseline, addedCalories: addedCalories,
-                                          expectedFetches: baseline.fetches + 1, state: after)
+                                          expectedLogsGetCommits: baseline.logsGetCommits + 1, state: after)
     }
 
     private func assertHistoricalMetadataUnchanged(_ baseline: FanoutBaseline) throws {
-        XCTAssertTrue(app.descendants(matching: .any)[Identifier.nativeMarker]
-            .waitForExistence(timeout: Timeout.long), "Metadata Save did not return to the QA Diary.")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            self.isSignedInDiaryVisible()
+        }, "Metadata Save did not return to the QA Diary.")
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar), "Historical calendar is unreachable.")
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000),
                       "Metadata Save changed the historical 800/1200/2000 summary.")
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, baseline.calendarLabel,
                        "Metadata Save changed the selected historical date.")
         XCTAssertTrue(assertMacroModePercent(), "Metadata Save reset Percent mode.")
-        XCTAssertEqual(try requireVisibleFetchCount("Missing metadata return fetch count."), baseline.fetches,
+        let metadataAfter = try fixtureState()
+        XCTAssertEqual(try XCTUnwrap(metadataAfter.logsGetCommits), baseline.logsGetCommits,
                        "A metadata-only Save must not refresh Diary.")
+        XCTAssertEqual(try XCTUnwrap(metadataAfter.logsGetInFlight), 0,
+                       "A logs GET is still parked after metadata Save.")
         let after = try fixtureState()
         XCTAssertEqual(after.logPostAttempts, baseline.state.logPostAttempts,
                        "Metadata Save must issue zero log POSTs.")
@@ -2622,11 +2697,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs),
                        "Metadata Save did not retain all eight rendered historical rows.")
         try assertFanoutSettingsPreserved(baseline, addedCalories: 0,
-                                          expectedFetches: baseline.fetches, state: after)
+                                          expectedLogsGetCommits: baseline.logsGetCommits, state: after)
     }
 
     private func assertFanoutSettingsPreserved(
-        _ baseline: FanoutBaseline, addedCalories: Int, expectedFetches: Int, state: FixtureState,
+        _ baseline: FanoutBaseline, addedCalories: Int, expectedLogsGetCommits: Int, state: FixtureState,
     ) throws {
         XCTAssertTrue(revealDiaryTopControl(Identifier.manageSlots))
         XCTAssertTrue(tap(Identifier.manageSlots))
@@ -2660,8 +2735,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         XCTAssertTrue(waitForSummary(logged: 800 + addedCalories,
                                      remaining: 1200 - addedCalories, goal: 2000))
-        XCTAssertEqual(try requireVisibleFetchCount("Missing final Diary fetch count."), expectedFetches,
+        let settingsState = try fixtureState()
+        XCTAssertEqual(try XCTUnwrap(settingsState.logsGetCommits), expectedLogsGetCommits,
                        "Inspecting persisted Settings changed the expected Diary fetch count.")
+        XCTAssertEqual(try XCTUnwrap(settingsState.logsGetInFlight), 0,
+                       "A logs GET is still parked after inspecting Settings.")
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, baseline.calendarLabel)
         XCTAssertTrue(assertMacroModePercent())
         XCTAssertEqual(try fixtureState().canonical, state.canonical,
@@ -2979,8 +3057,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "settings.sheet was not dismissed.",
         )
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.nativeMarker]
-                .waitForExistence(timeout: Timeout.normal),
+            CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                self.isSignedInDiaryVisible()
+            },
             "The native Diary did not return after Settings.",
         )
     }
@@ -3034,7 +3113,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
 
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.nativeMarker].exists,
+            isSignedInDiaryVisible(),
             "The native screen marker is missing; the QA host is not active.",
         )
         XCTAssertTrue(isTodaySelected(), "Today was not the selected date at baseline.")
@@ -3080,7 +3159,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "The 401 did not return the app to the durable root login.")
         XCTAssertTrue(app.textFields["auth.login.username"].exists,
                       "The durable login username field is missing.")
-        XCTAssertFalse(app.descendants(matching: .any)[Identifier.nativeMarker].exists,
+        XCTAssertFalse(isSignedInDiaryVisible(),
                        "The native diary survived the expired session.")
 
         try signInFixture()
@@ -3088,8 +3167,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(CalCoE2E.waitForLoadedDiary(in: app, timeout: Timeout.long),
                       "Same-account relogin did not reach the diary.")
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.nativeMarker]
-                .waitForExistence(timeout: Timeout.normal),
+            CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                self.isSignedInDiaryVisible()
+            },
             "The native diary marker is absent after relogin.",
         )
         CalCoE2E.dismissSavePasswordPrompt(in: app)
@@ -3238,13 +3318,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000),
                       "The historical day did not settle at 800 / 1200 / 2000.")
+        XCTAssertTrue(
+            waitForDiarySummaryVisible(),
+            "The historical diary summary was not visible before Food detail.",
+        )
         let historicalDay = Self.isoDay(historicalDayDate(fromFixtureToday: baseline.today))
-        XCTAssertTrue(waitForDiaryCounterVisible(),
-                      "The pre-write fetch counter was not visible on the historical Diary.")
-        guard let prewriteCount = fetchCount() else {
-            XCTFail("The pre-write fetch counter was not readable.")
-            return
-        }
+        let preWriteState = try fixtureState()
 
         guard let addFood = scrollToElement(
             Identifier.addFoodBreakfast, marker: Identifier.calories, direction: .upward,
@@ -3330,13 +3409,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The first Back did not return to the visible Search screen.")
         XCTAssertTrue(app.textFields["search.field"].isHittable,
                       "Search is not genuinely on top after the first Back.")
-        XCTAssertFalse(app.descendants(matching: .any)[Identifier.nativeMarker].isHittable,
+        XCTAssertFalse(isSignedInDiaryVisible(),
                        "A hidden Diary was reported while Search was still on top.")
         try tapSemanticBack()
 
-        let returnedMarker = app.descendants(matching: .any)[Identifier.nativeMarker]
-        XCTAssertTrue(returnedMarker.waitForExistence(timeout: Timeout.long),
-                      "The second Back did not return to the native Diary.")
+        let returnedMarker = app.descendants(matching: .any)[Identifier.calories]
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            self.isSignedInDiaryVisible()
+        }, "The second Back did not return to the native Diary.")
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
                       "The returned historical calendar is unreachable.")
         XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
@@ -3344,13 +3424,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertFalse(isTodaySelected(), "Log changed the selected day to Today.")
         XCTAssertTrue(waitForSummary(logged: 950, remaining: 1050, goal: 2000),
                       "The Diary did not reconcile the 150 kcal log.")
-        XCTAssertTrue(waitForDiaryCounterVisible(),
-                      "The post-write fetch counter was not visible on the Diary.")
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            self.fetchCount() == prewriteCount + 1
-        }, "The authoritative refresh did not add exactly one fetch.")
-        XCTAssertEqual(try XCTUnwrap(fetchCount()), prewriteCount + 1,
-                       "The final fetch count is not exactly one above the pre-write count.")
+        let postWriteState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(postWriteState.logsGetAttempts), try XCTUnwrap(preWriteState.logsGetAttempts) + 1,
+            "The explicit Log refresh must trigger exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(postWriteState.logsGetCommits), try XCTUnwrap(preWriteState.logsGetCommits) + 1,
+            "The explicit Log refresh must complete exactly one logs GET.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(postWriteState.logsGetInFlight), 0,
+            "A logs GET is still parked after the explicit Log.",
+        )
         captureDiarySummaryVisual("diary-after-food-detail-log")
     }
 
@@ -4077,7 +4163,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.nativeMarker].exists,
+            isSignedInDiaryVisible(),
             "The native diary marker is missing.",
         )
         XCTAssertTrue(
@@ -4119,7 +4205,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Cancel did not dismiss the date-picker sheet.",
         )
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.nativeMarker].exists,
+            isSignedInDiaryVisible(),
             "Cancel did not return the native Diary.",
         )
         XCTAssertTrue(isTodaySelected(), "Cancel changed the selected date.")
@@ -4153,7 +4239,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Done did not dismiss the date-picker sheet.",
         )
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.nativeMarker].exists,
+            isSignedInDiaryVisible(),
             "Done did not return the native Diary.",
         )
         XCTAssertTrue(isTodaySelected(), "Done changed the selected date.")
@@ -4263,8 +4349,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try XCTUnwrap(backs.count == 1 ? backs.first : nil).tap()
 
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.nativeMarker]
-                .waitForExistence(timeout: Timeout.long),
+            CalCoE2E.waitUntil(timeout: Timeout.long) {
+                self.isSignedInDiaryVisible()
+            },
             "Back did not restore the native Diary.",
         )
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
