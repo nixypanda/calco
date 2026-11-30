@@ -9,27 +9,57 @@ struct NutritionTableRow: Identifiable {
 
 struct NutritionTable: View {
     let rows: [NutritionTableRow]
+    var accessibilityScope: String?
 
     var body: some View {
+        if let accessibilityScope {
+            table(scope: accessibilityScope)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(accessibilityScope)
+        } else {
+            table(scope: nil)
+        }
+    }
+
+    private func table(scope: String?) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
             ForEach(rows) { row in
-                GridRow(alignment: .firstTextBaseline) {
-                    Text(row.name)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(DisplayNumberFormat.decimal(row.amount, fixed: true))
-                        .monospacedDigit()
-                        .fixedSize()
-                        .gridColumnAlignment(.trailing)
-                        .foregroundStyle(.secondary)
-                    Text(row.unit)
-                        .fixedSize()
-                        .gridColumnAlignment(.leading)
-                        .foregroundStyle(.secondary)
+                if let scope {
+                    cells(row, prefix: "\(scope).\(row.id)")
+                } else {
+                    cells(row, prefix: nil)
+                        .accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func cells(_ row: NutritionTableRow, prefix: String?) -> some View {
+        GridRow(alignment: .firstTextBaseline) {
+            identified(Text(row.name), by: prefix.map { "\($0).name" })
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            identified(
+                Text(DisplayNumberFormat.decimal(row.amount, fixed: true)).monospacedDigit(),
+                by: prefix.map { "\($0).amount" },
+            )
+            .fixedSize()
+            .gridColumnAlignment(.trailing)
+            .foregroundStyle(.secondary)
+            identified(Text(row.unit), by: prefix.map { "\($0).unit" })
+                .fixedSize()
+                .gridColumnAlignment(.leading)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func identified(_ content: some View, by identifier: String?) -> some View {
+        if let identifier {
+            content.accessibilityIdentifier(identifier)
+        } else {
+            content
+        }
     }
 }

@@ -2,6 +2,11 @@
 
 These are follow-ups, not changes made by the comment cleanup.
 
+Unless noted, simulator and unit-test results below are from a working tree
+based on `02139207`, not an unmodified commit. Local commit `04da1267` contains
+the three checked build/test fixes; that exact revision passed 47 script tests,
+35 fixture tests, and the audited E2E build, not a fresh UI suite run.
+
 ## App
 
 - [x] [`DiaryDay`](Page/Diary/DiaryDay.swift): Replace the unstructured task that shields the diary read from SwiftUI’s `.refreshable` cancellation. Keep the refresh indicator tied to completion and still cancel stale reads on date or session changes. Fixture hold now releases internally with exact-one parked GET / commit / fetch-marker proof; the independent `testNativeDiaryInitialRenderExactSummaryAndControls` passes on iPhone 13 mini and iPad mini. Both hidden AX markers are gone; one real coordinate-based pull remains deliberately (no reliable semantic refresh action). See the build/test item.
@@ -18,10 +23,179 @@ These are follow-ups, not changes made by the comment cleanup.
 
 ## Build and tests
 
-- [ ] [`dev_simulator.py`](scripts/dev_simulator.py): Replace the per-build macro validation bypass with a supported approval workflow if one is available. Until then, keep the reviewed package graph and resolved-file enforcement paired.
+- [ ] [`dev_simulator.py`](scripts/dev_simulator.py): Replace the per-build macro validation bypass with a supported approval workflow if one is available. Until then, keep the reviewed package graph and resolved-file enforcement paired. No supported unattended approval workflow remains, so the bypass stays. The audited exact-v3 pin check now fails closed on schema drift, duplicate/malformed pins, or a changed identity/version/revision/kind/location, and is still paired with resolved-file-only resolution; it does not approve macros.
 - [x] [`AppRootTests`](Tests/AppRootTests.swift) and [`LibraryTests`](Tests/LibraryTests.swift): Remove hardcoded Meals stack IDs and synthetic intermediate delete state if the real transitions can be asserted without weakening TestStore exhaustivity. Verified on the HEAD `02139207` working tree: 253 independent unit tests pass on each macOS and iOS Simulator destination, and the reviewer confirms exhaustivity is intact (Meals detail ID comes from the peeked stack element ID; delete/dismissal is driven through real transitions in a separate store instead of a synthetic intermediate state).
 - [x] [`DiaryDay`](Page/Diary/DiaryDay.swift) and [`CalCoCriticalJourneysUITests`](UITests/CalCoCriticalJourneysUITests.swift): Replace the 1×1 accessibility markers and coordinate-based pull-refresh proof where reliable semantic controls exist. Preserve proof that a real read starts, stays pending, and settles. Implemented under that explicit condition: both hidden AX markers are gone. Targeted frozen working-tree checks based on HEAD (not a full green suite), each passing on iPhone 13 mini and iPad mini: initial genuine pull (`finalmarker`), Meals +1 (`backreadiness`), metadata +0 with single Save (`single-save`), and preferences (`finalmarker`). One real native pull gesture is deliberately retained: no reliable semantic refresh action exists, so it is not replaced with a toolbar control. Earlier hold-expiry / one-extra-GET failure notes are superseded.
-- [ ] [`CalCoCriticalJourneysUITests`](UITests/CalCoCriticalJourneysUITests.swift): Replace coordinate taps on meal-slot switches and geometry or label guesses for nutrient rows and dialogs with unique semantic targets where possible. Cover compact popovers, duplicate accessibility elements, and floating tab bars without weakening assertions.
-- [ ] [`CalCoCriticalJourneysUITests`](UITests/CalCoCriticalJourneysUITests.swift): Simplify screenshot readiness and text entry when XCUITest offers reliable APIs. Remove synchronous polling fallbacks, stale window-query workarounds, and delete-by-character-count only when their replacements work across supported platforms.
+- [ ] [`CalCoCriticalJourneysUITests`](UITests/CalCoCriticalJourneysUITests.swift): Replace coordinate taps on meal-slot switches and geometry or label guesses for nutrient rows and dialogs with unique semantic targets where possible. Cover compact popovers, duplicate accessibility elements, and floating tab bars without weakening assertions. Independent rebuild3: both previously failing iPad Library Save journeys now pass on iPad mini and iPhone 13 mini with a single Save and authoritative assertions (supersedes the earlier still-failing note). Item stays unchecked: the combined full-row meal-slot switch semantic tap did not toggle on either iPhone or iPad, `NutritionTable`'s combined rows do not reliably expose row IDs in Meals, and some Library confirmations still need the scoped container/title fallback; Diary delete is distinct and already has a stable confirm action. Compact popover and floating-tab coverage also remains, so semantic-selector success is not claimed.
+- [ ] [`CalCoCriticalJourneysUITests`](UITests/CalCoCriticalJourneysUITests.swift): Simplify screenshot readiness and text entry when XCUITest offers reliable APIs. Remove synchronous polling fallbacks, stale window-query workarounds, and delete-by-character-count only when their replacements work across supported platforms. The `diary-today-initial` PNG was exported on iPhone 13 mini and iPad mini. Select All plus one software Delete passed Library CRUD in isolated runs on both devices. An isolated iPad Meals probe also passed exact numeric and alphabetic clear/retype after scrolling the focused field above the keyboard. The integrated conditional scroll needs its own run; the probe did not cover Save or full Meals CRUD, which still has a separate keyboard Done failure. macOS UI is deferred and synchronous polling is retained.
 - [x] [`CalCoCriticalJourneysUITests`](UITests/CalCoCriticalJourneysUITests.swift) and [`NativeCompletionQAMockServer`](UITests/NativeCompletionQAMockServer.py): Make batch fixture IDs independent of the changing collection length and make meal preview and persisted nutrition agree. Keep tests asserting the authoritative saved rows. Verified on the HEAD `02139207` working tree: 33 fixture tests pass, and batch/retry/meal authoritative-row journeys pass on both iPhone 13 mini and iPad mini. Fixture meal preview and persisted readback agree, and assertions still use the authoritative saved rows.
-- [ ] [`CalCoSmokeUITests`](UITests/CalCoSmokeUITests.swift): Replace the pasteboard, gesture retry, and paste-prompt sequence if a private native credential-entry path becomes available. Keep credentials out of typing logs, screenshots, attachments, and pasteboard readback.
+- [ ] [`CalCoSmokeUITests`](UITests/CalCoSmokeUITests.swift): Replace the pasteboard, gesture retry, and paste-prompt sequence if a private native credential-entry path becomes available. Keep credentials out of typing logs, screenshots, attachments, and pasteboard readback. No private native credential-entry path is available; credential entry is unchanged.
+
+### Pending simulator verification
+
+The audited E2E build from `04da1267` with UITest blob
+`c44f0b921539cd14eb9be4502da9495de95ae944` succeeded. The iPad mini run
+(`ipad-focused.xcresult` under `calco-direct.xog6Ln` in the OpenCode temp
+directory) never reached `testFocusedMealsEditMenuClearBothKeyboardTypes`:
+XCTest could not connect to `com.apple.instruments.deviceservice.lockdown`
+and reported “The test runner hung before establishing connection.” This
+is a runner failure, not a result for the text-clearing assertions. No
+iPhone retry or nutrient-cell run followed.
+
+The follow-up text change routes ordinary iOS replacements through the same
+edit-menu clear helper rather than Command-A. The focused test also checks
+replacement values that differ from the originals. This is newer than the
+iPad attempt above and still needs device acceptance; secure fields do not
+use this helper.
+
+The first leaf-ID prototype dropped some layout assertions. A revised
+isolated candidate (`calco-nutrient-strict/nutrient-selectors.patch` in the
+OpenCode temp directory) scopes the IDs to Library custom-food detail and
+requires 12 unique visible text leaves, exact labels and values, the existing
+column order, spacing and overlap checks, and distinct row bands. It leaves
+the other `NutritionTable` callers on their existing accessibility behavior.
+The audited arm64 E2E build passed (UITest blob
+`715870ee9e3b1182ff84e2dcaf6287c478f9da2d`); the matching test products and
+fixture-only `runner/run.xctestrun` are saved alongside the patch. The
+candidate is not integrated: `testLibraryCustomFoodEditDeleteMetadataOnly`
+must still pass on both simulators before the fallback can be replaced.
+
+### Handoff follow-up
+
+On Xcode 26.6 (`17F113`), the working tree based on `04da1267` passed
+58 script tests and 35 synthetic-fixture tests. The exact-v3 pin audit
+accepted the checked-in lockfile (`f05bc32ab9423f5a0369c0cfca883c3bb2e29e6d`);
+script tests verified fail-closed behavior and that the bypass and
+resolved-file-only flags are paired. `xcodebuild -help` and Apple's
+[CI package guidance](https://developer.apple.com/documentation/xcode/building-swift-packages-or-apps-that-use-them-in-continuous-integration-workflows)
+did not identify a supported unattended macro-approval replacement. The
+README's direct-build example now uses a clean Apple toolchain environment.
+
+Artifacts are relative to `${TMPDIR%/}/opencode/calco-handoff.mMTuy2`
+unless otherwise noted.
+
+| Destination and check | Source | Result and evidence |
+| --- | --- | --- |
+| iOS Simulator arm64 E2E build-for-testing, fresh Derived Data | Text snapshot, UITest blob `66f1e4985242cb5614666bb0f257c9a84aa2e959` | **Built**, `ios-build.log` |
+| iPhone 13 mini, iOS 26.5, `testLibraryCustomFoodEditDeleteMetadataOnly` | Isolated nutrient snapshot, UITest blob `715870ee9e3b1182ff84e2dcaf6287c478f9da2d` | Fixture health passed; **blocked before assertions**, `iphone-nutrient.xcresult` and `iphone-nutrient.log` |
+| iPhone 13 mini, iOS 26.5, `CalCoTests` only | Fresh build of the text snapshot above | **Blocked before assertions**, `iphone-units.xcresult` and `iphone-units.log` |
+| macOS arm64 Debug, `CalCoTests` only, fresh Derived Data | Current working tree, including existing experiments | **253 passed**, `macos-units.xcresult` and `macos-units.log` |
+| macOS arm64 Test, `CalCoTests` only, saved result | Text snapshot above | **253 passed**, sibling `calco-text-replacement.BHIXhX/macos-unit.xcresult` |
+
+The working-tree macOS run included `MealForm.swift` blob
+`c104fce0c2b2228ca94d556d41a70505ae94022e` and `NutritionTable.swift` blob
+`1bd448b3600261b72b00013ee4edfa64ae48746f`; the text snapshot used the
+committed versions of both files.
+
+Both iPhone attempts reproduced the earlier iPad connection error
+(`com.apple.instruments.deviceservice.lockdown`; “The test runner hung
+before establishing connection”). Read-only host logs from the iPhone and
+iPad attempts (`dtservicehub-amfi.log` and `ipad-dtservicehub-amfi.log`)
+confirm that macOS 27.2.1 (`26B131`) rejects Xcode 26.6's `DTServiceHub`:
+“disallowed without correct `com.apple.private.amfi.version-restriction`
+entitlement version.” This matches a
+[reported Xcode/macOS compatibility failure](https://github.com/callstack/agent-device/issues/3449).
+[Apple's support matrix](https://developer.apple.com/xcode/system-requirements/)
+lists Xcode 26.6 for macOS 26.x only. No compatible alternate Xcode was
+found locally. Resume with Xcode 27.2 on this host or the pinned Xcode 26.6
+on a supported macOS 26.x host, with the two required simulators. Rebuild
+the identified snapshots with the selected toolchain. No additional iPad retry
+was made. The latest text UI tests and
+`diary-today-initial` export did not run on either mini; the isolated
+nutrient test did not run on iPad or reach assertions on iPhone. The
+nutrient patch was not merged. Switch and dialog fallbacks, macOS screenshot
+polling, and the unverified `MealForm.swift` experiment were left unchanged.
+A macOS unit pass is not verification of the iOS keyboard experiment.
+
+Apple's public XCUIAutomation API does not document a credential-entry
+replacement with the required logging and capture guarantees. The guarded
+paste path was left unchanged; no credentialed or macOS UI tests ran.
+All four checklist items remain open.
+
+### Xcode 27.2 recheck
+
+Xcode 27.2 (`27B52`) passed first-launch checks on macOS 27.2.1, and both
+required iOS 26.5 simulators booted normally. Xcode 27.2 successfully ran
+`WindowTypedNavigationTests/testSelectTabResetsDestinationStackAndPresentation`
+on the iPhone 13 mini using the saved Xcode 26.6 text-snapshot products
+(`calco-xcode27-runner.MjDQIZ/iphone-runner-probe.xcresult`, under the OpenCode
+temp directory). This verifies runner startup, not UI acceptance.
+
+A fresh build with Xcode 27.2 stopped at the resolved-file gate before
+compiling. Its Swift 6.4 manifests select `swift-issue-reporting` instead
+of `xctest-dynamic-overlay`. An isolated resolution-only probe replaced
+that pin with `swift-issue-reporting` 2.1.2 at
+`b23bb4493c439d3e05152bc167014235ba3d47fc`; all other pin tuples were
+unchanged (`calco-xcode27-text.AA9Okl/resolve-probe.log`, under the OpenCode
+temp directory). The project lockfile and macro audit are unchanged. A
+fresh Xcode 27.2 build needs a reviewed dependency migration; the existing
+26.6 products can be tested without relaxing the audit.
+An isolated build with the newly resolved file and macro validation enabled
+reached Xcode's “must be enabled” errors for the five existing package macros
+(`validation-on-probe.log` alongside `resolve-probe.log`). No trust settings
+were changed, and no bypass was run against the new graph.
+
+Xcode 27.2 executed the saved Xcode 26.6 UI products against the synthetic
+fixture on both iOS 26.5 minis. Results below are under
+`calco-xcode27-runner.MjDQIZ`:
+
+| Snapshot | Check | iPhone 13 mini | iPad mini (A17 Pro) |
+| --- | --- | --- | --- |
+| Text `66f1e4985242cb5614666bb0f257c9a84aa2e959` | `CalCoTests` only | 253 passed; `iphone-units.xcresult` | 253 passed; `ipad-units.xcresult` |
+| Text `66f1e4985242cb5614666bb0f257c9a84aa2e959` | `testNativeDiaryInitialRenderExactSummaryAndControls` | Passed; `iphone-diary/diary-today-initial.png` | Passed; `ipad-diary/diary-today-initial.png` |
+| Text `66f1e4985242cb5614666bb0f257c9a84aa2e959` | `testLibraryCustomFoodEditDeleteMetadataOnly` | Passed | Passed |
+| Text `66f1e4985242cb5614666bb0f257c9a84aa2e959` | `testFocusedMealsEditMenuClearBothKeyboardTypes` | Failed: full-container swipes did not reveal the focused numeric field above the keyboard | Failed: long press could not hit the focused numeric field |
+| Strict nutrient `715870ee9e3b1182ff84e2dcaf6287c478f9da2d` | `testLibraryCustomFoodEditDeleteMetadataOnly` | Passed | Passed |
+
+See `iphone-text.xcresult`, `ipad-text.xcresult`, `iphone-nutrient.xcresult`,
+and `ipad-nutrient.xcresult` and their adjacent logs. Both exported images
+were verified as PNGs. The text failures happened before the Meals edit-menu
+selection; the passing Library flow does not establish Meals coverage.
+The nutrient candidate passed in isolation only. Port only its nutrient
+changes and rerun the combined build once a fresh build is available.
+The separate Meals Done failure, switch/dialog fallbacks, and macOS
+screenshot polling were not changed by these runs.
+
+### Xcode 27.2 migration and combined candidate
+
+`Package.resolved` and `AUDITED_PINS` now select the Swift 6.4 graph
+described above. The regression suite rejects the old issue-reporting
+pin rather than treating either graph as interchangeable. A fresh audited
+arm64 iOS E2E build passed (`calco-x27-combined.Vfu6oD/ios-build.log`),
+and a fresh macOS Debug build and unit-only run passed all 253 tests
+(`calco-x27-macos.7NRqmq/macos-units.xcresult`). The validation-on probe
+and Xcode 27.2 help still expose no supported unattended approval
+replacement. Device Hub’s secure keyboard mode is not a public
+XCUITest password-entry API; the guarded credential path is unchanged.
+
+The previously isolated nutrient changes now live in the working tree,
+scoped to Library custom-food detail. The combined test candidate moves
+the Meals form by dragging inside the visible area above the keyboard,
+not by swiping the form’s full frame. The first focused run passed on
+iPad and reached both numeric replacements on iPhone before failing
+to reach the name field (`calco-x27-combined.Vfu6oD/focused/`).
+
+**Final combined run:** The iPhone 13 mini and iPad mini each passed all
+253 native unit tests and four targeted UI tests, with no failures or
+skips. Both ran iOS 26.5 with the Xcode 27.2 E2E build and the synthetic
+loopback fixture. UITest blob: `d95ff10e577333b924c68255ec57880ec107b247`.
+The numeric field serves as the scroll anchor when SwiftUI has unloaded
+the name field; the focused test passed twice on each device.
+
+- `testFocusedMealsEditMenuClearBothKeyboardTypes` verified clear,
+  different replacement values, and no persisted writes.
+- `testLibraryCustomFoodEditDeleteMetadataOnly` verified integrated
+  nutrient leaf IDs, exact values and layout, and Library CRUD.
+- `testNativeDiaryInitialRenderExactSummaryAndControls` verified genuine
+  pull-to-refresh and exported `diary-today-initial` on both devices.
+- `testNativeDiarySettingsPreferencesWritebackKeepsHistoryAndHidesEmptyTodaySections`
+  verified the existing switch path without removing its fallback.
+
+Result bundles, logs and PNGs are under
+`${TMPDIR%/}/opencode/calco-x27-combined.Vfu6oD/final/`. The audited
+rebuild log is `focused-v3-build.log` in the parent directory.
+The working tree also passed 59 script tests, 35 fixture tests, SwiftFormat
+and SwiftLint. This completes the iOS text/screenshot and Library nutrient
+portions. The broader checklist items stay open for macOS UI, the separate
+full Meals keyboard Done issue, and any verified replacements for the
+remaining switch/dialog fallbacks. No macOS UI or credentialed tests ran.

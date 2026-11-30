@@ -141,6 +141,26 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             }
             let attachment = XCTAttachment(screenshot: image)
         #else
+            // Fail fast: an unready screenshot must never be attached. The
+            // macOS frontmost/window proof is left untouched (Mac UI deferred).
+            guard app.wait(for: .runningForeground, timeout: Timeout.short) else {
+                XCTFail("CalCo was not foreground for \(name); no screenshot was attached.")
+                return
+            }
+            // App-visible readiness, read once instead of re-querying a proxy.
+            // This only gates capture; the explicit layout checks in the
+            // summary/report capture helpers remain in force.
+            let hasVisibleWindow = app.windows.allElementsBoundByIndex.contains { window in
+                guard window.exists else { return false }
+                let frame = window.frame
+                return frame.width > 0 && frame.height > 0
+                    && frame.intersection(app.frame).width > 0
+                    && frame.intersection(app.frame).height > 0
+            }
+            guard hasVisibleWindow else {
+                XCTFail("CalCo had no visible app window for \(name); no screenshot was attached.")
+                return
+            }
             let attachment = XCTAttachment(screenshot: app.screenshot())
         #endif
         attachment.name = name
@@ -1468,20 +1488,146 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return created
     }
 
-    private func replaceFieldText(_ field: XCUIElement, with value: String) -> Bool {
+    private func focusTextField(_ field: XCUIElement) {
         #if os(iOS)
             field.tap()
-            guard let rendered = field.value as? String else { return false }
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
-                                  count: rendered.count))
-            let cleared = field.value as? String ?? ""
-            guard cleared.isEmpty || cleared == field.placeholderValue else { return false }
         #else
             field.click()
+        #endif
+    }
+
+    /// Drag inside the exposed form, not over the keyboard. Full-frame
+    /// XCUIElement swipes can start below the keyboard's top edge.
+    private func revealFieldAboveKeyboard(
+        _ field: XCUIElement,
+        scrollAnchor: XCUIElement? = nil,
+    ) -> Bool {
+        let keyboard = app.keyboards.firstMatch
+        _ = keyboard.waitForExistence(timeout: 2)
+        func ready(in viewport: CGRect) -> Bool {
+            guard field.exists else { return false }
+            let frame = field.frame
+            return !frame.isEmpty && viewport.contains(frame) && field.isHittable
+        }
+        let appFrame = app.frame
+        let keyboardTop = keyboard.exists ? keyboard.frame.minY : appFrame.maxY
+        let nav = app.navigationBars.firstMatch
+        let top = nav.exists ? max(appFrame.minY, nav.frame.maxY) : appFrame.minY
+        let bottom = keyboardTop - (keyboard.exists ? 56 : 0)
+        let exposed = CGRect(x: appFrame.minX, y: top, width: appFrame.width, height: bottom - top)
+        if ready(in: exposed) {
+            return true
+        }
+        let anchor = scrollAnchor ?? field
+        guard let form = scrollContainer(marker: anchor.identifier) else {
+            XCTFail("No scroll container for focused field \(field.identifier).")
+            return false
+        }
+        let viewport = form.frame.intersection(exposed)
+        guard !viewport.isEmpty, viewport.height >= 80 else {
+            XCTFail("No exposed scroll area for focused field \(field.identifier): \(viewport).")
+            return false
+        }
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func at(_ verticalPosition: CGFloat) -> XCUICoordinate {
+            origin.withOffset(CGVector(dx: viewport.midX - appFrame.minX, dy: verticalPosition - appFrame.minY))
+        }
+        for _ in 0 ..< 6 {
+            if ready(in: viewport) {
+                return true
+            }
+            // The form can unload its top rows; an explicit anchor means
+            // the target is above the currently visible section.
+            let towardBottom = field.exists ? field.frame.midY >= viewport.midY : scrollAnchor == nil
+            let upper = at(viewport.minY + 20)
+            let lower = at(viewport.maxY - 20)
+            let start = towardBottom ? lower : upper
+            let end = towardBottom ? upper : lower
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
+        }
+        if ready(in: viewport) {
+            return true
+        }
+        let state = field.exists ? "frame=\(field.frame), hittable=\(field.isHittable)" : "not rendered"
+        XCTFail("Field \(field.identifier) was not revealed above the keyboard: \(state), viewport=\(viewport).")
+        return false
+    }
+
+    /// Public iOS edit-menu Select All, independently verified on iPhone and
+    /// iPad by the Library CRUD journey. Focus + long press, tap the uniquely
+    /// hittable actual "Select All" edit-menu item, then one software
+    /// text-input Delete and an exact empty/placeholder check. The macOS
+    /// branch and the credential path are untouched.
+    private func clearFieldText(_ field: XCUIElement) -> Bool {
+        guard field.elementType != .secureTextField else {
+            XCTFail("Fixture text helpers must not operate on secure fields.")
+            return false
+        }
+        focusTextField(field)
+        #if os(iOS)
+            let existing = field.value as? String ?? ""
+            // XCTest can report the placeholder as the value of an empty field.
+            // No edit menu is needed, or expected, for an already empty field.
+            if existing.isEmpty || existing == field.placeholderValue {
+                return true
+            }
+            guard revealFieldAboveKeyboard(field) else { return false }
+            field.press(forDuration: 0.6)
+            let predicate = NSPredicate(format: "label ==[c] %@", "Select All")
+            let matches = app.menuItems.matching(predicate).allElementsBoundByIndex
+                + app.buttons.matching(predicate).allElementsBoundByIndex
+            var seenFrames: Set<String> = []
+            let items = matches.filter { element in
+                guard element.exists, element.isHittable else { return false }
+                let frame = element.frame
+                guard frame.width > 0, frame.height > 0 else { return false }
+                let key = "\(Int(frame.origin.x)),\(Int(frame.origin.y)),"
+                    + "\(Int(frame.width)),\(Int(frame.height))"
+                return seenFrames.insert(key).inserted
+            }
+            guard items.count == 1, let selectAll = items.first else {
+                XCTFail("Expected exactly one hittable Select All edit-menu item for "
+                    + "\(field.identifier); found \(items.count). "
+                    + "menuItems=\(app.menuItems.allElementsBoundByIndex.map(\.label)).")
+                return false
+            }
+            selectAll.tap()
+            // A hardware typeKey(Delete) was a no-op after menu selection.
+            field.typeText(XCUIKeyboardKey.delete.rawValue)
+        #else
+            field.typeKey("a", modifierFlags: .command)
+            field.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
+        #endif
+        let cleared = field.value as? String ?? ""
+        guard cleared.isEmpty || cleared == field.placeholderValue else {
+            XCTFail("Edit-menu Select All + Delete did not clear \(field.identifier): "
+                + "value=\(String(describing: field.value)), "
+                + "placeholder=\(String(describing: field.placeholderValue)).")
+            return false
+        }
+        return true
+    }
+
+    private func replaceFieldText(_ field: XCUIElement, with value: String) -> Bool {
+        #if os(iOS)
+            guard clearFieldText(field) else { return false }
+        #else
+            guard field.elementType != .secureTextField else {
+                XCTFail("Fixture text helpers must not operate on secure fields.")
+                return false
+            }
+            focusTextField(field)
             field.typeKey("a", modifierFlags: .command)
         #endif
         field.typeText(value)
-        return (field.value as? String ?? "") == value
+        let observed = field.value as? String ?? ""
+        guard observed == value else {
+            XCTFail("Select-all replacement failed for \(field.identifier): "
+                + "expected=\(value), actual=\(observed), "
+                + "placeholder=\(String(describing: field.placeholderValue)).")
+            return false
+        }
+        return true
     }
 
     private func replaceAmount(with value: String) -> Bool {
@@ -2132,6 +2278,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return pool[0]
     }
 
+    /// SwiftUI can publish duplicate accessibility wrappers for the same
+    /// Library row on some layouts; prefer leaf buttons so a single saved food
+    /// is not counted twice.
+    private func libraryFoodRows() -> [XCUIElement] {
+        let predicate = NSPredicate(format: "identifier BEGINSWITH %@", "library.row.")
+        let candidates = app.buttons.matching(predicate)
+            .allElementsBoundByIndex.filter { element in
+                element.exists && element.frame.width > 0 && element.frame.height > 0
+            }
+        let leaves = candidates.filter { element in
+            element.descendants(matching: .button).matching(predicate).count == 0
+        }
+        return leaves.isEmpty ? candidates : leaves
+    }
+
     private func slotToggleIsOn(_ identifier: String) -> Bool? {
         guard let toggle = uniqueSettingsSwitch(identifier) else { return nil }
         return slotToggleValue(toggle)
@@ -2142,41 +2303,58 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTFail("The unique native switch \(identifier) is not reachable.")
             return
         }
-        XCTAssertTrue(toggle.isEnabled, "The settings switch \(identifier) is disabled.")
+        guard toggle.isEnabled else {
+            XCTFail("The settings switch \(identifier) is disabled.")
+            return
+        }
+        guard toggle.isHittable else {
+            XCTFail("The unique native switch \(identifier) is not hittable.")
+            return
+        }
         guard let current = slotToggleValue(toggle) else {
             XCTFail("The settings switch \(identifier) has no readable boolean value.")
             return
         }
         if current != desired {
-            let frame = toggle.frame
-            guard frame.width > 0, frame.height > 0 else {
-                XCTFail("The native switch \(identifier) has no rendered frame.")
-                return
-            }
-            let children = toggle.descendants(matching: .any)
-                .matching(identifier: identifier).allElementsBoundByIndex.filter {
-                    $0.exists && $0.frame.width > 0 && $0.frame.height > 0
-                        && $0.frame.width < frame.width * 0.8
+            // Semantic tap is attempted first, but SwiftUI publishes the whole
+            // row as one hittable switch whose frame spans the row; on some
+            // layouts the semantic tap does not reach the inner UISwitch. Keep
+            // the previously verified trailing-edge coordinate tap as a narrow
+            // fallback rather than leaving the tree regressed.
+            var changed = false
+            if toggle.isHittable {
+                toggle.tap()
+                changed = CalCoE2E.waitUntil(timeout: Timeout.short) {
+                    self.slotToggleValue(toggle) == desired
                 }
-            let target = children.count == 1 ? children[0] : toggle
-            let targetFrame = target.frame
-            let horizontalOffset: CGFloat
-            if children.count == 1 {
-                horizontalOffset = 0.5
-            } else {
+            }
+            if !changed {
+                let frame = toggle.frame
+                guard frame.width > 0, frame.height > 0 else {
+                    XCTFail("The native switch \(identifier) has no rendered frame.")
+                    return
+                }
                 let inset = min(34, frame.width / 2)
-                horizontalOffset = max(0, min(1, (frame.width - inset) / frame.width))
+                let point = CGPoint(x: frame.maxX - inset, y: frame.midY)
+                let barTop = settingsBarTop()
+                guard app.frame.contains(point), point.y <= barTop - 8 else {
+                    XCTFail("The native switch point for \(identifier) is not reachable above the tab bar: "
+                        + "point=\(point), barTop=\(barTop).")
+                    return
+                }
+                toggle.coordinate(withNormalizedOffset: CGVector(
+                    dx: max(0, min(1, (frame.width - inset) / frame.width)),
+                    dy: 0.5,
+                )).tap()
+                XCTAssertTrue(
+                    CalCoE2E.waitUntil(timeout: Timeout.short) {
+                        self.slotToggleValue(toggle) == desired
+                    },
+                    "The settings switch \(identifier) did not change from \(current) to \(desired): "
+                        + "value=\(String(describing: toggle.value)), "
+                        + "hittable=\(toggle.isHittable), frame=\(toggle.frame).",
+                )
             }
-            let point = children.count == 1
-                ? CGPoint(x: targetFrame.midX, y: targetFrame.midY)
-                : CGPoint(x: frame.maxX - min(34, frame.width / 2), y: frame.midY)
-            let barTop = settingsBarTop()
-            guard app.frame.contains(point), point.y <= barTop - 8, target.isHittable else {
-                XCTFail("The native switch point for \(identifier) is not reachable above the tab bar: "
-                    + "point=\(point), barTop=\(barTop).")
-                return
-            }
-            target.coordinate(withNormalizedOffset: CGVector(dx: horizontalOffset, dy: 0.5)).tap()
         }
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
@@ -2532,20 +2710,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         {
             let field = try revealFanoutControl("library.nutrient.\(code).field",
                                                 marker: "library.editor.name")
-            field.tap()
-            let oldValue = try XCTUnwrap(field.value as? String)
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: oldValue.count) + value)
+            XCTAssertTrue(replaceFieldText(field, with: value),
+                          "The nutrient \(code) field did not accept \(value).")
             XCTAssertEqual(field.value as? String, value, "Manual Library nutrient \(code) was not retained.")
             try dismissFanoutLibraryKeyboard()
         }
         XCTAssertEqual(try fixtureState().canonical, baseline.state.canonical,
                        "Editing metadata must not persist anything before Save.")
         XCTAssertEqual(try fanoutLibraryCounters(), counters, "The unsaved editor wrote custom-food metadata.")
+        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
+        try dismissFanoutLibraryKeyboard()
+        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
         try tapFanoutButton("library.editor.save")
-        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "library.row."))
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            rows.count == 1 && rows.element.exists
-                && rows.element.label.contains("Historical metadata food")
+            let rows = self.libraryFoodRows()
+            return rows.count == 1
+                && rows.first?.exists == true
+                && (rows.first?.label.contains("Historical metadata food") ?? false)
         }, "Exactly one named saved metadata row did not return to Library.\n\(app.debugDescription)")
         captureVisual("library-list-saved")
         let saved = try fanoutLibraryCounters()
@@ -3253,22 +3434,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         {
             let field = try revealFanoutControl("library.nutrient.\(code).field",
                                                 marker: "library.editor.name")
-            field.tap()
-            let existing = field.value as? String ?? ""
-            if !existing.isEmpty {
-                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
-                                      count: existing.count))
-            }
-            field.typeText(value)
+            XCTAssertTrue(replaceFieldText(field, with: value),
+                          "The required \(code) amount was not replaced.")
             XCTAssertEqual(field.value as? String, value,
                            "The required \(code) amount was not retained.")
             try dismissFanoutLibraryKeyboard()
         }
         _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
+        try dismissFanoutLibraryKeyboard()
+        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
         try tapFanoutButton("library.editor.save")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             (try? self.mockCounts())?.foodCreates ?? -1 >= beforeManual.foodCreates + 1
-        }, "Manual Save did not issue a food POST.")
+        }, "Manual Save did not issue a food POST. "
+            + "counts=\(String(describing: try? mockCounts())) "
+            + "app=\(app.debugDescription)")
         // Keep the exact one-POST proof and report the actual counter if it
         // overshot (e.g. duplicated submission) rather than hiding it in a
         // timed-out equality poll.
@@ -3503,7 +3683,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             try tapFanoutButton("meals.editor.keyboard.done")
             XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
                 !self.app.keyboards.firstMatch.exists
-            }, "The meals name Done control did not dismiss the keyboard.")
+            }, "The meals editor Done control did not dismiss the keyboard.")
         #endif
         XCTAssertFalse(app.keyboards.firstMatch.exists,
                        "An on-screen keyboard is still covering the recipe name field.")
@@ -3512,10 +3692,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertTrue(total.isHittable,
                       "The recipe total amount field is not hittable after keyboard dismissal.")
-        total.tap()
-        let oldTotal = try XCTUnwrap(total.value as? String)
-        total.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
-                              count: oldTotal.count) + "1")
+        XCTAssertTrue(replaceFieldText(total, with: "1"),
+                      "The recipe total amount was not replaced.")
         XCTAssertEqual(total.value as? String, "1", "The recipe total was not retained.")
         #if os(iOS)
             try tapFanoutButton("meals.editor.keyboard.done")
@@ -3563,10 +3741,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let quantity = try revealFanoutControl(
             componentPrefix + ".quantity", marker: "meals.editor.name",
         )
-        quantity.tap()
-        let oldQuantity = try XCTUnwrap(quantity.value as? String)
-        quantity.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
-                                 count: oldQuantity.count))
+        XCTAssertTrue(clearFieldText(quantity),
+                      "The ingredient quantity could not be cleared.")
         XCTAssertEqual(quantity.value as? String ?? "", quantity.placeholderValue ?? "",
                        "The ingredient quantity was not cleared before replacement.")
         quantity.typeText("100")
@@ -3598,10 +3774,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.textFields["meals.editor.name"]
             .waitForExistence(timeout: Timeout.long), "The edit editor did not open.")
         let editName = app.textFields["meals.editor.name"]
-        editName.tap()
-        let oldRecipeName = try XCTUnwrap(editName.value as? String)
-        editName.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
-                                 count: oldRecipeName.count))
+        XCTAssertTrue(clearFieldText(editName),
+                      "The recipe name could not be cleared before editing.")
         XCTAssertEqual(editName.value as? String ?? "", editName.placeholderValue ?? "",
                        "The recipe name was not cleared before editing.")
         editName.typeText("Native QA Recipe Edited")
@@ -3709,52 +3883,42 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func assertLibraryDetailNutrition() {
-        let nutrientNodes = app.staticTexts.matching(identifier: "library.detail.nutrients")
-            .allElementsBoundByIndex.filter { node in
-                guard node.exists, node.frame.width > 0, node.frame.height > 0 else { return false }
-                return node.frame.intersection(app.frame).width > 0
-            }
-        XCTAssertFalse(nutrientNodes.isEmpty,
-                       "No visible library.detail.nutrients leaves were rendered.")
+        let scope = "library.detail.nutrients"
+        func hasIdentifier(_ identifier: String) -> NSPredicate {
+            NSPredicate(format: "identifier == %@", identifier)
+        }
+        let tables = app.descendants(matching: .any).matching(hasIdentifier(scope))
+        let tableCount = tables.count
+        guard tableCount == 1 else {
+            XCTFail("Expected one nutrient table, got \(tableCount).")
+            return
+        }
+        let table = tables.element(boundBy: 0)
+        let presentationFrame = table.frame
+        guard !presentationFrame.isEmpty, presentationFrame.intersects(app.frame) else {
+            XCTFail("The nutrient table has no visible rendered frame.")
+            return
+        }
         struct AXText {
-            let element: XCUIElement
             let text: String
             let frame: CGRect
         }
-        func axText(_ element: XCUIElement) -> String {
-            let raw = element.label.isEmpty ? (element.value as? String ?? "") : element.label
-            return raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        func visibleTexts() -> [AXText] {
-            app.staticTexts.allElementsBoundByIndex.compactMap { element in
-                guard element.exists else { return nil }
-                let frame = element.frame
-                guard frame.width > 0, frame.height > 0 else { return nil }
-                let shown = frame.intersection(app.frame)
-                guard shown.width > 0, shown.height > 0 else { return nil }
-                let text = axText(element)
-                return text.isEmpty ? nil : AXText(element: element, text: text, frame: frame)
+        func leaf(_ code: String, _ column: String) -> AXText? {
+            let identifier = "\(scope).\(code).\(column)"
+            let matches = table.staticTexts.matching(hasIdentifier(identifier))
+            let count = matches.count
+            guard count == 1 else {
+                XCTFail("Expected one \(identifier) text leaf, got \(count).")
+                return nil
             }
-        }
-        func matches(_ text: String, _ pattern: String) -> Bool {
-            text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
-        }
-        func canonicalFrames(_ items: [AXText]) -> [CGRect] {
-            var frames: [CGRect] = []
-            for item in items {
-                let duplicate = frames.contains { existing in
-                    abs(existing.origin.x - item.frame.origin.x) < 1
-                        && abs(existing.origin.y - item.frame.origin.y) < 1
-                        && abs(existing.width - item.frame.width) < 1
-                        && abs(existing.height - item.frame.height) < 1
-                }
-                guard !duplicate else { continue }
-                frames.append(item.frame)
+            let node = matches.element(boundBy: 0)
+            let frame = node.frame
+            guard !frame.isEmpty, frame.intersects(app.frame) else {
+                XCTFail("The \(identifier) text leaf has no visible rendered frame.")
+                return nil
             }
-            return frames
-        }
-        func leafRows(_ items: [AXText]) -> [AXText] {
-            items
+            let text = node.label.isEmpty ? (node.value as? String ?? "") : node.label
+            return AXText(text: text.trimmingCharacters(in: .whitespacesAndNewlines), frame: frame)
         }
         func verticallyAligned(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
             abs(lhs.midY - rhs.midY) <= max(8, min(lhs.height, rhs.height) * 0.6)
@@ -3763,53 +3927,26 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             min(lhs.maxY, rhs.maxY) - max(lhs.minY, rhs.minY) > 0
         }
 
-        let rows = visibleTexts()
         var provenRowFrames: [CGRect] = []
-        // Names come from `logNutritionLabel` (meals.nutrient.* catalog):
-        // Calories / Protein / Carbohydrates / Fat. Each tuple must be proven
-        // on ONE row — a global bag of numbers and units would allow swaps.
-        let expected: [(name: String, amount: String, unit: String)] = [
-            ("Calories", "175.00", "kcal"),
-            ("Protein", "10.00", "g"),
-            ("Carbohydrates", "20.00", "g"),
-            ("Fat", "5.00", "g"),
+        let expected: [(code: String, name: String, amount: String, unit: String)] = [
+            ("ENERGY_KCAL", "Calories", "175.00", "kcal"),
+            ("PROTEIN_G", "Protein", "10.00", "g"),
+            ("CARBS_G", "Carbohydrates", "20.00", "g"),
+            ("FAT_G", "Fat", "5.00", "g"),
         ]
         for expectedRow in expected {
-            let namePattern = "(?<![A-Za-z])" + expectedRow.name + "(?![A-Za-z])"
-            let amountPattern = "(?<![0-9])"
-                + expectedRow.amount.replacingOccurrences(of: ".", with: "\\.")
-                + "(?![0-9])"
-            let unitPattern = "(?<![A-Za-z0-9])" + expectedRow.unit + "(?![A-Za-z0-9])"
-
-            let combined = leafRows(rows.filter {
-                matches($0.text, namePattern)
-                    && matches($0.text, amountPattern)
-                    && matches($0.text, unitPattern)
-            })
-            if !combined.isEmpty {
-                let rowFrames = canonicalFrames(combined)
-                XCTAssertEqual(rowFrames.count, 1,
-                               "Expected exactly one visible row \(expectedRow.name) "
-                                   + "\(expectedRow.amount) \(expectedRow.unit).")
-                provenRowFrames.append(rowFrames[0])
-                continue
-            }
-
-            let names = leafRows(rows.filter { matches($0.text, namePattern) })
-            let amounts = leafRows(rows.filter { matches($0.text, amountPattern) })
-            XCTAssertEqual(canonicalFrames(names).count, 1, "Missing unique \(expectedRow.name) name leaf.")
-            XCTAssertEqual(canonicalFrames(amounts).count, 1, "Missing unique \(expectedRow.amount) amount leaf.")
-            guard let nameLeaf = names.first, let amountLeaf = amounts.first else { continue }
+            guard let nameLeaf = leaf(expectedRow.code, "name"),
+                  let amountLeaf = leaf(expectedRow.code, "amount"),
+                  let unitLeaf = leaf(expectedRow.code, "unit")
+            else { continue }
+            XCTAssertEqual(nameLeaf.text, expectedRow.name)
+            XCTAssertEqual(amountLeaf.text, expectedRow.amount, "\(expectedRow.name) amount mismatch.")
+            XCTAssertEqual(unitLeaf.text, expectedRow.unit, "\(expectedRow.name) unit mismatch.")
             XCTAssertTrue(verticallyAligned(nameLeaf.frame, amountLeaf.frame),
                           "\(expectedRow.name) name and amount are not on one rendered row.")
-            let alignedUnits = leafRows(rows.filter { candidate in
-                matches(candidate.text, unitPattern)
-                    && verticallyAligned(candidate.frame, nameLeaf.frame)
-                    && verticallyAligned(candidate.frame, amountLeaf.frame)
-            })
-            XCTAssertEqual(canonicalFrames(alignedUnits).count, 1,
-                           "Missing unique row-aligned \(expectedRow.unit) unit leaf for \(expectedRow.name).")
-            guard let unitLeaf = alignedUnits.first else { continue }
+            XCTAssertTrue(verticallyAligned(unitLeaf.frame, nameLeaf.frame)
+                && verticallyAligned(unitLeaf.frame, amountLeaf.frame),
+                "\(expectedRow.name) unit is not aligned with its name and amount.")
             XCTAssertTrue(verticalOverlap(nameLeaf.frame, amountLeaf.frame)
                 && verticalOverlap(amountLeaf.frame, unitLeaf.frame),
                 "\(expectedRow.name) name/amount/unit do not share one visible row band.")
@@ -3817,17 +3954,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 && amountLeaf.frame.minX < unitLeaf.frame.minX
                 && amountLeaf.frame.maxX <= unitLeaf.frame.minX + 1,
                 "\(expectedRow.name) columns are not ordered name -> amount -> unit.")
-            let frames = nutrientNodes.map(\.frame)
-            let presentationFrame = CGRect(
-                x: frames.map(\.minX).min() ?? 0,
-                y: frames.map(\.minY).min() ?? 0,
-                width: (frames.map(\.maxX).max() ?? 0) - (frames.map(\.minX).min() ?? 0),
-                height: (frames.map(\.maxY).max() ?? 0) - (frames.map(\.minY).min() ?? 0),
-            )
-            guard presentationFrame.width > 0, presentationFrame.height > 0 else {
-                XCTFail("The nutrient section has no rendered frame.")
-                return
-            }
             let rowSpan = CGRect(
                 x: min(nameLeaf.frame.minX, amountLeaf.frame.minX, unitLeaf.frame.minX),
                 y: min(nameLeaf.frame.minY, amountLeaf.frame.minY, unitLeaf.frame.minY),
@@ -4027,28 +4153,33 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         {
             let field = try revealFanoutControl("library.nutrient.\(code).field",
                                                 marker: "library.editor.name")
-            field.tap()
-            let oldValue = try XCTUnwrap(field.value as? String)
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
-                                  count: oldValue.count) + value)
+            XCTAssertTrue(replaceFieldText(field, with: value),
+                          "The required \(code) amount was not replaced.")
             XCTAssertEqual(field.value as? String, value,
                            "The required \(code) amount was not retained.")
             try dismissFanoutLibraryKeyboard()
         }
         _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
+        try dismissFanoutLibraryKeyboard()
+        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
+        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
+        try dismissFanoutLibraryKeyboard()
+        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
         try tapFanoutButton("library.editor.save")
-        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "library.row."))
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            rows.count == 1 && rows.element.exists
-                && rows.element.label.contains("CRUD QA Food")
+            let rows = self.libraryFoodRows()
+            return rows.count == 1
+                && (rows.first?.exists ?? false)
+                && (rows.first?.label.contains("CRUD QA Food") ?? false)
         }, "Exactly one named saved food row did not return to Library.\n\(app.debugDescription)")
+        let rows = libraryFoodRows()
+        let row = try XCTUnwrap(rows.first, "The saved food row is missing.")
         let afterCreate = try mockCounts()
         let afterCreateCounters = try fanoutLibraryCounters()
         XCTAssertEqual(afterCreate.foodCreates, before.foodCreates + 1,
                        "Create did not issue exactly one food POST.")
         XCTAssertEqual(afterCreateCounters.creates, beforeCounters.creates + 1,
                        "Create did not increment the custom-food create counter.")
-        let row = rows.firstMatch
         XCTAssertTrue(row.isHittable, "The saved food row is not hittable.")
         row.tap()
         XCTAssertTrue(app.descendants(matching: .any)["library.detail"]
@@ -4059,10 +4190,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.textFields["library.editor.name"]
             .waitForExistence(timeout: Timeout.long), "The edit editor did not open.")
         let editName = app.textFields["library.editor.name"]
-        editName.tap()
-        let oldName = try XCTUnwrap(editName.value as? String)
-        editName.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue,
-                                 count: oldName.count))
+        XCTAssertTrue(clearFieldText(editName),
+                      "The food name could not be cleared before editing.")
         XCTAssertEqual(editName.placeholderValue, "Name",
                        "The name field placeholder is not the expected Name value.")
         XCTAssertEqual(editName.value as? String, editName.placeholderValue,
@@ -4622,5 +4751,62 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             self.app.descendants(matching: .any)["assistant.draft"].exists
         }, "The assistant draft did not settle.")
+    }
+
+    /// Regression for the keyboard-obscured edit-menu clear: verifies the
+    /// numeric and alphabetic Meals fields without the unrelated Done reveal.
+    func testFocusedMealsEditMenuClearBothKeyboardTypes() throws {
+        try resetFixture()
+        let baseline = try fixtureState()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
+        try tapFanoutButton("library.meals")
+        XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
+            .waitForExistence(timeout: Timeout.long), "The Meals list did not load.")
+        try tapFanoutButton("meals.list.row.qa-meal-1")
+        try tapFanoutButton("meals.detail.edit")
+        let name = app.textFields["meals.editor.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long), "The edit editor did not open.")
+        XCTAssertEqual(name.value as? String, "Native QA Meal", "Fixture meal name changed.")
+
+        // Numeric keyboard first: the field class blocked in the create journey.
+        let quantityQuery = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@",
+                        "meals.editor.component.", ".quantity"),
+        )
+        let quantities = quantityQuery.allElementsBoundByIndex.filter {
+            $0.exists && $0.isHittable
+        }
+        XCTAssertEqual(quantities.count, 1, "Expected one numeric quantity field; "
+            + "found \(quantities.count). \(app.debugDescription)")
+        let quantity = try XCTUnwrap(quantities.first)
+        XCTAssertEqual(quantity.value as? String, "100", "Fixture quantity is not 100.")
+        XCTAssertTrue(clearFieldText(quantity), "Numeric quantity was not cleared by Select All.")
+        XCTAssertEqual(quantity.value as? String ?? "", quantity.placeholderValue ?? "",
+                       "Numeric quantity was not cleared before replacement.")
+        quantity.typeText("100")
+        XCTAssertEqual(quantity.value as? String, "100", "Numeric quantity was not retained.")
+        XCTAssertTrue(replaceFieldText(quantity, with: "125"), "Numeric replacement failed.")
+        XCTAssertEqual(quantity.value as? String, "125", "Numeric replacement was not retained.")
+
+        // Alphabetic keyboard second.
+        #if os(iOS)
+            XCTAssertTrue(
+                revealFieldAboveKeyboard(name, scrollAnchor: quantity),
+                "Could not scroll back to the name field.",
+            )
+        #endif
+        XCTAssertTrue(name.isHittable, "The alphabetic name field is not reachable after quantity.")
+        XCTAssertTrue(clearFieldText(name), "Alphabetic name was not cleared by Select All.")
+        XCTAssertEqual(name.value as? String ?? "", name.placeholderValue ?? "",
+                       "Alphabetic name was not cleared before replacement.")
+        name.typeText("Probe QA Meal")
+        XCTAssertEqual(name.value as? String, "Probe QA Meal", "Alphabetic name was not retained.")
+        XCTAssertTrue(replaceFieldText(name, with: "Probe QA Renamed"), "Name replacement failed.")
+        XCTAssertEqual(name.value as? String, "Probe QA Renamed", "Name replacement was not retained.")
+
+        // No Save was performed: confirm the probe left the fixture untouched.
+        XCTAssertEqual(try fixtureState().canonical, baseline.canonical,
+                       "The focused clear probe persisted a write without Save.")
     }
 }

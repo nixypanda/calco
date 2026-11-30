@@ -357,11 +357,10 @@ public extension CustomFoodShow {
                             amount: DisplayNumberFormat.decimal(nutrient.amountPer100g),
                             unit: nutrient.unit,
                         )
-                    })
+                    }, accessibilityScope: "library.detail.nutrients")
                 } header: {
                     Text(String(localized: "library.editor.nutrients"))
                 }
-                .accessibilityIdentifier("library.detail.nutrients")
             }
             if let quantity = food.defaultQuantity, let unit = food.defaultUnit,
                !quantity.isEmpty, !unit.isEmpty
