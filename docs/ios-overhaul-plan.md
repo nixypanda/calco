@@ -331,6 +331,10 @@ changes the per-test timings that C uses to balance shards.
 Done when a second run with no source changes skips recompiling. Record the
 cold and warm build times.
 
+**Done (A), verified on `1156ef7a`:** The one-test iPhone 13 mini run took
+3:29.10 cold (build 161.1s) and 48.755s warm (build 7.9s). The warm build log
+had no Swift compile actions.
+
 **B. Start most tests already signed in**
 
 - After each `/__qa/reset`, have the UI test POST `native-qa`/`native-qa` to
