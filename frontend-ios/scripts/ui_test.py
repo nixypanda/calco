@@ -682,6 +682,8 @@ def main(argv: list[str] | None = None) -> int:
     runs: list[DeviceRun] = []
     cache_lock = None
     dev_dir: str | None = None
+    cleanup_done = False
+    cleanup_failed = False
 
     def interrupted() -> int:
         print(
@@ -689,6 +691,32 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 128 + (group.signum or signal.SIGINT)
+
+    def cleanup_clones() -> bool:
+        nonlocal cleanup_done, cleanup_failed
+        if cleanup_done or not args.delete_clones or dev_dir is None:
+            return not cleanup_failed
+        if not dry_run and cache_lock is None:
+            return True
+        cleanup_done = True
+        try:
+            clone_data = simctl_devices(
+                dev_dir,
+                os.environ.get(dv.SIMCTL_JSON_ENV),
+            )
+            if not delete_runner_owned_clones(clone_data, dev_dir, dry_run):
+                print(
+                    "error: could not clean runner-owned simulators",
+                    file=sys.stderr,
+                )
+                cleanup_failed = True
+        except (UsageError, OSError, subprocess.SubprocessError) as exc:
+            print(
+                f"error: could not clean runner-owned simulators: {exc}",
+                file=sys.stderr,
+            )
+            cleanup_failed = True
+        return not cleanup_failed
 
     try:
         dev_dir = developer_dir()
@@ -815,7 +843,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"  fixture: {render(fixture_command)}")
         if dry_run:
-            return 0
+            return 0 if cleanup_clones() else 1
 
         if group.stopped:
             return interrupted()
@@ -932,6 +960,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         elapsed = time.monotonic() - started
         print(f"UI test run elapsed: {elapsed:.1f}s")
+        cleanup_clones()
         if group.signum is not None:
             return interrupted()
         return (
@@ -939,6 +968,7 @@ def main(argv: list[str] | None = None) -> int:
             if len(outcomes) == len(runs)
             and all(code == 0 for code, _, _ in outcomes.values())
             and not errors
+            and not cleanup_failed
             else 1
         )
     except UsageError as exc:
@@ -951,17 +981,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         group.wait_all()
+        cleanup_clones()
         if cache_lock is not None:
             unlock_ui_cache(cache_lock)
-        if args.delete_clones and dev_dir is not None:
-            try:
-                clone_data = simctl_devices(
-                    dev_dir,
-                    os.environ.get(dv.SIMCTL_JSON_ENV),
-                )
-                delete_runner_owned_clones(clone_data, dev_dir, dry_run)
-            except (UsageError, OSError, subprocess.SubprocessError) as exc:
-                print(f"error: could not clean runner-owned simulators: {exc}", file=sys.stderr)
         for signum, handler in previous_handlers.items():
             signal.signal(signum, handler)
 

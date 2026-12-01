@@ -395,6 +395,61 @@ class MainTests(unittest.TestCase):
         with contextlib.redirect_stdout(output or io.StringIO()):
             return ui.main(argv)
 
+    def run_with_clone_cleanup(self, cleanup_success: bool):
+        result = self.prepare_run(f"delete-clones-{cleanup_success}")
+        events: list[str] = []
+        state = {"lock_held": False}
+        lock = object()
+        out = io.StringIO()
+        err = io.StringIO()
+        with open(self.simctl, encoding="utf-8") as handle:
+            data = json.load(handle)
+
+        def acquire(_group):
+            events.append("lock")
+            state["lock_held"] = True
+            return lock
+
+        def release(_lock):
+            events.append("unlock")
+            state["lock_held"] = False
+
+        def inventory(*_args):
+            events.append("inventory")
+            return data
+
+        def cleanup(*_args):
+            events.append("cleanup")
+            return cleanup_success
+
+        def popen(command, **kwargs):
+            if command[-1] == "build-for-testing":
+                return self.complete_build()
+            if "NativeCompletionQAMockServer.py" in command[1]:
+                return FakeProcess()
+            if command[1] == "test-without-building":
+                kwargs["stdout"].write("Executed 1 test, with 0 failures\n")
+                return FakeProcess()
+            raise AssertionError(command)
+
+        with (
+            mock.patch.object(ui, "lock_ui_cache", side_effect=acquire),
+            mock.patch.object(ui, "unlock_ui_cache", side_effect=release),
+            mock.patch.object(ui, "simctl_devices", side_effect=inventory),
+            mock.patch.object(
+                ui, "delete_runner_owned_clones", side_effect=cleanup
+            ),
+            mock.patch.object(ui, "port_available", return_value=True),
+            mock.patch.object(ui.subprocess, "Popen", side_effect=popen),
+            mock.patch.object(ui, "wait_for_fixture"),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = ui.main(
+                ["--delete-clones", "--result-dir", result, "ios:mini"]
+            )
+        return code, events, state, out.getvalue(), err.getvalue()
+
     def test_duplicate_udid_is_rejected(self):
         err = io.StringIO()
         duplicate = ({"name": "iPhone 13 mini", "udid": "PHONE",
@@ -577,6 +632,20 @@ class MainTests(unittest.TestCase):
         self.assertIn("simctl delete PHONE-CLONE", out.getvalue())
         run.assert_not_called()
         popen.assert_not_called()
+
+    def test_clone_cleanup_runs_while_shared_lock_is_held(self):
+        code, events, state, _out, _err = self.run_with_clone_cleanup(True)
+
+        self.assertEqual(code, 0)
+        self.assertLess(events.index("cleanup"), events.index("unlock"))
+        self.assertFalse(state["lock_held"])
+
+    def test_clone_cleanup_failure_is_reported_and_fails_the_run(self):
+        code, _events, state, _out, err = self.run_with_clone_cleanup(False)
+
+        self.assertEqual(code, 1)
+        self.assertIn("could not clean runner-owned simulators", err)
+        self.assertFalse(state["lock_held"])
 
     def test_four_shards_have_unique_paths_ports_and_complete_selectors(self):
         result = os.path.join(self.temp.name, "four-shards")
