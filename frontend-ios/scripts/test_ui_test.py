@@ -210,6 +210,20 @@ class ShardPlanningTests(unittest.TestCase):
         again = ui.assign_tests(methods, timings, 2)
         self.assertEqual(again, assignments)
 
+    def test_equal_duration_ties_are_independent_of_input_order(self):
+        methods = ["testZulu", "testAlpha", "testDelta", "testCharlie"]
+        timings = dict.fromkeys(methods, 1)
+
+        forward = ui.assign_tests(methods, timings, 2)
+        reverse = ui.assign_tests(list(reversed(methods)), timings, 2)
+
+        expected = [
+            ("testAlpha", "testDelta"),
+            ("testCharlie", "testZulu"),
+        ]
+        self.assertEqual(forward, expected)
+        self.assertEqual(reverse, expected)
+
     def test_missing_measured_duration_uses_family_average(self):
         assignments = ui.assign_tests(
             ["a", "b", "c"],
