@@ -1,7 +1,7 @@
 # iOS Overhaul Plan
 
-Status: Phases 0–2.5 done; 2.6 planned. Covers `frontend-ios/` UX, UI and
-code quality.
+Status: Phases 0–2.5 and Phase 2.6 A–B done; Phase 2.6 C planned. Covers
+`frontend-ios/` UX, UI and code quality.
 
 This plan comes from reading the source on `feature/native-calco-ios`
 (at `6c32bd8b`). Nobody has run the app against it yet, so Phase 0 confirms
@@ -367,6 +367,26 @@ had no Swift compile actions.
 
 Done when the suite passes on both devices and per-test durations are
 recorded.
+
+**Done (B), verified on `cba6f70`:** UI-test launches now seed a fresh fixture
+cookie and still complete normal session restore and Diary readiness. The
+explicit fresh-session first-login journey retains real sign-in and “Not Now”;
+the 401 journey retains real relogin. No signed-in state is faked and
+Keychain/UserDefaults are not cleared. The Release simulator build passed, and
+its binary contains none of `CalCoE2ECookieSeeder`,
+`CALCO_E2E_SESSION_COOKIE`, or `CALCO_E2E_FRESH_SESSION`.
+
+On 2026-12-02 (Xcode 27.2.1, iOS 26.5 simulators), the full critical-journeys
+suite passed with 21/21 tests and no skips on both iPhone 13 mini and iPad mini
+(A17 Pro). XCTest test-case runtime was 1265.206s on iPhone and 1343.264s on
+iPad. The runs overlapped; total elapsed time including the 8.7s warm build was
+about 22m45s. Per-test timings are recorded in
+`frontend-ios/scripts/ui_test_timings.json` for Phase 2.6(C) shard balancing.
+The run is `phase-2.6-step-b-final`.
+
+Verification: the 83 iOS script tests, 221 Debug unit tests, SwiftFormat,
+SwiftLint, and the four previously failing iPhone journeys passed. The
+Test-only cookie-seeder tests passed 7/7.
 
 **C. Split tests across two iPhones and two iPads**
 
