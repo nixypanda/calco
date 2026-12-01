@@ -181,7 +181,7 @@ and Ctrl-C cancels the wait. Device workers within one run stay parallel. Extra
 xcodebuild test selectors are forwarded, for example:
 
 ```bash
-just test-frontend-ios-ui ios:mini --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testNativeDiaryInitialRenderExactSummaryAndControls
+just test-frontend-ios-ui ios:mini --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt
 ```
 
 Build for testing:

@@ -25,6 +25,21 @@ public final class CalCoSessionAuthority: ObservableObject {
             savedServer: savedServer,
             rememberedServer: LoginServerStore.shared.load(),
         )
+        #if CALCO_E2E
+            let launchEnvironment = ProcessInfo.processInfo.environment
+            let cookieValue = launchEnvironment[CalCoE2ECookieSeeder.cookieEnvironmentKey]
+            let freshSession = launchEnvironment[
+                CalCoE2ECookieSeeder.freshSessionEnvironmentKey,
+            ] == "1"
+            if cookieValue != nil || freshSession {
+                _ = CalCoE2ECookieSeeder.prepare(
+                    baseURL: resolvedBaseURL,
+                    cookieValue: cookieValue,
+                    freshSession: freshSession,
+                    storage: .shared,
+                )
+            }
+        #endif
         let resolvedClient = CalCoAPIClient(
             baseURL: resolvedBaseURL
                 ?? URL(string: "https://calco.invalid")!,

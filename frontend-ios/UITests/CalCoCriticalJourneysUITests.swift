@@ -3,6 +3,7 @@ import XCTest
 
 final class CalCoCriticalJourneysUITests: XCTestCase {
     private var app: XCUIApplication!
+    private var fixtureSessionCookie: String?
     private var ownedBatchHold = false
     private var ownedLogsGetHold = false
 
@@ -190,12 +191,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private struct MockResponse {
         let status: Int
         let data: Data
+        let setCookie: String?
     }
 
     private final class ResponseBox: @unchecked Sendable {
         var status = -1
         var data = Data()
         var error: Error?
+        var setCookie: String?
     }
 
     private struct CalorieSummary {
@@ -297,6 +300,17 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
+    // XCTest exposes suite setup only as an overridable class method.
+    // swiftlint:disable:next static_over_final_class
+    override class func setUp() {
+        super.setUp()
+        do {
+            try requireMockFixture()
+        } catch {
+            XCTFail("Critical UI fixture preflight failed: \(error)")
+        }
+    }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
         _ = try Fixture.port()
@@ -316,7 +330,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                         + "expected exactly 'portrait' or 'landscape'.")
             }
         }
-        try requireMockFixture()
     }
 
     override func tearDownWithError() throws {
@@ -333,11 +346,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         app = nil
     }
 
-    func testNativeDiaryInitialRenderExactSummaryAndControls() throws {
+    func testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt() throws {
         try resetFixture()
         XCTAssertTrue(
-            try launchSignedIn(),
-            "The QA-gated native diary did not load.",
+            try launchFirstLogin(),
+            "The first fixture login did not load the QA-gated native diary.",
         )
 
         let summary = try XCTUnwrap(readCalorieSummary(), "The calorie summary was not readable.")
@@ -1688,9 +1701,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
     }
 
-    private func makeApp() -> XCUIApplication {
+    private func makeApp(freshSession: Bool = false) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "dev.calco.CalCo.Test")
         app.launchEnvironment["CALCO_API_BASE_URL"] = Fixture.baseURL
+        if freshSession {
+            app.launchEnvironment["CALCO_E2E_FRESH_SESSION"] = "1"
+        } else if let fixtureSessionCookie {
+            app.launchEnvironment["CALCO_E2E_SESSION_COOKIE"] = fixtureSessionCookie
+        } else {
+            XCTFail("No fresh fixture session cookie is available for this app launch.")
+        }
         return app
     }
 
@@ -1706,13 +1726,30 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTFail("The Test app did not reach a live launch surface.")
             return false
         }
-        try CalCoE2E.requireFreshLogin(in: app)
+        guard CalCoE2E.waitForLoadedDiary(in: app, timeout: Timeout.long) else {
+            XCTFail(
+                "The seeded fixture cookie did not restore a loaded diary. \(app.debugDescription)",
+            )
+            return false
+        }
+        return verifyInitialDiaryAfterLaunch()
+    }
+
+    private func launchFirstLogin() throws -> Bool {
+        app = makeApp(freshSession: true)
+        app.launch()
+        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            self.app.state == .runningForeground
+                && CalCoE2E.isLoginFormVisible(in: self.app)
+        }) else {
+            XCTFail("Fresh-session launch did not show the first-login form. \(app.debugDescription)")
+            return false
+        }
+
         try signInFixture()
         CalCoE2E.dismissSavePasswordPromptWhenPresent(in: app, timeout: Timeout.short)
         guard CalCoE2E.waitForLoadedDiary(in: app, timeout: Timeout.long) else {
-            XCTFail(
-                "Fixture sign-in did not reach the diary. \(app.debugDescription)",
-            )
+            XCTFail("First fixture sign-in did not reach the diary. \(app.debugDescription)")
             return false
         }
         CalCoE2E.dismissSavePasswordPrompt(in: app)
@@ -1722,6 +1759,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             },
             "The Save Password sheet still covers the Diary after Not Now.",
         )
+        return verifyInitialDiaryAfterLaunch()
+    }
+
+    private func verifyInitialDiaryAfterLaunch() -> Bool {
         if ProcessInfo.processInfo.environment["CALCO_VISUAL_ROTATE_AFTER_LOGIN"] == "1",
            ProcessInfo.processInfo.environment["CALCO_VISUAL_ORIENTATION"] == "landscape"
         {
@@ -1776,6 +1817,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func tap(_ identifier: String) -> Bool {
+        if let label = tabLabel(for: identifier) {
+            return tapTab(label)
+        }
         let matches = app.descendants(matching: .any).matching(identifier: identifier)
             .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
         let leaves = matches.filter { element in
@@ -2167,11 +2211,22 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func canonicalTabElements(_ identifier: String) -> [XCUIElement] {
-        let matches = app.descendants(matching: .any).matching(identifier: identifier)
+        let identified = app.descendants(matching: .any).matching(identifier: identifier)
             .allElementsBoundByIndex.filter {
                 $0.exists && $0.frame.width > 0 && $0.frame.height > 0
                     && !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
+        let matches: [XCUIElement]
+        if identified.isEmpty, let label = tabLabel(for: identifier) {
+            let labelPredicate = NSPredicate(format: "label == %@", label)
+            matches = app.tabBars.buttons.matching(labelPredicate).allElementsBoundByIndex
+                .filter {
+                    $0.exists && $0.frame.width > 0 && $0.frame.height > 0
+                        && !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+        } else {
+            matches = identified
+        }
         var groups: [String: [XCUIElement]] = [:]
         for element in matches {
             let key = libraryDeleteFrameKey(element.frame) + "|" + element.label
@@ -2350,22 +2405,38 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return false
     }
 
-    private func requireMockFixture() throws {
-        let response: MockResponse
-        do {
-            response = try mockRequest(method: "GET", path: "/__qa/health")
-        } catch {
-            throw HarnessError(description:
-                "MANDATORY fixture missing: NativeCompletionQAMockServer.py is not "
-                    + "running at \(Fixture.baseURL): \(error)")
+    private static func requireMockFixture() throws {
+        let port = try Fixture.port()
+        let baseURL = "http://127.0.0.1:\(port)"
+        guard let url = URL(string: baseURL + "/__qa/health") else {
+            throw HarnessError(description: "Invalid mandatory fixture URL: \(baseURL)")
         }
-        guard response.status == 200,
-              let object = try? JSONSerialization.jsonObject(with: response.data)
-              as? [String: Any],
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        let box = ResponseBox()
+        let finished = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            box.data = data ?? Data()
+            box.status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            box.error = error
+            finished.signal()
+        }.resume()
+        guard finished.wait(timeout: .now() + 10) == .success else {
+            throw HarnessError(description:
+                "MANDATORY fixture unreachable: NativeCompletionQAMockServer.py did not "
+                    + "answer at \(baseURL) within 10 seconds.")
+        }
+        if let error = box.error {
+            throw HarnessError(description:
+                "MANDATORY fixture unreachable: NativeCompletionQAMockServer.py is not "
+                    + "running at \(baseURL): \(error)")
+        }
+        guard box.status == 200,
+              let object = try? JSONSerialization.jsonObject(with: box.data) as? [String: Any],
               object["fixture"] as? String == Fixture.fixtureMarker
         else {
             throw HarnessError(description:
-                "MANDATORY fixture mismatch: a service at \(Fixture.baseURL) is not the "
+                "MANDATORY fixture mismatch: a service at \(baseURL) is not the "
                     + "NativeCompletionQAMockServer fixture.")
         }
     }
@@ -2429,7 +2500,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         ownedBatchHold = holdBatchPost
         let response = try mockRequest(method: "POST", path: "/__qa/reset", json: body)
-        XCTAssertEqual(response.status, 200, "The native QA fixture rejected its reset.")
+        guard response.status == 200 else {
+            throw HarnessError(description: "The native QA fixture rejected its reset.")
+        }
+        try authenticateFixture()
     }
 
     private func resetFixtureLatestSlots401Once() throws {
@@ -2441,7 +2515,32 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "latest_slots_401_once": true,
         ]
         let response = try mockRequest(method: "POST", path: "/__qa/reset", json: body)
-        XCTAssertEqual(response.status, 200, "The native QA fixture rejected its reset.")
+        guard response.status == 200 else {
+            throw HarnessError(description: "The native QA fixture rejected its 401 reset.")
+        }
+        try authenticateFixture()
+    }
+
+    private func authenticateFixture() throws {
+        let response = try mockRequest(
+            method: "POST",
+            path: "/api/auth/login",
+            json: ["username": Fixture.username, "password": Fixture.password],
+        )
+        guard response.status == 200,
+              let setCookie = response.setCookie,
+              let url = URL(string: Fixture.baseURL),
+              let cookie = HTTPCookie.cookies(
+                  withResponseHeaderFields: ["Set-Cookie": setCookie],
+                  for: url,
+              ).first(where: { $0.name == "calco_session" }),
+              !cookie.value.isEmpty
+        else {
+            throw HarnessError(description:
+                "Fixture login did not return a fresh calco_session cookie "
+                    + "(HTTP \(response.status)).")
+        }
+        fixtureSessionCookie = cookie.value
     }
 
     private func parseFixtureState(_ data: Data) throws -> FixtureState {
@@ -2544,7 +2643,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let expectation = expectation(description: "QA fixture \(method) \(path)")
         URLSession.shared.dataTask(with: request) { data, response, error in
             box.data = data ?? Data()
-            box.status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let httpResponse = response as? HTTPURLResponse
+            box.status = httpResponse?.statusCode ?? -1
+            box.setCookie = httpResponse?.value(forHTTPHeaderField: "Set-Cookie")
             box.error = error
             expectation.fulfill()
         }.resume()
@@ -2552,7 +2653,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         if let error = box.error {
             throw error
         }
-        return MockResponse(status: box.status, data: box.data)
+        return MockResponse(status: box.status, data: box.data, setCookie: box.setCookie)
     }
 
     private struct FanoutBaseline {
@@ -2922,6 +3023,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func tapFanoutButton(_ identifier: String) throws {
+        if let label = tabLabel(for: identifier) {
+            XCTAssertTrue(tapTab(label), "Expected one reachable \(label) tab.")
+            return
+        }
         let query = app.buttons.matching(identifier: identifier)
         func leaves() -> [XCUIElement] {
             query.allElementsBoundByIndex.filter {
@@ -4586,6 +4691,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         case "Settings": "app.tab.settings"
         default: nil
         }
+        if let identifier = typedIdentifier {
+            guard CalCoE2E.waitUntil(timeout: Timeout.long, condition: {
+                let tabs = self.canonicalTabElements(identifier)
+                return tabs.count == 1 && tabs[0].isHittable && tabs[0].isEnabled
+            }) else { return false }
+            let tabs = canonicalTabElements(identifier)
+            guard tabs.count == 1, let tab = tabs.first, tab.exists,
+                  tab.isHittable, tab.isEnabled
+            else {
+                return false
+            }
+            tab.tap()
+            return true
+        }
         func actionableLeaf(_ query: XCUIElementQuery, identifier: String?) -> XCUIElement? {
             let candidates = query.allElementsBoundByIndex.filter {
                 $0.exists && $0.isHittable && $0.isEnabled
@@ -4597,19 +4716,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             }
             return (leaves.isEmpty ? candidates : leaves).first
         }
-        if let identifier = typedIdentifier {
-            let tabs = canonicalTabElements(identifier)
-            XCTAssertTrue(tabs.count <= 1,
-                          "Ambiguous physical tabs for \(identifier): \(tabs.count).")
-            if tabs.count == 1 {
-                let target = tabs[0]
-                if target.exists, target.isHittable, target.isEnabled {
-                    target.tap()
-                    return true
-                }
-                return false
-            }
-        }
         let labelPredicate = NSPredicate(format: "label == %@", label)
         if let button = actionableLeaf(app.buttons.matching(labelPredicate), identifier: nil) {
             button.tap()
@@ -4620,6 +4726,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         ) else { return false }
         element.tap()
         return true
+    }
+
+    private func tabLabel(for identifier: String) -> String? {
+        switch identifier {
+        case "app.tab.diary": "Diary"
+        case "app.tab.search": "Search"
+        case "app.tab.library": "Library"
+        case "app.tab.settings": "Settings"
+        default: nil
+        }
     }
 
     private func sendAssistantPrompt(_ text: String) {
