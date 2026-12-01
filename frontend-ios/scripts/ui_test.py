@@ -381,7 +381,6 @@ def resolve_shard_devices(
     data: dict,
     dev_dir: str,
     dry_run: bool,
-    clones: list[dict] | None = None,
 ) -> list[dict]:
     primary, note = resolve_device(target, label, data, udid_override=None)
     if note:
@@ -458,8 +457,6 @@ def resolve_shard_devices(
                     "udid": udid,
                     "state": "Shutdown",
                 }
-        if clone["name"].startswith(OWNED_SIMULATOR_PREFIX) and clones is not None:
-            clones.append(clone)
         resolved.append(clone)
     return resolved
 

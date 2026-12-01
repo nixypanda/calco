@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import inspect
 import json
 import os
 import signal
@@ -181,6 +182,12 @@ class ParsingTests(unittest.TestCase):
 
 
 class ShardPlanningTests(unittest.TestCase):
+    def test_clone_resolution_has_no_unused_clone_collector_parameter(self):
+        self.assertNotIn(
+            "clones",
+            inspect.signature(ui.resolve_shard_devices).parameters,
+        )
+
     def test_each_critical_test_is_assigned_once_per_device_family(self):
         timing_data = ui.load_test_timings()
         methods = sorted(ui.suite_test_methods())
