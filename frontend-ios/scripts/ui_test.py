@@ -43,8 +43,9 @@ SCHEME = "CalCo-E2E"
 DEFAULT_BASE_PORT = 3932
 DRY_RUN_ENV = "CALCO_UI_TEST_DRY_RUN"
 DEFAULT_TEST = "CalCoUITests/CalCoCriticalJourneysUITests"
-UI_TESTS_CACHE = os.path.join(REPO_ROOT, "frontend-ios", "build", "ui-tests")
-UI_TESTS_LOCK = os.path.join(REPO_ROOT, "frontend-ios", "build", ".ui-tests.lock")
+UI_TESTS_BUILD_DIR = os.path.join(REPO_ROOT, "frontend-ios", "build")
+UI_TESTS_CACHE = os.path.join(UI_TESTS_BUILD_DIR, "ui-tests")
+UI_TESTS_LOCK = os.path.join(UI_TESTS_BUILD_DIR, ".ui-tests.lock")
 FIXTURE = os.path.join(
     REPO_ROOT, "frontend-ios", "UITests", "NativeCompletionQAMockServer.py"
 )
@@ -207,21 +208,62 @@ def remove_stale_xctestrun(derived_data: str) -> None:
 
 
 def clean_ui_cache(cache_path: str) -> None:
-    if os.path.exists(cache_path):
-        shutil.rmtree(cache_path)
+    repo_root = os.path.abspath(REPO_ROOT)
+    frontend_ios = os.path.join(repo_root, "frontend-ios")
+    build_dir = os.path.join(frontend_ios, "build")
+    expected_cache = os.path.join(build_dir, "ui-tests")
+    expected_real_cache = os.path.join(
+        os.path.realpath(repo_root), "frontend-ios", "build", "ui-tests"
+    )
+    requested_cache = os.path.abspath(cache_path)
+    if (
+        requested_cache != expected_cache
+        or os.path.realpath(requested_cache) != expected_real_cache
+        or any(
+            os.path.islink(path)
+            for path in (frontend_ios, build_dir, expected_cache)
+        )
+    ):
+        raise RuntimeError(
+            f"Refusing to clean UI-test cache outside {expected_cache} "
+            "or through a symlink."
+        )
+    if os.path.exists(expected_cache):
+        shutil.rmtree(expected_cache)
 
 
-def lock_ui_cache():
+def lock_ui_cache(group: ProcessGroup):
     lock_dir = os.path.dirname(UI_TESTS_LOCK)
     if lock_dir:
         os.makedirs(lock_dir, exist_ok=True)
     lock = open(UI_TESTS_LOCK, "a", encoding="utf-8")
+    acquired = False
+    waiting = False
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-    except Exception:
+        while True:
+            if group.stopped:
+                raise Cancelled()
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquired = True
+            except BlockingIOError:
+                if not waiting:
+                    print(
+                        "waiting for another UI run to release "
+                        f"{UI_TESTS_LOCK}",
+                        file=sys.stderr,
+                    )
+                    waiting = True
+                time.sleep(0.1)
+                continue
+            if group.stopped:
+                raise Cancelled()
+            return lock
+    except BaseException:
+        if acquired:
+            fcntl.flock(lock, fcntl.LOCK_UN)
         lock.close()
         raise
-    return lock
 
 
 def unlock_ui_cache(lock) -> None:
@@ -405,11 +447,19 @@ def main(argv: list[str] | None = None) -> int:
             return interrupted()
 
         os.makedirs(result_dir, exist_ok=True)
-        cache_lock = lock_ui_cache()
+        cache_lock = lock_ui_cache(group)
         try:
+            if group.stopped:
+                return interrupted()
             if args.clean:
+                if group.stopped:
+                    return interrupted()
                 clean_ui_cache(UI_TESTS_CACHE)
+            if group.stopped:
+                return interrupted()
             os.makedirs(UI_TESTS_CACHE, exist_ok=True)
+            if group.stopped:
+                return interrupted()
             remove_stale_xctestrun(UI_TESTS_CACHE)
 
             build_log = os.path.join(result_dir, "build.log")

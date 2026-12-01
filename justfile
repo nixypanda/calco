@@ -116,12 +116,14 @@ test-ios-scripts:
     python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py' -v
 
 # Run native critical UI journeys, one fixture per simulator, in parallel (e.g. ios:mini ipados:mini).
+[positional-arguments]
 test-frontend-ios-ui +ARGS:
-    python3 frontend-ios/scripts/ui_test.py {{ARGS}}
+    python3 frontend-ios/scripts/ui_test.py "$@"
 
 # Run native critical UI journeys on iPhone mini and iPad mini in parallel.
+[positional-arguments]
 test-frontend-ios-ui-all *ARGS:
-    python3 frontend-ios/scripts/ui_test.py ios:mini ipados:mini {{ARGS}}
+    python3 frontend-ios/scripts/ui_test.py ios:mini ipados:mini "$@"
 
 # Format native Swift sources with SwiftFormat (120-character wrapping width).
 format-frontend-ios:

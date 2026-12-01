@@ -116,11 +116,12 @@ Each simulator gets its own fixture on its own port (3932, 3933, …); never
 point two simulators at one fixture. The runner builds a clean Apple-tool
 environment itself, so it works from inside the Nix dev shell. Test builds
 reuse `frontend-ios/build/ui-tests`; `--clean` clears only this cache. Run
-invocations serialize the shared build, while device workers within one run
-remain parallel. For smoke tests and the separate credentialed live-stack setup,
-use the [native README](../frontend-ios/README.md#xcuitest-ui-tests). Check the
-result bundle for skips and failures; don't infer full coverage from a build or
-unit run.
+invocations serialize the shared build; a waiting run reports the lock and
+Ctrl-C cancels the wait. Device workers within one run remain parallel. For
+smoke tests and the separate credentialed live-stack setup, use the
+[native README](../frontend-ios/README.md#xcuitest-ui-tests). Check the result
+bundle for skips and failures; don't infer full coverage from a build or unit
+run.
 
 ## Cleanup and evidence
 

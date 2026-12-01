@@ -54,6 +54,18 @@ class FakeProcess:
         self.done = True
 
 
+class WaitingStream(io.StringIO):
+    def __init__(self, waiting: threading.Event) -> None:
+        super().__init__()
+        self.waiting = waiting
+
+    def write(self, value: str) -> int:
+        written = super().write(value)
+        if "waiting for another UI run to release" in value:
+            self.waiting.set()
+        return written
+
+
 class ProcessGroupTests(unittest.TestCase):
     def test_signal_during_popen_is_safe_and_terminates_spawned_process(self):
         group = ui.ProcessGroup()
@@ -155,13 +167,23 @@ class MainTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.simctl = simctl_file(self.temp.name)
-        build = os.path.join(self.temp.name, "build")
+        self.repo_patch = mock.patch.object(ui, "REPO_ROOT", self.temp.name)
+        self.build_patch = mock.patch.object(
+            ui,
+            "UI_TESTS_BUILD_DIR",
+            os.path.join(self.temp.name, "frontend-ios", "build"),
+        )
+        self.repo_patch.start()
+        self.build_patch.start()
+        build = ui.UI_TESTS_BUILD_DIR
         cache = os.path.join(build, "ui-tests")
         lock = os.path.join(build, ".ui-tests.lock")
         self.cache_patch = mock.patch.object(ui, "UI_TESTS_CACHE", cache)
         self.lock_patch = mock.patch.object(ui, "UI_TESTS_LOCK", lock)
         self.cache_patch.start()
         self.lock_patch.start()
+        self.addCleanup(self.repo_patch.stop)
+        self.addCleanup(self.build_patch.stop)
         self.addCleanup(self.cache_patch.stop)
         self.addCleanup(self.lock_patch.stop)
         env = mock.patch.dict(
@@ -279,7 +301,18 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertFalse(os.path.exists(cache_marker))
         self.assertTrue(os.path.isfile(dev_file))
-        self.assertTrue(os.path.isfile(ui.UI_TESTS_LOCK))
+
+    def test_clean_refuses_symlinked_build_parent(self):
+        outside = os.path.join(self.temp.name, "outside")
+        outside_cache = os.path.join(outside, "ui-tests")
+        os.makedirs(outside_cache)
+        marker = os.path.join(outside_cache, "keep")
+        open(marker, "w").close()
+        os.makedirs(os.path.dirname(ui.UI_TESTS_BUILD_DIR))
+        os.symlink(outside, ui.UI_TESTS_BUILD_DIR)
+        with self.assertRaisesRegex(RuntimeError, "through a symlink"):
+            ui.clean_ui_cache(ui.UI_TESTS_CACHE)
+        self.assertTrue(os.path.isfile(marker))
 
     def test_occupied_port_aborts_before_boot(self):
         err = io.StringIO()
@@ -374,6 +407,9 @@ class MainTests(unittest.TestCase):
         result = self.prepare_run("two-device")
         calls: list[tuple[list[str], dict]] = []
         fixtures: list[FakeProcess] = []
+        workers_ready = threading.Event()
+        worker_count = 0
+        workers_lock = threading.Lock()
 
         def popen(command, **kwargs):
             if command[-1] == "build-for-testing":
@@ -386,10 +422,19 @@ class MainTests(unittest.TestCase):
                 kwargs["stdout"].write("Executed 1 test, with 0 failures\n")
             return process
 
+        def wait_for_fixture(_port, _process, _group):
+            nonlocal worker_count
+            with workers_lock:
+                worker_count += 1
+                if worker_count == 2:
+                    workers_ready.set()
+            if not workers_ready.wait(timeout=3):
+                raise AssertionError("device workers did not run in parallel")
+
         with (
             mock.patch.object(ui, "port_available", return_value=True),
             mock.patch.object(ui.subprocess, "Popen", side_effect=popen),
-            mock.patch.object(ui, "wait_for_fixture"),
+            mock.patch.object(ui, "wait_for_fixture", side_effect=wait_for_fixture),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             code = ui.main(
@@ -477,104 +522,146 @@ class MainTests(unittest.TestCase):
         )
         self.assertTrue(all(fixture.done for fixture in fixtures.values()))
 
-    def test_invocations_serialize_but_device_workers_remain_parallel(self):
-        first_result = os.path.join(self.temp.name, "first-run")
-        second_result = os.path.join(self.temp.name, "second-run")
-        first_workers_ready = threading.Event()
-        release_first = threading.Event()
-        second_worker_started = threading.Event()
-        second_lock_attempted = threading.Event()
-        counts_lock = threading.Lock()
-        first_worker_count = 0
-        build_runs: list[str] = []
-        errors: list[BaseException] = []
+    def test_waiting_run_does_not_clean_or_build_until_lock_releases(self):
+        result = os.path.join(self.temp.name, "waiting-run")
+        self.prepare_run("waiting-run-cache")
+        marker = os.path.join(ui.UI_TESTS_CACHE, "keep-until-unlocked")
+        open(marker, "w").close()
+        waiting = threading.Event()
+        stderr = WaitingStream(waiting)
+        stdout = io.StringIO()
+        calls: list[list[str]] = []
+        codes: list[int] = []
+        held_lock = ui.lock_ui_cache(ui.ProcessGroup())
 
-        def popen(command, **kwargs):
-            if command[-1] == "build-for-testing":
-                build_runs.append(command[command.index("-derivedDataPath") + 1])
-                return self.complete_build()
-            if command[1] == "test-without-building" and kwargs["stdout"]:
-                kwargs["stdout"].write("Executed 1 test, with 0 failures\n")
-            return FakeProcess()
+        def popen(command, **_kwargs):
+            calls.append(command)
+            return FakeProcess(1)
 
-        def wait_for_fixture(port, _process, _group):
-            nonlocal first_worker_count
-            if port in (3932, 3933):
-                with counts_lock:
-                    first_worker_count += 1
-                    if first_worker_count == 2:
-                        first_workers_ready.set()
-                if not first_workers_ready.wait(timeout=3):
-                    raise AssertionError("device workers did not run in parallel")
-                if not release_first.wait(timeout=3):
-                    raise AssertionError("first run was not released")
-            else:
-                second_worker_started.set()
+        thread = threading.Thread(
+            target=lambda: codes.append(
+                ui.main(["--clean", "--result-dir", result, "ios:mini"])
+            ),
+            daemon=True,
+        )
+        lock_released = False
+        waited_for_lock = False
+        state_unchanged_while_waiting = False
+        try:
+            with (
+                mock.patch.object(ui, "port_available", return_value=True),
+                mock.patch.object(ui.subprocess, "Popen", side_effect=popen),
+                mock.patch.object(ui.signal, "signal", return_value=None),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
+                thread.start()
+                waited_for_lock = waiting.wait(timeout=3)
+                state_unchanged_while_waiting = (
+                    thread.is_alive()
+                    and not calls
+                    and os.path.isfile(marker)
+                    and os.path.isfile(
+                        os.path.join(
+                            ui.UI_TESTS_CACHE,
+                            "Build",
+                            "Products",
+                            "stale.xctestrun",
+                        )
+                    )
+                )
+                ui.unlock_ui_cache(held_lock)
+                lock_released = True
+                thread.join(timeout=3)
+        finally:
+            if not lock_released:
+                ui.unlock_ui_cache(held_lock)
+                thread.join(timeout=3)
 
-        original_lock = ui.lock_ui_cache
+        self.assertTrue(waited_for_lock)
+        self.assertTrue(state_unchanged_while_waiting)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(codes, [1])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][-1], "build-for-testing")
+        self.assertFalse(os.path.exists(marker))
+        self.assertEqual(
+            stderr.getvalue().count("waiting for another UI run to release"),
+            1,
+        )
 
-        def track_lock():
-            if threading.current_thread().name == "second-run":
-                second_lock_attempted.set()
-            return original_lock()
+    def test_cancellation_while_waiting_does_not_clean_or_build(self):
+        result = os.path.join(self.temp.name, "cancelled-wait")
+        self.prepare_run("cancelled-wait-cache")
+        marker = os.path.join(ui.UI_TESTS_CACHE, "keep-while-cancelled")
+        open(marker, "w").close()
+        waiting = threading.Event()
+        stderr = WaitingStream(waiting)
+        stdout = io.StringIO()
+        codes: list[int] = []
+        groups: list[ui.ProcessGroup] = []
+        held_lock = ui.lock_ui_cache(ui.ProcessGroup())
+        original_group = ui.ProcessGroup
 
-        def invoke(name, argv):
-            try:
-                code = ui.main(argv)
-                if code != 0:
-                    errors.append(AssertionError(f"{name} exited {code}"))
-            except BaseException as exc:
-                errors.append(exc)
+        def make_group():
+            group = original_group()
+            groups.append(group)
+            return group
 
-        with (
-            mock.patch.object(ui, "port_available", return_value=True),
-            mock.patch.object(ui.subprocess, "Popen", side_effect=popen),
-            mock.patch.object(ui, "wait_for_fixture", side_effect=wait_for_fixture),
-            mock.patch.object(ui, "lock_ui_cache", side_effect=track_lock),
-            mock.patch.object(ui.signal, "signal", return_value=None),
-        ):
-            first = threading.Thread(
-                name="first-run",
-                target=invoke,
-                args=(
-                    "first",
-                    [
-                        "--result-dir",
-                        first_result,
-                        "ios:mini",
-                        "ipados:mini",
-                    ],
-                ),
+        thread = threading.Thread(
+            target=lambda: codes.append(
+                ui.main(["--clean", "--result-dir", result, "ios:mini"])
+            ),
+            daemon=True,
+        )
+        lock_released = False
+        waited_for_lock = False
+        exited_while_locked = False
+        no_build_while_waiting = False
+        try:
+            with (
+                mock.patch.object(ui, "port_available", return_value=True),
+                mock.patch.object(ui.subprocess, "Popen") as popen,
+                mock.patch.object(ui, "ProcessGroup", side_effect=make_group),
+                mock.patch.object(ui.signal, "signal", return_value=None),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
+                thread.start()
+                waited_for_lock = waiting.wait(timeout=3)
+                if groups:
+                    groups[0].cancel(signal.SIGINT)
+                thread.join(timeout=1)
+                exited_while_locked = not thread.is_alive()
+                no_build_while_waiting = popen.call_count == 0
+                ui.unlock_ui_cache(held_lock)
+                lock_released = True
+                thread.join(timeout=3)
+        finally:
+            if not lock_released:
+                ui.unlock_ui_cache(held_lock)
+                thread.join(timeout=3)
+
+        self.assertTrue(waited_for_lock)
+        self.assertTrue(exited_while_locked, "cancelled lock wait did not exit promptly")
+        self.assertTrue(no_build_while_waiting)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(codes, [130])
+        self.assertTrue(os.path.isfile(marker))
+        self.assertTrue(
+            os.path.isfile(
+                os.path.join(
+                    ui.UI_TESTS_CACHE,
+                    "Build",
+                    "Products",
+                    "stale.xctestrun",
+                )
             )
-            second = threading.Thread(
-                name="second-run",
-                target=invoke,
-                args=(
-                    "second",
-                    [
-                        "--base-port",
-                        "4000",
-                        "--result-dir",
-                        second_result,
-                        "ios:mini",
-                    ],
-                ),
-            )
-            first.start()
-            self.assertTrue(first_workers_ready.wait(timeout=3))
-            second.start()
-            self.assertTrue(second_lock_attempted.wait(timeout=3))
-            self.assertEqual(len(build_runs), 1)
-            self.assertFalse(second_worker_started.is_set())
-            release_first.set()
-            first.join(timeout=5)
-            second.join(timeout=5)
-
-        self.assertFalse(first.is_alive())
-        self.assertFalse(second.is_alive())
-        self.assertEqual(errors, [])
-        self.assertEqual(build_runs, [ui.UI_TESTS_CACHE, ui.UI_TESTS_CACHE])
-        self.assertTrue(second_worker_started.is_set())
+        )
+        self.assertEqual(
+            stderr.getvalue().count("waiting for another UI run to release"),
+            1,
+        )
 
 
 if __name__ == "__main__":
