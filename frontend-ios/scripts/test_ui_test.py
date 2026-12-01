@@ -441,6 +441,51 @@ class MainTests(unittest.TestCase):
         self.assertFalse(os.path.exists(ui.UI_TESTS_CACHE))
         self.assertFalse(os.path.exists(ui.UI_TESTS_LOCK))
 
+    def test_non_dry_run_locks_before_inventory_ports_and_clone_resolution(self):
+        result = self.prepare_run("lock-before-inventory")
+        events: list[str] = []
+        lock = object()
+        with open(self.simctl, encoding="utf-8") as handle:
+            data = json.load(handle)
+
+        def lock_cache(_group):
+            events.append("lock")
+            return lock
+
+        def inventory(*_args):
+            events.append("inventory")
+            return data
+
+        def port(_port):
+            events.append("port")
+            return True
+
+        def resolve(*args, **kwargs):
+            events.append("resolve")
+            return original_resolve(*args, **kwargs)
+
+        original_resolve = ui.resolve_shard_devices
+        with (
+            mock.patch.object(ui, "lock_ui_cache", side_effect=lock_cache),
+            mock.patch.object(
+                ui, "unlock_ui_cache", side_effect=lambda _lock: None
+            ),
+            mock.patch.object(ui, "simctl_devices", side_effect=inventory),
+            mock.patch.object(ui, "port_available", side_effect=port),
+            mock.patch.object(ui, "resolve_shard_devices", side_effect=resolve),
+            mock.patch.object(
+                ui.subprocess, "Popen", return_value=FakeProcess(1)
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code = ui.main(["--result-dir", result, "ios:mini"])
+
+        self.assertEqual(code, 1)
+        self.assertLess(events.index("lock"), events.index("inventory"))
+        self.assertLess(events.index("lock"), events.index("port"))
+        self.assertLess(events.index("lock"), events.index("resolve"))
+
     def test_dry_run_plans_clone_boot_fixtures_and_shard_commands_only(self):
         out = io.StringIO()
         with (

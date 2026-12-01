@@ -711,7 +711,6 @@ def main(argv: list[str] | None = None) -> int:
             args.base_port,
             len(parsed_tokens) * args.shards_per_device,
         )
-        data = simctl_devices(dev_dir, os.environ.get(dv.SIMCTL_JSON_ENV))
 
         if args.result_dir:
             result_dir = args.result_dir
@@ -728,12 +727,14 @@ def main(argv: list[str] | None = None) -> int:
         build = build_command(UI_TESTS_CACHE, skip)
         print(f"Build: {render(build)}")
         if not dry_run:
+            cache_lock = lock_ui_cache(group)
+        data = simctl_devices(dev_dir, os.environ.get(dv.SIMCTL_JSON_ENV))
+        if not dry_run:
             for port in ports:
                 if not port_available(port):
                     raise UsageError(
                         f"Fixture port {port} is already in use on 127.0.0.1."
                     )
-            cache_lock = lock_ui_cache(group)
 
         env = apple_env(dev_dir)
         seen = set()
