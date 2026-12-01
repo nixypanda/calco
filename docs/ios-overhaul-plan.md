@@ -1,6 +1,7 @@
 # iOS Overhaul Plan
 
-Status: Phases 0–2.5 done. Covers `frontend-ios/` UX, UI and code quality.
+Status: Phases 0–2.5 done; 2.6 planned. Covers `frontend-ios/` UX, UI and
+code quality.
 
 This plan comes from reading the source on `feature/native-calco-ios`
 (at `6c32bd8b`). Nobody has run the app against it yet, so Phase 0 confirms
@@ -277,9 +278,126 @@ Both failures fixed (`5d9a266f`, `15c52794`):
   Apple's `XCTAutomationSupport` as the app is torn down after a run. Rerun
   any UI run whose tests overlap such a crash.
 - Follow-ups: `BarcodeScan.Content` is never presented (dead view, still on
-  `.numberPad`); remove it in Phase 3 or 4. UI runs rebuild from scratch
-  each time because `ui_test.py` puts Derived Data in the result directory;
-  reusing one location would save about 4 minutes per run.
+  `.numberPad`); remove it in Phase 3 or 4. See Phase 2.6 for the UI build
+  cache and faster-run plan.
+
+### Phase 2.6: Faster UI runs
+
+Do this before Phase 3. It changes no app behaviour.
+
+Baseline from the last 21/21 signoff in
+`/private/tmp/calco-orch/p3fix/results/p3fix-signoff`:
+
+- A full `test-frontend-ios-ui-all` run takes about 30 minutes.
+- A clean build takes about 4 minutes. `ui_test.py` puts Derived Data in each
+  result directory.
+- Tests take 1477 seconds on iPhone 13 mini and 1554 seconds on iPad mini
+  (A17 Pro). Both devices run in parallel.
+- Each test launches the app and signs in through the login UI. A launch takes
+  about 14 seconds, or about 5 minutes per device across the suite.
+- Target: about 13–15 minutes for a full run and about 2 minutes for a run of
+  1–2 tests.
+
+Do A, then B, then C. Make one commit for each. B comes before C because it
+changes the per-test timings that C uses to balance shards.
+
+**A. Reuse one build folder**
+
+- Build with a stable Derived Data path:
+  `frontend-ios/build/ui-tests`.
+- Keep it separate from the dev build at `frontend-ios/build/dev`. They have
+  different configurations and package state, and concurrent builds would
+  contend.
+- Keep each run's result directory, each device's test Derived Data, and each
+  `.xcresult` unique.
+- Delete old `.xctestrun` files in the stable products directory before
+  building. Still require exactly one `.xctestrun` after the build.
+- Hold an exclusive `fcntl.flock` on
+  `frontend-ios/build/.ui-tests.lock` from before the build until all
+  simulator runs finish.
+- `--clean` wipes only the UI-test cache, under the lock. Forward it from the
+  just recipes.
+- Update `prepare_run()` and xctestrun discovery tests in
+  `scripts/test_ui_test.py`. Add tests that:
+  - a dry run prints the cache path but does not create it;
+  - a stale `.xctestrun` is never picked;
+  - `--clean` touches only the UI-test cache;
+  - concurrent invocations serialize on the lock, while device workers
+    within one run stay parallel;
+  - the build command uses the stable path and test commands keep per-run
+    paths.
+- Update `README.md` and `docs/qa-runbook.md`.
+
+Done when a second run with no source changes skips recompiling. Record the
+cold and warm build times.
+
+**B. Start most tests already signed in**
+
+- After each `/__qa/reset`, have the UI test POST `native-qa`/`native-qa` to
+  the fixture's `/api/auth/login`.
+- Capture the fresh `calco_session` cookie from `Set-Cookie`. Reset rotates
+  the token, so never hard-code it. Pass the cookie to the app in the launch
+  environment.
+- Under a new `#if CALCO_E2E`, before `SessionCoordinator.start()`, the app
+  checks that the API base URL is the loopback fixture, clears any existing
+  `calco_session` cookie for that host, and inserts the new cookie into
+  `HTTPCookieStorage.shared`.
+- Do not fake signed-in state. Normal cold-start restore
+  (`/api/auth/session`), session generation, and diary load still run.
+- Add a Test-only "fresh session" launch mode that clears the cookie and
+  seeds nothing, for tests that need the login screen.
+- Set `CALCO_E2E` only in the app target's Test configuration
+  `SWIFT_ACTIVE_COMPILATION_CONDITIONS`. The existing Release validation
+  build phase fails if `CALCO_E2E` is present. Add a script test that Release
+  settings exclude it. A runtime flag alone is not enough.
+- Do not wipe Keychain or UserDefaults.
+- Keep real UI sign-in in
+  `testNativeDiaryLatestBreakfastRead401ThenRealRelogin` and one explicit
+  first-login test in the critical-journeys class, including the Save Password
+  prompt. The default runner does not run `CalCoSmokeUITests`.
+- Move the per-test fixture health request in `setUpWithError` to once per
+  suite.
+- Add seeder unit tests that check it inserts a fresh cookie, replaces a
+  stale one, keeps unrelated cookies, handles missing or invalid input, and
+  still goes through normal restore with a seeded cookie.
+
+Done when the suite passes on both devices and per-test durations are
+recorded.
+
+**C. Split tests across two iPhones and two iPads**
+
+- Do not use Xcode's `-parallel-testing-enabled`. Its workers would share one
+  fixture, and tests would reset each other's state.
+- Give each shard its own simulator, fixture process, port (3932–3935),
+  Derived Data, and `.xcresult`.
+- Reuse named clones of the same models for the second devices, such as
+  `CalCo UI ios-mini 2` and `CalCo UI ipados-mini 2`. Create each once with
+  `simctl clone` (or `create`) if missing, then reuse it on later runs.
+- Address every simulator by UDID. Include the shard id in output stems.
+- The runner only deletes devices it owns (by its name prefix), and only with
+  an explicit option.
+- Add `--shards-per-device N`. Check in a timing file with each critical
+  test's duration per device family. Assign tests longest-first to the
+  shorter shard, deterministically. Use the average for tests without a
+  timing.
+- Fail if the timing file and test source disagree, so each test runs exactly
+  once per family.
+- Current timings give shards of 12:28 / 12:09 on iPhone and 12:46 / 13:08 on
+  iPad. B will lower these. Refresh the timing file from B's measured run.
+- Print one summary line per shard with device, UDID, tests, time, pass/fail,
+  and result path. Exit non-zero if any shard fails.
+- Add script tests for balanced and complete assignment per family,
+  per-shard `-only-testing` arguments, unique paths and ports, dry-run output
+  for clone/boot/fixtures/commands, clone reuse, and never deleting devices
+  the runner does not own. Do not use real simulators.
+- Ramp from three to four simulators. Record memory pressure and SpringBoard
+  crashes, including the known `XCTAutomationSupport` teardown crash on iPad
+  mini A17 Pro. The machine has 18 CPUs and 24 GB.
+- Make `test-frontend-ios-ui-all` use two shards per family.
+
+Done when `test-frontend-ios-ui-all` passes 21/21 per family across four
+simulators, and the cold and warm wall-clock times are recorded against the
+revision tested.
 
 ### Phase 3: Design system
 
