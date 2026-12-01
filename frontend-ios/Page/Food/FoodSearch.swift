@@ -925,7 +925,7 @@ public extension FoodSearch {
                 )
                 .textFieldStyle(.plain)
                 .font(.body.monospacedDigit())
-                .keyboardType(.numberPad)
+                .keyboardType(.asciiCapableNumberPad)
                 .lineLimit(1)
                 .submitLabel(.search)
                 .focused($barcodeIsFocused)
