@@ -48,6 +48,7 @@
             XCTAssertEqual(sessionCookie.value, "fresh-session-123")
             XCTAssertEqual(sessionCookie.domain, "127.0.0.1")
             XCTAssertEqual(sessionCookie.path, "/")
+            XCTAssertTrue(sessionCookie.isHTTPOnly)
         }
 
         func testFreshCookieReplacesStaleCookieForHost() throws {

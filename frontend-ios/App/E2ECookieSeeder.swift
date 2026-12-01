@@ -47,6 +47,7 @@
                       .path: "/",
                       .name: cookieName,
                       .value: cookieValue,
+                      HTTPCookiePropertyKey(rawValue: "HttpOnly"): "TRUE",
                   ])
             else {
                 return .rejected(.invalidCookie)

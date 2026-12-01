@@ -384,6 +384,13 @@ about 22m45s. Per-test timings are recorded in
 `frontend-ios/scripts/ui_test_timings.json` for Phase 2.6(C) shard balancing.
 The run is `phase-2.6-step-b-final`.
 
+The first Step B run's four failing iPhone journeys were
+`testNativeDiaryLatestBreakfastRead401ThenRealRelogin`,
+`testNativeDiaryLibraryMetadataSaveDoesNotRefreshOrMutateDiary`,
+`testNativeDiaryMealsMutationRefreshesHistoricalOwnerExactlyOnce`, and
+`testNativeDiarySettingsPreferencesWritebackKeepsHistoryAndHidesEmptyTodaySections`;
+XCTest could not see the Diary tab's `app.tab.diary` identifier, fixed in
+`cba6f707` by selecting tabs by accessible label with a tab-bar fallback.
 Verification: the 83 iOS script tests, 221 Debug unit tests, SwiftFormat,
 SwiftLint, and the four previously failing iPhone journeys passed. The
 Test-only cookie-seeder tests passed 7/7.
