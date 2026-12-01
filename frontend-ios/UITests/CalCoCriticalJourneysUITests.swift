@@ -1810,6 +1810,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             && calendar.isHittable
     }
 
+    private func isDiaryScreenReturned() -> Bool {
+        let search = app.textFields["search.field"]
+        let calories = app.descendants(matching: .any)[Identifier.calories]
+        let breakfastAddFood = app.descendants(matching: .any)[Identifier.addFoodBreakfast]
+        return !search.exists
+            && calories.exists
+            && breakfastAddFood.exists
+            && breakfastAddFood.isHittable
+    }
+
     private func isTodaySelected() -> Bool {
         let label = app.descendants(matching: .any)[Identifier.calendar].label
         return label.localizedCaseInsensitiveContains("today")
@@ -3525,12 +3535,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "A hidden Diary was reported while Search was still on top.")
         try tapSemanticBack()
 
-        let returnedMarker = app.descendants(matching: .any)[Identifier.calories]
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            self.isSignedInDiaryVisible()
+            self.isDiaryScreenReturned()
         }, "The second Back did not return to the native Diary.")
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
                       "The returned historical calendar is unreachable.")
+        XCTAssertTrue(isSignedInDiaryVisible(),
+                      "The returned Diary calendar is not genuinely visible.")
         XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendar].isHittable,
                       "The returned calendar is not genuinely hittable.")
         XCTAssertFalse(isTodaySelected(), "Log changed the selected day to Today.")
@@ -4387,7 +4398,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         barcode.tap()
         barcode.typeText("0012345")
         XCTAssertEqual(barcode.value as? String, "0012345", "Leading zeros were stripped.")
-        app.buttons["search.barcode.lookupButton"].tap()
+        let lookupButton = app.buttons["search.barcode.lookupButton"]
+        XCTAssertTrue(lookupButton.waitForExistence(timeout: Timeout.normal),
+                      "The barcode Look up button is missing.")
+        XCTAssertTrue(lookupButton.isHittable,
+                      "Look up must take one tap while the barcode keyboard is up "
+                          + "(iPad number-pad popover covered it).")
+        lookupButton.tap()
         XCTAssertTrue(app.descendants(matching: .any)["search.barcode.notFound"]
             .waitForExistence(timeout: Timeout.long),
             "The 404 did not show a reviewed not-found state.")
