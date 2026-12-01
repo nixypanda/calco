@@ -256,7 +256,30 @@ Done (`d66037e8`, `7c942720`, `47fef76b`):
   - The two failures are the ones already known from Phase 2, on the same
     devices: `testSearchBarcodeNutritionAndRecentsJourney` on iPad mini and
     `testFoodDetailExplicitLogFromHistoricalDiaryWritesOnceAndRefreshes` on
-    iPhone 13 mini. They're carried into Phase 3.
+    iPhone 13 mini.
+
+Both failures fixed (`5d9a266f`, `15c52794`):
+
+- iPad barcode: `.numberPad` shows as a floating keypad popover on iPad, and
+  its dismiss region covered Look up, so the first tap only closed the
+  keypad. The field now uses `.asciiCapableNumberPad`, which docks the
+  keyboard and adds a Search key. The test asserts Look up is hittable while
+  typing.
+- iPhone historical log: an app-correct scroll position, not a bug. The
+  Diary keeps its scroll position on return, so the top calendar was
+  off-screen when the test checked it. The test now waits for the Diary,
+  scrolls to the top, then runs the same checks.
+- Verified on `15c52794`: `test-frontend-ios-ui-all` passed 21 of 21 on
+  iPhone 13 mini and 21 of 21 on iPad mini (A17 Pro), run in parallel. 221
+  unit tests, 0 warnings, and lint pass. Each new assertion fails when its fix
+  is reverted.
+- The iPad mini (A17 Pro) simulator's SpringBoard sometimes crashes in
+  Apple's `XCTAutomationSupport` as the app is torn down after a run. Rerun
+  any UI run whose tests overlap such a crash.
+- Follow-ups: `BarcodeScan.Content` is never presented (dead view, still on
+  `.numberPad`); remove it in Phase 3 or 4. UI runs rebuild from scratch
+  each time because `ui_test.py` puts Derived Data in the result directory;
+  reusing one location would save about 4 minutes per run.
 
 ### Phase 3: Design system
 
