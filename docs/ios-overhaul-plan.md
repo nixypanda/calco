@@ -1,7 +1,6 @@
 # iOS Overhaul Plan
 
-Status: Phases 0–2.5 and Phase 2.6 A–B done. Phase 2.6 C is implemented, but
-acceptance is incomplete. Covers
+Status: Phases 0–2.5 and Phase 2.6 A–C done. Covers
 `frontend-ios/` UX, UI and code quality.
 
 This plan comes from reading the source on `feature/native-calco-ios`
@@ -431,27 +430,29 @@ Done when `test-frontend-ios-ui-all` passes 21/21 per family across four
 simulators, and the cold and warm wall-clock times are recorded against the
 revision tested.
 
-**Verification attempt (2026-12-02; not accepted):** A two-iPhone cold ramp
-passed 21/21 across shards of 11 and 10 tests (181.5s cold build; 851.9s total).
-The first four-target warm run passed both iPhone shards (11/11, 10/10) and the
-source iPad (11/11); the iPad clone passed 8/10. Runner elapsed was 750.4s,
-including a 19.6s build, with 28–46% free memory. The rerun had the same three
-passing devices; the iPad clone passed 9/10. Runner elapsed was 718.9s,
-including an 8.8s build, with 27–52% free memory.
+**Done (C), verified on `63ba9292`:** The recurring iPad-clone failure was the
+fresh simulator's "Keyboard Detected" hardware-keyboard prompt: the old fixture
+sign-in sent Cmd-A + Delete even when the username field was empty, and the
+prompt then swallowed the typed credentials. `39819568` makes `clearFieldText`
+a no-op for empty/placeholder fields and otherwise uses the edit-menu Select
+All; the secure password field is only cleared with Cmd-A + Delete when it
+already contains text. Direct reruns of
+`testNativeDiaryLatestBreakfastRead401ThenRealRelogin` on the iPad clone passed
+3/3 (97.6s, 97.3s, 93.8s); the pre-fix fresh-device repro failed at the username
+assertion with the prompt visible in the failure screenshot.
 
-The recurring iPad-clone failure was
-`testNativeDiaryLatestBreakfastRead401ThenRealRelogin`: the username field
-remained the placeholder at `CalCoCriticalJourneysUITests.swift:1801` on the
-first run; on rerun, the Diary marker was absent after relogin at line 3401.
-The first clone run also had a food-detail query failure after the app was no
-longer running.
-Logs also contain repeated `kAXErrorServerNotFound` messages and a late
-`AppRoot.swift:235` `.passwordChanged` child action after child state became
-nil. A SpringBoard teardown report from the source iPad mini
-(`186A754B-F108-4872-A31A-C29B480FF90A`) included `XCTAutomationSupport`; no
-new report was captured on rerun. Stop further four-simulator attempts. No
-assertions or timeouts were weakened. The 95 iOS script tests and all 221 Debug
-unit tests pass, but the four-simulator acceptance criterion remains unmet.
+Review follow-ups in `49ca8ee7`–`63ba9292` moved shard planning into
+`shard_planning.py`, take the UI lock before simulator/port checks, restrict
+`--delete-clones` cleanup to canonical runner names under the lock, and add
+tests for nonzero exits, tie breaks, and shard-count errors.
+
+Two consecutive warm `just test-frontend-ios-ui-all` runs then passed 21/21 per
+family across four simulators at build times 6.9s and 9.8s. Run 1 took 714.7s
+with shards iPhone 657.8s/653.3s and iPad 707.6s/653.3s; run 2 took 707.6s with
+shards 655.0s/641.6s and 697.6s/655.1s. Memory free stayed at 26–45% and 25–47%
+(sampled every 10s), and no new SpringBoard diagnostic reports appeared in
+either run. The 103 iOS script tests, 221 Debug unit tests, SwiftFormat (0/148
+files need changes) and SwiftLint (0 violations in 148 files) pass.
 
 ### Phase 3: Design system
 
