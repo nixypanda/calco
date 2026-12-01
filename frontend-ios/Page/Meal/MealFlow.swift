@@ -83,7 +83,6 @@ public struct MealFlow {
         case list(MealList.Action)
         case path(StackActionOf<MealsPath>)
         case close
-        case back
         case delegate(Delegate)
     }
 
@@ -92,7 +91,6 @@ public struct MealFlow {
         case deleted(mealID: String, generation: UInt64, presentationID: UUID)
         case sessionExpired(generation: UInt64, presentationID: UUID)
         case close(generation: UInt64, presentationID: UUID)
-        case back(generation: UInt64, presentationID: UUID)
         case dirtyChanged(Bool, generation: UInt64, presentationID: UUID)
     }
 
@@ -106,12 +104,6 @@ public struct MealFlow {
             switch action {
             case .close:
                 return .send(.delegate(.close(
-                    generation: state.context.generation,
-                    presentationID: state.context.id,
-                )))
-
-            case .back:
-                return .send(.delegate(.back(
                     generation: state.context.generation,
                     presentationID: state.context.id,
                 )))
@@ -268,23 +260,16 @@ public extension MealFlow {
     struct Content: View {
         @Bindable private var store: StoreOf<MealFlow>
         private let showsClose: Bool
-        /// Management (Library hub) hosting uses one stack: this flow's stack is the
-        /// only NavigationStack, so its root needs an explicit Back to the hub.
-        /// Nil for the sheet/pushed variants, whose dismissal is owned by the host.
-        private let onRootBack: (() -> Void)?
-
-        private var libraryBackPlacement: ToolbarItemPlacement {
-            .navigationBarLeading
-        }
+        private let librarySegment: Binding<LibrarySegment>?
 
         public init(
             store: StoreOf<MealFlow>,
             showsClose: Bool = false,
-            onRootBack: (() -> Void)? = nil,
+            librarySegment: Binding<LibrarySegment>? = nil,
         ) {
             self.store = store
             self.showsClose = showsClose
-            self.onRootBack = onRootBack
+            self.librarySegment = librarySegment
         }
 
         public var body: some View {
@@ -295,23 +280,13 @@ public extension MealFlow {
                     dismissalLocked: store.isDismissalLocked,
                 )
                 .toolbar {
-                    // At most one root control: a Management host supplies a
-                    // Library Back, a sheet/pushed host supplies Close. If a
-                    // caller ever supplies both, the explicit Back wins so two
-                    // controls can never override each other.
                     if store.isAtRoot {
-                        if let onRootBack {
-                            ToolbarItem(placement: libraryBackPlacement) {
-                                Button {
-                                    onRootBack()
-                                } label: {
-                                    Label("Library", systemImage: "chevron.left")
-                                }
-                                .disabled(store.isDismissalLocked)
-                                .accessibilityLabel("Library")
-                                .accessibilityIdentifier("meals.library.back")
+                        if let librarySegment {
+                            ToolbarItem(placement: .principal) {
+                                LibrarySegmentPicker(selection: librarySegment)
                             }
-                        } else if showsClose {
+                        }
+                        if showsClose {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button {
                                     store.send(.close)

@@ -40,7 +40,13 @@ struct NutrientEditor: View {
                         Button {
                             onAddOptional(definition.code)
                         } label: {
-                            Text("\(definition.name) (\(definition.unit))")
+                            Text(
+                                String(
+                                    format: String(localized: "library.editor.nutrient.optional.label"),
+                                    definition.name,
+                                    definition.unit,
+                                ),
+                            )
                         }
                     }
                 } label: {
@@ -127,7 +133,13 @@ struct NutrientEditor: View {
             .multilineTextAlignment(.trailing)
             .focused($focusedNutrient, equals: row.code)
             .disabled(isDisabled)
-            .accessibilityLabel("\(row.name), \(row.unit)")
+            .accessibilityLabel(
+                String(
+                    format: String(localized: "library.editor.nutrient.accessibility"),
+                    row.name,
+                    row.unit,
+                ),
+            )
             .accessibilityIdentifier("library.nutrient.\(row.code).field")
 
             Text(row.unit)

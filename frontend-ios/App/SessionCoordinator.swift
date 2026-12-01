@@ -595,13 +595,13 @@ public final class SessionCoordinator: ObservableObject {
 
         case .rateLimited:
             return .server(
-                message: "Too many attempts. Please try again later.",
+                message: String(localized: "auth.login.error.rateLimited"),
             )
 
         case let .badStatus(_, payload):
             return .server(
                 message: nonEmpty(payload.message)
-                    ?? "The server could not complete the request.",
+                    ?? String(localized: "auth.login.error.server"),
             )
 
         case .invalidURL, .invalidResponse, .decoding, .encoding:

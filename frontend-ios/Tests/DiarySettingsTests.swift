@@ -384,31 +384,10 @@ final class DiarySettingsTests: XCTestCase {
         await store.send(.goalReceived(context: context, token: 1, date: today, result: .success(baseline)))
     }
 
-    func testDirtyDismissalRequiresExplicitDiscardConfirmation() async {
-        let edited = texts(calories: "2075", fat: "75")
-        let store = makeStore(state: loadedGoalState(texts: edited))
-
-        await store.send(.requestDismiss) {
-            $0.confirmation = .discardPrompt
-        }
-        await store.send(.cancelDiscard) {
-            $0.confirmation = .none
-        }
-        await store.send(.requestDismiss) {
-            $0.confirmation = .discardPrompt
-        }
-        await store.send(.confirmDiscard) {
-            $0.confirmation = .discardConfirmed
-        }
-        await store.receive(.delegate(.dismiss(settingsID: settingsID)))
-    }
-
     func testAccountSettingsIsDelegatedNotCreatedLocally() async {
         let store = makeStore(state: initialState())
         await store.send(.presentAccountSettings)
         await store.receive(.delegate(.openAccountSettings(settingsID: settingsID)))
-        await store.send(.accountSettingsDismissed)
-        await store.receive(.delegate(.accountSettingsDismissed(settingsID: settingsID)))
     }
 
     func testStaleAccountContextCannotClobberNewerGoalSave() async {

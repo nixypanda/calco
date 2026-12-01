@@ -955,7 +955,14 @@ public extension FoodLogCreateAdHoc {
                 }
             } message: {
                 if let review = store.pendingReview {
-                    Text("\(review.name) · \(review.amount) \(review.unit)")
+                    Text(
+                        String(
+                            format: String(localized: "library.adHoc.review.message"),
+                            review.name,
+                            review.amount,
+                            review.unit,
+                        ),
+                    )
                 }
             }
             .accessibilityIdentifier("library.adHoc")

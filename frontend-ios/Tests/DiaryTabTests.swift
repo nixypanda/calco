@@ -1,0 +1,760 @@
+@testable import CalCo
+import ComposableArchitecture
+import XCTest
+
+@MainActor
+final class DiaryTabTests: XCTestCase {
+    private let generation: UInt64 = 7
+    private let accountID = "acct-1"
+    private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
+    private let today = LocalDiaryDate(year: 2026, month: 11, day: 19)
+    private let otherDate = LocalDiaryDate(year: 2026, month: 11, day: 16)
+
+    private func makeStore(diary: DiaryDay.State? = nil) -> TestStore<DiaryTab.State, DiaryTab.Action> {
+        TestStore(
+            initialState: DiaryTab.State(
+                sessionGeneration: generation,
+                accountID: accountID,
+                today: today,
+                diary: diary,
+            ),
+        ) {
+            DiaryTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+            $0.diaryClient = DiaryEntries.Client(fetchDay: { date, _ in
+                DiaryDaySnapshot(date: date)
+            })
+        }
+    }
+
+    private func diaryLog(id: String = "log-1", amount: String = "150") -> DiaryLog {
+        DiaryLog(
+            id: id,
+            mealSlot: .breakfast,
+            title: "Oats",
+            quantity: NutritionQuantity(amount: amount, unit: "g"),
+            notes: "original",
+        )
+    }
+
+    private func loadedDiary(logs: [DiaryLog]) -> DiaryDay.State {
+        let snapshot = DiaryDaySnapshot(date: date, logs: logs)
+        var entries = DiaryEntries.State(
+            date: date,
+            today: today,
+            sessionGeneration: generation,
+            cache: DiaryEntries.Cache().seed(date, value: snapshot),
+        )
+        entries.phase = .loaded(day: snapshot, activity: .settled)
+        return DiaryDay.State(
+            diary: entries,
+            latest: DiaryLatest.State(
+                destinationDate: date,
+                today: today,
+                sessionGeneration: generation,
+            ),
+        )
+    }
+
+    func testAddFoodSelectFoodAndLogKeepsDetailOnDiaryStack() async {
+        let store = makeStore()
+        await store.send(.diary(.delegate(.addFood(slot: .breakfast, date: date, generation: generation)))) {
+            let id: StackElementID = 0
+            $0.path[id: id] = .addFood(FoodSearch.State(
+                date: self.date,
+                mealSlot: .breakfast,
+                generation: self.generation,
+            ))
+        }
+        let addID: StackElementID = 0
+        await store.send(.path(.element(
+            id: addID,
+            action: .addFood(.delegate(.selectedFood(
+                id: "food-1",
+                date: date,
+                mealSlot: .breakfast,
+                generation: generation,
+            ))),
+        ))) {
+            let id: StackElementID = 1
+            $0.path[id: id] = .foodDetail(FoodShow.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .breakfast,
+                generation: self.generation,
+                accountID: self.accountID,
+                presentationID: UUID(0),
+            ))
+        }
+        let foodID: StackElementID = 1
+        XCTAssertEqual(store.state.path.count, 2)
+        await store.send(.path(.element(
+            id: foodID,
+            action: .foodDetail(.delegate(.logged(
+                date: otherDate,
+                slot: .breakfast,
+                generation: generation,
+                submission: FoodLogSubmissionSuccess(
+                    submissionID: "submission-1",
+                    accountID: accountID,
+                    foodID: "food-1",
+                    foodName: "Oats",
+                    date: date,
+                    mealSlot: .breakfast,
+                    logID: "log-2",
+                    replayed: false,
+                ),
+            ))),
+        )))
+        await store.receive { action in
+            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
+            return delivery == DiaryMutationDelivery(generation: self.generation, invalidating: self.otherDate)
+        }
+        await store.receive { action in
+            if case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = action {
+                return true
+            }
+            return false
+        }
+        await store.receive { action in
+            if case .diary(.diary(.invalidateCachedDay(generation: self.generation, date: self.otherDate))) = action {
+                return true
+            }
+            return false
+        } assert: {
+            $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.otherDate)
+        }
+        XCTAssertEqual(store.state.path.count, 2)
+        await store.finish()
+    }
+
+    func testDiaryRowEditorUsesCurrentLogAndDeduplicatesTopEditor() async {
+        let store = makeStore(diary: loadedDiary(logs: [diaryLog(), diaryLog(id: "log-2")]))
+        await store.send(.diary(.delegate(.openLogEditor(id: "log-1", date: date, generation: generation)))) {
+            let id: StackElementID = 0
+            $0.path[id: id] = .logEditor(FoodLogEntry.State(
+                log: self.diaryLog(),
+                date: self.date,
+                accountID: self.accountID,
+                sessionGeneration: self.generation,
+                presentationID: UUID(0),
+            ))
+        }
+        await store.send(.diary(.delegate(.openLogEditor(id: "log-1", date: date, generation: generation))))
+        XCTAssertEqual(store.state.path.count, 1)
+        await store.finish()
+    }
+
+    func testDirtyEditorBackDismissesOnlyEditorAndPreservesParentRoute() async {
+        let store = makeStore()
+        await store.send(.diary(.delegate(.addFood(slot: .dinner, date: date, generation: generation)))) {
+            let id: StackElementID = 0
+            $0.path[id: id] = .addFood(FoodSearch.State(
+                date: self.date,
+                mealSlot: .dinner,
+                generation: self.generation,
+            ))
+        }
+        let original = diaryLog()
+        await store.send(.path(.push(id: 1, state: .logEditor(FoodLogEntry.State(
+            log: original,
+            date: date,
+            accountID: accountID,
+            sessionGeneration: generation,
+            presentationID: UUID(0),
+        ))))) {
+            $0.path[id: 1] = .logEditor(FoodLogEntry.State(
+                log: original,
+                date: self.date,
+                accountID: self.accountID,
+                sessionGeneration: self.generation,
+                presentationID: UUID(0),
+            ))
+        }
+        await store.send(.path(.element(id: 1, action: .logEditor(.amountChanged("275"))))) {
+            var editor = FoodLogEntry.State(
+                log: original,
+                date: self.date,
+                accountID: self.accountID,
+                sessionGeneration: self.generation,
+                presentationID: UUID(0),
+            )
+            editor.amount = "275"
+            $0.path[id: 1] = .logEditor(editor)
+        }
+        await store.send(.path(.element(id: 1, action: .logEditor(.backTapped)))) {
+            var editor = FoodLogEntry.State(
+                log: original,
+                date: self.date,
+                accountID: self.accountID,
+                sessionGeneration: self.generation,
+                presentationID: UUID(0),
+            )
+            editor.amount = "275"
+            editor.isDiscardConfirmationPresented = true
+            $0.path[id: 1] = .logEditor(editor)
+        }
+        await store.send(.path(.element(id: 1, action: .logEditor(.discardCancelled)))) {
+            var editor = FoodLogEntry.State(
+                log: original,
+                date: self.date,
+                accountID: self.accountID,
+                sessionGeneration: self.generation,
+                presentationID: UUID(0),
+            )
+            editor.amount = "275"
+            $0.path[id: 1] = .logEditor(editor)
+        }
+        await store.send(.path(.element(id: 1, action: .logEditor(.discardConfirmed))))
+        await store.receive { action in
+            if case .path(.element(id: 1, action: .logEditor(.delegate(.dismiss)))) = action {
+                return true
+            }
+            return false
+        } assert: {
+            $0.path[id: 1] = nil
+        }
+        XCTAssertEqual(store.state.path.count, 1)
+        guard case .addFood? = store.state.path[id: 0] else {
+            return XCTFail("Discarding the editor should preserve its Add Food parent")
+        }
+        await store.finish()
+    }
+
+    func testEditorSaveAndDeleteDeliverAuthoritativeChanges() async {
+        let store = makeStore(diary: loadedDiary(logs: [diaryLog()]))
+        await store.send(.diary(.delegate(.openLogEditor(id: "log-1", date: otherDate, generation: generation)))) {
+            $0.path[id: 0] = .logEditor(FoodLogEntry.State(
+                log: self.diaryLog(),
+                date: self.otherDate,
+                accountID: self.accountID,
+                sessionGeneration: self.generation,
+                presentationID: UUID(0),
+            ))
+        }
+        let savedLog = diaryLog(amount: "225")
+        let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
+        await store.send(.path(.element(
+            id: 0,
+            action: .logEditor(.delegate(.saved(
+                presentationID: UUID(0),
+                logID: "log-1",
+                date: otherDate,
+                authoritativeDiaryLog: savedLog,
+                notice: notice,
+                generation: generation,
+            ))),
+        ))) {
+            $0.path[id: 0] = nil
+        }
+        await store.receive { action in
+            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
+            return delivery == DiaryMutationDelivery(
+                generation: self.generation,
+                editor: .saved(originalID: "log-1", date: self.otherDate, log: savedLog, notice: notice),
+            )
+        }
+        await store.receive { action in
+            if case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = action {
+                return true
+            }
+            return false
+        }
+        await store.receive { action in
+            if case .diary(.diary(.invalidateCachedDay(generation: self.generation, date: self.otherDate))) = action {
+                return true
+            }
+            return false
+        } assert: {
+            $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.otherDate)
+        }
+        await store.receive { action in
+            if case .diary(.diary(.applySavedLog(
+                generation: self.generation,
+                log: savedLog,
+                replacingID: "log-1",
+                onDate: self.otherDate,
+            ))) = action {
+                return true
+            }
+            return false
+        } assert: {
+            $0.diary.diary.savedLogOverrides[self.otherDate] = ["log-1": savedLog]
+        }
+        await store.send(.diary(.delegate(.openLogEditor(id: "log-1", date: otherDate, generation: generation)))) {
+            $0.path[id: 1] = .logEditor(FoodLogEntry.State(
+                log: self.diaryLog(),
+                date: self.otherDate,
+                accountID: self.accountID,
+                sessionGeneration: self.generation,
+                presentationID: UUID(1),
+            ))
+        }
+        let deleteNotice = DiaryMutationNotice(kind: .deleted, title: "Oats")
+        await store.send(.path(.element(
+            id: 1,
+            action: .logEditor(.delegate(.deleted(
+                presentationID: UUID(1),
+                logID: "log-1",
+                date: otherDate,
+                notice: deleteNotice,
+                generation: generation,
+            ))),
+        ))) {
+            $0.path[id: 1] = nil
+        }
+        await store.receive { action in
+            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
+            return delivery == DiaryMutationDelivery(
+                generation: self.generation,
+                editor: .deleted(id: "log-1", date: self.otherDate, notice: deleteNotice),
+            )
+        }
+        await store.receive { action in
+            if case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = action {
+                return true
+            }
+            return false
+        }
+        await store.receive { action in
+            if case .diary(.diary(.invalidateCachedDay(generation: self.generation, date: self.otherDate))) = action {
+                return true
+            }
+            return false
+        }
+        await store.receive { action in
+            if case .diary(.diary(.applyDeletedLog(
+                generation: self.generation,
+                id: "log-1",
+                onDate: self.otherDate,
+            ))) = action {
+                return true
+            }
+            return false
+        } assert: {
+            $0.diary.diary.savedLogOverrides[self.otherDate] = nil
+            $0.diary.diary.deletedIDs[self.otherDate] = ["log-1"]
+        }
+        await store.finish()
+    }
+
+    func testEditorSaveOnVisibleDayWaitsForAuthoritativeReadBeforeNotice() async {
+        let held = DiaryTabHeldFetch()
+        let original = diaryLog(amount: "150")
+        let saved = diaryLog(amount: "200")
+        let initialDay = DiaryDaySnapshot(date: date, logs: [original])
+        let authoritativeDay = DiaryDaySnapshot(date: date, logs: [saved])
+        var diaryEntries = DiaryEntries.State(
+            date: date,
+            today: date,
+            sessionGeneration: generation,
+            cache: DiaryEntries.Cache().seed(date, value: initialDay),
+        )
+        diaryEntries.phase = .loaded(day: initialDay, activity: .settled)
+        let diary = DiaryDay.State(
+            diary: diaryEntries,
+            latest: DiaryLatest.State(
+                destinationDate: date,
+                today: date,
+                sessionGeneration: generation,
+                phase: .idle(destinationDate: date),
+            ),
+        )
+        let presentationID = UUID(0)
+        var editor = FoodLogEntry.State(
+            log: original,
+            date: date,
+            accountID: accountID,
+            sessionGeneration: generation,
+            presentationID: presentationID,
+        )
+        editor.amount = "200"
+        let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
+        var initialState = DiaryTab.State(
+            sessionGeneration: generation,
+            accountID: accountID,
+            today: date,
+            diary: diary,
+        )
+        initialState.path.append(.logEditor(editor))
+        let store = TestStore(initialState: initialState) {
+            DiaryTab()
+        } withDependencies: {
+            $0.diaryClient = DiaryEntries.Client(fetchDay: { requestedDate, expectedGeneration in
+                try await held.fetch(requestedDate, expectedGeneration)
+            })
+        }
+
+        await store.send(.path(.element(
+            id: 0,
+            action: .logEditor(.delegate(.saved(
+                presentationID: presentationID,
+                logID: "log-1",
+                date: date,
+                authoritativeDiaryLog: saved,
+                notice: notice,
+                generation: generation,
+            ))),
+        ))) {
+            $0.path[id: 0] = nil
+        }
+        await store.receive { action in
+            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
+            return delivery == DiaryMutationDelivery(
+                generation: self.generation,
+                editor: .saved(originalID: "log-1", date: self.date, log: saved, notice: notice),
+            )
+        }
+        await store.receive { action in
+            guard case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = action else {
+                return false
+            }
+            return true
+        }
+        await store.receive { action in
+            guard case .diary(.diary(.invalidateCachedDay(generation: self.generation, date: self.date))) = action
+            else {
+                return false
+            }
+            return true
+        } assert: {
+            $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.date)
+        }
+        await store.receive { action in
+            guard case .diary(.diary(.applySavedLog(
+                generation: self.generation,
+                log: saved,
+                replacingID: "log-1",
+                onDate: self.date,
+            ))) = action else { return false }
+            return true
+        } assert: {
+            let updatedDay = DiaryDaySnapshot(date: self.date, logs: [saved])
+            $0.diary.diary.savedLogOverrides[self.date] = ["log-1": saved]
+            $0.diary.diary.phase = .loaded(day: updatedDay, activity: .settled)
+        }
+        await store.receive { action in
+            guard case .diary(.diary(.queueMutationNotice(
+                generation: self.generation,
+                date: self.date,
+                notice: notice,
+            ))) = action else { return false }
+            return true
+        } assert: {
+            $0.diary.diary.pendingMutationNotice = DiaryEntries.PendingMutationNotice(
+                generation: self.generation,
+                date: self.date,
+                notice: notice,
+            )
+        }
+        await store.receive { action in
+            guard case .diary(.diary(.refresh)) = action else { return false }
+            return true
+        } assert: {
+            let updatedDay = DiaryDaySnapshot(date: self.date, logs: [saved])
+            var cache = $0.diary.diary.cache.invalidate(self.date)
+            guard let (inFlight, token) = cache.request(self.date) else {
+                XCTFail("Expected the refresh to issue a fresh token")
+                return
+            }
+            cache = inFlight
+            $0.diary.diary.cache = cache
+            $0.diary.diary.phase = .loaded(
+                day: updatedDay,
+                activity: .refreshing(requestDate: self.date, token: token),
+            )
+            $0.diary.diary.pendingGoalOverride = nil
+            $0.diary.diary.pendingPrefsOverride = nil
+        }
+        await held.waitForEntry()
+        let calls = await held.recordedCalls()
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(calls[0].0, date)
+        XCTAssertEqual(calls[0].1, generation)
+        XCTAssertNil(store.state.diary.diary.mutationNotice)
+        XCTAssertNotNil(store.state.diary.diary.pendingMutationNotice)
+
+        guard case let .inFlight(token) = store.state.diary.diary.cache.entry(for: date) else {
+            return XCTFail("Expected an in-flight authoritative read")
+        }
+        await held.release(authoritativeDay)
+        await store.receive { action in
+            guard case let .diary(.diary(.diaryReceived(
+                receivedGeneration,
+                receivedDate,
+                receivedToken,
+                receivedDay,
+            ))) = action else { return false }
+            return receivedGeneration == self.generation
+                && receivedDate == self.date
+                && receivedToken == token
+                && receivedDay == authoritativeDay
+        } assert: {
+            $0.diary.diary.pendingMutationNotice = nil
+            $0.diary.diary.completedFetchCount += 1
+            $0.diary.diary.savedLogOverrides = [:]
+            $0.diary.diary.cache = $0.diary.diary.cache.settling(
+                self.date,
+                token: token,
+                result: .success(authoritativeDay),
+            ) ?? $0.diary.diary.cache
+            $0.diary.diary.phase = .loaded(day: authoritativeDay, activity: .settled)
+        }
+        await store.receive { action in
+            guard case .diary(.diary(.delegate(.mutationNoticeReady(
+                generation: self.generation,
+                date: self.date,
+                notice: notice,
+            )))) = action else { return false }
+            return true
+        }
+        await store.receive { action in
+            guard case .diary(.delegate(.mutationNoticeReady(
+                generation: self.generation,
+                date: self.date,
+                notice: notice,
+            ))) = action else { return false }
+            return true
+        }
+        await store.receive { action in
+            guard case .diary(.diary(.showMutationNotice(
+                generation: self.generation,
+                date: self.date,
+                notice: notice,
+            ))) = action else { return false }
+            return true
+        } assert: {
+            $0.diary.diary.mutationNotice = notice
+        }
+        await store.finish()
+        XCTAssertEqual(store.state.diary.diary.visibleDay?.logs.first?.quantity?.amount, "200")
+        XCTAssertEqual(store.state.diary.diary.mutationNotice, notice)
+    }
+
+    func testOpenNutritionClampsFutureDateAndTodayChangedUpdatesIt() async {
+        var diary = loadedDiary(logs: [])
+        diary.diary.phase = .loaded(
+            day: DiaryDaySnapshot(date: today.addingDays(1)),
+            activity: .settled,
+        )
+        let store = makeStore(diary: diary)
+        await store.send(.openNutrition) {
+            let id: StackElementID = 0
+            $0.path[id: id] = .nutrition(NutritionDetails.State(
+                date: self.today.addingDays(1),
+                today: self.today,
+                sessionGeneration: self.generation,
+            ))
+        }
+        let nutritionID: StackElementID = 0
+        XCTAssertEqual(store.state.path[id: nutritionID]?.nutrition?.selectedDate, today)
+        let newToday = today.addingDays(2)
+        await store.send(.todayChanged(newToday)) {
+            $0.today = newToday
+        }
+        await store.receive { action in
+            guard case let .path(.element(id, action)) = action, id == nutritionID else { return false }
+            guard case let .nutrition(.todayChanged(date)) = action else { return false }
+            return date == newToday
+        } assert: {
+            $0.path[id: nutritionID] = .nutrition(NutritionDetails.State(
+                date: self.today,
+                today: newToday,
+                sessionGeneration: self.generation,
+            ))
+        }
+        await store.receive { action in
+            guard case .diary(.diary(.foregroundRefresh(newToday: self.today.addingDays(2)))) = action else {
+                return false
+            }
+            return true
+        } assert: {
+            $0.diary.diary.today = newToday
+        }
+        await store.receive { action in
+            if case .diary(.latest(.contextChanged(date: self.today.addingDays(1), today: self.today.addingDays(2)))) =
+                action
+            {
+                return true
+            }
+            return false
+        } assert: {
+            let selectedDate = self.today.addingDays(1)
+            $0.diary.latest.destinationDate = selectedDate
+            $0.diary.latest.today = self.today.addingDays(2)
+            $0.diary.latest.phase = .idle(destinationDate: selectedDate)
+        }
+        await store.finish()
+    }
+
+    func testMealsSheetOpenCloseAndLoggedMutation() async {
+        let store = makeStore()
+        let sheetID = UUID(0)
+        store.dependencies.uuid = .constant(sheetID)
+        await store.send(.openMeals(date: date, mealSlot: .lunch)) {
+            $0.sheet = .meals(MealFlow.State(context: MealsCaptureContext(
+                id: sheetID,
+                date: self.date,
+                mealSlot: .lunch,
+                accountID: self.accountID,
+                generation: self.generation,
+                origin: .sheet,
+            )))
+        }
+        await store.send(.sheet(.presented(.meals(.delegate(.close(
+            generation: generation,
+            presentationID: sheetID,
+        )))))) {
+            $0.sheet = nil
+        }
+        let draft = LogSubmissionDraft(
+            item: .product(id: "food-1"),
+            date: date,
+            mealSlot: .lunch,
+            amount: "125",
+            unit: "g",
+            notes: nil,
+            timeZone: "UTC",
+        )
+        let foodLog = FoodLog(
+            id: "log-1",
+            logDate: date,
+            mealSlot: .lunch,
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Soup")),
+            quantity: NutritionQuantity(amount: "125", unit: "g"),
+        )
+        await store.send(.openMeals(date: date, mealSlot: .lunch)) {
+            $0.sheet = .meals(MealFlow.State(context: MealsCaptureContext(
+                id: sheetID,
+                date: self.date,
+                mealSlot: .lunch,
+                accountID: self.accountID,
+                generation: self.generation,
+                origin: .sheet,
+            )))
+        }
+        let payload = MealsLoggedPayload(
+            requestID: UUID(1),
+            drafts: [draft],
+            context: LibraryLogContext(date: date, mealSlot: .lunch),
+            accountID: accountID,
+            generation: generation,
+            presentationID: sheetID,
+            result: .success([foodLog]),
+        )
+        await store.send(.sheet(.presented(.meals(.delegate(.logged(payload))))))
+        await store.receive { action in
+            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
+            return delivery == DiaryMutationDelivery(
+                generation: self.generation,
+                drafts: [draft],
+                logs: [foodLog],
+            )
+        }
+        await store.receive {
+            guard case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = $0 else {
+                return false
+            }
+            return true
+        }
+        await store.receive {
+            guard case .diary(.diary(.invalidateCachedDay(generation: self.generation, date: self.date))) = $0 else {
+                return false
+            }
+            return true
+        } assert: {
+            $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.date)
+        }
+        let savedDiaryLog = DiaryLog(
+            id: "log-1",
+            mealSlot: .lunch,
+            title: "Soup",
+            quantity: NutritionQuantity(amount: "125", unit: "g"),
+            itemReference: ItemReference(itemType: .product, id: "food-1"),
+            logItem: .product(id: "food-1"),
+        )
+        await store.receive {
+            guard case .diary(.diary(.applySavedLog(
+                generation: self.generation,
+                log: savedDiaryLog,
+                replacingID: "log-1",
+                onDate: self.date,
+            ))) = $0 else { return false }
+            return true
+        } assert: {
+            $0.diary.diary.savedLogOverrides[self.date] = ["log-1": savedDiaryLog]
+        }
+        await store.finish()
+    }
+
+    func testChildSessionExpiryAndOpenSettingsDelegate() async {
+        let store = makeStore()
+        await store.send(.diary(.delegate(.sessionExpired(selectedDate: date, generation: generation))))
+        await store.receive { action in
+            guard case let .delegate(.sessionExpired(selectedDate)) = action else { return false }
+            return selectedDate == self.date
+        }
+        await store.send(.openSettingsTapped)
+        await store.receive { action in
+            if case .delegate(.openSettings) = action {
+                return true
+            }
+            return false
+        }
+        await store.finish()
+    }
+}
+
+private actor DiaryTabHeldFetch {
+    private struct Entry {
+        let date: LocalDiaryDate
+        let generation: UInt64
+        var continuation: CheckedContinuation<DiaryDaySnapshot, Error>?
+    }
+
+    private var entries: [Entry] = []
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func fetch(_ date: LocalDiaryDate, _ generation: UInt64) async throws -> DiaryDaySnapshot {
+        let index = entries.count
+        entries.append(Entry(date: date, generation: generation, continuation: nil))
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                entries[index].continuation = continuation
+                let pendingWaiters = waiters
+                waiters.removeAll()
+                pendingWaiters.forEach { $0.resume() }
+            }
+        } onCancel: {
+            Task { await self.cancelEntry(at: index) }
+        }
+    }
+
+    func waitForEntry() async {
+        while entries.isEmpty {
+            await withCheckedContinuation { waiters.append($0) }
+        }
+    }
+
+    func release(_ day: DiaryDaySnapshot) {
+        guard let index = entries.indices.last(where: { entries[$0].continuation != nil }),
+              let continuation = entries[index].continuation
+        else {
+            XCTFail("No held authoritative fetch to release")
+            return
+        }
+        entries[index].continuation = nil
+        continuation.resume(returning: day)
+    }
+
+    func recordedCalls() -> [(LocalDiaryDate, UInt64)] {
+        entries.map { ($0.date, $0.generation) }
+    }
+
+    private func cancelEntry(at index: Int) {
+        guard entries.indices.contains(index), let continuation = entries[index].continuation else { return }
+        entries[index].continuation = nil
+        continuation.resume(throwing: CancellationError())
+    }
+}

@@ -51,16 +51,41 @@ final class AppRootTests: XCTestCase {
     private func signedInState(
         user: AuthUser = AuthUser(id: "user-1", username: "user", role: .user, displayName: "User"),
         generation: UInt64 = 0,
-        nutrition: NutritionDetails.State? = nil,
     ) -> AppRoot.SignedInState {
         AppRoot.SignedInState(
             user: user,
             window: WindowRoot.State(
                 sessionGeneration: generation,
                 today: today,
-                nutrition: nutrition,
+                sessionAccountID: user.id,
             ),
         )
+    }
+
+    private func windowState(
+        user: AuthUser,
+        generation: UInt64,
+        diaryCache: DiaryEntries.Cache = DiaryEntries.Cache().reset(),
+        latestCache: DiaryLatest.Cache = DiaryLatest.Cache().reset(),
+        reference: WindowRoot.State? = nil,
+    ) -> WindowRoot.State {
+        var window = WindowRoot.State(
+            sessionGeneration: generation,
+            today: today,
+            sessionAccountID: user.id,
+        )
+        window.diaryTab.diary = DiaryDay.State(
+            date: today,
+            today: today,
+            sessionGeneration: generation,
+            diaryCache: diaryCache,
+            latestCache: latestCache,
+        )
+        if let reference {
+            window.libraryTab = reference.libraryTab
+            window.settingsTab = reference.settingsTab
+        }
+        return window
     }
 
     func testBootstrapInitialSnapshotTransitionsToSignedOut() async {
@@ -149,18 +174,12 @@ final class AppRootTests: XCTestCase {
             let actualWindow = actualSignedIn.window
             $0.phase = .signedIn(AppRoot.SignedInState(
                 user: user,
-                window: WindowRoot.State(
-                    sessionGeneration: 1,
-                    today: self.today,
-                    sessionAccountID: user.id,
-                    nutrition: nil,
-                    diary: DiaryDay.State(
-                        date: self.today,
-                        today: self.today,
-                        sessionGeneration: 1,
-                        diaryCache: actualWindow.diary.diary.cache,
-                        latestCache: actualWindow.diary.latest.cache,
-                    ),
+                window: self.windowState(
+                    user: user,
+                    generation: 1,
+                    diaryCache: actualWindow.diaryTab.diary.diary.cache,
+                    latestCache: actualWindow.diaryTab.diary.latest.cache,
+                    reference: actualWindow,
                 ),
             ))
             $0.sessionGeneration = 1
@@ -172,17 +191,17 @@ final class AppRootTests: XCTestCase {
             fatalError("expected signed-in state")
         }
         let actualPostWindow = actualPostSignedIn.window
-        XCTAssertEqual(actualPostWindow.diary.diary.cache.generation, 0)
-        XCTAssertEqual(actualPostWindow.diary.latest.cache.generation, 0)
+        XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.generation, 0)
+        XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.generation, 0)
         for key in [today, priorSelectedDate] {
-            XCTAssertEqual(actualPostWindow.diary.diary.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diary.diary.cache.cached(key))
-            XCTAssertEqual(actualPostWindow.diary.latest.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diary.latest.cache.cached(key))
+            XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.entry(for: key), .notRequested)
+            XCTAssertNil(actualPostWindow.diaryTab.diary.diary.cache.cached(key))
+            XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.entry(for: key), .notRequested)
+            XCTAssertNil(actualPostWindow.diaryTab.diary.latest.cache.cached(key))
         }
-        let diaryProbe = actualPostWindow.diary.diary.cache
+        let diaryProbe = actualPostWindow.diaryTab.diary.diary.cache
         XCTAssertNotNil(diaryProbe.request(today))
-        let latestProbe = actualPostWindow.diary.latest.cache
+        let latestProbe = actualPostWindow.diaryTab.diary.latest.cache
         XCTAssertNotNil(latestProbe.request(today))
     }
 
@@ -356,17 +375,11 @@ final class AppRootTests: XCTestCase {
 
         final class StateBox { var value: AppRoot.State? }
         let box = StateBox()
-        let priorWindow = WindowRoot.State(
-            sessionGeneration: 5,
-            today: today,
-            nutrition: nil,
-            diary: DiaryDay.State(
-                date: today,
-                today: today,
-                sessionGeneration: 5,
-                diaryCache: priorDiaryCache,
-                latestCache: priorLatestCache,
-            ),
+        let priorWindow = windowState(
+            user: user,
+            generation: 5,
+            diaryCache: priorDiaryCache,
+            latestCache: priorLatestCache,
         )
         let store = TestStore(
             initialState: AppRoot.State(
@@ -394,18 +407,12 @@ final class AppRootTests: XCTestCase {
             let actualWindow = actualSignedIn.window
             $0.phase = .signedIn(AppRoot.SignedInState(
                 user: user,
-                window: WindowRoot.State(
-                    sessionGeneration: 6,
-                    today: self.today,
-                    sessionAccountID: user.id,
-                    nutrition: nil,
-                    diary: DiaryDay.State(
-                        date: self.today,
-                        today: self.today,
-                        sessionGeneration: 6,
-                        diaryCache: actualWindow.diary.diary.cache,
-                        latestCache: actualWindow.diary.latest.cache,
-                    ),
+                window: self.windowState(
+                    user: user,
+                    generation: 6,
+                    diaryCache: actualWindow.diaryTab.diary.diary.cache,
+                    latestCache: actualWindow.diaryTab.diary.latest.cache,
+                    reference: actualWindow,
                 ),
             ))
             $0.sessionGeneration = 6
@@ -416,17 +423,17 @@ final class AppRootTests: XCTestCase {
             fatalError("expected signed-in state")
         }
         let actualPostWindow = actualPostSignedIn.window
-        XCTAssertEqual(actualPostWindow.diary.diary.cache.generation, 0)
-        XCTAssertEqual(actualPostWindow.diary.latest.cache.generation, 0)
+        XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.generation, 0)
+        XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.generation, 0)
         for key in [today, priorSelectedDate] {
-            XCTAssertEqual(actualPostWindow.diary.diary.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diary.diary.cache.cached(key))
-            XCTAssertEqual(actualPostWindow.diary.latest.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diary.latest.cache.cached(key))
+            XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.entry(for: key), .notRequested)
+            XCTAssertNil(actualPostWindow.diaryTab.diary.diary.cache.cached(key))
+            XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.entry(for: key), .notRequested)
+            XCTAssertNil(actualPostWindow.diaryTab.diary.latest.cache.cached(key))
         }
-        let diaryProbe = actualPostWindow.diary.diary.cache
+        let diaryProbe = actualPostWindow.diaryTab.diary.diary.cache
         XCTAssertNotNil(diaryProbe.request(today))
-        let latestProbe = actualPostWindow.diary.latest.cache
+        let latestProbe = actualPostWindow.diaryTab.diary.latest.cache
         XCTAssertNotNil(latestProbe.request(today))
     }
 
@@ -455,17 +462,11 @@ final class AppRootTests: XCTestCase {
 
         final class StateBox { var value: AppRoot.State? }
         let box = StateBox()
-        let priorWindow = WindowRoot.State(
-            sessionGeneration: 5,
-            today: today,
-            nutrition: nil,
-            diary: DiaryDay.State(
-                date: today,
-                today: today,
-                sessionGeneration: 5,
-                diaryCache: priorDiaryCache,
-                latestCache: priorLatestCache,
-            ),
+        let priorWindow = windowState(
+            user: user,
+            generation: 5,
+            diaryCache: priorDiaryCache,
+            latestCache: priorLatestCache,
         )
         let store = TestStore(
             initialState: AppRoot.State(
@@ -493,18 +494,12 @@ final class AppRootTests: XCTestCase {
             let actualWindow = actualSignedIn.window
             $0.phase = .signedIn(AppRoot.SignedInState(
                 user: self.otherUser,
-                window: WindowRoot.State(
-                    sessionGeneration: 5,
-                    today: self.today,
-                    sessionAccountID: self.otherUser.id,
-                    nutrition: nil,
-                    diary: DiaryDay.State(
-                        date: self.today,
-                        today: self.today,
-                        sessionGeneration: 5,
-                        diaryCache: actualWindow.diary.diary.cache,
-                        latestCache: actualWindow.diary.latest.cache,
-                    ),
+                window: self.windowState(
+                    user: self.otherUser,
+                    generation: 5,
+                    diaryCache: actualWindow.diaryTab.diary.diary.cache,
+                    latestCache: actualWindow.diaryTab.diary.latest.cache,
+                    reference: actualWindow,
                 ),
             ))
             $0.sessionGeneration = 5
@@ -515,32 +510,26 @@ final class AppRootTests: XCTestCase {
             fatalError("expected signed-in state")
         }
         let actualPostWindow = actualPostSignedIn.window
-        XCTAssertEqual(actualPostWindow.diary.diary.cache.generation, 0)
-        XCTAssertEqual(actualPostWindow.diary.latest.cache.generation, 0)
+        XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.generation, 0)
+        XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.generation, 0)
         for key in [today, priorSelectedDate] {
-            XCTAssertEqual(actualPostWindow.diary.diary.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diary.diary.cache.cached(key))
-            XCTAssertEqual(actualPostWindow.diary.latest.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diary.latest.cache.cached(key))
+            XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.entry(for: key), .notRequested)
+            XCTAssertNil(actualPostWindow.diaryTab.diary.diary.cache.cached(key))
+            XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.entry(for: key), .notRequested)
+            XCTAssertNil(actualPostWindow.diaryTab.diary.latest.cache.cached(key))
         }
-        let diaryProbe = actualPostWindow.diary.diary.cache
+        let diaryProbe = actualPostWindow.diaryTab.diary.diary.cache
         XCTAssertNotNil(diaryProbe.request(today))
-        let latestProbe = actualPostWindow.diary.latest.cache
+        let latestProbe = actualPostWindow.diaryTab.diary.latest.cache
         XCTAssertNotNil(latestProbe.request(today))
     }
 
-    func testWindowSessionExpiredForwardsCapturedGeneration() async {
-        let user = user
-        let generation = UInt64(5)
-        let selectedDate = LocalDiaryDate(year: 2026, month: 11, day: 17)
-        let child = NutritionDetails.State(
-            today: today,
-            phase: .loading(requestDate: selectedDate, requestID: requestID),
-            sessionGeneration: generation,
-        )
+    func testUnauthorizedFromWindowUsesCurrentGenerationOnly() async {
+        let handled = LockIsolated<[UInt64?]>([])
+        let generation: UInt64 = 5
         let store = TestStore(
             initialState: AppRoot.State(
-                phase: .signedIn(signedInState(user: user, generation: generation, nutrition: child)),
+                phase: .signedIn(signedInState(user: user, generation: generation)),
                 sessionGeneration: generation,
             ),
         ) {
@@ -548,476 +537,128 @@ final class AppRootTests: XCTestCase {
         } withDependencies: {
             $0.sessionClient = makeClient(
                 handleUnauthorized: { receivedGeneration, _ in
-                    XCTAssertEqual(receivedGeneration, generation)
-                    return true
-                },
-                events: { AsyncStream { $0.finish() } },
-            )
-            $0.date = .constant(todayDate)
-        }
-
-        await store.send(.window(.nutrition(.reportFailed(
-            requestDate: selectedDate,
-            requestID: requestID,
-            failure: .unauthorized,
-        )))) {
-            if case let .signedIn(signedIn) = $0.phase {
-                var window = signedIn.window
-                window.nutrition = NutritionDetails.State(
-                    today: self.today,
-                    phase: .sessionExpired(requestDate: selectedDate),
-                    sessionGeneration: generation,
-                )
-                $0.phase = .signedIn(AppRoot.SignedInState(user: signedIn.user, window: window))
-            }
-            $0.sessionGeneration = generation
-        }
-        await store.receive(\.window) {
-            if case let .signedIn(signedIn) = $0.phase {
-                var window = signedIn.window
-                window.nutrition = nil
-                $0.phase = .signedIn(AppRoot.SignedInState(user: signedIn.user, window: window))
-            }
-            $0.sessionGeneration = generation
-        }
-        await store.receive(\.window)
-        await store.finish()
-    }
-
-    func testWindowStaleSessionExpiredIsIgnored() async {
-        let user = user
-        let windowGeneration = UInt64(5)
-        let staleChildGeneration = UInt64(3)
-        let selectedDate = LocalDiaryDate(year: 2026, month: 11, day: 17)
-        let child = NutritionDetails.State(
-            today: today,
-            phase: .loading(requestDate: selectedDate, requestID: requestID),
-            sessionGeneration: staleChildGeneration,
-        )
-        let store = TestStore(
-            initialState: AppRoot.State(
-                phase: .signedIn(signedInState(user: user, generation: windowGeneration, nutrition: child)),
-                sessionGeneration: windowGeneration,
-            ),
-        ) {
-            AppRoot()
-        } withDependencies: {
-            $0.sessionClient = makeClient(
-                handleUnauthorized: { _, _ in
-                    XCTFail("stale expiry must not call session authority")
+                    handled.withValue { $0.append(receivedGeneration) }
                     return false
                 },
                 events: { AsyncStream { $0.finish() } },
             )
-            $0.date = .constant(todayDate)
         }
 
-        await store.send(.window(.nutrition(.reportFailed(
-            requestDate: selectedDate,
-            requestID: requestID,
-            failure: .unauthorized,
-        )))) {
-            if case let .signedIn(signedIn) = $0.phase {
-                var window = signedIn.window
-                window.nutrition = NutritionDetails.State(
-                    today: self.today,
-                    phase: .sessionExpired(requestDate: selectedDate),
-                    sessionGeneration: staleChildGeneration,
-                )
-                $0.phase = .signedIn(AppRoot.SignedInState(user: signedIn.user, window: window))
-            }
-            $0.sessionGeneration = windowGeneration
-        }
-        await store.receive(\.window)
+        await store.send(.window(.delegate(.sessionExpired(
+            selectedDate: today,
+            generation: generation,
+            reason: .expired,
+        ))))
         await store.finish()
+        XCTAssertEqual(handled.value, [generation])
+
+        await store.send(.window(.delegate(.sessionExpired(
+            selectedDate: today,
+            generation: generation - 1,
+            reason: .expired,
+        ))))
+        await store.finish()
+        XCTAssertEqual(handled.value, [generation])
     }
 
-    private let presentationID = UUID()
+    func testSignOutOrAccountSwitchClearsSettingsClipboardReceipt() async {
+        let generation: UInt64 = 5
+        let signedOutReceipt = APIKeyClipboardReceipt(changeCount: 41)
+        let accountSwitchReceipt = APIKeyClipboardReceipt(changeCount: 42)
+        let cleared = LockIsolated<[APIKeyClipboardReceipt]>([])
 
-    private func typedStore(
-        generation: UInt64,
-        windowGeneration: UInt64? = nil,
-        phase: AppRoot.Phase? = nil,
-    ) -> TestStore<AppRoot.State, AppRoot.Action> {
-        let signedIn = AppRoot.SignedInState(
-            user: user,
-            window: WindowRoot.State(
-                sessionGeneration: windowGeneration ?? generation,
-                today: today,
-                sessionAccountID: user.id,
-            ),
-        )
-        return TestStore(
+        func windowHoldingReceipt(for account: AuthUser, receipt: APIKeyClipboardReceipt) -> WindowRoot.State {
+            var window = windowState(user: account, generation: generation)
+            var apiKeys = SettingsApiKeys.State(accountID: account.id, generation: generation)
+            apiKeys.clipboardReceipt = receipt
+            window.settingsTab.path.append(.accountSettings(apiKeys))
+            return window
+        }
+
+        func apiKeyClient() -> APIKeyClient {
+            APIKeyClient(
+                listKeys: { _ in [] },
+                createKey: { _, _ in throw CancellationError() },
+                revokeKey: { _, _ in },
+                copySecret: { _, _, _ in nil },
+                clearSecret: { receipt in cleared.withValue { $0.append(receipt) } },
+                isCurrentSession: { _, _ in true },
+            )
+        }
+
+        let signedOutStore = TestStore(
             initialState: AppRoot.State(
-                phase: phase ?? .signedIn(signedIn),
+                phase: .signedIn(AppRoot.SignedInState(
+                    user: user,
+                    window: windowHoldingReceipt(for: user, receipt: signedOutReceipt),
+                )),
                 sessionGeneration: generation,
             ),
         ) {
             AppRoot()
         } withDependencies: {
-            $0.sessionClient = .unimplemented
-            $0.date = .constant(self.todayDate)
-            $0.uuid = .constant(self.presentationID)
-        }
-    }
-
-    private func context(
-        date: LocalDiaryDate,
-        slot: MealSlot?,
-        generation: UInt64,
-        origin: WindowNavOrigin,
-    ) -> WindowCaptureContext {
-        WindowCaptureContext(
-            date: date,
-            slot: slot,
-            accountID: user.id,
-            generation: generation,
-            origin: origin,
-            presentationID: presentationID,
-        )
-    }
-
-    private func appendDestination(
-        _ destination: WindowDestination,
-        foodDetail: FoodShow.State? = nil,
-        meals: MealFlow.State? = nil,
-        state: inout AppRoot.State,
-    ) {
-        guard case var .signedIn(signedIn) = state.phase else {
-            XCTFail("Expected signed-in root")
-            return
-        }
-        var resolvedMeals = meals
-        if case let .mealDetail(id, context) = destination, resolvedMeals == nil {
-            let mealContext = MealsCaptureContext(
-                id: context.presentationID,
-                date: context.date,
-                mealSlot: context.slot,
-                accountID: context.accountID,
-                generation: context.generation,
-                origin: .sheet,
-            )
-            resolvedMeals = MealFlow.State(context: mealContext, initialMealID: id)
-        }
-        signedIn.window.destinationStack.append(destination)
-        signedIn.window.foodDetail = foodDetail
-        signedIn.window.meals = resolvedMeals
-        state.phase = .signedIn(signedIn)
-    }
-
-    func testWindowSelectedFoodForwardsCapturedGeneration() async {
-        let generation = UInt64(42)
-        let selectedDate = LocalDiaryDate(year: 2026, month: 11, day: 17)
-        let captured = context(
-            date: selectedDate, slot: .dinner, generation: generation, origin: .search,
-        )
-        let store = typedStore(generation: generation)
-
-        await store.send(.window(.delegate(.selectedFood(
-            id: "food-42", date: selectedDate, mealSlot: .dinner,
-            generation: generation,
-        ))))
-        await store.receive { action in
-            guard case let .window(childAction) = action else { return false }
-            guard case let .pushDestination(destination) = childAction else { return false }
-            guard case let .foodDetail(id, context) = destination else { return false }
-            return id == "food-42" && context == captured
-        } assert: {
-            self.appendDestination(
-                .foodDetail(id: "food-42", context: captured),
-                foodDetail: FoodShow.State(
-                    foodID: "food-42", date: selectedDate, slot: .dinner,
-                    generation: generation, accountID: self.user.id,
-                    presentationID: self.presentationID,
-                ),
-                state: &$0,
-            )
+            $0.sessionClient = SessionClient.unimplemented
+            $0.apiKeyClient = apiKeyClient()
+            $0.date = .constant(todayDate)
         }
 
-        guard case let .signedIn(signedIn) = store.state.phase,
-              case let .foodDetail(id, routeContext) = signedIn.window.destinationStack[0]
-        else {
-            return XCTFail("Expected a typed food detail destination")
-        }
-        XCTAssertEqual(id, "food-42")
-        XCTAssertEqual(routeContext.date, selectedDate)
-        XCTAssertEqual(routeContext.slot, .dinner)
-        XCTAssertEqual(routeContext.accountID, user.id)
-        XCTAssertEqual(routeContext.generation, generation)
-        XCTAssertEqual(routeContext.origin, .search)
-    }
-
-    func testWindowSelectedFoodStaleGenerationIsIgnored() async {
-        let generation = UInt64(42)
-        let store = typedStore(generation: generation)
-
-        await store.send(.window(.delegate(.selectedFood(
-            id: "food-stale", date: LocalDiaryDate(year: 2026, month: 11, day: 17),
-            mealSlot: .dinner, generation: UInt64(7),
-        ))))
-        guard case let .signedIn(signedIn) = store.state.phase else {
-            return XCTFail("Expected signed-in root")
-        }
-        XCTAssertTrue(signedIn.window.destinationStack.isEmpty)
-    }
-
-    func testWindowSelectedMealOpensMealsSheetWithInitialPortion() async {
-        let generation = UInt64(42)
-        let selectedDate = LocalDiaryDate(year: 2026, month: 11, day: 17)
-        let quantity = NutritionQuantity(amount: "2", unit: "serving")
-        let captured = WindowCaptureContext(
-            date: selectedDate, slot: .lunch, accountID: user.id,
-            generation: generation, origin: .search,
-            presentationID: presentationID,
-            initialMealID: "meal-42", initialPortion: quantity,
-        )
-        let store = typedStore(generation: generation)
-
-        await store.send(.window(.delegate(.selectedMeal(
-            id: "meal-42", date: selectedDate, mealSlot: .lunch, quantity: quantity,
-            generation: generation,
-        ))))
-        await store.receive { action in
-            guard case let .window(childAction) = action else { return false }
-            guard case let .present(presentation) = childAction else { return false }
-            guard case let .meals(context) = presentation else { return false }
-            return context == captured
-        } assert: {
-            guard case var .signedIn(signedIn) = $0.phase else {
-                XCTFail("Expected signed-in root")
-                return
-            }
-            signedIn.window.presentation = .meals(context: captured)
-            let mealContext = MealsCaptureContext(
-                id: captured.presentationID,
-                date: captured.date,
-                mealSlot: captured.slot,
-                accountID: captured.accountID,
-                generation: captured.generation,
-                origin: .sheet,
-            )
-            let usedID = StackElementID(
-                generation: store.dependencies.stackElementID.peek().generation - 1,
-            )
-            var expectedMeals = MealFlow.State(context: mealContext)
-            expectedMeals.path[id: usedID] = .detail(MealShow.State(
-                context: mealContext,
-                mealID: "meal-42",
-                initialPortion: quantity,
-            ))
-            signedIn.window.meals = expectedMeals
-            $0.phase = .signedIn(signedIn)
-        }
-
-        guard case let .signedIn(signedIn) = store.state.phase,
-              case let .meals(routeContext) = signedIn.window.presentation
-        else {
-            return XCTFail("Expected a typed meals sheet presentation")
-        }
-        XCTAssertTrue(signedIn.window.destinationStack.isEmpty)
-        XCTAssertEqual(routeContext.date, selectedDate)
-        XCTAssertEqual(routeContext.slot, .lunch)
-        XCTAssertEqual(routeContext.accountID, user.id)
-        XCTAssertEqual(routeContext.generation, generation)
-        XCTAssertEqual(routeContext.origin, .search)
-        XCTAssertEqual(routeContext.initialMealID, "meal-42")
-        XCTAssertEqual(routeContext.initialPortion, quantity)
-
-        guard let first = signedIn.window.meals?.path.first,
-              case let .detail(detail) = first
-        else {
-            return XCTFail("Expected the sheet stack to open on the selected meal detail")
-        }
-        XCTAssertEqual(detail.mealID, "meal-42")
-        XCTAssertEqual(detail.preferredPortion, quantity)
-    }
-
-    func testWindowSelectedMealStaleGenerationIsIgnored() async {
-        let generation = UInt64(42)
-        let store = typedStore(generation: generation)
-
-        await store.send(.window(.delegate(.selectedMeal(
-            id: "meal-stale", date: LocalDiaryDate(year: 2026, month: 11, day: 17),
-            mealSlot: .lunch, quantity: NutritionQuantity(amount: "2", unit: "serving"),
-            generation: UInt64(7),
-        ))))
-        guard case let .signedIn(signedIn) = store.state.phase else {
-            return XCTFail("Expected signed-in root")
-        }
-        XCTAssertTrue(signedIn.window.destinationStack.isEmpty)
-    }
-
-    func testWindowOpenMealsForwardsCapturedGeneration() async {
-        let generation = UInt64(42)
-        let selectedDate = LocalDiaryDate(year: 2026, month: 11, day: 17)
-        let captured = context(
-            date: selectedDate, slot: .breakfast, generation: generation, origin: .diary,
-        )
-        let store = typedStore(generation: generation)
-
-        await store.send(.window(.delegate(.openMeals(
-            date: selectedDate, mealSlot: .breakfast, generation: generation,
-        ))))
-        await store.receive { action in
-            guard case let .window(childAction) = action else { return false }
-            guard case let .present(presentation) = childAction else { return false }
-            guard case let .meals(context) = presentation else { return false }
-            return context == captured
-        } assert: {
-            guard case var .signedIn(signedIn) = $0.phase else {
-                XCTFail("Expected signed-in root")
-                return
-            }
-            signedIn.window.presentation = .meals(context: captured)
-            signedIn.window.meals = MealFlow.State(
-                context: MealsCaptureContext(
-                    id: self.presentationID, date: selectedDate, mealSlot: .breakfast,
-                    accountID: self.user.id, generation: generation, origin: .sheet,
-                ),
-            )
-            $0.phase = .signedIn(signedIn)
-        }
-
-        guard case let .signedIn(signedIn) = store.state.phase,
-              case let .meals(routeContext) = signedIn.window.presentation
-        else {
-            return XCTFail("Expected a typed meals presentation")
-        }
-        XCTAssertEqual(routeContext.date, selectedDate)
-        XCTAssertEqual(routeContext.slot, .breakfast)
-        XCTAssertEqual(routeContext.accountID, user.id)
-        XCTAssertEqual(routeContext.generation, generation)
-    }
-
-    func testWindowOpenMealsStaleGenerationIsIgnored() async {
-        let generation = UInt64(42)
-        let store = typedStore(generation: generation)
-
-        await store.send(.window(.delegate(.openMeals(
-            date: LocalDiaryDate(year: 2026, month: 11, day: 17),
-            mealSlot: .breakfast, generation: UInt64(7),
-        ))))
-        guard case let .signedIn(signedIn) = store.state.phase else {
-            return XCTFail("Expected signed-in root")
-        }
-        XCTAssertTrue(signedIn.window.destinationStack.isEmpty)
-    }
-
-    func testWindowDiaryAddFoodForwardsCapturedPayload() async {
-        let generation = UInt64(42)
-        let selectedDate = LocalDiaryDate(year: 2026, month: 11, day: 15)
-        let captured = context(
-            date: selectedDate, slot: .breakfast, generation: generation, origin: .diary,
-        )
-        var seededSearch = FoodSearch.State(
-            date: today, mealSlot: nil, generation: generation,
-        )
-        seededSearch.catalog.phase = .idle(query: "apple", scope: .history, results: [])
-        let seededWindow = WindowRoot.State(
-            sessionGeneration: generation,
-            today: today,
-            sessionAccountID: user.id,
-            search: seededSearch,
-        )
-        let store = typedStore(
-            generation: generation,
-            phase: .signedIn(AppRoot.SignedInState(user: user, window: seededWindow)),
-        )
-
-        await store.send(.window(.delegate(.addFood(
-            slot: .breakfast, date: selectedDate, generation: generation,
-        ))))
-        await store.receive { action in
-            guard case let .window(childAction) = action else { return false }
-            guard case let .pushDestination(destination) = childAction else { return false }
-            guard case let .search(context) = destination else { return false }
-            return context == captured
-        } assert: {
-            guard case var .signedIn(signedIn) = $0.phase else {
-                XCTFail("Expected signed-in root")
-                return
-            }
-            signedIn.window.destinationStack = [.search(context: captured)]
-            signedIn.window.search.catalog.originDate = selectedDate
-            signedIn.window.search.catalog.originMealSlot = .breakfast
-            signedIn.window.search.history.contextDate = selectedDate
-            signedIn.window.search.history.contextMealSlot = .breakfast
-            signedIn.window.search.quickAdd.originDate = selectedDate
-            signedIn.window.search.quickAdd.originMealSlot = .breakfast
-            $0.phase = .signedIn(signedIn)
-        }
-        await store.receive { action in
-            guard case let .window(childAction) = action else { return false }
-            guard case let .search(searchAction) = childAction else { return false }
-            guard case .clearQuery = searchAction else { return false }
-            return true
-        } assert: {
-            guard case var .signedIn(signedIn) = $0.phase else {
-                XCTFail("Expected signed-in root")
-                return
-            }
-            signedIn.window.search.catalog.phase = .idle(query: "", scope: .history, results: [])
-            $0.phase = .signedIn(signedIn)
-        }
-
-        guard case let .signedIn(signedIn) = store.state.phase,
-              let routeContext = signedIn.window.destinationStack.last.flatMap({ destination in
-                  if case let .search(context) = destination {
-                      return context
-                  } else {
-                      return nil
-                  }
-              })
-        else {
-            return XCTFail("Expected a typed search destination")
-        }
-        XCTAssertEqual(signedIn.window.destinationStack, [.search(context: captured)])
-        XCTAssertEqual(routeContext.slot, .breakfast)
-        XCTAssertEqual(routeContext.date, selectedDate)
-        XCTAssertEqual(routeContext.generation, generation)
-        XCTAssertEqual(routeContext.accountID, user.id)
-        XCTAssertEqual(routeContext.origin, .diary)
-        XCTAssertEqual(routeContext.presentationID, presentationID)
-        XCTAssertEqual(signedIn.window.search.originDate, selectedDate)
-        XCTAssertEqual(signedIn.window.search.originMealSlot, .breakfast)
-        XCTAssertEqual(signedIn.window.search.catalog.query, "")
-        XCTAssertEqual(
-            signedIn.window.search.catalog.phase,
-            .idle(query: "", scope: .history, results: []),
-        )
-        XCTAssertEqual(signedIn.window.search.history.contextDate, selectedDate)
-        XCTAssertEqual(signedIn.window.search.history.contextMealSlot, .breakfast)
-        XCTAssertEqual(signedIn.window.search.quickAdd.originDate, selectedDate)
-        XCTAssertEqual(signedIn.window.search.quickAdd.originMealSlot, .breakfast)
-    }
-
-    func testWindowDiaryAddFoodStaleGenerationIsIgnored() async {
-        let generation = UInt64(42)
-        let store = typedStore(generation: generation)
-
-        await store.send(.window(.delegate(.addFood(
-            slot: .breakfast, date: LocalDiaryDate(year: 2026, month: 11, day: 15),
+        await signedOutStore.send(.sessionSnapshot(SessionSnapshot(
+            phase: .signedOut(.signedOut),
             generation: generation + 1,
-        ))))
-        guard case let .signedIn(signedIn) = store.state.phase else {
-            return XCTFail("Expected signed-in root")
+        ))) {
+            $0.phase = .signedOut(.signedOut, UsersLogin.State())
+            $0.sessionGeneration = generation + 1
         }
-        XCTAssertNil(signedIn.window.presentation)
-        XCTAssertTrue(signedIn.window.destinationStack.isEmpty)
-    }
+        await signedOutStore.finish()
+        XCTAssertEqual(cleared.value, [signedOutReceipt])
+        XCTAssertEqual(signedOutStore.state.phase, .signedOut(.signedOut, UsersLogin.State()))
 
-    func testWindowDiaryAddFoodRequiresSignedInMatchingWindowGeneration() async {
-        let generation = UInt64(42)
-        let store = typedStore(generation: generation, windowGeneration: generation + 1)
+        final class StateBox {
+            var value: AppRoot.State?
+        }
+        let box = StateBox()
+        let accountSwitchStore = TestStore(
+            initialState: AppRoot.State(
+                phase: .signedIn(AppRoot.SignedInState(
+                    user: user,
+                    window: windowHoldingReceipt(for: user, receipt: accountSwitchReceipt),
+                )),
+                sessionGeneration: generation,
+            ),
+        ) {
+            CombineReducers {
+                AppRoot()
+                Reduce { state, _ in
+                    box.value = state
+                    return .none
+                }
+            }
+        } withDependencies: {
+            $0.sessionClient = SessionClient.unimplemented
+            $0.apiKeyClient = apiKeyClient()
+            $0.date = .constant(todayDate)
+        }
 
-        await store.send(.window(.delegate(.addFood(
-            slot: .breakfast, date: LocalDiaryDate(year: 2026, month: 11, day: 15),
+        await accountSwitchStore.send(.sessionSnapshot(SessionSnapshot(
+            phase: .signedIn(otherUser),
             generation: generation,
-        ))))
-        guard case let .signedIn(signedIn) = store.state.phase else {
-            return XCTFail("Expected signed-in root")
+        ))) {
+            guard let actual = box.value,
+                  case let .signedIn(actualSignedIn) = actual.phase
+            else {
+                XCTFail("Expected the account switch to create a signed-in window")
+                return
+            }
+            $0.phase = .signedIn(actualSignedIn)
+            $0.sessionGeneration = actual.sessionGeneration
         }
-        XCTAssertNil(signedIn.window.presentation)
-        XCTAssertTrue(signedIn.window.destinationStack.isEmpty)
+        await accountSwitchStore.finish()
+        XCTAssertEqual(cleared.value, [signedOutReceipt, accountSwitchReceipt])
+        guard case let .signedIn(switchedAccount) = accountSwitchStore.state.phase else {
+            return XCTFail("The account switch did not leave the app signed in")
+        }
+        XCTAssertEqual(switchedAccount.user, otherUser)
+        XCTAssertTrue(switchedAccount.window.settingsTab.path.isEmpty)
+        XCTAssertNil(switchedAccount.window.apiKeysClipboardReceipt)
     }
 }

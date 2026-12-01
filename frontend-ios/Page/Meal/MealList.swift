@@ -398,7 +398,7 @@ public extension MealList {
                     }
                 }
             }
-            .navigationTitle("My Meals")
+            .navigationTitle(String(localized: "meals.list.title"))
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 if showsAddButton {

@@ -843,7 +843,10 @@ public extension FoodSearch {
                 String(localized: "search.scope.label"),
                 selection: Binding(
                     get: { catalog.scope },
-                    set: { store.send(.scopeChanged($0)) },
+                    set: { scope in
+                        guard scope != catalog.scope else { return }
+                        store.send(.scopeChanged(scope))
+                    },
                 ),
             ) {
                 ForEach(scopeOptions, id: \.self) { option in
@@ -884,7 +887,10 @@ public extension FoodSearch {
                     String(localized: "search.prompt"),
                     text: Binding(
                         get: { catalog.query },
-                        set: { store.send(.queryChanged($0)) },
+                        set: { query in
+                            guard query != catalog.query else { return }
+                            store.send(.queryChanged(query))
+                        },
                     ),
                 )
                 .textFieldStyle(.plain)
@@ -911,7 +917,10 @@ public extension FoodSearch {
                     String(localized: "search.barcode.prompt"),
                     text: Binding(
                         get: { barcodeChild.barcodeInput },
-                        set: { store.send(.barcode(.barcodeChanged($0))) },
+                        set: { barcode in
+                            guard barcode != barcodeChild.barcodeInput else { return }
+                            store.send(.barcode(.barcodeChanged(barcode)))
+                        },
                     ),
                 )
                 .textFieldStyle(.plain)
@@ -943,9 +952,15 @@ public extension FoodSearch {
                         Button {
                             store.send(.categorySuggestionSelected(suggestion))
                         } label: {
-                            Text("\(suggestion.value) (\(suggestion.count))")
-                                .font(.caption)
-                                .lineLimit(1)
+                            Text(
+                                String(
+                                    format: String(localized: "search.category.suggestion"),
+                                    suggestion.value,
+                                    Int64(suggestion.count),
+                                ),
+                            )
+                            .font(.caption)
+                            .lineLimit(1)
                         }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("search.category.\(suggestion.value)")

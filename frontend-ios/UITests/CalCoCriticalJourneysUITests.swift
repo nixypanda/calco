@@ -1172,7 +1172,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             amount.label.localizedCaseInsensitiveContains("Amount"),
             "The amount field lost its AX label.",
         )
-        XCTAssertTrue(replaceAmount(with: "200"), "Could not set the editor amount to 200.")
+        XCTAssertTrue(replaceAmount(with: "250"), "Could not set the editor amount to 250.")
+        try tapFanoutButton("diary.editor.back")
+        let discardDialog = app.buttons["diary.editor.discard.confirm"]
+        XCTAssertTrue(discardDialog.waitForExistence(timeout: Timeout.normal),
+                      "The dirty editor did not present its discard guard.")
+        let cancelDiscard = app.buttons["Cancel"]
+        if cancelDiscard.waitForExistence(timeout: Timeout.short) {
+            cancelDiscard.tap()
+        } else {
+            let popoverDismissRegion = app.otherElements["PopoverDismissRegion"]
+            XCTAssertTrue(popoverDismissRegion.waitForExistence(timeout: Timeout.normal),
+                          "The dirty editor discard popover has no dismissal region.")
+            popoverDismissRegion.tap()
+        }
+        XCTAssertTrue(amount.exists, "Cancel dismissed the dirty editor.")
+        XCTAssertEqual(amount.value as? String, "250", "Cancel did not preserve the edited amount.")
+        XCTAssertTrue(replaceAmount(with: "200"), "Could not restore the save amount to 200.")
         captureVisual("diary-editor-amount-200")
 
         let saveButtons = app.buttons.matching(
@@ -1750,6 +1766,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard let element = pool.first else { return false }
         element.tap()
         return true
+    }
+
+    private func selectLibrarySegment(_ index: Int) {
+        let control = app.segmentedControls["library.segment"]
+        XCTAssertTrue(control.waitForExistence(timeout: Timeout.normal), "The Library segment picker is missing.")
+        let button = control.buttons.element(boundBy: index)
+        XCTAssertTrue(button.waitForExistence(timeout: Timeout.normal), "Library segment \(index) is missing.")
+        button.tap()
     }
 
     private func hittableCount(_ identifier: String) -> Int {
@@ -2588,7 +2612,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let baseline = try prepareHistoricalFanout()
         let counters = try fanoutLibraryCounters()
         try tapFanoutButton("app.tab.library")
-        try tapFanoutButton("library.foods")
+        selectLibrarySegment(0)
         XCTAssertTrue(app.descendants(matching: .any)["library.empty"]
             .waitForExistence(timeout: Timeout.long), "The reset Library should be empty.")
         captureVisual("library-empty")
@@ -3296,7 +3320,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
-        XCTAssertTrue(tap("library.foods"), "The Foods section is not reachable.")
+        selectLibrarySegment(0)
         try tapFanoutButton("library.add")
         let createWithAI = app.buttons["library.createWithAI"]
         XCTAssertTrue(createWithAI.waitForExistence(timeout: Timeout.normal))
@@ -3312,7 +3336,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn())
         let beforeManual = try mockCounts()
         XCTAssertTrue(tapTab("Library"))
-        XCTAssertTrue(tap("library.foods"))
+        selectLibrarySegment(0)
         try tapFanoutButton("library.add")
         XCTAssertTrue(tap("library.add.custom"), "Manual create is not reachable.")
         let manualName = app.textFields["library.editor.name"]
@@ -3355,7 +3379,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn())
         let baseline = try mockCounts()
         XCTAssertTrue(tapTab("Library"))
-        XCTAssertTrue(tap("library.foods"))
+        selectLibrarySegment(0)
         try tapFanoutButton("library.add")
         XCTAssertTrue(tap("library.createWithAI"))
         XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
@@ -3509,44 +3533,38 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         captureDiarySummaryVisual("diary-after-food-detail-log")
     }
 
-    /// Management-host Meals must own its stack: opening it from the Library
-    /// hub stays on Meals, exposes exactly one root Back, and returning once
-    /// lands on the hub. Repeat the round trip to catch a stale path write-back
-    /// that only bounces on a later open.
-    func testLibraryMealsSingleBackAndNoBounceOnManagementHost() throws {
+    /// The Library segment switch keeps Meals at its root without hub navigation.
+    func testLibraryMealsSegmentHasNoBackAndKeepsState() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
-        XCTAssertTrue(app.descendants(matching: .any)["library.meals"]
-            .waitForExistence(timeout: Timeout.normal), "The hub Meals link is missing.")
-
-        for round in 0 ..< 2 {
-            XCTAssertTrue(tap("library.meals"),
-                          "The Library Meals destination is not reachable (round \(round)).")
-            XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
-                .waitForExistence(timeout: Timeout.long), "The Meals list did not load.")
-
-            XCTAssertEqual(hittableCount("meals.library.back"), 1,
-                           "Meals must expose exactly one reachable Library Back (round \(round)).")
-            XCTAssertEqual(hittableCount("meals.close"), 0,
-                           "A management host must not also show Close (round \(round)).")
-            XCTAssertEqual(hittableCount("library.hub.back"), 0,
-                           "The hub Back must not survive under Meals (round \(round)).")
-
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-                self.app.descendants(matching: .any)["meals.list"].exists
-                    && !self.app.descendants(matching: .any)["library.meals"].isHittable
-            }, "Opening Meals bounced back to the hub (round \(round)).")
-
-            XCTAssertTrue(tap("meals.library.back"),
-                          "The single Meals Back is not tappable (round \(round)).")
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-                self.app.descendants(matching: .any)["library.meals"].isHittable
-                    && !self.app.descendants(matching: .any)["meals.list"].exists
-            }, "Meals Back did not return once to the hub (round \(round)). \(app.debugDescription)")
-            XCTAssertEqual(hittableCount("library.hub.back"), 0,
-                           "The hub root must not expose a Back of its own (round \(round)).")
-        }
+        selectLibrarySegment(1)
+        XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
+            .waitForExistence(timeout: Timeout.long), "The Meals list did not load.")
+        XCTAssertEqual(hittableCount("meals.library.back"), 0)
+        XCTAssertEqual(hittableCount("meals.close"), 0)
+        XCTAssertTrue(tap("meals.list.row.qa-meal-1"), "The fixture meal detail did not open.")
+        XCTAssertTrue(app.descendants(matching: .any)["meals.detail"]
+            .waitForExistence(timeout: Timeout.normal), "The fixture meal detail is not visible.")
+        XCTAssertTrue(tapTab("Diary"), "The Diary tab is not reachable from meal detail.")
+        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable after Diary.")
+        XCTAssertTrue(app.descendants(matching: .any)["meals.detail"]
+            .waitForExistence(timeout: Timeout.normal), "Switching tabs lost the fixture meal detail.")
+        let detailBack = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(detailBack.waitForExistence(timeout: Timeout.normal), "The meal detail has no Back control.")
+        detailBack.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
+            .waitForExistence(timeout: Timeout.normal), "The Meals root did not return after popping detail.")
+        XCTAssertEqual(hittableCount("meals.library.back"), 0)
+        XCTAssertEqual(hittableCount("meals.close"), 0)
+        selectLibrarySegment(0)
+        XCTAssertTrue(app.descendants(matching: .any)["library.list"]
+            .waitForExistence(timeout: Timeout.normal), "The Foods root did not load.")
+        selectLibrarySegment(1)
+        XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
+            .waitForExistence(timeout: Timeout.normal), "The Meals root did not return after switching segments.")
+        XCTAssertEqual(hittableCount("meals.library.back"), 0)
+        XCTAssertEqual(hittableCount("meals.close"), 0)
     }
 
     private struct SavedFixtureMeal: Decodable {
@@ -3615,7 +3633,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(before.logCount, 8, "Unexpected fixture log baseline.")
         XCTAssertEqual(before.logPostAttempts, 0, "The fixture already saw a log write.")
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
-        XCTAssertTrue(tap("library.meals"), "The Library Meals destination is not reachable.")
+        selectLibrarySegment(1)
         XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
             .waitForExistence(timeout: Timeout.long), "The Meals list did not load.")
         try tapFanoutButton("meals.list.add")
@@ -3756,24 +3774,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The Meals root Add control is not reachable after delete.")
         captureVisual("meals-library-root")
 
-        let hubBacks = app.navigationBars.buttons.matching(
-            NSCompoundPredicate(orPredicateWithSubpredicates: [
-                NSPredicate(format: "label ==[c] %@", "Back"),
-                NSPredicate(format: "label ==[c] %@", "Library"),
-            ]),
-        ).allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-        XCTAssertEqual(hubBacks.count, 1,
-                       "Expected one semantic Back to the Library hub.\n\(app.debugDescription)")
-        try XCTUnwrap(hubBacks.count == 1 ? hubBacks.first : nil).tap()
-        XCTAssertTrue(app.descendants(matching: .any)["library.foods"]
-            .waitForExistence(timeout: Timeout.normal),
-            "Back did not return to the Library hub Foods link.")
-        XCTAssertTrue(app.descendants(matching: .any)["library.foods"].isHittable,
-                      "The Library hub Foods link is not hittable after Back.")
-        XCTAssertTrue(app.descendants(matching: .any)["library.meals"].isHittable,
-                      "The Library hub Meals link is not hittable after Back.")
-        XCTAssertFalse(app.descendants(matching: .any)["meals.list"].isHittable,
-                       "The Meals root is still on top after Back.")
+        XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
+            .waitForExistence(timeout: Timeout.normal), "Deleting the meal did not retain the Meals root.")
+        selectLibrarySegment(0)
+        selectLibrarySegment(1)
+        XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
+            .waitForExistence(timeout: Timeout.normal), "Switching back did not retain the Meals root.")
 
         XCTAssertTrue(tapTab("Diary"), "The Diary tab is not reachable after Meals.")
         XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000),
@@ -3983,7 +3989,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let before = try mockCounts()
         let beforeCounters = try fanoutLibraryCounters()
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
-        XCTAssertTrue(tap("library.foods"), "The Foods section is not reachable.")
+        selectLibrarySegment(0)
         try tapFanoutButton("library.add")
         XCTAssertTrue(tap("library.add.custom"), "Manual create is not reachable.")
         let name = app.textFields["library.editor.name"]
@@ -4492,14 +4498,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(app.textFields[Identifier.settingsCalories].value as? String, "2299",
                        "The dirty calories draft was not retained after closing the keyboard.")
         XCTAssertTrue(tapTab("Diary"))
-        let draftAlert = app.alerts.firstMatch
-        XCTAssertTrue(draftAlert.waitForExistence(timeout: Timeout.normal),
-                      "Leaving a dirty Settings draft did not ask for confirmation.")
-        try tapFanoutButton("settings.discard.cancel")
-        XCTAssertTrue(app.textFields[Identifier.settingsCalories].exists,
-                      "Cancel discarded the dirty draft.")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.alerts.firstMatch.exists },
+                      "Changing tabs unexpectedly presented an alert.")
+        XCTAssertTrue(tapTab("Settings"))
+        XCTAssertTrue(app.textFields[Identifier.settingsCalories]
+            .waitForExistence(timeout: Timeout.normal), "The Settings draft did not remain visible.")
         XCTAssertEqual(app.textFields[Identifier.settingsCalories].value as? String, "2299",
-                       "Cancel did not retain the dirty draft.")
+                       "The Settings draft was not preserved when changing tabs.")
     }
 
     private struct MockCounts: Decodable {
@@ -4600,7 +4605,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let baseline = try fixtureState()
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
-        try tapFanoutButton("library.meals")
+        selectLibrarySegment(1)
         XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
             .waitForExistence(timeout: Timeout.long), "The Meals list did not load.")
         try tapFanoutButton("meals.list.row.qa-meal-1")

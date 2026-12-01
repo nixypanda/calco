@@ -434,6 +434,7 @@ public extension Library {
                     }
                 }
             }
+            .accessibilityIdentifier("library.list")
             .searchable(
                 text: Binding(
                     get: { store.searchText },

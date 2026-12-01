@@ -605,7 +605,7 @@ public extension FoodShow {
                 case .loading:
                     HStack {
                         ProgressView()
-                        Text("foodDetail.loading")
+                        Text(String(localized: "foodDetail.loading"))
                     }
                     .accessibilityIdentifier("foodDetail.loading")
                 case let .failed(message):

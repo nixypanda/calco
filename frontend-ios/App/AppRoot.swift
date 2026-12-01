@@ -89,7 +89,6 @@ struct AppRoot {
 
     @Dependency(\.sessionClient) private var sessionClient
     @Dependency(\.date) private var date
-    @Dependency(\.uuid) private var uuid
     @Dependency(\.apiKeyClient) private var apiKeyClient
 
     init() {}
@@ -119,7 +118,7 @@ struct AppRoot {
                 // clear an owned clipboard secret. Capture the receipt BEFORE
                 // the window state is replaced; the effect is parent-owned and
                 // survives child/window removal.
-                let ownedReceipt = state.window?.accountSettings?.clipboardReceipt
+                let ownedReceipt = state.window?.apiKeysClipboardReceipt
                 let client = apiKeyClient
                 let teardownClipboard: Effect<Action> = {
                     guard let ownedReceipt else { return .none }
@@ -199,73 +198,6 @@ struct AppRoot {
                     )
                 }
 
-            case let .window(.delegate(.selectedFood(id, date, mealSlot, generation))):
-                guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
-                let context = WindowCaptureContext(
-                    date: date,
-                    slot: mealSlot,
-                    accountID: signedIn.user.id,
-                    generation: generation,
-                    origin: .search,
-                    presentationID: uuid(),
-                )
-                return .send(.window(.pushDestination(.foodDetail(id: id, context: context))))
-
-            case let .window(.delegate(.selectedMeal(id, date, mealSlot, quantity, generation))):
-                guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
-                let context = WindowCaptureContext(
-                    date: date,
-                    slot: mealSlot,
-                    accountID: signedIn.user.id,
-                    generation: generation,
-                    origin: .search,
-                    presentationID: uuid(),
-                    initialMealID: id,
-                    initialPortion: quantity,
-                )
-                // A selected meal is a temporary logging task, so it opens as
-                // the native Meals sheet with the detail already pushed on the
-                // sheet's own NavigationStack. Pushing a `.mealDetail` into the
-                // parent stack would nest MealFlow.Content's stack inside the
-                // tab's NavigationStack and break the sheet contract.
-                return .send(.window(.present(.meals(context: context))))
-
-            case let .window(.delegate(.openMeals(date, mealSlot, generation))):
-                guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
-                let context = WindowCaptureContext(
-                    date: date,
-                    slot: mealSlot,
-                    accountID: signedIn.user.id,
-                    generation: generation,
-                    origin: .diary,
-                    presentationID: uuid(),
-                )
-                return .send(.window(.present(.meals(context: context))))
-
-            case let .window(.delegate(.openLogEditor(id, date, generation))):
-                guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
-                let context = WindowCaptureContext(
-                    date: date,
-                    slot: nil,
-                    accountID: signedIn.user.id,
-                    generation: generation,
-                    origin: .diary,
-                    presentationID: uuid(),
-                )
-                return .send(.window(.pushDestination(.logEditor(id: id, context: context))))
-
-            case let .window(.delegate(.addFood(slot, date, generation))):
-                guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
-                let context = WindowCaptureContext(
-                    date: date,
-                    slot: slot,
-                    accountID: signedIn.user.id,
-                    generation: generation,
-                    origin: .diary,
-                    presentationID: uuid(),
-                )
-                return .send(.window(.pushDestination(.search(context: context))))
-
             case .foreground:
                 guard case .signedIn = state.phase else { return .none }
                 return .send(.dayChanged(today()))
@@ -310,13 +242,6 @@ struct AppRoot {
 
     private enum CancelID: Hashable {
         case sessionSubscription
-    }
-
-    private func signedInWindow(for generation: UInt64, in state: State) -> SignedInState? {
-        guard generation == state.sessionGeneration,
-              case let .signedIn(signedIn) = state.phase,
-              signedIn.window.sessionGeneration == generation else { return nil }
-        return signedIn
     }
 
     private func today() -> LocalDiaryDate {

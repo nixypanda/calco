@@ -781,6 +781,26 @@
         }
       }
     },
+    "auth.login.error.rateLimited" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many attempts. Please try again later."
+          }
+        }
+      }
+    },
+    "auth.login.error.server" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server could not complete the request."
+          }
+        }
+      }
+    },
     "auth.login.error.unknown" : {
       "localizations" : {
         "en" : {
@@ -1891,22 +1911,12 @@
         }
       }
     },
-    "library.hub.foods.subtitle" : {
+    "search.category.suggestion" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Browse and manage your saved foods."
-          }
-        }
-      }
-    },
-    "library.hub.meals.subtitle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Browse and manage your saved meals."
+            "value" : "%@ (%lld)"
           }
         }
       }
@@ -1997,36 +2007,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Search"
-          }
-        }
-      }
-    },
-    "settings.discard.action" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Discard Changes"
-          }
-        }
-      }
-    },
-    "settings.discard.message" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your unsaved settings changes will be lost."
-          }
-        }
-      }
-    },
-    "settings.discard.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Discard changes?"
           }
         }
       }
@@ -4901,6 +4881,16 @@
         }
       }
     },
+    "meals.list.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My Meals"
+          }
+        }
+      }
+    },
     "meals.nutrient.carbs" : {
       "localizations" : {
         "en" : {
@@ -5009,16 +4999,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "My Foods"
-          }
-        }
-      }
-    },
-    "library.hub.meals" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "My Meals"
           }
         }
       }
@@ -5203,6 +5183,16 @@
         }
       }
     },
+    "library.adHoc.review.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %@ %@"
+          }
+        }
+      }
+    },
     "library.adHoc.title" : {
       "localizations" : {
         "en" : {
@@ -5349,6 +5339,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Loading…"
+          }
+        }
+      }
+    },
+    "library.editor.nutrient.accessibility" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %@"
+          }
+        }
+      }
+    },
+    "library.editor.nutrient.optional.label" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (%@)"
           }
         }
       }

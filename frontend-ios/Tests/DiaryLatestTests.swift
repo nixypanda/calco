@@ -31,7 +31,7 @@ final class DiaryLatestTests: XCTestCase {
         XCTAssertTrue(plan.invalidatesLatestSuggestions)
         XCTAssertTrue(plan.refreshesVisibleDate)
         XCTAssertEqual(plan.actions.filter { action in
-            if case .diary(.diary(.refresh)) = action {
+            if case .diary(.refresh) = action {
                 return true
             }
             return false
@@ -47,7 +47,7 @@ final class DiaryLatestTests: XCTestCase {
         XCTAssertTrue(plan.invalidatesLatestSuggestions)
         XCTAssertFalse(plan.refreshesVisibleDate)
         XCTAssertFalse(plan.actions.contains { action in
-            if case .diary(.diary(.refresh)) = action {
+            if case .diary(.refresh) = action {
                 return true
             }
             return false
@@ -81,7 +81,7 @@ final class DiaryLatestTests: XCTestCase {
         XCTAssertTrue(plan.invalidatesLatestSuggestions)
         XCTAssertTrue(plan.refreshesVisibleDate)
         XCTAssertEqual(plan.actions.filter { action in
-            if case .diary(.diary(.refresh)) = action {
+            if case .diary(.refresh) = action {
                 return true
             }
             return false
@@ -105,7 +105,7 @@ final class DiaryLatestTests: XCTestCase {
         XCTAssertTrue(plan.invalidatesLatestSuggestions)
         XCTAssertFalse(plan.refreshesVisibleDate)
         XCTAssertFalse(plan.actions.contains { action in
-            if case .diary(.diary(.refresh)) = action {
+            if case .diary(.refresh) = action {
                 return true
             }
             return false
@@ -129,7 +129,7 @@ final class DiaryLatestTests: XCTestCase {
         XCTAssertTrue(plan.invalidatesLatestSuggestions)
         XCTAssertFalse(plan.refreshesVisibleDate)
         XCTAssertFalse(plan.actions.contains { action in
-            if case .diary(.diary(.refresh)) = action {
+            if case .diary(.refresh) = action {
                 return true
             }
             return false

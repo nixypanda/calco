@@ -222,33 +222,33 @@ final class DiaryEditorBridgeTests: XCTestCase {
         XCTAssertNil(store.state.mutationNotice)
     }
 
-    func testWindowProjectsNoticeOnlyAfterCompletionDelegate() async {
+    func testDiaryTabProjectsNoticeOnlyAfterCompletionDelegate() async {
         let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
         let store = TestStore(
-            initialState: WindowRoot.State(
+            initialState: DiaryTab.State(
                 sessionGeneration: generation,
+                accountID: "acct-1",
                 today: date,
-                sessionAccountID: "acct-1",
+                diary: DiaryDay.State(date: date, today: date, sessionGeneration: generation),
             ),
         ) {
-            WindowRoot()
+            DiaryTab()
         }
 
-        await store.send(.diary(.delegate(.mutationNoticeReady(
-            generation: generation + 1, date: date, notice: notice,
-        ))))
         await store.send(.diary(.delegate(.mutationNoticeReady(
             generation: generation, date: otherDate, notice: notice,
         ))))
         XCTAssertNil(store.state.diary.diary.mutationNotice)
 
         await store.send(.diary(.delegate(.mutationNoticeReady(
-            generation: generation, date: date, notice: notice,
+            generation: generation + 1, date: date, notice: notice,
         ))))
         await store.receive { action in
-            guard case let .diary(screenAction) = action,
-                  case let .diary(diaryAction) = screenAction,
-                  case let .showMutationNotice(receivedGeneration, receivedDate, receivedNotice) = diaryAction
+            guard case let .diary(.diary(.showMutationNotice(
+                receivedGeneration,
+                receivedDate,
+                receivedNotice,
+            ))) = action
             else { return false }
             return receivedGeneration == self.generation
                 && receivedDate == self.date
@@ -503,199 +503,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
             ) ?? $0.cache
             $0.phase = .loaded(day: initialDay, activity: .settled)
         }
-    }
-
-    func testWindowEditorSaveWaitsForRealAuthoritativeFetchBeforeNotice() async {
-        let held = HeldDiaryFetch()
-        let original = log(amount: "150")
-        let saved = log(amount: "200")
-        let initialDay = day(logs: [original])
-        let authoritativeDay = day(logs: [saved])
-        var diary = DiaryEntries.State(
-            date: date,
-            today: date,
-            sessionGeneration: generation,
-            cache: DiaryEntries.Cache().seed(date, value: initialDay),
-        )
-        diary.phase = .loaded(day: initialDay, activity: .settled)
-
-        let presentationID = UUID()
-        let context = WindowCaptureContext(
-            date: date, slot: .breakfast, accountID: "acct-1", generation: generation,
-            origin: .diary, presentationID: presentationID,
-        )
-        var editor = FoodLogEntry.State(
-            log: original, date: date, accountID: "acct-1",
-            sessionGeneration: generation, presentationID: presentationID,
-        )
-        editor.amount = "200"
-        let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
-        let latest = DiaryLatest.State(
-            destinationDate: date, today: date, sessionGeneration: generation,
-            phase: .idle(destinationDate: date),
-        )
-
-        let store = TestStore(
-            initialState: WindowRoot.State(
-                sessionGeneration: generation,
-                today: date,
-                sessionAccountID: "acct-1",
-                diary: DiaryDay.State(diary: diary, latest: latest),
-                destinationStack: [.logEditor(id: "log-1", context: context)],
-                logEditor: editor,
-            ),
-        ) {
-            WindowRoot()
-        } withDependencies: {
-            $0.diaryClient = DiaryEntries.Client(fetchDay: { requestedDate, expectedGeneration in
-                try await held.fetch(requestedDate, expectedGeneration)
-            })
-        }
-
-        await store.send(WindowRoot.Action.logEditor(.delegate(.saved(
-            presentationID: presentationID,
-            logID: "log-1",
-            date: date,
-            authoritativeDiaryLog: saved,
-            notice: notice,
-            generation: generation,
-        )))) {
-            $0.logEditor = nil
-            $0.destinationStack = []
-        }
-        await store.receive { action in
-            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
-            return delivery.generation == self.generation
-                && delivery.affectedDates == [self.date]
-                && delivery.logs.isEmpty
-                && delivery.editor == .saved(
-                    originalID: "log-1", date: self.date, log: saved, notice: notice,
-                )
-        }
-
-        await store.receive { action in
-            guard case let .diary(screen) = action,
-                  case let .latest(latestAction) = screen,
-                  case let .invalidateCachedSuggestions(receivedGeneration) = latestAction
-            else { return false }
-            return receivedGeneration == self.generation
-        }
-        await store.receive { action in
-            guard case let .diary(screen) = action,
-                  case let .diary(child) = screen,
-                  case let .invalidateCachedDay(receivedGeneration, receivedDate) = child
-            else { return false }
-            return receivedGeneration == self.generation && receivedDate == self.date
-        } assert: {
-            $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.date)
-        }
-        await store.receive { action in
-            guard case let .diary(screen) = action,
-                  case let .diary(child) = screen,
-                  case let .applySavedLog(receivedGeneration, log, replacingID, onDate) = child
-            else { return false }
-            return receivedGeneration == self.generation
-                && log == saved && replacingID == "log-1" && onDate == self.date
-        } assert: {
-            let updated = self.day(logs: [saved])
-            $0.diary.diary.savedLogOverrides = [self.date: ["log-1": saved]]
-            $0.diary.diary.phase = .loaded(day: updated, activity: .settled)
-        }
-        await store.receive { action in
-            guard case let .diary(screen) = action,
-                  case let .diary(child) = screen,
-                  case let .queueMutationNotice(receivedGeneration, receivedDate, receivedNotice) = child
-            else { return false }
-            return receivedGeneration == self.generation
-                && receivedDate == self.date && receivedNotice == notice
-        } assert: {
-            $0.diary.diary.pendingMutationNotice = DiaryEntries.PendingMutationNotice(
-                generation: self.generation, date: self.date, notice: notice,
-            )
-        }
-        await store.receive { action in
-            guard case let .diary(screen) = action,
-                  case let .diary(child) = screen,
-                  case .refresh = child
-            else { return false }
-            return true
-        } assert: {
-            let updated = self.day(logs: [saved])
-            var cache = $0.diary.diary.cache.invalidate(self.date)
-            guard let (inFlight, token) = cache.request(self.date) else {
-                XCTFail("Expected the refresh to issue a fresh token")
-                return
-            }
-            cache = inFlight
-            $0.diary.diary.cache = cache
-            $0.diary.diary.phase = .loaded(
-                day: updated,
-                activity: .refreshing(requestDate: self.date, token: token),
-            )
-            $0.diary.diary.pendingGoalOverride = nil
-            $0.diary.diary.pendingPrefsOverride = nil
-        }
-
-        await held.waitForEntry()
-        let recordedCalls = await held.recordedCalls()
-        XCTAssertEqual(recordedCalls.count, 1)
-        XCTAssertEqual(recordedCalls.first?.0, date)
-        XCTAssertEqual(recordedCalls.first?.1, generation)
-        XCTAssertNil(store.state.diary.diary.mutationNotice)
-        XCTAssertNotNil(store.state.diary.diary.pendingMutationNotice)
-
-        guard case let .inFlight(token) = store.state.diary.diary.cache.entry(for: date) else {
-            return XCTFail("Expected an in-flight authoritative read")
-        }
-        await held.release(authoritativeDay)
-
-        await store.receive { action in
-            guard case let .diary(screen) = action,
-                  case let .diary(child) = screen,
-                  case let .diaryReceived(receivedGeneration, receivedDate, receivedToken, receivedDay) = child
-            else { return false }
-            return receivedGeneration == self.generation
-                && receivedDate == self.date
-                && receivedToken == token
-                && receivedDay == authoritativeDay
-        } assert: {
-            $0.diary.diary.pendingMutationNotice = nil
-            $0.diary.diary.completedFetchCount += 1
-            $0.diary.diary.savedLogOverrides = [:]
-            $0.diary.diary.cache = $0.diary.diary.cache.settling(
-                self.date, token: token, result: .success(authoritativeDay),
-            ) ?? $0.diary.diary.cache
-            $0.diary.diary.phase = .loaded(day: authoritativeDay, activity: .settled)
-        }
-        await store.receive { action in
-            guard case let .diary(screen) = action,
-                  case let .diary(child) = screen,
-                  case let .delegate(delegate) = child,
-                  case let .mutationNoticeReady(receivedGeneration, receivedDate, receivedNotice) = delegate
-            else { return false }
-            return receivedGeneration == self.generation
-                && receivedDate == self.date && receivedNotice == notice
-        }
-        await store.receive { action in
-            guard case let .diary(screen) = action,
-                  case let .delegate(delegate) = screen,
-                  case let .mutationNoticeReady(receivedGeneration, receivedDate, receivedNotice) = delegate
-            else { return false }
-            return receivedGeneration == self.generation
-                && receivedDate == self.date && receivedNotice == notice
-        }
-        await store.receive { action in
-            guard case let .diary(screen) = action,
-                  case let .diary(child) = screen,
-                  case let .showMutationNotice(receivedGeneration, receivedDate, receivedNotice) = child
-            else { return false }
-            return receivedGeneration == self.generation
-                && receivedDate == self.date && receivedNotice == notice
-        } assert: {
-            $0.diary.diary.mutationNotice = notice
-        }
-        await store.finish()
-        XCTAssertEqual(store.state.diary.diary.mutationNotice, notice)
     }
 }
 

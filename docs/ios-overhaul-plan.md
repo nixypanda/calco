@@ -1,6 +1,6 @@
 # iOS Overhaul Plan
 
-Status: proposed, not started. Covers `frontend-ios/` UX, UI and code quality.
+Status: Phases 0–2 done. Covers `frontend-ios/` UX, UI and code quality.
 
 This plan comes from reading the source on `feature/native-calco-ios`
 (at `6c32bd8b`). Nobody has run the app against it yet, so Phase 0 confirms
@@ -52,9 +52,9 @@ the findings on a simulator before anything changes.
   one optional state per screen (`foodDetail`, `logEditor`, `meals`, …).
   Keeping them in sync needs 882 `generation` and 232 `presentationID`
   references, and helpers like `isDirtyMealsEditorMounted` and
-  `pathChangeDismantlesMeals`.
+  `pathChangeDismantlesMeals`. (fixed in Phase 2)
 - One `FoodSearch.State` serves both the Search tab and Diary Add Food, and
-  `bindSearchEntryContext` has to keep rebinding its date and slot.
+  `bindSearchEntryContext` has to keep rebinding its date and slot. (fixed in Phase 2)
 - Dead code:
   - `App/Navigation.swift` (`NavigationState`, `PaneLayout`, `VisiblePane`)
     is only used by tests.
@@ -129,6 +129,19 @@ commit (or small series of commits).
   smaller views and reducers, keeping the AGENTS.md naming rules
   (`Page/`, `Component/`, `View/`).
 - Localize the remaining hardcoded strings.
+
+Done:
+
+- `DiaryTab`, `SearchTab`, `LibraryTab` and `SettingsTab` each own a `StackState` path. Tabs share `WindowSheet` via `@Presents`.
+- `WindowRoot` composes the tabs and routes cross-tab events: diary mutation fanout, goal and preference writeback, day changes, and session expiry.
+- Switching tabs keeps each tab's stack. Diary's Edit goals / Manage slots shortcut resets Settings to its root.
+- The log editor owns its unsaved-changes Back action and discard dialog. Settings no longer prompts on tab switch; drafts survive.
+- Diary Add Food has its own `FoodSearch` with a fixed date and slot. The Search tab uses Diary's selected date when entered.
+- The Library hub is replaced by a Foods | Meals segmented picker.
+- API-key clipboard contents are cleared on pop, on leaving Settings, and on sign-out or account switch.
+- Removed `WindowDestination`, `WindowPresentation`, `WindowPathChange`, `LibraryHub`, `bindSearchEntryContext`, and the parent dirty/busy guards.
+- `WindowRoot` went from 1554 to about 240 lines. Large page files were left as they are because they are cohesive.
+- Remaining hardcoded strings were localized. `swift-collections`' `OrderedCollections` is linked directly; it was already pinned.
 
 ### Phase 3: Design system
 

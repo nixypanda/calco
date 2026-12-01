@@ -97,12 +97,6 @@ public struct DiarySettings {
         case expired
     }
 
-    public enum Confirmation: Equatable, Sendable {
-        case none
-        case discardPrompt
-        case discardConfirmed
-    }
-
     public enum GoalField: String, CaseIterable, Equatable, Sendable {
         case calories
         case protein
@@ -192,7 +186,6 @@ public struct DiarySettings {
         public var prefsLoadToken = 0
 
         public var lifecycle: Lifecycle = .active
-        public var confirmation: Confirmation = .none
 
         public init(
             accountID: String,
@@ -274,10 +267,6 @@ public struct DiarySettings {
             return selectedSlots != preferences.enabledSlots
         }
 
-        public var hasUnsavedChanges: Bool {
-            hasUnsavedGoalChanges || hasUnsavedPreferencesChanges
-        }
-
         public var goalValidationMessage: String? {
             guard case .loaded = goalPhase, unsupportedGoalFields.isEmpty else { return nil }
             guard hasUnsavedGoalChanges || goalSave.errorMessage != nil else { return nil }
@@ -340,11 +329,7 @@ public struct DiarySettings {
         case load
         case todayChanged(LocalDiaryDate)
 
-        case requestDismiss
-        case confirmDiscard
-        case cancelDiscard
         case presentAccountSettings
-        case accountSettingsDismissed
 
         case retryGoals
         case retryPreferences
@@ -391,8 +376,6 @@ public struct DiarySettings {
         )
         case sessionExpired(settingsID: UUID, generation: UInt64)
         case openAccountSettings(settingsID: UUID)
-        case accountSettingsDismissed(settingsID: UUID)
-        case dismiss(settingsID: UUID)
     }
 
     public struct Client: Sendable {
@@ -467,27 +450,8 @@ public struct DiarySettings {
                 state.today = date
                 return .none
 
-            case .requestDismiss:
-                guard !state.isSaving else { return .none }
-                if state.confirmation == .discardConfirmed || !state.hasUnsavedChanges {
-                    return .send(.delegate(.dismiss(settingsID: state.id)))
-                }
-                state.confirmation = .discardPrompt
-                return .none
-
-            case .confirmDiscard:
-                state.confirmation = .discardConfirmed
-                return .send(.delegate(.dismiss(settingsID: state.id)))
-
-            case .cancelDiscard:
-                state.confirmation = .none
-                return .none
-
             case .presentAccountSettings:
                 return .send(.delegate(.openAccountSettings(settingsID: state.id)))
-
-            case .accountSettingsDismissed:
-                return .send(.delegate(.accountSettingsDismissed(settingsID: state.id)))
 
             case .retryGoals:
                 guard state.canEditForm else { return .none }
@@ -1183,36 +1147,10 @@ public extension DiarySettings {
                     .accessibilityIdentifier("settings.keyboard.done")
                 }
             }
-            .interactiveDismissDisabled(store.isSaving || store.hasUnsavedChanges)
-            .alert(
-                String(localized: "settings.discard.title"),
-                isPresented: discardConfirmationBinding,
-            ) {
-                Button(String(localized: "settings.discard.action"), role: .destructive) {
-                    store.send(.confirmDiscard)
-                }
-                .accessibilityIdentifier("settings.discard.confirm")
-                Button(String(localized: "diary.common.cancel"), role: .cancel) {
-                    store.send(.cancelDiscard)
-                }
-                .accessibilityIdentifier("settings.discard.cancel")
-            } message: {
-                Text(String(localized: "settings.discard.message"))
-            }
+            .interactiveDismissDisabled(store.isSaving)
             .task {
                 await store.send(.task).finish()
             }
-        }
-
-        private var discardConfirmationBinding: Binding<Bool> {
-            Binding(
-                get: { store.confirmation == .discardPrompt },
-                set: { presented in
-                    if !presented {
-                        store.send(.cancelDiscard)
-                    }
-                },
-            )
         }
 
         private func goalBinding(_ field: DiarySettings.GoalField) -> Binding<String> {
