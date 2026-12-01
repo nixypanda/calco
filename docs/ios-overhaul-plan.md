@@ -1,6 +1,6 @@
 # iOS Overhaul Plan
 
-Status: Phases 0–2 done. Covers `frontend-ios/` UX, UI and code quality.
+Status: Phases 0–2.5 done. Covers `frontend-ios/` UX, UI and code quality.
 
 This plan comes from reading the source on `feature/native-calco-ios`
 (at `6c32bd8b`). Nobody has run the app against it yet, so Phase 0 confirms
@@ -142,6 +142,121 @@ Done:
 - Removed `WindowDestination`, `WindowPresentation`, `WindowPathChange`, `LibraryHub`, `bindSearchEntryContext`, and the parent dirty/busy guards.
 - `WindowRoot` went from 1554 to about 240 lines. Large page files were left as they are because they are cohesive.
 - Remaining hardcoded strings were localized. `swift-collections`' `OrderedCollections` is linked directly; it was already pinned.
+
+### Phase 2.5: Clean build output and parallel UI runs
+
+Do this before Phase 3. It changes no app behaviour.
+
+`just dev-frontend-ios mini` succeeds, but its output is noisy (checked on
+`6fa382be`):
+
+- About 20 Swift 6 concurrency warnings from the `@Reducer` path and sheet
+  enums (`DiaryTab.Path`, `SearchTab.Path`, `LibraryTab`'s `MealsPath`,
+  `SettingsTab.Path`, `WindowSheet`).
+- 3 unused-value warnings.
+- `error: the following command failed with exit code 0 but produced no further
+  output`. Nothing actually failed: `xcodebuild -quiet` prints this for a
+  compile task whose only output is warnings. It goes away once the warnings
+  are gone.
+- A note that the `Validate Release API base URL` script phase runs on every
+  build.
+
+**Warnings**
+
+1. **Non-Sendable child state.** Five states are stored in enum reducers,
+   which require `Sendable` cases: `FoodSearch.State`, `FoodShow.State`,
+   `FoodLogEntry.State`, `NutritionDetails.State` and
+   `SettingsApiKeys.State`. Make each one `Sendable` by fixing the field that
+   blocks it, not with `@unchecked`. Their child states and `AlertState`
+   actions may need `Sendable` too.
+2. **`CaseScope` "converting non-Sendable function value".** This is a TCA
+   macro bug ([TCA #3958](https://github.com/pointfreeco/swift-composable-architecture/issues/3958)):
+   the generated `CaseScope` uses `AnyCasePath(embed:)` instead of `_$embed`.
+   1.26.2 is the latest release and doesn't include the fix.
+   - Try `SWIFT_APPROACHABLE_CONCURRENCY = YES` in `Config/Common.xcconfig`
+     on a spike. Others report that it removes these warnings.
+   - Keep it only if the unit tests and the UI journeys still pass.
+     Otherwise leave the warnings and note them in the README until TCA
+     releases the fix. Bump `AUDITED_PINS` and the pin together when it
+     ships.
+3. **Unused values.**
+   - `productID` and `date` in `Page/FoodLog/FoodLogEntry.swift:267-268`:
+     leftovers from Phase 2, so delete them.
+   - `waiter` in `Component/Diary/DiaryRefreshWaiter.swift:48`: change it to
+     `waiters[id] != nil`.
+4. **Script phase.** Give `Validate Release API base URL` declared
+   inputs/outputs (or run it only for Release) so it isn't always out of
+   date.
+
+Done when a clean `just dev-frontend-ios mini` build prints no warnings or
+errors from app sources (the TCA warnings are allowed only if the spike in
+item 2 is rejected).
+
+**Parallel UI runs**
+
+`UITests/CalCoCriticalJourneysUITests.swift:10` hardcodes
+`http://127.0.0.1:3932`. Each test resets the fixture's state, so two devices
+can't share one fixture. Today a UI pass on iPhone mini and then iPad takes
+about 55 minutes. With one fixture per device and both devices running at the
+same time, it takes about 28.
+
+1. `Fixture.baseURL` reads `TEST_RUNNER_CALCO_FIXTURE_PORT` and falls back to
+   3932. xcodebuild passes `TEST_RUNNER_*` variables to the test runner with
+   the prefix removed, so the runner sees `CALCO_FIXTURE_PORT`. Reject a
+   value that isn't a valid port instead of silently using 3932.
+2. Add `frontend-ios/scripts/ui_test.py`, using the same Apple-tool
+   environment as `dev_simulator.py`. The ad-hoc `uitest.sh` from the Phase 2
+   run isn't in the repo.
+   - Build once with `build-for-testing` (Test configuration, `CalCo-E2E`
+     scheme).
+   - For each device, start `NativeCompletionQAMockServer.py --port N` on its
+     own port. Wait until `/__qa/state` answers, then run
+     `test-without-building` with `TEST_RUNNER_CALCO_FIXTURE_PORT=N`.
+   - Give each run its own `.xcresult`, and stop every fixture on exit or
+     failure.
+   - Exit non-zero if any run fails, and print each result-bundle path.
+3. Add just recipes:
+   - `test-frontend-ios-ui DEVICE...` takes labels from `DEVICE_LABELS` and
+     gives them ports 3932, 3933 and so on.
+   - `test-frontend-ios-ui-all` runs iPhone mini and iPad mini in parallel.
+4. Add tests to `test_*.py` for port assignment, command construction (dry
+   run) and fixture cleanup. Don't use real simulators or fixtures.
+5. Update `docs/qa-runbook.md` and the README. The "one simulator at a time"
+   rule becomes "one fixture per simulator".
+
+Done when `test-frontend-ios-ui-all` runs both devices at the same time on
+3932/3933 with no cross-test failures, and that run is recorded against the
+revision it tested.
+
+Commits: (a) warning fixes, (b) the Approachable Concurrency spike, if kept,
+and (c) the port and parallel runner.
+
+Done (`d66037e8`, `7c942720`, `47fef76b`):
+
+- The five path states and the child states they hold are `Sendable`. No
+  `@unchecked`, `nonisolated(unsafe)` or `@preconcurrency` was added.
+- The script phase declares inputs and a per-configuration stamp, so it no
+  longer runs on every build. Bad `CALCO_API_BASE_URL` overrides still fail
+  Debug, Test and Release builds, including right after a passing Release
+  build.
+- Approachable Concurrency was rejected. It turns on
+  `NonisolatedNonsendingByDefault`, which changes where async code runs. Only
+  `SWIFT_UPCOMING_FEATURE_INFER_SENDABLE_FROM_CAPTURES` (SE-0418,
+  compile-time only) is enabled, in `Config/Common.xcconfig`. It removes the
+  TCA `CaseScope` warnings.
+- A clean Debug build has 0 warnings (it had 50).
+- `scripts/ui_test.py` and `just test-frontend-ios-ui[-all]` run each
+  simulator against its own fixture. The UI tests read `CALCO_FIXTURE_PORT`
+  and reject invalid values.
+- Verified on `47fef76b`:
+  - 221 unit tests and 76 script tests pass; SwiftFormat and SwiftLint are
+    clean.
+  - `test-frontend-ios-ui-all` ran iPhone 13 mini and iPad mini at the same
+    time in 29.6 minutes. Each device passed 20 of 21 tests.
+  - The two failures are the ones already known from Phase 2, on the same
+    devices: `testSearchBarcodeNutritionAndRecentsJourney` on iPad mini and
+    `testFoodDetailExplicitLogFromHistoricalDiaryWritesOnceAndRefreshes` on
+    iPhone 13 mini. They're carried into Phase 3.
 
 ### Phase 3: Design system
 
