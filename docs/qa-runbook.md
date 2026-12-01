@@ -114,10 +114,13 @@ If package macros need approval, follow the
 [native README's macro trust policy](../frontend-ios/README.md#build-commands).
 Each simulator gets its own fixture on its own port (3932, 3933, …); never
 point two simulators at one fixture. The runner builds a clean Apple-tool
-environment itself, so it works from inside the Nix dev shell. For smoke tests
-and the separate credentialed live-stack setup, use the
-[native README](../frontend-ios/README.md#xcuitest-ui-tests). Check the result
-bundle for skips and failures; don't infer full coverage from a build or unit run.
+environment itself, so it works from inside the Nix dev shell. Test builds
+reuse `frontend-ios/build/ui-tests`; `--clean` clears only this cache. Run
+invocations serialize the shared build, while device workers within one run
+remain parallel. For smoke tests and the separate credentialed live-stack setup,
+use the [native README](../frontend-ios/README.md#xcuitest-ui-tests). Check the
+result bundle for skips and failures; don't infer full coverage from a build or
+unit run.
 
 ## Cleanup and evidence
 

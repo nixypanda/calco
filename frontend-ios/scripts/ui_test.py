@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import glob
 import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import socket
 import subprocess
@@ -41,6 +43,8 @@ SCHEME = "CalCo-E2E"
 DEFAULT_BASE_PORT = 3932
 DRY_RUN_ENV = "CALCO_UI_TEST_DRY_RUN"
 DEFAULT_TEST = "CalCoUITests/CalCoCriticalJourneysUITests"
+UI_TESTS_CACHE = os.path.join(REPO_ROOT, "frontend-ios", "build", "ui-tests")
+UI_TESTS_LOCK = os.path.join(REPO_ROOT, "frontend-ios", "build", ".ui-tests.lock")
 FIXTURE = os.path.join(
     REPO_ROOT, "frontend-ios", "UITests", "NativeCompletionQAMockServer.py"
 )
@@ -138,7 +142,7 @@ def assign_ports(base_port: int, count: int) -> list[int]:
     return ports
 
 
-def build_command(result_dir: str, skip: bool) -> list[str]:
+def build_command(derived_data: str, skip: bool) -> list[str]:
     command = [
         "/usr/bin/xcodebuild",
         "-project",
@@ -150,7 +154,7 @@ def build_command(result_dir: str, skip: bool) -> list[str]:
         "-destination",
         "generic/platform=iOS Simulator",
         "-derivedDataPath",
-        os.path.join(result_dir, "DerivedData"),
+        derived_data,
     ]
     if skip:
         command += [LOCKFILE_FLAG, MACRO_SKIP_FLAG]
@@ -194,6 +198,37 @@ def find_xctestrun(derived_data: str) -> str:
             f"{derived_data}/Build/Products; found {len(matches)}."
         )
     return matches[0]
+
+
+def remove_stale_xctestrun(derived_data: str) -> None:
+    products = os.path.join(derived_data, "Build", "Products")
+    for path in glob.glob(os.path.join(products, "*.xctestrun")):
+        os.remove(path)
+
+
+def clean_ui_cache(cache_path: str) -> None:
+    if os.path.exists(cache_path):
+        shutil.rmtree(cache_path)
+
+
+def lock_ui_cache():
+    lock_dir = os.path.dirname(UI_TESTS_LOCK)
+    if lock_dir:
+        os.makedirs(lock_dir, exist_ok=True)
+    lock = open(UI_TESTS_LOCK, "a", encoding="utf-8")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    except Exception:
+        lock.close()
+        raise
+    return lock
+
+
+def unlock_ui_cache(lock) -> None:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    finally:
+        lock.close()
 
 
 def summary_line(log_path: str) -> str:
@@ -268,6 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--base-port", type=int, default=DEFAULT_BASE_PORT)
     parser.add_argument("--result-dir")
+    parser.add_argument("--clean", action="store_true")
     parser.add_argument("--only-testing", action="append", default=[])
     parser.add_argument("devices", nargs="+")
     args = parser.parse_args(argv)
@@ -320,7 +356,8 @@ def main(argv: list[str] | None = None) -> int:
                 f"Result directory already contains an .xcresult: {result_dir}"
             )
         print(f"Result directory: {result_dir}")
-        build = build_command(result_dir, skip)
+        print(f"UI test cache: {UI_TESTS_CACHE}")
+        build = build_command(UI_TESTS_CACHE, skip)
         print(f"Build: {render(build)}")
         for run in runs:
             fixture_command = [
@@ -368,94 +405,105 @@ def main(argv: list[str] | None = None) -> int:
             return interrupted()
 
         os.makedirs(result_dir, exist_ok=True)
-        build_log = os.path.join(result_dir, "build.log")
-        with open(build_log, "w", encoding="utf-8") as log:
-            build_process = group.spawn(
-                build, env=env, stdout=log, stderr=subprocess.STDOUT
-            )
-            build_code = build_process.wait()
-        if group.stopped:
-            return interrupted()
-        if build_code:
-            with open(build_log, encoding="utf-8", errors="replace") as log:
-                print("".join(log.readlines()[-40:]), file=sys.stderr)
-            return 1
+        cache_lock = lock_ui_cache()
+        try:
+            if args.clean:
+                clean_ui_cache(UI_TESTS_CACHE)
+            os.makedirs(UI_TESTS_CACHE, exist_ok=True)
+            remove_stale_xctestrun(UI_TESTS_CACHE)
 
-        xctestrun = find_xctestrun(os.path.join(result_dir, "DerivedData"))
-        outcomes: dict[str, tuple[int, str]] = {}
-        errors: list[Exception] = []
+            build_log = os.path.join(result_dir, "build.log")
+            build_started = time.monotonic()
+            with open(build_log, "w", encoding="utf-8") as log:
+                build_process = group.spawn(
+                    build, env=env, stdout=log, stderr=subprocess.STDOUT
+                )
+                build_code = build_process.wait()
+            print(f"Build time: {time.monotonic() - build_started:.1f}s")
+            if group.stopped:
+                return interrupted()
+            if build_code:
+                with open(build_log, encoding="utf-8", errors="replace") as log:
+                    print("".join(log.readlines()[-40:]), file=sys.stderr)
+                return 1
 
-        def run_device(run: DeviceRun) -> None:
-            fixture_log = open(
-                os.path.join(result_dir, f"{run.stem}.fixture.log"),
-                "w",
-                encoding="utf-8",
-            )
-            process = None
-            try:
-                fixture_command = [
-                    sys.executable, FIXTURE, "--port", str(run.port)
-                ]
-                process = group.spawn(
-                    fixture_command,
-                    stdout=fixture_log,
-                    stderr=subprocess.STDOUT,
+            xctestrun = find_xctestrun(UI_TESTS_CACHE)
+            outcomes: dict[str, tuple[int, str]] = {}
+            errors: list[Exception] = []
+
+            def run_device(run: DeviceRun) -> None:
+                fixture_log = open(
+                    os.path.join(result_dir, f"{run.stem}.fixture.log"),
+                    "w",
+                    encoding="utf-8",
                 )
-                wait_for_fixture(run.port, process, group)
-                command = test_command(
-                    xctestrun, run, result_dir, only_testing
-                )
-                test_env = apple_env(dev_dir)
-                test_env["TEST_RUNNER_CALCO_FIXTURE_PORT"] = str(run.port)
-                log_path = os.path.join(result_dir, f"{run.stem}.log")
-                with open(log_path, "w", encoding="utf-8") as log:
-                    child = group.spawn(
-                        command,
-                        env=test_env,
-                        stdout=log,
+                process = None
+                try:
+                    fixture_command = [
+                        sys.executable, FIXTURE, "--port", str(run.port)
+                    ]
+                    process = group.spawn(
+                        fixture_command,
+                        stdout=fixture_log,
                         stderr=subprocess.STDOUT,
                     )
-                    code = child.wait()
-                outcomes[run.token] = (code, summary_line(log_path))
-            except Cancelled:
-                pass
-            except Exception as exc:
-                errors.append(exc)
-            finally:
-                if process is not None:
-                    stop_process(process)
-                fixture_log.close()
+                    wait_for_fixture(run.port, process, group)
+                    command = test_command(
+                        xctestrun, run, result_dir, only_testing
+                    )
+                    test_env = apple_env(dev_dir)
+                    test_env["TEST_RUNNER_CALCO_FIXTURE_PORT"] = str(run.port)
+                    log_path = os.path.join(result_dir, f"{run.stem}.log")
+                    with open(log_path, "w", encoding="utf-8") as log:
+                        child = group.spawn(
+                            command,
+                            env=test_env,
+                            stdout=log,
+                            stderr=subprocess.STDOUT,
+                        )
+                        code = child.wait()
+                    outcomes[run.token] = (code, summary_line(log_path))
+                except Cancelled:
+                    pass
+                except Exception as exc:
+                    errors.append(exc)
+                finally:
+                    if process is not None:
+                        stop_process(process)
+                    fixture_log.close()
 
-        threads = [
-            threading.Thread(target=run_device, args=(run,), daemon=False)
-            for run in runs
-        ]
-        for thread in threads:
-            thread.start()
-        while any(thread.is_alive() for thread in threads):
+            threads = [
+                threading.Thread(target=run_device, args=(run,), daemon=False)
+                for run in runs
+            ]
             for thread in threads:
-                thread.join(timeout=0.2)
-        if group.signum is not None:
-            return interrupted()
-        if errors:
-            for error in errors:
-                print(f"error: {error}", file=sys.stderr)
-        for run in runs:
-            code, summary = outcomes.get(
-                run.token, (1, "Executed test summary not found")
+                thread.start()
+            while any(thread.is_alive() for thread in threads):
+                for thread in threads:
+                    thread.join(timeout=0.2)
+            if group.signum is not None:
+                return interrupted()
+            if errors:
+                for error in errors:
+                    print(f"error: {error}", file=sys.stderr)
+            for run in runs:
+                code, summary = outcomes.get(
+                    run.token, (1, "Executed test summary not found")
+                )
+                result_path = os.path.join(result_dir, f"{run.stem}.xcresult")
+                print(
+                    f"{run.token} UDID={run.device['udid']} port={run.port} "
+                    f"exit={code}; {summary}; result={result_path}"
+                )
+            return (
+                0
+                if len(outcomes) == len(runs)
+                and all(code == 0 for code, _ in outcomes.values())
+                and not errors
+                else 1
             )
-            result_path = os.path.join(result_dir, f"{run.stem}.xcresult")
-            print(
-                f"{run.token} UDID={run.device['udid']} port={run.port} "
-                f"exit={code}; {summary}; result={result_path}"
-            )
-        return (
-            0
-            if len(outcomes) == len(runs)
-            and all(code == 0 for code, _ in outcomes.values())
-            and not errors
-            else 1
-        )
+        finally:
+            unlock_ui_cache(cache_lock)
     except UsageError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

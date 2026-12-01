@@ -175,6 +175,13 @@ Run the native critical journeys with `just test-frontend-ios-ui-all` (iPhone
 mini and iPad mini in parallel), or `just test-frontend-ios-ui ios:mini` for one
 simulator. Each simulator gets its own fixture port; the runner passes
 `CALCO_FIXTURE_PORT` via `TEST_RUNNER_CALCO_FIXTURE_PORT` (default 3932).
+Test builds reuse `frontend-ios/build/ui-tests`; use `--clean` to remove only
+that cache. Runs share an exclusive build lock, while device workers within one
+run stay parallel. Extra xcodebuild test selectors are forwarded, for example:
+
+```bash
+just test-frontend-ios-ui ios:mini --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testNativeDiaryInitialRenderExactSummaryAndControls
+```
 
 Build for testing:
 

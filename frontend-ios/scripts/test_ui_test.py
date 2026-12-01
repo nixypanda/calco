@@ -99,6 +99,7 @@ class ParsingTests(unittest.TestCase):
         audited = ui.build_command("/r", True)
         self.assertNotIn(dv.LOCKFILE_FLAG, plain)
         self.assertNotIn(dv.MACRO_SKIP_FLAG, plain)
+        self.assertEqual(plain[plain.index("-derivedDataPath") + 1], "/r")
         self.assertIn(dv.LOCKFILE_FLAG, audited)
         self.assertIn(dv.MACRO_SKIP_FLAG, audited)
         self.assertEqual(audited[-1], "build-for-testing")
@@ -107,6 +108,14 @@ class ParsingTests(unittest.TestCase):
         self.assertIn("-only-testing:A/B", command)
         self.assertIn("-only-testing:C/D", command)
         self.assertIn("platform=iOS Simulator,id=PHONE", command)
+        self.assertEqual(
+            command[command.index("-derivedDataPath") + 1],
+            "/r/ios-mini-dd",
+        )
+        self.assertEqual(
+            command[command.index("-resultBundlePath") + 1],
+            "/r/ios-mini.xcresult",
+        )
 
     def test_env_drops_caller_nix_and_sdk_values(self):
         hostile = {"NIX_CFLAGS_COMPILE": "x", "SDKROOT": "y"}
@@ -146,6 +155,15 @@ class MainTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.simctl = simctl_file(self.temp.name)
+        build = os.path.join(self.temp.name, "build")
+        cache = os.path.join(build, "ui-tests")
+        lock = os.path.join(build, ".ui-tests.lock")
+        self.cache_patch = mock.patch.object(ui, "UI_TESTS_CACHE", cache)
+        self.lock_patch = mock.patch.object(ui, "UI_TESTS_LOCK", lock)
+        self.cache_patch.start()
+        self.lock_patch.start()
+        self.addCleanup(self.cache_patch.stop)
+        self.addCleanup(self.lock_patch.stop)
         env = mock.patch.dict(
             os.environ,
             {
@@ -159,10 +177,16 @@ class MainTests(unittest.TestCase):
 
     def prepare_run(self, name: str) -> str:
         result = os.path.join(self.temp.name, name)
-        products = os.path.join(result, "DerivedData", "Build", "Products")
+        products = os.path.join(ui.UI_TESTS_CACHE, "Build", "Products")
         os.makedirs(products)
-        open(os.path.join(products, "test.xctestrun"), "w").close()
+        open(os.path.join(products, "stale.xctestrun"), "w").close()
         return result
+
+    def complete_build(self) -> FakeProcess:
+        products = os.path.join(ui.UI_TESTS_CACHE, "Build", "Products")
+        os.makedirs(products, exist_ok=True)
+        open(os.path.join(products, "fresh.xctestrun"), "w").close()
+        return FakeProcess()
 
     def run_main(self, argv: list[str], output: io.StringIO | None = None) -> int:
         with contextlib.redirect_stdout(output or io.StringIO()):
@@ -191,6 +215,10 @@ class MainTests(unittest.TestCase):
         popen.assert_not_called()
         self.assertIn("TEST_RUNNER_CALCO_FIXTURE_PORT=3932", out.getvalue())
         self.assertIn("NativeCompletionQAMockServer.py --port 3932", out.getvalue())
+        self.assertIn(
+            f"-derivedDataPath {ui.UI_TESTS_CACHE}",
+            out.getvalue(),
+        )
 
     def test_dry_run_without_result_dir_does_not_create_it(self):
         out = io.StringIO()
@@ -205,6 +233,53 @@ class MainTests(unittest.TestCase):
         run.assert_not_called()
         popen.assert_not_called()
         self.assertIn("Result directory: ", out.getvalue())
+        self.assertIn(f"UI test cache: {ui.UI_TESTS_CACHE}", out.getvalue())
+        self.assertIn(ui.UI_TESTS_CACHE, out.getvalue())
+        self.assertFalse(os.path.exists(ui.UI_TESTS_CACHE))
+        self.assertFalse(os.path.exists(ui.UI_TESTS_LOCK))
+
+    def test_stale_xctestrun_is_removed_before_build(self):
+        result = self.prepare_run("stale-xctestrun")
+        stale = os.path.join(
+            ui.UI_TESTS_CACHE, "Build", "Products", "stale.xctestrun"
+        )
+        err = io.StringIO()
+        with (
+            mock.patch.object(ui, "port_available", return_value=True),
+            mock.patch.object(
+                ui.subprocess, "Popen", return_value=FakeProcess()
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(err),
+        ):
+            code = ui.main(["--result-dir", result, "ios:mini"])
+        self.assertEqual(code, 1)
+        self.assertFalse(os.path.exists(stale))
+        self.assertIn("found 0", err.getvalue())
+
+    def test_clean_removes_only_the_ui_cache(self):
+        result = self.prepare_run("clean-cache")
+        cache_marker = os.path.join(ui.UI_TESTS_CACHE, "old-output")
+        open(cache_marker, "w").close()
+        dev_marker = os.path.join(os.path.dirname(ui.UI_TESTS_CACHE), "dev")
+        os.makedirs(dev_marker)
+        dev_file = os.path.join(dev_marker, "keep")
+        open(dev_file, "w").close()
+        with (
+            mock.patch.object(ui, "port_available", return_value=True),
+            mock.patch.object(
+                ui.subprocess, "Popen", return_value=FakeProcess(1)
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code = ui.main(
+                ["--clean", "--result-dir", result, "ios:mini"]
+            )
+        self.assertEqual(code, 1)
+        self.assertFalse(os.path.exists(cache_marker))
+        self.assertTrue(os.path.isfile(dev_file))
+        self.assertTrue(os.path.isfile(ui.UI_TESTS_LOCK))
 
     def test_occupied_port_aborts_before_boot(self):
         err = io.StringIO()
@@ -239,6 +314,8 @@ class MainTests(unittest.TestCase):
 
         def popen(command, **kwargs):
             commands.append(command)
+            if command[-1] == "build-for-testing":
+                return self.complete_build()
             process = FakeProcess()
             if "NativeCompletionQAMockServer.py" in command[1]:
                 fixtures.append(process)
@@ -299,6 +376,8 @@ class MainTests(unittest.TestCase):
         fixtures: list[FakeProcess] = []
 
         def popen(command, **kwargs):
+            if command[-1] == "build-for-testing":
+                return self.complete_build()
             calls.append((command, kwargs))
             process = FakeProcess()
             if "NativeCompletionQAMockServer.py" in command[1]:
@@ -344,7 +423,7 @@ class MainTests(unittest.TestCase):
 
         def popen(command, **_kwargs):
             if command[-1] == "build-for-testing":
-                return FakeProcess()
+                return self.complete_build()
             if "NativeCompletionQAMockServer.py" in command[1]:
                 port = command[command.index("--port") + 1]
                 events.append(f"fixture-spawn:{port}")
@@ -397,6 +476,105 @@ class MainTests(unittest.TestCase):
             events.index("worker-stop:3932"), events.index("outer-wait")
         )
         self.assertTrue(all(fixture.done for fixture in fixtures.values()))
+
+    def test_invocations_serialize_but_device_workers_remain_parallel(self):
+        first_result = os.path.join(self.temp.name, "first-run")
+        second_result = os.path.join(self.temp.name, "second-run")
+        first_workers_ready = threading.Event()
+        release_first = threading.Event()
+        second_worker_started = threading.Event()
+        second_lock_attempted = threading.Event()
+        counts_lock = threading.Lock()
+        first_worker_count = 0
+        build_runs: list[str] = []
+        errors: list[BaseException] = []
+
+        def popen(command, **kwargs):
+            if command[-1] == "build-for-testing":
+                build_runs.append(command[command.index("-derivedDataPath") + 1])
+                return self.complete_build()
+            if command[1] == "test-without-building" and kwargs["stdout"]:
+                kwargs["stdout"].write("Executed 1 test, with 0 failures\n")
+            return FakeProcess()
+
+        def wait_for_fixture(port, _process, _group):
+            nonlocal first_worker_count
+            if port in (3932, 3933):
+                with counts_lock:
+                    first_worker_count += 1
+                    if first_worker_count == 2:
+                        first_workers_ready.set()
+                if not first_workers_ready.wait(timeout=3):
+                    raise AssertionError("device workers did not run in parallel")
+                if not release_first.wait(timeout=3):
+                    raise AssertionError("first run was not released")
+            else:
+                second_worker_started.set()
+
+        original_lock = ui.lock_ui_cache
+
+        def track_lock():
+            if threading.current_thread().name == "second-run":
+                second_lock_attempted.set()
+            return original_lock()
+
+        def invoke(name, argv):
+            try:
+                code = ui.main(argv)
+                if code != 0:
+                    errors.append(AssertionError(f"{name} exited {code}"))
+            except BaseException as exc:
+                errors.append(exc)
+
+        with (
+            mock.patch.object(ui, "port_available", return_value=True),
+            mock.patch.object(ui.subprocess, "Popen", side_effect=popen),
+            mock.patch.object(ui, "wait_for_fixture", side_effect=wait_for_fixture),
+            mock.patch.object(ui, "lock_ui_cache", side_effect=track_lock),
+            mock.patch.object(ui.signal, "signal", return_value=None),
+        ):
+            first = threading.Thread(
+                name="first-run",
+                target=invoke,
+                args=(
+                    "first",
+                    [
+                        "--result-dir",
+                        first_result,
+                        "ios:mini",
+                        "ipados:mini",
+                    ],
+                ),
+            )
+            second = threading.Thread(
+                name="second-run",
+                target=invoke,
+                args=(
+                    "second",
+                    [
+                        "--base-port",
+                        "4000",
+                        "--result-dir",
+                        second_result,
+                        "ios:mini",
+                    ],
+                ),
+            )
+            first.start()
+            self.assertTrue(first_workers_ready.wait(timeout=3))
+            second.start()
+            self.assertTrue(second_lock_attempted.wait(timeout=3))
+            self.assertEqual(len(build_runs), 1)
+            self.assertFalse(second_worker_started.is_set())
+            release_first.set()
+            first.join(timeout=5)
+            second.join(timeout=5)
+
+        self.assertFalse(first.is_alive())
+        self.assertFalse(second.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(build_runs, [ui.UI_TESTS_CACHE, ui.UI_TESTS_CACHE])
+        self.assertTrue(second_worker_started.is_set())
 
 
 if __name__ == "__main__":
