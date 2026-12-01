@@ -1,0 +1,403 @@
+"""Unit tests for the UI runner; no simulator, fixture, or network is used."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import signal
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+import dev_simulator as dv
+import ui_test as ui
+
+
+def simctl_file(folder: str) -> str:
+    path = os.path.join(folder, "devices.json")
+    devices = {
+        "com.apple.CoreSimulator.SimRuntime.iOS-26-5": [
+            {"name": "iPhone 13 mini", "udid": "PHONE", "state": "Booted"},
+            {
+                "name": "iPad mini (A17 Pro)",
+                "udid": "PAD",
+                "state": "Booted",
+            },
+        ]
+    }
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"devices": devices}, handle)
+    return path
+
+
+class FakeProcess:
+    def __init__(self, code: int = 0, events: list[str] | None = None) -> None:
+        self.code = code
+        self.done = False
+        self.events = events if events is not None else []
+
+    def poll(self):
+        return self.code if self.done else None
+
+    def terminate(self):
+        self.events.append("terminate")
+        self.done = True
+
+    def wait(self, **kwargs):
+        self.done = True
+        return self.code
+
+    def kill(self):
+        self.done = True
+
+
+class ProcessGroupTests(unittest.TestCase):
+    def test_signal_during_popen_is_safe_and_terminates_spawned_process(self):
+        group = ui.ProcessGroup()
+        process = mock.Mock()
+        process.poll.return_value = None
+        result = []
+
+        def signal_during_popen(_command, **_kwargs):
+            group.cancel(signal.SIGINT)
+            return process
+
+        with mock.patch.object(
+            ui.subprocess, "Popen", side_effect=signal_during_popen
+        ):
+            worker = threading.Thread(
+                target=lambda: result.append(group.spawn(["fake"])),
+                daemon=True,
+            )
+            worker.start()
+            worker.join(timeout=2)
+        self.assertFalse(worker.is_alive(), "spawn deadlocked during signal handling")
+        self.assertEqual(result, [process])
+        process.terminate.assert_called_once_with()
+
+
+class ParsingTests(unittest.TestCase):
+    def test_tokens_validate_platform_label_and_shape(self):
+        self.assertEqual(ui.parse_token("ios:mini"), ("ios", "mini"))
+        invalid = ("watch:mini", "ios:bogus", "iosmini", "ios:mini:extra")
+        for token in invalid:
+            with self.subTest(token=token), self.assertRaises(dv.UsageError):
+                ui.parse_token(token)
+
+    def test_port_assignment_and_range(self):
+        self.assertEqual(ui.assign_ports(3932, 2), [3932, 3933])
+        for base, count in ((1, 1), (65535, 2), (65536, 1)):
+            with self.subTest(base=base, count=count):
+                with self.assertRaises(dv.UsageError):
+                    ui.assign_ports(base, count)
+
+    def test_build_and_test_vectors_couple_macro_flags(self):
+        plain = ui.build_command("/r", False)
+        audited = ui.build_command("/r", True)
+        self.assertNotIn(dv.LOCKFILE_FLAG, plain)
+        self.assertNotIn(dv.MACRO_SKIP_FLAG, plain)
+        self.assertIn(dv.LOCKFILE_FLAG, audited)
+        self.assertIn(dv.MACRO_SKIP_FLAG, audited)
+        self.assertEqual(audited[-1], "build-for-testing")
+        run = ui.DeviceRun("ios:mini", "ios", "mini", {"udid": "PHONE"}, 3933)
+        command = ui.test_command("/x/test.xctestrun", run, "/r", ["A/B", "C/D"])
+        self.assertIn("-only-testing:A/B", command)
+        self.assertIn("-only-testing:C/D", command)
+        self.assertIn("platform=iOS Simulator,id=PHONE", command)
+
+    def test_env_drops_caller_nix_and_sdk_values(self):
+        hostile = {"NIX_CFLAGS_COMPILE": "x", "SDKROOT": "y"}
+        with mock.patch.dict(os.environ, hostile, clear=False):
+            env = dv.apple_env("/Developer")
+        self.assertNotIn("NIX_CFLAGS_COMPILE", env)
+        self.assertNotIn("SDKROOT", env)
+
+    def test_xctestrun_discovery_requires_exactly_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            products = os.path.join(folder, "Build", "Products")
+            os.makedirs(products)
+            with self.assertRaises(RuntimeError):
+                ui.find_xctestrun(folder)
+            first = os.path.join(products, "one.xctestrun")
+            open(first, "w").close()
+            self.assertEqual(ui.find_xctestrun(folder), first)
+            open(os.path.join(products, "two.xctestrun"), "w").close()
+            with self.assertRaises(RuntimeError):
+                ui.find_xctestrun(folder)
+
+    def test_summary_uses_last_executed_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = os.path.join(folder, "test.log")
+            with open(log, "w", encoding="utf-8") as handle:
+                handle.write(
+                    "Executed 1 test, with 0 failures\n"
+                    "Executed 2 tests, with 1 failure\n"
+                )
+            self.assertEqual(
+                ui.summary_line(log), "Executed 2 tests, with 1 failure"
+            )
+
+
+class MainTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.simctl = simctl_file(self.temp.name)
+        env = mock.patch.dict(
+            os.environ,
+            {
+                dv.DEVELOPER_DIR_ENV: self.temp.name,
+                dv.SIMCTL_JSON_ENV: self.simctl,
+            },
+            clear=False,
+        )
+        env.start()
+        self.addCleanup(env.stop)
+
+    def prepare_run(self, name: str) -> str:
+        result = os.path.join(self.temp.name, name)
+        products = os.path.join(result, "DerivedData", "Build", "Products")
+        os.makedirs(products)
+        open(os.path.join(products, "test.xctestrun"), "w").close()
+        return result
+
+    def run_main(self, argv: list[str], output: io.StringIO | None = None) -> int:
+        with contextlib.redirect_stdout(output or io.StringIO()):
+            return ui.main(argv)
+
+    def test_duplicate_udid_is_rejected(self):
+        err = io.StringIO()
+        duplicate = ({"name": "iPhone 13 mini", "udid": "SAME",
+                      "state": "Booted"}, "")
+        with mock.patch.object(ui, "resolve_device", return_value=duplicate):
+            with contextlib.redirect_stderr(err):
+                code = ui.main(["--dry-run", "ios:mini", "ios:mini"])
+        self.assertEqual(code, 2)
+        self.assertIn("same simulator UDID", err.getvalue())
+
+    def test_dry_run_prints_commands_and_executes_nothing(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(ui.subprocess, "run") as run,
+            mock.patch.object(ui.subprocess, "Popen") as popen,
+            contextlib.redirect_stdout(out),
+        ):
+            code = ui.main(["--dry-run", "ios:mini"])
+        self.assertEqual(code, 0)
+        run.assert_not_called()
+        popen.assert_not_called()
+        self.assertIn("TEST_RUNNER_CALCO_FIXTURE_PORT=3932", out.getvalue())
+        self.assertIn("NativeCompletionQAMockServer.py --port 3932", out.getvalue())
+
+    def test_dry_run_without_result_dir_does_not_create_it(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(ui.tempfile, "mkdtemp") as mkdtemp,
+            mock.patch.object(ui.subprocess, "run") as run,
+            mock.patch.object(ui.subprocess, "Popen") as popen,
+            contextlib.redirect_stdout(out),
+        ):
+            self.assertEqual(ui.main(["--dry-run", "ios:mini"]), 0)
+        mkdtemp.assert_not_called()
+        run.assert_not_called()
+        popen.assert_not_called()
+        self.assertIn("Result directory: ", out.getvalue())
+
+    def test_occupied_port_aborts_before_boot(self):
+        err = io.StringIO()
+        with (
+            mock.patch.object(ui, "port_available", return_value=False),
+            mock.patch.object(ui.subprocess, "run") as run,
+            contextlib.redirect_stderr(err),
+        ):
+            code = ui.main(
+                ["--result-dir", os.path.join(self.temp.name, "run"), "ios:mini"]
+            )
+        self.assertEqual(code, 2)
+        run.assert_not_called()
+        self.assertIn("3932 is already in use", err.getvalue())
+
+    def test_build_failure_does_not_start_fixture(self):
+        result = os.path.join(self.temp.name, "build-failure")
+        with (
+            mock.patch.object(ui, "port_available", return_value=True),
+            mock.patch.object(ui.subprocess, "Popen", return_value=FakeProcess(1)),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code = ui.main(["--result-dir", result, "ios:mini"])
+        self.assertEqual(code, 1)
+        self.assertFalse(os.path.exists(os.path.join(result, "ios-mini.fixture.log")))
+
+    def _cancel_at_health(self, signum: int) -> tuple[int, list[FakeProcess], list]:
+        result = self.prepare_run(f"cancel-{signum}")
+        fixtures: list[FakeProcess] = []
+        commands: list[list[str]] = []
+
+        def popen(command, **kwargs):
+            commands.append(command)
+            process = FakeProcess()
+            if "NativeCompletionQAMockServer.py" in command[1]:
+                fixtures.append(process)
+            return process
+
+        def cancel_when_healthy(_port, _process, group):
+            group.cancel(signum)
+
+        with (
+            mock.patch.object(ui, "port_available", return_value=True),
+            mock.patch.object(ui.subprocess, "Popen", side_effect=popen),
+            mock.patch.object(ui, "wait_for_fixture", side_effect=cancel_when_healthy),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code = ui.main(
+                [
+                    "--result-dir",
+                    result,
+                    "ios:mini",
+                    "ipados:mini",
+                ]
+            )
+        return code, fixtures, commands
+
+    def test_cancellation_after_fixture_health_prevents_test_spawn(self):
+        code, fixtures, commands = self._cancel_at_health(signal.SIGINT)
+        self.assertEqual(code, 130)
+        self.assertGreaterEqual(len(fixtures), 1)
+        self.assertTrue(all(process.done for process in fixtures))
+        self.assertFalse(
+            any(command[1] == "test-without-building" for command in commands)
+        )
+
+    def test_sigterm_cancellation_returns_143(self):
+        code, fixtures, _commands = self._cancel_at_health(signal.SIGTERM)
+        self.assertEqual(code, 143)
+        self.assertTrue(all(process.done for process in fixtures))
+
+    def test_spawn_after_cancel_raises_without_calling_popen(self):
+        group = ui.ProcessGroup()
+        group.cancel(signal.SIGINT)
+        with mock.patch.object(ui.subprocess, "Popen") as popen:
+            with self.assertRaises(ui.Cancelled):
+                group.spawn(["unused"])
+        popen.assert_not_called()
+
+    def test_repeated_cancel_preserves_first_signal(self):
+        group = ui.ProcessGroup()
+        group.cancel(signal.SIGINT)
+        group.cancel(signal.SIGTERM)
+        self.assertTrue(group.stopped)
+        self.assertEqual(group.signum, signal.SIGINT)
+
+    def test_two_device_ports_reach_fixture_and_test_processes(self):
+        result = self.prepare_run("two-device")
+        calls: list[tuple[list[str], dict]] = []
+        fixtures: list[FakeProcess] = []
+
+        def popen(command, **kwargs):
+            calls.append((command, kwargs))
+            process = FakeProcess()
+            if "NativeCompletionQAMockServer.py" in command[1]:
+                fixtures.append(process)
+            if command[1] == "test-without-building" and kwargs["stdout"]:
+                kwargs["stdout"].write("Executed 1 test, with 0 failures\n")
+            return process
+
+        with (
+            mock.patch.object(ui, "port_available", return_value=True),
+            mock.patch.object(ui.subprocess, "Popen", side_effect=popen),
+            mock.patch.object(ui, "wait_for_fixture"),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = ui.main(
+                [
+                    "--result-dir",
+                    result,
+                    "ios:mini",
+                    "ipados:mini",
+                ]
+            )
+        self.assertEqual(code, 0)
+        tests = {
+            command[command.index("-destination") + 1].split("id=")[1]:
+            kwargs["env"]["TEST_RUNNER_CALCO_FIXTURE_PORT"]
+            for command, kwargs in calls
+            if command[1] == "test-without-building"
+        }
+        self.assertEqual(tests, {"PHONE": "3932", "PAD": "3933"})
+        fixture_ports = {
+            command[command.index("--port") + 1]
+            for command, _kwargs in calls
+            if "NativeCompletionQAMockServer.py" in command[1]
+        }
+        self.assertEqual(fixture_ports, {"3932", "3933"})
+        self.assertTrue(all(process.done for process in fixtures))
+
+    def test_worker_spawn_failure_stops_its_fixture_before_return(self):
+        result = self.prepare_run("worker-error")
+        events: list[str] = []
+        fixtures: dict[str, FakeProcess] = {}
+
+        def popen(command, **_kwargs):
+            if command[-1] == "build-for-testing":
+                return FakeProcess()
+            if "NativeCompletionQAMockServer.py" in command[1]:
+                port = command[command.index("--port") + 1]
+                events.append(f"fixture-spawn:{port}")
+                fixture = FakeProcess(events=events)
+                fixtures[port] = fixture
+                return fixture
+            if command[1] == "test-without-building":
+                destination = command[command.index("-destination") + 1]
+                if "id=PHONE" in destination:
+                    events.append("test-spawn-failed:3932")
+                    raise OSError("mock xcodebuild spawn failure")
+                events.append("test-spawn:3933")
+                return FakeProcess()
+            raise AssertionError(command)
+
+        stop_process = ui.stop_process
+        wait_all = ui.ProcessGroup.wait_all
+
+        def track_worker_stop(process):
+            port = next(
+                port for port, fixture in fixtures.items() if fixture is process
+            )
+            events.append(f"worker-stop:{port}")
+            stop_process(process)
+
+        def track_outer_wait(group, timeout_each=5):
+            events.append("outer-wait")
+            wait_all(group, timeout_each)
+
+        with (
+            mock.patch.object(ui, "port_available", return_value=True),
+            mock.patch.object(ui.subprocess, "Popen", side_effect=popen),
+            mock.patch.object(ui, "wait_for_fixture"),
+            mock.patch.object(ui, "stop_process", side_effect=track_worker_stop),
+            mock.patch.object(
+                ui.ProcessGroup, "wait_all", new=track_outer_wait
+            ),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code = ui.main(
+                ["--result-dir", result, "ios:mini", "ipados:mini"]
+            )
+        self.assertEqual(code, 1)
+        self.assertLess(
+            events.index("test-spawn-failed:3932"),
+            events.index("worker-stop:3932"),
+        )
+        self.assertLess(
+            events.index("worker-stop:3932"), events.index("outer-wait")
+        )
+        self.assertTrue(all(fixture.done for fixture in fixtures.values()))
+
+
+if __name__ == "__main__":
+    unittest.main()

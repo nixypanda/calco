@@ -100,34 +100,22 @@ Reports go to `docs/images/skeleton-stability/` (ignored).
 
 **Native fixture:** The critical UI suite uses the isolated Test app and
 loopback-only in-memory fixture (not PostgreSQL). Run the contract and helper
-tests, then start the fixture in a separate terminal:
+tests, then run the suite:
 
 ```bash
 just test-ios-scripts
 python3 frontend-ios/UITests/NativeCompletionQAMockServerTests.py
-python3 frontend-ios/UITests/NativeCompletionQAMockServer.py --port 3932
-```
-
-From a normal macOS shell outside Nix, pick an available iPhone or iPad
-simulator UDID (`xcrun simctl list devices booted`) and a fresh result location:
-
-```bash
-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-DEVICE='<booted simulator UDID>'
-RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/calco-ui.XXXXXX")"
-xcodebuild -project frontend-ios/CalCo.xcodeproj -scheme CalCo-E2E \
-  -configuration Test -destination "platform=iOS Simulator,id=$DEVICE" \
-  -derivedDataPath "$RUN_DIR/DerivedData" \
-  -parallel-testing-enabled NO \
-  -only-testing:CalCoUITests/CalCoCriticalJourneysUITests \
-  -resultBundlePath "$RUN_DIR/Critical.xcresult" test
+just test-frontend-ios-ui-all
+# Or target one simulator:
+just test-frontend-ios-ui ios:mini
 ```
 
 If package macros need approval, follow the
 [native README's macro trust policy](../frontend-ios/README.md#build-commands).
-Run one simulator at a time against this fixture; its reset and failure
-controls share state. Stop the fixture after the run. For smoke tests and the
-separate credentialed live-stack setup, use the
+Each simulator gets its own fixture on its own port (3932, 3933, …); never
+point two simulators at one fixture. The runner builds a clean Apple-tool
+environment itself, so it works from inside the Nix dev shell. For smoke tests
+and the separate credentialed live-stack setup, use the
 [native README](../frontend-ios/README.md#xcuitest-ui-tests). Check the result
 bundle for skips and failures; don't infer full coverage from a build or unit run.
 

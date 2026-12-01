@@ -7,7 +7,25 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private var ownedLogsGetHold = false
 
     private enum Fixture {
-        static let baseURL = "http://127.0.0.1:3932"
+        static let defaultPort = 3932
+        static let portEnvironmentKey = "CALCO_FIXTURE_PORT"
+        static func port(environment: [String: String] = ProcessInfo.processInfo.environment) throws -> Int {
+            guard let value = environment[portEnvironmentKey] else { return defaultPort }
+            guard !value.isEmpty,
+                  value.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
+                  let port = Int(value),
+                  (1024 ... 65535).contains(port)
+            else {
+                throw HarnessError(description:
+                    "CALCO_FIXTURE_PORT must be a port number in 1024...65535, got '\(value)'.")
+            }
+            return port
+        }
+
+        static var baseURL: String {
+            "http://127.0.0.1:\((try? port()) ?? defaultPort)"
+        }
+
         static let fixtureMarker = "native-completion-qa"
         static let username = "native-qa"
         static let password = "native-qa"
@@ -281,6 +299,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
+        _ = try Fixture.port()
         if let requested = ProcessInfo.processInfo.environment["CALCO_VISUAL_ORIENTATION"] {
             switch requested {
             case "portrait":

@@ -31,6 +31,8 @@ Run from the repository root inside `nix develop`.
 | :--- | :--- |
 | `just dev-frontend-ios LABEL` | Build Debug `CalCo` and launch on the chosen iPhone simulator |
 | `just dev-frontend-ipados LABEL` | Same on the chosen iPad simulator |
+| `just test-frontend-ios-ui-all` | Run critical UI journeys on iPhone mini and iPad mini in parallel |
+| `just test-frontend-ios-ui ios:mini` | Run critical UI journeys on one simulator |
 | `just format-frontend-ios` | Format native Swift sources, including tests |
 | `just check-frontend-ios-format` | Check Swift formatting without changing files |
 | `just check-frontend-ios-lint` | SwiftLint with configured rules (not part of `just check`) |
@@ -168,6 +170,11 @@ The app under test is `dev.calco.CalCo.Test` with default backend
 `http://127.0.0.1:3002`. A runner may inject loopback-only `CALCO_E2E_BASE_URL`
 (localhost/127.0.0.1/::1, no userinfo/query/fragment); non-loopback URLs are
 rejected before launch.
+
+Run the native critical journeys with `just test-frontend-ios-ui-all` (iPhone
+mini and iPad mini in parallel), or `just test-frontend-ios-ui ios:mini` for one
+simulator. Each simulator gets its own fixture port; the runner passes
+`CALCO_FIXTURE_PORT` via `TEST_RUNNER_CALCO_FIXTURE_PORT` (default 3932).
 
 Build for testing:
 
