@@ -31,7 +31,7 @@ Run from the repository root inside `nix develop`.
 | :--- | :--- |
 | `just dev-frontend-ios LABEL` | Build Debug `CalCo` and launch on the chosen iPhone simulator |
 | `just dev-frontend-ipados LABEL` | Same on the chosen iPad simulator |
-| `just test-frontend-ios-ui-all` | Run critical UI journeys on iPhone mini and iPad mini in parallel |
+| `just test-frontend-ios-ui-all` | Run critical UI journeys on two iPhone minis and two iPad minis |
 | `just test-frontend-ios-ui ios:mini` | Run critical UI journeys on one simulator |
 | `just format-frontend-ios` | Format native Swift sources, including tests |
 | `just check-frontend-ios-format` | Check Swift formatting without changing files |
@@ -171,10 +171,17 @@ The app under test is `dev.calco.CalCo.Test` with default backend
 (localhost/127.0.0.1/::1, no userinfo/query/fragment); non-loopback URLs are
 rejected before launch.
 
-Run the native critical journeys with `just test-frontend-ios-ui-all` (iPhone
-mini and iPad mini in parallel), or `just test-frontend-ios-ui ios:mini` for one
-simulator. Each simulator gets its own fixture port; the runner passes
+Run the native critical journeys with `just test-frontend-ios-ui-all` (two
+iPhone minis and two iPad minis), or `just test-frontend-ios-ui ios:mini` for a
+single simulator. `--shards-per-device N` splits each requested device family
+across N simulators (default 1), balancing the selected tests longest-first
+using `scripts/ui_test_timings.json`. Each shard gets a distinct fixture port,
+Derived Data directory, `.xcresult`, and test selector; the runner passes
 `CALCO_FIXTURE_PORT` via `TEST_RUNNER_CALCO_FIXTURE_PORT` (default 3932).
+Additional same-model simulators are created once with names such as
+`CalCo UI ios-mini 2` and reused by UDID on later runs. Use `--delete-clones`
+to explicitly remove runner-owned simulators with the `CalCo UI ` name prefix
+after a run.
 Test builds reuse `frontend-ios/build/ui-tests`; use `--clean` to remove only
 that cache. Runs share an exclusive build lock; a waiting run reports the lock
 and Ctrl-C cancels the wait. Device workers within one run stay parallel. Extra

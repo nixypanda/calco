@@ -115,15 +115,15 @@ dev-frontend-ipados LABEL:
 test-ios-scripts:
     python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py' -v
 
-# Run native critical UI journeys, one fixture per simulator, in parallel (e.g. ios:mini ipados:mini).
+# Run native critical UI journeys, one isolated fixture per shard.
 [positional-arguments]
 test-frontend-ios-ui +ARGS:
     python3 frontend-ios/scripts/ui_test.py "$@"
 
-# Run native critical UI journeys on iPhone mini and iPad mini in parallel.
+# Run native critical UI journeys on two iPhones and two iPads.
 [positional-arguments]
 test-frontend-ios-ui-all *ARGS:
-    python3 frontend-ios/scripts/ui_test.py ios:mini ipados:mini "$@"
+    python3 frontend-ios/scripts/ui_test.py ios:mini ipados:mini --shards-per-device 2 "$@"
 
 # Format native Swift sources with SwiftFormat (120-character wrapping width).
 format-frontend-ios:

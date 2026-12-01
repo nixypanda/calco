@@ -111,15 +111,23 @@ just test-frontend-ios-ui ios:mini
 ```
 
 If package macros need approval, follow the
-[native README's macro trust policy](../frontend-ios/README.md#build-commands).
-Each simulator gets its own fixture on its own port (3932, 3933, …); never
-point two simulators at one fixture. The runner builds a clean Apple-tool
+[native README's macro trust policy](../frontend-ios/README.md#package-macro-audit-policy).
+Each shard gets its own simulator, fixture, port (3932, 3933, …), Derived Data,
+and `.xcresult`; never point two simulators at one fixture. `--shards-per-device
+N` (default 1) balances selected tests longest-first from the checked-in timing
+file. The all-device recipe uses two shards per family, backed by reusable
+same-model simulators named `CalCo UI ios-mini 2` and
+`CalCo UI ipados-mini 2`. Pass `--delete-clones` to explicitly remove
+runner-owned simulators whose names start with `CalCo UI `; otherwise the
+clones are kept for later runs. The runner builds a clean Apple-tool
 environment itself, so it works from inside the Nix dev shell. Test builds
 reuse `frontend-ios/build/ui-tests`; `--clean` clears only this cache. Run
 invocations serialize the shared build; a waiting run reports the lock and
 Ctrl-C cancels the wait. Device workers within one run remain parallel. For
-smoke tests and the separate credentialed live-stack setup, use the
-[native README](../frontend-ios/README.md#xcuitest-ui-tests). Check the result
+smoke tests, see the [native UI-test notes](../frontend-ios/README.md#ui-tests-calco-e2e);
+for the separate credentialed live-stack setup, see
+[credentialed E2E essentials](../frontend-ios/README.md#credentialed-e2e-essentials).
+Check the result
 bundle for skips and failures; don't infer full coverage from a build or unit
 run.
 

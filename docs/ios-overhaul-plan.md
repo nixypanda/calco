@@ -1,6 +1,7 @@
 # iOS Overhaul Plan
 
-Status: Phases 0–2.5 and Phase 2.6 A–B done; Phase 2.6 C planned. Covers
+Status: Phases 0–2.5 and Phase 2.6 A–B done. Phase 2.6 C is implemented, but
+acceptance is incomplete. Covers
 `frontend-ios/` UX, UI and code quality.
 
 This plan comes from reading the source on `feature/native-calco-ios`
@@ -429,6 +430,28 @@ Test-only cookie-seeder tests passed 7/7.
 Done when `test-frontend-ios-ui-all` passes 21/21 per family across four
 simulators, and the cold and warm wall-clock times are recorded against the
 revision tested.
+
+**Verification attempt (2026-12-02; not accepted):** A two-iPhone cold ramp
+passed 21/21 across shards of 11 and 10 tests (181.5s cold build; 851.9s total).
+The first four-target warm run passed both iPhone shards (11/11, 10/10) and the
+source iPad (11/11); the iPad clone passed 8/10. Runner elapsed was 750.4s,
+including a 19.6s build, with 28–46% free memory. The rerun had the same three
+passing devices; the iPad clone passed 9/10. Runner elapsed was 718.9s,
+including an 8.8s build, with 27–52% free memory.
+
+The recurring iPad-clone failure was
+`testNativeDiaryLatestBreakfastRead401ThenRealRelogin`: the username field
+remained the placeholder at `CalCoCriticalJourneysUITests.swift:1801` on the
+first run; on rerun, the Diary marker was absent after relogin at line 3401.
+The first clone run also had a food-detail query failure after the app was no
+longer running.
+Logs also contain repeated `kAXErrorServerNotFound` messages and a late
+`AppRoot.swift:235` `.passwordChanged` child action after child state became
+nil. A SpringBoard teardown report from the source iPad mini
+(`186A754B-F108-4872-A31A-C29B480FF90A`) included `XCTAutomationSupport`; no
+new report was captured on rerun. Stop further four-simulator attempts. No
+assertions or timeouts were weakened. The 95 iOS script tests and all 221 Debug
+unit tests pass, but the four-simulator acceptance criterion remains unmet.
 
 ### Phase 3: Design system
 

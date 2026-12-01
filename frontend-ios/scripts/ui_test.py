@@ -7,6 +7,7 @@ import argparse
 import fcntl
 import glob
 import json
+import math
 import os
 import re
 import shlex
@@ -49,6 +50,13 @@ UI_TESTS_LOCK = os.path.join(UI_TESTS_BUILD_DIR, ".ui-tests.lock")
 FIXTURE = os.path.join(
     REPO_ROOT, "frontend-ios", "UITests", "NativeCompletionQAMockServer.py"
 )
+TEST_SOURCE = os.path.join(
+    REPO_ROOT, "frontend-ios", "UITests", "CalCoCriticalJourneysUITests.swift"
+)
+TIMINGS_FILE = os.path.join(
+    REPO_ROOT, "frontend-ios", "scripts", "ui_test_timings.json"
+)
+OWNED_SIMULATOR_PREFIX = "CalCo UI "
 VALID_TOKENS = ", ".join(
     f"{target}:{label}"
     for target, labels in DEVICE_LABELS.items()
@@ -117,10 +125,12 @@ class DeviceRun:
     label: str
     device: dict
     port: int
+    shard: int
+    tests: tuple[str, ...]
 
     @property
     def stem(self) -> str:
-        return f"{self.target}-{self.label}"
+        return f"{self.target}-{self.label}-shard-{self.shard}"
 
 
 def parse_token(token: str) -> tuple[str, str]:
@@ -141,6 +151,136 @@ def assign_ports(base_port: int, count: int) -> list[int]:
     if any(port < 1024 or port > 65535 for port in ports):
         raise UsageError("Fixture ports must all be in 1024...65535.")
     return ports
+
+
+def suite_test_methods(test_source: str = TEST_SOURCE) -> set[str]:
+    try:
+        with open(test_source, encoding="utf-8") as source:
+            contents = source.read()
+    except OSError as exc:
+        raise UsageError(f"Could not read UI test source {test_source}: {exc}") from exc
+    methods = set(re.findall(r"^\s*func\s+(test\w+)\s*\(", contents, re.MULTILINE))
+    if not methods:
+        raise UsageError(f"No test methods found in UI test source {test_source}.")
+    return methods
+
+
+def load_test_timings(
+    timing_file: str = TIMINGS_FILE,
+    test_source: str = TEST_SOURCE,
+) -> dict:
+    try:
+        with open(timing_file, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise UsageError(f"Could not read UI test timings {timing_file}: {exc}") from exc
+
+    if (
+        not isinstance(data, dict)
+        or data.get("schemaVersion") != 1
+        or data.get("suite") != DEFAULT_TEST
+        or not isinstance(data.get("deviceFamilies"), dict)
+    ):
+        raise UsageError(
+            f"Unsupported UI test timing file {timing_file}; expected schema "
+            "version 1 for " + DEFAULT_TEST + "."
+        )
+
+    source_methods = suite_test_methods(test_source)
+    for family in ("ios", "ipados"):
+        family_data = data["deviceFamilies"].get(family)
+        timings = family_data.get("tests") if isinstance(family_data, dict) else None
+        if not isinstance(timings, dict):
+            raise UsageError(
+                f"UI test timing file is missing deviceFamilies.{family}.tests."
+            )
+        timed_methods = set(timings)
+        if timed_methods != source_methods:
+            missing = sorted(source_methods - timed_methods)
+            unexpected = sorted(timed_methods - source_methods)
+            details = []
+            if missing:
+                details.append("missing timing entries: " + ", ".join(missing))
+            if unexpected:
+                details.append("no longer in source: " + ", ".join(unexpected))
+            raise UsageError(
+                f"UI test timing/source mismatch for {family}: "
+                f"{'; '.join(details)}. Update {timing_file} after adding, "
+                "removing, or renaming a test method."
+            )
+        numeric = []
+        for method, duration in timings.items():
+            if duration is None:
+                continue
+            if (
+                isinstance(duration, bool)
+                or not isinstance(duration, (int, float))
+                or not math.isfinite(duration)
+                or duration <= 0
+            ):
+                raise UsageError(
+                    f"Invalid duration for {family}.{method} in {timing_file}; "
+                    "use a positive number of seconds or null when not measured."
+                )
+            numeric.append(duration)
+        if not numeric:
+            raise UsageError(
+                f"No measured {family} durations in {timing_file}; record at "
+                "least one test before balancing shards."
+            )
+    return data
+
+
+def select_test_methods(
+    selectors: list[str], source_methods: set[str]
+) -> list[str]:
+    if not selectors or DEFAULT_TEST in selectors:
+        return sorted(source_methods)
+
+    selected = set()
+    prefix = DEFAULT_TEST + "/"
+    for selector in selectors:
+        if not selector.startswith(prefix):
+            raise UsageError(
+                f"Only {DEFAULT_TEST} can be sharded; unsupported "
+                f"--only-testing selector '{selector}'."
+            )
+        method = selector[len(prefix) :]
+        if "/" in method or method not in source_methods:
+            raise UsageError(
+                f"Unknown critical UI test selector '{selector}'."
+            )
+        selected.add(method)
+    if not selected:
+        raise UsageError("No critical UI tests were selected.")
+    return sorted(selected)
+
+
+def assign_tests(
+    methods: list[str],
+    timings: dict,
+    shard_count: int,
+) -> list[tuple[str, ...]]:
+    if shard_count < 1:
+        raise UsageError("--shards-per-device must be at least 1.")
+    if shard_count > len(methods):
+        raise UsageError(
+            f"Cannot assign {len(methods)} selected test(s) to "
+            f"{shard_count} shards; lower --shards-per-device."
+        )
+    measured = [value for value in timings.values() if value is not None]
+    average = sum(measured) / len(measured)
+    duration = {
+        method: timings[method] if timings[method] is not None else average
+        for method in methods
+    }
+    assignments: list[list[str]] = [[] for _ in range(shard_count)]
+    loads = [0.0] * shard_count
+    for method in sorted(methods, key=lambda name: (-duration[name], name)):
+        shard = min(range(shard_count), key=lambda index: (loads[index], index))
+        assignments[shard].append(method)
+        loads[shard] += duration[method]
+    return [tuple(shard) for shard in assignments]
 
 
 def build_command(derived_data: str, skip: bool) -> list[str]:
@@ -183,6 +323,162 @@ def test_command(
         "NO",
         *[f"-only-testing:{item}" for item in only_testing],
     ]
+
+
+def simulator_entries(data: dict) -> list[dict]:
+    entries = []
+    for runtime, devices in (data.get("devices") or {}).items():
+        if not any(tag in runtime for tag in ("iOS", "iPadOS")):
+            continue
+        for device in devices:
+            entries.append(
+                {
+                    "name": device.get("name", ""),
+                    "udid": device.get("udid", ""),
+                    "state": device.get("state", ""),
+                    "runtime": runtime,
+                    "deviceTypeIdentifier": device.get("deviceTypeIdentifier"),
+                    "isAvailable": device.get("isAvailable", True),
+                }
+            )
+    return entries
+
+
+def simulator_by_udid(data: dict, udid: str) -> dict | None:
+    return next(
+        (device for device in simulator_entries(data) if device["udid"] == udid),
+        None,
+    )
+
+
+def owned_clone_name(target: str, label: str, shard: int) -> str:
+    return f"{OWNED_SIMULATOR_PREFIX}{target}-{label} {shard}"
+
+
+def resolve_shard_devices(
+    target: str,
+    label: str,
+    shard_count: int,
+    data: dict,
+    dev_dir: str,
+    dry_run: bool,
+    clones: list[dict] | None = None,
+) -> list[dict]:
+    primary, note = resolve_device(target, label, data, udid_override=None)
+    if note:
+        print(f"Note: {note}")
+    source = simulator_by_udid(data, primary["udid"])
+    if (
+        source is None
+        or not source["deviceTypeIdentifier"]
+        or not source["runtime"]
+    ):
+        raise UsageError(
+            f"simctl did not report the device type and runtime for "
+            f"{primary['name']} ({primary['udid']}); cannot create same-model "
+            "shards."
+        )
+
+    resolved = [primary]
+    for shard in range(2, shard_count + 1):
+        name = owned_clone_name(target, label, shard)
+        matches = [
+            device for device in simulator_entries(data)
+            if device["name"] == name
+        ]
+        if len(matches) > 1:
+            raise UsageError(
+                f"Multiple runner-owned simulators are named '{name}'; "
+                "remove the duplicate manually before running."
+            )
+        if matches:
+            clone = matches[0]
+            if (
+                not clone["isAvailable"]
+                or clone["deviceTypeIdentifier"] != source["deviceTypeIdentifier"]
+                or clone["runtime"] != source["runtime"]
+            ):
+                raise UsageError(
+                    f"Runner-owned simulator '{name}' does not match the "
+                    f"source model/runtime ({source['deviceTypeIdentifier']}, "
+                    f"{source['runtime']}); remove or recreate it explicitly."
+                )
+        else:
+            command = [
+                "/usr/bin/xcrun",
+                "simctl",
+                "create",
+                name,
+                source["deviceTypeIdentifier"],
+                source["runtime"],
+            ]
+            print(f"{'[dry-run] ' if dry_run else '+ '}{render(command)}")
+            if dry_run:
+                clone = {
+                    **source,
+                    "name": name,
+                    "udid": f"planned-{target}-{label}-{shard}",
+                    "state": "Shutdown",
+                }
+            else:
+                created = subprocess.run(
+                    command,
+                    env=apple_env(dev_dir),
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                udid = created.stdout.strip()
+                if not udid:
+                    raise RuntimeError(
+                        f"simctl create did not return a UDID for '{name}'."
+                    )
+                clone = {
+                    **source,
+                    "name": name,
+                    "udid": udid,
+                    "state": "Shutdown",
+                }
+        if clone["name"].startswith(OWNED_SIMULATOR_PREFIX) and clones is not None:
+            clones.append(clone)
+        resolved.append(clone)
+    return resolved
+
+
+def delete_runner_owned_clones(data: dict, dev_dir: str, dry_run: bool) -> bool:
+    """Delete only explicitly requested simulators carrying our ownership prefix."""
+    success = True
+    env = apple_env(dev_dir)
+    for device in simulator_entries(data):
+        if not device["name"].startswith(OWNED_SIMULATOR_PREFIX):
+            continue
+        if device["state"] == "Booted":
+            shutdown = ["/usr/bin/xcrun", "simctl", "shutdown", device["udid"]]
+            print(f"{'[dry-run] ' if dry_run else '+ '}{render(shutdown)}")
+            if not dry_run:
+                try:
+                    subprocess.run(shutdown, env=env, check=True)
+                except subprocess.SubprocessError as exc:
+                    print(
+                        f"error: could not shut down owned simulator "
+                        f"{device['name']} ({device['udid']}): {exc}",
+                        file=sys.stderr,
+                    )
+                    success = False
+                    continue
+        delete = ["/usr/bin/xcrun", "simctl", "delete", device["udid"]]
+        print(f"{'[dry-run] ' if dry_run else '+ '}{render(delete)}")
+        if not dry_run:
+            try:
+                subprocess.run(delete, env=env, check=True)
+            except subprocess.SubprocessError as exc:
+                print(
+                    f"error: could not delete owned simulator "
+                    f"{device['name']} ({device['udid']}): {exc}",
+                    file=sys.stderr,
+                )
+                success = False
+    return success
 
 
 def render(command: list[str]) -> str:
@@ -340,17 +636,41 @@ def planned_result_dir() -> str:
     return os.path.join(tempfile.gettempdir(), f"calco-ui-{uuid.uuid4().hex}")
 
 
+def print_shard_summary(
+    run: DeviceRun,
+    result_dir: str,
+    outcome: tuple[int, str, float] | None,
+) -> None:
+    result_path = os.path.join(result_dir, f"{run.stem}.xcresult")
+    if outcome is None:
+        code, summary, elapsed = 1, "not run", None
+    else:
+        code, summary, elapsed = outcome
+    status = "PASS" if code == 0 else "FAIL"
+    elapsed_text = f"{elapsed:.1f}s" if elapsed is not None else "not-run"
+    print(
+        f"SHARD {run.token} #{run.shard} device='{run.device['name']}' "
+        f"UDID={run.device['udid']} tests={len(run.tests)} "
+        f"elapsed={elapsed_text} status={status} result={result_path}; {summary}"
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--base-port", type=int, default=DEFAULT_BASE_PORT)
     parser.add_argument("--result-dir")
     parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--shards-per-device", type=int, default=1)
+    parser.add_argument(
+        "--delete-clones",
+        action="store_true",
+        help=f"delete runner-owned simulators named with '{OWNED_SIMULATOR_PREFIX}'",
+    )
     parser.add_argument("--only-testing", action="append", default=[])
     parser.add_argument("devices", nargs="+")
     args = parser.parse_args(argv)
     dry_run = args.dry_run or env_flag_is_true(DRY_RUN_ENV)
-    only_testing = args.only_testing or [DEFAULT_TEST]
     group = ProcessGroup()
     previous_handlers = {
         signum: signal.signal(
@@ -358,6 +678,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         for signum in (signal.SIGINT, signal.SIGTERM)
     }
+    started = time.monotonic()
+    runs: list[DeviceRun] = []
+    cache_lock = None
+    dev_dir: str | None = None
 
     def interrupted() -> int:
         print(
@@ -369,23 +693,25 @@ def main(argv: list[str] | None = None) -> int:
     try:
         dev_dir = developer_dir()
         skip = audited_pins_match()
+        if args.shards_per_device < 1:
+            raise UsageError("--shards-per-device must be at least 1.")
         parsed_tokens = [parse_token(token) for token in args.devices]
-        ports = assign_ports(args.base_port, len(parsed_tokens))
-        data = simctl_devices(dev_dir, os.environ.get(dv.SIMCTL_JSON_ENV))
-        runs = []
-        seen = set()
-        for token, pair, port in zip(args.devices, parsed_tokens, ports):
-            target, label = pair
-            device, _ = resolve_device(
-                target, label, data, udid_override=None
+        if len(set(args.devices)) != len(args.devices):
+            raise UsageError("Each device token may be specified only once.")
+        timing_data = load_test_timings()
+        selected_tests = select_test_methods(
+            args.only_testing, suite_test_methods()
+        )
+        if args.shards_per_device > len(selected_tests):
+            raise UsageError(
+                f"Cannot assign {len(selected_tests)} selected test(s) to "
+                f"{args.shards_per_device} shards; lower --shards-per-device."
             )
-            if device["udid"] in seen:
-                raise UsageError(
-                    "Device tokens resolve to the same simulator UDID "
-                    f"{device['udid']}."
-                )
-            seen.add(device["udid"])
-            runs.append(DeviceRun(token, target, label, device, port))
+        ports = assign_ports(
+            args.base_port,
+            len(parsed_tokens) * args.shards_per_device,
+        )
+        data = simctl_devices(dev_dir, os.environ.get(dv.SIMCTL_JSON_ENV))
 
         if args.result_dir:
             result_dir = args.result_dir
@@ -401,12 +727,87 @@ def main(argv: list[str] | None = None) -> int:
         print(f"UI test cache: {UI_TESTS_CACHE}")
         build = build_command(UI_TESTS_CACHE, skip)
         print(f"Build: {render(build)}")
+        if not dry_run:
+            for port in ports:
+                if not port_available(port):
+                    raise UsageError(
+                        f"Fixture port {port} is already in use on 127.0.0.1."
+                    )
+            cache_lock = lock_ui_cache(group)
+
+        env = apple_env(dev_dir)
+        seen = set()
+        port_index = 0
+        for token, (target, label) in zip(args.devices, parsed_tokens):
+            family_timings = timing_data["deviceFamilies"][target]["tests"]
+            assignments = assign_tests(
+                selected_tests,
+                family_timings,
+                args.shards_per_device,
+            )
+            devices = resolve_shard_devices(
+                target,
+                label,
+                args.shards_per_device,
+                data,
+                dev_dir,
+                dry_run,
+            )
+            for shard, (device, tests) in enumerate(
+                zip(devices, assignments),
+                start=1,
+            ):
+                if device["udid"] in seen:
+                    raise UsageError(
+                        "Device tokens resolve to the same simulator UDID "
+                        f"{device['udid']}."
+                    )
+                seen.add(device["udid"])
+                runs.append(
+                    DeviceRun(
+                        token,
+                        target,
+                        label,
+                        device,
+                        ports[port_index],
+                        shard,
+                        tests,
+                    )
+                )
+                port_index += 1
+
         for run in runs:
-            fixture_command = [
-                sys.executable, FIXTURE, "--port", str(run.port)
+            if run.device["state"] != "Booted":
+                boot = ["/usr/bin/xcrun", "simctl", "boot", run.device["udid"]]
+                print(f"{'[dry-run] ' if dry_run else '+ '}{render(boot)}")
+                if not dry_run:
+                    subprocess.run(boot, env=env, check=True)
+                    if group.stopped:
+                        return interrupted()
+                    bootstatus = [
+                        "/usr/bin/xcrun",
+                        "simctl",
+                        "bootstatus",
+                        run.device["udid"],
+                        "-b",
+                    ]
+                    print(f"+ {render(bootstatus)}")
+                    subprocess.run(bootstatus, env=env, check=True)
+            selectors = [
+                f"{DEFAULT_TEST}/{method}" for method in run.tests
             ]
-            test = test_command("<xctestrun>", run, result_dir, only_testing)
-            print(f"{run.token} UDID={run.device['udid']} port={run.port}")
+            fixture_command = [
+                sys.executable,
+                FIXTURE,
+                "--port",
+                str(run.port),
+            ]
+            test = test_command("<xctestrun>", run, result_dir, selectors)
+            print(
+                f"{run.token} shard={run.shard} device='{run.device['name']}' "
+                f"UDID={run.device['udid']} port={run.port} "
+                f"tests={len(run.tests)}: {', '.join(run.tests)}"
+            )
             print(
                 f"  env TEST_RUNNER_CALCO_FIXTURE_PORT={run.port} "
                 f"{render(test)}"
@@ -415,145 +816,130 @@ def main(argv: list[str] | None = None) -> int:
         if dry_run:
             return 0
 
-        for run in runs:
-            if not port_available(run.port):
-                raise UsageError(
-                    f"Fixture port {run.port} is already in use on 127.0.0.1."
-                )
-        env = apple_env(dev_dir)
-        for run in runs:
-            if group.stopped:
-                return interrupted()
-            if run.device["state"] != "Booted":
-                subprocess.run(
-                    ["/usr/bin/xcrun", "simctl", "boot", run.device["udid"]],
-                    env=env,
-                    check=True,
-                )
-                if group.stopped:
-                    return interrupted()
-                subprocess.run(
-                    [
-                        "/usr/bin/xcrun",
-                        "simctl",
-                        "bootstatus",
-                        run.device["udid"],
-                        "-b",
-                    ],
-                    env=env,
-                    check=True,
-                )
         if group.stopped:
             return interrupted()
 
         os.makedirs(result_dir, exist_ok=True)
-        cache_lock = lock_ui_cache(group)
-        try:
-            if group.stopped:
-                return interrupted()
-            if args.clean:
-                if group.stopped:
-                    return interrupted()
-                clean_ui_cache(UI_TESTS_CACHE)
-            if group.stopped:
-                return interrupted()
-            os.makedirs(UI_TESTS_CACHE, exist_ok=True)
-            if group.stopped:
-                return interrupted()
-            remove_stale_xctestrun(UI_TESTS_CACHE)
+        if group.stopped:
+            return interrupted()
+        if args.clean:
+            clean_ui_cache(UI_TESTS_CACHE)
+        if group.stopped:
+            return interrupted()
+        os.makedirs(UI_TESTS_CACHE, exist_ok=True)
+        if group.stopped:
+            return interrupted()
+        remove_stale_xctestrun(UI_TESTS_CACHE)
 
-            build_log = os.path.join(result_dir, "build.log")
-            build_started = time.monotonic()
-            with open(build_log, "w", encoding="utf-8") as log:
-                build_process = group.spawn(
-                    build, env=env, stdout=log, stderr=subprocess.STDOUT
+        build_log = os.path.join(result_dir, "build.log")
+        build_started = time.monotonic()
+        with open(build_log, "w", encoding="utf-8") as log:
+            build_process = group.spawn(
+                build,
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+            build_code = build_process.wait()
+        print(f"Build time: {time.monotonic() - build_started:.1f}s")
+        if group.stopped:
+            return interrupted()
+        if build_code:
+            with open(build_log, encoding="utf-8", errors="replace") as log:
+                print("".join(log.readlines()[-40:]), file=sys.stderr)
+            for run in runs:
+                print_shard_summary(run, result_dir, None)
+            print(f"UI test run elapsed: {time.monotonic() - started:.1f}s")
+            return 1
+
+        xctestrun = find_xctestrun(UI_TESTS_CACHE)
+        outcomes: dict[str, tuple[int, str, float]] = {}
+        errors: list[Exception] = []
+
+        def run_device(run: DeviceRun) -> None:
+            worker_started = time.monotonic()
+            fixture_log = open(
+                os.path.join(result_dir, f"{run.stem}.fixture.log"),
+                "w",
+                encoding="utf-8",
+            )
+            process = None
+            try:
+                fixture_command = [
+                    sys.executable,
+                    FIXTURE,
+                    "--port",
+                    str(run.port),
+                ]
+                process = group.spawn(
+                    fixture_command,
+                    stdout=fixture_log,
+                    stderr=subprocess.STDOUT,
                 )
-                build_code = build_process.wait()
-            print(f"Build time: {time.monotonic() - build_started:.1f}s")
-            if group.stopped:
-                return interrupted()
-            if build_code:
-                with open(build_log, encoding="utf-8", errors="replace") as log:
-                    print("".join(log.readlines()[-40:]), file=sys.stderr)
-                return 1
-
-            xctestrun = find_xctestrun(UI_TESTS_CACHE)
-            outcomes: dict[str, tuple[int, str]] = {}
-            errors: list[Exception] = []
-
-            def run_device(run: DeviceRun) -> None:
-                fixture_log = open(
-                    os.path.join(result_dir, f"{run.stem}.fixture.log"),
-                    "w",
-                    encoding="utf-8",
+                wait_for_fixture(run.port, process, group)
+                selectors = [
+                    f"{DEFAULT_TEST}/{method}" for method in run.tests
+                ]
+                command = test_command(
+                    xctestrun,
+                    run,
+                    result_dir,
+                    selectors,
                 )
-                process = None
-                try:
-                    fixture_command = [
-                        sys.executable, FIXTURE, "--port", str(run.port)
-                    ]
-                    process = group.spawn(
-                        fixture_command,
-                        stdout=fixture_log,
+                test_env = apple_env(dev_dir)
+                test_env["TEST_RUNNER_CALCO_FIXTURE_PORT"] = str(run.port)
+                log_path = os.path.join(result_dir, f"{run.stem}.log")
+                with open(log_path, "w", encoding="utf-8") as log:
+                    child = group.spawn(
+                        command,
+                        env=test_env,
+                        stdout=log,
                         stderr=subprocess.STDOUT,
                     )
-                    wait_for_fixture(run.port, process, group)
-                    command = test_command(
-                        xctestrun, run, result_dir, only_testing
-                    )
-                    test_env = apple_env(dev_dir)
-                    test_env["TEST_RUNNER_CALCO_FIXTURE_PORT"] = str(run.port)
-                    log_path = os.path.join(result_dir, f"{run.stem}.log")
-                    with open(log_path, "w", encoding="utf-8") as log:
-                        child = group.spawn(
-                            command,
-                            env=test_env,
-                            stdout=log,
-                            stderr=subprocess.STDOUT,
-                        )
-                        code = child.wait()
-                    outcomes[run.token] = (code, summary_line(log_path))
-                except Cancelled:
-                    pass
-                except Exception as exc:
-                    errors.append(exc)
-                finally:
-                    if process is not None:
-                        stop_process(process)
-                    fixture_log.close()
+                    code = child.wait()
+                outcomes[run.stem] = (
+                    code,
+                    summary_line(log_path),
+                    time.monotonic() - worker_started,
+                )
+            except Cancelled:
+                pass
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                if process is not None:
+                    stop_process(process)
+                fixture_log.close()
 
-            threads = [
-                threading.Thread(target=run_device, args=(run,), daemon=False)
-                for run in runs
-            ]
+        threads = [
+            threading.Thread(target=run_device, args=(run,), daemon=False)
+            for run in runs
+        ]
+        for thread in threads:
+            thread.start()
+        while any(thread.is_alive() for thread in threads):
             for thread in threads:
-                thread.start()
-            while any(thread.is_alive() for thread in threads):
-                for thread in threads:
-                    thread.join(timeout=0.2)
-            if group.signum is not None:
-                return interrupted()
-            if errors:
-                for error in errors:
-                    print(f"error: {error}", file=sys.stderr)
-            for run in runs:
-                code, summary = outcomes.get(
-                    run.token, (1, "Executed test summary not found")
-                )
-                result_path = os.path.join(result_dir, f"{run.stem}.xcresult")
-                print(
-                    f"{run.token} UDID={run.device['udid']} port={run.port} "
-                    f"exit={code}; {summary}; result={result_path}"
-                )
-            return (
-                0
-                if len(outcomes) == len(runs)
-                and all(code == 0 for code, _ in outcomes.values())
-                and not errors
-                else 1
+                thread.join(timeout=0.2)
+        if errors:
+            for error in errors:
+                print(f"error: {error}", file=sys.stderr)
+        for run in runs:
+            print_shard_summary(
+                run,
+                result_dir,
+                outcomes.get(run.stem),
             )
-        finally:
-            unlock_ui_cache(cache_lock)
+        elapsed = time.monotonic() - started
+        print(f"UI test run elapsed: {elapsed:.1f}s")
+        if group.signum is not None:
+            return interrupted()
+        return (
+            0
+            if len(outcomes) == len(runs)
+            and all(code == 0 for code, _, _ in outcomes.values())
+            and not errors
+            else 1
+        )
     except UsageError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -564,6 +950,17 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     finally:
         group.wait_all()
+        if cache_lock is not None:
+            unlock_ui_cache(cache_lock)
+        if args.delete_clones and dev_dir is not None:
+            try:
+                clone_data = simctl_devices(
+                    dev_dir,
+                    os.environ.get(dv.SIMCTL_JSON_ENV),
+                )
+                delete_runner_owned_clones(clone_data, dev_dir, dry_run)
+            except (UsageError, OSError, subprocess.SubprocessError) as exc:
+                print(f"error: could not clean runner-owned simulators: {exc}", file=sys.stderr)
         for signum, handler in previous_handlers.items():
             signal.signal(signum, handler)
 
