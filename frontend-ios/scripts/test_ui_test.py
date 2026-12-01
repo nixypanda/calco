@@ -807,6 +807,33 @@ class MainTests(unittest.TestCase):
         self.assertIn("ios-mini-shard-1.xcresult", output)
         self.assertIn("ipados-mini-shard-2.xcresult", output)
 
+    def test_failed_shard_exit_makes_the_runner_fail(self):
+        result = self.prepare_run("failed-shard-exit")
+        out = io.StringIO()
+
+        def popen(command, **kwargs):
+            if command[-1] == "build-for-testing":
+                return self.complete_build()
+            if "NativeCompletionQAMockServer.py" in command[1]:
+                return FakeProcess()
+            if command[1] == "test-without-building":
+                kwargs["stdout"].write("Executed 2 tests, with 1 failure\n")
+                return FakeProcess(7)
+            raise AssertionError(command)
+
+        with (
+            mock.patch.object(ui, "port_available", return_value=True),
+            mock.patch.object(ui.subprocess, "Popen", side_effect=popen),
+            mock.patch.object(ui, "wait_for_fixture"),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code = ui.main(["--result-dir", result, "ios:mini"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("status=FAIL", out.getvalue())
+        self.assertIn("Executed 2 tests, with 1 failure", out.getvalue())
+
     def test_stale_xctestrun_is_removed_before_build(self):
         result = self.prepare_run("stale-xctestrun")
         stale = os.path.join(
