@@ -31,7 +31,7 @@ public enum APIKeyListPhase: Equatable, Sendable {
 @Reducer
 public struct SettingsApiKeys {
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public let accountID: String
         public let generation: UInt64
 

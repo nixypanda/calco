@@ -79,7 +79,7 @@ public struct FoodSearchQuery {
     }
 
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public var originDate: LocalDiaryDate
         public var originMealSlot: MealSlot?
         public let sessionGeneration: UInt64

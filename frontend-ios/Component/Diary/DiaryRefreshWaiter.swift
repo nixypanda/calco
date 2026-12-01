@@ -45,7 +45,7 @@ public final class DiaryRefreshWaiter: Sendable {
     /// the read already settled before the observer began waiting.
     public func install(id: UUID, continuation: CheckedContinuation<Void, Never>) {
         let resumeNow = state.withLock { waiters -> Bool in
-            guard let waiter = waiters[id] else { return true }
+            guard waiters[id] != nil else { return true }
             waiters[id] = .waiting(continuation)
             return false
         }

@@ -14,7 +14,7 @@ extension BarcodeScan: FoodSearchActionHandling {}
 @Reducer
 public struct FoodSearch {
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public var catalog: FoodSearchQuery.State
         public var history: FoodSearchHistory.State
         public var quickAdd: FoodSearchQuickAdd.State

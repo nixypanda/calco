@@ -61,7 +61,7 @@ public struct FoodLogEntry {
     }
 
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public let logID: String
         public let date: LocalDiaryDate
         public let originalSlot: MealSlot?
@@ -264,8 +264,6 @@ public struct FoodLogEntry {
             case .task:
                 let client = client
                 let context = state.requestContext
-                let productID = state.productID
-                let date = state.date
                 return .merge(
                     .run { send in
                         guard let fetched = try? await client.fetchUnits(context), !fetched.isEmpty else {

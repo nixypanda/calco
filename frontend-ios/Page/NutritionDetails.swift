@@ -30,7 +30,7 @@ public struct NutritionDetails {
     }
 
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public var today: LocalDiaryDate
         public var phase: Phase
         public let sessionGeneration: UInt64

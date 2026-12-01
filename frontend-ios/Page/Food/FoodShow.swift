@@ -29,7 +29,7 @@ public enum FoodDetailSubmitFailure: Equatable, Sendable {
 @Reducer
 public struct FoodShow {
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public let foodID: String
         public let originDate: LocalDiaryDate
         public let originMealSlot: MealSlot?
