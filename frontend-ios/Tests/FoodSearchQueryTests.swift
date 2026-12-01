@@ -354,6 +354,36 @@ final class FoodSearchQueryTests: XCTestCase {
         await store.finish()
     }
 
+    func testUpdateContextIsIgnoredWhileQuickAddIsBusy() async {
+        let date = date
+        let nextDate = nextDate
+        let generation = generation
+        var state = FoodSearch.State(date: date, mealSlot: nil, generation: generation)
+        let draft = LogSubmissionDraft(
+            item: .adHoc(name: "Yogurt", brand: nil),
+            date: date,
+            mealSlot: .breakfast,
+            amount: "1",
+            unit: "cup",
+            notes: nil,
+            timeZone: "UTC",
+        )
+        state.quickAdd.phase = .submitting(FoodSearchQuickAdd.Request(
+            requestID: UUID(),
+            itemID: "item-1",
+            itemName: "Yogurt",
+            originDate: date,
+            mealSlot: .breakfast,
+            quantity: NutritionQuantity(amount: "1", unit: "cup"),
+            draft: draft,
+        ))
+        let store = TestStore(initialState: state) {
+            FoodSearch()
+        }
+
+        await store.send(.updateContext(date: nextDate, mealSlot: .lunch))
+    }
+
     func testRawQuerySpacesPreservedAndOnlyLatestTrimmedRequestFires() async throws {
         let result = result
         let clock = TestClock()

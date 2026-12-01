@@ -85,6 +85,7 @@ public struct FoodLogEntry {
 
         public var phase: Phase = .editing
         public var confirmation: Confirmation = .none
+        public var isDiscardConfirmationPresented = false
         /// Last authoritative PUT response. The owner applies it immediately so
         /// a failed or stale refetch cannot hide the save.
         public var lastSavedLog: DiaryLog?
@@ -212,6 +213,9 @@ public struct FoodLogEntry {
         case deleteRequested
         case deleteCancelled
         case confirmDelete
+        case backTapped
+        case discardConfirmed
+        case discardCancelled
         case saveSucceeded(context: RequestContext, requestID: UUID, log: DiaryLog)
         case saveFailed(context: RequestContext, requestID: UUID, failure: EditorFailure)
         case deleteSucceeded(context: RequestContext, requestID: UUID)
@@ -240,6 +244,7 @@ public struct FoodLogEntry {
             generation: UInt64,
         )
         case sessionExpired(generation: UInt64)
+        case dismiss
     }
 
     public struct Client: Sendable {
@@ -417,6 +422,24 @@ public struct FoodLogEntry {
                     return .none
                 }
 
+            case .backTapped:
+                if state.isBusy {
+                    return .none
+                }
+                if state.hasUnsavedChanges {
+                    state.isDiscardConfirmationPresented = true
+                    return .none
+                }
+                return .send(.delegate(.dismiss))
+
+            case .discardConfirmed:
+                state.isDiscardConfirmationPresented = false
+                return .send(.delegate(.dismiss))
+
+            case .discardCancelled:
+                state.isDiscardConfirmationPresented = false
+                return .none
+
             case .delegate:
                 return .none
             }
@@ -500,7 +523,18 @@ public extension FoodLogEntry {
             }
             .navigationTitle(String(localized: "diary.editor.title"))
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(store.isBusy || store.hasUnsavedChanges)
             .toolbar {
+                if store.hasUnsavedChanges, !store.isBusy {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button {
+                            store.send(.backTapped)
+                        } label: {
+                            Label(String(localized: "diary.editor.back"), systemImage: "chevron.left")
+                        }
+                        .accessibilityIdentifier("diary.editor.back")
+                    }
+                }
                 ToolbarItem(placement: .keyboard) {
                     Button(String(localized: "diary.editor.keyboardDone")) {
                         focusedField = nil
@@ -527,6 +561,26 @@ public extension FoodLogEntry {
                 .accessibilityIdentifier("diary.editor.delete.confirm")
                 Button(String(localized: "diary.common.cancel"), role: .cancel) {
                     store.send(.deleteCancelled)
+                }
+            }
+            .confirmationDialog(
+                String(localized: "diary.editor.discard.title"),
+                isPresented: Binding(
+                    get: { store.isDiscardConfirmationPresented },
+                    set: {
+                        if !$0 {
+                            store.send(.discardCancelled)
+                        }
+                    },
+                ),
+                titleVisibility: .visible,
+            ) {
+                Button(String(localized: "diary.editor.discard.action"), role: .destructive) {
+                    store.send(.discardConfirmed)
+                }
+                .accessibilityIdentifier("diary.editor.discard.confirm")
+                Button(String(localized: "diary.common.cancel"), role: .cancel) {
+                    store.send(.discardCancelled)
                 }
             }
             .task {

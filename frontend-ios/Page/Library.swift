@@ -171,9 +171,6 @@ public struct Library {
     }
 
     public enum Delegate: Equatable, Sendable {
-        case openDetail(
-            id: String, date: LocalDiaryDate, generation: UInt64, presentationID: UUID,
-        )
         case openEditor(
             mode: CustomFoodEditorMode, date: LocalDiaryDate, slot: MealSlot?,
             generation: UInt64, presentationID: UUID,
@@ -184,7 +181,6 @@ public struct Library {
         )
         case deleted(id: String, generation: UInt64)
         case sessionExpired(generation: UInt64)
-        case dismiss(generation: UInt64)
     }
 
     public struct Client: Sendable {
@@ -280,12 +276,7 @@ public struct Library {
                     generation: state.sessionGeneration,
                     presentationID: presentationID,
                 )
-                return .send(.delegate(.openDetail(
-                    id: id,
-                    date: state.logContext.date,
-                    generation: state.sessionGeneration,
-                    presentationID: presentationID,
-                )))
+                return .none
 
             case .detailDismissed:
                 // A held DELETE must still be able to deliver its authoritative

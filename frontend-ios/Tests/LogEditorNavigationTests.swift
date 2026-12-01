@@ -146,4 +146,78 @@ final class LogEditorNavigationTests: XCTestCase {
             XCTAssertEqual(store.state.logEditor?.phase, phase)
         }
     }
+
+    private func makeEditorState(
+        phase: FoodLogEntry.Phase = .editing,
+        amount: String = "150",
+    ) -> FoodLogEntry.State {
+        let pid = UUID()
+        var editor = FoodLogEntry.State(
+            log: makeLog(), date: date, accountID: "acct-1",
+            sessionGeneration: 42, presentationID: pid,
+        )
+        editor.phase = phase
+        editor.amount = amount
+        return editor
+    }
+
+    func testCleanEditorBackTappedDelegatesDismiss() async {
+        let store = TestStore(initialState: makeEditorState()) {
+            FoodLogEntry()
+        }
+
+        await store.send(.backTapped)
+        await store.receive(\.delegate, .dismiss)
+    }
+
+    func testDirtyEditorBackTappedShowsDiscardConfirmation() async {
+        let store = TestStore(initialState: makeEditorState(amount: "275")) {
+            FoodLogEntry()
+        }
+
+        await store.send(.backTapped) {
+            $0.isDiscardConfirmationPresented = true
+        }
+        await store.send(.discardConfirmed) {
+            $0.isDiscardConfirmationPresented = false
+        }
+        await store.receive(\.delegate, .dismiss)
+    }
+
+    func testDirtyEditorBackTappedThenCancelKeepsEditor() async {
+        let store = TestStore(initialState: makeEditorState(amount: "275")) {
+            FoodLogEntry()
+        }
+
+        await store.send(.backTapped) {
+            $0.isDiscardConfirmationPresented = true
+        }
+        await store.send(.discardCancelled) {
+            $0.isDiscardConfirmationPresented = false
+        }
+    }
+
+    func testBusyEditorBackTappedIsIgnored() async {
+        let store = TestStore(initialState: makeEditorState(phase: .saving(requestID: UUID()))) {
+            FoodLogEntry()
+        }
+
+        await store.send(.backTapped)
+    }
+
+    func testWindowLogEditorDelegateDismissClearsEditor() async {
+        let store = TestStore(initialState: windowState()) {
+            WindowRoot()
+        }
+
+        await store.send(.logEditor(.delegate(.dismiss))) {
+            $0.logEditor = nil
+            $0.destinationStack.removeAll {
+                if case .logEditor = $0 {
+                    return true
+                }
+                return false
+            }
+        }
+    }
 }

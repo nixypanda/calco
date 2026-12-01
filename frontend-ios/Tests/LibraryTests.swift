@@ -117,12 +117,6 @@ final class LibraryTests: XCTestCase {
                 presentationID: detailPresentationID,
             )
         }
-        await store.receive(.delegate(.openDetail(
-            id: food.id,
-            date: date,
-            generation: generation,
-            presentationID: detailPresentationID,
-        )))
         await store.send(.detail(.load)) {
             $0.detail?.phase = .loading
             $0.detail?.loadRequestID = loadRequestID

@@ -13,11 +13,6 @@ extension BarcodeScan: FoodSearchActionHandling {}
 
 @Reducer
 public struct FoodSearch {
-    public enum NavigationOrigin: Equatable, Sendable {
-        case diaryPush
-        case searchTab
-    }
-
     @ObservableState
     public struct State: Equatable {
         public var catalog: FoodSearchQuery.State
@@ -65,11 +60,11 @@ public struct FoodSearch {
         case appeared
         case clearQuery
         case categorySuggestionSelected(CategorySuggestion)
-        case selectRecent(item: RecentLogItem, quantity: NutritionQuantity?, origin: NavigationOrigin = .diaryPush)
+        case selectRecent(item: RecentLogItem, quantity: NutritionQuantity?)
         case quickAdd(item: RecentLogItem, quantity: NutritionQuantity?)
-        case selectCatalogResult(id: String, origin: NavigationOrigin)
-        case selectBarcodeProduct(origin: NavigationOrigin)
-        case createBarcodeDraft(origin: NavigationOrigin)
+        case selectCatalogResult(id: String)
+        case selectBarcodeProduct
+        case createBarcodeDraft
         case catalog(FoodSearchQuery.Action)
         case history(FoodSearchHistory.Action)
         case quickAddFeature(FoodSearchQuickAdd.Action)
@@ -83,7 +78,6 @@ public struct FoodSearch {
             date: LocalDiaryDate,
             mealSlot: MealSlot?,
             generation: UInt64,
-            origin: NavigationOrigin = .diaryPush,
         )
         case selectedMeal(
             id: String,
@@ -91,14 +85,12 @@ public struct FoodSearch {
             mealSlot: MealSlot?,
             quantity: NutritionQuantity,
             generation: UInt64,
-            origin: NavigationOrigin = .diaryPush,
         )
         case createCustomFoodDraft(
             barcode: String,
             date: LocalDiaryDate,
             mealSlot: MealSlot?,
             generation: UInt64,
-            origin: NavigationOrigin = .diaryPush,
         )
         case sessionExpired(generation: UInt64)
         case diaryChanged(date: LocalDiaryDate, generation: UInt64)
@@ -136,8 +128,8 @@ public struct FoodSearch {
             case let .categorySuggestionSelected(suggestion):
                 categorySuggestionSelected(&state, suggestion: suggestion)
 
-            case let .selectRecent(item, quantity, origin):
-                selectRecent(&state, item: item, quantity: quantity, origin: origin)
+            case let .selectRecent(item, quantity):
+                selectRecent(&state, item: item, quantity: quantity)
 
             case let .quickAdd(item, quantity):
                 run(
@@ -148,14 +140,14 @@ public struct FoodSearch {
                     map: { .quickAddFeature($0) },
                 )
 
-            case let .selectCatalogResult(id, origin):
-                selectCatalogResult(&state, id: id, origin: origin)
+            case let .selectCatalogResult(id):
+                selectCatalogResult(&state, id: id)
 
-            case let .selectBarcodeProduct(origin):
-                selectBarcodeProduct(&state, origin: origin)
+            case .selectBarcodeProduct:
+                selectBarcodeProduct(&state)
 
-            case let .createBarcodeDraft(origin):
-                createBarcodeDraft(&state, origin: origin)
+            case .createBarcodeDraft:
+                createBarcodeDraft(&state)
 
             case let .catalog(childAction):
                 handleCatalogAction(&state, action: childAction)
@@ -318,6 +310,7 @@ public struct FoodSearch {
         date: LocalDiaryDate,
         mealSlot: MealSlot?,
     ) -> Effect<Action> {
+        guard !state.quickAdd.isBusy else { return .none }
         guard state.originDate != date || state.originMealSlot != mealSlot else {
             return .none
         }
@@ -451,7 +444,6 @@ public struct FoodSearch {
     private func selectCatalogResult(
         _ state: inout State,
         id: String,
-        origin: NavigationOrigin,
     ) -> Effect<Action> {
         let date = state.originDate
         let mealSlot = state.originMealSlot
@@ -474,15 +466,11 @@ public struct FoodSearch {
                 date: date,
                 mealSlot: mealSlot,
                 generation: delegateGeneration,
-                origin: origin,
             ))
         }
     }
 
-    private func selectBarcodeProduct(
-        _ state: inout State,
-        origin: NavigationOrigin,
-    ) -> Effect<Action> {
+    private func selectBarcodeProduct(_ state: inout State) -> Effect<Action> {
         let date = state.originDate
         let mealSlot = state.originMealSlot
         let generation = state.sessionGeneration
@@ -504,15 +492,11 @@ public struct FoodSearch {
                 date: date,
                 mealSlot: mealSlot,
                 generation: delegateGeneration,
-                origin: origin,
             ))
         }
     }
 
-    private func createBarcodeDraft(
-        _ state: inout State,
-        origin: NavigationOrigin,
-    ) -> Effect<Action> {
+    private func createBarcodeDraft(_ state: inout State) -> Effect<Action> {
         let date = state.originDate
         let mealSlot = state.originMealSlot
         let generation = state.sessionGeneration
@@ -534,7 +518,6 @@ public struct FoodSearch {
                 date: date,
                 mealSlot: mealSlot,
                 generation: delegateGeneration,
-                origin: origin,
             ))
         }
     }
@@ -543,7 +526,6 @@ public struct FoodSearch {
         _ state: inout State,
         item: RecentLogItem,
         quantity: NutritionQuantity?,
-        origin: NavigationOrigin,
     ) -> Effect<Action> {
         let generation = state.sessionGeneration
         switch item.item {
@@ -555,7 +537,6 @@ public struct FoodSearch {
                 date: state.originDate,
                 mealSlot: state.originMealSlot,
                 generation: generation,
-                origin: origin,
             )))
         case let .meal(meal):
             return .send(.delegate(.selectedMeal(
@@ -564,7 +545,6 @@ public struct FoodSearch {
                 mealSlot: state.originMealSlot,
                 quantity: quantity ?? item.quantity,
                 generation: generation,
-                origin: origin,
             )))
         }
     }
@@ -592,7 +572,6 @@ public struct FoodSearch {
                 date: date,
                 mealSlot: mealSlot,
                 generation: generation,
-                origin: .diaryPush,
             )))
         case let .sessionExpired(generation):
             guard generation == state.sessionGeneration else { return effect }
@@ -694,7 +673,6 @@ public struct FoodSearch {
                     date: state.originDate,
                     mealSlot: state.originMealSlot,
                     generation: generation,
-                    origin: .diaryPush,
                 ))),
             )
 
@@ -707,7 +685,6 @@ public struct FoodSearch {
                     date: state.originDate,
                     mealSlot: state.originMealSlot,
                     generation: generation,
-                    origin: .diaryPush,
                 ))),
             )
 
@@ -739,18 +716,14 @@ public extension FoodSearch {
 
         private let scopeOptions: [SearchScopeOption]
 
-        private let navigationOrigin: FoodSearch.NavigationOrigin
-
         public init(
             store: StoreOf<FoodSearch>,
             onOpenMeals: (() -> Void)? = nil,
             scopeOptions: [SearchScopeOption]? = nil,
-            navigationOrigin: FoodSearch.NavigationOrigin = .diaryPush,
         ) {
             self.store = store
             self.onOpenMeals = onOpenMeals
             self.scopeOptions = scopeOptions ?? SearchScopeOption.allCases
-            self.navigationOrigin = navigationOrigin
         }
 
         private var catalog: FoodSearchQuery.State {
@@ -1084,7 +1057,7 @@ public extension FoodSearch {
                     SearchResultRow(
                         result: result,
                         onSelect: {
-                            store.send(.selectCatalogResult(id: result.id, origin: navigationOrigin))
+                            store.send(.selectCatalogResult(id: result.id))
                         },
                     )
                     Divider().padding(.leading)
@@ -1143,7 +1116,7 @@ public extension FoodSearch {
         private func recentRow(_ item: RecentLogItem) -> some View {
             VStack(alignment: .leading, spacing: 4) {
                 Button {
-                    store.send(.selectRecent(item: item, quantity: nil, origin: navigationOrigin))
+                    store.send(.selectRecent(item: item, quantity: nil))
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.name)
@@ -1254,7 +1227,7 @@ public extension FoodSearch {
                 loadingView(identifier: "search.barcode.loading")
             case let .found(lookup):
                 Button {
-                    store.send(.selectBarcodeProduct(origin: navigationOrigin))
+                    store.send(.selectBarcodeProduct)
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(lookup.product.name)
@@ -1328,7 +1301,7 @@ public extension FoodSearch {
         }
 
         private func createBarcodeCustomFood() {
-            store.send(.createBarcodeDraft(origin: navigationOrigin))
+            store.send(.createBarcodeDraft)
         }
 
         private func submitBarcodeLookup() {

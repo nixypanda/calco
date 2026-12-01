@@ -199,26 +199,26 @@ struct AppRoot {
                     )
                 }
 
-            case let .window(.delegate(.selectedFood(id, date, mealSlot, generation, origin))):
+            case let .window(.delegate(.selectedFood(id, date, mealSlot, generation))):
                 guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
                 let context = WindowCaptureContext(
                     date: date,
                     slot: mealSlot,
                     accountID: signedIn.user.id,
                     generation: generation,
-                    origin: Self.windowOrigin(origin),
+                    origin: .search,
                     presentationID: uuid(),
                 )
                 return .send(.window(.pushDestination(.foodDetail(id: id, context: context))))
 
-            case let .window(.delegate(.selectedMeal(id, date, mealSlot, quantity, generation, origin))):
+            case let .window(.delegate(.selectedMeal(id, date, mealSlot, quantity, generation))):
                 guard let signedIn = signedInWindow(for: generation, in: state) else { return .none }
                 let context = WindowCaptureContext(
                     date: date,
                     slot: mealSlot,
                     accountID: signedIn.user.id,
                     generation: generation,
-                    origin: Self.windowOrigin(origin),
+                    origin: .search,
                     presentationID: uuid(),
                     initialMealID: id,
                     initialPortion: quantity,
@@ -317,15 +317,6 @@ struct AppRoot {
               case let .signedIn(signedIn) = state.phase,
               signedIn.window.sessionGeneration == generation else { return nil }
         return signedIn
-    }
-
-    private static func windowOrigin(
-        _ origin: FoodSearch.NavigationOrigin,
-    ) -> WindowNavOrigin {
-        switch origin {
-        case .diaryPush: .diary
-        case .searchTab: .search
-        }
     }
 
     private func today() -> LocalDiaryDate {

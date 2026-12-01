@@ -177,7 +177,6 @@ public struct FoodShow {
             submission: FoodLogSubmissionSuccess,
         )
         case sessionExpired(generation: UInt64)
-        case dismiss(generation: UInt64)
     }
 
     public struct Client: Sendable {

@@ -66,7 +66,6 @@ final class WindowFoodCreationLifecycleTests: XCTestCase {
                 date: date,
                 mealSlot: .lunch,
                 generation: generation,
-                origin: .searchTab,
             )
         }
         return state

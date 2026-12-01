@@ -222,7 +222,6 @@ public struct SettingsApiKeys {
     public enum Delegate: Equatable, Sendable {
         case sessionExpired(generation: UInt64)
         case accountChanged(id: String, generation: UInt64)
-        case dismiss(generation: UInt64)
     }
 
     @Dependency(\.apiKeyClient) private var client

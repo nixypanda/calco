@@ -8,7 +8,6 @@ public struct SearchFoodCreationPresentation: Equatable, Identifiable, Sendable 
     public let date: LocalDiaryDate
     public let mealSlot: MealSlot?
     public let generation: UInt64
-    public let origin: FoodSearch.NavigationOrigin
 
     public init(
         id: UUID,
@@ -16,14 +15,12 @@ public struct SearchFoodCreationPresentation: Equatable, Identifiable, Sendable 
         date: LocalDiaryDate,
         mealSlot: MealSlot?,
         generation: UInt64,
-        origin: FoodSearch.NavigationOrigin,
     ) {
         self.id = id
         self.barcode = barcode
         self.date = date
         self.mealSlot = mealSlot
         self.generation = generation
-        self.origin = origin
     }
 }
 
@@ -186,7 +183,6 @@ public struct WindowRoot {
             date: LocalDiaryDate,
             mealSlot: MealSlot?,
             generation: UInt64,
-            origin: FoodSearch.NavigationOrigin,
         )
         case selectedMeal(
             id: String,
@@ -194,7 +190,6 @@ public struct WindowRoot {
             mealSlot: MealSlot?,
             quantity: NutritionQuantity,
             generation: UInt64,
-            origin: FoodSearch.NavigationOrigin,
         )
         case openMeals(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
         case openLogEditor(id: String, date: LocalDiaryDate, generation: UInt64)
@@ -384,17 +379,16 @@ public struct WindowRoot {
                 reason: .expired,
             )))
 
-        case let .search(.delegate(.selectedFood(id, date, mealSlot, generation, origin))):
+        case let .search(.delegate(.selectedFood(id, date, mealSlot, generation))):
             guard generation == state.sessionGeneration else { return .none }
             return .send(.delegate(.selectedFood(
                 id: id,
                 date: date,
                 mealSlot: mealSlot,
                 generation: generation,
-                origin: origin,
             )))
 
-        case let .search(.delegate(.selectedMeal(id, date, mealSlot, quantity, generation, origin))):
+        case let .search(.delegate(.selectedMeal(id, date, mealSlot, quantity, generation))):
             guard generation == state.sessionGeneration else { return .none }
             return .send(.delegate(.selectedMeal(
                 id: id,
@@ -402,10 +396,9 @@ public struct WindowRoot {
                 mealSlot: mealSlot,
                 quantity: quantity,
                 generation: generation,
-                origin: origin,
             )))
 
-        case let .search(.delegate(.createCustomFoodDraft(barcode, date, mealSlot, generation, origin))):
+        case let .search(.delegate(.createCustomFoodDraft(barcode, date, mealSlot, generation))):
             guard generation == state.sessionGeneration else { return .none }
             guard state.searchFoodCreation == nil, state.presentation == nil else { return .none }
             let presentationID = uuid()
@@ -415,7 +408,6 @@ public struct WindowRoot {
                 date: date,
                 mealSlot: mealSlot,
                 generation: generation,
-                origin: origin,
             )
             state.foodCreation = CustomFoodCreate.State(
                 entry: .assistant(purpose: .customFood, barcode: barcode),
@@ -885,17 +877,6 @@ public struct WindowRoot {
                 reason: .expired,
             )))
 
-        case let .foodDetail(.delegate(.dismiss(generation))):
-            guard generation == state.sessionGeneration else { return .none }
-            state.foodDetail = nil
-            state.destinationStack.removeAll {
-                if case .foodDetail = $0 {
-                    return true
-                }
-                return false
-            }
-            return .none
-
         case let .logEditor(.delegate(.saved(presentationID, logID, date, log, notice, generation))):
             guard generation == state.sessionGeneration else { return .none }
             state.logEditor = nil
@@ -930,6 +911,16 @@ public struct WindowRoot {
                 generation: generation,
                 reason: .expired,
             )))
+
+        case .logEditor(.delegate(.dismiss)):
+            state.logEditor = nil
+            state.destinationStack.removeAll {
+                if case .logEditor = $0 {
+                    return true
+                }
+                return false
+            }
+            return .none
 
         case let .settings(.delegate(.goalSaved(_, generation, targets, effectiveDate))):
             guard generation == state.sessionGeneration else { return .none }
@@ -1023,15 +1014,13 @@ public struct WindowRoot {
             state.presentation = nil
             return .none
 
-        case let .library(.delegate(.sessionExpired(generation))),
-             let .library(.delegate(.dismiss(generation))):
+        case let .library(.delegate(.sessionExpired(generation))):
             guard generation == state.sessionGeneration else { return .none }
             state.library = nil
             state.presentation = nil
             return .none
 
-        case let .accountSettings(.delegate(.sessionExpired(generation))),
-             let .accountSettings(.delegate(.dismiss(generation))):
+        case let .accountSettings(.delegate(.sessionExpired(generation))):
             guard generation == state.sessionGeneration else { return .none }
             let clear = Self.clearAccountSettingsClipboard(&state)
             state.accountSettings = nil
@@ -1510,7 +1499,6 @@ extension WindowRoot {
                     store: store.scope(state: \.search, action: \.search),
                     onOpenMeals: openMeals,
                     scopeOptions: FoodSearch.Content.contextualScopes,
-                    navigationOrigin: .diaryPush,
                 )
             case .settings:
                 if let child = store.scope(state: \.settings, action: \.settings) {

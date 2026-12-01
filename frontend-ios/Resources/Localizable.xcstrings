@@ -1151,6 +1151,16 @@
         }
       }
     },
+    "diary.editor.back" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back"
+          }
+        }
+      }
+    },
     "diary.editor.delete" : {
       "localizations" : {
         "en" : {

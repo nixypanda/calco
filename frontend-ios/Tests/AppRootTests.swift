@@ -715,7 +715,7 @@ final class AppRootTests: XCTestCase {
 
         await store.send(.window(.delegate(.selectedFood(
             id: "food-42", date: selectedDate, mealSlot: .dinner,
-            generation: generation, origin: .searchTab,
+            generation: generation,
         ))))
         await store.receive { action in
             guard case let .window(childAction) = action else { return false }
@@ -753,7 +753,7 @@ final class AppRootTests: XCTestCase {
 
         await store.send(.window(.delegate(.selectedFood(
             id: "food-stale", date: LocalDiaryDate(year: 2026, month: 11, day: 17),
-            mealSlot: .dinner, generation: UInt64(7), origin: .searchTab,
+            mealSlot: .dinner, generation: UInt64(7),
         ))))
         guard case let .signedIn(signedIn) = store.state.phase else {
             return XCTFail("Expected signed-in root")
@@ -767,7 +767,7 @@ final class AppRootTests: XCTestCase {
         let quantity = NutritionQuantity(amount: "2", unit: "serving")
         let captured = WindowCaptureContext(
             date: selectedDate, slot: .lunch, accountID: user.id,
-            generation: generation, origin: .diary,
+            generation: generation, origin: .search,
             presentationID: presentationID,
             initialMealID: "meal-42", initialPortion: quantity,
         )
@@ -775,7 +775,7 @@ final class AppRootTests: XCTestCase {
 
         await store.send(.window(.delegate(.selectedMeal(
             id: "meal-42", date: selectedDate, mealSlot: .lunch, quantity: quantity,
-            generation: generation, origin: .diaryPush,
+            generation: generation,
         ))))
         await store.receive { action in
             guard case let .window(childAction) = action else { return false }
@@ -819,7 +819,7 @@ final class AppRootTests: XCTestCase {
         XCTAssertEqual(routeContext.slot, .lunch)
         XCTAssertEqual(routeContext.accountID, user.id)
         XCTAssertEqual(routeContext.generation, generation)
-        XCTAssertEqual(routeContext.origin, .diary)
+        XCTAssertEqual(routeContext.origin, .search)
         XCTAssertEqual(routeContext.initialMealID, "meal-42")
         XCTAssertEqual(routeContext.initialPortion, quantity)
 
@@ -839,7 +839,7 @@ final class AppRootTests: XCTestCase {
         await store.send(.window(.delegate(.selectedMeal(
             id: "meal-stale", date: LocalDiaryDate(year: 2026, month: 11, day: 17),
             mealSlot: .lunch, quantity: NutritionQuantity(amount: "2", unit: "serving"),
-            generation: UInt64(7), origin: .diaryPush,
+            generation: UInt64(7),
         ))))
         guard case let .signedIn(signedIn) = store.state.phase else {
             return XCTFail("Expected signed-in root")
