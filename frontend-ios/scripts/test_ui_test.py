@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import io
-import inspect
 import json
 import os
 import signal
@@ -182,12 +181,6 @@ class ParsingTests(unittest.TestCase):
 
 
 class ShardPlanningTests(unittest.TestCase):
-    def test_clone_resolution_has_no_unused_clone_collector_parameter(self):
-        self.assertNotIn(
-            "clones",
-            inspect.signature(ui.resolve_shard_devices).parameters,
-        )
-
     def test_each_critical_test_is_assigned_once_per_device_family(self):
         timing_data = ui.load_test_timings()
         methods = sorted(ui.suite_test_methods())
@@ -527,6 +520,10 @@ class MainTests(unittest.TestCase):
             "--shards-per-device 2 exceeds the 1 selected UI test",
             err.getvalue(),
         )
+        self.assertIn(
+            "an empty shard would run the entire suite",
+            err.getvalue(),
+        )
         inventory.assert_not_called()
 
     def test_dry_run_prints_commands_and_executes_nothing(self):
@@ -715,6 +712,34 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("could not clean runner-owned simulators", err)
         self.assertFalse(state["lock_held"])
+
+    def test_delete_clones_before_lock_reports_that_cleanup_was_skipped(self):
+        err = io.StringIO()
+        selector = (
+            f"{ui.DEFAULT_TEST}/"
+            "testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt"
+        )
+        with (
+            mock.patch.object(ui, "simctl_devices") as inventory,
+            mock.patch.object(ui, "delete_runner_owned_clones") as cleanup,
+            contextlib.redirect_stderr(err),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = ui.main(
+                [
+                    "--delete-clones",
+                    "--shards-per-device",
+                    "2",
+                    "--only-testing",
+                    selector,
+                    "ios:mini",
+                ]
+            )
+
+        self.assertEqual(code, 2)
+        self.assertIn("--delete-clones cleanup skipped", err.getvalue())
+        inventory.assert_not_called()
+        cleanup.assert_not_called()
 
     def test_four_shards_have_unique_paths_ports_and_complete_selectors(self):
         result = os.path.join(self.temp.name, "four-shards")

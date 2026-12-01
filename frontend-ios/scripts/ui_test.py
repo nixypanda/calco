@@ -40,8 +40,6 @@ from dev_simulator import (
 )
 from shard_planning import (
     DEFAULT_TEST,
-    TEST_SOURCE,
-    TIMINGS_FILE,
     assign_tests,
     load_test_timings,
     select_test_methods,
@@ -328,7 +326,7 @@ def resolve_shard_devices(
 
 
 def delete_runner_owned_clones(data: dict, dev_dir: str, dry_run: bool) -> bool:
-    """Delete only explicitly requested simulators carrying our ownership prefix."""
+    """Delete only explicitly requested canonical runner clone names."""
     success = True
     env = apple_env(dev_dir)
     for device in simulator_entries(data):
@@ -547,7 +545,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--delete-clones",
         action="store_true",
-        help=f"delete runner-owned simulators named with '{OWNED_SIMULATOR_PREFIX}'",
+        help=(
+            "delete only canonical runner clone simulators named "
+            f"'{OWNED_SIMULATOR_PREFIX}{{target}}-{{label}} {{shard}}' "
+            "with shard >= 2"
+        ),
     )
     parser.add_argument("--only-testing", action="append", default=[])
     parser.add_argument("devices", nargs="+")
@@ -579,6 +581,11 @@ def main(argv: list[str] | None = None) -> int:
         if cleanup_done or not args.delete_clones or dev_dir is None:
             return not cleanup_failed
         if not dry_run and cache_lock is None:
+            print(
+                "note: --delete-clones cleanup skipped because the run "
+                "stopped before acquiring the UI test cache lock.",
+                file=sys.stderr,
+            )
             return True
         cleanup_done = True
         try:
@@ -844,6 +851,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         elapsed = time.monotonic() - started
         print(f"UI test run elapsed: {elapsed:.1f}s")
+        group.wait_all()
         cleanup_clones()
         if group.signum is not None:
             return interrupted()

@@ -150,5 +150,6 @@ def shard_count_error(test_count: int, shard_count: int) -> str:
     return (
         f"--shards-per-device {shard_count} exceeds the {test_count} "
         f"selected UI {test_label}. Each shard must receive at least one test; "
-        "reduce --shards-per-device or select more tests."
+        "an empty shard would run the entire suite. Reduce "
+        "--shards-per-device or select more tests."
     )
