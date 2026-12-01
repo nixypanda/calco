@@ -117,10 +117,11 @@ and `.xcresult`; never point two simulators at one fixture. `--shards-per-device
 N` (default 1) balances selected tests longest-first from the checked-in timing
 file. The all-device recipe uses two shards per family, backed by reusable
 same-model simulators named `CalCo UI ios-mini 2` and
-`CalCo UI ipados-mini 2`. Pass `--delete-clones` to explicitly remove
-runner-owned simulators whose names start with `CalCo UI `; otherwise the
-clones are kept for later runs. The runner builds a clean Apple-tool
-environment itself, so it works from inside the Nix dev shell. Test builds
+`CalCo UI ipados-mini 2`. The `CalCo UI ` prefix is reserved for runner shards;
+`--delete-clones` removes only canonical `CalCo UI {target}-{label} {shard}`
+names with shard numbers of 2 or greater. Do not use the reserved prefix for
+personal simulators; otherwise clones are kept for later runs. The runner
+builds a clean Apple-tool environment itself, so it works from inside the Nix dev shell. Test builds
 reuse `frontend-ios/build/ui-tests`; `--clean` clears only this cache. Run
 invocations serialize the shared build; a waiting run reports the lock and
 Ctrl-C cancels the wait. Device workers within one run remain parallel. For

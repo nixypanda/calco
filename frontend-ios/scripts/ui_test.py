@@ -57,6 +57,15 @@ TIMINGS_FILE = os.path.join(
     REPO_ROOT, "frontend-ios", "scripts", "ui_test_timings.json"
 )
 OWNED_SIMULATOR_PREFIX = "CalCo UI "
+OWNED_SIMULATOR_TOKENS = "|".join(
+    re.escape(f"{target}-{label}")
+    for target, labels in DEVICE_LABELS.items()
+    for label in labels
+)
+OWNED_SIMULATOR_NAME = re.compile(
+    rf"^{re.escape(OWNED_SIMULATOR_PREFIX)}"
+    rf"(?:{OWNED_SIMULATOR_TOKENS}) (?:[2-9]|[1-9]\d+)$"
+)
 VALID_TOKENS = ", ".join(
     f"{target}:{label}"
     for target, labels in DEVICE_LABELS.items()
@@ -355,6 +364,10 @@ def owned_clone_name(target: str, label: str, shard: int) -> str:
     return f"{OWNED_SIMULATOR_PREFIX}{target}-{label} {shard}"
 
 
+def is_runner_owned_clone_name(name: str) -> bool:
+    return OWNED_SIMULATOR_NAME.fullmatch(name) is not None
+
+
 def resolve_shard_devices(
     target: str,
     label: str,
@@ -450,7 +463,7 @@ def delete_runner_owned_clones(data: dict, dev_dir: str, dry_run: bool) -> bool:
     success = True
     env = apple_env(dev_dir)
     for device in simulator_entries(data):
-        if not device["name"].startswith(OWNED_SIMULATOR_PREFIX):
+        if not is_runner_owned_clone_name(device["name"]):
             continue
         if device["state"] == "Booted":
             shutdown = ["/usr/bin/xcrun", "simctl", "shutdown", device["udid"]]

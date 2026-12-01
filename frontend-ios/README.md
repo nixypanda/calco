@@ -180,8 +180,10 @@ Derived Data directory, `.xcresult`, and test selector; the runner passes
 `CALCO_FIXTURE_PORT` via `TEST_RUNNER_CALCO_FIXTURE_PORT` (default 3932).
 Additional same-model simulators are created once with names such as
 `CalCo UI ios-mini 2` and reused by UDID on later runs. Use `--delete-clones`
-to explicitly remove runner-owned simulators with the `CalCo UI ` name prefix
-after a run.
+to explicitly remove runner-owned simulators after a run. The `CalCo UI `
+prefix is reserved for runner shards; cleanup only removes canonical names
+`CalCo UI {target}-{label} {shard}` with shard numbers of 2 or greater. Do not
+use the reserved prefix for personal simulators.
 Test builds reuse `frontend-ios/build/ui-tests`; use `--clean` to remove only
 that cache. Runs share an exclusive build lock; a waiting run reports the lock
 and Ctrl-C cancels the wait. Device workers within one run stay parallel. Extra

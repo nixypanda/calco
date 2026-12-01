@@ -321,6 +321,21 @@ class ShardPlanningTests(unittest.TestCase):
                         "udid": "OTHER",
                         "state": "Booted",
                     },
+                    {
+                        "name": "CalCo UI personal iPad",
+                        "udid": "PERSONAL-PREFIX",
+                        "state": "Booted",
+                    },
+                    {
+                        "name": "CalCo UI ios-mini 1",
+                        "udid": "PRIMARY-NOT-CLONE",
+                        "state": "Booted",
+                    },
+                    {
+                        "name": "CalCo UI ios-mini 02",
+                        "udid": "NONCANONICAL",
+                        "state": "Booted",
+                    },
                 ]
             }
         }
