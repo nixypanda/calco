@@ -1794,15 +1794,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         else {
             throw HarnessError(description: "The fixture login form did not appear.")
         }
-        username.tap()
-        username.typeKey("a", modifierFlags: .command)
-        username.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
+        guard clearFieldText(username) else {
+            throw HarnessError(description: "The fixture username field could not be cleared.")
+        }
         username.typeText(Fixture.username)
         XCTAssertEqual(username.value as? String ?? "", Fixture.username,
                        "The fixture username did not populate the login field.")
         password.tap()
-        password.typeKey("a", modifierFlags: .command)
-        password.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
+        let existingPassword = password.value as? String ?? ""
+        if !existingPassword.isEmpty, existingPassword != password.placeholderValue {
+            password.typeKey("a", modifierFlags: .command)
+            password.typeKey(XCUIKeyboardKey.delete.rawValue, modifierFlags: [])
+        }
         password.typeText(Fixture.password)
         XCTAssertFalse(
             (password.value as? String ?? "").isEmpty,
