@@ -219,6 +219,13 @@ class ShardPlanningTests(unittest.TestCase):
 
         self.assertEqual(assignments, [("a",), ("b", "c")])
 
+    def test_shard_count_cannot_exceed_selected_test_count(self):
+        with self.assertRaisesRegex(
+            dv.UsageError,
+            r"--shards-per-device 2 exceeds the 1 selected UI test",
+        ):
+            ui.assign_tests(["testOne"], {"testOne": 1}, 2)
+
     def test_timing_source_mismatch_fails_with_update_instructions(self):
         with tempfile.TemporaryDirectory() as folder:
             source = os.path.join(folder, "journeys.swift")
@@ -474,6 +481,32 @@ class MainTests(unittest.TestCase):
                 code = ui.main(["--dry-run", "ios:mini", "ipados:mini"])
         self.assertEqual(code, 2)
         self.assertIn("same simulator UDID", err.getvalue())
+
+    def test_more_shards_than_selected_tests_has_actionable_error(self):
+        err = io.StringIO()
+        selector = f"{ui.DEFAULT_TEST}/testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt"
+        with (
+            mock.patch.object(ui, "simctl_devices") as inventory,
+            contextlib.redirect_stderr(err),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = ui.main(
+                [
+                    "--dry-run",
+                    "--shards-per-device",
+                    "2",
+                    "--only-testing",
+                    selector,
+                    "ios:mini",
+                ]
+            )
+
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "--shards-per-device 2 exceeds the 1 selected UI test",
+            err.getvalue(),
+        )
+        inventory.assert_not_called()
 
     def test_dry_run_prints_commands_and_executes_nothing(self):
         out = io.StringIO()

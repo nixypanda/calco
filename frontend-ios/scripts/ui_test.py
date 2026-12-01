@@ -273,10 +273,7 @@ def assign_tests(
     if shard_count < 1:
         raise UsageError("--shards-per-device must be at least 1.")
     if shard_count > len(methods):
-        raise UsageError(
-            f"Cannot assign {len(methods)} selected test(s) to "
-            f"{shard_count} shards; lower --shards-per-device."
-        )
+        raise UsageError(shard_count_error(len(methods), shard_count))
     measured = [value for value in timings.values() if value is not None]
     average = sum(measured) / len(measured)
     duration = {
@@ -290,6 +287,15 @@ def assign_tests(
         assignments[shard].append(method)
         loads[shard] += duration[method]
     return [tuple(shard) for shard in assignments]
+
+
+def shard_count_error(test_count: int, shard_count: int) -> str:
+    test_label = "test" if test_count == 1 else "tests"
+    return (
+        f"--shards-per-device {shard_count} exceeds the {test_count} "
+        f"selected UI {test_label}. Each shard must receive at least one test; "
+        "reduce --shards-per-device or select more tests."
+    )
 
 
 def build_command(derived_data: str, skip: bool) -> list[str]:
@@ -745,8 +751,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.shards_per_device > len(selected_tests):
             raise UsageError(
-                f"Cannot assign {len(selected_tests)} selected test(s) to "
-                f"{args.shards_per_device} shards; lower --shards-per-device."
+                shard_count_error(
+                    len(selected_tests),
+                    args.shards_per_device,
+                )
             )
         ports = assign_ports(
             args.base_port,
