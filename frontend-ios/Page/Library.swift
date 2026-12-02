@@ -397,18 +397,18 @@ public extension Library {
             List {
                 if let error = store.refreshError {
                     Section {
-                        Text(error).foregroundStyle(.orange)
+                        Notice(message: error, tone: .warning, font: .body)
                     }
                 }
                 if store.isLoading, store.foods.isEmpty {
-                    HStack {
-                        ProgressView()
-                        Text(String(localized: "library.loading"))
-                    }
+                    ContentState(
+                        kind: .loading(message: String(localized: "library.loading")),
+                        placement: .row,
+                    )
                     .accessibilityIdentifier("library.loading")
                 } else if case let .failed(message) = store.phase, store.foods.isEmpty {
                     Section {
-                        Text(message).foregroundStyle(.red)
+                        Notice(message: message, tone: .error, font: .body)
                         Button(String(localized: "foodDetail.retry")) { store.send(.load) }
                             .accessibilityIdentifier("foodDetail.retry")
                     }

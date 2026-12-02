@@ -278,14 +278,14 @@ public extension CustomFoodShow {
             Form {
                 switch store.phase {
                 case .loading:
-                    HStack {
-                        ProgressView()
-                        Text(String(localized: "library.detail.loading"))
-                    }
+                    ContentState(
+                        kind: .loading(message: String(localized: "library.detail.loading")),
+                        placement: .row,
+                    )
                 case .removed:
                     Text(String(localized: "library.detail.removed"))
                 case let .failed(message):
-                    Text(message).foregroundStyle(.red)
+                    Notice(message: message, tone: .error, font: .body)
                     Button(String(localized: "foodDetail.retry")) { store.send(.load) }
                 case let .loaded(food):
                     loadedContent(food)
@@ -405,8 +405,12 @@ public extension CustomFoodShow {
                 .disabled(store.isDeleting || store.isConfirmingDelete)
                 .accessibilityIdentifier("library.detail.delete")
                 if let error = store.deleteErrorMessage {
-                    Text(error).foregroundStyle(.red)
-                        .accessibilityIdentifier("library.detail.delete.error")
+                    Notice(
+                        message: error,
+                        tone: .error,
+                        font: .body,
+                        messageIdentifier: "library.detail.delete.error",
+                    )
                     Button(String(localized: "diary.common.dismiss")) {
                         store.send(.clearDeleteError)
                     }

@@ -989,44 +989,27 @@ public extension FoodSearch {
                 .padding(.top, 8)
                 .accessibilityIdentifier("search.quickAdd.progress.\(request.itemID)")
             case let .succeeded(receipt):
-                HStack(spacing: 8) {
-                    Label(
-                        String(format: String(localized: "search.quickAdd.added"), receipt.itemName),
-                        systemImage: "checkmark.circle.fill",
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(.green)
-                    Spacer(minLength: 8)
-                    Button {
+                Notice(
+                    message: String(
+                        format: String(localized: "search.quickAdd.added"),
+                        receipt.itemName,
+                    ),
+                    tone: .success,
+                    dismiss: UiAction(String(localized: "search.common.dismiss")) {
                         store.send(.quickAddFeature(.dismissMessage))
-                    } label: {
-                        Image(systemName: "xmark")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "search.common.dismiss"))
-                }
+                    },
+                )
                 .padding(.horizontal)
                 .padding(.top, 8)
                 .accessibilityIdentifier("search.quickAdd.added")
             case let .failed(_, failure):
-                HStack(spacing: 8) {
-                    Label(failure.message, systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    Button {
+                Notice(
+                    message: failure.message,
+                    tone: .error,
+                    dismiss: UiAction(String(localized: "search.common.dismiss")) {
                         store.send(.quickAddFeature(.dismissMessage))
-                    } label: {
-                        Image(systemName: "xmark")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "search.common.dismiss"))
-                }
+                    },
+                )
                 .padding(.horizontal)
                 .padding(.top, 8)
                 .accessibilityIdentifier("search.quickAdd.error")
@@ -1095,17 +1078,14 @@ public extension FoodSearch {
                     recentsList(items)
                 }
             case let .failed(_, _, _, message):
-                VStack(spacing: 12) {
-                    Label(message, systemImage: "exclamationmark.triangle")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    Button(String(localized: "search.retry")) {
-                        store.send(.history(.refreshRecents))
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("search.recents.retry")
-                }
+                ContentState(kind: .failed(
+                    message: message,
+                    retry: UiAction(
+                        String(localized: "search.retry"),
+                        identifier: "search.recents.retry",
+                        prominence: .bordered,
+                    ) { store.send(.history(.refreshRecents)) },
+                ))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding()
             }
@@ -1227,14 +1207,12 @@ public extension FoodSearch {
         private var barcodeContent: some View {
             switch barcodeChild.lookup {
             case .idle:
-                ContentUnavailableView {
-                    Label(
-                        String(localized: "search.barcode.title"),
-                        systemImage: "barcode",
-                    )
-                } description: {
-                    Text(String(localized: "search.barcode.prompt"))
-                }
+                ContentState(kind: .empty(
+                    title: String(localized: "search.barcode.title"),
+                    message: String(localized: "search.barcode.prompt"),
+                    systemImage: "barcode",
+                    action: nil,
+                ))
                 .accessibilityIdentifier("search.barcode.idle")
             case let .invalid(error):
                 barcodeErrorView(message: error.message, canRetry: false)
@@ -1273,11 +1251,12 @@ public extension FoodSearch {
                 .accessibilityIdentifier("search.barcode.result")
             case .notFound:
                 VStack(spacing: 16) {
-                    ContentUnavailableView {
-                        Label(String(localized: "search.barcode.notFoundTitle"), systemImage: "barcode")
-                    } description: {
-                        Text(String(localized: "search.barcode.notFound"))
-                    }
+                    ContentState(kind: .empty(
+                        title: String(localized: "search.barcode.notFoundTitle"),
+                        message: String(localized: "search.barcode.notFound"),
+                        systemImage: "barcode",
+                        action: nil,
+                    ))
                     Button {
                         createBarcodeCustomFood()
                     } label: {
@@ -1296,23 +1275,19 @@ public extension FoodSearch {
         }
 
         private func barcodeErrorView(message: String, canRetry: Bool) -> some View {
-            VStack(spacing: 16) {
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                if canRetry {
-                    Button(String(localized: "search.retry")) {
-                        store.send(.barcode(.retrySubmitted))
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("search.retry")
-                }
+            let retry: UiAction? = if canRetry {
+                UiAction(
+                    String(localized: "search.retry"),
+                    identifier: "search.retry",
+                    prominence: .prominent,
+                ) { store.send(.barcode(.retrySubmitted)) }
+            } else {
+                nil
             }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding()
-            .accessibilityIdentifier("search.error")
+            return ContentState(kind: .failed(message: message, retry: retry))
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding()
+                .accessibilityIdentifier("search.error")
         }
 
         private func createBarcodeCustomFood() {
@@ -1345,48 +1320,33 @@ public extension FoodSearch {
         }
 
         private func loadingView(identifier: String) -> some View {
-            VStack(spacing: usesAccessibilityLayout ? 12 : 8) {
-                ProgressView()
-                Text(String(localized: "search.loading"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding()
-            .accessibilityIdentifier(identifier)
+            ContentState(kind: .loading(message: String(localized: "search.loading")))
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding()
+                .accessibilityIdentifier(identifier)
         }
 
         private var emptyView: some View {
-            VStack(spacing: usesAccessibilityLayout ? 12 : 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.title2)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text(String(localized: "search.empty.noResults"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            ContentState(kind: .empty(
+                title: String(localized: "search.empty.noResults"),
+                message: nil,
+                systemImage: "magnifyingglass",
+                action: nil,
+            ))
             .frame(maxWidth: .infinity, alignment: .center)
             .padding()
             .accessibilityIdentifier("search.empty")
         }
 
         private func errorView(message: String) -> some View {
-            VStack(spacing: usesAccessibilityLayout ? 16 : 12) {
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(String(localized: "search.retry")) {
-                    store.send(.searchSubmitted)
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("search.retry")
-            }
+            ContentState(kind: .failed(
+                message: message,
+                retry: UiAction(
+                    String(localized: "search.retry"),
+                    identifier: "search.retry",
+                    prominence: .prominent,
+                ) { store.send(.searchSubmitted) },
+            ))
             .frame(maxWidth: .infinity, alignment: .center)
             .padding()
             .accessibilityIdentifier("search.error")

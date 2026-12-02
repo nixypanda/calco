@@ -790,14 +790,10 @@ public extension FoodAssistant {
         }
 
         private var statusLoading: some View {
-            VStack(spacing: 12) {
-                ProgressView()
-                Text(String(localized: "assistant.status.loading"))
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding()
-            .accessibilityIdentifier("assistant.status.loading")
+            ContentState(kind: .loading(message: String(localized: "assistant.status.loading")))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding()
+                .accessibilityIdentifier("assistant.status.loading")
         }
 
         private var statusDisabled: some View {
@@ -1148,10 +1144,12 @@ public extension FoodAssistant {
         private var composer: some View {
             VStack(alignment: .leading, spacing: 8) {
                 if let composerError = store.composerError {
-                    Text(composerError)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .accessibilityIdentifier("assistant.composer.error")
+                    Notice(
+                        message: composerError,
+                        tone: .error,
+                        font: .caption,
+                        messageIdentifier: "assistant.composer.error",
+                    )
                 }
                 HStack(alignment: .bottom, spacing: 10) {
                     TextField(

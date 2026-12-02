@@ -603,14 +603,14 @@ public extension FoodShow {
             Form {
                 switch store.load {
                 case .loading:
-                    HStack {
-                        ProgressView()
-                        Text(String(localized: "foodDetail.loading"))
-                    }
+                    ContentState(
+                        kind: .loading(message: String(localized: "foodDetail.loading")),
+                        placement: .row,
+                    )
                     .accessibilityIdentifier("foodDetail.loading")
                 case let .failed(message):
                     Section {
-                        Text(message).foregroundStyle(.red)
+                        Notice(message: message, tone: .error, font: .body)
                         Button(String(localized: "foodDetail.retry")) { store.send(.load) }
                             .accessibilityIdentifier("foodDetail.retry")
                     }
@@ -722,14 +722,20 @@ public extension FoodShow {
 
             Section {
                 if let message = store.submitErrorMessage {
-                    Text(message)
-                        .foregroundStyle(.red)
-                        .accessibilityIdentifier("foodDetail.submit.error")
+                    Notice(
+                        message: message,
+                        tone: .error,
+                        font: .body,
+                        messageIdentifier: "foodDetail.submit.error",
+                    )
                 }
                 if store.didSubmitSuccessfully {
-                    Text(String(localized: "foodDetail.submit.success"))
-                        .foregroundStyle(.green)
-                        .accessibilityIdentifier("foodDetail.submit.success")
+                    Notice(
+                        message: String(localized: "foodDetail.submit.success"),
+                        tone: .success,
+                        font: .body,
+                        messageIdentifier: "foodDetail.submit.success",
+                    )
                 }
                 Button {
                     store.send(.submit)

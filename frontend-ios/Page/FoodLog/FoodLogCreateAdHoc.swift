@@ -917,13 +917,17 @@ public extension FoodLogCreateAdHoc {
             Form {
                 switch store.loadPhase {
                 case .loading:
-                    HStack {
-                        ProgressView()
-                        Text(String(localized: "library.adHoc.loading"))
-                    }
+                    ContentState(
+                        kind: .loading(message: String(localized: "library.adHoc.loading")),
+                        placement: .row,
+                    )
                 case let .failed(message):
-                    Text(message).foregroundStyle(.red)
-                        .accessibilityIdentifier("library.adHoc.error")
+                    Notice(
+                        message: message,
+                        tone: .error,
+                        font: .body,
+                        messageIdentifier: "library.adHoc.error",
+                    )
                     Button(String(localized: "foodDetail.retry")) { store.send(.load) }
                 case .loaded:
                     formContent
@@ -1058,14 +1062,18 @@ public extension FoodLogCreateAdHoc {
 
             Section {
                 if let error = store.formError {
-                    Text(error).foregroundStyle(.red)
-                        .accessibilityIdentifier("library.adHoc.formError")
+                    Notice(
+                        message: error,
+                        tone: .error,
+                        font: .body,
+                        messageIdentifier: "library.adHoc.formError",
+                    )
                 }
                 if let id = store.savedFoodID {
                     Text(String(format: String(localized: "library.adHoc.savedFood"), id))
                 }
                 if case let .failed(message) = store.savedFoodLogState {
-                    Text(message).foregroundStyle(.orange)
+                    Notice(message: message, tone: .warning, font: .body)
                     Button(String(localized: "library.adHoc.retry")) {
                         store.send(.retrySavedFoodLog)
                     }

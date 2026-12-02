@@ -111,10 +111,12 @@ struct FoodLogForm: View {
             .accessibilityIdentifier(unitIdentifier)
         } footer: {
             if let validationMessage {
-                Text(validationMessage)
-                    .foregroundStyle(.red)
-                    .font(.caption)
-                    .accessibilityIdentifier(validationIdentifier)
+                Notice(
+                    message: validationMessage,
+                    tone: .error,
+                    font: .caption,
+                    messageIdentifier: validationIdentifier,
+                )
             }
         }
     }

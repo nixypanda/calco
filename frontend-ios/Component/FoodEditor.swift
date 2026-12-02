@@ -465,12 +465,12 @@ public extension FoodEditor {
             Form {
                 switch store.loadPhase {
                 case .loading:
-                    HStack {
-                        ProgressView()
-                        Text(String(localized: "library.editor.loading"))
-                    }
+                    ContentState(
+                        kind: .loading(message: String(localized: "library.editor.loading")),
+                        placement: .row,
+                    )
                 case let .failed(message):
-                    Text(message).foregroundStyle(.red)
+                    Notice(message: message, tone: .error, font: .body)
                     Button(String(localized: "foodDetail.retry")) { store.send(.load) }
                 case .loaded:
                     editorContent
@@ -578,8 +578,12 @@ public extension FoodEditor {
 
             Section {
                 if let error = store.submitError {
-                    Text(error).foregroundStyle(.red)
-                        .accessibilityIdentifier("library.editor.error")
+                    Notice(
+                        message: error,
+                        tone: .error,
+                        font: .body,
+                        messageIdentifier: "library.editor.error",
+                    )
                 }
                 if let id = store.savedFoodID {
                     Text(String(format: String(localized: "library.editor.saved"), id))
