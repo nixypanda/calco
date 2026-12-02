@@ -119,10 +119,11 @@ file. The all-device recipe uses two shards per family, backed by reusable
 same-model simulators named `CalCo UI ios-mini 2` and
 `CalCo UI ipados-mini 2`. The `CalCo UI ` prefix is reserved for runner shards;
 `--delete-clones` removes only canonical `CalCo UI {target}-{label} {shard}`
-names with shard numbers of 2 or greater. Do not use the reserved prefix for
-personal simulators; otherwise clones are kept for later runs. The runner
-builds a clean Apple-tool environment itself, so it works from inside the Nix dev shell. Test builds
-reuse `frontend-ios/build/ui-tests`; `--clean` clears only this cache. Run
+names with shard numbers of 2 or greater. Do not use the reserved
+`CalCo UI ` prefix for personal simulators. Without `--delete-clones`, clones
+are kept for later runs. The runner builds a clean Apple-tool environment
+itself, so it works from inside the Nix dev shell. Test builds reuse
+`frontend-ios/build/ui-tests`; `--clean` clears only this cache. Run
 invocations serialize the shared build; a waiting run reports the lock and
 Ctrl-C cancels the wait. Device workers within one run remain parallel. For
 smoke tests, see the [native UI-test notes](../frontend-ios/README.md#ui-tests-calco-e2e);

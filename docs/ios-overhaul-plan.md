@@ -431,12 +431,10 @@ simulators, and the cold and warm wall-clock times are recorded against the
 revision tested.
 
 **Done (C), verified on `63ba9292`:** The recurring iPad-clone failure was the
-fresh simulator's "Keyboard Detected" hardware-keyboard prompt: the old fixture
-sign-in sent Cmd-A + Delete even when the username field was empty, and the
-prompt then swallowed the typed credentials. `39819568` makes `clearFieldText`
-a no-op for empty/placeholder fields and otherwise uses the edit-menu Select
-All; the secure password field is only cleared with Cmd-A + Delete when it
-already contains text. Direct reruns of
+fresh simulator's "Keyboard Detected" hardware-keyboard prompt: `39819568`
+routes the fixture username through `clearFieldText` (already a no-op for empty
+or placeholder fields) and only clears the secure password field with Cmd-A +
+Delete when it holds text. Direct reruns of
 `testNativeDiaryLatestBreakfastRead401ThenRealRelogin` on the iPad clone passed
 3/3 (97.6s, 97.3s, 93.8s); the pre-fix fresh-device repro failed at the username
 assertion with the prompt visible in the failure screenshot.
@@ -453,6 +451,14 @@ shards 655.0s/641.6s and 697.6s/655.1s. Memory free stayed at 26–45% and 25–
 (sampled every 10s), and no new SpringBoard diagnostic reports appeared in
 either run. The 103 iOS script tests, 221 Debug unit tests, SwiftFormat (0/148
 files need changes) and SwiftLint (0 violations in 148 files) pass.
+
+Cold four-simulator run on `61bd5a0` (after the review fixes) then passed 21/21
+per family with `--clean`: the build took 153.9s and the shards took 653.3s /
+641.1s on iPhone and 697.5s / 647.1s on iPad, for 14m14s wall clock (`UI test
+run elapsed` 852.8s). All four `.xcresult` bundles reported 0 failures (11 + 10
+tests per family). Swap peaked at 17.6 GB of 18.4 GB with free memory at 26–47%,
+so four simulators are close to this machine's 24 GB limit. No new SpringBoard
+diagnostic reports appeared.
 
 ### Phase 3: Design system
 
