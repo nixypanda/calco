@@ -1,6 +1,6 @@
 # iOS Overhaul Plan
 
-Status: Phases 0–3 done (including Phase 2.6 A–C). Covers
+Status: Phases 0–4 done (including Phase 2.6 A–C). Covers
 `frontend-ios/` UX, UI and code quality.
 
 This plan comes from reading the source on `feature/native-calco-ios`
@@ -528,7 +528,7 @@ step 6 commit):
 - **Search stays a full root tab.** Diary Add Food opens the same full
   search page with the slot's date and meal fixed, not a quick sheet.
   - Use `.searchable` with native scopes.
-  - Recents come first. Each recent row shows its default portion.
+  - Recents come first. Each recent row shows its last-used portion.
   - Quantity shortcuts move into the portion step instead of cluttering
     every row.
 - Selecting a food opens a **portion sheet**: amount, unit, meal slot, live
@@ -540,8 +540,62 @@ step 6 commit):
   - from the Search tab, stay in Search;
   - either way, show a toast with Undo.
 - **Camera barcode scanning** with VisionKit `DataScannerViewController`,
-  and typed digits as the fallback. "Not found" leads into custom food
-  creation with the barcode already filled in.
+  and typed digits as the fallback. "Not found" offers a one-off log, not
+  custom food creation.
+
+Detailed plan and design decisions: [ios-phase4-plan.md](ios-phase4-plan.md).
+
+Done (`b1550ee4`, `8f6ffff2`, `913aec75`, `079410f6`, `6a655393`,
+`70bbf404`, `8c85cc7e`, `71326688`, `de03175b`):
+
+- Selecting a food opens a portion sheet with amount, unit, meal slot,
+  notes, live macros and a pinned Log button. Nutrition details open
+  inside the sheet; Back keeps the portion edits.
+- After logging from Diary Add Food, the sheet closes and the Diary
+  scrolls to the highlighted new entry. Logging from the Search tab
+  keeps the tab, query and scope. Only single-food logs from the portion
+  sheet get a toast with Undo; meal and one-off logs keep their own
+  confirmation.
+- Search and Diary Add Food both use native `.searchable` and scopes.
+  Recents show the last-used portion and open the sheet prefilled, with
+  quantity shortcuts that don't log on tap. The row quick-add chips are
+  gone. Recent meals still open the Meals sheet.
+- Like the web, Barcode is a scope in both hosts. It reuses the search
+  field for typed lookup, and the camera starts only when you tap Scan.
+  A match opens the portion sheet directly, with the Open Food Facts note
+  when provided. No match offers Create with AI or Enter manually for a
+  one-off log; no custom food is saved and no barcode is carried into the
+  log.
+- The `FoodShow` logging reducer became `FoodLogCreate`; `FoodShow` is
+  now read-only. `Ui/` gained `MacroSummary` and `Toast`. The
+  session-guarded `LogUndo` client uses the existing log delete endpoint.
+  Removed `FoodSearchQuickAdd` and the custom-food barcode plumbing.
+- The UI fixture now covers a known barcode hit alongside misses, counts
+  log delete attempts and can fail a delete once to exercise Retry. No
+  backend or API contract changes.
+- Simulators cover typed lookup; camera scanning still needs QA on a
+  physical device.
+- Deviation: on iPad, toolbar `.searchable` outlived the popped Add Food
+  page and left search on the Diary root, so regular-width Add Food hosts
+  a `UISearchBar` with a segmented scope picker inside its content. The
+  Search tab and compact Add Food keep `.searchable`.
+- `Notice` now identifies its text rather than the whole label, and hides
+  its decorative icon from VoiceOver.
+- Verified on `de03175b` (Xcode 27.2):
+  - A clean Debug build has 0 app-source warnings, and 257 unit tests pass.
+  - 110 script tests and 40 fixture tests pass. SwiftFormat reports 0/162
+    files need changes; SwiftLint strict reports 0 violations.
+  - `just test-frontend-ios-ui-all` passed 25/25 per family across four
+    simulators (iPhone 13 mini, iPad mini), 13m43s wall clock.
+  - Visual check from journey screenshots on iPhone 13 mini and iPad mini,
+    light and dark: portion sheet with the Open Food Facts note, toast and
+    Undo error, highlighted row on a clean Diary root after Log and Back,
+    barcode not-found actions. AX3 and VoiceOver were not checked.
+  - Not run: camera scanning (needs a physical device), the simulator
+    "camera unsupported" message.
+  - Known, pre-existing: TCA runtime warnings for actions reaching a removed
+    Meals editor and the login child after sign-in; they also appear on the
+    Phase 3 sign-off run.
 
 ### Phase 5: Diary
 

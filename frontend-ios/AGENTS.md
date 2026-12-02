@@ -11,8 +11,9 @@ Use [Native Design](../docs/ios-design.md) for UI conventions and the
 - Keep native app, window, session and navigation composition in `App/`.
   Service adapters remain in `Store/`.
 - Keep a page/component's TCA reducer and SwiftUI rendering in **one file**.
-  Name the reducer by its domain and operation, such as `FoodShow`, and nest
-  its renderer as `FoodShow.Content` using an extension in that same file.
+  Name the reducer by its domain and operation, such as `FoodLogCreate`, and
+  nest its renderer as `FoodLogCreate.Content` using an extension in that
+  same file.
 - Inside nested `Content`, qualify SwiftUI state as `@SwiftUI.State` to avoid
   resolving to the enclosing reducer's `State` type.
 - Do not add `Feature` or `View` suffixes to app-owned filenames/types.

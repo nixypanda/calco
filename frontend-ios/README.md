@@ -142,19 +142,20 @@ second `@main`; keep the app entry point in `App/CalCoApp.swift`.
 | :--- | :--- |
 | `App/` | App entry, session/navigation composition |
 | `Api/`, `Data/`, `Store/` | Network, models, service adapters |
-| `Page/` | Screen reducers and SwiftUI content in the same file |
+| `Page/` | SwiftUI screens, with their reducer in the same file when needed |
 | `Component/` | Stateful child reducers/forms |
 | `View/` | Shared domain presentation |
-| `Ui/` | Generic design primitives: ContentState, Notice, PinnedActionBar/PinnedActionLabel, MacroBarStyle, NutritionSummaryRow, and the shared UiAction button model |
+| `Ui/` | Generic design primitives: `ContentState`, `Notice`, `Toast`, `PinnedActionBar`/`PinnedActionLabel`, `MacroBarStyle`, `MacroSummary`, `NutritionSummaryRow`, and the shared `UiAction` button model |
 | `Lib/` | Formatting, coding, platform utilities |
 | `Resources/` | `Localizable.xcstrings`, `Assets.xcassets` |
 | `Tests/` | Unit tests (`CalCoTests`) |
 | `UITests/` | Black-box UI tests (`CalCoUITests`, `CalCo-E2E` scheme only) |
 | `Config/` | xcconfigs and Info.plists |
 
-Conventions: match web domain vocabulary/folder responsibilities; keep page TCA
-reducer and `Content` view in one file; no `Feature`/`View` suffixes on
-app-owned types; Swift source basenames unique within a target.
+Conventions: match web domain vocabulary and folder responsibilities. Keep a
+page's TCA reducer and `Content` view in one file when a reducer is needed.
+No `Feature`/`View` suffixes on app-owned types; keep Swift source basenames
+unique within a target.
 
 ## Tests
 
