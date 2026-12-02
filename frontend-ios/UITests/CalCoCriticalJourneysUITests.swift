@@ -2988,8 +2988,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return try JSONDecoder().decode(FanoutLibraryCounters.self, from: response.data)
     }
 
-    private func selectFanoutGramUnit() throws {
-        let identifier = "foodDetail.unit.picker"
+    private func selectFanoutGramUnit(unitIdentifier: String = "foodDetail.unit.picker") throws {
+        let identifier = unitIdentifier
         try tapFanoutButton(identifier)
         let option = app.buttons.matching(NSPredicate(format: "label == %@", "Gram"))
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
@@ -3013,8 +3013,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             + "hittable=\(picker.isHittable), enabled=\(picker.isEnabled)"
     }
 
-    private func assertFanoutBreakfastSelection(_ family: String) {
-        let identifier = "foodDetail.mealSlot.picker"
+    private func assertFanoutBreakfastSelection(
+        _ family: String,
+        mealSlotIdentifier: String = "foodDetail.mealSlot.picker",
+    ) {
+        let identifier = mealSlotIdentifier
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             let picker = self.app.buttons[identifier]
             guard picker.exists else { return false }
@@ -3576,28 +3579,75 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: Timeout.long),
                       "The positive qa-apple result is missing.")
         result.tap()
+        let sheet = app.descendants(matching: .any)["foodLog.sheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long),
+                      "Food selection did not open the portion sheet.\n\(app.debugDescription)")
         let amountField = app.textFields["foodDetail.amount.field"]
         XCTAssertTrue(amountField.waitForExistence(timeout: Timeout.long),
-                      "Food detail did not load.\n\(app.debugDescription)")
+                      "The portion sheet did not load.\n\(app.debugDescription)")
         XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts,
-                       "Opening or editing Food detail wrote before Log.")
+                       "Opening or editing the portion sheet wrote before Log.")
 
         XCTAssertTrue(replaceFieldText(amountField, with: "150"),
                       "The 150 g amount was not retained.")
-        try selectFanoutGramUnit()
-        assertFanoutBreakfastSelection("FoodDetail")
-        let slotPicker = app.buttons["foodDetail.mealSlot.picker"]
-        XCTAssertTrue(slotPicker.waitForExistence(timeout: Timeout.normal) && slotPicker.isHittable,
-                      "The meal-slot picker is not hittable before Log.")
-        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts,
-                       "Amount/unit edits wrote before Log.")
-
-        // iOS decimalPad has no Return key; the product's explicit LogForm Done
-        // control is the native dismissal path (no coordinate hack).
         try tapFanoutButton("logForm.keyboard.done")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
             !self.app.keyboards.firstMatch.exists
-        }, "The LogForm Done control did not dismiss the decimal keyboard.")
+        }, "The amount keyboard did not dismiss before checking the portion controls.")
+        try selectFanoutGramUnit(unitIdentifier: "foodDetail.unit.picker")
+        assertFanoutBreakfastSelection(
+            "FoodLog",
+            mealSlotIdentifier: "foodDetail.mealSlot.picker",
+        )
+        let slotPicker = app.buttons["foodDetail.mealSlot.picker"]
+        XCTAssertNotNil(scrollToElement(
+            "foodDetail.mealSlot.picker",
+            marker: "foodDetail.amount.field",
+            direction: .down,
+        ), "The meal-slot picker could not be scrolled into view.")
+        XCTAssertTrue(slotPicker.waitForExistence(timeout: Timeout.normal) && slotPicker.isHittable,
+                      "The meal-slot picker is not hittable before Log.")
+        let energy = app.staticTexts["foodDetail.liveNutrition.energy"]
+        XCTAssertNotNil(scrollToElement(
+            "foodDetail.liveNutrition.energy",
+            marker: "foodDetail.amount.field",
+            direction: .upward,
+        ), "The live portion energy preview could not be scrolled into view.")
+        XCTAssertTrue(energy.waitForExistence(timeout: Timeout.long) && energy.isHittable,
+                      "The live portion energy preview is missing or not visible.")
+        XCTAssertTrue(energy.label.contains("150"),
+                      "The live preview did not scale to the 150 g portion: \(energy.label)")
+        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts,
+                       "Amount/unit edits wrote before Log.")
+
+        let details = app.buttons["foodLog.details"]
+        XCTAssertNotNil(scrollToElement(
+            "foodLog.details",
+            marker: "foodDetail.amount.field",
+            direction: .upward,
+        ), "The read-only Nutrition details row could not be scrolled into view.")
+        XCTAssertTrue(details.waitForExistence(timeout: Timeout.normal) && details.isHittable,
+                      "The read-only Nutrition details row is missing.")
+        details.tap()
+        XCTAssertTrue(app.staticTexts["foodDetail.header"].firstMatch
+            .waitForExistence(timeout: Timeout.long),
+            "The read-only food header is missing.")
+        XCTAssertTrue(app.descendants(matching: .any)["foodDetail.nutritionPreview"]
+            .waitForExistence(timeout: Timeout.long),
+            "The read-only nutrient table is missing.")
+        let detailBack = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(detailBack.waitForExistence(timeout: Timeout.normal) && detailBack.isHittable,
+                      "The details page has no Back action.")
+        detailBack.tap()
+        XCTAssertTrue(amountField.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(amountField.value as? String, "150",
+                       "Returning from Nutrition details lost the edited portion.")
+
+        // The amount keyboard was dismissed before navigating to Nutrition
+        // details; returning must not restore focus or cover the portion form.
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+            !self.app.keyboards.firstMatch.exists
+        }, "Returning from Nutrition details unexpectedly restored the keyboard.")
         XCTAssertFalse(app.keyboards.firstMatch.exists,
                        "An on-screen keyboard is still covering the Log form.")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
@@ -3606,11 +3656,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             let visible = field.frame.intersection(self.app.frame)
             return visible.width > 0 && visible.height > 0
         }, "The portion amount field is not in the visible viewport before capture.")
-        captureVisual("food-detail-portion-form")
-        let submit = try revealFanoutControl("foodDetail.submit", marker: "foodDetail.amount.field")
+        captureVisual("food-log-portion-form")
+        let submit = try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field")
         XCTAssertTrue(submit.isHittable && submit.isEnabled,
-                      "foodDetail.submit is not an actionable Log control.")
-        captureVisual("food-detail-log-confirm")
+                      "foodLog.submit is not an actionable Log control.")
+        captureVisual("food-log-confirm")
         submit.tap()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             (try? self.fixtureState())?.logPostAttempts == baseline.logPostAttempts + 1
@@ -3633,19 +3683,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(log.amount, "150", "The POST lost the edited 150 g amount.")
         XCTAssertEqual(log.unit, "g", "The POST lost the selected Gram unit.")
 
-        try tapSemanticBack(labels: ["Back", "Search", "Diary"])
-        XCTAssertTrue(app.textFields["search.field"]
-            .waitForExistence(timeout: Timeout.long),
-            "The first Back did not return to the visible Search screen.")
-        XCTAssertTrue(app.textFields["search.field"].isHittable,
-                      "Search is not genuinely on top after the first Back.")
-        XCTAssertFalse(isSignedInDiaryVisible(),
-                       "A hidden Diary was reported while Search was still on top.")
-        try tapSemanticBack()
-
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             self.isDiaryScreenReturned()
-        }, "The second Back did not return to the native Diary.")
+        }, "The successful portion sheet did not return Add Food to the Diary root.")
+        XCTAssertFalse(sheet.exists, "The portion sheet remained presented after logging.")
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
                       "The returned historical calendar is unreachable.")
         XCTAssertTrue(isSignedInDiaryVisible(),
@@ -4528,17 +4569,45 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: Timeout.long))
         captureVisual("search-results")
         result.tap()
+        let foodLogSheet = app.descendants(matching: .any)["foodLog.sheet"]
+        XCTAssertTrue(foodLogSheet.waitForExistence(timeout: Timeout.long),
+                      "The catalog result did not open the portion sheet.")
         XCTAssertTrue(app.textFields["foodDetail.amount.field"]
             .waitForExistence(timeout: Timeout.long),
-            "Food detail did not load.\n\(app.debugDescription)")
+            "The portion sheet did not load.\n\(app.debugDescription)")
         let energy = app.staticTexts["foodDetail.liveNutrition.energy"]
         XCTAssertNotNil(scrollToElement("foodDetail.liveNutrition.energy",
                                         marker: "foodDetail.amount.field", direction: .upward))
         XCTAssertGreaterThan(energy.frame.height, 20, "The live nutrition figure is not readable.")
-        XCTAssertTrue(app.staticTexts["Protein"].exists)
-        XCTAssertTrue(app.staticTexts["Carbohydrates"].exists)
-        XCTAssertTrue(app.staticTexts["Fat"].exists)
-        captureVisual("nutrition-food-detail-live")
+        XCTAssertTrue(app.staticTexts["foodDetail.liveNutrition.protein"].exists)
+        XCTAssertTrue(app.staticTexts["foodDetail.liveNutrition.carbs"].exists)
+        XCTAssertTrue(app.staticTexts["foodDetail.liveNutrition.fat"].exists)
+        captureVisual("nutrition-food-log-live")
+        let cancelFoodLog = app.buttons["foodLog.cancel"]
+        XCTAssertTrue(cancelFoodLog.waitForExistence(timeout: Timeout.normal) && cancelFoodLog.isHittable)
+        cancelFoodLog.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !foodLogSheet.exists },
+                      "Cancel did not close the portion sheet.")
+        XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts,
+                       "Reviewing and canceling the portion sheet wrote a log.")
+
+        if app.keyboards.firstMatch.exists {
+            let resultsContainer = try XCTUnwrap(scrollContainer(marker: "search.results"))
+            resultsContainer.swipeDown()
+            let keyboard = app.keyboards.firstMatch
+            let hideKeyboard = keyboard.buttons.matching(
+                NSPredicate(format: "label CONTAINS[c] %@", "hide keyboard"),
+            ).firstMatch
+            if hideKeyboard.exists, hideKeyboard.isHittable {
+                hideKeyboard.tap()
+            }
+            if keyboard.exists {
+                keyboard.swipeDown()
+            }
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                !self.app.keyboards.firstMatch.exists
+            }, "The restored Search keyboard did not dismiss.\n\(app.debugDescription)")
+        }
 
         XCTAssertTrue(tapTab("Diary"))
         try revealFanoutControl(Identifier.addFoodBreakfast, marker: Identifier.calories).tap()

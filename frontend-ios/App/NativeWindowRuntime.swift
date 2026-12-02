@@ -144,7 +144,7 @@ final class NativeWindowRuntime: ObservableObject {
                 isCurrent: isCurrentSettingsContext,
             )
 
-            $0.foodDetailClient = FoodShow.Client.live(
+            $0.foodLogCreateClient = FoodLogCreate.Client.live(
                 service: CalCoFoodDetailServiceAdapter(client: sessionAuthority.client),
                 isCurrent: isCurrentFeatureContext,
             )

@@ -74,6 +74,7 @@ struct CalCoFoodDetailServiceAdapter: FoodDetailServicing {
         do {
             let (log, statusCode) = try await client.createLogRaw(body)
             return CreatedFoodLog(
+                log: log,
                 id: log.id,
                 date: log.logDate,
                 mealSlot: log.mealSlot,

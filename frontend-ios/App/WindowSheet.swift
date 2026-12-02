@@ -4,6 +4,7 @@ import SwiftUI
 @Reducer
 public enum WindowSheet {
     case meals(MealFlow)
+    case foodLog(FoodLogCreate)
     case foodCreation(CustomFoodCreate)
 }
 
@@ -18,6 +19,8 @@ extension WindowSheet {
             switch store.case {
             case let .meals(mealsStore):
                 MealFlow.Content(store: mealsStore, showsClose: true)
+            case let .foodLog(foodLogStore):
+                FoodLogCreate.Content(store: foodLogStore)
             case let .foodCreation(foodCreationStore):
                 NavigationStack {
                     CustomFoodCreate.Content(store: foodCreationStore)

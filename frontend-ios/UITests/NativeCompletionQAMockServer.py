@@ -187,6 +187,9 @@ def make_custom_product(product_id: str, body: dict) -> dict:
     return product
 
 
+QA_APPLE_BARCODE = "0123456789012"
+
+
 PRODUCT_BASES = {
     "qa-apple": {"name": "Native QA Apple", "energy": 100.0, "protein": 1.0, "carbs": 20.0, "fat": 0.5, "fiber": 2.0, "servings": [{"unit": "serving", "grams_per_unit": 100.0}], "nutrients": [
         {"code": "ENERGY_KCAL", "amount": "100", "unit": "kcal"},
@@ -636,9 +639,12 @@ class FixtureState:
                 "late_night_snack",
             ]
             self.log_post_attempts = 0
+            self.log_delete_attempts = 0
             self.epoch = getattr(self, "epoch", 0) + 1
             self.fail_batch_once = body.get("fail_batch_once") is True
             self.batch_fail_once_armed = self.fail_batch_once
+            self.fail_log_delete_once = body.get("fail_log_delete_once") is True
+            self.log_delete_fail_once_armed = self.fail_log_delete_once
             self.log_post_hold = body.get("log_post_hold") is True
             self.logs_get_attempts = 0
             self.logs_get_in_flight = 0
@@ -715,6 +721,7 @@ class FixtureState:
             "log_post": self.log_post_mode,
             "capabilities": {
                 "fail_batch_once": True,
+                "fail_log_delete_once": True,
                 "log_post_hold": True,
                 "logs_get_hold": True,
                 "latest_slots_read_401": True,
@@ -797,6 +804,47 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, status: int, code: str, message: str) -> None:
         self._send(status, {"error": {"code": code, "message": message}})
 
+    @staticmethod
+    def _qa_product_detail(product_id: str) -> dict:
+        base = PRODUCT_BASES[product_id]
+        summary = {
+            "energy_kcal": f"{base['energy']:g}",
+            "protein_g": f"{base['protein']:g}",
+            "carbs_g": f"{base['carbs']:g}",
+            "fat_g": f"{base['fat']:g}",
+            "fiber_g": f"{base['fiber']:g}",
+        }
+        return {
+            "id": product_id,
+            "source": "local",
+            "source_id": product_id,
+            "visibility": "private",
+            "barcode": QA_APPLE_BARCODE if product_id == "qa-apple" else None,
+            "name": base["name"],
+            "brand": "Native QA",
+            "categories": ["Fruit"],
+            "default_quantity": "100",
+            "default_unit": "g",
+            "nutrition_summary": {"per_100g": summary},
+            "nutrients": [
+                {
+                    "code": item["code"],
+                    "amount_per_100g": item["amount"],
+                    "unit": item["unit"],
+                    "source": "fixture",
+                    "confidence": "high",
+                }
+                for item in base["nutrients"]
+            ],
+            "servings": [
+                {"unit": "serving", "grams_per_unit": "100"}
+            ],
+            "allowed_units": [
+                {"code": "g", "name": "Gram", "kind": "mass"},
+                {"code": "serving", "name": "Serving", "kind": "serving"},
+            ],
+        }
+
     def _authorized(self) -> bool:
         cookie_header = self.headers.get("Cookie", "")
         for part in cookie_header.split(";"):
@@ -869,6 +917,7 @@ class Handler(BaseHTTPRequestHandler):
                         for log in self.state.logs
                     ],
                     "log_post_attempts": self.state.log_post_attempts,
+                    "log_delete_attempts": self.state.log_delete_attempts,
                     "log_batch_post_commits": self.state.log_batch_post_commits,
                     "log_batch_post_in_flight": self.state.log_batch_post_in_flight,
                     "logs_get_attempts": self.state.logs_get_attempts,
@@ -878,6 +927,8 @@ class Handler(BaseHTTPRequestHandler):
                     "logs_get_commits": self.state.logs_get_commits,
                     "fail_batch_once": self.state.fail_batch_once,
                     "batch_fail_once_armed": self.state.batch_fail_once_armed,
+                    "fail_log_delete_once": self.state.fail_log_delete_once,
+                    "log_delete_fail_once_armed": self.state.log_delete_fail_once_armed,
                     "log_post_hold": self.state.log_post_hold,
                     "fixture_epoch": self.state.epoch,
                     "today": self.state.today,
@@ -1102,7 +1153,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"items": []})
             return
         if path.startswith("/api/foods/barcode/"):
-            self._error(404, "not_found", "Fixture barcode not found.")
+            barcode = path.rsplit("/", 1)[-1]
+            if barcode == QA_APPLE_BARCODE:
+                self._send(
+                    200,
+                    {
+                        **self._qa_product_detail("qa-apple"),
+                        "lookup": {
+                            "origin": "open_food_facts",
+                            "note": "Imported from Open Food Facts",
+                        },
+                    },
+                )
+            else:
+                self._error(404, "not_found", "Fixture barcode not found.")
             return
         if path == "/api/foods/search":
             summaries = {
@@ -1129,7 +1193,7 @@ class Handler(BaseHTTPRequestHandler):
                             "id": product_id,
                             "source": "local",
                             "source_id": product_id,
-                            "barcode": "0123456789012" if product_id == "qa-apple" else None,
+                            "barcode": QA_APPLE_BARCODE if product_id == "qa-apple" else None,
                             "name": base["name"],
                             "brand": "Native QA",
                             "categories": ["Fruit"],
@@ -1140,47 +1204,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path in {"/api/foods/qa-apple", "/api/foods/qa-pear"}:
             product_id = path.rsplit("/", 1)[-1]
-            base = PRODUCT_BASES[product_id]
-            summary = {
-                "energy_kcal": f"{base['energy']:g}",
-                "protein_g": f"{base['protein']:g}",
-                "carbs_g": f"{base['carbs']:g}",
-                "fat_g": f"{base['fat']:g}",
-                "fiber_g": f"{base['fiber']:g}",
-            }
-            self._send(
-                200,
-                {
-                    "id": product_id,
-                    "source": "local",
-                    "source_id": product_id,
-                    "visibility": "private",
-                    "barcode": "0123456789012" if product_id == "qa-apple" else None,
-                    "name": base["name"],
-                    "brand": "Native QA",
-                    "categories": ["Fruit"],
-                    "default_quantity": "100",
-                    "default_unit": "g",
-                    "nutrition_summary": {"per_100g": summary},
-                    "nutrients": [
-                        {
-                            "code": item["code"],
-                            "amount_per_100g": item["amount"],
-                            "unit": item["unit"],
-                            "source": "fixture",
-                            "confidence": "high",
-                        }
-                        for item in base["nutrients"]
-                    ],
-                    "servings": [
-                        {"unit": "serving", "grams_per_unit": "100"}
-                    ],
-                    "allowed_units": [
-                        {"code": "g", "name": "Gram", "kind": "mass"},
-                        {"code": "serving", "name": "Serving", "kind": "serving"},
-                    ],
-                },
-            )
+            self._send(200, self._qa_product_detail(product_id))
             return
         if path.startswith("/api/foods/"):
             food_id = path.rsplit("/", 1)[-1]
@@ -1902,11 +1926,25 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/logs/"):
             log_id = path.rsplit("/", 1)[-1]
             with self.state.lock:
-                before = len(self.state.logs)
-                self.state.logs = [
-                    item for item in self.state.logs if item["id"] != log_id
-                ]
-                removed = len(self.state.logs) != before
+                self.state.log_delete_attempts += 1
+                if self.state.log_delete_fail_once_armed:
+                    self.state.log_delete_fail_once_armed = False
+                    fail_once = True
+                    removed = False
+                else:
+                    fail_once = False
+                    before = len(self.state.logs)
+                    self.state.logs = [
+                        item for item in self.state.logs if item["id"] != log_id
+                    ]
+                    removed = len(self.state.logs) != before
+            if fail_once:
+                self._error(
+                    503,
+                    "temporarily_unavailable",
+                    TRANSIENT_FAILURE_MESSAGE,
+                )
+                return
             if removed:
                 self._send(204, None)
             else:

@@ -136,6 +136,7 @@ public struct LogSubmissionDraft: Equatable, Sendable {
 }
 
 public struct FoodLogSubmissionSuccess: Equatable, Sendable {
+    public let log: FoodLog
     public let submissionID: String
     public let accountID: String
     public let foodID: String
@@ -146,6 +147,7 @@ public struct FoodLogSubmissionSuccess: Equatable, Sendable {
     public let replayed: Bool
 
     public init(
+        log: FoodLog,
         submissionID: String,
         accountID: String,
         foodID: String,
@@ -155,6 +157,7 @@ public struct FoodLogSubmissionSuccess: Equatable, Sendable {
         logID: String?,
         replayed: Bool,
     ) {
+        self.log = log
         self.submissionID = submissionID
         self.accountID = accountID
         self.foodID = foodID

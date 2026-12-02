@@ -7,13 +7,15 @@ final class SearchTabTests: XCTestCase {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 19)
 
-    private func makeStore() -> TestStore<SearchTab.State, SearchTab.Action> {
+    private func makeStore(
+        search: FoodSearch.State? = nil,
+    ) -> TestStore<SearchTab.State, SearchTab.Action> {
         TestStore(
             initialState: SearchTab.State(
                 sessionGeneration: 7,
                 accountID: "acct-1",
                 today: today,
-                search: FoodSearch.State(date: date, mealSlot: .dinner, generation: 7),
+                search: search ?? FoodSearch.State(date: date, mealSlot: .dinner, generation: 7),
             ),
         ) {
             SearchTab()
@@ -22,47 +24,100 @@ final class SearchTabTests: XCTestCase {
         }
     }
 
-    func testSelectFoodUsesSearchStackAndLoggingKeepsDetail() async {
-        let store = makeStore()
+    private func foodLog() -> FoodLog {
+        FoodLog(
+            id: "log-1",
+            logDate: date,
+            mealSlot: .dinner,
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
+            quantity: NutritionQuantity(amount: "150", unit: "g"),
+            nutrients: [NutrientAmountValue(code: NutrientCodes.energyKcal, amount: "300", unit: "kcal")],
+            notes: "with milk",
+        )
+    }
+
+    func testFoodLogSuccessClosesSheetAndKeepsSearchState() async {
+        var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
+        let result = FoodSearchResult(id: "food-1", name: "Oats")
+        search.catalog.phase = .loaded(
+            requestID: UUID(4),
+            query: "oats",
+            scope: .custom,
+            results: [result],
+        )
+        let store = makeStore(search: search)
         await store.send(.search(.delegate(.selectedFood(
             id: "food-1",
             date: date,
             mealSlot: .dinner,
             generation: 7,
+            lookupNote: nil,
         )))) {
-            $0.path.append(.foodDetail(FoodShow.State(
+            $0.sheet = .foodLog(FoodLogCreate.State(
                 foodID: "food-1",
                 date: self.date,
                 slot: .dinner,
                 generation: 7,
                 accountID: "acct-1",
                 presentationID: UUID(0),
-            )))
+            ))
         }
-        let foodID = store.state.path.ids[0]
-        await store.send(.path(.element(
-            id: foodID,
-            action: .foodDetail(.delegate(.logged(
-                date: date,
-                slot: .dinner,
-                generation: 7,
-                submission: FoodLogSubmissionSuccess(
-                    submissionID: "submission-1",
-                    accountID: "acct-1",
-                    foodID: "food-1",
-                    foodName: "Oats",
-                    date: date,
-                    mealSlot: .dinner,
-                    logID: "log-1",
-                    replayed: false,
-                ),
-            ))),
-        )))
+        let log = foodLog()
+        let submission = FoodLogSubmissionSuccess(
+            log: log,
+            submissionID: "submission-1",
+            accountID: "acct-1",
+            foodID: "food-1",
+            foodName: "Oats",
+            date: date,
+            mealSlot: .dinner,
+            logID: "log-1",
+            replayed: false,
+        )
+        await store.send(.sheet(.presented(.foodLog(.delegate(.logged(
+            date: date,
+            slot: .dinner,
+            generation: 7,
+            submission: submission,
+        )))))) {
+            $0.sheet = nil
+        }
         await store.receive { action in
             guard case let .delegate(.diaryMutated(delivery)) = action else { return false }
-            return delivery.affectedDates == [self.date]
+            return delivery == DiaryMutationDelivery(generation: 7, logs: [log])
         }
-        XCTAssertEqual(store.state.path.count, 1)
+        await store.receive(\.delegate, .foodLogged(log, presentation: .search))
+        XCTAssertEqual(store.state.search.catalog.query, "oats")
+        XCTAssertEqual(store.state.search.catalog.scope, .custom)
+        XCTAssertEqual(store.state.search.catalog.results, [result])
+        XCTAssertNil(store.state.sheet)
+        await store.finish()
+    }
+
+    func testFoodLogSessionExpiryClosesSheetAndBubbles() async {
+        let store = makeStore()
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-1",
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+            lookupNote: nil,
+        )))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(0),
+            ))
+        }
+        await store.send(.sheet(.presented(.foodLog(.delegate(.sessionExpired(generation: 7)))))) {
+            $0.sheet = nil
+        }
+        await store.receive(\.delegate, .sessionExpired)
+        XCTAssertNil(store.state.sheet)
+        await store.finish()
     }
 
     func testSelectedMealOpensSheetWithInitialPortionThenCloses() async {

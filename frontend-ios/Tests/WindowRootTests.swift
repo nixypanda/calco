@@ -45,14 +45,12 @@ final class WindowRootTests: XCTestCase {
             mealSlot: .breakfast,
             generation: 7,
         )))
-        state.searchTab.path.append(.foodDetail(FoodShow.State(
-            foodID: "food-1",
-            date: today,
-            slot: .dinner,
-            generation: 7,
-            accountID: "acct-1",
-            presentationID: UUID(1),
-        )))
+        state.searchTab.search.catalog.phase = .loaded(
+            requestID: UUID(1),
+            query: "oats",
+            scope: .custom,
+            results: [FoodSearchResult(id: "food-1", name: "Oats")],
+        )
         state.libraryTab.segment = .meals
         state.libraryTab.meals.path.append(.detail(MealShow.State(
             context: state.libraryTab.meals.context,
@@ -75,36 +73,14 @@ final class WindowRootTests: XCTestCase {
             $0.searchTab.search.catalog.originMealSlot = nil
             $0.searchTab.search.history.contextDate = selectedDate
             $0.searchTab.search.history.contextMealSlot = nil
-            $0.searchTab.search.history.recents = .loading(
-                requestID: UUID(0),
-                contextDate: selectedDate,
-                contextMealSlot: nil,
-                priorItems: [],
-            )
+            $0.searchTab.search.history.recents = .idle
             $0.searchTab.search.quickAdd.originDate = selectedDate
             $0.searchTab.search.quickAdd.originMealSlot = nil
         }
-        await store.receive { action in
-            guard case let .searchTab(.search(.history(.recentsResponse(
-                requestID,
-                contextDate,
-                contextMealSlot,
-                result,
-            )))) = action else { return false }
-            return requestID == UUID(0)
-                && contextDate == selectedDate
-                && contextMealSlot == nil
-                && (try? result.get()) == []
-        } assert: {
-            $0.searchTab.search.history.recents = .loaded(
-                requestID: UUID(0),
-                contextDate: selectedDate,
-                contextMealSlot: nil,
-                items: [],
-            )
-        }
         XCTAssertEqual(store.state.diaryTab.path.count, 1)
-        XCTAssertEqual(store.state.searchTab.path.count, 1)
+        XCTAssertEqual(store.state.searchTab.search.catalog.query, "oats")
+        XCTAssertEqual(store.state.searchTab.search.catalog.scope, .custom)
+        XCTAssertEqual(store.state.searchTab.search.catalog.results, [FoodSearchResult(id: "food-1", name: "Oats")])
         XCTAssertEqual(store.state.libraryTab.segment, .meals)
         XCTAssertEqual(store.state.libraryTab.meals.path.count, 1)
         XCTAssertEqual(store.state.settingsTab.path.count, 1)
@@ -205,18 +181,93 @@ final class WindowRootTests: XCTestCase {
         await store.finish()
     }
 
-    func testDiaryMutationFromSearchAndLibraryReachesDiary() async {
+    func testDiaryMutationFromSearchAndLibraryForwardsExactLogAndDate() async {
         let store = makeStore()
-        let delivery = DiaryMutationDelivery(generation: 7, drafts: [], logs: [])
+        let date = today.addingDays(-1)
+        let log = FoodLog(
+            id: "log-from-search",
+            logDate: date,
+            mealSlot: .breakfast,
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
+            quantity: NutritionQuantity(amount: "125", unit: "g"),
+            notes: "with milk",
+        )
+        let delivery = DiaryMutationDelivery(generation: 7, logs: [log])
         await store.send(.searchTab(.delegate(.diaryMutated(delivery))))
         await store.receive {
-            guard case .diaryTab(.applyAuthoritativeMutation(delivery)) = $0 else { return false }
+            guard case let .diaryTab(.applyAuthoritativeMutation(forwarded)) = $0 else { return false }
+            return forwarded == delivery
+                && forwarded.logs == [log]
+                && forwarded.affectedDates == [date]
+        }
+        await store.receive {
+            guard case .diaryTab(.diary(.latest(.invalidateCachedSuggestions(generation: 7)))) = $0 else {
+                return false
+            }
             return true
         }
-        await store.send(.libraryTab(.delegate(.diaryMutated(delivery))))
         await store.receive {
-            guard case .diaryTab(.applyAuthoritativeMutation(delivery)) = $0 else { return false }
+            guard case .diaryTab(.diary(.diary(.invalidateCachedDay(generation: 7, date: date)))) = $0 else {
+                return false
+            }
             return true
+        } assert: {
+            $0.diaryTab.diary.diary.cache = $0.diaryTab.diary.diary.cache.invalidate(date)
+        }
+        let diaryLog = CalCoStoreMapping.diaryLog(from: log)
+        await store.receive {
+            guard case .diaryTab(.diary(.diary(.applySavedLog(
+                generation: 7,
+                log: diaryLog,
+                replacingID: "log-from-search",
+                onDate: date,
+            )))) = $0 else { return false }
+            return true
+        } assert: {
+            $0.diaryTab.diary.diary.savedLogOverrides[date] = ["log-from-search": diaryLog]
+        }
+
+        let libraryLog = FoodLog(
+            id: "log-from-library",
+            logDate: date,
+            mealSlot: .lunch,
+            item: .product(ProductLogItemSnapshot(id: "food-2", name: "Pear")),
+            quantity: NutritionQuantity(amount: "80", unit: "g"),
+        )
+        let libraryDelivery = DiaryMutationDelivery(generation: 7, logs: [libraryLog])
+        await store.send(.libraryTab(.delegate(.diaryMutated(libraryDelivery))))
+        await store.receive {
+            guard case let .diaryTab(.applyAuthoritativeMutation(forwarded)) = $0 else { return false }
+            return forwarded == libraryDelivery
+                && forwarded.logs == [libraryLog]
+                && forwarded.affectedDates == [date]
+        }
+        await store.receive {
+            guard case .diaryTab(.diary(.latest(.invalidateCachedSuggestions(generation: 7)))) = $0 else {
+                return false
+            }
+            return true
+        }
+        await store.receive {
+            guard case .diaryTab(.diary(.diary(.invalidateCachedDay(generation: 7, date: date)))) = $0 else {
+                return false
+            }
+            return true
+        }
+        let libraryDiaryLog = CalCoStoreMapping.diaryLog(from: libraryLog)
+        await store.receive {
+            guard case .diaryTab(.diary(.diary(.applySavedLog(
+                generation: 7,
+                log: libraryDiaryLog,
+                replacingID: "log-from-library",
+                onDate: date,
+            )))) = $0 else { return false }
+            return true
+        } assert: {
+            $0.diaryTab.diary.diary.savedLogOverrides[date] = [
+                "log-from-search": diaryLog,
+                "log-from-library": libraryDiaryLog,
+            ]
         }
         await store.finish()
     }

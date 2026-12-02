@@ -39,11 +39,16 @@ final class DiaryLatestTests: XCTestCase {
     }
 
     func testNonVisibleMutationInvalidatesWithoutFetch() throws {
-        let delivery = DiaryMutationDelivery(generation: generation, invalidating: otherDate)
+        let delivery = DiaryMutationDelivery(
+            generation: generation,
+            logs: [log(id: "log-nonvisible", date: otherDate)],
+        )
         let plan = try XCTUnwrap(DiaryMutationFanoutPlan.make(
             delivery: delivery, visibleDate: date, sessionGeneration: generation,
         ))
 
+        XCTAssertEqual(delivery.affectedDates, [otherDate])
+        XCTAssertEqual(delivery.logs.map(\.id), ["log-nonvisible"])
         XCTAssertTrue(plan.invalidatesLatestSuggestions)
         XCTAssertFalse(plan.refreshesVisibleDate)
         XCTAssertFalse(plan.actions.contains { action in

@@ -3,18 +3,12 @@ import SwiftUI
 
 @Reducer
 public struct SearchTab {
-    @Reducer
-    public enum Path {
-        case foodDetail(FoodShow)
-    }
-
     @ObservableState
     public struct State: Equatable {
         public let sessionGeneration: UInt64
         public let accountID: String
         public var today: LocalDiaryDate
         public var search: FoodSearch.State
-        public var path = StackState<Path.State>()
         @Presents public var sheet: WindowSheet.State?
 
         public init(
@@ -32,7 +26,6 @@ public struct SearchTab {
 
     public enum Action: Sendable {
         case search(FoodSearch.Action)
-        case path(StackActionOf<Path>)
         case sheet(PresentationAction<WindowSheet.Action>)
         case openMeals
         case todayChanged(LocalDiaryDate)
@@ -41,6 +34,7 @@ public struct SearchTab {
 
     public enum Delegate: Equatable, Sendable {
         case diaryMutated(DiaryMutationDelivery)
+        case foodLogged(FoodLog, presentation: FoodLogPresentation)
         case sessionExpired
     }
 
@@ -51,21 +45,21 @@ public struct SearchTab {
             FoodSearch()
         }
         Reduce(core)
-            .forEach(\.path, action: \.path)
             .ifLet(\.$sheet, action: \.sheet)
     }
 
     private func core(state: inout State, action: Action) -> Effect<Action> {
         switch action {
-        case let .search(.delegate(.selectedFood(foodID, date, slot, _))):
-            state.path.append(.foodDetail(FoodShow.State(
+        case let .search(.delegate(.selectedFood(foodID, date, slot, _, lookupNote))):
+            state.sheet = .foodLog(FoodLogCreate.State(
                 foodID: foodID,
                 date: date,
                 slot: slot,
                 generation: state.sessionGeneration,
                 accountID: state.accountID,
                 presentationID: uuid(),
-            )))
+                lookupNote: lookupNote,
+            ))
             return .none
 
         case let .search(.delegate(.selectedMeal(mealID, date, slot, quantity, _))):
@@ -115,21 +109,19 @@ public struct SearchTab {
             state.today = today
             return .none
 
-        case let .path(.element(_, action)):
-            switch action {
-            case let .foodDetail(.delegate(.logged(date, _, _, _))):
-                return .send(.delegate(.diaryMutated(DiaryMutationDelivery(
-                    generation: state.sessionGeneration,
-                    invalidating: date,
-                ))))
-            case .foodDetail(.delegate(.sessionExpired)):
-                return .send(.delegate(.sessionExpired))
-            default:
-                return .none
-            }
-
         case let .sheet(.presented(action)):
             switch action {
+            case let .foodLog(.delegate(.logged(_, _, generation, submission))):
+                state.sheet = nil
+                let log = submission.log
+                let delivery = DiaryMutationDelivery(generation: generation, logs: [log])
+                return .concatenate(
+                    .send(.delegate(.diaryMutated(delivery))),
+                    .send(.delegate(.foodLogged(log, presentation: .search))),
+                )
+            case .foodLog(.delegate(.sessionExpired)):
+                state.sheet = nil
+                return .send(.delegate(.sessionExpired))
             case let .meals(.delegate(.logged(payload))):
                 return .send(.delegate(.diaryMutated(DiaryMutationDelivery(
                     generation: state.sessionGeneration,
@@ -159,7 +151,7 @@ public struct SearchTab {
             }
             return .none
 
-        case .search, .path, .sheet, .delegate:
+        case .search, .sheet, .delegate:
             return .none
         }
     }
@@ -186,10 +178,6 @@ public struct SearchTab {
     }
 }
 
-extension SearchTab.Path.State: Equatable {}
-extension SearchTab.Path.State: Sendable {}
-extension SearchTab.Path.Action: Sendable {}
-
 public extension SearchTab {
     struct Content: View {
         @Bindable private var store: StoreOf<SearchTab>
@@ -199,16 +187,11 @@ public extension SearchTab {
         }
 
         public var body: some View {
-            NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
+            NavigationStack {
                 FoodSearch.Content(
                     store: store.scope(state: \.search, action: \.search),
                     onOpenMeals: { store.send(.openMeals) },
                 )
-            } destination: { pathStore in
-                switch pathStore.case {
-                case let .foodDetail(foodStore):
-                    FoodShow.Content(store: foodStore)
-                }
             }
             .sheet(item: $store.scope(state: \.sheet, action: \.sheet)) {
                 WindowSheet.Content(store: $0)

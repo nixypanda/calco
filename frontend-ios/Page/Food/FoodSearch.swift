@@ -78,6 +78,7 @@ public struct FoodSearch {
             date: LocalDiaryDate,
             mealSlot: MealSlot?,
             generation: UInt64,
+            lookupNote: String?,
         )
         case selectedMeal(
             id: String,
@@ -466,6 +467,7 @@ public struct FoodSearch {
                 date: date,
                 mealSlot: mealSlot,
                 generation: delegateGeneration,
+                lookupNote: nil,
             ))
         }
     }
@@ -492,6 +494,7 @@ public struct FoodSearch {
                 date: date,
                 mealSlot: mealSlot,
                 generation: delegateGeneration,
+                lookupNote: lookup.lookup.note,
             ))
         }
     }
@@ -537,6 +540,7 @@ public struct FoodSearch {
                 date: state.originDate,
                 mealSlot: state.originMealSlot,
                 generation: generation,
+                lookupNote: nil,
             )))
         case let .meal(meal):
             return .send(.delegate(.selectedMeal(
@@ -572,6 +576,7 @@ public struct FoodSearch {
                 date: date,
                 mealSlot: mealSlot,
                 generation: generation,
+                lookupNote: nil,
             )))
         case let .sessionExpired(generation):
             guard generation == state.sessionGeneration else { return effect }
@@ -673,6 +678,7 @@ public struct FoodSearch {
                     date: state.originDate,
                     mealSlot: state.originMealSlot,
                     generation: generation,
+                    lookupNote: lookup.lookup.note,
                 ))),
             )
 
@@ -787,6 +793,7 @@ public extension FoodSearch {
                     content
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(String(localized: "search.title"))
             .navigationBarTitleDisplayMode(.inline)
             .task {

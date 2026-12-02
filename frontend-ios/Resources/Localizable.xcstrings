@@ -1491,12 +1491,42 @@
         }
       }
     },
-    "foodDetail.date" : {
+    "foodDetail.servings" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Date"
+            "value" : "Servings"
+          }
+        }
+      }
+    },
+    "foodLog.cancel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        }
+      }
+    },
+    "foodLog.details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutrition details"
+          }
+        }
+      }
+    },
+    "foodLog.loggingTo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logging to"
           }
         }
       }
@@ -1531,22 +1561,22 @@
         }
       }
     },
+    "foodDetail.nutrition.per100g" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per 100 g"
+          }
+        }
+      }
+    },
     "foodDetail.retryLog" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Retry"
-          }
-        }
-      }
-    },
-    "foodDetail.submit.success" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logged"
           }
         }
       }

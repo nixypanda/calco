@@ -41,24 +41,41 @@ private actor LastUsedGate {
     }
 }
 
-@MainActor
-private final class LastUsedServiceFake: @unchecked Sendable {
+private final class LastUsedServiceFake: Sendable {
     struct Call: Equatable, Sendable {
         let item: LogSubmissionItem
         let date: LocalDiaryDate
         let mealSlot: MealSlot?
     }
 
-    var result: Result<RecentLogItem?, Error> = .success(nil)
-    var calls: [Call] = []
-    var gate: LastUsedGate?
+    private struct Storage: Sendable {
+        var result: Result<RecentLogItem?, Error> = .success(nil)
+        var calls: [Call] = []
+        var gate: LastUsedGate?
+    }
+
+    private let storage = LockIsolated(Storage())
+
+    var result: Result<RecentLogItem?, Error> {
+        get { storage.withValue { $0.result } }
+        set { storage.withValue { $0.result = newValue } }
+    }
+
+    var calls: [Call] {
+        storage.withValue { $0.calls }
+    }
+
+    var gate: LastUsedGate? {
+        get { storage.withValue { $0.gate } }
+        set { storage.withValue { $0.gate = newValue } }
+    }
 
     func lastUsed(
         _ item: LogSubmissionItem,
         _ date: LocalDiaryDate,
         _ slot: MealSlot?,
     ) async throws -> RecentLogItem? {
-        calls.append(Call(item: item, date: date, mealSlot: slot))
+        storage.withValue { $0.calls.append(Call(item: item, date: date, mealSlot: slot)) }
         if let gate {
             await gate.markEntered()
             await gate.wait()
@@ -68,7 +85,7 @@ private final class LastUsedServiceFake: @unchecked Sendable {
 }
 
 @MainActor
-final class FoodDetailLastUsedTests: XCTestCase {
+final class FoodLogCreateLastUsedTests: XCTestCase {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let generation: UInt64 = 42
     private let accountID = "account-a"
@@ -99,7 +116,8 @@ final class FoodDetailLastUsedTests: XCTestCase {
         slot: MealSlot? = nil,
         requestID: UUID = UUID(),
         presentationID: UUID? = nil,
-    ) -> TestStore<FoodShow.State, FoodShow.Action> {
+        initialQuantity: NutritionQuantity? = nil,
+    ) -> TestStore<FoodLogCreate.State, FoodLogCreate.Action> {
         let food = FoodDetail(
             id: "food-1", name: "Oats",
             defaultQuantity: "100", defaultUnit: "g",
@@ -107,21 +125,30 @@ final class FoodDetailLastUsedTests: XCTestCase {
         )
         let capturedDate = date
         return TestStore(
-            initialState: FoodShow.State(
+            initialState: FoodLogCreate.State(
                 foodID: "food-1", date: date, slot: slot,
                 generation: generation, accountID: accountID,
                 presentationID: presentationID ?? self.presentationID,
+                initialQuantity: initialQuantity,
             ),
         ) {
-            FoodShow()
+            FoodLogCreate()
         } withDependencies: {
-            $0.foodDetailClient = FoodShow.Client(
+            $0.foodLogCreateClient = FoodLogCreate.Client(
                 fetchFood: { _, _ in food },
                 fetchUnits: { _ in allowedUnits },
                 lastUsed: { _, item, day, slot in
                     try await service.lastUsed(item, day, slot)
                 },
-                createLog: { _, _ in CreatedFoodLog(id: "log-1", date: capturedDate) },
+                createLog: { _, _ in
+                    let log = FoodLog(
+                        id: "log-1",
+                        logDate: capturedDate,
+                        item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
+                        quantity: NutritionQuantity(amount: "100", unit: "g"),
+                    )
+                    return CreatedFoodLog(log: log, id: log.id, date: log.logDate)
+                },
             )
             $0.uuid = .constant(requestID)
         }
@@ -134,15 +161,16 @@ final class FoodDetailLastUsedTests: XCTestCase {
     }
 
     private func sendLoad(
-        _ store: TestStore<FoodShow.State, FoodShow.Action>,
+        _ store: TestStore<FoodLogCreate.State, FoodLogCreate.Action>,
         requestID: UUID,
     ) async {
-        await store.send(FoodShow.Action.load) {
+        await store.send(FoodLogCreate.Action.load) {
             $0.load = .loading
             $0.loadedFood = nil
             $0.lastUsedNotice = nil
             $0.quantityWasEdited = false
             $0.formWasEdited = false
+            $0.lastUsedRequestID = nil
             $0.hasAttemptedSubmission = false
             $0.submit = .idle
             $0.loadRequestID = requestID
@@ -150,7 +178,7 @@ final class FoodDetailLastUsedTests: XCTestCase {
     }
 
     private func receiveLoad(
-        _ store: TestStore<FoodShow.State, FoodShow.Action>,
+        _ store: TestStore<FoodLogCreate.State, FoodLogCreate.Action>,
         allowedUnits: [FoodUnit],
         requestID: UUID,
         slot: MealSlot? = nil,
@@ -163,7 +191,7 @@ final class FoodDetailLastUsedTests: XCTestCase {
         await store.receive(.loadCompleted(
             requestID: requestID,
             context: expectedContext,
-            result: .success(FoodShow.LoadPayload(food: food, units: allowedUnits)),
+            result: .success(FoodLogCreate.LoadPayload(food: food, units: allowedUnits)),
         )) {
             $0.units = allowedUnits
             let defaults = food.defaultLogQuantity
@@ -179,10 +207,10 @@ final class FoodDetailLastUsedTests: XCTestCase {
     }
 
     private func receiveLastUsed(
-        _ store: TestStore<FoodShow.State, FoodShow.Action>,
+        _ store: TestStore<FoodLogCreate.State, FoodLogCreate.Action>,
         result: Result<RecentLogItem?, FoodDetailLoadFailure>,
         requestID: UUID,
-        mutation: ((inout FoodShow.State) -> Void)? = nil,
+        mutation: ((inout FoodLogCreate.State) -> Void)? = nil,
     ) async {
         if let mutation {
             await store.receive(.lastUsedCompleted(
@@ -216,6 +244,49 @@ final class FoodDetailLastUsedTests: XCTestCase {
         XCTAssertEqual(service.calls.map(\.item), [.product(id: "food-1")])
         XCTAssertEqual(service.calls.map(\.date), [date])
         XCTAssertEqual(service.calls.map(\.mealSlot), [.lunch])
+    }
+
+    func testInitialQuantitySkipsLastUsedFetch() async {
+        let units = [unit("g"), unit("serving")]
+        let service = makeService(allowedUnits: units)
+        service.result = .success(recent(amount: "250", unit: "g"))
+        let initialQuantity = NutritionQuantity(amount: "2", unit: "serving")
+        let requestID = UUID()
+        let store = makeStore(
+            service: service,
+            allowedUnits: units,
+            slot: .lunch,
+            requestID: requestID,
+            initialQuantity: initialQuantity,
+        )
+
+        await sendLoad(store, requestID: requestID)
+        let food = FoodDetail(
+            id: "food-1",
+            name: "Oats",
+            defaultQuantity: "100",
+            defaultUnit: "g",
+            allowedUnits: units,
+        )
+        await store.receive(.loadCompleted(
+            requestID: requestID,
+            context: expectedContext,
+            result: .success(FoodLogCreate.LoadPayload(food: food, units: units)),
+        )) {
+            $0.units = units
+            $0.amount = "2"
+            $0.unit = "serving"
+            if $0.mealSlot == nil {
+                $0.mealSlot = .lunch
+            }
+            $0.loadedFood = food
+            $0.load = .loaded
+        }
+
+        XCTAssertEqual(store.state.amount, "2")
+        XCTAssertEqual(store.state.unit, "serving")
+        XCTAssertTrue(service.calls.isEmpty)
+        await store.finish()
     }
 
     func testUnavailableLastUsedUnitFallsBackToVisibleDefault() async throws {

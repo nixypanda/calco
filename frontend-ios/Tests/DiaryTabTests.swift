@@ -57,7 +57,7 @@ final class DiaryTabTests: XCTestCase {
         )
     }
 
-    func testAddFoodSelectFoodAndLogKeepsDetailOnDiaryStack() async {
+    func testAddFoodLogDismissesSheetPopsToDiaryAndDeliversLog() async {
         let store = makeStore()
         await store.send(.diary(.delegate(.addFood(slot: .breakfast, date: date, generation: generation)))) {
             let id: StackElementID = 0
@@ -75,10 +75,10 @@ final class DiaryTabTests: XCTestCase {
                 date: date,
                 mealSlot: .breakfast,
                 generation: generation,
+                lookupNote: nil,
             ))),
         ))) {
-            let id: StackElementID = 1
-            $0.path[id: id] = .foodDetail(FoodShow.State(
+            $0.sheet = .foodLog(FoodLogCreate.State(
                 foodID: "food-1",
                 date: self.date,
                 slot: .breakfast,
@@ -87,30 +87,41 @@ final class DiaryTabTests: XCTestCase {
                 presentationID: UUID(0),
             ))
         }
-        let foodID: StackElementID = 1
-        XCTAssertEqual(store.state.path.count, 2)
-        await store.send(.path(.element(
-            id: foodID,
-            action: .foodDetail(.delegate(.logged(
-                date: otherDate,
-                slot: .breakfast,
-                generation: generation,
-                submission: FoodLogSubmissionSuccess(
-                    submissionID: "submission-1",
-                    accountID: accountID,
-                    foodID: "food-1",
-                    foodName: "Oats",
-                    date: date,
-                    mealSlot: .breakfast,
-                    logID: "log-2",
-                    replayed: false,
-                ),
-            ))),
-        )))
+        XCTAssertEqual(store.state.path.count, 1)
+        let log = FoodLog(
+            id: "log-2",
+            logDate: otherDate,
+            mealSlot: .breakfast,
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
+            quantity: NutritionQuantity(amount: "150", unit: "g"),
+            nutrients: [NutrientAmountValue(code: NutrientCodes.energyKcal, amount: "240", unit: "kcal")],
+            notes: "oat milk",
+        )
+        let submission = FoodLogSubmissionSuccess(
+            log: log,
+            submissionID: "submission-1",
+            accountID: accountID,
+            foodID: "food-1",
+            foodName: "Oats",
+            date: otherDate,
+            mealSlot: .breakfast,
+            logID: "log-2",
+            replayed: false,
+        )
+        await store.send(.sheet(.presented(.foodLog(.delegate(.logged(
+            date: otherDate,
+            slot: .breakfast,
+            generation: generation,
+            submission: submission,
+        )))))) {
+            $0.sheet = nil
+            $0.path = StackState()
+        }
         await store.receive { action in
             guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
-            return delivery == DiaryMutationDelivery(generation: self.generation, invalidating: self.otherDate)
+            return delivery == DiaryMutationDelivery(generation: self.generation, logs: [log])
         }
+        await store.receive(\.delegate, .foodLogged(log, presentation: .diaryAddFood))
         await store.receive { action in
             if case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = action {
                 return true
@@ -125,7 +136,61 @@ final class DiaryTabTests: XCTestCase {
         } assert: {
             $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.otherDate)
         }
-        XCTAssertEqual(store.state.path.count, 2)
+        let diaryLog = CalCoStoreMapping.diaryLog(from: log)
+        await store.receive { action in
+            if case .diary(.diary(.applySavedLog(
+                generation: self.generation,
+                log: diaryLog,
+                replacingID: "log-2",
+                onDate: self.otherDate,
+            ))) = action {
+                return true
+            }
+            return false
+        } assert: {
+            $0.diary.diary.savedLogOverrides[self.otherDate] = ["log-2": diaryLog]
+        }
+        XCTAssertEqual(store.state.path.count, 0)
+        XCTAssertNil(store.state.sheet)
+        await store.finish()
+    }
+
+    func testFoodLogSessionExpiryClosesSheetAndBubbles() async {
+        let store = makeStore()
+        await store.send(.diary(.delegate(.addFood(slot: .breakfast, date: date, generation: generation)))) {
+            let id: StackElementID = 0
+            $0.path[id: id] = .addFood(FoodSearch.State(
+                date: self.date,
+                mealSlot: .breakfast,
+                generation: self.generation,
+            ))
+        }
+        await store.send(.path(.element(
+            id: 0,
+            action: .addFood(.delegate(.selectedFood(
+                id: "food-1",
+                date: date,
+                mealSlot: .breakfast,
+                generation: generation,
+                lookupNote: nil,
+            ))),
+        ))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .breakfast,
+                generation: self.generation,
+                accountID: self.accountID,
+                presentationID: UUID(0),
+            ))
+        }
+
+        await store.send(.sheet(.presented(.foodLog(.delegate(.sessionExpired(generation: generation)))))) {
+            $0.sheet = nil
+        }
+        await store.receive(\.delegate, .sessionExpired(selectedDate: today))
+        XCTAssertNil(store.state.sheet)
+        XCTAssertEqual(store.state.path.count, 1)
         await store.finish()
     }
 

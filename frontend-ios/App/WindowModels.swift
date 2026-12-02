@@ -52,21 +52,21 @@ public struct DiaryMutationDelivery: Equatable, Sendable {
         self.logs = logs
     }
 
+    public init(generation: UInt64, logs: [FoodLog]) {
+        self.init(generation: generation, drafts: [], logs: logs)
+    }
+
     public init(generation: UInt64, editor: DiaryEditorMutation) {
         self.generation = generation
         self.editor = editor
         affectedDates = [editor.date]
         logs = []
     }
+}
 
-    /// FoodDetail's frozen journal callback has no full server row; the owner
-    /// invalidates the captured date and refreshes only if it is visible.
-    public init(generation: UInt64, invalidating date: LocalDiaryDate) {
-        self.generation = generation
-        affectedDates = [date]
-        logs = []
-        editor = nil
-    }
+public enum FoodLogPresentation: Equatable, Sendable {
+    case diaryAddFood
+    case search
 }
 
 public enum AssistantDraftPurpose: String, Codable, Equatable, Sendable {

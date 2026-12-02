@@ -240,6 +240,59 @@ class MockContractTests(unittest.TestCase):
             self.assertIn(code, rows)
             self.assertEqual(rows[code]["unit"], unit)
 
+    def test_known_barcode_returns_decodable_qa_apple_with_lookup_note(self) -> None:
+        status, payload, _ = self.request(
+            "GET", f"/api/foods/barcode/{mock.QA_APPLE_BARCODE}"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            payload["lookup"],
+            {
+                "origin": "open_food_facts",
+                "note": "Imported from Open Food Facts",
+            },
+        )
+
+        detail_status, detail, _ = self.request("GET", "/api/foods/qa-apple")
+        self.assertEqual(detail_status, 200)
+        product = {key: value for key, value in payload.items() if key != "lookup"}
+        self.assertEqual(product, detail)
+        self.assertEqual(
+            set(product),
+            {
+                "id",
+                "source",
+                "source_id",
+                "visibility",
+                "barcode",
+                "name",
+                "brand",
+                "categories",
+                "default_quantity",
+                "default_unit",
+                "nutrition_summary",
+                "nutrients",
+                "servings",
+                "allowed_units",
+            },
+        )
+        self.assertEqual(product["id"], "qa-apple")
+        self.assertEqual(product["barcode"], mock.QA_APPLE_BARCODE)
+        self.assertEqual(
+            product["nutrition_summary"]["per_100g"]["energy_kcal"], "100"
+        )
+        self.assertTrue(product["nutrients"])
+        self.assertTrue(product["servings"])
+        self.assertTrue(product["allowed_units"])
+
+    def test_unknown_valid_barcode_remains_not_found(self) -> None:
+        status, payload, _ = self.request("GET", "/api/foods/barcode/0012345")
+        self.assertEqual(status, 404)
+        self.assertEqual(
+            payload,
+            {"error": {"code": "not_found", "message": "Fixture barcode not found."}},
+        )
+
     def test_custom_food_create_detail_and_delete_keep_nutrients(self) -> None:
         body = {
             "name": "Contract Custom Food",
@@ -544,6 +597,74 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(final["log_post_attempts"], 2)
         self.assertEqual(final["log_batch_post_commits"], 1)
         self.assertEqual(final["log_count"], 10)
+
+    def test_log_delete_attempts_count_success_and_missing_row_and_reset(self) -> None:
+        baseline = self.state()
+        self.assertEqual(baseline["log_delete_attempts"], 0)
+        self.assertFalse(baseline["fail_log_delete_once"])
+        self.assertFalse(baseline["log_delete_fail_once_armed"])
+
+        status, _, _ = self.request("DELETE", "/api/logs/hist-log-001")
+        self.assertEqual(status, 204)
+        after_delete = self.state()
+        self.assertEqual(after_delete["log_delete_attempts"], 1)
+        self.assertEqual(after_delete["log_count"], 7)
+        self.assertNotIn("hist-log-001", after_delete["log_ids"])
+
+        status, payload, _ = self.request("DELETE", "/api/logs/hist-log-001")
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["error"]["code"], "not_found")
+        after_missing = self.state()
+        self.assertEqual(after_missing["log_delete_attempts"], 2)
+        self.assertEqual(after_missing["log_count"], 7)
+
+        reset = self.request("POST", "/__qa/reset", {"today": "2026-11-19"})
+        self.assertEqual(reset[0], 200)
+        self.login()
+        after_reset = self.state()
+        self.assertEqual(after_reset["log_delete_attempts"], 0)
+        self.assertIn("hist-log-001", after_reset["log_ids"])
+
+    def test_fail_log_delete_once_keeps_row_then_allows_retry(self) -> None:
+        reset = self.request(
+            "POST",
+            "/__qa/reset",
+            {"today": "2026-11-19", "fail_log_delete_once": True},
+        )
+        self.assertEqual(reset[0], 200)
+        self.login()
+        armed = self.state()
+        self.assertTrue(armed["fail_log_delete_once"])
+        self.assertTrue(armed["log_delete_fail_once_armed"])
+
+        status, payload, _ = self.request("DELETE", "/api/logs/hist-log-001")
+        self.assertEqual(status, 503)
+        self.assertEqual(
+            payload,
+            {
+                "error": {
+                    "code": "temporarily_unavailable",
+                    "message": mock.TRANSIENT_FAILURE_MESSAGE,
+                }
+            },
+        )
+        failed = self.state()
+        self.assertEqual(failed["log_delete_attempts"], 1)
+        self.assertEqual(failed["log_count"], 8)
+        self.assertIn("hist-log-001", failed["log_ids"])
+        self.assertFalse(failed["log_delete_fail_once_armed"])
+
+        status, _, _ = self.request("DELETE", "/api/logs/hist-log-001")
+        self.assertEqual(status, 204)
+        succeeded = self.state()
+        self.assertEqual(succeeded["log_delete_attempts"], 2)
+        self.assertEqual(succeeded["log_count"], 7)
+        self.assertNotIn("hist-log-001", succeeded["log_ids"])
+
+    def test_health_advertises_log_delete_fail_once_capability(self) -> None:
+        status, payload, _ = self.request("GET", "/__qa/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["capabilities"]["fail_log_delete_once"])
 
     def test_log_post_hold_parks_batch_until_release_then_commits(self) -> None:
         reset = self.request(

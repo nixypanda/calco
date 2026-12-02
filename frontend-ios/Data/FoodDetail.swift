@@ -158,6 +158,7 @@ public struct FoodLogCreateRequest: Equatable, Sendable {
 }
 
 public struct CreatedFoodLog: Equatable, Sendable {
+    public let log: FoodLog
     public let id: String?
     public let date: LocalDiaryDate
     public let mealSlot: MealSlot?
@@ -165,11 +166,13 @@ public struct CreatedFoodLog: Equatable, Sendable {
     public let replayed: Bool
 
     public init(
+        log: FoodLog,
         id: String? = nil,
         date: LocalDiaryDate,
         mealSlot: MealSlot? = nil,
         replayed: Bool = false,
     ) {
+        self.log = log
         self.id = id
         self.date = date
         self.mealSlot = mealSlot

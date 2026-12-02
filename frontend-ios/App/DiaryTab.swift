@@ -7,7 +7,6 @@ public struct DiaryTab {
     @Reducer
     public enum Path {
         case addFood(FoodSearch)
-        case foodDetail(FoodShow)
         case logEditor(FoodLogEntry)
         case nutrition(NutritionDetails)
     }
@@ -60,6 +59,7 @@ public struct DiaryTab {
     public enum Delegate: Equatable, Sendable {
         case sessionExpired(selectedDate: LocalDiaryDate)
         case openSettings
+        case foodLogged(FoodLog, presentation: FoodLogPresentation)
     }
 
     @Dependency(\.uuid) var uuid
@@ -146,15 +146,16 @@ public struct DiaryTab {
 
         case let .path(.element(id, action)):
             switch action {
-            case let .addFood(.delegate(.selectedFood(foodID, date, slot, _))):
-                state.path.append(.foodDetail(FoodShow.State(
+            case let .addFood(.delegate(.selectedFood(foodID, date, slot, _, lookupNote))):
+                state.sheet = .foodLog(FoodLogCreate.State(
                     foodID: foodID,
                     date: date,
                     slot: slot,
                     generation: state.sessionGeneration,
                     accountID: state.accountID,
                     presentationID: uuid(),
-                )))
+                    lookupNote: lookupNote,
+                ))
             case let .addFood(.delegate(.selectedMeal(mealID, date, slot, quantity, _))):
                 return .send(.openMeals(
                     date: date,
@@ -169,15 +170,9 @@ public struct DiaryTab {
                     logs: logs,
                 )))
             case .addFood(.delegate(.sessionExpired)),
-                 .foodDetail(.delegate(.sessionExpired)),
                  .logEditor(.delegate(.sessionExpired)),
                  .nutrition(.delegate(.sessionExpired)):
                 return .send(.delegate(.sessionExpired(selectedDate: selected)))
-            case let .foodDetail(.delegate(.logged(date, _, _, _))):
-                return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
-                    generation: state.sessionGeneration,
-                    invalidating: date,
-                )))
             case let .logEditor(.delegate(.saved(_, logID, date, log, notice, _))):
                 state.path.pop(from: id)
                 return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
@@ -208,6 +203,17 @@ public struct DiaryTab {
             case .meals(.delegate(.close)):
                 state.sheet = nil
             case .meals(.delegate(.sessionExpired)):
+                state.sheet = nil
+                return .send(.delegate(.sessionExpired(selectedDate: selected)))
+            case let .foodLog(.delegate(.logged(_, _, generation, submission))):
+                state.sheet = nil
+                state.path = StackState()
+                let delivery = DiaryMutationDelivery(generation: generation, logs: [submission.log])
+                return .concatenate(
+                    .send(.applyAuthoritativeMutation(delivery)),
+                    .send(.delegate(.foodLogged(submission.log, presentation: .diaryAddFood))),
+                )
+            case .foodLog(.delegate(.sessionExpired)):
                 state.sheet = nil
                 return .send(.delegate(.sessionExpired(selectedDate: selected)))
             default:
@@ -294,8 +300,6 @@ public extension DiaryTab {
                         },
                         scopeOptions: FoodSearch.Content.contextualScopes,
                     )
-                case let .foodDetail(foodStore):
-                    FoodShow.Content(store: foodStore)
                 case let .logEditor(editorStore):
                     FoodLogEntry.Content(store: editorStore)
                 case let .nutrition(nutritionStore):
