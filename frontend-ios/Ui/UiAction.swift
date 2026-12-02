@@ -6,7 +6,6 @@ struct UiAction {
         case prominent
         case bordered
         case borderless
-        case plain
     }
 
     let title: String
@@ -45,7 +44,6 @@ struct UiActionButton: View {
         case .prominent: button.buttonStyle(.borderedProminent)
         case .bordered: button.buttonStyle(.bordered)
         case .borderless: button.buttonStyle(.borderless)
-        case .plain: button.buttonStyle(.plain)
         }
     }
 }

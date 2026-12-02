@@ -14,10 +14,8 @@ struct Notice: View {
     let font: Font
     let messageIdentifier: String?
     let action: UiAction?
+    /// Rendered as an "xmark" icon button; its title is the VoiceOver label.
     let dismiss: UiAction?
-    /// `true`: dismiss is an "xmark" icon (title becomes its VoiceOver label).
-    /// `false`: dismiss is a text button.
-    let dismissAsIcon: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -29,7 +27,6 @@ struct Notice: View {
         messageIdentifier: String? = nil,
         action: UiAction? = nil,
         dismiss: UiAction? = nil,
-        dismissAsIcon: Bool = true,
     ) {
         self.message = message
         self.tone = tone
@@ -38,7 +35,6 @@ struct Notice: View {
         self.messageIdentifier = messageIdentifier
         self.action = action
         self.dismiss = dismiss
-        self.dismissAsIcon = dismissAsIcon
     }
 
     var body: some View {
@@ -78,23 +74,18 @@ struct Notice: View {
         .accessibilityIdentifier(ifPresent: messageIdentifier)
     }
 
-    @ViewBuilder
     private func dismissButton(_ dismiss: UiAction) -> some View {
-        if dismissAsIcon {
-            Button {
-                dismiss.perform()
-            } label: {
-                Image(systemName: "xmark")
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(dismiss.isDisabled)
-            .accessibilityLabel(dismiss.title)
-            .accessibilityIdentifier(ifPresent: dismiss.identifier)
-        } else {
-            UiActionButton(action: dismiss)
+        Button {
+            dismiss.perform()
+        } label: {
+            Image(systemName: "xmark")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .disabled(dismiss.isDisabled)
+        .accessibilityLabel(dismiss.title)
+        .accessibilityIdentifier(ifPresent: dismiss.identifier)
     }
 
     private var defaultImage: String {

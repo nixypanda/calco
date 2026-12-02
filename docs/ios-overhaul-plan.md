@@ -1,6 +1,6 @@
 # iOS Overhaul Plan
 
-Status: Phases 0–2.5 and Phase 2.6 A–C done. Covers
+Status: Phases 0–3 done (including Phase 2.6 A–C). Covers
 `frontend-ios/` UX, UI and code quality.
 
 This plan comes from reading the source on `feature/native-calco-ios`
@@ -475,6 +475,42 @@ actually reused:
 - `NutritionSummaryRow`.
 
 Move every screen over to these and delete the per-screen copies.
+
+Detailed plan, decisions and the per-site ledger:
+[ios-phase3-plan.md](ios-phase3-plan.md).
+
+Done (`54b73c80`, `6d8a3838`, `6d8f2540`, `46489245`, `c3db45b9` and the
+step 6 commit):
+
+- `Ui/` is a synchronized group in the app target only. It holds
+  `ContentState` (loading, failed with retry, empty), `Notice` (inline status
+  with an optional action and dismiss), `PinnedActionBar`/`PinnedActionLabel`,
+  `MacroBarStyle`, `NutritionSummaryRow` and the shared `UiAction` button model.
+  It has no localization keys, TCA or domain types.
+- Diary, Diary Settings, the log editor, Food Search, Food detail, the shared
+  log form, the Library forms, the assistant, Meals (list, detail, log sheet,
+  editor), API keys, Nutrition Details and the login error all use these
+  primitives. `ContentUnavailableView`, `noticeRow` and
+  `BriefCapsuleProgressStyle` no longer appear outside `Ui/`.
+- Errors show a red warning icon next to readable text instead of plain red
+  text. Diary carbs are green and fat orange, per `docs/ios-design.md`. Meal
+  quick-add failures no longer show a success checkmark.
+- No reducer, state, action, API, navigation or localization-key changes.
+  Every accessibility identifier stays on the same kind of element. The dead
+  `BarcodeScan.Content` view was removed.
+- `scripts/test_design_system.py` guards it: no `ContentUnavailableView` in
+  screens, retired helpers stay deleted, an exact allowlist for direct status
+  colours, each primitive used by at least two screens, `Ui/` stays generic,
+  and the group is app-only. Each rule was checked by a mutation that made it
+  fail.
+- Deferred, each to its first real user: `MacroSummary` and the toast host
+  (Undo) go to Phase 4; skeleton loading goes to Phase 5; pinning FoodShow Log
+  goes to Phase 4 and pinning the pushed editors' Save to Phase 6. Root states
+  (session restore, admin-unsupported, startup configuration error) and the
+  Nutrition report's data-status colours stay as they are.
+- Each step passed its review, a 221-test unit run with 0 warnings, and its
+  focused UI journeys on iPhone 13 mini and iPad mini (A17 Pro). Final
+  verification is recorded below against the final revision.
 
 ### Phase 4: Logging flow
 

@@ -3,7 +3,7 @@ import SwiftUI
 /// A capsule progress bar for calorie and macro progress.
 struct MacroBarStyle: ProgressViewStyle {
     let color: Color
-    var height: CGFloat = 7
+    let height: CGFloat
 
     func makeBody(configuration: Configuration) -> some View {
         GeometryReader { proxy in
