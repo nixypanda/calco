@@ -754,21 +754,21 @@ public extension SettingsApiKeys {
             List {
                 if let notice = store.listNotice {
                     Section {
-                        Text(notice)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("settings.apiKeys.notice")
+                        Notice(
+                            message: notice,
+                            tone: .error,
+                            messageIdentifier: "settings.apiKeys.notice",
+                        )
                     }
                 }
 
                 if let message = store.revokeErrorMessage {
                     Section {
-                        Text(message)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("settings.apiKeys.revoke.error")
+                        Notice(
+                            message: message,
+                            tone: .error,
+                            messageIdentifier: "settings.apiKeys.revoke.error",
+                        )
                     }
                 }
 
@@ -776,14 +776,12 @@ public extension SettingsApiKeys {
 
                 Section {
                     if store.hasReachedActiveKeyLimit {
-                        Label(
-                            String(localized: "apiKeys.limit.message"),
+                        Notice(
+                            message: String(localized: "apiKeys.limit.message"),
+                            tone: .warning,
                             systemImage: "exclamationmark.circle",
+                            messageIdentifier: "settings.apiKeys.limit",
                         )
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("settings.apiKeys.limit")
                     }
 
                     Text(String(localized: "apiKeys.description"))
@@ -798,28 +796,21 @@ public extension SettingsApiKeys {
         private var keysSection: some View {
             Section {
                 switch store.listPhase {
-                case .idle:
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(String(localized: "apiKeys.loading"))
-                            .foregroundStyle(.secondary)
-                    }
-                    .accessibilityIdentifier("settings.apiKeys.loading")
-
-                case .loading:
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(String(localized: "apiKeys.loading"))
-                            .foregroundStyle(.secondary)
-                    }
+                case .idle, .loading:
+                    ContentState(
+                        kind: .loading(message: String(localized: "apiKeys.loading")),
+                        placement: .row,
+                    )
                     .accessibilityIdentifier("settings.apiKeys.loading")
 
                 case let .failed(message):
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(message)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("settings.apiKeys.error")
+                        Notice(
+                            message: message,
+                            tone: .error,
+                            font: .body,
+                            messageIdentifier: "settings.apiKeys.error",
+                        )
                         Button(String(localized: "diary.common.retry")) {
                             store.send(.refresh)
                         }
@@ -829,14 +820,12 @@ public extension SettingsApiKeys {
 
                 case let .loaded(keys), let .refreshing(previous: keys):
                     if keys.isEmpty {
-                        ContentUnavailableView {
-                            Label(
-                                String(localized: "apiKeys.empty.title"),
-                                systemImage: "key",
-                            )
-                        } description: {
-                            Text(String(localized: "apiKeys.empty.message"))
-                        }
+                        ContentState(kind: .empty(
+                            title: String(localized: "apiKeys.empty.title"),
+                            message: String(localized: "apiKeys.empty.message"),
+                            systemImage: "key",
+                            action: nil,
+                        ))
                         .accessibilityIdentifier("settings.apiKeys.empty")
                     } else {
                         ForEach(keys) { key in
@@ -846,12 +835,11 @@ public extension SettingsApiKeys {
                 }
 
                 if store.listPhase.isRefreshing {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text(String(localized: "apiKeys.refreshing"))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
+                    ContentState(
+                        kind: .loading(message: String(localized: "apiKeys.refreshing")),
+                        placement: .row,
+                    )
+                    .font(.footnote)
                     .accessibilityIdentifier("settings.apiKeys.refreshing")
                 }
             } header: {
@@ -893,12 +881,12 @@ public extension SettingsApiKeys {
                 }
 
                 if key.isExpired(at: store.now) {
-                    Label(
-                        String(localized: "apiKeys.expired"),
+                    Notice(
+                        message: String(localized: "apiKeys.expired"),
+                        tone: .error,
                         systemImage: "clock.badge.exclamationmark",
+                        font: .caption.weight(.semibold),
                     )
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.red)
                 }
 
                 HStack(spacing: 10) {
@@ -1025,11 +1013,11 @@ public extension SettingsApiKeys {
                         .accessibilityIdentifier("settings.apiKeys.create.name")
 
                     if let message = store.nameValidationMessage {
-                        Text(message)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("settings.apiKeys.create.nameError")
+                        Notice(
+                            message: message,
+                            tone: .error,
+                            messageIdentifier: "settings.apiKeys.create.nameError",
+                        )
                     }
                 } header: {
                     Text(String(localized: "apiKeys.create.details"))
@@ -1076,11 +1064,11 @@ public extension SettingsApiKeys {
 
                 if let message = store.createErrorMessage {
                     Section {
-                        Text(message)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("settings.apiKeys.create.error")
+                        Notice(
+                            message: message,
+                            tone: .error,
+                            messageIdentifier: "settings.apiKeys.create.error",
+                        )
                     }
                 }
 
@@ -1099,11 +1087,11 @@ public extension SettingsApiKeys {
                             .fixedSize(horizontal: false, vertical: true)
 
                         if store.uncertainMetadataRefreshFailed {
-                            Text(String(localized: "apiKeys.create.uncertain.refreshFailed"))
-                                .font(.footnote)
-                                .foregroundStyle(.red)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("settings.apiKeys.create.uncertain.refreshError")
+                            Notice(
+                                message: String(localized: "apiKeys.create.uncertain.refreshFailed"),
+                                tone: .error,
+                                messageIdentifier: "settings.apiKeys.create.uncertain.refreshError",
+                            )
                         }
 
                         Button(String(localized: "apiKeys.create.refresh")) {
@@ -1134,33 +1122,23 @@ public extension SettingsApiKeys {
         }
 
         private var createSubmitBar: some View {
-            VStack(alignment: .leading, spacing: 8) {
+            PinnedActionBar {
                 Button {
                     isNameFocused = false
                     store.send(.submitCreate)
                 } label: {
-                    HStack(spacing: 8) {
-                        if store.createState == .submitting {
-                            ProgressView().accessibilityHidden(true)
-                        }
-                        Text(
-                            store.createState == .submitting
-                                ? String(localized: "apiKeys.create.submitting")
-                                : String(localized: "apiKeys.create.submit"),
-                        )
-                        .frame(maxWidth: .infinity)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Rectangle())
+                    PinnedActionLabel(
+                        title: store.createState == .submitting
+                            ? String(localized: "apiKeys.create.submitting")
+                            : String(localized: "apiKeys.create.submit"),
+                        isBusy: store.createState == .submitting,
+                    )
                 }
                 .buttonStyle(.borderedProminent)
                 .frame(maxWidth: .infinity)
                 .disabled(store.isCreateSubmitDisabled)
                 .accessibilityIdentifier("settings.apiKeys.create.submitBottom")
             }
-            .padding(.horizontal)
-            .padding(.vertical, 10)
-            .background(.bar)
         }
 
         private var submittingOverlay: some View {
@@ -1199,14 +1177,13 @@ public extension SettingsApiKeys {
         private func secretReveal(_ created: CreatedAPIKey) -> some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Label(
-                        String(localized: "apiKeys.secret.warning"),
+                    Notice(
+                        message: String(localized: "apiKeys.secret.warning"),
+                        tone: .warning,
                         systemImage: "exclamationmark.triangle.fill",
+                        font: .subheadline.weight(.semibold),
+                        messageIdentifier: "settings.apiKeys.secret.warning",
                     )
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("settings.apiKeys.secret.warning")
 
                     if store.isSecretRevealed {
                         Text(created.secret.value)
@@ -1256,19 +1233,18 @@ public extension SettingsApiKeys {
                         switch store.copyState {
                         case .idle: EmptyView()
                         case .copied:
-                            Label(
-                                String(localized: "apiKeys.secret.copied"),
-                                systemImage: "checkmark.circle.fill",
+                            Notice(
+                                message: String(localized: "apiKeys.secret.copied"),
+                                tone: .success,
+                                font: .footnote.weight(.semibold),
+                                messageIdentifier: "settings.apiKeys.secret.copied",
                             )
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.green)
-                            .accessibilityIdentifier("settings.apiKeys.secret.copied")
                         case .failed:
-                            Text(String(localized: "apiKeys.secret.copyFailed"))
-                                .font(.footnote)
-                                .foregroundStyle(.red)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("settings.apiKeys.secret.copyError")
+                            Notice(
+                                message: String(localized: "apiKeys.secret.copyFailed"),
+                                tone: .error,
+                                messageIdentifier: "settings.apiKeys.secret.copyError",
+                            )
                         }
                     }
 

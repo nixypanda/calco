@@ -294,44 +294,33 @@ public extension NutritionDetails {
         }
 
         private var loadingView: some View {
-            VStack(spacing: 12) {
-                ProgressView()
-                Text(NutritionDetailsCopy.loading)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 48)
-            .accessibilityIdentifier("nutrition.loading")
+            ContentState(kind: .loading(message: NutritionDetailsCopy.loading))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 48)
+                .accessibilityIdentifier("nutrition.loading")
         }
 
         private func failureView(_ message: String) -> some View {
-            VStack(spacing: 16) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.largeTitle)
-                    .foregroundStyle(.secondary)
-                Text(message)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.red)
-                Button(NutritionDetailsCopy.retry) {
-                    store.send(.retry)
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("nutrition.retry")
-            }
+            ContentState(kind: .failed(
+                message: message,
+                retry: UiAction(
+                    NutritionDetailsCopy.retry,
+                    identifier: "nutrition.retry",
+                    prominence: .prominent,
+                ) { store.send(.retry) },
+            ))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 36)
             .accessibilityIdentifier("nutrition.error")
         }
 
         private var sessionExpiredView: some View {
-            ContentUnavailableView {
-                Label(
-                    NutritionDetailsCopy.sessionExpiredTitle,
-                    systemImage: "person.crop.circle.badge.exclamationmark",
-                )
-            } description: {
-                Text(NutritionDetailsCopy.sessionExpiredMessage)
-            }
+            ContentState(kind: .empty(
+                title: NutritionDetailsCopy.sessionExpiredTitle,
+                message: NutritionDetailsCopy.sessionExpiredMessage,
+                systemImage: "person.crop.circle.badge.exclamationmark",
+                action: nil,
+            ))
             .accessibilityIdentifier("nutrition.sessionExpired")
         }
     }

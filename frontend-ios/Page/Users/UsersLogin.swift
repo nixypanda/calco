@@ -283,9 +283,11 @@ extension UsersLogin {
                         )
                     } footer: {
                         if let message = failureMessage {
-                            Text(message)
-                                .foregroundStyle(.red)
-                                .accessibilityIdentifier("auth.login.error")
+                            Notice(
+                                message: message,
+                                tone: .error,
+                                messageIdentifier: "auth.login.error",
+                            )
                         }
                     }
 
