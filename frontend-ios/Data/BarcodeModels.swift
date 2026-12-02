@@ -87,32 +87,4 @@ public enum BarcodeServiceError: Error, Equatable, Sendable {
             return ""
         }
     }
-
-    public var canRetry: Bool {
-        switch self {
-        case .invalidBarcode, .unauthorized, .cancelled:
-            false
-        case .notFound:
-            true
-        case .upstreamUnavailable, .upstreamInvalidResponse, .rateLimited,
-             .networkUnavailable, .timedOut, .server, .invalidResponse:
-            true
-        }
-    }
-}
-
-public struct BarcodeCustomFoodDraft: Equatable, Sendable {
-    public let barcode: String
-
-    public init(barcode: String) {
-        self.barcode = barcode
-    }
-
-    public var basicHandoff: AssistantFoodDraft {
-        AssistantFoodDraft(
-            purpose: .customFood,
-            name: "",
-            barcode: barcode,
-        )
-    }
 }

@@ -38,7 +38,6 @@ public struct FoodAssistant {
     @ObservableState
     public struct State: Equatable {
         public let purpose: AssistantDraftPurpose
-        public let initialBarcode: String?
         public let sessionGeneration: UInt64
 
         public var status: Status
@@ -52,7 +51,6 @@ public struct FoodAssistant {
 
         public init(
             purpose: AssistantDraftPurpose,
-            initialBarcode: String? = nil,
             sessionGeneration: UInt64,
             status: Status = .idle,
             request: Request = .idle,
@@ -64,7 +62,6 @@ public struct FoodAssistant {
             nextMessageID: Int = 0,
         ) {
             self.purpose = purpose
-            self.initialBarcode = initialBarcode
             self.sessionGeneration = sessionGeneration
             self.status = status
             self.request = request
@@ -612,7 +609,6 @@ public struct FoodAssistant {
                     draft: payload,
                     suggestedLog: suggestedLog,
                     warnings: warnings,
-                    barcode: state.purpose == .customFood ? state.initialBarcode : nil,
                 )
                 appendAssistant(assistantMessage, state: &state)
                 state.draft = .ready(reviewed, accepted: false)
@@ -846,24 +842,6 @@ public extension FoodAssistant {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("assistant.intro")
 
-                            if let barcode = store.initialBarcode,
-                               store.purpose == .customFood
-                            {
-                                Label {
-                                    Text(
-                                        String(
-                                            format: String(localized: "assistant.barcodeNote"),
-                                            barcode,
-                                        ),
-                                    )
-                                    .font(.caption)
-                                } icon: {
-                                    Image(systemName: "barcode")
-                                }
-                                .foregroundStyle(.secondary)
-                                .accessibilityIdentifier("assistant.barcodeNote")
-                            }
-
                             transcript
                             draftReview
                             requestFailure
@@ -990,12 +968,6 @@ public extension FoodAssistant {
                             labeledValue(
                                 String(localized: "assistant.draft.brand"),
                                 brand,
-                            )
-                        }
-                        if let barcode = draft.barcode {
-                            labeledValue(
-                                String(localized: "assistant.draft.barcode"),
-                                barcode,
                             )
                         }
                         if !draft.categories.isEmpty {

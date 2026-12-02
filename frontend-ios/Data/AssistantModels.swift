@@ -289,7 +289,6 @@ enum AssistantDraftValidationError: Error, Equatable, Sendable {
     case invalidDefaultPortion
     case missingSuggestedLog
     case invalidSuggestedLog
-    case invalidBarcode
 
     var message: String {
         switch self {
@@ -313,7 +312,6 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
     public let assistantMessage: String
     public let name: String
     public let brand: String?
-    public let barcode: String?
     public let categories: [String]
     public let defaultQuantity: String?
     public let defaultUnit: String?
@@ -328,13 +326,11 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
         draft: AssistantFoodDraftPayload,
         suggestedLog: AssistantSuggestedLog?,
         warnings: [String],
-        barcode: String? = nil,
     ) throws {
         self.purpose = purpose
         self.assistantMessage = assistantMessage
         name = try Self.validatedName(draft.name)
         brand = try Self.validatedBrand(draft.brand)
-        self.barcode = try Self.validatedBarcode(barcode)
         categories = try Self.validatedCategories(draft.categories)
         nutrientsPer100g = try Self.validatedNutrients(draft.nutrients)
         servings = try Self.validatedServings(draft.servings)
@@ -424,14 +420,6 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
         }
         guard brand.count <= 200 else { throw AssistantDraftValidationError.invalidBrand }
         return brand
-    }
-
-    private static func validatedBarcode(_ raw: String?) throws -> String? {
-        guard let raw, !raw.isEmpty else { return nil }
-        guard case let .success(barcode) = BarcodeValidation.validated(raw) else {
-            throw AssistantDraftValidationError.invalidBarcode
-        }
-        return barcode
     }
 
     private static func validatedCategories(_ raw: [String]) throws -> [String] {

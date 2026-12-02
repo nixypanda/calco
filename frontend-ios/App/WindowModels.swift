@@ -152,28 +152,3 @@ public enum AssistantDraftPurpose: String, Codable, Equatable, Sendable {
     case customFood = "custom_food"
     case adHocLog = "ad_hoc_log"
 }
-
-public struct AssistantFoodDraft: Equatable, Sendable {
-    public let purpose: AssistantDraftPurpose
-    public let name: String
-    public let brand: String?
-    public let barcode: String?
-    public let quantity: NutritionQuantity?
-    public let nutrients: [NutrientAmountValue]
-
-    public init(
-        purpose: AssistantDraftPurpose,
-        name: String,
-        brand: String? = nil,
-        barcode: String? = nil,
-        quantity: NutritionQuantity? = nil,
-        nutrients: [NutrientAmountValue] = [],
-    ) {
-        self.purpose = purpose
-        self.name = name
-        self.brand = brand
-        self.barcode = barcode
-        self.quantity = quantity
-        self.nutrients = nutrients
-    }
-}

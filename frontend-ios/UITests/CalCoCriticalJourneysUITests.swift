@@ -1122,10 +1122,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         captureVisual("search-logging-context")
 
         let created = try logRecentAppleUsing50gShortcut()
-        XCTAssertTrue(
-            app.staticTexts["toast.message"].label.localizedCaseInsensitiveContains("Logged Native QA Apple"),
-            "The explicit recent log did not show its toast.",
-        )
         XCTAssertFalse(
             app.descendants(matching: .any)["search.loggingContext"].exists,
             "Successful Add Food did not return to the Diary root.",
@@ -1484,8 +1480,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Selecting a recent or shortcut must not create a row before Log.")
         try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field").tap()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists })
+        let toast = app.staticTexts["toast.message"]
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            self.app.staticTexts["toast.message"].label.localizedCaseInsensitiveContains("Logged Native QA Apple")
+            toast.exists && toast.label.localizedCaseInsensitiveContains("Logged Native QA Apple")
         }, "The successful recent log did not show its toast.")
 
         XCTAssertTrue(waitForFixtureState {
@@ -4937,7 +4934,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "The initial recents list is missing Native QA Apple.")
         let recentLabel = recent.label
         XCTAssertTrue(recentLabel.localizedCaseInsensitiveContains("Native QA Apple"))
-        XCTAssertTrue(recentLabel.localizedCaseInsensitiveContains("Native QA"))
+        let labelWithoutName = recentLabel.replacingOccurrences(
+            of: "Native QA Apple",
+            with: "",
+            options: .caseInsensitive,
+        )
+        XCTAssertTrue(labelWithoutName.localizedCaseInsensitiveContains("Native QA"),
+                      "The recent row did not announce a brand separate from the product name: \(recentLabel)")
         XCTAssertTrue(recentLabel.localizedCaseInsensitiveContains("100 g"))
         let historicalDay = Self.isoDay(historicalDayDate(fromFixtureToday: baseline.today))
         XCTAssertTrue(recentLabel.contains(historicalDay),
@@ -4966,11 +4969,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try selectSearchScope("History")
         let historyField = try focusSearchField()
         historyField.typeText("apple")
-        try submitNativeSearch()
         let result = app.buttons["search.result.qa-apple"]
-        XCTAssertTrue(result.waitForExistence(timeout: Timeout.long),
-                      "The Native QA Apple catalog result is missing.")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { result.exists && result.isHittable },
+                      "The debounced Native QA Apple catalog result is not reachable.")
         captureVisual("search-results")
+        XCTAssertTrue(app.keyboards.firstMatch.exists,
+                      "The catalog Cancel journey must start with the Search keyboard active.")
         result.tap()
 
         let foodLogSheet = app.descendants(matching: .any)["foodLog.sheet"]
@@ -5031,55 +5035,99 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Reviewing and canceling the catalog portion sheet created another row.")
     }
 
-    func testSearchTypedUnknownBarcodeUsesNativeField() throws {
+    private func submitBarcode(_ code: String) throws {
+        let field = try focusSearchField()
+        if let prior = field.value as? String, !prior.isEmpty,
+           prior.allSatisfy({ $0.isASCII && $0.isNumber })
+        {
+            let clear = field.buttons["Clear text"]
+            if clear.exists, clear.isHittable {
+                clear.tap()
+            } else {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: prior.count))
+            }
+        }
+        field.typeText(code)
+        XCTAssertEqual(searchField().value as? String, code, "The native field changed the barcode.")
+        try submitNativeSearch()
+    }
+
+    func testSearchBarcodeFoundOpensPortionAndUnknownOffersAdHocActions() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
-        let baseline = try fixtureState()
-        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
-        XCTAssertTrue(searchField().waitForExistence(timeout: Timeout.normal),
-                      "The native Search drawer is not visible.")
+        let baseline = try mockCounts()
+        func assertNoWrites() throws {
+            let current = try mockCounts()
+            XCTAssertEqual(current.logAttempts, baseline.logAttempts)
+            XCTAssertEqual(current.logCount, baseline.logCount)
+            XCTAssertEqual(Set(current.logs.map(\.id)), Set(baseline.logs.map(\.id)))
+            XCTAssertEqual(current.foodCreates, baseline.foodCreates)
+        }
+        XCTAssertTrue(tapTab("Search"))
+        try selectSearchScope("Barcode")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.searchField().placeholderValue == "Enter barcode" || self.searchField().label == "Enter barcode"
+        })
+        try submitBarcode("0123456789012")
 
-        _ = try focusSearchField()
-        try selectSearchScope("History")
-        let catalogField = try focusSearchField()
-        catalogField.typeText("apple")
-        try submitNativeSearch()
-        XCTAssertTrue(app.buttons["search.result.qa-apple"].waitForExistence(timeout: Timeout.long),
-                      "The catalog buffer could not be seeded before Barcode.")
+        let sheet = app.descendants(matching: .any)["foodLog.sheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long), "The hit should open the portion sheet directly.")
+        let note = app.descendants(matching: .any)["foodLog.lookupNote"]
+        XCTAssertTrue(note.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(note.label, "Imported from Open Food Facts")
+        XCTAssertTrue(app.navigationBars["Native QA Apple"].exists)
+        let amount = app.textFields["foodDetail.amount.field"]
+        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long))
+        XCTAssertEqual(amount.value as? String, "100")
+        let unit = app.buttons["foodDetail.unit.picker"]
+        XCTAssertTrue((unit.label + " " + (unit.value as? String ?? "")).contains("Gram"))
+        XCTAssertNotNil(scrollToElement(
+            "foodDetail.liveNutrition.energy", marker: "foodDetail.amount.field", direction: .upward,
+        ))
+        for (macro, expected) in [("energy", "100"), ("protein", "1"), ("carbs", "20"), ("fat", "0.5")] {
+            let value = app.staticTexts["foodDetail.liveNutrition.\(macro)"]
+            XCTAssertTrue(value.exists)
+            let label = value.label
+            let number = try XCTUnwrap(label.range(of: #"[0-9]+(?:[.,][0-9]+)?"#, options: .regularExpression))
+            XCTAssertEqual(
+                label[number].replacingOccurrences(of: ",", with: "."),
+                expected,
+                "Unexpected \(macro): \(label)",
+            )
+        }
+        try assertNoWrites()
+        try tapFanoutButton("foodLog.cancel")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists })
+        XCTAssertEqual(searchField().value as? String, "0123456789012")
+        try assertNoWrites()
 
         try selectSearchScope("Barcode")
-        let barcodeField = try focusSearchField()
-        let barcodePrompt = barcodeField.label + " " + (barcodeField.placeholderValue ?? "")
-        XCTAssertTrue(barcodePrompt.localizedCaseInsensitiveContains("barcode"),
-                      "The native search prompt did not change for Barcode: \(barcodePrompt)")
-        XCTAssertNotEqual(barcodeField.value as? String, "apple",
-                          "Switching to Barcode copied the catalog query into its input.")
-        barcodeField.typeText("0012345")
-        XCTAssertEqual(barcodeField.value as? String, "0012345", "Leading zeros were stripped.")
-        try submitNativeSearch()
-        XCTAssertTrue(app.descendants(matching: .any)["search.barcode.notFound"]
-            .waitForExistence(timeout: Timeout.long),
-            "The unknown barcode did not show the retained 404 not-found state.")
-        XCTAssertTrue(app.buttons["search.barcode.create"].exists,
-                      "The legacy not-found create route disappeared before Step 4.\n\(app.debugDescription)")
+        try submitBarcode("0012345")
+        let noFood = app.staticTexts["search.barcode.notFound"]
+        XCTAssertTrue(noFood.waitForExistence(timeout: Timeout.long))
+        XCTAssertEqual(noFood.label, "No food found for that barcode.")
+        let assistant = app.buttons["search.barcode.createWithAI"]
+        let manual = app.buttons["search.barcode.enterManually"]
+        XCTAssertTrue(assistant.exists && manual.exists)
+        XCTAssertEqual(assistant.label, "Create with AI")
+        XCTAssertEqual(manual.label, "Enter manually")
         captureVisual("search-barcode-not-found")
+        try assertNoWrites()
+        XCTAssertFalse(sheet.exists)
 
-        try selectSearchScope("History")
-        XCTAssertEqual(searchField().value as? String, "apple",
-                       "Returning to History did not restore its catalog query.")
-        XCTAssertTrue(app.buttons["search.result.qa-apple"].waitForExistence(timeout: Timeout.long),
-                      "Returning to History did not restore catalog results.")
-        try selectSearchScope("Barcode")
-        XCTAssertEqual(searchField().value as? String, "0012345",
-                       "Returning to Barcode did not restore its leading-zero input.")
-        XCTAssertTrue(app.descendants(matching: .any)["search.barcode.notFound"].exists,
-                      "Returning to Barcode lost the 404 state.")
-
-        let final = try fixtureState()
-        XCTAssertEqual(final.logPostAttempts, baseline.logPostAttempts,
-                       "An unknown barcode lookup must not write a log.")
-        XCTAssertEqual(final.logCount, baseline.logCount,
-                       "An unknown barcode lookup must not change the fixture logs.")
+        try dismissSearchKeyboardIfNeeded(contentMarker: "search.barcode.notFound")
+        try revealFanoutControl("search.barcode.enterManually", marker: "search.barcode.notFound").tap()
+        let adHoc = app.descendants(matching: .any)["library.adHoc"]
+        XCTAssertTrue(adHoc.waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(app.navigationBars["Ad-Hoc Food"].exists)
+        XCTAssertTrue(app.textFields["Food name"].waitForExistence(timeout: Timeout.long))
+        XCTAssertFalse(app.buttons["Mode"].exists)
+        XCTAssertFalse(app.buttons["Save and Log"].exists)
+        try tapFanoutButton("library.adHoc.cancel")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !adHoc.exists })
+        XCTAssertEqual(searchField().value as? String, "0012345")
+        XCTAssertTrue(noFood.exists && assistant.exists && manual.exists)
+        try assertNoWrites()
     }
 
     func testAPIKeySecretSceneAndDiscardGuards() throws {

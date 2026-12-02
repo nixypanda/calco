@@ -485,20 +485,157 @@ final class SearchTabTests: XCTestCase {
         }
     }
 
-    func testBarcodeFoodCreationSheetFinishesAndDismisses() async {
-        let store = makeStore()
-        await store.send(.search(.delegate(.createCustomFoodDraft(
-            barcode: "0123456789012",
-            date: date,
-            mealSlot: nil,
-            generation: 7,
-        )))) {
+    private func barcodeSearch() -> FoodSearch.State {
+        var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
+        search.catalog.phase = .idle(query: "oats", scope: .barcode, results: [])
+        return search
+    }
+
+    func testFoundBarcodeSelectsProductAndPresentsFoodLogWithLookupNote() async throws {
+        let hit = try barcodeLookupFixture()
+        let code = "0123456789012"
+        let store = makeStore(search: barcodeSearch())
+        store.dependencies.barcodeClient = BarcodeClient { barcode in
+            XCTAssertEqual(barcode, code)
+            return hit
+        }
+        store.dependencies.foodLogCreateClient.createLog = { _, _ in
+            XCTFail("Lookup and Cancel must not write a log")
+            throw CancellationError()
+        }
+        await store.send(.search(.queryChanged(code))) {
+            $0.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+        }
+        await store.send(.search(.searchSubmitted)) {
+            $0.search.barcode = .init(
+                barcodeInput: code, lookup: .lookingUp(requestID: UUID(0), barcode: code), sessionGeneration: 7,
+            )
+        }
+        await store.receive(\.search.barcode.lookupResponse) {
+            $0.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "qa-apple", date: self.date, slot: .dinner, generation: 7,
+                accountID: "acct-1", presentationID: UUID(1), lookupNote: "Imported from Open Food Facts",
+            ))
+        }
+        await store.send(.sheet(.dismiss)) { $0.sheet = nil }
+        await store.send(.search(.barcode(.lookupResponse(requestID: UUID(0), barcode: code, .success(hit)))))
+        XCTAssertEqual(store.state.search.catalog.query, "oats")
+        XCTAssertEqual(store.state.search.catalog.scope, .barcode)
+        XCTAssertEqual(store.state.search.barcode.barcodeInput, code)
+    }
+
+    func testNotFoundBarcodeOffersAdHocAIAndManualEntries() async {
+        let code = "0012345"
+        let store = makeStore(search: barcodeSearch())
+        let lookups = LockIsolated<[String]>([])
+        store.dependencies.barcodeClient = BarcodeClient { barcode in
+            lookups.withValue { $0.append(barcode) }
+            throw BarcodeServiceError.notFound(barcode: barcode)
+        }
+        await store.send(.search(.queryChanged(code))) {
+            $0.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+        }
+        await store.send(.search(.searchSubmitted)) {
+            $0.search.barcode = .init(
+                barcodeInput: code, lookup: .lookingUp(requestID: UUID(0), barcode: code), sessionGeneration: 7,
+            )
+        }
+        await store.receive(\.search.barcode.lookupResponse) {
+            $0.search.barcode = .init(barcodeInput: code, lookup: .notFound(barcode: code), sessionGeneration: 7)
+        }
+        let context = LibraryLogContext(date: date, mealSlot: .dinner)
+        let assistant = CustomFoodCreate.State(
+            entry: .assistant(purpose: .adHocLog), accountID: "acct-1", generation: 7,
+            today: today, logContext: context, presentationID: UUID(1),
+        )
+        await store.send(.search(.barcode(.createWithAI))) { $0.sheet = .foodCreation(assistant) }
+        await store.send(.search(.barcode(.enterManually)))
+        await store.send(.sheet(.dismiss)) { $0.sheet = nil }
+        let manual = CustomFoodCreate.State(
+            entry: .adHocLog, accountID: "acct-1", generation: 7,
+            today: today, logContext: context, presentationID: UUID(2),
+        )
+        await store.send(.search(.barcode(.enterManually))) { $0.sheet = .foodCreation(manual) }
+        XCTAssertEqual(lookups.value, [code])
+    }
+
+    func testUnauthorizedBarcodeAdHocWriteClosesSheetAndExpiresSession() async throws {
+        let search = barcodeSearch()
+        let date = date
+        var manual = CustomFoodCreate.State(
+            entry: .adHocLog, accountID: "acct-1", generation: 7,
+            today: today, logContext: .init(date: date, mealSlot: .dinner), presentationID: UUID(0),
+        )
+        manual.adHoc?.submissionState = .submitting
+        manual.adHoc?.activeWriteRequestID = UUID(2)
+        manual.adHoc?.activeWriteGeneration = 7
+        manual.adHoc?.activeWriteAccountID = "acct-1"
+        let context = try XCTUnwrap(manual.adHoc).requestContext
+        var state = SearchTab.State(sessionGeneration: 7, accountID: "acct-1", today: today, search: search)
+        state.sheet = .foodCreation(manual)
+        let store = TestStore(initialState: state) { SearchTab() }
+        await store.send(.sheet(.presented(.foodCreation(.adHoc(.adHocCompleted(
+            requestID: UUID(2), context: context, generation: 7, intentID: "log-only",
+            date: date, slot: .dinner, drafts: [], result: .failure(.unauthorized),
+        )))))) {
+            manual.adHoc?.activeWriteRequestID = nil
+            manual.adHoc?.submissionState = .failed(message: String(localized: "foodDetail.error.sessionExpired"))
+            manual.adHoc?.isAwaitingSessionExpiryDelivery = true
+            $0.sheet = .foodCreation(manual)
+        }
+        await store.receive { action in
+            guard case .sheet(.presented(.foodCreation(.adHoc(.delegate(.sessionExpired(generation: 7)))))) = action
+            else { return false }
+            return true
+        }
+        let expiry = CustomFoodCreate.Delegate.sessionExpired(generation: 7)
+        await store.receive { action in
+            guard case let .sheet(.presented(.foodCreation(.delegate(delegate)))) = action else { return false }
+            return delegate == expiry
+        } assert: { $0.sheet = nil }
+        await store.receive(\.delegate, .sessionExpired)
+    }
+
+    func testChangingBarcodeContextCancelsLookupAndRejectsOldHit() async throws {
+        let hit = try barcodeLookupFixture()
+        let clock = TestClock()
+        let code = "0123456789012"
+        let today = today
+        let store = makeStore(search: barcodeSearch())
+        store.dependencies.barcodeClient = BarcodeClient { _ in
+            try await clock.sleep(for: .seconds(50))
+            return hit
+        }
+        await store.send(.search(.queryChanged(code))) {
+            $0.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+        }
+        await store.send(.search(.searchSubmitted)) {
+            $0.search.barcode = .init(
+                barcodeInput: code, lookup: .lookingUp(requestID: UUID(0), barcode: code), sessionGeneration: 7,
+            )
+        }
+        await store.send(.search(.updateContext(date: today, mealSlot: .lunch))) {
+            $0.search.catalog.originDate = today
+            $0.search.catalog.originMealSlot = .lunch
+            $0.search.history.contextDate = today
+            $0.search.history.contextMealSlot = .lunch
+            $0.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+        }
+        await store.send(.search(.barcode(.lookupResponse(requestID: UUID(0), barcode: code, .success(hit)))))
+        XCTAssertNil(store.state.sheet)
+        XCTAssertEqual(store.state.search.barcode.barcodeInput, code)
+        await store.finish()
+    }
+
+    func testBarcodeManualCreationForwardsLogThenFinishesAndDismisses() async {
+        var search = barcodeSearch()
+        search.barcode = .init(barcodeInput: "0012345", lookup: .notFound(barcode: "0012345"), sessionGeneration: 7)
+        let store = makeStore(search: search)
+        await store.send(.search(.barcode(.enterManually))) {
             $0.sheet = .foodCreation(CustomFoodCreate.State(
-                entry: .assistant(purpose: .customFood, barcode: "0123456789012"),
-                accountID: "acct-1",
-                generation: 7,
-                today: self.today,
-                logContext: LibraryLogContext(date: self.date, mealSlot: nil),
+                entry: .adHocLog, accountID: "acct-1", generation: 7,
+                today: self.today, logContext: LibraryLogContext(date: self.date, mealSlot: .dinner),
                 presentationID: UUID(0),
             ))
         }

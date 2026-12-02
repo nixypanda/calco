@@ -226,11 +226,11 @@ public struct FoodSearchHistory: Sendable {
             case .loading, .loaded:
                 return .none
             case .idle, .failed:
-                return loadRecents(&state, force: false)
+                return loadRecents(&state)
             }
 
         case .refreshRecents:
-            return loadRecents(&state, force: true)
+            return loadRecents(&state)
 
         case let .recentsResponse(requestID, contextDate, contextMealSlot, result):
             guard case let .loading(currentRequestID, currentDate, currentSlot, priorItems) = state.recents,
@@ -405,7 +405,7 @@ public struct FoodSearchHistory: Sendable {
         }
     }
 
-    private func loadRecents(_ state: inout State, force _: Bool) -> Effect<Action> {
+    private func loadRecents(_ state: inout State) -> Effect<Action> {
         let requestID = uuid()
         let contextDate = state.contextDate
         let contextMealSlot = state.contextMealSlot

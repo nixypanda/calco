@@ -2501,16 +2501,6 @@
         }
       }
     },
-    "search.barcode.create" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create custom food"
-          }
-        }
-      }
-    },
     "search.barcode.title" : {
       "localizations" : {
         "en" : {
@@ -2526,7 +2516,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter barcode"
+            "value" : "Enter a barcode to look up a food."
           }
         }
       }
@@ -2537,46 +2527,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Look up"
-          }
-        }
-      }
-    },
-    "search.barcode.notFound" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No food matched this barcode."
-          }
-        }
-      }
-    },
-    "search.barcode.notFoundTitle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not found"
-          }
-        }
-      }
-    },
-    "search.barcode.origin.local" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Found in your foods"
-          }
-        }
-      }
-    },
-    "search.barcode.origin.openFoodFacts" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Imported from Open Food Facts"
           }
         }
       }
@@ -2701,16 +2651,6 @@
         }
       }
     },
-    "assistant.barcodeNote" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Barcode %@ will be kept with this custom-food draft."
-          }
-        }
-      }
-    },
     "assistant.cancel" : {
       "localizations" : {
         "en" : {
@@ -2767,16 +2707,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ask for changes"
-          }
-        }
-      }
-    },
-    "assistant.draft.barcode" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Barcode"
           }
         }
       }
@@ -3211,12 +3141,142 @@
         }
       }
     },
+    "barcode.camera.denied" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera access is off. Turn it on in Settings or enter the barcode."
+          }
+        }
+      }
+    },
+    "barcode.camera.failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't start the barcode scanner. Try again or enter the barcode."
+          }
+        }
+      }
+    },
+    "barcode.camera.guide" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Center the barcode on the guide."
+          }
+        }
+      }
+    },
+    "barcode.camera.openSettings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings"
+          }
+        }
+      }
+    },
+    "barcode.camera.preview" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Barcode camera preview"
+          }
+        }
+      }
+    },
+    "barcode.camera.restricted" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera access is restricted. Enter the barcode instead."
+          }
+        }
+      }
+    },
+    "barcode.camera.starting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting camera…"
+          }
+        }
+      }
+    },
+    "barcode.camera.unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The camera is unavailable right now. Try again or enter the barcode."
+          }
+        }
+      }
+    },
+    "barcode.camera.unsupported" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera scanning isn't available on this device. Enter the barcode instead."
+          }
+        }
+      }
+    },
+    "barcode.notFound.adHoc.description" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log a one-off food without saving it to your foods."
+          }
+        }
+      }
+    },
+    "barcode.notFound.adHoc.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create an ad-hoc food log"
+          }
+        }
+      }
+    },
+    "barcode.notFound.enterManually" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter manually"
+          }
+        }
+      }
+    },
+    "barcode.scan" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan"
+          }
+        }
+      }
+    },
     "barcode.cancel" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cancel"
+            "value" : "Cancel scanning"
           }
         }
       }
@@ -3271,16 +3331,6 @@
         }
       }
     },
-    "barcode.error.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't look up this barcode"
-          }
-        }
-      }
-    },
     "barcode.error.upstream" : {
       "localizations" : {
         "en" : {
@@ -3296,17 +3346,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Barcode number"
-          }
-        }
-      }
-    },
-    "barcode.intro" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter the number printed under the barcode. Leading zeros are kept."
+            "value" : "Enter barcode"
           }
         }
       }
@@ -3341,46 +3381,6 @@
         }
       }
     },
-    "barcode.lengthHint" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use 4 to 24 digits."
-          }
-        }
-      }
-    },
-    "barcode.loading" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Looking up barcode…"
-          }
-        }
-      }
-    },
-    "barcode.lookup" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Look up"
-          }
-        }
-      }
-    },
-    "barcode.notFound.create" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create a custom food draft"
-          }
-        }
-      }
-    },
     "barcode.notFound.message" : {
       "localizations" : {
         "en" : {
@@ -3396,7 +3396,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No food found"
+            "value" : "No food found for that barcode."
           }
         }
       }
@@ -3437,56 +3437,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Protein"
-          }
-        }
-      }
-    },
-    "barcode.result.log" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log this food"
-          }
-        }
-      }
-    },
-    "barcode.result.origin.local" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Found in CalCo"
-          }
-        }
-      }
-    },
-    "barcode.result.origin.openFoodFacts" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Imported from Open Food Facts"
-          }
-        }
-      }
-    },
-    "barcode.retry" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retry"
-          }
-        }
-      }
-    },
-    "barcode.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Barcode lookup"
           }
         }
       }
@@ -5919,16 +5869,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The suggested portion unit cannot be converted safely. Review the portion and weight before logging."
-          }
-        }
-      }
-    },
-    "library.assistant.barcodeNotPersisted" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Barcode %@ is shown for reference only; this server does not store barcodes for custom foods."
           }
         }
       }

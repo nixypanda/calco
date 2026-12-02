@@ -574,6 +574,7 @@ final class FoodSearchQueryTests: XCTestCase {
         XCTAssertTrue(catalogCalls.value.isEmpty)
 
         await store.send(.scopeChanged(.history)) {
+            $0.barcode = BarcodeScan.State(barcodeInput: "0012345", sessionGeneration: generation)
             $0.catalog.phase = .loading(
                 requestID: UUID(1),
                 query: "oats",
@@ -631,6 +632,15 @@ final class FoodSearchQueryTests: XCTestCase {
         await store.send(.queryChanged("")) {
             $0.catalog.phase = .idle(query: "", scope: .history, results: [])
             $0.history.categoryLookup = .idle
+            $0.history.recents = .loading(
+                requestID: UUID(3),
+                contextDate: date,
+                contextMealSlot: .breakfast,
+                priorItems: [],
+            )
+        }
+        await store.receive(\.history.recentsResponse) {
+            $0.history.recents = .loaded(requestID: UUID(3), contextDate: date, contextMealSlot: .breakfast, items: [])
         }
         XCTAssertEqual(store.state.barcode.barcodeInput, "0012345")
         await store.send(.scopeChanged(.barcode)) {
@@ -638,6 +648,72 @@ final class FoodSearchQueryTests: XCTestCase {
         }
         XCTAssertEqual(store.state.barcode.barcodeInput, "0012345")
         XCTAssertEqual(barcodeCalls.value, ["0012345"])
+        await store.finish()
+    }
+
+    func testClearingHistoryQueryLoadsRecentsForContextChangedInCustomScope() async {
+        let date = date
+        let nextDate = nextDate
+        var initial = FoodSearch.State(date: date, mealSlot: .breakfast, generation: generation)
+        initial.catalog.phase = .idle(query: "oats", scope: .custom, results: [])
+        initial.history.recents = .loaded(
+            requestID: UUID(99),
+            contextDate: date,
+            contextMealSlot: .breakfast,
+            items: [],
+        )
+        let calls = LockIsolated<[LocalDiaryDate]>([])
+        let store = TestStore(initialState: initial) {
+            FoodSearch()
+        } withDependencies: {
+            $0.uuid = .incrementing
+            $0.continuousClock = TestClock()
+            $0.foodSearchClient = FoodSearchClient { _, _ in [] }
+            $0.searchHistoryClient = SearchHistoryClient(
+                recentItems: { from, through, slot in
+                    XCTAssertEqual(from, nextDate.addingDays(-30))
+                    XCTAssertEqual(through, nextDate)
+                    XCTAssertEqual(slot, .dinner)
+                    calls.withValue { $0.append(through) }
+                    return []
+                },
+                categorySuggestions: { _, _ in [] },
+            )
+        }
+
+        await store.send(.updateContext(date: nextDate, mealSlot: .dinner)) {
+            $0.catalog.originDate = nextDate
+            $0.catalog.originMealSlot = .dinner
+            $0.history.contextDate = nextDate
+            $0.history.contextMealSlot = .dinner
+            $0.history.recents = .idle
+        }
+        await store.send(.scopeChanged(.history)) {
+            $0.catalog.phase = .loading(requestID: UUID(0), query: "oats", scope: .history, previousResults: [])
+            $0.history.categoryLookup = .debouncing(requestID: UUID(1), query: "oats", visibleSuggestions: [])
+        }
+        await store.receive(\.catalog.resultReceived) {
+            $0.catalog.phase = .loaded(requestID: UUID(0), query: "oats", scope: .history, results: [])
+        }
+        XCTAssertTrue(calls.value.isEmpty)
+
+        await store.send(.queryChanged(" ")) {
+            $0.catalog.phase = .idle(query: " ", scope: .history, results: [])
+            $0.history.categoryLookup = .idle
+            $0.history.recents = .loading(
+                requestID: UUID(2),
+                contextDate: nextDate,
+                contextMealSlot: .dinner,
+                priorItems: [],
+            )
+        }
+        await store.receive(\.history.recentsResponse) {
+            $0.history.recents = .loaded(requestID: UUID(2), contextDate: nextDate, contextMealSlot: .dinner, items: [])
+        }
+        await store.send(.queryChanged("")) {
+            $0.catalog.phase = .idle(query: "", scope: .history, results: [])
+        }
+        XCTAssertEqual(calls.value, [nextDate])
         await store.finish()
     }
 

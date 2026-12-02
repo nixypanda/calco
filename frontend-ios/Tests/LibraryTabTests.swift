@@ -59,11 +59,11 @@ final class LibraryTabTests: XCTestCase {
 
     func testSavedFoodForwardsToLibraryAndOnlyFinishedDismissesSheet() async {
         let store = makeStore()
-        await store.send(.library(.openCreation(entry: .barcode("123"))))
+        await store.send(.library(.openCreation(entry: .editor)))
         await store.receive(
             \.library,
             .delegate(.openCreation(
-                entry: .barcode("123"),
+                entry: .editor,
                 date: date,
                 slot: nil,
                 generation: 7,
@@ -71,7 +71,7 @@ final class LibraryTabTests: XCTestCase {
             )),
         ) {
             $0.sheet = .foodCreation(CustomFoodCreate.State(
-                entry: .barcode("123"),
+                entry: .editor,
                 accountID: "acct-1",
                 generation: 7,
                 today: self.date,
@@ -157,21 +157,15 @@ final class LibraryTabTests: XCTestCase {
             generation: 7,
             presentationID: presentationID,
         )))) {
-            var creation = CustomFoodCreate.State(
-                entry: .barcode(""),
+            $0.sheet = .foodCreation(CustomFoodCreate.State(
+                entry: .editor,
                 accountID: "acct-1",
                 generation: 7,
                 today: self.date,
                 logContext: LibraryLogContext(date: self.date, mealSlot: .dinner),
                 presentationID: presentationID,
-            )
-            creation.editor = FoodEditor.State(
-                mode: .edit(id: "food-1"),
-                accountID: "acct-1",
-                generation: 7,
-                presentationID: presentationID,
-            )
-            $0.sheet = .foodCreation(creation)
+                editorMode: .edit(id: "food-1"),
+            ))
         }
     }
 }

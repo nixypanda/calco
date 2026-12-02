@@ -156,8 +156,9 @@ public struct WindowRoot {
         case let .selectTab(tab):
             guard tab != state.selectedTab else { return .none }
             let leavingAccount = state.selectedTab == .account && tab != .account
+            let stop = stopDepartingBarcode(&state)
             state.selectedTab = tab
-            var effects: [Effect<Action>] = []
+            var effects: [Effect<Action>] = [stop]
             if leavingAccount {
                 effects.append(.send(.settingsTab(.clearAPIKeyClipboard)))
             }
@@ -203,8 +204,9 @@ public struct WindowRoot {
         case .diaryTab(.delegate(.openSettings)):
             SettingsTab.clearAPIKeyClipboards(&state.settingsTab)
             state.settingsTab.path = StackState()
+            let stop = stopDepartingBarcode(&state)
             state.selectedTab = .account
-            return .none
+            return stop
 
         case let .searchTab(.delegate(.diaryMutated(delivery))),
              let .libraryTab(.delegate(.diaryMutated(delivery))):
@@ -369,6 +371,14 @@ public struct WindowRoot {
 
         case .diaryTab, .searchTab, .libraryTab, .settingsTab, .delegate:
             return .none
+        }
+    }
+
+    private func stopDepartingBarcode(_ state: inout State) -> Effect<Action> {
+        switch state.selectedTab {
+        case .diary: DiaryTab.stopBarcodeWork(&state.diaryTab).map { .diaryTab($0) }
+        case .search: SearchTab.stopBarcodeWork(&state.searchTab).map { .searchTab($0) }
+        case .library, .account: .none
         }
     }
 

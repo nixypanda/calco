@@ -16,17 +16,14 @@ public struct FoodEditor {
         public let sessionGeneration: UInt64
         public let presentationID: UUID
         public let initialAssistantDraft: AssistantReviewedDraft?
-        public let initialBarcode: String?
 
         public var loadPhase: LibraryLoadState = .loading
         public var isSaving = false
         public var submitError: String?
         public var savedFoodID: String?
-        public var barcodeNotice: String?
         public var isDirty = false
         public var hasAttemptedSubmit = false
         public var hasAppliedInitialAssistantDraft = false
-        public var hasAppliedInitialBarcode = false
         public var loadRequestID: UUID?
         public var saveRequestID: UUID?
 
@@ -44,14 +41,12 @@ public struct FoodEditor {
             generation: UInt64,
             presentationID: UUID = UUID(),
             assistantDraft: AssistantReviewedDraft? = nil,
-            initialBarcode: String? = nil,
         ) {
             self.mode = mode
             self.accountID = accountID
             sessionGeneration = generation
             self.presentationID = presentationID
             initialAssistantDraft = assistantDraft
-            self.initialBarcode = initialBarcode
         }
 
         public var foodID: String? {
@@ -244,15 +239,6 @@ public struct FoodEditor {
                         if !applyAssistantDraft(draft, state: &state) {
                             state.submitError = String(localized: "library.assistant.prefillFailed")
                         }
-                    } else if state.mode.isCreate,
-                              let barcode = state.initialBarcode,
-                              !state.hasAppliedInitialBarcode
-                    {
-                        state.hasAppliedInitialBarcode = true
-                        state.barcodeNotice = String(
-                            format: String(localized: "library.assistant.barcodeNotPersisted"),
-                            barcode,
-                        )
                     }
 
                 case let .failure(failure):
@@ -392,8 +378,7 @@ public struct FoodEditor {
         }
     }
 
-    /// Applies a fully typed reviewed assistant draft. Barcodes are review-only:
-    /// the server does not persist them for custom foods.
+    /// Applies a fully typed reviewed assistant draft.
     @discardableResult
     private func applyAssistantDraft(
         _ draft: AssistantReviewedDraft,
@@ -425,9 +410,6 @@ public struct FoodEditor {
             definitions: state.nutrientEditor.definitions,
             initial: nutrients,
         )
-        state.barcodeNotice = draft.barcode.map {
-            String(format: String(localized: "library.assistant.barcodeNotPersisted"), $0)
-        }
         state.isDirty = true
         return true
     }
@@ -568,13 +550,6 @@ public extension FoodEditor {
                 onAddOptional: { store.send(.nutrientAdded(code: $0)) },
                 onRemove: { store.send(.nutrientRemoved(code: $0)) },
             )
-
-            if let notice = store.barcodeNotice {
-                Section {
-                    Text(notice).foregroundStyle(.secondary)
-                }
-                .accessibilityIdentifier("library.editor.barcodeNotice")
-            }
 
             Section {
                 if let error = store.submitError {

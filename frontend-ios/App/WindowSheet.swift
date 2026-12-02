@@ -25,6 +25,8 @@ extension WindowSheet {
                 NavigationStack {
                     CustomFoodCreate.Content(store: foodCreationStore)
                 }
+                // A nested review's dismissal modifier cannot lock its presenting sheet.
+                .interactiveDismissDisabled(foodCreationStore.isSheetDismissalLocked)
             }
         }
     }

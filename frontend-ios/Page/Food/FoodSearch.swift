@@ -1,6 +1,7 @@
 import ComposableArchitecture
 import Foundation
 import SwiftUI
+import UIKit
 
 protocol FoodSearchActionHandling<State, Action>: Reducer {
     func handle(_ state: inout State, action: Action) -> Effect<Action>
@@ -54,8 +55,6 @@ public struct FoodSearch {
         case categorySuggestionSelected(CategorySuggestion)
         case selectRecent(item: RecentLogItem)
         case selectCatalogResult(id: String)
-        case selectBarcodeProduct
-        case createBarcodeDraft
         case catalog(FoodSearchQuery.Action)
         case history(FoodSearchHistory.Action)
         case barcode(BarcodeScan.Action)
@@ -79,12 +78,8 @@ public struct FoodSearch {
             quantity: NutritionQuantity,
             generation: UInt64,
         )
-        case createCustomFoodDraft(
-            barcode: String,
-            date: LocalDiaryDate,
-            mealSlot: MealSlot?,
-            generation: UInt64,
-        )
+        case createAdHocWithAI(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
+        case enterAdHocManually(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
         case sessionExpired(generation: UInt64)
     }
 
@@ -120,12 +115,6 @@ public struct FoodSearch {
 
             case let .selectCatalogResult(id):
                 selectCatalogResult(&state, id: id)
-
-            case .selectBarcodeProduct:
-                selectBarcodeProduct(&state)
-
-            case .createBarcodeDraft:
-                createBarcodeDraft(&state)
 
             case let .catalog(childAction):
                 handleCatalogAction(&state, action: childAction)
@@ -167,7 +156,19 @@ public struct FoodSearch {
             reducer: historyReducer,
             map: { .history($0) },
         )
-        return .merge(catalogEffect, categoriesEffect)
+        guard state.catalog.scope == .all || state.catalog.scope == .history,
+              query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return .merge(catalogEffect, categoriesEffect)
+        }
+        let recentsEffect = run(
+            &state,
+            child: \.history,
+            action: .loadRecents,
+            reducer: historyReducer,
+            map: { .history($0) },
+        )
+        return .merge(catalogEffect, categoriesEffect, recentsEffect)
     }
 
     private func searchSubmitted(_ state: inout State) -> Effect<Action> {
@@ -215,7 +216,7 @@ public struct FoodSearch {
                 run(
                     &state,
                     child: \.barcode,
-                    action: .cancelLookup,
+                    action: .scopeLeft,
                     reducer: barcodeReducer,
                     map: { .barcode($0) },
                 ),
@@ -280,7 +281,7 @@ public struct FoodSearch {
             return .none
         }
 
-        var effects: [Effect<Action>] = []
+        var effects: [Effect<Action>] = [Self.stopBarcodeWork(&state)]
 
         effects.append(
             run(
@@ -391,61 +392,6 @@ public struct FoodSearch {
         }
     }
 
-    private func selectBarcodeProduct(_ state: inout State) -> Effect<Action> {
-        let date = state.originDate
-        let mealSlot = state.originMealSlot
-        let generation = state.sessionGeneration
-        return run(
-            &state,
-            child: \.barcode,
-            action: .foundProductSelected,
-            reducer: barcodeReducer,
-            map: { .barcode($0) },
-        )
-        .map { action in
-            guard case let .barcode(.delegate(.selectedProduct(lookup, delegateGeneration))) = action,
-                  delegateGeneration == generation
-            else {
-                return action
-            }
-            return .delegate(.selectedFood(
-                id: lookup.product.id,
-                date: date,
-                mealSlot: mealSlot,
-                generation: delegateGeneration,
-                initialQuantity: nil,
-                shortcuts: [],
-                lookupNote: lookup.lookup.note,
-            ))
-        }
-    }
-
-    private func createBarcodeDraft(_ state: inout State) -> Effect<Action> {
-        let date = state.originDate
-        let mealSlot = state.originMealSlot
-        let generation = state.sessionGeneration
-        return run(
-            &state,
-            child: \.barcode,
-            action: .createCustomFoodDraftSelected,
-            reducer: barcodeReducer,
-            map: { .barcode($0) },
-        )
-        .map { action in
-            guard case let .barcode(.delegate(.createCustomFoodDraft(draft, delegateGeneration))) = action,
-                  delegateGeneration == generation
-            else {
-                return action
-            }
-            return .delegate(.createCustomFoodDraft(
-                barcode: draft.barcode,
-                date: date,
-                mealSlot: mealSlot,
-                generation: delegateGeneration,
-            ))
-        }
-    }
-
     private func selectRecent(
         _ state: inout State,
         item: RecentLogItem,
@@ -536,47 +482,46 @@ public struct FoodSearch {
         _ state: inout State,
         action: BarcodeScan.Action,
     ) -> Effect<Action> {
-        let effect = run(
-            &state,
-            child: \.barcode,
-            action: action,
-            reducer: barcodeReducer,
-            map: { .barcode($0) },
-        )
+        if case let .delegate(.sessionExpired(_, generation)) = action {
+            guard generation == state.sessionGeneration else { return .none }
+            return .send(.delegate(.sessionExpired(generation: generation)))
+        }
+        guard state.catalog.scope == .barcode else { return .none }
+        return run(&state, child: \.barcode, action: action, reducer: barcodeReducer, map: { .barcode($0) })
+    }
 
-        guard case let .delegate(delegate) = action else { return effect }
+    static func stopBarcodeWork(_ state: inout State) -> Effect<Action> {
+        BarcodeScan().stopWork(&state.barcode).map { .barcode($0) }
+    }
 
-        switch delegate {
-        case let .selectedProduct(lookup, generation):
-            guard generation == state.sessionGeneration else { return effect }
-            return .merge(
-                effect,
-                .send(.delegate(.selectedFood(
-                    id: lookup.product.id,
-                    date: state.originDate,
-                    mealSlot: state.originMealSlot,
-                    generation: generation,
-                    initialQuantity: nil,
-                    shortcuts: [],
-                    lookupNote: lookup.lookup.note,
-                ))),
+    /// Called by the hosting tab after this reducer, in the same reducer turn.
+    /// The accepted request token never outlives its originating context.
+    static func takeBarcodeRoute(_ state: inout State, action: Action) -> Delegate? {
+        guard state.catalog.scope == .barcode,
+              case let .barcode(action) = action else { return nil }
+        let date = state.originDate
+        let slot = state.originMealSlot
+        let generation = state.sessionGeneration
+        switch action {
+        case let .lookupResponse(id, _, .success(lookup)):
+            guard state.barcode.consumeHit(requestID: id) else { return nil }
+            return .selectedFood(
+                id: lookup.product.id,
+                date: date,
+                mealSlot: slot,
+                generation: generation,
+                initialQuantity: nil,
+                shortcuts: [],
+                lookupNote: lookup.lookup.note,
             )
-
-        case let .createCustomFoodDraft(draft, generation):
-            guard generation == state.sessionGeneration else { return effect }
-            return .merge(
-                effect,
-                .send(.delegate(.createCustomFoodDraft(
-                    barcode: draft.barcode,
-                    date: state.originDate,
-                    mealSlot: state.originMealSlot,
-                    generation: generation,
-                ))),
-            )
-
-        case let .sessionExpired(_, generation):
-            guard generation == state.sessionGeneration else { return effect }
-            return .merge(effect, .send(.delegate(.sessionExpired(generation: generation))))
+        case .createWithAI:
+            guard case .notFound = state.barcode.lookup else { return nil }
+            return .createAdHocWithAI(date: date, mealSlot: slot, generation: generation)
+        case .enterManually:
+            guard case .notFound = state.barcode.lookup else { return nil }
+            return .enterAdHocManually(date: date, mealSlot: slot, generation: generation)
+        default:
+            return nil
         }
     }
 
@@ -594,16 +539,21 @@ public struct FoodSearch {
 public extension FoodSearch {
     struct Content: View {
         private let store: StoreOf<FoodSearch>
+        @Environment(\.scenePhase) private var scenePhase
+        @Environment(\.openURL) private var openURL
         @FocusState private var searchIsFocused: Bool
+        private let onStopBarcode: ((UUID) -> Void)?
         private let onOpenMeals: (() -> Void)?
         private let scopes = SearchScopeOption.allCases
 
         public init(
             store: StoreOf<FoodSearch>,
             onOpenMeals: (() -> Void)? = nil,
+            onStopBarcode: ((UUID) -> Void)? = nil,
         ) {
             self.store = store
             self.onOpenMeals = onOpenMeals
+            self.onStopBarcode = onStopBarcode
         }
 
         private var catalog: FoodSearchQuery.State {
@@ -645,7 +595,7 @@ public extension FoodSearch {
 
         private var searchPrompt: Text {
             if catalog.scope == .barcode {
-                Text("search.barcode.prompt")
+                Text("barcode.field")
             } else {
                 Text("search.prompt")
             }
@@ -663,9 +613,6 @@ public extension FoodSearch {
                     loggingContext
                     if !history.visibleCategorySuggestions.isEmpty {
                         categorySuggestions
-                    }
-                    if catalog.scope == .barcode {
-                        barcodeLookupButton
                     }
                     searchProgressRow
                     content
@@ -687,6 +634,12 @@ public extension FoodSearch {
             .searchFocused($searchIsFocused)
             .onSubmit(of: .search) { store.send(.searchSubmitted) }
             .task { store.send(.appeared) }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background {
+                    stopBarcode(.backgrounded)
+                }
+            }
+            .onDisappear { stopBarcode(.disappeared) }
             .toolbar {
                 if let onOpenMeals {
                     ToolbarItem(placement: .automatic) {
@@ -698,6 +651,15 @@ public extension FoodSearch {
                         .accessibilityIdentifier("search.openMeals")
                     }
                 }
+            }
+        }
+
+        private func stopBarcode(_ action: BarcodeScan.Action) {
+            guard let id = barcodeChild.activeWorkID else { return }
+            if let onStopBarcode {
+                onStopBarcode(id)
+            } else {
+                store.send(.barcode(action))
             }
         }
 
@@ -735,20 +697,12 @@ public extension FoodSearch {
         }
 
         private var barcodeLookupButton: some View {
-            Button {
+            barcodeButton(String(localized: "search.barcode.lookup"), identifier: "search.barcode.lookupButton") {
                 searchIsFocused = false
                 store.send(.searchSubmitted)
-            } label: {
-                Text("search.barcode.lookup")
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
             }
             .buttonStyle(.borderedProminent)
             .disabled(barcodeChild.barcodeInput.isEmpty || barcodeChild.isBusy)
-            .accessibilityIdentifier("search.barcode.lookupButton")
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal)
-            .padding(.top, 8)
         }
 
         private var categorySuggestions: some View {
@@ -919,104 +873,139 @@ public extension FoodSearch {
             }
         }
 
-        @ViewBuilder
         private var barcodeContent: some View {
-            switch barcodeChild.lookup {
-            case .idle:
-                ContentState(kind: .empty(
-                    title: String(localized: "search.barcode.title"),
-                    message: String(localized: "search.barcode.prompt"),
-                    systemImage: "barcode",
-                    action: nil,
-                ))
-                .accessibilityIdentifier("search.barcode.idle")
-            case let .invalid(error):
-                barcodeErrorView(message: error.message, canRetry: false)
-            case .lookingUp:
-                loadingView(identifier: "search.barcode.loading")
-            case let .found(lookup):
-                Button {
+            VStack(alignment: .leading, spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack { barcodeControls }
+                    VStack(alignment: .leading) { barcodeControls }
+                }
+                cameraContent
+                barcodeLookupContent
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+        }
+
+        @ViewBuilder
+        private var barcodeControls: some View {
+            if barcodeChild.isScanning {
+                barcodeButton(String(localized: "barcode.cancel"), identifier: "search.barcode.cancelButton") {
+                    store.send(.barcode(.cancelScan))
+                }
+                .buttonStyle(.bordered)
+            } else {
+                barcodeButton(String(localized: "barcode.scan"), identifier: "search.barcode.scanButton") {
                     searchIsFocused = false
-                    store.send(.selectBarcodeProduct)
-                } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(lookup.product.name)
-                            .font(.body)
-                            .foregroundStyle(.primary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let brand = lookup.product.brand, !brand.isEmpty {
-                            Text(brand)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(barcodeOriginText(lookup.lookup))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let barcode = lookup.product.barcode {
-                            Text(barcode)
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.tertiary)
+                    store.send(.barcode(.scanTapped))
+                }
+                .buttonStyle(.bordered)
+            }
+            barcodeLookupButton
+        }
+
+        @ViewBuilder
+        private var cameraContent: some View {
+            switch barcodeChild.camera {
+            case .idle:
+                EmptyView()
+            case .preparing:
+                HStack {
+                    ProgressView()
+                    Text("barcode.camera.starting")
+                }
+            case let .active(id):
+                BarcodeCameraView(
+                    hint: String(localized: "barcode.camera.guide"),
+                    accessibilityLabel: String(localized: "barcode.camera.preview"),
+                    onDetected: { store.send(.barcode(.detected($0, sessionID: id))) },
+                    onFailure: { store.send(.barcode(.cameraFailed($0, sessionID: id))) },
+                )
+                .framedPreview
+                .id(id)
+            case let .failed(problem):
+                Notice(message: cameraMessage(problem), tone: .info, messageIdentifier: "search.barcode.cameraMessage")
+                if problem == .denied {
+                    barcodeButton(
+                        String(localized: "barcode.camera.openSettings"),
+                        identifier: "search.barcode.openSettings",
+                    ) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .padding(.horizontal)
-                    .padding(.vertical, 8)
+                    .buttonStyle(.bordered)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("search.barcode.result")
-            case .notFound:
-                VStack(spacing: 16) {
+            }
+        }
+
+        private func cameraMessage(_ problem: BarcodeScan.CameraProblem) -> String {
+            switch problem {
+            case .unsupported: String(localized: "barcode.camera.unsupported")
+            case .unavailable, .scanner(.becameUnavailable): String(localized: "barcode.camera.unavailable")
+            case .denied: String(localized: "barcode.camera.denied")
+            case .restricted: String(localized: "barcode.camera.restricted")
+            case .scanner(.couldNotStart): String(localized: "barcode.camera.failed")
+            }
+        }
+
+        @ViewBuilder
+        private var barcodeLookupContent: some View {
+            switch barcodeChild.lookup {
+            case .idle:
+                if !barcodeChild.isScanning {
                     ContentState(kind: .empty(
-                        title: String(localized: "search.barcode.notFoundTitle"),
-                        message: String(localized: "search.barcode.notFound"),
+                        title: String(localized: "search.barcode.title"),
+                        message: String(localized: "search.barcode.prompt"),
                         systemImage: "barcode",
                         action: nil,
                     ))
-                    Button {
-                        createBarcodeCustomFood()
-                    } label: {
-                        Label(
-                            String(localized: "search.barcode.create"),
-                            systemImage: "square.and.pencil",
-                        )
+                    .accessibilityIdentifier("search.barcode.idle")
+                }
+            case let .invalid(error):
+                barcodeErrorView(message: error.message)
+            case .lookingUp, .opening:
+                loadingView(identifier: "search.barcode.loading")
+            case .notFound:
+                Text("barcode.notFound.title")
+                    .font(.headline)
+                    .accessibilityIdentifier("search.barcode.notFound")
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("barcode.notFound.adHoc.title").font(.subheadline.weight(.semibold))
+                    Text("barcode.notFound.adHoc.description").foregroundStyle(.secondary)
+                    barcodeButton(String(localized: "library.createWithAI"),
+                                  identifier: "search.barcode.createWithAI")
+                    {
+                        searchIsFocused = false
+                        store.send(.barcode(.createWithAI))
                     }
                     .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("search.barcode.create")
+                    barcodeButton(
+                        String(localized: "barcode.notFound.enterManually"),
+                        identifier: "search.barcode.enterManually",
+                    ) {
+                        searchIsFocused = false
+                        store.send(.barcode(.enterManually))
+                    }
+                    .buttonStyle(.bordered)
                 }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("search.barcode.notFound")
             case let .failed(_, error):
-                barcodeErrorView(message: error.message, canRetry: error.canRetry)
+                barcodeErrorView(message: error.message)
             }
         }
 
-        private func barcodeErrorView(message: String, canRetry: Bool) -> some View {
-            let retry: UiAction? = if canRetry {
-                UiAction(
-                    String(localized: "search.retry"),
-                    identifier: "search.retry",
-                    prominence: .prominent,
-                ) { store.send(.barcode(.retrySubmitted)) }
-            } else {
-                nil
+        private func barcodeButton(_ title: String, identifier: String, action: @escaping () -> Void) -> some View {
+            Button(action: action) {
+                Text(title)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            return ContentState(kind: .failed(message: message, retry: retry))
+            .accessibilityIdentifier(identifier)
+        }
+
+        private func barcodeErrorView(message: String) -> some View {
+            ContentState(kind: .failed(message: message, retry: nil))
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding()
                 .accessibilityIdentifier("search.error")
-        }
-
-        private func createBarcodeCustomFood() {
-            store.send(.createBarcodeDraft)
-        }
-
-        private func barcodeOriginText(_ meta: BarcodeLookupMeta) -> String {
-            switch meta.origin {
-            case .local: String(localized: "search.barcode.origin.local")
-            case .openFoodFacts: meta.note ?? String(localized: "search.barcode.origin.openFoodFacts")
-            }
         }
 
         private var idleView: some View {

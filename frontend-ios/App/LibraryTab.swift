@@ -69,21 +69,15 @@ public struct LibraryTab {
     private func core(state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case let .library(.delegate(.openEditor(mode, date, slot, generation, presentationID))):
-            var foodCreation = CustomFoodCreate.State(
-                entry: .barcode(""),
+            state.sheet = .foodCreation(CustomFoodCreate.State(
+                entry: .editor,
                 accountID: state.accountID,
                 generation: generation,
                 today: state.today,
                 logContext: LibraryLogContext(date: date, mealSlot: slot),
                 presentationID: presentationID,
-            )
-            foodCreation.editor = FoodEditor.State(
-                mode: mode,
-                accountID: state.accountID,
-                generation: generation,
-                presentationID: presentationID,
-            )
-            state.sheet = .foodCreation(foodCreation)
+                editorMode: mode,
+            ))
             return .none
 
         case let .library(.delegate(.openCreation(entry, date, slot, generation, presentationID))):

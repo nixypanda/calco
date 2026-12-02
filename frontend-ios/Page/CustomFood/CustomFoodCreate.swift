@@ -3,8 +3,9 @@ import Foundation
 import SwiftUI
 
 public enum FoodCreationEntry: Equatable, Sendable {
-    case assistant(purpose: AssistantDraftPurpose, barcode: String?)
-    case barcode(String)
+    case assistant(purpose: AssistantDraftPurpose)
+    case adHocLog
+    case editor
 }
 
 @Reducer
@@ -24,6 +25,11 @@ public struct CustomFoodCreate {
         public var acceptedDraft: AssistantReviewedDraft?
         public var isReviewPresented = false
 
+        var isSheetDismissalLocked: Bool {
+            guard let adHoc else { return false }
+            return adHoc.isWriteDeliveryLocked || (entry == .adHocLog && adHoc.hasUnsavedChanges)
+        }
+
         public init(
             entry: FoodCreationEntry,
             accountID: String,
@@ -31,6 +37,7 @@ public struct CustomFoodCreate {
             today: LocalDiaryDate,
             logContext: LibraryLogContext,
             presentationID: UUID = UUID(),
+            editorMode: CustomFoodEditorMode = .create,
         ) {
             self.entry = entry
             self.accountID = accountID
@@ -40,21 +47,28 @@ public struct CustomFoodCreate {
             self.presentationID = presentationID
 
             switch entry {
-            case let .assistant(purpose, barcode):
+            case let .assistant(purpose):
                 assistant = FoodAssistantCreation.State(
                     assistant: FoodAssistant.State(
                         purpose: purpose,
-                        initialBarcode: barcode,
                         sessionGeneration: generation,
                     ),
                 )
-            case let .barcode(barcode):
+            case .adHocLog:
+                adHoc = FoodLogCreateAdHoc.State(
+                    accountID: accountID,
+                    generation: generation,
+                    today: today,
+                    logContext: logContext,
+                    presentationID: presentationID,
+                    allowsSavingFood: false,
+                )
+            case .editor:
                 editor = FoodEditor.State(
-                    mode: .create,
+                    mode: editorMode,
                     accountID: accountID,
                     generation: generation,
                     presentationID: presentationID,
-                    initialBarcode: barcode,
                 )
             }
         }
@@ -86,6 +100,7 @@ public struct CustomFoodCreate {
                 case let .delegate(.acceptedReviewedDraft(purpose, generation, draft)):
                     guard generation == state.sessionGeneration,
                           purpose == draft.purpose,
+                          purpose == child.assistant.purpose,
                           child.assistant.isDraftAccepted,
                           child.assistant.reviewedDraft == draft,
                           state.acceptedDraft != draft
@@ -110,6 +125,7 @@ public struct CustomFoodCreate {
                             logContext: state.logContext,
                             presentationID: state.presentationID,
                             assistantDraft: draft,
+                            allowsSavingFood: false,
                         )
                     }
                     state.isReviewPresented = true
@@ -159,11 +175,12 @@ public struct CustomFoodCreate {
                 switch childAction {
                 case let .delegate(.logged(event)):
                     guard event.generation == state.sessionGeneration,
-                          event.accountID == state.accountID
+                          event.accountID == state.accountID,
+                          event.presentationID == state.presentationID
                     else {
                         return .none
                     }
-                    return .merge(
+                    return .concatenate(
                         .send(.delegate(.logged(event: event))),
                         .send(.delegate(.finished(
                             generation: event.generation, presentationID: state.presentationID,
@@ -180,6 +197,7 @@ public struct CustomFoodCreate {
                 return .none
 
             case let .reviewPresentedChanged(presented):
+                guard presented || state.adHoc?.isWriteDeliveryLocked != true else { return .none }
                 state.isReviewPresented = presented
                 return .none
 
@@ -209,7 +227,11 @@ public extension CustomFoodCreate {
                             ))) },
                         )
                     }
-                case .barcode:
+                case .adHocLog:
+                    if let adHocStore = store.scope(state: \.adHoc, action: \.adHoc) {
+                        FoodLogCreateAdHoc.Content(store: adHocStore, isSheetRoot: true)
+                    }
+                case .editor:
                     if let editorStore = store.scope(state: \.editor, action: \.editor) {
                         FoodEditor.Content(store: editorStore)
                     }
@@ -231,6 +253,7 @@ public extension CustomFoodCreate {
                 FoodEditor.Content(store: editorStore)
             } else if let adHocStore = store.scope(state: \.adHoc, action: \.adHoc) {
                 FoodLogCreateAdHoc.Content(store: adHocStore)
+                    .navigationBarBackButtonHidden(adHocStore.isWriteDeliveryLocked)
             }
         }
     }

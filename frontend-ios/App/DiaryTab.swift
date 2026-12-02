@@ -44,6 +44,7 @@ public struct DiaryTab {
         case path(StackActionOf<Path>)
         case sheet(PresentationAction<WindowSheet.Action>)
         case sheetDidDismiss
+        case stopAddFoodBarcode(workID: UUID)
         case openNutrition
         case openMeals(
             date: LocalDiaryDate,
@@ -127,7 +128,10 @@ public struct DiaryTab {
                 initialMealID: mealID,
                 initialPortion: portion,
             ))
-            return .none
+            return Self.stopBarcodeWork(&state)
+
+        case let .stopAddFoodBarcode(workID):
+            return Self.stopBarcodeWork(&state, matching: workID)
 
         case let .diary(.delegate(.mutationNoticeReady(_, date, notice))):
             guard selected == date, !expired else { return .none }
@@ -148,7 +152,16 @@ public struct DiaryTab {
             )))
             return .none
 
-        case let .path(.element(id, action)):
+        case let .path(.element(id, childAction)):
+            var action = childAction
+            // The stack reduces its element before this parent handles the action.
+            if case let .addFood(searchAction) = childAction,
+               var search = state.path[id: id, case: \.addFood],
+               let route = FoodSearch.takeBarcodeRoute(&search, action: searchAction)
+            {
+                state.path[id: id, case: \.addFood] = search
+                action = .addFood(.delegate(route))
+            }
             switch action {
             case let .addFood(.delegate(.selectedFood(
                 foodID,
@@ -160,6 +173,7 @@ public struct DiaryTab {
                 lookupNote,
             ))):
                 guard generation == state.sessionGeneration,
+                      id == state.path.ids.last, !expired,
                       state.sheet == nil,
                       state.pendingFoodLogFeedback == nil
                 else {
@@ -176,6 +190,19 @@ public struct DiaryTab {
                     shortcuts: shortcuts,
                     lookupNote: lookupNote,
                 ))
+                return Self.stopBarcodeWork(&state)
+            case let .addFood(.delegate(.createAdHocWithAI(date, slot, generation))):
+                guard id == state.path.ids.last, !expired else { return .none }
+                return openAdHoc(
+                    .assistant(purpose: .adHocLog),
+                    date: date,
+                    slot: slot,
+                    generation: generation,
+                    state: &state,
+                )
+            case let .addFood(.delegate(.enterAdHocManually(date, slot, generation))):
+                guard id == state.path.ids.last, !expired else { return .none }
+                return openAdHoc(.adHocLog, date: date, slot: slot, generation: generation, state: &state)
             case let .addFood(.delegate(.selectedMeal(mealID, date, slot, quantity, _))):
                 return .send(.openMeals(
                     date: date,
@@ -243,6 +270,27 @@ public struct DiaryTab {
                 state.pendingFoodLogFeedbackOwnerID = nil
                 state.sheet = nil
                 return .send(.delegate(.sessionExpired(selectedDate: selected)))
+            case let .foodCreation(.delegate(.logged(event))):
+                guard !expired, event.generation == state.sessionGeneration, event.accountID == state.accountID,
+                      case let .foodCreation(creation)? = state.sheet,
+                      creation.presentationID == event.presentationID else { return .none }
+                if let id = state.path.ids.last, case .addFood? = state.path[id: id] {
+                    state.path.pop(from: id)
+                }
+                return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
+                    generation: event.generation,
+                    drafts: event.drafts,
+                    logs: event.logs,
+                )))
+            case let .foodCreation(.delegate(.finished(generation, presentationID))):
+                guard generation == state.sessionGeneration,
+                      case let .foodCreation(creation)? = state.sheet,
+                      creation.presentationID == presentationID else { return .none }
+                state.sheet = nil
+            case let .foodCreation(.delegate(.sessionExpired(generation))):
+                guard generation == state.sessionGeneration, case .foodCreation? = state.sheet else { return .none }
+                state.sheet = nil
+                return .send(.delegate(.sessionExpired(selectedDate: selected)))
             default:
                 break
             }
@@ -308,6 +356,39 @@ public struct DiaryTab {
             return .none
         }
     }
+
+    static func stopBarcodeWork(_ state: inout State, matching workID: UUID? = nil) -> Effect<Action> {
+        var effects: [Effect<Action>] = []
+        for id in state.path.ids {
+            guard var search = state.path[id: id, case: \.addFood],
+                  let activeID = search.barcode.activeWorkID,
+                  workID == nil || workID == activeID else { continue }
+            let effect = FoodSearch.stopBarcodeWork(&search)
+            state.path[id: id, case: \.addFood] = search
+            effects.append(effect.map { .path(.element(id: id, action: .addFood($0))) })
+        }
+        return .merge(effects)
+    }
+
+    private func openAdHoc(
+        _ entry: FoodCreationEntry,
+        date: LocalDiaryDate,
+        slot: MealSlot?,
+        generation: UInt64,
+        state: inout State,
+    ) -> Effect<Action> {
+        guard generation == state.sessionGeneration,
+              state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
+        state.sheet = .foodCreation(CustomFoodCreate.State(
+            entry: entry,
+            accountID: state.accountID,
+            generation: generation,
+            today: state.today,
+            logContext: LibraryLogContext(date: date, mealSlot: slot),
+            presentationID: uuid(),
+        ))
+        return Self.stopBarcodeWork(&state)
+    }
 }
 
 extension DiaryTab.Path.State: Equatable {}
@@ -340,6 +421,7 @@ public extension DiaryTab {
                                 mealSlot: searchStore.originMealSlot,
                             ))
                         },
+                        onStopBarcode: { store.send(.stopAddFoodBarcode(workID: $0)) },
                     )
                 case let .logEditor(editorStore):
                     FoodLogEntry.Content(store: editorStore)

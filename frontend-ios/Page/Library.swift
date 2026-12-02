@@ -453,7 +453,7 @@ public extension Library {
                         .accessibilityIdentifier("library.add.custom")
                         Button(String(localized: "library.createWithAI")) {
                             store.send(.openCreation(
-                                entry: .assistant(purpose: .customFood, barcode: nil),
+                                entry: .assistant(purpose: .customFood),
                             ))
                         }
                         .accessibilityIdentifier("library.createWithAI")

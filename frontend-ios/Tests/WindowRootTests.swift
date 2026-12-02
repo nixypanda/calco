@@ -44,6 +44,116 @@ final class WindowRootTests: XCTestCase {
 
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 19)
 
+    func testLeavingSearchTabCancelsCameraPreparation() async {
+        let clock = TestClock()
+        var state = WindowRoot.State(sessionGeneration: 7, today: today, selectedTab: .search)
+        state.searchTab.search.catalog.phase = .idle(query: "", scope: .barcode, results: [])
+        let store = makeStore(state: state)
+        store.dependencies.barcodeCameraClient = BarcodeCameraClient {
+            try? await clock.sleep(for: .seconds(50))
+            return .ready
+        }
+        await store.send(.searchTab(.search(.barcode(.scanTapped)))) {
+            $0.searchTab.search.barcode = .init(camera: .preparing(sessionID: UUID(0)), sessionGeneration: 7)
+        }
+        await store.send(.selectTab(.library)) {
+            $0.selectedTab = .library
+            $0.searchTab.search.barcode = .init(sessionGeneration: 7)
+        }
+        await store.send(.searchTab(.search(.barcode(.cameraPrepared(.ready, sessionID: UUID(0))))))
+        await store.finish()
+    }
+
+    func testOpeningSettingsFromDiaryStopsAddFoodCamera() async throws {
+        let clock = TestClock()
+        var state = WindowRoot.State(sessionGeneration: 7, today: today)
+        var search = FoodSearch.State(date: today, mealSlot: .breakfast, generation: 7)
+        search.catalog.phase = .idle(query: "", scope: .barcode, results: [])
+        state.diaryTab.path.append(.addFood(search))
+        let id = try XCTUnwrap(state.diaryTab.path.ids.last)
+        let store = makeStore(state: state)
+        store.dependencies.barcodeCameraClient = BarcodeCameraClient {
+            try? await clock.sleep(for: .seconds(50))
+            return .ready
+        }
+        await store.send(.diaryTab(.path(.element(id: id, action: .addFood(.barcode(.scanTapped)))))) {
+            $0.diaryTab.path[id: id, case: \.addFood]?.barcode = .init(
+                camera: .preparing(sessionID: UUID(0)), sessionGeneration: 7,
+            )
+        }
+        await store.send(.diaryTab(.delegate(.openSettings))) {
+            $0.selectedTab = .account
+            $0.diaryTab.path[id: id, case: \.addFood]?.barcode = .init(sessionGeneration: 7)
+        }
+        await store.finish()
+    }
+
+    func testSelectingAnotherTabCancelsTypedSearchLookupAndRejectsOldHit() async throws {
+        let clock = TestClock()
+        let hit = try barcodeLookupFixture()
+        let code = "0123456789012"
+        var state = WindowRoot.State(sessionGeneration: 7, today: today, selectedTab: .search)
+        state.searchTab.search.catalog.phase = .idle(query: "oats", scope: .barcode, results: [])
+        let store = makeStore(state: state)
+        store.dependencies.barcodeClient = BarcodeClient { _ in
+            try await clock.sleep(for: .seconds(50))
+            return hit
+        }
+        await store.send(.searchTab(.search(.queryChanged(code)))) {
+            $0.searchTab.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+        }
+        await store.send(.searchTab(.search(.searchSubmitted))) {
+            $0.searchTab.search.barcode = .init(
+                barcodeInput: code, lookup: .lookingUp(requestID: UUID(0), barcode: code), sessionGeneration: 7,
+            )
+        }
+        await store.send(.selectTab(.library)) {
+            $0.selectedTab = .library
+            $0.searchTab.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+        }
+        await store.send(.searchTab(.search(.barcode(.lookupResponse(
+            requestID: UUID(0),
+            barcode: code,
+            .success(hit),
+        )))))
+        XCTAssertNil(store.state.searchTab.sheet)
+        XCTAssertEqual(store.state.searchTab.search.barcode.barcodeInput, code)
+        await store.finish()
+    }
+
+    func testOpeningSettingsFromDiaryCancelsTypedAddFoodLookupAndRejectsOldHit() async throws {
+        let clock = TestClock()
+        let hit = try barcodeLookupFixture()
+        let code = "0123456789012"
+        var state = WindowRoot.State(sessionGeneration: 7, today: today)
+        var search = FoodSearch.State(date: today, mealSlot: .breakfast, generation: 7)
+        search.catalog.phase = .idle(query: "oats", scope: .barcode, results: [])
+        state.diaryTab.path.append(.addFood(search))
+        let id = try XCTUnwrap(state.diaryTab.path.ids.last)
+        let store = makeStore(state: state)
+        store.dependencies.barcodeClient = BarcodeClient { _ in
+            try await clock.sleep(for: .seconds(50))
+            return hit
+        }
+        await store.send(.diaryTab(.path(.element(id: id, action: .addFood(.queryChanged(code)))))) {
+            $0.diaryTab.path[id: id, case: \.addFood]?.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+        }
+        await store.send(.diaryTab(.path(.element(id: id, action: .addFood(.searchSubmitted))))) {
+            $0.diaryTab.path[id: id, case: \.addFood]?.barcode = .init(
+                barcodeInput: code, lookup: .lookingUp(requestID: UUID(0), barcode: code), sessionGeneration: 7,
+            )
+        }
+        await store.send(.diaryTab(.delegate(.openSettings))) {
+            $0.selectedTab = .account
+            $0.diaryTab.path[id: id, case: \.addFood]?.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+        }
+        let response = BarcodeScan.Action.lookupResponse(requestID: UUID(0), barcode: code, .success(hit))
+        await store.send(.diaryTab(.path(.element(id: id, action: .addFood(.barcode(response))))))
+        XCTAssertNil(store.state.diaryTab.sheet)
+        XCTAssertEqual(store.state.diaryTab.path[id: id, case: \.addFood]?.barcode.barcodeInput, code)
+        await store.finish()
+    }
+
     private func makeStore(
         state: WindowRoot.State? = nil,
         clock: TestClock<Duration>? = nil,

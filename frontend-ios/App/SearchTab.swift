@@ -51,7 +51,15 @@ public struct SearchTab {
             .ifLet(\.$sheet, action: \.sheet)
     }
 
-    private func core(state: inout State, action: Action) -> Effect<Action> {
+    private func core(state: inout State, action incoming: Action) -> Effect<Action> {
+        // Scope reduces Search before this parent handles the same action.
+        let action: Action = if case let .search(searchAction) = incoming,
+                                let route = FoodSearch.takeBarcodeRoute(&state.search, action: searchAction)
+        {
+            .search(.delegate(route))
+        } else {
+            incoming
+        }
         switch action {
         case let .search(.delegate(.selectedFood(
             foodID,
@@ -79,7 +87,7 @@ public struct SearchTab {
                 shortcuts: shortcuts,
                 lookupNote: lookupNote,
             ))
-            return .none
+            return Self.stopBarcodeWork(&state)
 
         case let .search(.delegate(.selectedMeal(mealID, date, slot, quantity, _))):
             guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
@@ -90,19 +98,19 @@ public struct SearchTab {
                 mealID: mealID,
                 portion: quantity,
             ))
-            return .none
+            return Self.stopBarcodeWork(&state)
 
-        case let .search(.delegate(.createCustomFoodDraft(barcode, date, slot, _))):
-            guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
-            state.sheet = .foodCreation(CustomFoodCreate.State(
-                entry: .assistant(purpose: .customFood, barcode: barcode),
-                accountID: state.accountID,
-                generation: state.sessionGeneration,
-                today: state.today,
-                logContext: LibraryLogContext(date: date, mealSlot: slot),
-                presentationID: uuid(),
-            ))
-            return .none
+        case let .search(.delegate(.createAdHocWithAI(date, slot, generation))):
+            return openAdHoc(
+                .assistant(purpose: .adHocLog),
+                date: date,
+                slot: slot,
+                generation: generation,
+                state: &state,
+            )
+
+        case let .search(.delegate(.enterAdHocManually(date, slot, generation))):
+            return openAdHoc(.adHocLog, date: date, slot: slot, generation: generation, state: &state)
 
         case .search(.delegate(.sessionExpired)):
             return .send(.delegate(.sessionExpired))
@@ -114,7 +122,7 @@ public struct SearchTab {
                 date: state.search.originDate,
                 slot: state.search.originMealSlot,
             ))
-            return .none
+            return Self.stopBarcodeWork(&state)
 
         case let .todayChanged(today):
             state.today = today
@@ -163,15 +171,23 @@ public struct SearchTab {
             case .foodCreation(.delegate(.foodSaved)):
                 // The child follows this publish-only handoff with `.finished`.
                 return .none
-            case .foodCreation(.delegate(.finished)):
+            case let .foodCreation(.delegate(.finished(generation, presentationID))):
+                guard generation == state.sessionGeneration,
+                      case let .foodCreation(creation)? = state.sheet,
+                      creation.presentationID == presentationID else { return .none }
                 state.sheet = nil
             case let .foodCreation(.delegate(.logged(event))):
+                guard event.generation == state.sessionGeneration, event.accountID == state.accountID,
+                      case let .foodCreation(creation)? = state.sheet,
+                      creation.presentationID == event.presentationID else { return .none }
                 return .send(.delegate(.diaryMutated(DiaryMutationDelivery(
                     generation: state.sessionGeneration,
                     drafts: event.drafts,
                     logs: event.logs,
                 ))))
-            case .foodCreation(.delegate(.sessionExpired)):
+            case let .foodCreation(.delegate(.sessionExpired(generation))):
+                guard generation == state.sessionGeneration, case .foodCreation? = state.sheet else { return .none }
+                state.sheet = nil
                 return .send(.delegate(.sessionExpired))
             default:
                 break
@@ -191,6 +207,30 @@ public struct SearchTab {
         case .search, .sheet, .delegate:
             return .none
         }
+    }
+
+    static func stopBarcodeWork(_ state: inout State) -> Effect<Action> {
+        FoodSearch.stopBarcodeWork(&state.search).map { .search($0) }
+    }
+
+    private func openAdHoc(
+        _ entry: FoodCreationEntry,
+        date: LocalDiaryDate,
+        slot: MealSlot?,
+        generation: UInt64,
+        state: inout State,
+    ) -> Effect<Action> {
+        guard generation == state.sessionGeneration,
+              state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
+        state.sheet = .foodCreation(CustomFoodCreate.State(
+            entry: entry,
+            accountID: state.accountID,
+            generation: generation,
+            today: state.today,
+            logContext: LibraryLogContext(date: date, mealSlot: slot),
+            presentationID: uuid(),
+        ))
+        return Self.stopBarcodeWork(&state)
     }
 
     private func makeMealsState(

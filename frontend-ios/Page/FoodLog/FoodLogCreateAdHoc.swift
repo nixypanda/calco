@@ -16,6 +16,7 @@ public struct FoodLogCreateAdHoc {
         public let today: LocalDiaryDate
         public let logContext: LibraryLogContext
         public let presentationID: UUID
+        public let allowsSavingFood: Bool
         public let initialAssistantDraft: AssistantReviewedDraft?
 
         public var loadPhase: LibraryLoadState = .loading
@@ -64,6 +65,7 @@ public struct FoodLogCreateAdHoc {
         public var activeWriteRequestID: UUID?
         public var activeWriteGeneration: UInt64?
         public var activeWriteAccountID: String?
+        var isAwaitingSessionExpiryDelivery = false
 
         public init(
             accountID: String,
@@ -72,6 +74,7 @@ public struct FoodLogCreateAdHoc {
             logContext: LibraryLogContext,
             presentationID: UUID = UUID(),
             assistantDraft: AssistantReviewedDraft? = nil,
+            allowsSavingFood: Bool = true,
         ) {
             self.accountID = accountID
             sessionGeneration = generation
@@ -79,6 +82,7 @@ public struct FoodLogCreateAdHoc {
             self.logContext = logContext
             self.presentationID = presentationID
             initialAssistantDraft = assistantDraft
+            self.allowsSavingFood = allowsSavingFood
             date = min(logContext.date, today)
             mealSlot = logContext.mealSlot
         }
@@ -95,6 +99,10 @@ public struct FoodLogCreateAdHoc {
             } else {
                 false
             }
+        }
+
+        var isWriteDeliveryLocked: Bool {
+            isBusy || isSubmissionCompleted || isAwaitingSessionExpiryDelivery
         }
 
         public var isFormDisabled: Bool {
@@ -341,6 +349,7 @@ public struct FoodLogCreateAdHoc {
                 markDirty(&state)
                 state.date = min(date, state.today)
             case let .modeChanged(mode):
+                guard state.allowsSavingFood || mode == .logOnly else { return .none }
                 markDirty(&state)
                 state.mode = mode
             case let .portionWeightChanged(value):
@@ -380,7 +389,8 @@ public struct FoodLogCreateAdHoc {
                 state.latestIssuedReviewContext = nil
                 return .none
             case let .reviewConfirmed(review, context):
-                guard !state.isBusy,
+                guard state.allowsSavingFood || review.mode == .logOnly,
+                      !state.isBusy,
                       !state.isSubmissionCompleted,
                       state.savedFoodID == nil,
                       review.id == state.latestIssuedReviewID,
@@ -473,6 +483,10 @@ public struct FoodLogCreateAdHoc {
                         slot: slot,
                         state: state,
                     ))))
+                }
+                if case .failure(.unauthorized) = result {
+                    state.isAwaitingSessionExpiryDelivery = true
+                    return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
                 }
                 return .none
             case let .foodCreated(requestID, context, generation, intentID, name, intent, result):
@@ -590,7 +604,8 @@ public struct FoodLogCreateAdHoc {
 
         var customFood: CustomFoodWriteRequest?
         var logIntent: SavedFoodLogIntent?
-        if state.mode == .saveAndLog {
+        let mode: AdHocSaveMode = state.allowsSavingFood ? state.mode : .logOnly
+        if mode == .saveAndLog {
             switch values.makeCustomFoodWriteRequest(
                 portionWeightText: state.portionWeightText,
             ) {
@@ -611,7 +626,7 @@ public struct FoodLogCreateAdHoc {
 
         let review = AdHocReview(
             id: client.makeID(),
-            mode: state.mode,
+            mode: mode,
             name: values.name.trimmingCharacters(in: .whitespacesAndNewlines),
             amount: draft.amount,
             unit: draft.unit,
@@ -913,6 +928,15 @@ private enum AdHocLogClientKey: DependencyKey {
 public extension FoodLogCreateAdHoc {
     struct Content: View {
         @Bindable public var store: StoreOf<FoodLogCreateAdHoc>
+        @Environment(\.dismiss) private var dismiss
+        @SwiftUI.State private var isDiscardPresented = false
+        private let isSheetRoot: Bool
+
+        public init(store: StoreOf<FoodLogCreateAdHoc>, isSheetRoot: Bool = false) {
+            self.store = store
+            self.isSheetRoot = isSheetRoot
+        }
+
         public var body: some View {
             Form {
                 switch store.loadPhase {
@@ -970,6 +994,32 @@ public extension FoodLogCreateAdHoc {
                 }
             }
             .accessibilityIdentifier("library.adHoc")
+            .toolbar {
+                if isSheetRoot {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "diary.common.cancel")) {
+                            guard !store.isWriteDeliveryLocked else { return }
+                            if store.hasUnsavedChanges {
+                                isDiscardPresented = true
+                            } else {
+                                dismiss()
+                            }
+                        }
+                        .disabled(store.isWriteDeliveryLocked)
+                        .accessibilityIdentifier("library.adHoc.cancel")
+                    }
+                }
+            }
+            .alert(String(localized: "diary.editor.discard.title"), isPresented: $isDiscardPresented) {
+                Button(String(localized: "diary.editor.discard.action"), role: .destructive) {
+                    if !store.isWriteDeliveryLocked {
+                        dismiss()
+                    }
+                }
+                Button(String(localized: "diary.common.cancel"), role: .cancel) {}
+            } message: {
+                Text("diary.editor.discard.message")
+            }
         }
 
         @ViewBuilder
@@ -985,17 +1035,19 @@ public extension FoodLogCreateAdHoc {
                     set: { store.send(.brandChanged($0)) },
                 ))
                 .disabled(store.isFormDisabled)
-                Picker(String(localized: "library.adHoc.mode"), selection: Binding(
-                    get: { store.mode },
-                    set: { store.send(.modeChanged($0)) },
-                )) {
-                    ForEach(AdHocSaveMode.allCases, id: \.self) { mode in
-                        Text(mode == .logOnly
-                            ? String(localized: "library.adHoc.mode.logOnly")
-                            : String(localized: "library.adHoc.mode.saveAndLog")).tag(mode)
+                if store.allowsSavingFood {
+                    Picker(String(localized: "library.adHoc.mode"), selection: Binding(
+                        get: { store.mode },
+                        set: { store.send(.modeChanged($0)) },
+                    )) {
+                        ForEach(AdHocSaveMode.allCases, id: \.self) { mode in
+                            Text(mode == .logOnly
+                                ? String(localized: "library.adHoc.mode.logOnly")
+                                : String(localized: "library.adHoc.mode.saveAndLog")).tag(mode)
+                        }
                     }
+                    .disabled(store.isFormDisabled)
                 }
-                .disabled(store.isFormDisabled)
             }
 
             Section {
