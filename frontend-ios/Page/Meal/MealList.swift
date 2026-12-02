@@ -382,11 +382,19 @@ public extension MealList {
             return false
         }
 
+        private var quickAddTone: Notice.Tone {
+            switch store.quickAddState {
+            case .added: .success
+            case .failed: .error
+            case .idle, .submitting: .info
+            }
+        }
+
         public var body: some View {
             Group {
                 switch store.phase {
                 case .idle, .loading:
-                    ProgressView(String(localized: "meals.list.loading"))
+                    ContentState(kind: .loading(message: String(localized: "meals.list.loading")))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case let .failed(message):
                     failedView(message)
@@ -420,42 +428,31 @@ public extension MealList {
         }
 
         private var emptyView: some View {
-            ContentUnavailableView {
-                Label(String(localized: "meals.list.empty.title"), systemImage: "fork.knife")
-            } description: {
-                Text(String(localized: "meals.list.empty.message"))
-            } actions: {
-                Button {
-                    store.send(.createMeal)
-                } label: {
-                    Text(String(localized: "meals.list.add"))
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(isQuickAddInFlight)
-                .accessibilityIdentifier("meals.list.empty.add")
-            }
+            ContentState(kind: .empty(
+                title: String(localized: "meals.list.empty.title"),
+                message: String(localized: "meals.list.empty.message"),
+                systemImage: "fork.knife",
+                action: UiAction(
+                    String(localized: "meals.list.add"),
+                    identifier: "meals.list.empty.add",
+                    prominence: .prominent,
+                    isDisabled: isQuickAddInFlight,
+                ) { store.send(.createMeal) },
+            ))
             .accessibilityIdentifier("meals.list.empty")
         }
 
         private func failedView(_ message: String) -> some View {
             ScrollView {
                 VStack(spacing: 16) {
-                    Label {
-                        Text(message)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                    }
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-
-                    Button {
-                        store.send(.refresh)
-                    } label: {
-                        Text(String(localized: "meals.list.retry"))
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("meals.list.retry")
+                    ContentState(kind: .failed(
+                        message: message,
+                        retry: UiAction(
+                            String(localized: "meals.list.retry"),
+                            identifier: "meals.list.retry",
+                            prominence: .prominent,
+                        ) { store.send(.refresh) },
+                    ))
 
                     Button {
                         store.send(.createMeal)
@@ -476,44 +473,27 @@ public extension MealList {
             List {
                 if let message = store.quickAddMessage {
                     Section {
-                        HStack(alignment: .top, spacing: 8) {
-                            Label {
-                                Text(message)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            } icon: {
-                                Image(systemName: "checkmark.circle")
-                            }
-                            .font(.footnote)
-                            Spacer(minLength: 8)
-                            Button {
+                        Notice(
+                            message: message,
+                            tone: quickAddTone,
+                            dismiss: UiAction(String(localized: "meals.common.dismiss")) {
                                 store.send(.dismissQuickAddMessage)
-                            } label: {
-                                Image(systemName: "xmark")
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(String(localized: "meals.common.dismiss"))
-                        }
+                            },
+                        )
                         .accessibilityIdentifier("meals.list.quickAdd.message")
                     }
                 }
 
                 if let message = store.transientError {
                     Section {
-                        HStack(alignment: .top, spacing: 8) {
-                            Label {
-                                Text(message)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            } icon: {
-                                Image(systemName: "exclamationmark.triangle")
-                            }
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            Spacer(minLength: 8)
-                            Button(String(localized: "meals.list.retry")) {
-                                store.send(.refresh)
-                            }
-                            .font(.footnote)
-                        }
+                        Notice(
+                            message: message,
+                            tone: .error,
+                            action: UiAction(
+                                String(localized: "meals.list.retry"),
+                                prominence: .borderless,
+                            ) { store.send(.refresh) },
+                        )
                         .accessibilityIdentifier("meals.list.refreshError")
                     }
                 }
@@ -555,13 +535,13 @@ public extension MealList {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             if meal.isDegraded {
-                                Label(
-                                    String(localized: "meals.list.missing"),
+                                Notice(
+                                    message: String(localized: "meals.list.missing"),
+                                    tone: .warning,
                                     systemImage: "exclamationmark.triangle.fill",
+                                    font: .caption,
+                                    messageIdentifier: "meals.list.missing.\(meal.id)",
                                 )
-                                .font(.caption)
-                                .foregroundStyle(.orange)
-                                .accessibilityIdentifier("meals.list.missing.\(meal.id)")
                             }
                         }
                         Spacer(minLength: 8)

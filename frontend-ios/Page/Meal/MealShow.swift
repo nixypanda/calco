@@ -826,7 +826,7 @@ public extension MealShow {
             Group {
                 switch store.loadState {
                 case .loading:
-                    ProgressView(String(localized: "meals.detail.loading"))
+                    ContentState(kind: .loading(message: String(localized: "meals.detail.loading")))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case let .failed(message: message, missingComponents: missingComponents):
                     failedView(message: message, missingComponents: missingComponents)
@@ -859,18 +859,17 @@ public extension MealShow {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if store.supportsLogging, store.meal?.isDegraded == false {
-                    Button {
-                        store.send(.dismissLogResult)
-                        isLoggingPresented = true
-                    } label: {
-                        Text(String(localized: "meals.detail.log"))
-                            .frame(maxWidth: .infinity, minHeight: 44)
+                    PinnedActionBar {
+                        Button {
+                            store.send(.dismissLogResult)
+                            isLoggingPresented = true
+                        } label: {
+                            PinnedActionLabel(title: String(localized: "meals.detail.log"))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!store.canLog)
+                        .accessibilityIdentifier("meals.detail.openLog")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!store.canLog)
-                    .accessibilityIdentifier("meals.detail.openLog")
-                    .padding()
-                    .background(.bar)
                 }
             }
             .sheet(isPresented: $isLoggingPresented) {
@@ -897,28 +896,16 @@ public extension MealShow {
         private func failedView(message: String, missingComponents: Bool) -> some View {
             Form {
                 Section {
-                    VStack(spacing: 16) {
-                        Label {
-                            Text(
-                                missingComponents
-                                    ? String(localized: "meals.detail.error.missingComponents")
-                                    : message,
-                            )
-                            .fixedSize(horizontal: false, vertical: true)
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                        }
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(.center)
-
-                        Button {
-                            store.send(.retryLoad)
-                        } label: {
-                            Text(String(localized: "meals.detail.retry"))
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("meals.detail.retry")
-                    }
+                    ContentState(kind: .failed(
+                        message: missingComponents
+                            ? String(localized: "meals.detail.error.missingComponents")
+                            : message,
+                        retry: UiAction(
+                            String(localized: "meals.detail.retry"),
+                            identifier: "meals.detail.retry",
+                            prominence: .prominent,
+                        ) { store.send(.retryLoad) },
+                    ))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                 }
@@ -927,11 +914,11 @@ public extension MealShow {
                 Section {
                     deleteButton
                     if let message = store.deleteErrorMessage {
-                        Text(message)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("meals.detail.delete.error")
+                        Notice(
+                            message: message,
+                            tone: .error,
+                            messageIdentifier: "meals.detail.delete.error",
+                        )
                     }
                 } footer: {
                     Text(String(localized: "meals.detail.delete.snapshotNote"))
@@ -972,15 +959,11 @@ public extension MealShow {
                             componentRow(component)
                         }
                         if let message = store.missingComponentsMessage {
-                            Label {
-                                Text(message)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            } icon: {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                            }
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .accessibilityIdentifier("meals.detail.missing")
+                            Notice(
+                                message: message,
+                                tone: .error,
+                                messageIdentifier: "meals.detail.missing",
+                            )
                         }
                     } header: {
                         Text(String(localized: "meals.detail.components"))
@@ -1011,31 +994,20 @@ public extension MealShow {
         }
 
         private func componentRow(_ component: MealComponent) -> some View {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(store.state.componentName(component))
-                        .font(.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if component.missing {
-                        Label(
-                            String(localized: "meals.detail.missingBadge"),
-                            systemImage: "exclamationmark.triangle.fill",
-                        )
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                    }
-                    Text(
-                        MealNutrientDisplay.quantity(component.quantity)
-                            ?? String(localized: "meals.detail.unknownQuantity"),
+            NutritionSummaryRow(
+                title: store.state.componentName(component),
+                subtitle: MealNutrientDisplay.quantity(component.quantity)
+                    ?? String(localized: "meals.detail.unknownQuantity"),
+                trailing: MealNutrientDisplay.kcal(component.nutritionSummary),
+                alignment: .top,
+            ) {
+                if component.missing {
+                    Notice(
+                        message: String(localized: "meals.detail.missingBadge"),
+                        tone: .warning,
+                        systemImage: "exclamationmark.triangle.fill",
+                        font: .caption,
                     )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                if let kcal = MealNutrientDisplay.kcal(component.nutritionSummary) {
-                    Text(kcal)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -1095,8 +1067,7 @@ struct MealLog: View {
                         value: store.context.date.diaryDisplayTitle(),
                     )
                     if case .failed(message: let message, missingComponents: _) = store.loadState {
-                        Label(message, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
+                        Notice(message: message, tone: .error, font: .body)
                         Button(String(localized: "diary.common.retry")) {
                             store.send(.retryLoad)
                         }
@@ -1114,13 +1085,16 @@ struct MealLog: View {
                 )
                 previewSection
                 if let notice = store.portionFallbackNotice ?? store.unitFallbackNotice {
-                    Section { Label(notice, systemImage: "info.circle") }
+                    Section { Notice(message: notice, tone: .info) }
                 }
                 if let error = store.logErrorMessage {
                     Section {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
-                            .accessibilityIdentifier("meals.detail.log.error")
+                        Notice(
+                            message: error,
+                            tone: .error,
+                            font: .body,
+                            messageIdentifier: "meals.detail.log.error",
+                        )
                     }
                 }
             }
@@ -1135,23 +1109,20 @@ struct MealLog: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Button {
-                    focusedField = nil
-                    store.send(.logMeal)
-                } label: {
-                    HStack {
-                        if store.isLogging {
-                            ProgressView()
-                        }
-                        Text(String(localized: "meals.detail.log"))
+                PinnedActionBar {
+                    Button {
+                        focusedField = nil
+                        store.send(.logMeal)
+                    } label: {
+                        PinnedActionLabel(
+                            title: String(localized: "meals.detail.log"),
+                            isBusy: store.isLogging,
+                        )
                     }
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!store.canLog || store.amountValidationMessage != nil)
+                    .accessibilityIdentifier("meals.detail.log")
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(!store.canLog || store.amountValidationMessage != nil)
-                .accessibilityIdentifier("meals.detail.log")
-                .padding()
-                .background(.bar)
             }
             .interactiveDismissDisabled(store.isLogging)
             .task { store.send(.loadIfNeeded) }

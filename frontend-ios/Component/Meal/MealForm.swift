@@ -991,7 +991,7 @@ public extension MealForm {
             Group {
                 switch store.loadState {
                 case .loading:
-                    ProgressView(String(localized: "meals.editor.loading"))
+                    ContentState(kind: .loading(message: String(localized: "meals.editor.loading")))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case let .failed(message):
                     failedView(message)
@@ -1082,24 +1082,14 @@ public extension MealForm {
 
         private func failedView(_ message: String) -> some View {
             ScrollView {
-                VStack(spacing: 16) {
-                    Label {
-                        Text(message)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                    }
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-
-                    Button {
-                        store.send(.reload)
-                    } label: {
-                        Text(String(localized: "meals.editor.retry"))
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("meals.editor.retry")
-                }
+                ContentState(kind: .failed(
+                    message: message,
+                    retry: UiAction(
+                        String(localized: "meals.editor.retry"),
+                        identifier: "meals.editor.retry",
+                        prominence: .prominent,
+                    ) { store.send(.reload) },
+                ))
                 .frame(maxWidth: 480)
                 .padding()
                 .frame(maxWidth: .infinity, minHeight: 320)
@@ -1237,25 +1227,20 @@ public extension MealForm {
                 .accessibilityIdentifier("meals.editor.component.\(row.id).choose")
 
                 if row.isResolvingName {
-                    HStack(spacing: 6) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text(String(localized: "meals.editor.loadingFood"))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
+                    ContentState(
+                        kind: .loading(message: String(localized: "meals.editor.loadingFood")),
+                        placement: .row,
+                    )
+                    .font(.footnote)
+                    .controlSize(.small)
                 }
 
                 if row.isMissing {
-                    Label {
-                        Text(String(localized: "meals.editor.missingFood.message"))
-                            .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .accessibilityIdentifier("meals.editor.component.\(row.id).missing")
+                    Notice(
+                        message: String(localized: "meals.editor.missingFood.message"),
+                        tone: .error,
+                        messageIdentifier: "meals.editor.component.\(row.id).missing",
+                    )
                 }
 
                 ViewThatFits(in: .horizontal) {
@@ -1331,26 +1316,18 @@ public extension MealForm {
             case .idle:
                 EmptyView()
             case .loading:
-                HStack(spacing: 6) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(String(localized: "meals.editor.searching"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+                ContentState(
+                    kind: .loading(message: String(localized: "meals.editor.searching")),
+                    placement: .row,
+                )
+                .font(.footnote)
+                .controlSize(.small)
             case .empty:
                 Text(String(localized: "meals.editor.searchEmpty"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             case let .failed(message):
-                Label {
-                    Text(message)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle")
-                }
-                .font(.footnote)
-                .foregroundStyle(.red)
+                Notice(message: message, tone: .error)
             case let .results(products):
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(products.prefix(8)) { product in
@@ -1359,25 +1336,11 @@ public extension MealForm {
                             store.send(.selectProduct(rowID: row.id, product: product))
                             selectingIngredient = nil
                         } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(product.name)
-                                        .foregroundStyle(.primary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    if let brand = product.brand, !brand.isEmpty {
-                                        Text(brand)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer(minLength: 8)
-                                if let kcal = MealNutrientDisplay.kcal(product.nutritionSummary) {
-                                    Text(kcal)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .monospacedDigit()
-                                }
-                            }
+                            NutritionSummaryRow(
+                                title: product.name,
+                                subtitle: product.brand.flatMap { $0.isEmpty ? nil : $0 },
+                                trailing: MealNutrientDisplay.kcal(product.nutritionSummary),
+                            )
                             .contentShape(Rectangle())
                             .padding(.vertical, 6)
                         }
@@ -1394,19 +1357,13 @@ public extension MealForm {
         @ViewBuilder
         private var errorBar: some View {
             if let message = store.displayErrorMessage {
-                Label {
-                    Text(message)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                PinnedActionBar {
+                    Notice(
+                        message: message,
+                        tone: .error,
+                        messageIdentifier: "meals.editor.message",
+                    )
                 }
-                .font(.footnote)
-                .foregroundStyle(.red)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(.bar)
-                .accessibilityIdentifier("meals.editor.message")
             }
         }
 
