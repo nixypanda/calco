@@ -1461,7 +1461,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         recent.tap()
 
         let sheet = app.descendants(matching: .any)["foodLog.sheet"]
-        XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long))
+        guard sheet.waitForExistence(timeout: Timeout.long) else {
+            throw HarnessError(
+                description: "Tapping the recent apple did not open the portion sheet.\n\(app.debugDescription)",
+            )
+        }
         let amount = app.textFields["foodDetail.amount.field"]
         XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long))
         XCTAssertEqual(amount.value as? String, "100", "The recent's last-used portion was not prefilled.")
@@ -4946,10 +4950,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(recentLabel.contains(historicalDay),
                       "The recent row did not show its last-used date: \(recentLabel)")
 
-        _ = try focusSearchField()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: Timeout.normal),
-                      "Focusing the native Search field did not show its keyboard.")
-        try selectSearchScope("All")
+        // Recents are available before opening native search. On iPad the
+        // empty search presentation can consume an outside tap to close itself.
+        // The catalog leg below still exercises selecting with search focused.
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            !self.app.keyboards.firstMatch.exists && recent.exists && recent.isHittable
+        }, "Initial recents must be reachable outside the native search presentation.")
         let created = try logRecentAppleUsing50gShortcut()
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
@@ -5036,13 +5042,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func submitBarcode(_ code: String) throws {
-        let field = try focusSearchField()
+        var field = try focusSearchField()
         if let prior = field.value as? String, !prior.isEmpty,
            prior.allSatisfy({ $0.isASCII && $0.isNumber })
         {
             let clear = field.buttons["Clear text"]
             if clear.exists, clear.isHittable {
                 clear.tap()
+                guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+                    let current = self.searchField()
+                    return current.exists && current.isHittable && current.value as? String != prior
+                }) else {
+                    throw HarnessError(description: "The native search field did not clear the previous barcode.")
+                }
+                // On iPad, clearing the field can also end the search presentation.
+                field = try focusSearchField()
             } else {
                 field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: prior.count))
             }

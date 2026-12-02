@@ -65,13 +65,14 @@ struct Notice: View {
         Label {
             Text(message)
                 .foregroundStyle(textColor)
+                .accessibilityIdentifier(ifPresent: messageIdentifier)
         } icon: {
             Image(systemName: systemImage ?? defaultImage)
                 .foregroundStyle(iconColor)
+                .accessibilityHidden(true)
         }
         .font(font)
         .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier(ifPresent: messageIdentifier)
     }
 
     private func dismissButton(_ dismiss: UiAction) -> some View {
