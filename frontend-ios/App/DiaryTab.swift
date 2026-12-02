@@ -415,6 +415,7 @@ public extension DiaryTab {
                 case let .addFood(searchStore):
                     FoodSearch.Content(
                         store: searchStore,
+                        isAddFoodPage: true,
                         onOpenMeals: {
                             store.send(.openMeals(
                                 date: searchStore.originDate,

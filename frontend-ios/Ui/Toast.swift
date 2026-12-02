@@ -78,10 +78,13 @@ struct Toast<Host: View>: View {
     }
 
     private func card(_ content: ToastContent) -> some View {
-        VStack {
+        let shape = RoundedRectangle(cornerRadius: 16)
+        return VStack {
             Notice(
                 message: content.message,
                 tone: content.tone,
+                font: .subheadline,
+                messageColor: .primary,
                 messageIdentifier: "toast.message",
                 action: content.action,
                 dismiss: content.dismiss,
@@ -91,7 +94,14 @@ struct Toast<Host: View>: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: 560)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .background {
+            shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+                .shadow(color: .black.opacity(0.16), radius: 8, y: 3)
+        }
+        .overlay {
+            shape.strokeBorder(.primary.opacity(0.12))
+                .allowsHitTesting(false)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("toast")
     }

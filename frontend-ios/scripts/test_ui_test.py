@@ -184,7 +184,7 @@ class ShardPlanningTests(unittest.TestCase):
     def test_each_critical_test_is_assigned_once_per_device_family(self):
         timing_data = ui.load_test_timings()
         methods = sorted(ui.suite_test_methods())
-        self.assertEqual(len(methods), 24)
+        self.assertEqual(len(methods), 25)
 
         for family in ("ios", "ipados"):
             with self.subTest(family=family):

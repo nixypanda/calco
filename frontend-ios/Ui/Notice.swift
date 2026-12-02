@@ -12,6 +12,7 @@ struct Notice: View {
     let tone: Tone
     let systemImage: String?
     let font: Font
+    let messageColor: Color?
     let messageIdentifier: String?
     let action: UiAction?
     /// Rendered as an "xmark" icon button; its title is the VoiceOver label.
@@ -24,6 +25,7 @@ struct Notice: View {
         tone: Tone = .info,
         systemImage: String? = nil,
         font: Font = .footnote,
+        messageColor: Color? = nil,
         messageIdentifier: String? = nil,
         action: UiAction? = nil,
         dismiss: UiAction? = nil,
@@ -32,6 +34,7 @@ struct Notice: View {
         self.tone = tone
         self.systemImage = systemImage
         self.font = font
+        self.messageColor = messageColor
         self.messageIdentifier = messageIdentifier
         self.action = action
         self.dismiss = dismiss
@@ -64,7 +67,7 @@ struct Notice: View {
     private var leaf: some View {
         Label {
             Text(message)
-                .foregroundStyle(textColor)
+                .foregroundStyle(messageColor ?? textColor)
                 .accessibilityIdentifier(ifPresent: messageIdentifier)
         } icon: {
             Image(systemName: systemImage ?? defaultImage)

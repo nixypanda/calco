@@ -1901,6 +1901,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             && calories.exists
     }
 
+    private func assertDiarySearchDismissed(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.isDiaryScreenReturned()
+                && !self.searchField().exists
+                && !self.app.segmentedControls["scopeBar"].exists
+                && !self.app.keyboards.firstMatch.exists
+        }, "Add Food search or keyboard remained after returning to Diary.", file: file, line: line)
+    }
+
     private func waitForJustLoggedDiaryRow(
         afterDismissing sheet: XCUIElement,
         timeout: TimeInterval,
@@ -4012,6 +4021,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let undo = app.buttons["toast.undo"]
         XCTAssertTrue(message.exists && message.label == "Logged Native QA Apple")
         XCTAssertTrue(undo.exists && undo.isHittable && undo.label == "Undo")
+        assertDiarySearchDismissed()
         undo.tap()
 
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
@@ -4105,6 +4115,49 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(final.logsGetCommits), try XCTUnwrap(baseline.logsGetCommits) + 2)
         XCTAssertEqual(final.logsGetInFlight, 0)
         XCTAssertEqual(final.batchInFlight, 0)
+    }
+
+    func testDiaryAddFoodBackAndBarcodeLogDismissSearch() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        let baseline = try fixtureState()
+        let context = app.descendants(matching: .any)["search.loggingContext"]
+        func openAddFood() throws {
+            try XCTUnwrap(scrollToElement(
+                Identifier.addFoodBreakfast,
+                marker: Identifier.calories,
+                direction: .upward,
+            )).tap()
+            XCTAssertTrue(context.waitForExistence(timeout: Timeout.long))
+        }
+
+        try openAddFood()
+        _ = try focusSearchField()
+        try tapSemanticBack()
+        assertDiarySearchDismissed()
+
+        try openAddFood()
+        try selectSearchScope("Barcode")
+        try submitBarcode("0123456789012")
+        let sheet = app.descendants(matching: .any)["foodLog.sheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long))
+        let note = app.descendants(matching: .any)["foodLog.lookupNote"]
+        XCTAssertTrue(note.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(note.label, "Imported from Open Food Facts")
+        try tapFanoutButton("foodLog.cancel")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists })
+        XCTAssertTrue(context.exists)
+        XCTAssertEqual(searchField().value as? String, "0123456789012")
+        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts)
+
+        try selectSearchScope("Barcode")
+        try submitBarcode("0123456789012")
+        XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long))
+        try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field").tap()
+        assertDiarySearchDismissed()
+        let logged = try fixtureState()
+        XCTAssertEqual(logged.logPostAttempts, baseline.logPostAttempts + 1)
+        XCTAssertEqual(logged.logCount, baseline.logCount + 1)
     }
 
     /// The Library segment switch keeps Meals at its root without hub navigation.

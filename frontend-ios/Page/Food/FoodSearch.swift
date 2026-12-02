@@ -541,17 +541,23 @@ public extension FoodSearch {
         private let store: StoreOf<FoodSearch>
         @Environment(\.scenePhase) private var scenePhase
         @Environment(\.openURL) private var openURL
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
         @FocusState private var searchIsFocused: Bool
+        @SwiftUI.State private var showsInlineScopes = false
+        @SwiftUI.State private var inlineSearchIsFocused = false
+        private let isAddFoodPage: Bool
         private let onStopBarcode: ((UUID) -> Void)?
         private let onOpenMeals: (() -> Void)?
         private let scopes = SearchScopeOption.allCases
 
         public init(
             store: StoreOf<FoodSearch>,
+            isAddFoodPage: Bool = false,
             onOpenMeals: (() -> Void)? = nil,
             onStopBarcode: ((UUID) -> Void)? = nil,
         ) {
             self.store = store
+            self.isAddFoodPage = isAddFoodPage
             self.onOpenMeals = onOpenMeals
             self.onStopBarcode = onStopBarcode
         }
@@ -607,32 +613,33 @@ public extension FoodSearch {
             return "\(date) · \(DiaryLabels.mealSlotName(slot))"
         }
 
+        private var usesInlineSearch: Bool {
+            isAddFoodPage && horizontalSizeClass == .regular
+        }
+
         public var body: some View {
-            ScrollView {
-                VStack(spacing: 0) {
-                    loggingContext
-                    if !history.visibleCategorySuggestions.isEmpty {
-                        categorySuggestions
+            Group {
+                if usesInlineSearch {
+                    scrollContent.safeAreaInset(edge: .top, spacing: 0) {
+                        inlineSearch
                     }
-                    searchProgressRow
-                    content
+                } else {
+                    scrollContent
+                        .searchable(
+                            text: searchText,
+                            placement: .navigationBarDrawer(displayMode: .always),
+                            prompt: searchPrompt,
+                        )
+                        .searchScopes(scopeBinding, activation: .onSearchPresentation) {
+                            scopeOptions
+                        }
+                        .searchFocused($searchIsFocused)
+                        .searchPresentationToolbarBehavior(isAddFoodPage ? .avoidHidingContent : .automatic)
+                        .onSubmit(of: .search) { store.send(.searchSubmitted) }
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(String(localized: "search.title"))
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(
-                text: searchText,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: searchPrompt,
-            )
-            .searchScopes(scopeBinding, activation: .onSearchPresentation) {
-                ForEach(scopes) { option in
-                    Text(option.title).tag(option)
-                }
-            }
-            .searchFocused($searchIsFocused)
-            .onSubmit(of: .search) { store.send(.searchSubmitted) }
             .task { store.send(.appeared) }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
@@ -652,6 +659,58 @@ public extension FoodSearch {
                     }
                 }
             }
+        }
+
+        private var scrollContent: some View {
+            ScrollView {
+                VStack(spacing: 0) {
+                    loggingContext
+                    if !history.visibleCategorySuggestions.isEmpty {
+                        categorySuggestions
+                    }
+                    searchProgressRow
+                    content
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+
+        private var scopeOptions: some View {
+            ForEach(scopes) { option in
+                Text(option.title).tag(option)
+            }
+        }
+
+        /// In a regular-width TabView, toolbar search can outlive a pushed
+        /// destination. Keep the native search field inside Add Food's content.
+        private var inlineSearch: some View {
+            VStack(spacing: 8) {
+                InlineSearchBar(
+                    text: searchText,
+                    isFocused: $inlineSearchIsFocused,
+                    placeholder: String(localized: catalog.scope == .barcode ? "barcode.field" : "search.prompt"),
+                    onBeginEditing: { showsInlineScopes = true },
+                    onSubmit: { store.send(.searchSubmitted) },
+                )
+                .frame(height: 44)
+                if showsInlineScopes {
+                    Picker(selection: scopeBinding) {
+                        scopeOptions
+                    } label: {
+                        searchPrompt
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("scopeBar")
+                }
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+            .background(.bar)
+        }
+
+        private func dismissSearchKeyboard() {
+            searchIsFocused = false
+            inlineSearchIsFocused = false
         }
 
         private func stopBarcode(_ action: BarcodeScan.Action) {
@@ -698,7 +757,7 @@ public extension FoodSearch {
 
         private var barcodeLookupButton: some View {
             barcodeButton(String(localized: "search.barcode.lookup"), identifier: "search.barcode.lookupButton") {
-                searchIsFocused = false
+                dismissSearchKeyboard()
                 store.send(.searchSubmitted)
             }
             .buttonStyle(.borderedProminent)
@@ -771,7 +830,7 @@ public extension FoodSearch {
                     SearchResultRow(
                         result: result,
                         onSelect: {
-                            searchIsFocused = false
+                            dismissSearchKeyboard()
                             store.send(.selectCatalogResult(id: result.id))
                         },
                     )
@@ -827,7 +886,7 @@ public extension FoodSearch {
 
         private func recentRow(_ item: RecentLogItem) -> some View {
             Button {
-                searchIsFocused = false
+                dismissSearchKeyboard()
                 store.send(.selectRecent(item: item))
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -895,7 +954,7 @@ public extension FoodSearch {
                 .buttonStyle(.bordered)
             } else {
                 barcodeButton(String(localized: "barcode.scan"), identifier: "search.barcode.scanButton") {
-                    searchIsFocused = false
+                    dismissSearchKeyboard()
                     store.send(.barcode(.scanTapped))
                 }
                 .buttonStyle(.bordered)
@@ -975,7 +1034,7 @@ public extension FoodSearch {
                     barcodeButton(String(localized: "library.createWithAI"),
                                   identifier: "search.barcode.createWithAI")
                     {
-                        searchIsFocused = false
+                        dismissSearchKeyboard()
                         store.send(.barcode(.createWithAI))
                     }
                     .buttonStyle(.borderedProminent)
@@ -983,7 +1042,7 @@ public extension FoodSearch {
                         String(localized: "barcode.notFound.enterManually"),
                         identifier: "search.barcode.enterManually",
                     ) {
-                        searchIsFocused = false
+                        dismissSearchKeyboard()
                         store.send(.barcode(.enterManually))
                     }
                     .buttonStyle(.bordered)
@@ -1052,6 +1111,70 @@ public extension FoodSearch {
             .frame(maxWidth: .infinity, alignment: .center)
             .padding()
             .accessibilityIdentifier("search.error")
+        }
+    }
+}
+
+private struct InlineSearchBar: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var isFocused: Bool
+    let placeholder: String
+    let onBeginEditing: () -> Void
+    let onSubmit: () -> Void
+
+    func makeUIView(context: Context) -> UISearchBar {
+        let bar = UISearchBar()
+        bar.searchBarStyle = .minimal
+        bar.searchTextField.returnKeyType = .search
+        bar.delegate = context.coordinator
+        return bar
+    }
+
+    func updateUIView(_ bar: UISearchBar, context: Context) {
+        context.coordinator.parent = self
+        if bar.text != text {
+            bar.text = text
+        }
+        bar.placeholder = placeholder
+        if !isFocused, bar.searchTextField.isFirstResponder {
+            bar.searchTextField.resignFirstResponder()
+        }
+    }
+
+    static func dismantleUIView(_ bar: UISearchBar, coordinator _: Coordinator) {
+        bar.delegate = nil
+        bar.searchTextField.resignFirstResponder()
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    final class Coordinator: NSObject, UISearchBarDelegate {
+        var parent: InlineSearchBar
+
+        init(_ parent: InlineSearchBar) {
+            self.parent = parent
+        }
+
+        func searchBarTextDidBeginEditing(_: UISearchBar) {
+            parent.isFocused = true
+            parent.onBeginEditing()
+        }
+
+        func searchBarTextDidEndEditing(_: UISearchBar) {
+            if parent.isFocused {
+                parent.isFocused = false
+            }
+        }
+
+        func searchBar(_: UISearchBar, textDidChange searchText: String) {
+            parent.text = searchText
+        }
+
+        func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
+            searchBar.searchTextField.resignFirstResponder()
+            parent.onSubmit()
         }
     }
 }

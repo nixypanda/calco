@@ -1052,10 +1052,10 @@ public extension DiaryDay {
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                                 .background {
-                                    if isHighlighted {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(Color.accentColor.opacity(0.14))
-                                    }
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .fill(Color.accentColor)
+                                        .opacity(isHighlighted ? 0.2 : 0)
+                                        .padding(.horizontal, -6)
                                 }
                                 .overlay {
                                     if isHighlighted, differentiateWithoutColor {
