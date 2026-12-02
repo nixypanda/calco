@@ -83,11 +83,6 @@ final class NativeWindowRuntime: ObservableObject {
             $0.barcodeClient = BarcodeClient.live(
                 service: CalCoBarcodeServiceAdapter(client: sessionAuthority.client),
             )
-            $0.searchQuickAddClient = FoodSearchQuickAdd.Client.live(
-                submissionHandler: submit,
-                isCurrentGeneration: isCurrentGeneration,
-            )
-
             let diaryService = CalCoDiaryServiceAdapter(client: sessionAuthority.client)
             $0.diaryClient = DiaryEntries.Client.guarded(
                 base: { date, expectedGeneration in

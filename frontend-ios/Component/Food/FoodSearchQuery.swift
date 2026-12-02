@@ -175,14 +175,8 @@ public struct FoodSearchQuery {
     func handle(_ state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case let .queryChanged(newQuery):
+            guard state.scope != .barcode, state.query != newQuery else { return .none }
             let trimmed = newQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard state.query != newQuery else { return .none }
-
-            if state.scope == .barcode {
-                state.phase = .idle(query: newQuery, scope: .barcode, results: [])
-                state.selectedResultID = nil
-                return .merge(.cancel(id: CancelID.debounce), .cancel(id: CancelID.search))
-            }
 
             if trimmed.isEmpty {
                 state.phase = .idle(query: newQuery, scope: state.scope, results: [])

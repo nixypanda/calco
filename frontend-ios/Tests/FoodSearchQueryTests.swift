@@ -354,36 +354,6 @@ final class FoodSearchQueryTests: XCTestCase {
         await store.finish()
     }
 
-    func testUpdateContextIsIgnoredWhileQuickAddIsBusy() async {
-        let date = date
-        let nextDate = nextDate
-        let generation = generation
-        var state = FoodSearch.State(date: date, mealSlot: nil, generation: generation)
-        let draft = LogSubmissionDraft(
-            item: .adHoc(name: "Yogurt", brand: nil),
-            date: date,
-            mealSlot: .breakfast,
-            amount: "1",
-            unit: "cup",
-            notes: nil,
-            timeZone: "UTC",
-        )
-        state.quickAdd.phase = .submitting(FoodSearchQuickAdd.Request(
-            requestID: UUID(),
-            itemID: "item-1",
-            itemName: "Yogurt",
-            originDate: date,
-            mealSlot: .breakfast,
-            quantity: NutritionQuantity(amount: "1", unit: "cup"),
-            draft: draft,
-        ))
-        let store = TestStore(initialState: state) {
-            FoodSearch()
-        }
-
-        await store.send(.updateContext(date: nextDate, mealSlot: .lunch))
-    }
-
     func testRawQuerySpacesPreservedAndOnlyLatestTrimmedRequestFires() async throws {
         let result = result
         let clock = TestClock()
@@ -537,6 +507,137 @@ final class FoodSearchQueryTests: XCTestCase {
         }
         XCTAssertEqual(store.state.query, "oat m")
         XCTAssertEqual(capture.queries, ["oat", "oat m"])
+        await store.finish()
+    }
+
+    func testBarcodeTypingAndSubmitPreserveCatalogQueryAcrossScopeSwitch() async {
+        let date = date
+        let generation = generation
+        let clock = TestClock()
+        let catalogCalls = LockIsolated<[(String, FoodSearchScope)]>([])
+        let barcodeCalls = LockIsolated<[String]>([])
+        var initial = FoodSearch.State(date: date, mealSlot: .breakfast, generation: generation)
+        initial.catalog.phase = .idle(query: "oats", scope: .all, results: [])
+
+        let store = TestStore(initialState: initial) {
+            FoodSearch()
+        } withDependencies: {
+            $0.foodSearchClient = FoodSearchClient(search: { query, scope in
+                catalogCalls.withValue { $0.append((query, scope)) }
+                return []
+            })
+            $0.searchHistoryClient = SearchHistoryClient(
+                recentItems: { _, _, _ in [] },
+                categorySuggestions: { _, _ in [] },
+            )
+            $0.barcodeClient = BarcodeClient(lookup: { barcode in
+                barcodeCalls.withValue { $0.append(barcode) }
+                throw BarcodeServiceError.notFound(barcode: barcode)
+            })
+            $0.uuid = .incrementing
+            $0.continuousClock = clock
+        }
+
+        await store.send(.scopeChanged(.barcode)) {
+            $0.catalog.phase = .idle(query: "oats", scope: .barcode, results: [])
+        }
+        await store.send(.queryChanged("00a12345")) {
+            $0.barcode = BarcodeScan.State(
+                barcodeInput: "0012345",
+                sessionGeneration: generation,
+            )
+        }
+        XCTAssertEqual(store.state.catalog.query, "oats")
+        XCTAssertTrue(catalogCalls.value.isEmpty)
+
+        await store.send(.searchSubmitted) {
+            $0.barcode = BarcodeScan.State(
+                barcodeInput: "0012345",
+                lookup: .lookingUp(requestID: UUID(0), barcode: "0012345"),
+                sessionGeneration: generation,
+            )
+        }
+        await store.receive { action in
+            guard case let .barcode(.lookupResponse(requestID, barcode, .failure(.notFound(missing)))) = action
+            else {
+                return false
+            }
+            return requestID == UUID(0) && barcode == "0012345" && missing == "0012345"
+        } assert: {
+            $0.barcode = BarcodeScan.State(
+                barcodeInput: "0012345",
+                lookup: .notFound(barcode: "0012345"),
+                sessionGeneration: generation,
+            )
+        }
+        XCTAssertEqual(barcodeCalls.value, ["0012345"])
+        XCTAssertTrue(catalogCalls.value.isEmpty)
+
+        await store.send(.scopeChanged(.history)) {
+            $0.catalog.phase = .loading(
+                requestID: UUID(1),
+                query: "oats",
+                scope: .history,
+                previousResults: [],
+            )
+            $0.history.categoryLookup = .debouncing(
+                requestID: UUID(2),
+                query: "oats",
+                visibleSuggestions: [],
+            )
+        }
+        await store.receive { action in
+            guard case let .catalog(.resultReceived(requestID, query, scope, .success(results))) = action
+            else {
+                return false
+            }
+            return requestID == UUID(1) && query == "oats" && scope == .history && results.isEmpty
+        } assert: {
+            $0.catalog.phase = .loaded(
+                requestID: UUID(1),
+                query: "oats",
+                scope: .history,
+                results: [],
+            )
+        }
+        await clock.advance(by: .milliseconds(300))
+        await store.receive { action in
+            guard case let .history(.categoryDebounceElapsed(requestID, query)) = action else { return false }
+            return requestID == UUID(2) && query == "oats"
+        } assert: {
+            $0.history.categoryLookup = .loading(
+                requestID: UUID(2),
+                query: "oats",
+                visibleSuggestions: [],
+            )
+        }
+        await store.receive { action in
+            guard case let .history(.categoryResponse(requestID, query, .success(suggestions))) = action
+            else {
+                return false
+            }
+            return requestID == UUID(2) && query == "oats" && suggestions.isEmpty
+        } assert: {
+            $0.history.categoryLookup = .loaded(
+                requestID: UUID(2),
+                query: "oats",
+                suggestions: [],
+            )
+        }
+        XCTAssertEqual(catalogCalls.value.map(\.0), ["oats"])
+        XCTAssertEqual(catalogCalls.value.map(\.1), [.history])
+        XCTAssertEqual(store.state.barcode.barcodeInput, "0012345")
+
+        await store.send(.queryChanged("")) {
+            $0.catalog.phase = .idle(query: "", scope: .history, results: [])
+            $0.history.categoryLookup = .idle
+        }
+        XCTAssertEqual(store.state.barcode.barcodeInput, "0012345")
+        await store.send(.scopeChanged(.barcode)) {
+            $0.catalog.phase = .idle(query: "", scope: .barcode, results: [])
+        }
+        XCTAssertEqual(store.state.barcode.barcodeInput, "0012345")
+        XCTAssertEqual(barcodeCalls.value, ["0012345"])
         await store.finish()
     }
 

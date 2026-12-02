@@ -38,11 +38,15 @@ public enum FoodSearchScope: String, CaseIterable, Sendable {
     case custom
 }
 
-public enum SearchScopeOption: String, CaseIterable, Sendable {
+public enum SearchScopeOption: String, CaseIterable, Identifiable, Sendable {
     case all
     case history
     case custom
     case barcode
+
+    public var id: Self {
+        self
+    }
 
     public var foodSearchScope: FoodSearchScope? {
         switch self {

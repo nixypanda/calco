@@ -150,15 +150,30 @@ public struct DiaryTab {
 
         case let .path(.element(id, action)):
             switch action {
-            case let .addFood(.delegate(.selectedFood(foodID, date, slot, _, lookupNote))):
-                guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
+            case let .addFood(.delegate(.selectedFood(
+                foodID,
+                date,
+                slot,
+                generation,
+                initialQuantity,
+                shortcuts,
+                lookupNote,
+            ))):
+                guard generation == state.sessionGeneration,
+                      state.sheet == nil,
+                      state.pendingFoodLogFeedback == nil
+                else {
+                    return .none
+                }
                 state.sheet = .foodLog(FoodLogCreate.State(
                     foodID: foodID,
                     date: date,
                     slot: slot,
-                    generation: state.sessionGeneration,
+                    generation: generation,
                     accountID: state.accountID,
                     presentationID: uuid(),
+                    initialQuantity: initialQuantity,
+                    shortcuts: shortcuts,
                     lookupNote: lookupNote,
                 ))
             case let .addFood(.delegate(.selectedMeal(mealID, date, slot, quantity, _))):
@@ -168,12 +183,6 @@ public struct DiaryTab {
                     initialMealID: mealID,
                     initialPortion: quantity,
                 ))
-            case let .addFood(.delegate(.diaryMutated(drafts, logs, _))):
-                return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
-                    generation: state.sessionGeneration,
-                    drafts: drafts,
-                    logs: logs,
-                )))
             case .addFood(.delegate(.sessionExpired)),
                  .logEditor(.delegate(.sessionExpired)),
                  .nutrition(.delegate(.sessionExpired)):
@@ -331,7 +340,6 @@ public extension DiaryTab {
                                 mealSlot: searchStore.originMealSlot,
                             ))
                         },
-                        scopeOptions: FoodSearch.Content.contextualScopes,
                     )
                 case let .logEditor(editorStore):
                     FoodLogEntry.Content(store: editorStore)

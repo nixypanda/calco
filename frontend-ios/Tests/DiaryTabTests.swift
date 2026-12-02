@@ -81,6 +81,8 @@ final class DiaryTabTests: XCTestCase {
                 date: date,
                 mealSlot: .breakfast,
                 generation: generation,
+                initialQuantity: nil,
+                shortcuts: [],
                 lookupNote: nil,
             ))),
         ))) {
@@ -184,6 +186,8 @@ final class DiaryTabTests: XCTestCase {
                 date: date,
                 mealSlot: .breakfast,
                 generation: generation,
+                initialQuantity: nil,
+                shortcuts: [],
                 lookupNote: nil,
             ))),
         ))) {
@@ -211,6 +215,8 @@ final class DiaryTabTests: XCTestCase {
                 date: date,
                 mealSlot: .breakfast,
                 generation: generation,
+                initialQuantity: nil,
+                shortcuts: [],
                 lookupNote: nil,
             ))),
         ))) {

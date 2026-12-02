@@ -53,15 +53,30 @@ public struct SearchTab {
 
     private func core(state: inout State, action: Action) -> Effect<Action> {
         switch action {
-        case let .search(.delegate(.selectedFood(foodID, date, slot, _, lookupNote))):
-            guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
+        case let .search(.delegate(.selectedFood(
+            foodID,
+            date,
+            slot,
+            generation,
+            initialQuantity,
+            shortcuts,
+            lookupNote,
+        ))):
+            guard generation == state.sessionGeneration,
+                  state.sheet == nil,
+                  state.pendingFoodLogFeedback == nil
+            else {
+                return .none
+            }
             state.sheet = .foodLog(FoodLogCreate.State(
                 foodID: foodID,
                 date: date,
                 slot: slot,
-                generation: state.sessionGeneration,
+                generation: generation,
                 accountID: state.accountID,
                 presentationID: uuid(),
+                initialQuantity: initialQuantity,
+                shortcuts: shortcuts,
                 lookupNote: lookupNote,
             ))
             return .none
@@ -89,18 +104,8 @@ public struct SearchTab {
             ))
             return .none
 
-        case let .search(.delegate(.diaryMutated(drafts, logs, _))):
-            return .send(.delegate(.diaryMutated(DiaryMutationDelivery(
-                generation: state.sessionGeneration,
-                drafts: drafts,
-                logs: logs,
-            ))))
-
         case .search(.delegate(.sessionExpired)):
             return .send(.delegate(.sessionExpired))
-
-        case .search(.delegate(.diaryChanged)):
-            return .none
 
         case .openMeals:
             guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
@@ -129,7 +134,11 @@ public struct SearchTab {
                 state.pendingFoodLogFeedback = log
                 state.pendingFoodLogFeedbackOwnerID = foodLogState.presentationID
                 let delivery = DiaryMutationDelivery(generation: generation, logs: [log])
-                return .send(.delegate(.diaryMutated(delivery)))
+                var effects: [Effect<Action>] = [.send(.delegate(.diaryMutated(delivery)))]
+                if state.search.catalog.scope == .all || state.search.catalog.scope == .history {
+                    effects.append(.send(.search(.history(.refreshRecents))))
+                }
+                return .concatenate(effects)
             case let .foodLog(.delegate(.sessionExpired(generation))):
                 guard generation == state.sessionGeneration,
                       case .foodLog? = state.sheet

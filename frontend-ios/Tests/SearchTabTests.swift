@@ -4,6 +4,12 @@ import XCTest
 
 @MainActor
 final class SearchTabTests: XCTestCase {
+    private struct RecentRequest: Equatable, Sendable {
+        let from: LocalDiaryDate
+        let endDate: LocalDiaryDate
+        let mealSlot: MealSlot?
+    }
+
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 19)
 
@@ -36,6 +42,16 @@ final class SearchTabTests: XCTestCase {
         )
     }
 
+    private func recentProduct(topQuantities: [QuantityLogUsage]) -> RecentLogItem {
+        RecentLogItem(
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats", brand: "CalCo")),
+            lastUsedDate: date.addingDays(-1),
+            mealSlot: .breakfast,
+            quantity: NutritionQuantity(amount: "75", unit: "g"),
+            topQuantities: topQuantities,
+        )
+    }
+
     func testFoodLogSuccessClosesSheetAndKeepsSearchState() async {
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
         let result = FoodSearchResult(id: "food-1", name: "Oats")
@@ -51,6 +67,8 @@ final class SearchTabTests: XCTestCase {
             date: date,
             mealSlot: .dinner,
             generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
             lookupNote: nil,
         )))) {
             $0.sheet = .foodLog(FoodLogCreate.State(
@@ -107,6 +125,8 @@ final class SearchTabTests: XCTestCase {
             date: date,
             mealSlot: .dinner,
             generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
             lookupNote: nil,
         )))) {
             $0.sheet = .foodLog(FoodLogCreate.State(
@@ -129,6 +149,8 @@ final class SearchTabTests: XCTestCase {
             date: date,
             mealSlot: .dinner,
             generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
             lookupNote: nil,
         )))) {
             $0.sheet = .foodLog(FoodLogCreate.State(
@@ -174,6 +196,261 @@ final class SearchTabTests: XCTestCase {
             accountID: "acct-1",
             presentationID: UUID(1),
         )))
+        await store.finish()
+    }
+
+    func testRecentTapPresentsFoodLogPrefilledWithLastUsedQuantityAndShortcuts() async {
+        let quantity = NutritionQuantity(amount: "75", unit: "g")
+        let hundredGrams = NutritionQuantity(amount: "100", unit: "g")
+        let fiftyGrams = NutritionQuantity(amount: "50", unit: "g")
+        let item = recentProduct(topQuantities: [
+            QuantityLogUsage(quantity: hundredGrams, logCount: 8),
+            QuantityLogUsage(quantity: fiftyGrams, logCount: 4),
+        ])
+        let recentRequests = LockIsolated<[RecentRequest]>([])
+        let createCalls = LockIsolated(0)
+        let historyClient = SearchHistoryClient(
+            recentItems: { from, endDate, mealSlot in
+                recentRequests.withValue {
+                    $0.append(RecentRequest(from: from, endDate: endDate, mealSlot: mealSlot))
+                }
+                return [item]
+            },
+            categorySuggestions: { _, _ in [] },
+        )
+        let store = TestStore(
+            initialState: SearchTab.State(
+                sessionGeneration: 7,
+                accountID: "acct-1",
+                today: today,
+                search: FoodSearch.State(date: date, mealSlot: .dinner, generation: 7),
+            ),
+        ) {
+            SearchTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+            $0.searchHistoryClient = historyClient
+            $0.foodLogCreateClient = FoodLogCreate.Client(
+                fetchFood: { _, _ in throw FoodDetailLoadFailure.stale },
+                fetchUnits: { _ in throw FoodDetailLoadFailure.stale },
+                lastUsed: { _, _, _, _ in nil },
+                createLog: { _, _ in
+                    createCalls.withValue { $0 += 1 }
+                    throw FoodDetailServiceError.failed("Unexpected log submission.")
+                },
+            )
+        }
+
+        await store.send(.search(.appeared)) {
+            $0.search.history.recents = .loading(
+                requestID: UUID(0),
+                contextDate: self.date,
+                contextMealSlot: .dinner,
+                priorItems: [],
+            )
+        }
+        await store.receive { action in
+            guard case let .search(.history(.recentsResponse(requestID, contextDate, mealSlot, .success(items)))) =
+                action
+            else {
+                return false
+            }
+            return requestID == UUID(0)
+                && contextDate == date
+                && mealSlot == .dinner
+                && items == [item]
+        } assert: {
+            $0.search.history.recents = .loaded(
+                requestID: UUID(0),
+                contextDate: self.date,
+                contextMealSlot: .dinner,
+                items: [item],
+            )
+        }
+        XCTAssertEqual(recentRequests.value, [
+            RecentRequest(from: date.addingDays(-30), endDate: date, mealSlot: .dinner),
+        ])
+
+        await store.send(.search(.selectRecent(item: item)))
+        await store.receive { action in
+            guard case let .search(.delegate(.selectedFood(
+                id,
+                capturedDate,
+                mealSlot,
+                generation,
+                initialQuantity,
+                shortcuts,
+                lookupNote,
+            ))) = action
+            else {
+                return false
+            }
+            return id == "food-1"
+                && capturedDate == date
+                && mealSlot == .dinner
+                && generation == 7
+                && initialQuantity == quantity
+                && shortcuts == [hundredGrams, fiftyGrams]
+                && lookupNote == nil
+        } assert: {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(1),
+                initialQuantity: quantity,
+                shortcuts: [hundredGrams, fiftyGrams],
+            ))
+        }
+        XCTAssertEqual(createCalls.value, 0)
+        await store.finish()
+    }
+
+    func testRecentWithoutTopQuantitiesOffersLastUsedShortcut() async {
+        let quantity = NutritionQuantity(amount: "75", unit: "g")
+        let item = recentProduct(topQuantities: [])
+        var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
+        search.history.recents = .loaded(
+            requestID: UUID(20),
+            contextDate: date,
+            contextMealSlot: .dinner,
+            items: [item],
+        )
+        let store = makeStore(search: search)
+
+        await store.send(.search(.selectRecent(item: item)))
+        await store.receive { action in
+            guard case let .search(.delegate(.selectedFood(
+                id,
+                _,
+                _,
+                _,
+                initialQuantity,
+                shortcuts,
+                _,
+            ))) = action
+            else {
+                return false
+            }
+            return id == "food-1" && initialQuantity == quantity && shortcuts == [quantity]
+        } assert: {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(0),
+                initialQuantity: quantity,
+                shortcuts: [quantity],
+            ))
+        }
+        await store.finish()
+    }
+
+    func testFoodLogSuccessRefreshesRecentsOnceInHistoryScope() async {
+        var search = FoodSearch.State(date: date, mealSlot: nil, generation: 7)
+        search.catalog.phase = .idle(query: "", scope: .history, results: [])
+        let recentRequests = LockIsolated<[RecentRequest]>([])
+        let historyClient = SearchHistoryClient(
+            recentItems: { from, endDate, mealSlot in
+                recentRequests.withValue {
+                    $0.append(RecentRequest(from: from, endDate: endDate, mealSlot: mealSlot))
+                }
+                return []
+            },
+            categorySuggestions: { _, _ in [] },
+        )
+        let store = TestStore(
+            initialState: SearchTab.State(
+                sessionGeneration: 7,
+                accountID: "acct-1",
+                today: today,
+                search: search,
+            ),
+        ) {
+            SearchTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+            $0.searchHistoryClient = historyClient
+        }
+
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-1",
+            date: date,
+            mealSlot: nil,
+            generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
+            lookupNote: nil,
+        )))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: nil,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(0),
+            ))
+        }
+        let log = foodLog()
+        let submission = FoodLogSubmissionSuccess(
+            log: log,
+            submissionID: "submission-1",
+            accountID: "acct-1",
+            foodID: "food-1",
+            foodName: "Oats",
+            date: date,
+            mealSlot: .dinner,
+            logID: log.id,
+            replayed: false,
+        )
+        await store.send(.sheet(.presented(.foodLog(.delegate(.logged(
+            date: date,
+            slot: .dinner,
+            generation: 7,
+            submission: submission,
+        )))))) {
+            $0.sheet = nil
+            $0.pendingFoodLogFeedback = log
+            $0.pendingFoodLogFeedbackOwnerID = UUID(0)
+        }
+        await store.receive { action in
+            guard case let .delegate(.diaryMutated(delivery)) = action else { return false }
+            return delivery == DiaryMutationDelivery(generation: 7, logs: [log])
+        }
+        await store.receive { action in
+            guard case .search(.history(.refreshRecents)) = action else { return false }
+            return true
+        } assert: {
+            $0.search.history.recents = .loading(
+                requestID: UUID(1),
+                contextDate: self.date,
+                contextMealSlot: nil,
+                priorItems: [],
+            )
+        }
+        await store.receive { action in
+            guard case let .search(.history(.recentsResponse(requestID, contextDate, slot, .success(items)))) =
+                action
+            else {
+                return false
+            }
+            return requestID == UUID(1) && contextDate == date && slot == nil && items.isEmpty
+        } assert: {
+            $0.search.history.recents = .loaded(
+                requestID: UUID(1),
+                contextDate: self.date,
+                contextMealSlot: nil,
+                items: [],
+            )
+        }
+        XCTAssertEqual(recentRequests.value, [
+            RecentRequest(from: date.addingDays(-30), endDate: date, mealSlot: nil),
+        ])
+        XCTAssertNil(store.state.sheet)
         await store.finish()
     }
 

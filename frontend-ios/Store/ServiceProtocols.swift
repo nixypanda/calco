@@ -12,8 +12,6 @@ public protocol BarcodeServicing: Sendable {
     func lookupBarcode(_ barcode: String) async throws -> BarcodeLookup
 }
 
-public typealias SearchSubmissionHandler = LogSubmissionHandler
-
 enum LoginValidation: Equatable, Sendable {
     case serverRequired
     case serverInvalid

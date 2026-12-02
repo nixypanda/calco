@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-12-02",
+  "recordedAt": "2026-12-03",
   "suite": "CalCoUITests/CalCoCriticalJourneysUITests",
   "durationUnit": "seconds",
   "simulatorOS": "26.5",
@@ -16,14 +16,14 @@
         "testDiaryAddFoodLogToastUndoRemovesHighlightedRowExactlyOnce": 25.743,
         "testDiaryUndoFailureOffersRetryAndDoesNotAutoRetry": 28.48,
         "testFocusedMealsEditMenuClearBothKeyboardTypes": 52.965,
-        "testFoodDetailExplicitLogFromHistoricalDiaryWritesOnceAndRefreshes": 53.314,
+        "testFoodDetailExplicitLogFromHistoricalDiaryWritesOnceAndRefreshes": 65.288,
         "testLibraryCustomFoodEditDeleteMetadataOnly": 103.023,
         "testLibraryManualAndAssistantCreationRequireExplicitConfirm": 100.043,
         "testLibraryMealsSegmentHasNoBackAndKeepsState": 35.27,
         "testMealsRecipeCreateIngredientEditDeleteMetadataOnly": 86.98,
-        "testNativeDiaryAddFoodQuickAddReturnsToHistoricalDayWithOneWriteAndRead": 20.552,
+        "testNativeDiaryRecentOpensPortionSheetShortcutReturnsToHistoricalDayWithOneWriteAndRead": 29.052,
         "testNativeDiaryEditorDeleteHistoricalRowAppliesOnce": 21.873,
-        "testNativeDiaryEditorSaveFreshQuickAddedRowAppliesOnce": 58.257,
+        "testNativeDiaryEditorSaveFreshRecentLoggedRowAppliesOnce": 58.257,
         "testNativeDiaryLatestBreakfastFailOnceThenExplicitRetryCommits": 22.203,
         "testNativeDiaryLatestBreakfastRead401ThenRealRelogin": 82.111,
         "testNativeDiaryLatestBreakfastSubmitHoldsThenCommitsExactBatch": 19.904,
@@ -32,7 +32,8 @@
         "testNativeDiarySettingsGoalWritebackUpdatesTodayWithoutFetch": 35.943,
         "testNativeDiarySettingsPreferencesWritebackKeepsHistoryAndHidesEmptyTodaySections": 87.716,
         "testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt": 25.556,
-        "testSearchBarcodeNutritionAndRecentsJourney": 35.121
+        "testSearchRecentAndCatalogLoggingStayOnSearch": 57.017,
+        "testSearchTypedUnknownBarcodeUsesNativeField": 37.303
       }
     },
     "ipados": {
@@ -45,14 +46,14 @@
         "testDiaryAddFoodLogToastUndoRemovesHighlightedRowExactlyOnce": 24.401,
         "testDiaryUndoFailureOffersRetryAndDoesNotAutoRetry": 27.03,
         "testFocusedMealsEditMenuClearBothKeyboardTypes": 54.974,
-        "testFoodDetailExplicitLogFromHistoricalDiaryWritesOnceAndRefreshes": 50.86,
+        "testFoodDetailExplicitLogFromHistoricalDiaryWritesOnceAndRefreshes": 63.82,
         "testLibraryCustomFoodEditDeleteMetadataOnly": 126.37,
         "testLibraryManualAndAssistantCreationRequireExplicitConfirm": 125.758,
         "testLibraryMealsSegmentHasNoBackAndKeepsState": 36.057,
         "testMealsRecipeCreateIngredientEditDeleteMetadataOnly": 89.009,
-        "testNativeDiaryAddFoodQuickAddReturnsToHistoricalDayWithOneWriteAndRead": 18.033,
+        "testNativeDiaryRecentOpensPortionSheetShortcutReturnsToHistoricalDayWithOneWriteAndRead": 27.435,
         "testNativeDiaryEditorDeleteHistoricalRowAppliesOnce": 21.16,
-        "testNativeDiaryEditorSaveFreshQuickAddedRowAppliesOnce": 60.955,
+        "testNativeDiaryEditorSaveFreshRecentLoggedRowAppliesOnce": 60.955,
         "testNativeDiaryLatestBreakfastFailOnceThenExplicitRetryCommits": 23.141,
         "testNativeDiaryLatestBreakfastRead401ThenRealRelogin": 93.747,
         "testNativeDiaryLatestBreakfastSubmitHoldsThenCommitsExactBatch": 20.211,
@@ -61,7 +62,8 @@
         "testNativeDiarySettingsGoalWritebackUpdatesTodayWithoutFetch": 39.132,
         "testNativeDiarySettingsPreferencesWritebackKeepsHistoryAndHidesEmptyTodaySections": 90.559,
         "testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt": 26.485,
-        "testSearchBarcodeNutritionAndRecentsJourney": 33.859
+        "testSearchRecentAndCatalogLoggingStayOnSearch": 58.298,
+        "testSearchTypedUnknownBarcodeUsesNativeField": 39.065
       }
     }
   }

@@ -188,8 +188,6 @@ final class WindowRootTests: XCTestCase {
             $0.searchTab.search.history.contextDate = selectedDate
             $0.searchTab.search.history.contextMealSlot = nil
             $0.searchTab.search.history.recents = .idle
-            $0.searchTab.search.quickAdd.originDate = selectedDate
-            $0.searchTab.search.quickAdd.originMealSlot = nil
         }
         XCTAssertEqual(store.state.diaryTab.path.count, 1)
         XCTAssertEqual(store.state.searchTab.search.catalog.query, "oats")

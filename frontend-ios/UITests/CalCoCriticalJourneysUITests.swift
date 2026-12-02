@@ -1044,7 +1044,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return node.waitForExistence(timeout: Timeout.normal)
     }
 
-    func testNativeDiaryAddFoodQuickAddReturnsToHistoricalDayWithOneWriteAndRead() throws {
+    func testNativeDiaryRecentOpensPortionSheetShortcutReturnsToHistoricalDayWithOneWriteAndRead() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
         let baseline = try fixtureState()
@@ -1070,13 +1070,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "A logs GET is still parked after Previous Day.",
         )
 
-        // Capture the pre-write counter HERE, while the Diary summary is still
-        // on screen. It is absent once Add Food scrolls/navigates to Search, so
-        // a later `fetchCount() ?? -1` would fabricate a baseline of -1.
         let preWriteState = try fixtureState()
         XCTAssertEqual(
             try XCTUnwrap(preWriteState.logsGetCommits), try XCTUnwrap(navigationState.logsGetCommits),
-            "An unexpected logs GET settled before Add Food.",
+            "An unexpected logs GET settled before logging the recent.",
         )
 
         let historicalDate = historicalDayDate(fromFixtureToday: baseline.today)
@@ -1120,74 +1117,69 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The Search logging context did not carry the captured historical date: "
                 + "\(context.label), expected \(expectedContextDate)",
         )
+        XCTAssertTrue(context.label.localizedCaseInsensitiveContains("Breakfast"),
+                      "The Search context did not retain the Breakfast slot.")
         captureVisual("search-logging-context")
 
-        let chip = app.buttons["search.quickAdd.product:qa-apple.100.g"]
+        let created = try logRecentAppleUsing50gShortcut()
         XCTAssertTrue(
-            chip.waitForExistence(timeout: Timeout.long),
-            "The existing Search recents quick-add chip did not appear.",
+            app.staticTexts["toast.message"].label.localizedCaseInsensitiveContains("Logged Native QA Apple"),
+            "The explicit recent log did not show its toast.",
         )
-        chip.tap()
+        XCTAssertFalse(
+            app.descendants(matching: .any)["search.loggingContext"].exists,
+            "Successful Add Food did not return to the Diary root.",
+        )
+        let row = app.descendants(matching: .any)["diary.log.\(created.id)"]
+        XCTAssertTrue(row.waitForExistence(timeout: Timeout.long),
+                      "The recent portion-sheet log is not visible on the historical Diary.")
+        XCTAssertTrue(row.isHittable, "The recent logged row is not visible before scrolling.")
+        XCTAssertEqual(created.date, historicalDay, "The write lost the captured historical date.")
+        XCTAssertEqual(created.mealSlot, "breakfast", "The write lost the captured meal slot.")
+        XCTAssertEqual(created.amount, "50", "The explicit portion shortcut did not select 50 g.")
+        XCTAssertEqual(created.unit, "g")
+        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts + 1)
+        XCTAssertEqual(try fixtureState().logCount, baseline.logCount + 1)
         XCTAssertTrue(
-            app.descendants(matching: .any)["search.quickAdd.added"]
-                .waitForExistence(timeout: Timeout.long),
-            "Quick add did not report success.",
+            waitForSummary(logged: 850, remaining: 1150, goal: 2000),
+            "The historical summary did not include the new 50 kcal portion.",
         )
-
-        let back = app.navigationBars.buttons.matching(
-            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary"),
-        ).firstMatch
-        XCTAssertTrue(back.waitForExistence(timeout: Timeout.normal), "No Back affordance reached Diary.")
-        back.tap()
-
+        captureDiarySummaryVisual("diary-history-after-recent-log")
         let after = try fixtureState()
         XCTAssertEqual(
             after.logPostAttempts, baseline.logPostAttempts + 1,
-            "One quick-add chip must be exactly one POST.",
+            "Logging one recent portion must issue exactly one POST.",
         )
-        XCTAssertEqual(after.logCount, baseline.logCount + 1, "Quick add must create exactly one row.")
-        guard let created = after.logs.last else {
-            XCTFail("The quick-added row was not written to the fixture.")
-            return
-        }
-        XCTAssertEqual(created.date, historicalDay, "The write lost the captured historical date.")
-        XCTAssertEqual(created.mealSlot, "breakfast", "The write lost the captured meal slot.")
+        XCTAssertEqual(after.logCount, baseline.logCount + 1, "Logging one recent must create exactly one row.")
+        XCTAssertTrue(after.logs.contains { $0.id == created.id })
         XCTAssertTrue(
-            app.descendants(matching: .any)["diary.log.\(created.id)"]
-                .waitForExistence(timeout: Timeout.long),
-            "The new row is not visible on the returned historical diary.",
+            CalCoE2E.waitUntil(timeout: Timeout.long) {
+                guard let state = try? self.fixtureState() else { return false }
+                return state.logsGetCommits == preWriteState.logsGetCommits.map { $0 + 1 }
+                    && state.logsGetInFlight == 0
+            },
+            "The visible portion mutation did not complete one authoritative logs GET.",
         )
-        XCTAssertTrue(
-            waitForSummary(logged: 900, remaining: 1100, goal: 2000),
-            "The historical summary did not include the newly logged 100 kcal.",
-        )
-        captureDiarySummaryVisual("diary-history-after-quickadd")
         let postWriteState = try fixtureState()
-        XCTAssertEqual(
-            try XCTUnwrap(postWriteState.logsGetAttempts), try XCTUnwrap(preWriteState.logsGetAttempts) + 1,
-            "Add Food must trigger exactly one logs GET.",
-        )
-        XCTAssertEqual(
-            try XCTUnwrap(postWriteState.logsGetCommits), try XCTUnwrap(preWriteState.logsGetCommits) + 1,
-            "Add Food must complete exactly one logs GET.",
-        )
+        XCTAssertEqual(try XCTUnwrap(postWriteState.logsGetAttempts), try XCTUnwrap(preWriteState.logsGetAttempts) + 1)
+        XCTAssertEqual(try XCTUnwrap(postWriteState.logsGetCommits), try XCTUnwrap(preWriteState.logsGetCommits) + 1)
         XCTAssertEqual(
             try XCTUnwrap(postWriteState.logsGetInFlight), 0,
-            "A logs GET is still parked after Add Food.",
+            "A logs GET is still parked after the recent portion was logged.",
         )
     }
 
-    func testNativeDiaryEditorSaveFreshQuickAddedRowAppliesOnce() throws {
+    func testNativeDiaryEditorSaveFreshRecentLoggedRowAppliesOnce() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
         let seed = try fixtureState()
         XCTAssertEqual(seed.logCount, 8, "Unexpected fixture log baseline.")
         XCTAssertEqual(seed.logPostAttempts, 0, "The fixture already saw a log write.")
 
-        let created = try quickAddHistoricalBreakfastApple(baseline: seed)
+        let created = try logRecentHistoricalBreakfastApple(baseline: seed)
         XCTAssertTrue(
             created.id.contains("new-log-"),
-            "The accepted quick-add path did not create a fresh row.",
+            "The recent portion-sheet path did not create a fresh row.",
         )
 
         let preSaveState = try fixtureState()
@@ -1198,7 +1190,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             marker: Identifier.calories,
             direction: .upward,
         ) != nil else {
-            XCTFail("The fresh quick-added row is not visible on the diary.")
+            XCTFail("The fresh recent portion-sheet row is not visible on the diary.")
             return
         }
         XCTAssertTrue(row.exists, "The fresh row lost its stable AX identity.")
@@ -1407,7 +1399,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
     }
 
-    private func quickAddHistoricalBreakfastApple(baseline: FixtureState) throws -> FixtureLog {
+    private func logRecentHistoricalBreakfastApple(baseline: FixtureState) throws -> FixtureLog {
         let beforePreviousState = try fixtureState()
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(
@@ -1442,36 +1434,69 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         guard context.waitForExistence(timeout: Timeout.long) else {
             throw HarnessError(description: "Add Food did not open the shared Search screen.")
         }
-        let chip = app.buttons["search.quickAdd.product:qa-apple.100.g"]
-        guard chip.waitForExistence(timeout: Timeout.long) else {
-            throw HarnessError(description: "The quick-add chip did not appear.")
+        guard context.label.localizedCaseInsensitiveContains("Breakfast") else {
+            throw HarnessError(description: "Add Food lost its captured Breakfast context.")
         }
-        chip.tap()
-        guard app.descendants(matching: .any)["search.quickAdd.added"]
-            .waitForExistence(timeout: Timeout.long)
-        else {
-            throw HarnessError(description: "Quick add did not report success.")
-        }
-
-        let back = app.navigationBars.buttons.matching(
-            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary"),
-        ).firstMatch
-        guard back.waitForExistence(timeout: Timeout.normal) else {
-            throw HarnessError(description: "No Back affordance reached Diary.")
-        }
-        back.tap()
-
+        let created = try logRecentAppleUsing50gShortcut()
+        XCTAssertTrue(app.staticTexts["toast.message"].exists)
         XCTAssertTrue(
-            waitForSummary(logged: 900, remaining: 1100, goal: 2000),
-            "The quick-added row did not reconcile to 900 / 1100 / 2000.",
+            waitForSummary(logged: 850, remaining: 1150, goal: 2000),
+            "The recent portion-sheet log did not reconcile to 850 / 1150 / 2000.",
         )
         let after = try fixtureState()
         XCTAssertEqual(after.logPostAttempts, baseline.logPostAttempts + 1)
         XCTAssertEqual(after.logCount, baseline.logCount + 1)
-        guard let created = after.logs.last else {
-            throw HarnessError(description: "The quick-added row was not written.")
+        guard after.logs.contains(where: { $0.id == created.id }) else {
+            throw HarnessError(description: "The recent portion-sheet log was not written.")
         }
+        XCTAssertEqual(created.amount, "50")
+        XCTAssertEqual(created.unit, "g")
         return created
+    }
+
+    private func logRecentAppleUsing50gShortcut() throws -> FixtureLog {
+        let recent = app.buttons["search.recent.product:qa-apple"]
+        guard CalCoE2E.waitUntil(timeout: Timeout.long, condition: {
+            recent.exists && recent.isHittable
+        }) else {
+            throw HarnessError(description: "Recent apple row is not reachable.\n\(app.debugDescription)")
+        }
+        let beforeLog = try fixtureState()
+        recent.tap()
+
+        let sheet = app.descendants(matching: .any)["foodLog.sheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long))
+        let amount = app.textFields["foodDetail.amount.field"]
+        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long))
+        XCTAssertEqual(amount.value as? String, "100", "The recent's last-used portion was not prefilled.")
+        XCTAssertTrue(app.buttons["foodLog.shortcut.100.g"].waitForExistence(timeout: Timeout.normal))
+        try revealFanoutControl("foodLog.shortcut.50.g", marker: "foodDetail.amount.field").tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { amount.value as? String == "50" })
+        let unit = app.buttons["foodDetail.unit.picker"]
+        XCTAssertTrue(unit.waitForExistence(timeout: Timeout.normal))
+        let unitText = unit.label + " " + (unit.value as? String ?? "")
+        XCTAssertNotNil(unitText.range(of: "(?:^|\\W)Gram(?:$|\\W)", options: .regularExpression))
+
+        let afterShortcut = try fixtureState()
+        XCTAssertEqual(afterShortcut.logPostAttempts, beforeLog.logPostAttempts,
+                       "Selecting a recent or shortcut must not write before Log.")
+        XCTAssertEqual(afterShortcut.logCount, beforeLog.logCount,
+                       "Selecting a recent or shortcut must not create a row before Log.")
+        try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field").tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists })
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.app.staticTexts["toast.message"].label.localizedCaseInsensitiveContains("Logged Native QA Apple")
+        }, "The successful recent log did not show its toast.")
+
+        XCTAssertTrue(waitForFixtureState {
+            $0.logPostAttempts == beforeLog.logPostAttempts + 1
+                && $0.logCount == beforeLog.logCount + 1
+        }, "The recent Log action did not settle at exactly one POST and one row.")
+        let afterLog = try fixtureState()
+        let beforeIDs = Set(beforeLog.logs.map(\.id))
+        let newLogs = afterLog.logs.filter { !beforeIDs.contains($0.id) }
+        XCTAssertEqual(newLogs.count, 1, "The recent Log action did not create exactly one row.")
+        return try XCTUnwrap(newLogs.first)
     }
 
     private func focusTextField(_ field: XCUIElement) {
@@ -1867,9 +1892,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func isDiaryScreenReturned() -> Bool {
-        let search = app.textFields["search.field"]
+        let search = searchField()
+        let context = app.descendants(matching: .any)["search.loggingContext"]
         let calories = app.descendants(matching: .any)[Identifier.calories]
-        return !search.exists && calories.exists
+        return (!search.exists || !search.isHittable)
+            && (!context.exists || !context.isHittable)
+            && calories.exists
     }
 
     private func waitForJustLoggedDiaryRow(
@@ -1923,10 +1951,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 .waitForExistence(timeout: Timeout.long),
             "Add Food did not open Search.",
         )
-        let searchField = app.textFields["search.field"]
-        XCTAssertTrue(searchField.waitForExistence(timeout: Timeout.normal))
-        searchField.tap()
-        searchField.typeText("apple")
+        let field = try focusSearchField()
+        field.typeText("apple")
+        try submitNativeSearch()
         let result = app.buttons["search.result.qa-apple"]
         XCTAssertTrue(result.waitForExistence(timeout: Timeout.long), "The qa-apple result is missing.")
         result.tap()
@@ -2231,6 +2258,92 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             + app.tables.allElementsBoundByIndex
         return candidates.first { $0.exists && $0.descendants(matching: .any)[marker].exists }
             ?? candidates.first { $0.exists }
+    }
+
+    private func searchField() -> XCUIElement {
+        app.searchFields.firstMatch
+    }
+
+    @discardableResult
+    private func focusSearchField() throws -> XCUIElement {
+        let field = searchField()
+        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            field.exists && field.isHittable
+        }) else {
+            throw HarnessError(description: "Native Search field is not reachable.\n\(app.debugDescription)")
+        }
+        field.tap()
+        return field
+    }
+
+    private func selectSearchScope(_ title: String) throws {
+        let button = app.segmentedControls["scopeBar"].buttons[title]
+        if !button.exists || !button.isHittable {
+            _ = try focusSearchField()
+        }
+        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            button.exists && button.isHittable && button.isEnabled
+        }) else {
+            throw HarnessError(description: "Native Search scope \(title) is not reachable.\n\(app.debugDescription)")
+        }
+        if !button.isSelected {
+            button.tap()
+        }
+        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            button.exists && button.isSelected
+        }) else {
+            throw HarnessError(description: "Native Search scope \(title) was not selected.\n\(app.debugDescription)")
+        }
+    }
+
+    private func submitNativeSearch() throws {
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            let search = keyboard.buttons.matching(
+                NSPredicate(format: "label ==[c] %@", "Search"),
+            ).firstMatch
+            guard CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
+                search.exists && search.isHittable && search.isEnabled
+            }) else {
+                throw HarnessError(description: "Keyboard Search key is not actionable.\n\(app.debugDescription)")
+            }
+            search.tap()
+        } else {
+            searchField().typeText("\n")
+        }
+    }
+
+    private func dismissSearchKeyboardIfNeeded(contentMarker: String) throws {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists else { return }
+
+        let hide = keyboard.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "hide keyboard"),
+        ).firstMatch
+        if hide.exists, hide.isHittable {
+            hide.tap()
+        } else if let scroll = scrollContainer(marker: contentMarker) {
+            let visibleScrollFrame = scroll.frame.intersection(app.frame)
+            let visibleKeyboardFrame = keyboard.frame.intersection(app.frame)
+            let bottom = min(visibleScrollFrame.maxY, visibleKeyboardFrame.minY)
+            if !visibleScrollFrame.isEmpty, bottom - visibleScrollFrame.minY > 50 {
+                let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+                let horizontalPosition = visibleScrollFrame.midX - app.frame.minX
+                let start = origin.withOffset(CGVector(
+                    dx: horizontalPosition,
+                    dy: visibleScrollFrame.minY + 20 - app.frame.minY,
+                ))
+                let end = origin.withOffset(CGVector(
+                    dx: horizontalPosition,
+                    dy: bottom + 45 - app.frame.minY,
+                ))
+                start.press(forDuration: 0.05, thenDragTo: end)
+            }
+        }
+
+        guard CalCoE2E.waitUntil(timeout: Timeout.short, condition: { !keyboard.exists }) else {
+            throw HarnessError(description: "Native Search keyboard did not dismiss.\n\(app.debugDescription)")
+        }
     }
 
     private func scrollToElement(
@@ -2981,7 +3094,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func returnFromFanoutSearch() throws {
-        XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(searchField().waitForExistence(timeout: Timeout.normal))
+        try dismissSearchKeyboardIfNeeded(contentMarker: "search.loggingContext")
         let backs = app.navigationBars.buttons.matching(
             NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary"),
         ).allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
@@ -3706,10 +3820,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         addFood.tap()
         XCTAssertTrue(app.descendants(matching: .any)["search.loggingContext"]
             .waitForExistence(timeout: Timeout.long), "Add Food did not open Search.")
-        let searchField = app.textFields["search.field"]
-        XCTAssertTrue(searchField.waitForExistence(timeout: Timeout.normal))
-        searchField.tap()
+        let searchField = try focusSearchField()
         searchField.typeText("apple")
+        try submitNativeSearch()
         let result = app.buttons["search.result.qa-apple"]
         XCTAssertTrue(result.waitForExistence(timeout: Timeout.long),
                       "The positive qa-apple result is missing.")
@@ -3763,6 +3876,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         ), "The read-only Nutrition details row could not be scrolled into view.")
         XCTAssertTrue(details.waitForExistence(timeout: Timeout.normal) && details.isHittable,
                       "The read-only Nutrition details row is missing.")
+        let submitButton = app.buttons["foodLog.submit"]
+        let form = try XCTUnwrap(scrollContainer(marker: "foodDetail.amount.field"))
+        for _ in 0 ..< 6 where details.frame.intersects(submitButton.frame) {
+            form.swipeUp()
+        }
+        XCTAssertTrue(
+            !details.frame.intersects(submitButton.frame),
+            "The Nutrition details link overlaps the pinned Log action.\n\(app.debugDescription)",
+        )
         details.tap()
         XCTAssertTrue(app.staticTexts["foodDetail.header"].firstMatch
             .waitForExistence(timeout: Timeout.long),
@@ -4800,108 +4922,164 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try fixtureState().logPostAttempts, 0, "The report journey wrote a log.")
     }
 
-    func testSearchBarcodeNutritionAndRecentsJourney() throws {
+    func testSearchRecentAndCatalogLoggingStayOnSearch() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
-        let baseline = try mockCounts()
+        let baseline = try fixtureState()
+        XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log write.")
         XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
-        XCTAssertTrue(app.textFields["search.field"].waitForExistence(timeout: Timeout.normal))
 
-        XCTAssertFalse(app.descendants(matching: .any)["search.recent.select.product:qa-apple"].exists)
-        XCTAssertFalse(app.descendants(matching: .any)["search.batch.reviewButton"].exists)
-        XCTAssertFalse(app.descendants(matching: .any)["search.batch.submit"].exists)
+        let field = searchField()
+        XCTAssertTrue(field.waitForExistence(timeout: Timeout.normal),
+                      "The native Search drawer is not visible.")
+        let recent = app.buttons["search.recent.product:qa-apple"]
+        XCTAssertTrue(recent.waitForExistence(timeout: Timeout.long),
+                      "The initial recents list is missing Native QA Apple.")
+        let recentLabel = recent.label
+        XCTAssertTrue(recentLabel.localizedCaseInsensitiveContains("Native QA Apple"))
+        XCTAssertTrue(recentLabel.localizedCaseInsensitiveContains("Native QA"))
+        XCTAssertTrue(recentLabel.localizedCaseInsensitiveContains("100 g"))
+        let historicalDay = Self.isoDay(historicalDayDate(fromFixtureToday: baseline.today))
+        XCTAssertTrue(recentLabel.contains(historicalDay),
+                      "The recent row did not show its last-used date: \(recentLabel)")
 
-        let barcodeScope = app.segmentedControls["search.scope"].firstMatch.buttons["Barcode"]
-        XCTAssertTrue(barcodeScope.waitForExistence(timeout: Timeout.normal) && barcodeScope.isHittable)
-        barcodeScope.tap()
-        let barcode = app.textFields["search.barcode.field"]
-        XCTAssertTrue(barcode.waitForExistence(timeout: Timeout.normal))
-        barcode.tap()
-        barcode.typeText("0012345")
-        XCTAssertEqual(barcode.value as? String, "0012345", "Leading zeros were stripped.")
-        let lookupButton = app.buttons["search.barcode.lookupButton"]
-        XCTAssertTrue(lookupButton.waitForExistence(timeout: Timeout.normal),
-                      "The barcode Look up button is missing.")
-        XCTAssertTrue(lookupButton.isHittable,
-                      "Look up must take one tap while the barcode keyboard is up "
-                          + "(iPad number-pad popover covered it).")
-        lookupButton.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["search.barcode.notFound"]
-            .waitForExistence(timeout: Timeout.long),
-            "The 404 did not show a reviewed not-found state.")
+        _ = try focusSearchField()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: Timeout.normal),
+                      "Focusing the native Search field did not show its keyboard.")
+        try selectSearchScope("All")
+        let created = try logRecentAppleUsing50gShortcut()
+        XCTAssertTrue(
+            CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
+            "The Search keyboard returned after the recent portion sheet closed.",
+        )
+        XCTAssertTrue(searchField().exists, "Successful logging left the Search tab.")
+        XCTAssertFalse(app.descendants(matching: .any)["foodLog.sheet"].exists)
+        XCTAssertEqual(created.date, baseline.today, "Search-root recent logging changed its captured date.")
+        XCTAssertEqual(created.amount, "50", "The 50 g recent shortcut was not submitted.")
+        XCTAssertEqual(created.unit, "g")
 
-        captureVisual("search-barcode-not-found")
+        let afterRecent = try fixtureState()
+        XCTAssertEqual(afterRecent.logPostAttempts, baseline.logPostAttempts + 1)
+        XCTAssertEqual(afterRecent.logCount, baseline.logCount + 1)
 
-        XCTAssertTrue(tapTab("Diary"))
-        try revealFanoutControl(Identifier.addFoodBreakfast, marker: Identifier.calories).tap()
-        let field = app.textFields["search.field"]
-        field.tap()
-        field.typeText("apple")
+        _ = try focusSearchField()
+        try selectSearchScope("History")
+        let historyField = try focusSearchField()
+        historyField.typeText("apple")
+        try submitNativeSearch()
         let result = app.buttons["search.result.qa-apple"]
-        XCTAssertTrue(result.waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(result.waitForExistence(timeout: Timeout.long),
+                      "The Native QA Apple catalog result is missing.")
         captureVisual("search-results")
         result.tap()
+
         let foodLogSheet = app.descendants(matching: .any)["foodLog.sheet"]
         XCTAssertTrue(foodLogSheet.waitForExistence(timeout: Timeout.long),
                       "The catalog result did not open the portion sheet.")
-        XCTAssertTrue(app.textFields["foodDetail.amount.field"]
-            .waitForExistence(timeout: Timeout.long),
-            "The portion sheet did not load.\n\(app.debugDescription)")
+        let amount = app.textFields["foodDetail.amount.field"]
+        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long),
+                      "The portion sheet did not load.\n\(app.debugDescription)")
+        let amountBeforeDetails = amount.value as? String ?? ""
+        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts + 1,
+                       "Opening the catalog portion sheet wrote before Log.")
+
         let energy = app.staticTexts["foodDetail.liveNutrition.energy"]
-        XCTAssertNotNil(scrollToElement("foodDetail.liveNutrition.energy",
-                                        marker: "foodDetail.amount.field", direction: .upward))
+        XCTAssertNotNil(scrollToElement(
+            "foodDetail.liveNutrition.energy",
+            marker: "foodDetail.amount.field",
+            direction: .upward,
+        ))
         XCTAssertGreaterThan(energy.frame.height, 20, "The live nutrition figure is not readable.")
         XCTAssertTrue(app.staticTexts["foodDetail.liveNutrition.protein"].exists)
         XCTAssertTrue(app.staticTexts["foodDetail.liveNutrition.carbs"].exists)
         XCTAssertTrue(app.staticTexts["foodDetail.liveNutrition.fat"].exists)
         captureVisual("nutrition-food-log-live")
+
+        let details = try revealFanoutControl("foodLog.details", marker: "foodDetail.amount.field")
+        details.tap()
+        XCTAssertTrue(app.staticTexts["foodDetail.header"].waitForExistence(timeout: Timeout.long),
+                      "The read-only food details header is missing.")
+        XCTAssertTrue(app.descendants(matching: .any)["foodDetail.nutritionPreview"]
+            .waitForExistence(timeout: Timeout.long),
+            "The read-only nutrition table is missing.")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(amount.value as? String, amountBeforeDetails,
+                       "Returning from Nutrition details lost the catalog portion.")
         let cancelFoodLog = app.buttons["foodLog.cancel"]
         XCTAssertTrue(cancelFoodLog.waitForExistence(timeout: Timeout.normal) && cancelFoodLog.isHittable)
         cancelFoodLog.tap()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !foodLogSheet.exists },
                       "Cancel did not close the portion sheet.")
-        XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts,
-                       "Reviewing and canceling the portion sheet wrote a log.")
+        XCTAssertTrue(
+            CalCoE2E.waitUntil(timeout: Timeout.short) { !self.app.keyboards.firstMatch.exists },
+            "Cancel restored the Search keyboard.",
+        )
+        XCTAssertEqual(searchField().value as? String, "apple",
+                       "Cancel did not preserve the catalog query.")
 
-        if app.keyboards.firstMatch.exists {
-            let resultsContainer = try XCTUnwrap(scrollContainer(marker: "search.results"))
-            resultsContainer.swipeDown()
-            let keyboard = app.keyboards.firstMatch
-            let hideKeyboard = keyboard.buttons.matching(
-                NSPredicate(format: "label CONTAINS[c] %@", "hide keyboard"),
-            ).firstMatch
-            if hideKeyboard.exists, hideKeyboard.isHittable {
-                hideKeyboard.tap()
-            }
-            // The results swipe often dismisses it already; only swipe the
-            // keyboard itself while it is still on screen.
-            if keyboard.exists, keyboard.isHittable {
-                keyboard.swipeDown()
-            }
-            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-                !self.app.keyboards.firstMatch.exists
-            }, "The restored Search keyboard did not dismiss.\n\(app.debugDescription)")
-        }
+        let returnedField = try focusSearchField()
+        XCTAssertEqual(returnedField.value as? String, "apple",
+                       "Focusing the returned Search field changed its query.")
+        XCTAssertTrue(app.segmentedControls["scopeBar"].buttons["History"].isSelected,
+                      "Cancel did not preserve the History scope.")
 
-        XCTAssertTrue(tapTab("Diary"))
-        try revealFanoutControl(Identifier.addFoodBreakfast, marker: Identifier.calories).tap()
-        let quickAdd = app.buttons["search.quickAdd.product:qa-apple.100.g"]
-        XCTAssertTrue(quickAdd.waitForExistence(timeout: Timeout.long))
-        quickAdd.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["search.quickAdd.added"]
-            .waitForExistence(timeout: Timeout.long))
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            guard let counts = try? self.mockCounts() else { return false }
-            return counts.logAttempts == baseline.logAttempts + 1
-                && counts.logCount == baseline.logCount + 1
-        }, "One quantity chip must be exactly one log POST and one row.")
-        let final = try mockCounts()
-        guard let created = final.logs.last else {
-            XCTFail("The recents quick-add row was not written.")
-            return
-        }
-        XCTAssertEqual(created.date, Self.isoDay(Date()))
-        XCTAssertNotNil(created.mealSlot)
+        let final = try fixtureState()
+        XCTAssertEqual(final.logPostAttempts, baseline.logPostAttempts + 1,
+                       "Reviewing and canceling the catalog portion sheet wrote another log.")
+        XCTAssertEqual(final.logCount, baseline.logCount + 1,
+                       "Reviewing and canceling the catalog portion sheet created another row.")
+    }
+
+    func testSearchTypedUnknownBarcodeUsesNativeField() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        let baseline = try fixtureState()
+        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+        XCTAssertTrue(searchField().waitForExistence(timeout: Timeout.normal),
+                      "The native Search drawer is not visible.")
+
+        _ = try focusSearchField()
+        try selectSearchScope("History")
+        let catalogField = try focusSearchField()
+        catalogField.typeText("apple")
+        try submitNativeSearch()
+        XCTAssertTrue(app.buttons["search.result.qa-apple"].waitForExistence(timeout: Timeout.long),
+                      "The catalog buffer could not be seeded before Barcode.")
+
+        try selectSearchScope("Barcode")
+        let barcodeField = try focusSearchField()
+        let barcodePrompt = barcodeField.label + " " + (barcodeField.placeholderValue ?? "")
+        XCTAssertTrue(barcodePrompt.localizedCaseInsensitiveContains("barcode"),
+                      "The native search prompt did not change for Barcode: \(barcodePrompt)")
+        XCTAssertNotEqual(barcodeField.value as? String, "apple",
+                          "Switching to Barcode copied the catalog query into its input.")
+        barcodeField.typeText("0012345")
+        XCTAssertEqual(barcodeField.value as? String, "0012345", "Leading zeros were stripped.")
+        try submitNativeSearch()
+        XCTAssertTrue(app.descendants(matching: .any)["search.barcode.notFound"]
+            .waitForExistence(timeout: Timeout.long),
+            "The unknown barcode did not show the retained 404 not-found state.")
+        XCTAssertTrue(app.buttons["search.barcode.create"].exists,
+                      "The legacy not-found create route disappeared before Step 4.\n\(app.debugDescription)")
+        captureVisual("search-barcode-not-found")
+
+        try selectSearchScope("History")
+        XCTAssertEqual(searchField().value as? String, "apple",
+                       "Returning to History did not restore its catalog query.")
+        XCTAssertTrue(app.buttons["search.result.qa-apple"].waitForExistence(timeout: Timeout.long),
+                      "Returning to History did not restore catalog results.")
+        try selectSearchScope("Barcode")
+        XCTAssertEqual(searchField().value as? String, "0012345",
+                       "Returning to Barcode did not restore its leading-zero input.")
+        XCTAssertTrue(app.descendants(matching: .any)["search.barcode.notFound"].exists,
+                      "Returning to Barcode lost the 404 state.")
+
+        let final = try fixtureState()
+        XCTAssertEqual(final.logPostAttempts, baseline.logPostAttempts,
+                       "An unknown barcode lookup must not write a log.")
+        XCTAssertEqual(final.logCount, baseline.logCount,
+                       "An unknown barcode lookup must not change the fixture logs.")
     }
 
     func testAPIKeySecretSceneAndDiscardGuards() throws {

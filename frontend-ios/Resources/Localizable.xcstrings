@@ -1951,16 +1951,6 @@
         }
       }
     },
-    "search.clear" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear"
-          }
-        }
-      }
-    },
     "search.empty.noResults" : {
       "localizations" : {
         "en" : {
@@ -2421,16 +2411,6 @@
         }
       }
     },
-    "search.scope.label" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Search scope"
-          }
-        }
-      }
-    },
     "search.scope.all" : {
       "localizations" : {
         "en" : {
@@ -2501,46 +2481,6 @@
         }
       }
     },
-    "search.quickAdd.saving" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logging…"
-          }
-        }
-      }
-    },
-    "search.quickAdd.added" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logged %@"
-          }
-        }
-      }
-    },
-    "search.quickAdd.destination" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quick-add meal: %@"
-          }
-        }
-      }
-    },
-    "search.quickAdd.quantity" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log %@ of %@"
-          }
-        }
-      }
-    },
     "search.batch.summary" : {
       "localizations" : {
         "en" : {
@@ -2557,16 +2497,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Log all"
-          }
-        }
-      }
-    },
-    "search.common.dismiss" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dismiss"
           }
         }
       }
@@ -2596,7 +2526,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter a barcode number"
+            "value" : "Enter barcode"
           }
         }
       }
