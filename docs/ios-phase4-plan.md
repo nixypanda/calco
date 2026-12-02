@@ -247,6 +247,60 @@ fixture (+ its Python tests), `CustomFoodCreateTests`, `LibraryTabTests`,
   simulators, manual pass of the sheet, toast and barcode pane on iPhone 13
   mini and iPad mini in light, dark and AX3.
 
+## Design handoffs and resolutions (orchestrator)
+
+Per-step designs: `/private/tmp/calco-orch/p4/step2-design.md`,
+`step3-design.md`, `step4-design.md`; ready-made, type-checked pieces:
+`barcode-confirm/BarcodeConfirmation.swift` (+ tests), `barcode-camera/BarcodeCamera.swift`,
+`toast/Toast.swift`, `step4-strings.json`. Cross-check: `designs-crosscheck.md`.
+Where a design and these resolutions disagree, the resolutions win.
+
+1. Ad-hoc logs (including barcode recovery) never enter the toast. They keep
+   their current confirmation and deliver authoritative rows once. A Diary
+   ad-hoc success pops Add Food; Cancel leaves it.
+2. Signatures are frozen: tabs emit `.foodLogged(FoodLog, presentation:)`
+   (Step 1); `FoodSearch.Delegate.selectedFood(id:date:mealSlot:generation:initialQuantity:shortcuts:lookupNote:)`.
+   Step 4 changes only the barcode producers.
+3. One presentation gate in each tab: a new sheet may be presented only when
+   `sheet == nil && pendingFoodLogFeedback == nil`, for every entry point
+   (food, meal, food creation). Session expiry clears the latch.
+4. Step 3 refreshes recents once after the authoritative mutation on a
+   portion success in All/History, independent of dismissal or the toast.
+5. Barcode text: `.queryChanged` writes only the active scope's buffer; the
+   Search key and `search.barcode.lookupButton` both send `.searchSubmitted`;
+   the scanner writes validated text straight into `BarcodeScan`. Step 3
+   keeps the legacy result/404 routes; Step 4 removes them.
+6. Barcode hits and misses route to the tab in the same reducer turn as the
+   lookup result where possible; otherwise the handoff carries a consumed-once
+   token and the captured context, checked when the tab accepts it.
+7. The camera stops on tab departure (both `WindowRoot` tab-change routes),
+   on Cancel, scope change, disappearance and backgrounding, and before any
+   sheet covers the scanner.
+8. A 401 on the log-only ad-hoc write closes the sheet and expires the
+   session through both hosts.
+9. Step 3 owns the native UI-test helpers (`searchField`, `focusSearchField`,
+   `selectSearchScope`, `submitNativeSearch`) and migrates every selector,
+   including Step 2's journeys. Step 4 only adds `submitBarcode`.
+10. Step 2 adapts `isDiaryScreenReturned()` and the explicit-log journey so a
+    highlighted row at the Diary root counts as "returned".
+11. The string catalog is merged by key. `toast.dismiss` is its own key.
+    Step 4 swaps the barcode field to `barcode.field` ("Enter barcode")
+    atomically; retained keys stay (`search.quickAdd`, `search.retry`).
+12. Shared files change additively: later steps keep earlier steps' toast
+    tests, undo client wiring, `WindowModels` types and fixture diagnostics.
+13. Denied camera access shows Open Settings; no barcode is carried into
+    either recovery route; a hit opens the sheet automatically with the
+    note. The simulator "camera unsupported" check is a manual smoke, not a
+    UI journey. Scopes are hidden until the field is first focused and may
+    stay visible after the keyboard is dismissed; that's fine.
+14. Toast placement is the single `WindowRoot` overlay; an inset fallback
+    only after simulator evidence. The design-system audit entry for `Toast`
+    (single-host exception, `App/WindowRoot.swift`) moves into Step 2, when
+    the file appears. Narrow edits outside a step's file list that a design
+    names are approved if they serve that step.
+15. Guarantee: the toast appears only after the originating sheet has been
+    dismissed. A later modal may cover it; returning doesn't re-announce it.
+
 ## Test plan
 
 Written by the test-plan subagent and corrected against the Decisions above.
