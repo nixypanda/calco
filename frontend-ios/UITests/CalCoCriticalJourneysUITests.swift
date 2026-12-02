@@ -4601,7 +4601,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             if hideKeyboard.exists, hideKeyboard.isHittable {
                 hideKeyboard.tap()
             }
-            if keyboard.exists {
+            // The results swipe often dismisses it already; only swipe the
+            // keyboard itself while it is still on screen.
+            if keyboard.exists, keyboard.isHittable {
                 keyboard.swipeDown()
             }
             XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
