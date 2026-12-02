@@ -645,13 +645,7 @@ public extension DiaryDay {
 
                 if let fraction = calorieProgress.fraction {
                     ProgressView(value: fraction)
-                        .progressViewStyle(
-                            BriefCapsuleProgressStyle(
-                                fraction: fraction,
-                                color: isOverGoal ? Color.red : Color.accentColor,
-                                height: 10,
-                            ),
-                        )
+                        .progressViewStyle(MacroBarStyle(color: isOverGoal ? Color.red : Color.accentColor, height: 10))
                         .accessibilityIdentifier("diary.summary.progress")
                 }
                 if let target = calorieProgress.targetText {
@@ -859,13 +853,7 @@ public extension DiaryDay {
                 }
                 if let fraction = progress.fraction {
                     ProgressView(value: fraction)
-                        .progressViewStyle(
-                            BriefCapsuleProgressStyle(
-                                fraction: fraction,
-                                color: macroColor(kind),
-                                height: 7,
-                            ),
-                        )
+                        .progressViewStyle(MacroBarStyle(color: macroColor(kind), height: 7))
                         .accessibilityLabel(
                             kind.voiceOverLabel(progress: progress, mode: diary.macroMode),
                         )

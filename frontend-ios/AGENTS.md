@@ -21,8 +21,10 @@ Use [Native Design](../docs/ios-design.md) for UI conventions and the
   a target: use `Page/Food/FoodShow.swift` and `Page/Meal/MealShow.swift`, not
   two `Show.swift` files. Qualify Swift type names with their domain too.
 - `Page/` holds screens; `Component/` holds reusable stateful forms and child
-  reducers; `View/` holds shared domain presentation. Add a `Ui/` group only
-  when there are actual generic design primitives to put in it.
+  reducers; `View/` holds shared domain presentation. `Ui/` holds generic design
+  primitives with no domain types. Use them for loading, error, empty, notice and
+  pinned-action UI instead of hand-built copies, and add a primitive only once
+  it has more than one user.
 - Do not invent separate Create/Edit screens when the native flow currently
   shares a form. Naming changes must not change navigation or behaviour.
 - Xcode discovers sources through synchronized folder groups. A new top-level

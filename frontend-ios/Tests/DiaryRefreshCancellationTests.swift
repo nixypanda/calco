@@ -285,7 +285,7 @@ final class DiaryRefreshCancellationTests: XCTestCase {
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
-        guard case let .inFlight(oldToken) = store.state.cache.entry(for: date) else {
+        guard case .inFlight = store.state.cache.entry(for: date) else {
             return XCTFail("Expected the stale pull's token")
         }
 
@@ -391,7 +391,7 @@ final class DiaryRefreshCancellationTests: XCTestCase {
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
-        guard case let .inFlight(token) = store.state.cache.entry(for: date) else {
+        guard case .inFlight = store.state.cache.entry(for: date) else {
             return XCTFail("Expected the pull's token")
         }
         await store.send(.expireSession) {

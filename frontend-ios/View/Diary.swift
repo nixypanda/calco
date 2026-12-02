@@ -3,28 +3,8 @@ import SwiftUI
 func macroColor(_ kind: DiaryMacroKind) -> Color {
     switch kind {
     case .protein: .pink
-    case .carbs: .blue
-    case .fat: .yellow
-    }
-}
-
-struct BriefCapsuleProgressStyle: ProgressViewStyle {
-    let fraction: Double
-    let color: Color
-    let height: CGFloat
-
-    func makeBody(configuration _: Configuration) -> some View {
-        GeometryReader { proxy in
-            let clamped = min(max(fraction, 0), 1)
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Color.secondary.opacity(0.18))
-                Capsule()
-                    .fill(color)
-                    .frame(width: proxy.size.width * clamped)
-            }
-        }
-        .frame(height: height)
+    case .carbs: .green
+    case .fat: .orange
     }
 }
 
