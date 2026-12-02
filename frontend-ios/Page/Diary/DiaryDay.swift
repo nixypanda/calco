@@ -359,6 +359,17 @@ public extension DiaryDay {
             }
         }
 
+        private var showsDayPlaceholder: Bool {
+            switch phase {
+            case .idle, .initialLoading:
+                true
+            case .loaded(_, .changingDate):
+                true
+            default:
+                false
+            }
+        }
+
         private var refreshErrorMessage: String? {
             if case let .loaded(_, .failure(_, _, message)) = phase {
                 message
@@ -492,10 +503,52 @@ public extension DiaryDay {
         }
 
         private var loadingView: some View {
-            ContentState(kind: .loading(message: String(localized: "diary.loading")))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding()
-                .accessibilityIdentifier("diary.loading")
+            ScrollView {
+                VStack(spacing: 16) {
+                    dateNavigationRow
+                    dayPlaceholder
+                }
+                .padding(16)
+            }
+            .diaryDaySwipe(
+                previous: { store.send(.diary(.previousDay)) },
+                next: { store.send(.diary(.nextDay)) },
+            )
+            .accessibilityIdentifier("diary.loading")
+        }
+
+        private var dayPlaceholder: some View {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 8)
+                        .frame(width: 130, height: 40)
+                    RoundedRectangle(cornerRadius: 6)
+                        .frame(maxWidth: .infinity, minHeight: 10)
+                    HStack(spacing: 12) {
+                        ForEach(0 ..< 3, id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 6)
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                        }
+                    }
+                }
+                .padding(16)
+                .background(briefSurfaceFill, in: RoundedRectangle(cornerRadius: 16))
+                ForEach(0 ..< 3, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 12) {
+                        RoundedRectangle(cornerRadius: 6)
+                            .frame(height: 48)
+                        RoundedRectangle(cornerRadius: 6)
+                            .frame(width: 180, height: 18)
+                        RoundedRectangle(cornerRadius: 6)
+                            .frame(maxWidth: .infinity, minHeight: 12)
+                    }
+                    .padding(12)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
+            .foregroundStyle(.secondary.opacity(0.25))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "diary.loading"))
         }
 
         private func errorView(message: String) -> some View {
@@ -527,13 +580,17 @@ public extension DiaryDay {
                 ScrollView {
                     VStack(spacing: 16) {
                         dateNavigationRow
-                        summaryCard
-                        if let message = refreshErrorMessage {
+                        if showsDayPlaceholder {
+                            dayPlaceholder
+                        } else {
+                            summaryCard
+                        }
+                        if !showsDayPlaceholder, let message = refreshErrorMessage {
                             Notice(message: message, tone: .warning, messageIdentifier: "diary.refreshError")
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("diary.refreshError")
                         }
-                        if let notice = diary.mutationNotice {
+                        if !showsDayPlaceholder, let notice = diary.mutationNotice {
                             Notice(
                                 message: notice.message,
                                 tone: .success,
@@ -545,7 +602,7 @@ public extension DiaryDay {
                             )
                             .accessibilityValue(notice.title)
                         }
-                        if let message = displayedLatestError, latest.review == nil {
+                        if !showsDayPlaceholder, let message = displayedLatestError, latest.review == nil {
                             Notice(
                                 message: message,
                                 tone: .error,
@@ -562,14 +619,20 @@ public extension DiaryDay {
                                 },
                             )
                         }
-                        manageMealSlotsRow
-                        ForEach(groupedSections) { section in
-                            mealCard(section)
+                        if !showsDayPlaceholder {
+                            manageMealSlotsRow
+                            ForEach(groupedSections) { section in
+                                mealCard(section)
+                            }
                         }
                     }
                     .padding(16)
                 }
                 .clipped()
+                .diaryDaySwipe(
+                    previous: { store.send(.diary(.previousDay)) },
+                    next: { store.send(.diary(.nextDay)) },
+                )
                 .task(id: highlightScrollTarget) {
                     guard let target = highlightScrollTarget else { return }
                     await Task.yield()
@@ -1164,6 +1227,24 @@ public extension DiaryDay {
                 .interactiveDismissDisabled(latest.isSubmitting)
             }
         }
+    }
+}
+
+private extension View {
+    func diaryDaySwipe(previous: @escaping () -> Void, next: @escaping () -> Void) -> some View {
+        simultaneousGesture(
+            DragGesture(minimumDistance: 40).onEnded { gesture in
+                let horizontal = gesture.translation.width
+                guard abs(horizontal) > 80,
+                      abs(horizontal) > abs(gesture.translation.height) * 1.5
+                else { return }
+                if horizontal > 0 {
+                    previous()
+                } else {
+                    next()
+                }
+            },
+        )
     }
 }
 

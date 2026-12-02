@@ -786,12 +786,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
 
         let beforePreviousState = try fixtureState()
-        XCTAssertTrue(revealDiaryTopControl(Identifier.previousDay),
-                      "Previous Day was not revealed by bounded diary scrolling.")
-        XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
+        let diaryScroll = app.scrollViews.firstMatch
+        XCTAssertTrue(diaryScroll.exists, "Diary scroll view is missing.")
+        diaryScroll.swipeRight()
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
-            "The historical day did not keep its 2000 goal.",
+            "Swiping to the historical day did not keep its 2000 goal.",
         )
         captureVisual("diary-history-goal-2000")
         let afterPreviousState = try fixtureState()
@@ -805,10 +805,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "A logs GET is still parked after Previous Day.",
         )
         let beforeNextState = afterPreviousState
-        XCTAssertTrue(tap(Identifier.nextDay), "Next Day is not reachable.")
+        diaryScroll.swipeLeft()
         XCTAssertTrue(
             waitForSummary(logged: 0, remaining: 2230, goal: 2230),
-            "Returning to Today did not show the saved 2230 goal.",
+            "Swiping back to Today did not show the saved 2230 goal.",
         )
         captureVisual("diary-today-goal-2230")
         let afterNextState = try fixtureState()
