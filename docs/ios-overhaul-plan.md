@@ -611,6 +611,8 @@ Done (`b1550ee4`, `8f6ffff2`, `913aec75`, `079410f6`, `6a655393`,
   loads, keeping the header in place.
 - Haptics for log, delete and undo.
 
+Detailed plan and design decisions: [ios-phase5-plan.md](ios-phase5-plan.md).
+
 ### Phase 6: Remaining screens
 
 - Settings becomes a list of drill-downs: Goals, Meal slots, Account & API
