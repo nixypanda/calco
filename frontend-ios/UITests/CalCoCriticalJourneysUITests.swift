@@ -241,6 +241,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let logsGetInFlight: Int?
         let logsGetHoldArmed: Bool?
         let logsGetCommits: Int?
+        let logDeleteAttempts: Int?
+        let failLogDeleteOnce: Bool?
+        let logDeleteFailOnceArmed: Bool?
 
         enum CodingKeys: String, CodingKey {
             case today, logs
@@ -254,6 +257,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             case logsGetInFlight = "logs_get_in_flight"
             case logsGetHoldArmed = "logs_get_hold_armed"
             case logsGetCommits = "logs_get_commits"
+            case logDeleteAttempts = "log_delete_attempts"
+            case failLogDeleteOnce = "fail_log_delete_once"
+            case logDeleteFailOnceArmed = "log_delete_fail_once_armed"
             case logCount = "log_count"
             case logPostAttempts = "log_post_attempts"
             case logBatchPostCommits = "log_batch_post_commits"
@@ -287,6 +293,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let logsGetInFlight: Int?
         let logsGetHoldArmed: Bool?
         let logsGetCommits: Int?
+        let logDeleteAttempts: Int?
+        let failLogDeleteOnce: Bool?
+        let logDeleteFailOnceArmed: Bool?
     }
 
     private struct FixtureHealth: Decodable {
@@ -1860,11 +1869,130 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func isDiaryScreenReturned() -> Bool {
         let search = app.textFields["search.field"]
         let calories = app.descendants(matching: .any)[Identifier.calories]
-        let breakfastAddFood = app.descendants(matching: .any)[Identifier.addFoodBreakfast]
-        return !search.exists
-            && calories.exists
-            && breakfastAddFood.exists
-            && breakfastAddFood.isHittable
+        return !search.exists && calories.exists
+    }
+
+    private func waitForJustLoggedDiaryRow(
+        afterDismissing sheet: XCUIElement,
+        timeout: TimeInterval,
+    ) -> (identifier: String, value: String)? {
+        var capturedRow: (identifier: String, value: String)?
+        let found = CalCoE2E.waitUntil(timeout: timeout) {
+            guard !sheet.exists, self.isDiaryScreenReturned() else { return false }
+            let matches = self.justLoggedDiaryRows()
+            guard matches.count == 1, let match = matches.first else { return false }
+            let value = match.value as? String ?? ""
+            guard value == "Just logged" else { return false }
+            let identifier = match.identifier
+            guard identifier.hasPrefix("diary.log.") else { return false }
+
+            // The matching query is transient: it stops matching when the
+            // two-second highlight clears. Capture its stable row identity and
+            // check viewport geometry without asking XCTest to retry that
+            // expiring predicate while resolving `isHittable`.
+            let row = self.app.descendants(matching: .any)[identifier]
+            guard row.exists else { return false }
+            let visibleFrame = row.frame.intersection(self.app.frame)
+            guard visibleFrame.width > 0, visibleFrame.height > 0 else { return false }
+            capturedRow = (identifier, value)
+            return true
+        }
+        return found ? capturedRow : nil
+    }
+
+    private func logQaAppleFromDiary() throws -> (
+        baseline: FixtureState,
+        created: FixtureState,
+        newLog: FixtureLog,
+        highlightedRow: XCUIElement,
+    ) {
+        let baseline = try fixtureState()
+        XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log POST.")
+        _ = try XCTUnwrap(baseline.logDeleteAttempts, "The log_delete_attempts diagnostic is absent.")
+
+        guard let addFood = scrollToElement(
+            Identifier.addFoodBreakfast,
+            marker: Identifier.calories,
+            direction: .upward,
+        ) else {
+            throw HarnessError(description: "The Diary Breakfast Add Food control is not reachable.")
+        }
+        addFood.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["search.loggingContext"]
+                .waitForExistence(timeout: Timeout.long),
+            "Add Food did not open Search.",
+        )
+        let searchField = app.textFields["search.field"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: Timeout.normal))
+        searchField.tap()
+        searchField.typeText("apple")
+        let result = app.buttons["search.result.qa-apple"]
+        XCTAssertTrue(result.waitForExistence(timeout: Timeout.long), "The qa-apple result is missing.")
+        result.tap()
+
+        let sheet = app.descendants(matching: .any)["foodLog.sheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long),
+                      "Food selection did not open the portion sheet.")
+        let amountField = app.textFields["foodDetail.amount.field"]
+        XCTAssertTrue(amountField.waitForExistence(timeout: Timeout.long),
+                      "The portion sheet did not load.")
+        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts,
+                       "Opening the portion sheet wrote before Log.")
+        let submit = try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field")
+        XCTAssertTrue(submit.isEnabled && submit.isHittable)
+        submit.tap()
+
+        let highlight = try XCTUnwrap(
+            waitForJustLoggedDiaryRow(afterDismissing: sheet, timeout: 1.8),
+            "The dismissed Add Food sheet did not return a visible, highlighted Diary row.",
+        )
+        XCTAssertEqual(highlight.value, "Just logged")
+        let highlightedRow = app.descendants(matching: .any)[highlight.identifier]
+        XCTAssertTrue(highlightedRow.exists)
+        let highlightedFrame = highlightedRow.frame.intersection(app.frame)
+        XCTAssertGreaterThan(highlightedFrame.width, 0)
+        XCTAssertGreaterThan(highlightedFrame.height, 0)
+        XCTAssertEqual(
+            app.staticTexts["toast.message"].label,
+            "Logged Native QA Apple",
+            "The successful Add Food log did not show its toast.",
+        )
+        let undo = app.buttons["toast.undo"]
+        XCTAssertTrue(undo.exists && undo.isHittable, "The Undo action is not reachable.")
+
+        let expectedLogsGetAttempts = try XCTUnwrap(baseline.logsGetAttempts) + 1
+        let expectedLogsGetCommits = try XCTUnwrap(baseline.logsGetCommits) + 1
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            guard let state = try? self.fixtureState(),
+                  let logsGetAttempts = state.logsGetAttempts,
+                  let logsGetCommits = state.logsGetCommits,
+                  let logsGetInFlight = state.logsGetInFlight
+            else {
+                return false
+            }
+            return state.logPostAttempts == baseline.logPostAttempts + 1
+                && logsGetAttempts == expectedLogsGetAttempts
+                && logsGetCommits == expectedLogsGetCommits
+                && logsGetInFlight == 0
+        }, "The explicit Log did not settle exactly one POST and one authoritative logs GET.")
+        let created = try fixtureState()
+        let baselineIDs = Set(baseline.logs.map(\.id))
+        let newLogs = created.logs.filter { !baselineIDs.contains($0.id) }
+        XCTAssertEqual(newLogs.count, 1, "Expected exactly one new fixture row by ID difference.")
+        let newLog = try XCTUnwrap(newLogs.first)
+        XCTAssertTrue(newLog.id.contains("new-log-"))
+        XCTAssertEqual(newLog.date, baseline.today)
+        XCTAssertEqual(newLog.mealSlot, "breakfast")
+        XCTAssertEqual(newLog.amount, "100")
+        XCTAssertEqual(newLog.unit, "g")
+        XCTAssertEqual(highlightedRow.identifier, "diary.log.\(newLog.id)")
+        return (baseline, created, newLog, highlightedRow)
+    }
+
+    private func justLoggedDiaryRows() -> [XCUIElement] {
+        app.buttons.matching(NSPredicate(format: "value == %@", "Just logged"))
+            .allElementsBoundByIndex.filter(\.exists)
     }
 
     private func isTodaySelected() -> Bool {
@@ -2485,6 +2613,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         holdBatchPost: Bool = false,
         assistantEnabled: Bool = false,
         trackNutritionReads: Bool = false,
+        failLogDeleteOnce: Bool = false,
     ) throws {
         var body: [String: Any] = [
             "today": Self.isoDay(Date()),
@@ -2500,6 +2629,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         if trackNutritionReads {
             body["track_nutrition_reads"] = true
+        }
+        if failLogDeleteOnce {
+            body["fail_log_delete_once"] = true
         }
         ownedBatchHold = holdBatchPost
         let response = try mockRequest(method: "POST", path: "/__qa/reset", json: body)
@@ -2552,12 +2684,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         else {
             throw HarnessError(description: "The fixture returned malformed state.")
         }
-        // Pull-refresh read diagnostics change on every legitimate GET. Remove
-        // ONLY those four additive read counters from the canonical domain
-        // snapshot; every preexisting field is compared exactly as before.
+        // Pull-refresh read and log-DELETE attempt diagnostics change on
+        // legitimate requests. Remove only these additive counters from the
+        // canonical domain snapshot; all domain fields stay compared exactly.
         var canonicalObject = object
         for key in ["logs_get_attempts", "logs_get_in_flight",
-                    "logs_get_hold_armed", "logs_get_commits"]
+                    "logs_get_hold_armed", "logs_get_commits", "log_delete_attempts"]
         {
             canonicalObject.removeValue(forKey: key)
         }
@@ -2592,6 +2724,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             logsGetInFlight: payload?.logsGetInFlight,
             logsGetHoldArmed: payload?.logsGetHoldArmed,
             logsGetCommits: payload?.logsGetCommits,
+            logDeleteAttempts: payload?.logDeleteAttempts,
+            failLogDeleteOnce: payload?.failLogDeleteOnce,
+            logDeleteFailOnceArmed: payload?.logDeleteFailOnceArmed,
         )
     }
 
@@ -3174,7 +3309,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         domain.removeValue(forKey: "latest_slots_401_armed")
         domain.removeValue(forKey: "latest_slots_401_consumed")
         for key in ["logs_get_attempts", "logs_get_in_flight",
-                    "logs_get_hold_armed", "logs_get_commits"]
+                    "logs_get_hold_armed", "logs_get_commits", "log_delete_attempts"]
         {
             domain.removeValue(forKey: key)
         }
@@ -3662,6 +3797,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "foodLog.submit is not an actionable Log control.")
         captureVisual("food-log-confirm")
         submit.tap()
+        let highlight = try XCTUnwrap(
+            waitForJustLoggedDiaryRow(afterDismissing: sheet, timeout: 1.8),
+            "The dismissed portion sheet did not return a visible, highlighted row to Diary.",
+        )
+        XCTAssertEqual(highlight.value, "Just logged")
+        let highlightedRow = app.descendants(matching: .any)[highlight.identifier]
+        XCTAssertTrue(highlightedRow.exists)
+        let highlightedFrame = highlightedRow.frame.intersection(app.frame)
+        XCTAssertGreaterThan(
+            highlightedFrame.width,
+            0,
+            "The new Diary row was not scrolled into the visible viewport.",
+        )
+        XCTAssertGreaterThan(highlightedFrame.height, 0)
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             (try? self.fixtureState())?.logPostAttempts == baseline.logPostAttempts + 1
         }, "The explicit Log did not issue exactly one POST.")
@@ -3676,6 +3825,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTFail("The explicitly logged row was not written.")
             return
         }
+        XCTAssertEqual(highlightedRow.identifier, "diary.log.\(log.id)")
         XCTAssertTrue(log.id.contains("new-log-"),
                       "The new row does not carry the POST-created ID prefix.")
         XCTAssertEqual(log.date, historicalDay, "The POST lost the captured historical date.")
@@ -3683,9 +3833,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(log.amount, "150", "The POST lost the edited 150 g amount.")
         XCTAssertEqual(log.unit, "g", "The POST lost the selected Gram unit.")
 
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            self.isDiaryScreenReturned()
-        }, "The successful portion sheet did not return Add Food to the Diary root.")
         XCTAssertFalse(sheet.exists, "The portion sheet remained presented after logging.")
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
                       "The returned historical calendar is unreachable.")
@@ -3710,6 +3857,131 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "A logs GET is still parked after the explicit Log.",
         )
         captureDiarySummaryVisual("diary-after-food-detail-log")
+    }
+
+    func testDiaryAddFoodLogToastUndoRemovesHighlightedRowExactlyOnce() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        let result = try logQaAppleFromDiary()
+        let baseline = result.baseline
+        let created = result.created
+
+        XCTAssertEqual(created.logCount, baseline.logCount + 1)
+        XCTAssertEqual(created.logPostAttempts, baseline.logPostAttempts + 1)
+        XCTAssertEqual(
+            try XCTUnwrap(created.logsGetAttempts),
+            try XCTUnwrap(baseline.logsGetAttempts) + 1,
+            "The visible log mutation must trigger one authoritative Diary read.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(created.logsGetCommits),
+            try XCTUnwrap(baseline.logsGetCommits) + 1,
+            "The visible log mutation must complete one authoritative Diary read.",
+        )
+        XCTAssertEqual(try XCTUnwrap(created.logDeleteAttempts), try XCTUnwrap(baseline.logDeleteAttempts))
+        XCTAssertEqual(result.newLog.date, baseline.today)
+        XCTAssertEqual(result.newLog.mealSlot, "breakfast")
+        XCTAssertEqual(result.newLog.amount, "100")
+        XCTAssertEqual(result.newLog.unit, "g")
+        XCTAssertEqual(result.highlightedRow.identifier, "diary.log.\(result.newLog.id)")
+
+        let message = app.staticTexts["toast.message"]
+        let undo = app.buttons["toast.undo"]
+        XCTAssertTrue(message.exists && message.label == "Logged Native QA Apple")
+        XCTAssertTrue(undo.exists && undo.isHittable && undo.label == "Undo")
+        undo.tap()
+
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            !result.highlightedRow.exists
+                && self.app.staticTexts["toast.message"].label == "Removed"
+                && !self.app.buttons["toast.undo"].exists
+        }, "Undo did not remove the highlighted row and replace the toast.")
+        XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists,
+                       "Undo emitted the editor's duplicate delete notice.")
+
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            guard let state = try? self.fixtureState(),
+                  let attempts = state.logDeleteAttempts
+            else {
+                return false
+            }
+            return attempts == (baseline.logDeleteAttempts ?? -1) + 1
+                && state.logCount == baseline.logCount
+                && Set(state.logs.map(\.id)) == Set(baseline.logs.map(\.id))
+                && state.logsGetInFlight == 0
+        }, "The fixture did not settle after the single Undo DELETE.")
+        let final = try fixtureState()
+        XCTAssertEqual(final.logCount, baseline.logCount, "Undo did not restore the seeded row count.")
+        XCTAssertEqual(Set(final.logs.map(\.id)), Set(baseline.logs.map(\.id)))
+        XCTAssertEqual(final.logPostAttempts, baseline.logPostAttempts + 1, "Undo retried or duplicated the POST.")
+        XCTAssertEqual(try XCTUnwrap(final.logDeleteAttempts), try XCTUnwrap(baseline.logDeleteAttempts) + 1)
+        XCTAssertEqual(
+            try XCTUnwrap(final.logsGetAttempts),
+            try XCTUnwrap(baseline.logsGetAttempts) + 2,
+            "The visible Undo mutation must trigger exactly one additional Diary read.",
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(final.logsGetCommits),
+            try XCTUnwrap(baseline.logsGetCommits) + 2,
+        )
+        XCTAssertEqual(final.logsGetInFlight, 0)
+        XCTAssertEqual(final.batchInFlight, 0)
+    }
+
+    func testDiaryUndoFailureOffersRetryAndDoesNotAutoRetry() throws {
+        try resetFixture(failLogDeleteOnce: true)
+        XCTAssertTrue(try launchSignedIn())
+        let result = try logQaAppleFromDiary()
+        let baseline = result.baseline
+        XCTAssertTrue(baseline.failLogDeleteOnce == true)
+        XCTAssertTrue(baseline.logDeleteFailOnceArmed == true)
+
+        let undo = app.buttons["toast.undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: Timeout.normal) && undo.isHittable)
+        undo.tap()
+        let message = app.staticTexts["toast.message"]
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            message.exists && message.label == "Couldn’t remove the log."
+        }, "The rejected DELETE did not show the Undo error.")
+        XCTAssertTrue(result.highlightedRow.exists, "The row disappeared after the failed DELETE.")
+
+        let failed = try fixtureState()
+        XCTAssertEqual(try XCTUnwrap(failed.logDeleteAttempts), try XCTUnwrap(baseline.logDeleteAttempts) + 1)
+        XCTAssertEqual(failed.logCount, baseline.logCount + 1)
+        XCTAssertEqual(failed.logsGetAttempts, result.created.logsGetAttempts,
+                       "A failed DELETE must not start a Diary refresh.")
+        XCTAssertEqual(failed.logsGetCommits, result.created.logsGetCommits)
+        XCTAssertFalse(failed.logDeleteFailOnceArmed == true)
+
+        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1.2) {
+            (try? self.fixtureState().logDeleteAttempts) == (baseline.logDeleteAttempts ?? -1) + 2
+        }, "Undo automatically retried the failed DELETE.")
+        let retry = app.buttons["toast.undo"]
+        XCTAssertTrue(retry.exists && retry.isHittable && retry.label == "Retry")
+        retry.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            !result.highlightedRow.exists
+                && self.app.staticTexts["toast.message"].label == "Removed"
+        }, "Explicit Retry did not remove the row.")
+
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            guard let state = try? self.fixtureState() else { return false }
+            return state.logDeleteAttempts == (baseline.logDeleteAttempts ?? -1) + 2
+                && state.logCount == baseline.logCount
+                && Set(state.logs.map(\.id)) == Set(baseline.logs.map(\.id))
+                && state.logsGetInFlight == 0
+        }, "The fixture did not settle after explicit Retry.")
+        let final = try fixtureState()
+        XCTAssertEqual(final.logPostAttempts, baseline.logPostAttempts + 1)
+        XCTAssertEqual(try XCTUnwrap(final.logDeleteAttempts), try XCTUnwrap(baseline.logDeleteAttempts) + 2)
+        XCTAssertEqual(
+            try XCTUnwrap(final.logsGetAttempts),
+            try XCTUnwrap(baseline.logsGetAttempts) + 2,
+            "Only the successful POST and DELETE should refresh the visible day.",
+        )
+        XCTAssertEqual(try XCTUnwrap(final.logsGetCommits), try XCTUnwrap(baseline.logsGetCommits) + 2)
+        XCTAssertEqual(final.logsGetInFlight, 0)
+        XCTAssertEqual(final.batchInFlight, 0)
     }
 
     /// The Library segment switch keeps Meals at its root without hub navigation.
@@ -4729,6 +5001,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let logCount: Int
         let apiKeys: Int
         let logs: [FixtureLog]
+        let logDeleteAttempts: Int?
 
         enum CodingKeys: String, CodingKey {
             case logs
@@ -4737,6 +5010,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             case logAttempts = "log_post_attempts"
             case logCount = "log_count"
             case apiKeys = "api_key_count"
+            case logDeleteAttempts = "log_delete_attempts"
         }
     }
 

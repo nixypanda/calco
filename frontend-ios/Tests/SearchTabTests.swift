@@ -81,16 +81,22 @@ final class SearchTabTests: XCTestCase {
             submission: submission,
         )))))) {
             $0.sheet = nil
+            $0.pendingFoodLogFeedback = log
+            $0.pendingFoodLogFeedbackOwnerID = UUID(0)
         }
         await store.receive { action in
             guard case let .delegate(.diaryMutated(delivery)) = action else { return false }
             return delivery == DiaryMutationDelivery(generation: 7, logs: [log])
         }
-        await store.receive(\.delegate, .foodLogged(log, presentation: .search))
         XCTAssertEqual(store.state.search.catalog.query, "oats")
         XCTAssertEqual(store.state.search.catalog.scope, .custom)
         XCTAssertEqual(store.state.search.catalog.results, [result])
         XCTAssertNil(store.state.sheet)
+        await store.send(.sheetDidDismiss) {
+            $0.pendingFoodLogFeedback = nil
+        }
+        await store.receive(\.delegate, .foodLogged(log, presentation: .search))
+        await store.send(.sheetDidDismiss)
         await store.finish()
     }
 
@@ -117,6 +123,57 @@ final class SearchTabTests: XCTestCase {
         }
         await store.receive(\.delegate, .sessionExpired)
         XCTAssertNil(store.state.sheet)
+
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-current",
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+            lookupNote: nil,
+        )))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-current",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(1),
+            ))
+        }
+        let staleLog = FoodLog(
+            id: "stale-search-log",
+            logDate: date,
+            mealSlot: .dinner,
+            item: .product(ProductLogItemSnapshot(id: "food-old", name: "Old Apple")),
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
+        )
+        let staleSubmission = FoodLogSubmissionSuccess(
+            log: staleLog,
+            submissionID: "old-search-submission",
+            accountID: "acct-1",
+            foodID: "food-old",
+            foodName: "Old Apple",
+            date: date,
+            mealSlot: .dinner,
+            logID: staleLog.id,
+            replayed: false,
+        )
+        await store.send(.sheet(.presented(.foodLog(.delegate(.logged(
+            date: date,
+            slot: .dinner,
+            generation: 6,
+            submission: staleSubmission,
+        ))))))
+        XCTAssertNil(store.state.pendingFoodLogFeedback)
+        XCTAssertNil(store.state.pendingFoodLogFeedbackOwnerID)
+        XCTAssertEqual(store.state.sheet, .foodLog(FoodLogCreate.State(
+            foodID: "food-current",
+            date: date,
+            slot: .dinner,
+            generation: 7,
+            accountID: "acct-1",
+            presentationID: UUID(1),
+        )))
         await store.finish()
     }
 

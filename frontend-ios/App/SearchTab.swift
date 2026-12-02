@@ -10,6 +10,8 @@ public struct SearchTab {
         public var today: LocalDiaryDate
         public var search: FoodSearch.State
         @Presents public var sheet: WindowSheet.State?
+        var pendingFoodLogFeedback: FoodLog?
+        var pendingFoodLogFeedbackOwnerID: UUID?
 
         public init(
             sessionGeneration: UInt64,
@@ -27,6 +29,7 @@ public struct SearchTab {
     public enum Action: Sendable {
         case search(FoodSearch.Action)
         case sheet(PresentationAction<WindowSheet.Action>)
+        case sheetDidDismiss
         case openMeals
         case todayChanged(LocalDiaryDate)
         case delegate(Delegate)
@@ -51,6 +54,7 @@ public struct SearchTab {
     private func core(state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case let .search(.delegate(.selectedFood(foodID, date, slot, _, lookupNote))):
+            guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
             state.sheet = .foodLog(FoodLogCreate.State(
                 foodID: foodID,
                 date: date,
@@ -63,6 +67,7 @@ public struct SearchTab {
             return .none
 
         case let .search(.delegate(.selectedMeal(mealID, date, slot, quantity, _))):
+            guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
             state.sheet = .meals(makeMealsState(
                 state: state,
                 date: date,
@@ -73,7 +78,7 @@ public struct SearchTab {
             return .none
 
         case let .search(.delegate(.createCustomFoodDraft(barcode, date, slot, _))):
-            guard state.sheet == nil else { return .none }
+            guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
             state.sheet = .foodCreation(CustomFoodCreate.State(
                 entry: .assistant(purpose: .customFood, barcode: barcode),
                 accountID: state.accountID,
@@ -98,6 +103,7 @@ public struct SearchTab {
             return .none
 
         case .openMeals:
+            guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
             state.sheet = .meals(makeMealsState(
                 state: state,
                 date: state.search.originDate,
@@ -112,14 +118,26 @@ public struct SearchTab {
         case let .sheet(.presented(action)):
             switch action {
             case let .foodLog(.delegate(.logged(_, _, generation, submission))):
+                guard generation == state.sessionGeneration,
+                      submission.accountID == state.accountID,
+                      case let .foodLog(foodLogState)? = state.sheet
+                else {
+                    return .none
+                }
                 state.sheet = nil
                 let log = submission.log
+                state.pendingFoodLogFeedback = log
+                state.pendingFoodLogFeedbackOwnerID = foodLogState.presentationID
                 let delivery = DiaryMutationDelivery(generation: generation, logs: [log])
-                return .concatenate(
-                    .send(.delegate(.diaryMutated(delivery))),
-                    .send(.delegate(.foodLogged(log, presentation: .search))),
-                )
-            case .foodLog(.delegate(.sessionExpired)):
+                return .send(.delegate(.diaryMutated(delivery)))
+            case let .foodLog(.delegate(.sessionExpired(generation))):
+                guard generation == state.sessionGeneration,
+                      case .foodLog? = state.sheet
+                else {
+                    return .none
+                }
+                state.pendingFoodLogFeedback = nil
+                state.pendingFoodLogFeedbackOwnerID = nil
                 state.sheet = nil
                 return .send(.delegate(.sessionExpired))
             case let .meals(.delegate(.logged(payload))):
@@ -150,6 +168,16 @@ public struct SearchTab {
                 break
             }
             return .none
+
+        case .sheetDidDismiss:
+            guard state.sheet == nil,
+                  let log = state.pendingFoodLogFeedback,
+                  state.pendingFoodLogFeedbackOwnerID != nil
+            else {
+                return .none
+            }
+            state.pendingFoodLogFeedback = nil
+            return .send(.delegate(.foodLogged(log, presentation: .search)))
 
         case .search, .sheet, .delegate:
             return .none
@@ -193,9 +221,11 @@ public extension SearchTab {
                     onOpenMeals: { store.send(.openMeals) },
                 )
             }
-            .sheet(item: $store.scope(state: \.sheet, action: \.sheet)) {
-                WindowSheet.Content(store: $0)
-            }
+            .sheet(
+                item: $store.scope(state: \.sheet, action: \.sheet),
+                onDismiss: { store.send(.sheetDidDismiss) },
+                content: { WindowSheet.Content(store: $0) },
+            )
         }
     }
 }

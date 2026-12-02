@@ -11,6 +11,10 @@ public struct DiaryDay {
 
         public var sessionExpiryForwarded: UInt64?
         public var copiedRequestIDs: Set<UUID>
+        public var highlightedLogID: String?
+        var highlightTargetDate: LocalDiaryDate?
+        var highlightRevision: UUID?
+        var highlightTimerArmed = false
 
         public var today: LocalDiaryDate {
             diary.today
@@ -67,6 +71,9 @@ public struct DiaryDay {
     public enum Action: Equatable, Sendable {
         case diary(DiaryEntries.Action)
         case latest(DiaryLatest.Action)
+        case highlightLog(id: String, date: LocalDiaryDate)
+        case highlightScrollCompleted(id: String, revision: UUID)
+        case clearHighlight(id: String, revision: UUID)
         case delegate(Delegate)
     }
 
@@ -87,6 +94,13 @@ public struct DiaryDay {
 
     public init() {}
 
+    @Dependency(\.continuousClock) private var clock
+    @Dependency(\.uuid) private var uuid
+
+    private enum CancelID: Hashable {
+        case highlight
+    }
+
     public var body: some ReducerOf<Self> {
         Scope(state: \.diary, action: \.diary) {
             DiaryEntries()
@@ -99,19 +113,28 @@ public struct DiaryDay {
             case let .diary(childAction):
                 switch childAction {
                 case .selectDate, .previousDay, .nextDay, .todayChanged, .foregroundRefresh:
+                    var effects: [Effect<Action>] = []
+                    if state.highlightTargetDate != nil,
+                       state.highlightTargetDate != state.diary.selectedDate
+                    {
+                        clearHighlight(&state)
+                        effects.append(.cancel(id: CancelID.highlight))
+                    }
                     let diarySelected = state.diary.selectedDate
                     let diaryToday = state.diary.today
                     if state.latest.destinationDate != diarySelected || state.latest.today != diaryToday {
-                        return .send(.latest(.contextChanged(date: diarySelected, today: diaryToday)))
+                        effects.append(.send(.latest(.contextChanged(date: diarySelected, today: diaryToday))))
                     }
-                    return .none
+                    return effects.isEmpty ? .none : .merge(effects)
                 case let .delegate(delegate):
                     switch delegate {
                     case let .sessionExpired(selectedDate, generation):
                         guard generation == state.sessionGeneration else { return .none }
                         guard state.sessionExpiryForwarded != generation else { return .none }
                         state.sessionExpiryForwarded = generation
+                        clearHighlight(&state)
                         return .concatenate(
+                            .cancel(id: CancelID.highlight),
                             .send(.diary(.expireSession)),
                             .send(.latest(.expireSession)),
                             .send(.delegate(.sessionExpired(selectedDate: selectedDate, generation: generation))),
@@ -137,9 +160,19 @@ public struct DiaryDay {
                             notice: notice,
                         )))
                     }
+                case let .applyDeletedLog(generation, id, onDate):
+                    guard generation == state.sessionGeneration,
+                          state.highlightedLogID == id,
+                          state.highlightTargetDate == onDate
+                    else {
+                        return .none
+                    }
+                    clearHighlight(&state)
+                    return .cancel(id: CancelID.highlight)
                 default:
                     return .none
                 }
+
             case let .latest(childAction):
                 switch childAction {
                 case let .delegate(delegate):
@@ -148,8 +181,10 @@ public struct DiaryDay {
                         guard generation == state.sessionGeneration else { return .none }
                         guard state.sessionExpiryForwarded != generation else { return .none }
                         state.sessionExpiryForwarded = generation
+                        clearHighlight(&state)
                         let selectedDate = state.diary.selectedDate
                         return .concatenate(
+                            .cancel(id: CancelID.highlight),
                             .send(.diary(.expireSession)),
                             .send(.latest(.expireSession)),
                             .send(.delegate(.sessionExpired(selectedDate: selectedDate, generation: generation))),
@@ -183,10 +218,66 @@ public struct DiaryDay {
                 default:
                     return .none
                 }
+
             case .delegate:
                 return .none
+
+            case let .highlightLog(id, date):
+                guard !id.isEmpty,
+                      date == state.diary.selectedDate,
+                      !state.diary.isSessionExpired
+                else {
+                    return .none
+                }
+                state.highlightedLogID = id
+                state.highlightTargetDate = date
+                let revision = uuid()
+                state.highlightRevision = revision
+                state.highlightTimerArmed = false
+                return .cancel(id: CancelID.highlight)
+
+            case let .highlightScrollCompleted(id, revision):
+                guard state.highlightedLogID == id,
+                      state.highlightRevision == revision,
+                      state.highlightTargetDate == state.diary.selectedDate,
+                      !state.diary.isSessionExpired,
+                      !state.highlightTimerArmed,
+                      state.diary.visibleDay?.date == state.highlightTargetDate,
+                      state.diary.visibleDay?.logs.contains(where: { $0.id == id }) == true
+                else {
+                    return .none
+                }
+                state.highlightTimerArmed = true
+                return startHighlightTimer(id: id, revision: revision)
+
+            case let .clearHighlight(id, revision):
+                guard state.highlightedLogID == id, state.highlightRevision == revision else {
+                    return .none
+                }
+                clearHighlight(&state)
+                return .cancel(id: CancelID.highlight)
             }
         }
+    }
+
+    private func startHighlightTimer(id: String, revision: UUID) -> Effect<Action> {
+        .run { [clock] send in
+            do {
+                try await clock.sleep(for: .seconds(2))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await send(.clearHighlight(id: id, revision: revision))
+        }
+        .cancellable(id: CancelID.highlight, cancelInFlight: true)
+    }
+
+    private func clearHighlight(_ state: inout State) {
+        state.highlightedLogID = nil
+        state.highlightTargetDate = nil
+        state.highlightRevision = nil
+        state.highlightTimerArmed = false
     }
 }
 
@@ -198,6 +289,7 @@ public extension DiaryDay {
 
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
         @SwiftUI.State private var isDatePickerPresented = false
 
@@ -332,6 +424,22 @@ public extension DiaryDay {
             return sections
         }
 
+        private struct HighlightScrollTarget: Hashable {
+            let id: String
+            let revision: UUID
+        }
+
+        private var highlightScrollTarget: HighlightScrollTarget? {
+            guard let id = store.highlightedLogID,
+                  store.highlightTargetDate == diary.selectedDate,
+                  let revision = store.highlightRevision,
+                  groupedSections.contains(where: { section in section.logs.contains(where: { $0.id == id }) })
+            else {
+                return nil
+            }
+            return HighlightScrollTarget(id: id, revision: revision)
+        }
+
         private func canLogLatest(for slot: MealSlot) -> Bool {
             guard !diary.isSessionExpired,
                   !isChangingDate,
@@ -415,67 +523,93 @@ public extension DiaryDay {
         }
 
         private var contentView: some View {
-            ScrollView {
-                VStack(spacing: 16) {
-                    dateNavigationRow
-                    summaryCard
-                    if let message = refreshErrorMessage {
-                        Notice(message: message, tone: .warning, messageIdentifier: "diary.refreshError")
-                            .accessibilityElement(children: .contain)
-                            .accessibilityIdentifier("diary.refreshError")
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        dateNavigationRow
+                        summaryCard
+                        if let message = refreshErrorMessage {
+                            Notice(message: message, tone: .warning, messageIdentifier: "diary.refreshError")
+                                .accessibilityElement(children: .contain)
+                                .accessibilityIdentifier("diary.refreshError")
+                        }
+                        if let notice = diary.mutationNotice {
+                            Notice(
+                                message: notice.message,
+                                tone: .success,
+                                messageIdentifier: "diary.mutationNotice",
+                                dismiss: UiAction(
+                                    String(localized: "diary.common.dismiss"),
+                                    identifier: "diary.mutationNotice.dismiss",
+                                ) { store.send(.diary(.clearMutationNotice)) },
+                            )
+                            .accessibilityValue(notice.title)
+                        }
+                        if let message = displayedLatestError, latest.review == nil {
+                            Notice(
+                                message: message,
+                                tone: .error,
+                                messageIdentifier: "diary.latestError",
+                                dismiss: UiAction(
+                                    String(localized: "diary.common.dismiss"),
+                                    identifier: "diary.latestError.dismiss",
+                                ) {
+                                    if latest.copyErrorMessage != nil {
+                                        store.send(.latest(.dismissCopyError))
+                                    } else {
+                                        store.send(.latest(.dismissLatestError))
+                                    }
+                                },
+                            )
+                        }
+                        manageMealSlotsRow
+                        ForEach(groupedSections) { section in
+                            mealCard(section)
+                        }
                     }
-                    if let notice = diary.mutationNotice {
-                        Notice(
-                            message: notice.message,
-                            tone: .success,
-                            messageIdentifier: "diary.mutationNotice",
-                            dismiss: UiAction(
-                                String(localized: "diary.common.dismiss"),
-                                identifier: "diary.mutationNotice.dismiss",
-                            ) { store.send(.diary(.clearMutationNotice)) },
-                        )
-                        .accessibilityValue(notice.title)
+                    .padding(16)
+                }
+                .clipped()
+                .task(id: highlightScrollTarget) {
+                    guard let target = highlightScrollTarget else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled,
+                          highlightScrollTarget == target,
+                          store.highlightedLogID == target.id,
+                          store.highlightRevision == target.revision
+                    else {
+                        return
                     }
-                    if let message = displayedLatestError, latest.review == nil {
-                        Notice(
-                            message: message,
-                            tone: .error,
-                            messageIdentifier: "diary.latestError",
-                            dismiss: UiAction(
-                                String(localized: "diary.common.dismiss"),
-                                identifier: "diary.latestError.dismiss",
-                            ) {
-                                if latest.copyErrorMessage != nil {
-                                    store.send(.latest(.dismissCopyError))
-                                } else {
-                                    store.send(.latest(.dismissLatestError))
-                                }
-                            },
-                        )
+                    let didFinishScrolling = {
+                        _ = store.send(.highlightScrollCompleted(id: target.id, revision: target.revision))
                     }
-                    manageMealSlotsRow
-                    ForEach(groupedSections) { section in
-                        mealCard(section)
+                    if let valueTransition {
+                        withAnimation(valueTransition, completionCriteria: .logicallyComplete) {
+                            proxy.scrollTo(target.id, anchor: .center)
+                        } completion: {
+                            didFinishScrolling()
+                        }
+                    } else {
+                        proxy.scrollTo(target.id, anchor: .center)
+                        didFinishScrolling()
                     }
                 }
-                .padding(16)
-            }
-            .clipped()
-            .refreshable {
-                let pullID = UUID()
-                defer {
-                    // Releases the registration if this observer ends for any
-                    // reason. Normally `settle` already removed it. The read
-                    // itself is never cancelled by observer teardown.
-                    DiaryRefreshWaiter.shared.abandon(id: pullID)
+                .refreshable {
+                    let pullID = UUID()
+                    defer {
+                        // Releases the registration if this observer ends for any
+                        // reason. Normally `settle` already removed it. The read
+                        // itself is never cancelled by observer teardown.
+                        DiaryRefreshWaiter.shared.abandon(id: pullID)
+                    }
+                    DiaryRefreshWaiter.shared.register(id: pullID)
+                    // `StoreTask.finish()` propagates SwiftUI's caller cancellation
+                    // into the read, so the store task is discarded. A checked
+                    // continuation is used because AsyncStream iteration ends on
+                    // caller cancellation in this toolchain.
+                    store.send(.diary(.pullRefresh(id: pullID)))
+                    await DiaryRefreshWaiter.shared.wait(id: pullID)
                 }
-                DiaryRefreshWaiter.shared.register(id: pullID)
-                // `StoreTask.finish()` propagates SwiftUI's caller cancellation
-                // into the read, so the store task is discarded. A checked
-                // continuation is used because AsyncStream iteration ends on
-                // caller cancellation in this toolchain.
-                store.send(.diary(.pullRefresh(id: pullID)))
-                await DiaryRefreshWaiter.shared.wait(id: pullID)
             }
         }
 
@@ -904,6 +1038,8 @@ public extension DiaryDay {
                         }
                     } else {
                         ForEach(section.logs) { log in
+                            let isHighlighted = store.highlightedLogID == log.id
+                                && store.highlightTargetDate == diary.selectedDate
                             Button {
                                 store.send(.diary(.openLogEditor(log.id)))
                             } label: {
@@ -915,11 +1051,28 @@ public extension DiaryDay {
                                 )
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
+                                .background {
+                                    if isHighlighted {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(Color.accentColor.opacity(0.14))
+                                    }
+                                }
+                                .overlay {
+                                    if isHighlighted, differentiateWithoutColor {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .stroke(Color.accentColor, lineWidth: 1)
+                                    }
+                                }
+                                .animation(valueTransition, value: isHighlighted)
                             }
                             .buttonStyle(.plain)
                             .disabled(diary.isSessionExpired || isChangingDate)
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("diary.log.\(log.id)")
+                            .accessibilityValue(
+                                isHighlighted ? String(localized: "diary.log.justLogged") : "",
+                            )
+                            .id(log.id)
                         }
                     }
 

@@ -139,6 +139,10 @@ final class NativeWindowRuntime: ObservableObject {
                     try await diaryService.deleteLog(id: id)
                 },
             )
+            $0.logUndoClient = .live(
+                client: sessionAuthority.client,
+                isCurrentSession: isCurrentSession,
+            )
             $0.diarySettingsClient = DiarySettings.Client.live(
                 service: CalCoSettingsServiceAdapter(client: sessionAuthority.client),
                 isCurrent: isCurrentSettingsContext,

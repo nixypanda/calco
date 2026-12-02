@@ -41,12 +41,14 @@ public struct DiaryMutationFanoutPlan: Sendable {
                 )))
             }
             let isVisible = visibleDate == editor.date
-            if isVisible {
+            if isVisible, let notice = editor.notice {
                 actions.append(.diary(.queueMutationNotice(
                     generation: delivery.generation,
                     date: editor.date,
-                    notice: editor.notice,
+                    notice: notice,
                 )))
+            }
+            if isVisible {
                 actions.append(.diary(.refresh))
             }
             return DiaryMutationFanoutPlan(

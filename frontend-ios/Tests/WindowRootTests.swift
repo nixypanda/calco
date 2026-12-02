@@ -4,10 +4,50 @@ import XCTest
 
 @MainActor
 final class WindowRootTests: XCTestCase {
+    private struct UndoCall: Equatable, Sendable {
+        let context: LogUndoClient.RequestContext
+        let logID: String
+        let date: LocalDiaryDate
+    }
+
+    private actor UndoGate {
+        private var recordedCalls: [UndoCall] = []
+        private var hasEntered = false
+        private var entryContinuation: CheckedContinuation<Void, Never>?
+        private var resultContinuation: CheckedContinuation<
+            Result<LogUndoClient.Success, LogUndoClient.Failure>,
+            Never,
+        >?
+
+        func delete(_ call: UndoCall) async -> Result<LogUndoClient.Success, LogUndoClient.Failure> {
+            recordedCalls.append(call)
+            hasEntered = true
+            entryContinuation?.resume()
+            entryContinuation = nil
+            return await withCheckedContinuation { resultContinuation = $0 }
+        }
+
+        func waitForEntry() async {
+            guard !hasEntered else { return }
+            await withCheckedContinuation { entryContinuation = $0 }
+        }
+
+        func resolve(_ result: Result<LogUndoClient.Success, LogUndoClient.Failure>) {
+            resultContinuation?.resume(returning: result)
+            resultContinuation = nil
+        }
+
+        func calls() -> [UndoCall] {
+            recordedCalls
+        }
+    }
+
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 19)
 
     private func makeStore(
         state: WindowRoot.State? = nil,
+        clock: TestClock<Duration>? = nil,
+        undoClient: LogUndoClient = .unimplemented,
     ) -> TestStore<WindowRoot.State, WindowRoot.Action> {
         TestStore(
             initialState: state ?? WindowRoot.State(
@@ -20,6 +60,10 @@ final class WindowRootTests: XCTestCase {
             WindowRoot()
         } withDependencies: {
             $0.uuid = .incrementing
+            if let clock {
+                $0.continuousClock = clock
+            }
+            $0.logUndoClient = undoClient
             $0.sessionClient = .unimplemented
             $0.searchHistoryClient = SearchHistoryClient(
                 recentItems: { _, _, _ in [] },
@@ -28,6 +72,76 @@ final class WindowRootTests: XCTestCase {
             $0.diaryClient = DiaryEntries.Client(fetchDay: { requestedDate, _ in
                 DiaryDaySnapshot(date: requestedDate)
             })
+        }
+    }
+
+    private func productLog(
+        id: String = "log-apple",
+        date: LocalDiaryDate? = nil,
+        name: String = "Apple",
+    ) -> FoodLog {
+        FoodLog(
+            id: id,
+            logDate: date ?? today.addingDays(-1),
+            mealSlot: .breakfast,
+            item: .product(ProductLogItemSnapshot(id: "food-apple", name: name)),
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
+        )
+    }
+
+    private func shownToast(
+        id: UUID,
+        ownerID: UUID,
+        log: FoodLog,
+        generation: UInt64 = 7,
+        accountID: String = "acct-1",
+        phase: LogToast.Phase = .shown,
+    ) -> LogToast {
+        LogToast(
+            id: id,
+            ownerID: ownerID,
+            logID: log.id,
+            date: log.logDate,
+            generation: generation,
+            accountID: accountID,
+            foodName: log.itemName,
+            phase: phase,
+        )
+    }
+
+    private func receiveDeleteFanout(
+        _ store: TestStore<WindowRoot.State, WindowRoot.Action>,
+        log: FoodLog,
+    ) async {
+        let delivery = DiaryMutationDelivery(
+            generation: 7,
+            editor: .deleted(id: log.id, date: log.logDate, notice: nil),
+        )
+        await store.receive { action in
+            guard case let .diaryTab(.applyAuthoritativeMutation(actual)) = action else { return false }
+            return actual == delivery
+        }
+        await store.receive { action in
+            guard case .diaryTab(.diary(.latest(.invalidateCachedSuggestions(generation: 7)))) = action else {
+                return false
+            }
+            return true
+        }
+        await store.receive { action in
+            guard case let .diaryTab(.diary(.diary(.invalidateCachedDay(generation, date)))) = action else {
+                return false
+            }
+            return generation == 7 && date == log.logDate
+        } assert: {
+            $0.diaryTab.diary.diary.cache = $0.diaryTab.diary.diary.cache.invalidate(log.logDate)
+        }
+        await store.receive { action in
+            guard case let .diaryTab(.diary(.diary(.applyDeletedLog(generation, id, onDate)))) = action else {
+                return false
+            }
+            return generation == 7 && id == log.id && onDate == log.logDate
+        } assert: {
+            $0.diaryTab.diary.diary.deletedIDs[log.logDate] = [log.id]
         }
     }
 
@@ -430,9 +544,374 @@ final class WindowRootTests: XCTestCase {
         XCTAssertEqual(store.state.libraryTab.today, nextDay)
     }
 
+    func testLoggedFoodShowsToastAndAutoDismissesAfterSixSeconds() async {
+        let clock = TestClock()
+        let ownerID = UUID(40)
+        let log = productLog()
+        var state = WindowRoot.State(
+            sessionGeneration: 7,
+            today: today,
+            sessionAccountID: "acct-1",
+        )
+        state.diaryTab.pendingFoodLogFeedbackOwnerID = ownerID
+        let store = makeStore(state: state, clock: clock)
+
+        await store.send(.diaryTab(.delegate(.foodLogged(log, presentation: .diaryAddFood)))) {
+            $0.diaryTab.pendingFoodLogFeedbackOwnerID = nil
+        }
+        await store.receive { action in
+            guard case let .logged(actual, actualOwnerID) = action else { return false }
+            return actual == log && actualOwnerID == ownerID
+        } assert: {
+            $0.toast = self.shownToast(id: UUID(0), ownerID: ownerID, log: log)
+        }
+        XCTAssertEqual(store.state.toast?.message, "Logged Apple")
+        XCTAssertEqual(store.state.toast?.phase, .shown)
+        XCTAssertEqual(store.state.toast?.actionTitle, "Undo")
+
+        await clock.advance(by: .milliseconds(5999))
+        XCTAssertNotNil(store.state.toast, "The toast dismissed before its six-second deadline.")
+        await clock.advance(by: .milliseconds(1))
+        await store.receive { action in
+            guard case let .timerFired(id) = action else { return false }
+            return id == UUID(0)
+        } assert: {
+            $0.toast = nil
+        }
+        await store.finish()
+    }
+
+    func testReplacingToastRestartsDismissTimerAndDismissCancelsIt() async {
+        let clock = TestClock()
+        let store = makeStore(clock: clock)
+        let ownerID = UUID(40)
+        let first = productLog(id: "log-first", name: "First")
+        let second = productLog(id: "log-second", name: "Second")
+        let third = productLog(id: "log-third", name: "Third")
+
+        await store.send(.logged(first, ownerID: ownerID)) {
+            $0.toast = self.shownToast(id: UUID(0), ownerID: ownerID, log: first)
+        }
+        await clock.advance(by: .seconds(3))
+        await store.send(.logged(second, ownerID: ownerID)) {
+            $0.toast = self.shownToast(id: UUID(1), ownerID: ownerID, log: second)
+        }
+        await clock.advance(by: .seconds(3))
+        XCTAssertEqual(
+            store.state.toast?.logID,
+            second.id,
+            "The prior toast's original deadline cleared its replacement.",
+        )
+        await clock.advance(by: .seconds(3))
+        await store.receive { action in
+            guard case let .timerFired(id) = action else { return false }
+            return id == UUID(1)
+        } assert: {
+            $0.toast = nil
+        }
+
+        await store.send(.logged(third, ownerID: ownerID)) {
+            $0.toast = self.shownToast(id: UUID(2), ownerID: ownerID, log: third)
+        }
+        await store.send(.dismissTapped) {
+            $0.toast = nil
+        }
+        await clock.advance(by: .seconds(7))
+        XCTAssertNil(store.state.toast, "Explicit dismissal did not cancel the pending timer.")
+        await store.finish()
+    }
+
+    func testUndoSuccessDeliversAuthoritativeDeleteAndRemovedToast() async {
+        let clock = TestClock()
+        let ownerID = UUID(40)
+        let log = productLog(id: "undo-log")
+        let calls = LockIsolated<[UndoCall]>([])
+        let undoClient = LogUndoClient { context, id, date in
+            calls.withValue { $0.append(UndoCall(context: context, logID: id, date: date)) }
+            return .success(.deleted)
+        }
+        let store = makeStore(clock: clock, undoClient: undoClient)
+        let context = LogUndoClient.RequestContext(accountID: "acct-1", generation: 7, ownerID: ownerID)
+        let attemptID = UUID(1)
+
+        await store.send(.logged(log, ownerID: ownerID)) {
+            $0.toast = self.shownToast(id: UUID(0), ownerID: ownerID, log: log)
+        }
+        await store.send(.undoTapped) {
+            $0.pendingUndo = WindowUndoAttempt(id: attemptID, context: context, logID: log.id, date: log.logDate)
+            $0.toast = self.shownToast(id: attemptID, ownerID: ownerID, log: log, phase: .undoing)
+        }
+        await store.receive { action in
+            guard case let .undoCompleted(id, generation, result) = action else { return false }
+            return id == attemptID && generation == 7 && result == .success(.deleted)
+        } assert: {
+            $0.pendingUndo = nil
+            $0.toast = self.shownToast(id: UUID(2), ownerID: ownerID, log: log, phase: .undone)
+        }
+        XCTAssertEqual(calls.value, [UndoCall(context: context, logID: log.id, date: log.logDate)])
+        await receiveDeleteFanout(store, log: log)
+        XCTAssertEqual(store.state.diaryTab.diary.diary.deletedIDs[log.logDate], [log.id])
+        XCTAssertEqual(store.state.toast?.message, "Removed")
+        XCTAssertNil(store.state.toast?.actionTitle)
+
+        await clock.advance(by: .milliseconds(5999))
+        XCTAssertEqual(store.state.toast?.phase, .undone, "Undo success did not receive a fresh six-second lifetime.")
+        await clock.advance(by: .milliseconds(1))
+        await store.receive { action in
+            guard case let .timerFired(id) = action else { return false }
+            return id == UUID(2)
+        } assert: {
+            $0.toast = nil
+        }
+        await store.finish()
+    }
+
+    func testUndo404IsSuccess() async {
+        let clock = TestClock()
+        let ownerID = UUID(40)
+        let log = productLog(id: "already-deleted")
+        let undoClient = LogUndoClient { _, _, _ in .success(.alreadyMissing) }
+        let store = makeStore(clock: clock, undoClient: undoClient)
+        let attemptID = UUID(1)
+
+        await store.send(.logged(log, ownerID: ownerID)) {
+            $0.toast = self.shownToast(id: UUID(0), ownerID: ownerID, log: log)
+        }
+        await store.send(.undoTapped) {
+            $0.pendingUndo = WindowUndoAttempt(
+                id: attemptID,
+                context: LogUndoClient.RequestContext(accountID: "acct-1", generation: 7, ownerID: ownerID),
+                logID: log.id,
+                date: log.logDate,
+            )
+            $0.toast = self.shownToast(id: attemptID, ownerID: ownerID, log: log, phase: .undoing)
+        }
+        await store.receive { action in
+            guard case let .undoCompleted(id, generation, result) = action else { return false }
+            return id == attemptID && generation == 7 && result == .success(.alreadyMissing)
+        } assert: {
+            $0.pendingUndo = nil
+            $0.toast = self.shownToast(id: UUID(2), ownerID: ownerID, log: log, phase: .undone)
+        }
+        await receiveDeleteFanout(store, log: log)
+        XCTAssertEqual(store.state.diaryTab.diary.diary.deletedIDs[log.logDate], [log.id])
+        XCTAssertEqual(store.state.toast?.phase, .undone)
+        await store.send(.dismissTapped) {
+            $0.toast = nil
+        }
+        await store.finish()
+    }
+
+    func testUndoFailureRequiresExplicitRetryAndThenSucceeds() async {
+        let clock = TestClock()
+        let ownerID = UUID(40)
+        let log = productLog(id: "retry-log")
+        let calls = LockIsolated<[UndoCall]>([])
+        let results = LockIsolated<[Result<LogUndoClient.Success, LogUndoClient.Failure>]>([
+            .failure(.requestFailed),
+            .success(.deleted),
+        ])
+        let undoClient = LogUndoClient { context, id, date in
+            calls.withValue { $0.append(UndoCall(context: context, logID: id, date: date)) }
+            return results.withValue { $0.removeFirst() }
+        }
+        let store = makeStore(clock: clock, undoClient: undoClient)
+        let context = LogUndoClient.RequestContext(accountID: "acct-1", generation: 7, ownerID: ownerID)
+        let firstAttemptID = UUID(1)
+        let retryAttemptID = UUID(3)
+
+        await store.send(.logged(log, ownerID: ownerID)) {
+            $0.toast = self.shownToast(id: UUID(0), ownerID: ownerID, log: log)
+        }
+        await store.send(.undoTapped) {
+            $0.pendingUndo = WindowUndoAttempt(
+                id: firstAttemptID,
+                context: context,
+                logID: log.id,
+                date: log.logDate,
+            )
+            $0.toast = self.shownToast(id: firstAttemptID, ownerID: ownerID, log: log, phase: .undoing)
+        }
+        await store.receive { action in
+            guard case let .undoCompleted(id, generation, result) = action else { return false }
+            return id == firstAttemptID && generation == 7 && result == .failure(.requestFailed)
+        } assert: {
+            $0.pendingUndo = nil
+            $0.toast = self.shownToast(id: UUID(2), ownerID: ownerID, log: log, phase: .undoFailed)
+        }
+        XCTAssertEqual(store.state.toast?.message, "Couldn’t remove the log.")
+        XCTAssertEqual(store.state.toast?.actionTitle, "Retry")
+        XCTAssertNil(store.state.diaryTab.diary.diary.deletedIDs[log.logDate])
+        await clock.advance(by: .seconds(1))
+        XCTAssertEqual(calls.value.count, 1, "A failed Undo retried without user input.")
+
+        await store.send(.undoTapped) {
+            $0.pendingUndo = WindowUndoAttempt(
+                id: retryAttemptID,
+                context: context,
+                logID: log.id,
+                date: log.logDate,
+            )
+            $0.toast = self.shownToast(id: retryAttemptID, ownerID: ownerID, log: log, phase: .undoing)
+        }
+        await store.receive { action in
+            guard case let .undoCompleted(id, generation, result) = action else { return false }
+            return id == retryAttemptID && generation == 7 && result == .success(.deleted)
+        } assert: {
+            $0.pendingUndo = nil
+            $0.toast = self.shownToast(id: UUID(4), ownerID: ownerID, log: log, phase: .undone)
+        }
+        XCTAssertEqual(calls.value, [
+            UndoCall(context: context, logID: log.id, date: log.logDate),
+            UndoCall(context: context, logID: log.id, date: log.logDate),
+        ])
+        await receiveDeleteFanout(store, log: log)
+        XCTAssertEqual(store.state.diaryTab.diary.diary.deletedIDs[log.logDate], [log.id])
+        await store.send(.dismissTapped) {
+            $0.toast = nil
+        }
+        await store.finish()
+    }
+
+    func testUndoIsSingleFlightAndStillDeletesWhenItsToastIsReplaced() async {
+        let clock = TestClock()
+        let ownerID = UUID(40)
+        let first = productLog(id: "held-undo")
+        let second = productLog(id: "replacement-toast", name: "Pear")
+        let gate = UndoGate()
+        let undoClient = LogUndoClient { context, id, date in
+            await gate.delete(UndoCall(context: context, logID: id, date: date))
+        }
+        let store = makeStore(clock: clock, undoClient: undoClient)
+        let attemptID = UUID(1)
+        let context = LogUndoClient.RequestContext(accountID: "acct-1", generation: 7, ownerID: ownerID)
+
+        await store.send(.logged(first, ownerID: ownerID)) {
+            $0.toast = self.shownToast(id: UUID(0), ownerID: ownerID, log: first)
+        }
+        await store.send(.undoTapped) {
+            $0.pendingUndo = WindowUndoAttempt(
+                id: attemptID,
+                context: context,
+                logID: first.id,
+                date: first.logDate,
+            )
+            $0.toast = self.shownToast(id: attemptID, ownerID: ownerID, log: first, phase: .undoing)
+        }
+        await gate.waitForEntry()
+        await store.send(.undoTapped)
+        let callsAfterSecondTap = await gate.calls()
+        XCTAssertEqual(callsAfterSecondTap.count, 1, "A second tap started a concurrent DELETE.")
+        await clock.advance(by: .seconds(7))
+        XCTAssertEqual(store.state.toast?.phase, .undoing, "The in-flight Undo timed out with its timer.")
+
+        await store.send(.logged(second, ownerID: ownerID)) {
+            $0.toast = self.shownToast(id: UUID(2), ownerID: ownerID, log: second)
+        }
+        await store.send(.undoTapped)
+        let callsWhileReplacementVisible = await gate.calls()
+        XCTAssertEqual(
+            callsWhileReplacementVisible.count,
+            1,
+            "The replacement toast bypassed the window-wide single flight.",
+        )
+        await gate.resolve(.success(.deleted))
+        await store.receive { action in
+            guard case let .undoCompleted(id, generation, result) = action else { return false }
+            return id == attemptID && generation == 7 && result == .success(.deleted)
+        } assert: {
+            $0.pendingUndo = nil
+            $0.toast = self.shownToast(id: UUID(2), ownerID: ownerID, log: second)
+        }
+        let completedCalls = await gate.calls()
+        XCTAssertEqual(completedCalls, [
+            UndoCall(context: context, logID: first.id, date: first.logDate),
+        ])
+        await receiveDeleteFanout(store, log: first)
+        XCTAssertEqual(store.state.diaryTab.diary.diary.deletedIDs[first.logDate], [first.id])
+        XCTAssertEqual(store.state.toast?.logID, second.id, "The old completion changed the replacement toast.")
+        await store.send(.dismissTapped) {
+            $0.toast = nil
+        }
+        await store.finish()
+    }
+
+    func testStaleUndoCompletionCannotMutateNewSession() async {
+        var state = WindowRoot.State(
+            sessionGeneration: 8,
+            today: today,
+            sessionAccountID: "acct-2",
+        )
+        let newOwnerID = UUID(80)
+        let newLog = productLog(id: "new-session-log", name: "New Apple")
+        state.toast = shownToast(
+            id: UUID(81),
+            ownerID: newOwnerID,
+            log: newLog,
+            generation: 8,
+            accountID: "acct-2",
+        )
+        let store = makeStore(state: state)
+        let newToast = store.state.toast
+
+        await store.send(.undoCompleted(
+            id: UUID(1),
+            generation: 7,
+            result: .success(.deleted),
+        ))
+        XCTAssertEqual(store.state.toast, newToast)
+        await store.send(.undoCompleted(
+            id: UUID(1),
+            generation: 7,
+            result: .failure(.sessionExpired),
+        ))
+        XCTAssertEqual(store.state.toast, newToast)
+        XCTAssertTrue(store.state.diaryTab.diary.diary.deletedIDs.isEmpty)
+        await store.finish()
+    }
+
+    func testCurrentUndoUnauthorizedExpiresSessionWithoutDeleting() async {
+        let clock = TestClock()
+        let ownerID = UUID(40)
+        let log = productLog(id: "unauthorized-undo")
+        let undoClient = LogUndoClient { _, _, _ in .failure(.sessionExpired) }
+        let store = makeStore(clock: clock, undoClient: undoClient)
+        let attemptID = UUID(1)
+
+        await store.send(.logged(log, ownerID: ownerID)) {
+            $0.toast = self.shownToast(id: UUID(0), ownerID: ownerID, log: log)
+        }
+        await store.send(.undoTapped) {
+            $0.pendingUndo = WindowUndoAttempt(
+                id: attemptID,
+                context: LogUndoClient.RequestContext(accountID: "acct-1", generation: 7, ownerID: ownerID),
+                logID: log.id,
+                date: log.logDate,
+            )
+            $0.toast = self.shownToast(id: attemptID, ownerID: ownerID, log: log, phase: .undoing)
+        }
+        await store.receive { action in
+            guard case let .undoCompleted(id, generation, result) = action else { return false }
+            return id == attemptID && generation == 7 && result == .failure(.sessionExpired)
+        } assert: {
+            $0.pendingUndo = nil
+            $0.toast = nil
+            $0.isEndingSession = true
+        }
+        await store.receive(\.delegate, .sessionExpired(
+            selectedDate: today,
+            generation: 7,
+            reason: .expired,
+        ))
+        XCTAssertTrue(store.state.diaryTab.diary.diary.deletedIDs.isEmpty)
+        await store.finish()
+    }
+
     func testSessionExpiryFromEveryTabBubblesOnce() async {
         let store = makeStore()
-        await store.send(.diaryTab(.delegate(.sessionExpired(selectedDate: today))))
+        await store.send(.diaryTab(.delegate(.sessionExpired(selectedDate: today)))) {
+            $0.isEndingSession = true
+        }
         await store.receive(\.delegate, .sessionExpired(
             selectedDate: today,
             generation: 7,

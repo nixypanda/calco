@@ -19,6 +19,8 @@ public struct DiaryTab {
         public var diary: DiaryDay.State
         public var path = StackState<Path.State>()
         @Presents public var sheet: WindowSheet.State?
+        var pendingFoodLogFeedback: FoodLog?
+        var pendingFoodLogFeedbackOwnerID: UUID?
 
         public init(
             sessionGeneration: UInt64,
@@ -41,6 +43,7 @@ public struct DiaryTab {
         case diary(DiaryDay.Action)
         case path(StackActionOf<Path>)
         case sheet(PresentationAction<WindowSheet.Action>)
+        case sheetDidDismiss
         case openNutrition
         case openMeals(
             date: LocalDiaryDate,
@@ -111,6 +114,7 @@ public struct DiaryTab {
             return .send(.openMeals(date: date, mealSlot: slot))
 
         case let .openMeals(date, slot, mealID, portion):
+            guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
             state.sheet = .meals(MealFlow.State(
                 context: MealsCaptureContext(
                     id: uuid(),
@@ -147,6 +151,7 @@ public struct DiaryTab {
         case let .path(.element(id, action)):
             switch action {
             case let .addFood(.delegate(.selectedFood(foodID, date, slot, _, lookupNote))):
+                guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
                 state.sheet = .foodLog(FoodLogCreate.State(
                     foodID: foodID,
                     date: date,
@@ -206,20 +211,48 @@ public struct DiaryTab {
                 state.sheet = nil
                 return .send(.delegate(.sessionExpired(selectedDate: selected)))
             case let .foodLog(.delegate(.logged(_, _, generation, submission))):
+                guard generation == state.sessionGeneration,
+                      submission.accountID == state.accountID,
+                      case let .foodLog(foodLogState)? = state.sheet
+                else {
+                    return .none
+                }
+                let log = submission.log
+                state.pendingFoodLogFeedback = log
+                state.pendingFoodLogFeedbackOwnerID = foodLogState.presentationID
                 state.sheet = nil
                 state.path = StackState()
                 let delivery = DiaryMutationDelivery(generation: generation, logs: [submission.log])
-                return .concatenate(
-                    .send(.applyAuthoritativeMutation(delivery)),
-                    .send(.delegate(.foodLogged(submission.log, presentation: .diaryAddFood))),
-                )
-            case .foodLog(.delegate(.sessionExpired)):
+                return .send(.applyAuthoritativeMutation(delivery))
+            case let .foodLog(.delegate(.sessionExpired(generation))):
+                guard generation == state.sessionGeneration,
+                      case .foodLog? = state.sheet
+                else {
+                    return .none
+                }
+                state.pendingFoodLogFeedback = nil
+                state.pendingFoodLogFeedbackOwnerID = nil
                 state.sheet = nil
                 return .send(.delegate(.sessionExpired(selectedDate: selected)))
             default:
                 break
             }
             return .none
+
+        case .sheetDidDismiss:
+            guard state.sheet == nil,
+                  let log = state.pendingFoodLogFeedback,
+                  state.pendingFoodLogFeedbackOwnerID != nil
+            else {
+                return .none
+            }
+            state.pendingFoodLogFeedback = nil
+            var effects: [Effect<Action>] = []
+            if log.logDate == selected {
+                effects.append(.send(.diary(.highlightLog(id: log.id, date: log.logDate))))
+            }
+            effects.append(.send(.delegate(.foodLogged(log, presentation: .diaryAddFood))))
+            return .concatenate(effects)
 
         case let .todayChanged(today):
             state.today = today
@@ -306,9 +339,11 @@ public extension DiaryTab {
                     NutritionDetails.Content(store: nutritionStore)
                 }
             }
-            .sheet(item: $store.scope(state: \.sheet, action: \.sheet)) {
-                WindowSheet.Content(store: $0)
-            }
+            .sheet(
+                item: $store.scope(state: \.sheet, action: \.sheet),
+                onDismiss: { store.send(.sheetDidDismiss) },
+                content: { WindowSheet.Content(store: $0) },
+            )
         }
     }
 }

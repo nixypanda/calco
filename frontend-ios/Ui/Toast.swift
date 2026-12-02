@@ -1,0 +1,98 @@
+import SwiftUI
+
+/// The host owns the toast's lifetime and supplies user-facing strings.
+struct ToastContent: Identifiable {
+    /// Keep this stable across renders; change it for each new announcement.
+    let id: UUID
+    let message: String
+    let tone: Notice.Tone
+    let action: UiAction?
+    let dismiss: UiAction?
+
+    init(
+        id: UUID,
+        message: String,
+        tone: Notice.Tone = .info,
+        action: UiAction? = nil,
+        dismiss: UiAction? = nil,
+    ) {
+        self.id = id
+        self.message = message
+        self.tone = tone
+        self.action = action
+        self.dismiss = dismiss
+    }
+}
+
+/// Wrap one stable host (such as a window's TabView), not each tab.
+struct Toast<Host: View>: View {
+    private let content: ToastContent?
+    private let bottomInset: CGFloat
+    private let host: Host
+    @Binding private var cardHeight: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// `bottomInset` is clearance from the host's bottom overlay edge. The default
+    /// allows room for the iOS 26 floating tab bar above the bottom safe area.
+    /// Use measured clearance when available; top-tab layouts may need less.
+    /// The overlay does not reserve scroll space in the host's tabs.
+    init(
+        _ content: ToastContent?,
+        bottomInset: CGFloat = 72,
+        cardHeight: Binding<CGFloat> = .constant(0),
+        @ViewBuilder host: () -> Host,
+    ) {
+        self.content = content
+        self.bottomInset = bottomInset
+        _cardHeight = cardHeight
+        self.host = host()
+    }
+
+    var body: some View {
+        host
+            .overlay(alignment: .bottom) {
+                ZStack {
+                    if let content {
+                        card(content)
+                            .id(content.id)
+                            .onGeometryChange(for: CGFloat.self) { proxy in
+                                proxy.size.height
+                            } action: { height in
+                                cardHeight = height
+                            }
+                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeInOut(duration: 0.2), value: content?.id)
+                .padding(.horizontal, 16)
+                .padding(.bottom, bottomInset)
+            }
+            .onChange(of: content?.id, initial: false) { _, id in
+                if let content, content.id == id {
+                    AccessibilityNotification.Announcement(content.message).post()
+                }
+            }
+            .sensoryFeedback(.success, trigger: content?.tone == .success ? content?.id : nil) { _, id in id != nil }
+            .sensoryFeedback(.error, trigger: content?.tone == .error ? content?.id : nil) { _, id in id != nil }
+    }
+
+    private func card(_ content: ToastContent) -> some View {
+        VStack {
+            Notice(
+                message: content.message,
+                tone: content.tone,
+                messageIdentifier: "toast.message",
+                action: content.action,
+                dismiss: content.dismiss,
+            )
+            .controlSize(.large)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 560)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("toast")
+    }
+}

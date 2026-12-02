@@ -13,7 +13,7 @@ public enum DiaryEditorMutation: Equatable, Sendable {
     case deleted(
         id: String,
         date: LocalDiaryDate,
-        notice: DiaryMutationNotice,
+        notice: DiaryMutationNotice?,
     )
 
     public var date: LocalDiaryDate {
@@ -23,9 +23,11 @@ public enum DiaryEditorMutation: Equatable, Sendable {
         }
     }
 
-    public var notice: DiaryMutationNotice {
+    public var notice: DiaryMutationNotice? {
         switch self {
-        case let .saved(_, _, _, notice), let .deleted(_, _, notice):
+        case let .saved(_, _, _, notice):
+            notice
+        case let .deleted(_, _, notice):
             notice
         }
     }
@@ -67,6 +69,83 @@ public struct DiaryMutationDelivery: Equatable, Sendable {
 public enum FoodLogPresentation: Equatable, Sendable {
     case diaryAddFood
     case search
+}
+
+public struct LogToast: Identifiable, Equatable, Sendable {
+    public enum Phase: Equatable, Sendable {
+        case shown
+        case undoing
+        case undone
+        case undoFailed
+    }
+
+    public enum Tone: Equatable, Sendable {
+        case success
+        case info
+        case error
+    }
+
+    public let id: UUID
+    public let ownerID: UUID
+    public let logID: String
+    public let date: LocalDiaryDate
+    public let generation: UInt64
+    public let accountID: String
+    public let foodName: String
+    public let phase: Phase
+
+    public init(
+        id: UUID,
+        ownerID: UUID,
+        logID: String,
+        date: LocalDiaryDate,
+        generation: UInt64,
+        accountID: String,
+        foodName: String,
+        phase: Phase,
+    ) {
+        self.id = id
+        self.ownerID = ownerID
+        self.logID = logID
+        self.date = date
+        self.generation = generation
+        self.accountID = accountID
+        self.foodName = foodName
+        self.phase = phase
+    }
+
+    public var message: String {
+        switch phase {
+        case .shown:
+            String(format: String(localized: "toast.logged"), foodName)
+        case .undoing:
+            String(localized: "toast.removing")
+        case .undone:
+            String(localized: "toast.removed")
+        case .undoFailed:
+            String(localized: "toast.undoFailed")
+        }
+    }
+
+    public var tone: Tone {
+        switch phase {
+        case .shown, .undone: .success
+        case .undoing: .info
+        case .undoFailed: .error
+        }
+    }
+
+    public var actionTitle: String? {
+        switch phase {
+        case .shown: String(localized: "toast.undo")
+        case .undoFailed: String(localized: "toast.retry")
+        case .undoing, .undone: nil
+        }
+    }
+
+    public var showsDismiss: Bool {
+        phase != .undoing
+    }
 }
 
 public enum AssistantDraftPurpose: String, Codable, Equatable, Sendable {

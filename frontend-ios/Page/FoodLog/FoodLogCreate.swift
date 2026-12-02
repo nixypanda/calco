@@ -699,6 +699,9 @@ public extension FoodLogCreate {
                     }
                 }
             }
+            .sensoryFeedback(.error, trigger: isSubmitFailed) { oldValue, newValue in
+                !oldValue && newValue
+            }
             .presentationDetents([.large])
             .accessibilityIdentifier("foodLog.sheet")
         }
@@ -855,6 +858,13 @@ public extension FoodLogCreate {
                 return String(localized: "foodDetail.retryLog")
             }
             return String(localized: "foodDetail.log")
+        }
+
+        private var isSubmitFailed: Bool {
+            if case .failed = store.submit {
+                return true
+            }
+            return false
         }
     }
 }

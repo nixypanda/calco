@@ -10,7 +10,10 @@ final class DiaryTabTests: XCTestCase {
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 19)
     private let otherDate = LocalDiaryDate(year: 2026, month: 11, day: 16)
 
-    private func makeStore(diary: DiaryDay.State? = nil) -> TestStore<DiaryTab.State, DiaryTab.Action> {
+    private func makeStore(
+        diary: DiaryDay.State? = nil,
+        clock: TestClock<Duration>? = nil,
+    ) -> TestStore<DiaryTab.State, DiaryTab.Action> {
         TestStore(
             initialState: DiaryTab.State(
                 sessionGeneration: generation,
@@ -22,6 +25,9 @@ final class DiaryTabTests: XCTestCase {
             DiaryTab()
         } withDependencies: {
             $0.uuid = .incrementing
+            if let clock {
+                $0.continuousClock = clock
+            }
             $0.diaryClient = DiaryEntries.Client(fetchDay: { date, _ in
                 DiaryDaySnapshot(date: date)
             })
@@ -116,12 +122,13 @@ final class DiaryTabTests: XCTestCase {
         )))))) {
             $0.sheet = nil
             $0.path = StackState()
+            $0.pendingFoodLogFeedback = log
+            $0.pendingFoodLogFeedbackOwnerID = UUID(0)
         }
         await store.receive { action in
             guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
             return delivery == DiaryMutationDelivery(generation: self.generation, logs: [log])
         }
-        await store.receive(\.delegate, .foodLogged(log, presentation: .diaryAddFood))
         await store.receive { action in
             if case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = action {
                 return true
@@ -152,6 +159,11 @@ final class DiaryTabTests: XCTestCase {
         }
         XCTAssertEqual(store.state.path.count, 0)
         XCTAssertNil(store.state.sheet)
+        await store.send(.sheetDidDismiss) {
+            $0.pendingFoodLogFeedback = nil
+        }
+        await store.receive(\.delegate, .foodLogged(log, presentation: .diaryAddFood))
+        await store.send(.sheetDidDismiss)
         await store.finish()
     }
 
@@ -191,6 +203,201 @@ final class DiaryTabTests: XCTestCase {
         await store.receive(\.delegate, .sessionExpired(selectedDate: today))
         XCTAssertNil(store.state.sheet)
         XCTAssertEqual(store.state.path.count, 1)
+
+        await store.send(.path(.element(
+            id: 0,
+            action: .addFood(.delegate(.selectedFood(
+                id: "food-current",
+                date: date,
+                mealSlot: .breakfast,
+                generation: generation,
+                lookupNote: nil,
+            ))),
+        ))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-current",
+                date: self.date,
+                slot: .breakfast,
+                generation: self.generation,
+                accountID: self.accountID,
+                presentationID: UUID(1),
+            ))
+        }
+        let staleLog = FoodLog(
+            id: "stale-generation-log",
+            logDate: date,
+            mealSlot: .breakfast,
+            item: .product(ProductLogItemSnapshot(id: "food-old", name: "Old Apple")),
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
+        )
+        let staleSubmission = FoodLogSubmissionSuccess(
+            log: staleLog,
+            submissionID: "old-submission",
+            accountID: accountID,
+            foodID: "food-old",
+            foodName: "Old Apple",
+            date: date,
+            mealSlot: .breakfast,
+            logID: staleLog.id,
+            replayed: false,
+        )
+        await store.send(.sheet(.presented(.foodLog(.delegate(.logged(
+            date: date,
+            slot: .breakfast,
+            generation: generation - 1,
+            submission: staleSubmission,
+        ))))))
+        XCTAssertNil(store.state.pendingFoodLogFeedback)
+        XCTAssertNil(store.state.pendingFoodLogFeedbackOwnerID)
+        XCTAssertEqual(store.state.sheet, .foodLog(FoodLogCreate.State(
+            foodID: "food-current",
+            date: date,
+            slot: .breakfast,
+            generation: generation,
+            accountID: accountID,
+            presentationID: UUID(1),
+        )))
+        XCTAssertTrue(store.state.diary.diary.savedLogOverrides.isEmpty)
+        await store.finish()
+    }
+
+    func testAddFoodLogHighlightsVisibleRowAndClearsAfterTwoSeconds() async {
+        let clock = TestClock()
+        let log = FoodLog(
+            id: "highlight-log",
+            logDate: date,
+            mealSlot: .breakfast,
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
+        )
+        var initialState = DiaryTab.State(
+            sessionGeneration: generation,
+            accountID: accountID,
+            today: today,
+            diary: loadedDiary(logs: [diaryLog(id: "highlight-log"), diaryLog(id: "second-log")]),
+        )
+        initialState.pendingFoodLogFeedback = log
+        initialState.pendingFoodLogFeedbackOwnerID = UUID(50)
+        let store = TestStore(initialState: initialState) {
+            DiaryTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+            $0.continuousClock = clock
+            $0.diaryClient = DiaryEntries.Client(fetchDay: { requestedDate, _ in
+                DiaryDaySnapshot(date: requestedDate)
+            })
+        }
+
+        await store.send(.sheetDidDismiss) {
+            $0.pendingFoodLogFeedback = nil
+        }
+        await store.receive { action in
+            guard case .diary(.highlightLog(id: "highlight-log", date: self.date)) = action else { return false }
+            return true
+        } assert: {
+            $0.diary.highlightedLogID = "highlight-log"
+            $0.diary.highlightTargetDate = self.date
+            $0.diary.highlightRevision = UUID(0)
+            $0.diary.highlightTimerArmed = false
+        }
+        await store.receive(\.delegate, .foodLogged(log, presentation: .diaryAddFood))
+        await store.send(.diary(.highlightScrollCompleted(id: "highlight-log", revision: UUID(0)))) {
+            $0.diary.highlightTimerArmed = true
+        }
+        await clock.advance(by: .milliseconds(1999))
+        XCTAssertEqual(store.state.diary.highlightedLogID, log.id)
+        await clock.advance(by: .milliseconds(1))
+        await store.receive { action in
+            guard case .diary(.clearHighlight(id: "highlight-log", revision: UUID(0))) = action else {
+                return false
+            }
+            return true
+        } assert: {
+            $0.diary.highlightedLogID = nil
+            $0.diary.highlightTargetDate = nil
+            $0.diary.highlightRevision = nil
+            $0.diary.highlightTimerArmed = false
+        }
+
+        await store.send(.diary(.highlightLog(id: "highlight-log", date: date))) {
+            $0.diary.highlightedLogID = "highlight-log"
+            $0.diary.highlightTargetDate = self.date
+            $0.diary.highlightRevision = UUID(1)
+            $0.diary.highlightTimerArmed = false
+        }
+        await store.send(.diary(.highlightScrollCompleted(id: "highlight-log", revision: UUID(1)))) {
+            $0.diary.highlightTimerArmed = true
+        }
+        await clock.advance(by: .seconds(1))
+        await store.send(.diary(.highlightLog(id: "second-log", date: date))) {
+            $0.diary.highlightedLogID = "second-log"
+            $0.diary.highlightRevision = UUID(2)
+            $0.diary.highlightTimerArmed = false
+        }
+        await store.send(.diary(.highlightScrollCompleted(id: "highlight-log", revision: UUID(1))))
+        await store.send(.diary(.highlightScrollCompleted(id: "second-log", revision: UUID(2)))) {
+            $0.diary.highlightTimerArmed = true
+        }
+        await clock.advance(by: .seconds(1))
+        XCTAssertEqual(store.state.diary.highlightedLogID, "second-log")
+        await clock.advance(by: .seconds(1))
+        await store.receive { action in
+            guard case .diary(.clearHighlight(id: "second-log", revision: UUID(2))) = action else {
+                return false
+            }
+            return true
+        } assert: {
+            $0.diary.highlightedLogID = nil
+            $0.diary.highlightTargetDate = nil
+            $0.diary.highlightRevision = nil
+            $0.diary.highlightTimerArmed = false
+        }
+        await store.finish()
+    }
+
+    func testLatestSessionExpiryClearsAndCancelsHighlight() async {
+        let clock = TestClock()
+        var initialState = loadedDiary(logs: [diaryLog(id: "highlight-log")])
+        initialState.highlightedLogID = "highlight-log"
+        initialState.highlightTargetDate = date
+        initialState.highlightRevision = UUID(20)
+        let store = TestStore(initialState: initialState) {
+            DiaryDay()
+        } withDependencies: {
+            $0.uuid = .incrementing
+            $0.continuousClock = clock
+        }
+
+        await store.send(.highlightScrollCompleted(id: "highlight-log", revision: UUID(20))) {
+            $0.highlightTimerArmed = true
+        }
+        await store.send(.latest(.delegate(.sessionExpired(destinationDate: date, generation: generation)))) {
+            $0.sessionExpiryForwarded = self.generation
+            $0.highlightedLogID = nil
+            $0.highlightTargetDate = nil
+            $0.highlightRevision = nil
+            $0.highlightTimerArmed = false
+        }
+        await store.receive { action in
+            guard case .diary(.expireSession) = action else { return false }
+            return true
+        } assert: {
+            $0.diary.cache = $0.diary.cache.reset()
+            $0.diary.phase = .sessionExpired(requestDate: self.date)
+        }
+        await store.receive { action in
+            guard case .latest(.expireSession) = action else { return false }
+            return true
+        } assert: {
+            $0.latest.cache = $0.latest.cache.reset()
+            $0.latest.phase = .sessionExpired(destinationDate: self.date)
+        }
+        await store.receive { action in
+            guard case let .delegate(.sessionExpired(selectedDate, generation)) = action else { return false }
+            return selectedDate == self.date && generation == self.generation
+        }
+
+        await clock.advance(by: .seconds(2))
         await store.finish()
     }
 
