@@ -509,8 +509,19 @@ step 6 commit):
   (session restore, admin-unsupported, startup configuration error) and the
   Nutrition report's data-status colours stay as they are.
 - Each step passed its review, a 221-test unit run with 0 warnings, and its
-  focused UI journeys on iPhone 13 mini and iPad mini (A17 Pro). Final
-  verification is recorded below against the final revision.
+  focused UI journeys on iPhone 13 mini and iPad mini (A17 Pro).
+- Verified on `fc3bc147` (Xcode 27.2.1):
+  - A clean Debug build has 0 app-source warnings, and 221 unit tests pass.
+  - 109 script tests pass, including the new design-system audit.
+  - SwiftFormat reports 0/154 files need changes, and SwiftLint strict
+    reports 0 violations.
+  - `just test-frontend-ios-ui-all` passed 21/21 per family across four
+    simulators (11 + 10 on iPhone 13 mini, 11 + 10 on iPad mini), with an
+    11m53s wall clock.
+- The manual simulator pass covered the Diary only: loaded with data,
+  initial loading, and initial error via a held then timed-out fetch. It ran
+  on iPhone 13 mini and iPad mini, in light and dark mode and at AX3. Other
+  screens were checked through the UI journeys only, not manual screenshots.
 
 ### Phase 4: Logging flow
 
