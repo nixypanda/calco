@@ -1291,10 +1291,12 @@ public extension DiarySettings {
             }
 
             if store.goalSave == .saved {
-                Label(String(localized: "settings.saved"), systemImage: "checkmark.circle.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.green)
-                    .accessibilityIdentifier("settings.goals.saved")
+                Notice(
+                    message: String(localized: "settings.saved"),
+                    tone: .success,
+                    font: .footnote.weight(.semibold),
+                    messageIdentifier: "settings.goals.saved",
+                )
             }
         }
 
@@ -1387,13 +1389,12 @@ public extension DiarySettings {
             }
 
             if store.prefsSave == .saved {
-                Label(
-                    String(localized: "settings.saved"),
-                    systemImage: "checkmark.circle.fill",
+                Notice(
+                    message: String(localized: "settings.saved"),
+                    tone: .success,
+                    font: .footnote.weight(.semibold),
+                    messageIdentifier: "settings.slots.saved",
                 )
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.green)
-                .accessibilityIdentifier("settings.slots.saved")
             }
         }
 
@@ -1430,12 +1431,8 @@ public extension DiarySettings {
         }
 
         private func loadingRow(identifier: String) -> some View {
-            HStack(spacing: 10) {
-                ProgressView()
-                Text(String(localized: "settings.loading"))
-                    .foregroundStyle(.secondary)
-            }
-            .accessibilityIdentifier(identifier)
+            ContentState(kind: .loading(message: String(localized: "settings.loading")), placement: .row)
+                .accessibilityIdentifier(identifier)
         }
 
         private func loadFailureRow(
@@ -1445,10 +1442,7 @@ public extension DiarySettings {
             retry: @escaping () -> Void,
         ) -> some View {
             VStack(alignment: .leading, spacing: 8) {
-                Text(message)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier(identifier)
+                Notice(message: message, tone: .error, font: .body, messageIdentifier: identifier)
                 Button(String(localized: "diary.common.retry")) {
                     retry()
                 }
@@ -1458,11 +1452,7 @@ public extension DiarySettings {
         }
 
         private func validationText(_ message: String, identifier: String) -> some View {
-            Text(message)
-                .font(.footnote)
-                .foregroundStyle(.red)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier(identifier)
+            Notice(message: message, tone: .error, messageIdentifier: identifier)
         }
 
         private func saveButtonLabel(title: String, saving: Bool) -> some View {

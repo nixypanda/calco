@@ -478,12 +478,7 @@ private enum LogEditorClientKey: DependencyKey {
 public extension FoodLogEntry {
     struct Content: View {
         @Bindable private var store: StoreOf<FoodLogEntry>
-        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @FocusState private var focusedField: LogFormField?
-
-        private var usesAccessibilityLayout: Bool {
-            dynamicTypeSize.isAccessibilitySize
-        }
 
         private var showsBottomSave: Bool {
             focusedField == nil
@@ -630,10 +625,7 @@ public extension FoodLogEntry {
             switch store.phase {
             case let .failed(message):
                 Section {
-                    Label(message, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                        .font(.footnote)
-                        .accessibilityIdentifier("diary.editor.error")
+                    Notice(message: message, tone: .error, messageIdentifier: "diary.editor.error")
                     Button(String(localized: "diary.common.retry")) {
                         store.send(.retry)
                     }
@@ -641,25 +633,30 @@ public extension FoodLogEntry {
                 }
             case .sessionExpired:
                 Section {
-                    Label(
-                        String(localized: "diary.error.sessionExpired"),
+                    Notice(
+                        message: String(localized: "diary.error.sessionExpired"),
+                        tone: .error,
                         systemImage: "person.crop.circle.badge.exclamationmark",
+                        messageIdentifier: "diary.editor.sessionExpired",
                     )
-                    .foregroundStyle(.red)
-                    .font(.footnote)
-                    .accessibilityIdentifier("diary.editor.sessionExpired")
                 }
             case .saved:
                 Section {
-                    Label(String(localized: "diary.editor.saved"), systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .accessibilityIdentifier("diary.editor.saved")
+                    Notice(
+                        message: String(localized: "diary.editor.saved"),
+                        tone: .success,
+                        font: .body,
+                        messageIdentifier: "diary.editor.saved",
+                    )
                 }
             case .deleted:
                 Section {
-                    Label(String(localized: "diary.editor.deleted"), systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .accessibilityIdentifier("diary.editor.deleted")
+                    Notice(
+                        message: String(localized: "diary.editor.deleted"),
+                        tone: .success,
+                        font: .body,
+                        messageIdentifier: "diary.editor.deleted",
+                    )
                 }
             default:
                 EmptyView()
@@ -701,26 +698,21 @@ public extension FoodLogEntry {
         @ViewBuilder
         private var actionBar: some View {
             if store.isBusy {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text(store.phase.busyMessage)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
+                PinnedActionBar {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text(store.phase.busyMessage)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                    }
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity)
-                .background(.bar)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("diary.editor.progress")
             } else if store.canEdit, showsBottomSave {
-                VStack(spacing: usesAccessibilityLayout ? 10 : 8) {
+                PinnedActionBar {
                     saveButton
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 10)
-                .background(.bar)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("diary.editor.actions")
             }
@@ -730,9 +722,7 @@ public extension FoodLogEntry {
             Button {
                 save()
             } label: {
-                Text(String(localized: "diary.editor.save"))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                PinnedActionLabel(title: String(localized: "diary.editor.save"))
             }
             .buttonStyle(.borderedProminent)
             .disabled(!store.canSave)

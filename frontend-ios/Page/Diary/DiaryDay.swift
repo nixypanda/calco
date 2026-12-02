@@ -384,43 +384,33 @@ public extension DiaryDay {
         }
 
         private var loadingView: some View {
-            VStack(spacing: 12) {
-                ProgressView()
-                Text(String(localized: "diary.loading"))
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding()
-            .accessibilityIdentifier("diary.loading")
+            ContentState(kind: .loading(message: String(localized: "diary.loading")))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding()
+                .accessibilityIdentifier("diary.loading")
         }
 
         private func errorView(message: String) -> some View {
-            VStack(spacing: 16) {
-                Text(message)
-                    .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-                Button(String(localized: "diary.retry")) {
-                    store.send(.diary(.retry))
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("diary.retry")
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ContentState(kind: .failed(
+                message: message,
+                retry: UiAction(
+                    String(localized: "diary.retry"),
+                    identifier: "diary.retry",
+                    prominence: .prominent,
+                ) { store.send(.diary(.retry)) },
+            ))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding()
             .accessibilityIdentifier("diary.error")
         }
 
         private var sessionExpiredView: some View {
-            ContentUnavailableView {
-                Label(
-                    String(localized: "diary.sessionExpired.title"),
-                    systemImage: "person.crop.circle.badge.exclamationmark",
-                )
-            } description: {
-                Text(String(localized: "diary.error.sessionExpired"))
-            }
+            ContentState(kind: .empty(
+                title: String(localized: "diary.sessionExpired.title"),
+                message: String(localized: "diary.error.sessionExpired"),
+                systemImage: "person.crop.circle.badge.exclamationmark",
+                action: nil,
+            ))
             .accessibilityIdentifier("diary.sessionExpired")
         }
 
@@ -430,42 +420,38 @@ public extension DiaryDay {
                     dateNavigationRow
                     summaryCard
                     if let message = refreshErrorMessage {
-                        noticeRow(
-                            message,
-                            systemImage: "exclamationmark.triangle",
-                            color: .secondary,
-                            rowID: "diary.refreshError",
-                            dismissID: nil,
-                            dismiss: nil,
-                        )
-                        .accessibilityIdentifier("diary.refreshError")
+                        Notice(message: message, tone: .warning, messageIdentifier: "diary.refreshError")
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier("diary.refreshError")
                     }
                     if let notice = diary.mutationNotice {
-                        noticeRow(
-                            notice.message,
-                            systemImage: "checkmark.circle.fill",
-                            color: .green,
-                            rowID: "diary.mutationNotice",
-                            dismissID: "diary.mutationNotice.dismiss",
-                        ) {
-                            store.send(.diary(.clearMutationNotice))
-                        }
+                        Notice(
+                            message: notice.message,
+                            tone: .success,
+                            messageIdentifier: "diary.mutationNotice",
+                            dismiss: UiAction(
+                                String(localized: "diary.common.dismiss"),
+                                identifier: "diary.mutationNotice.dismiss",
+                            ) { store.send(.diary(.clearMutationNotice)) },
+                        )
                         .accessibilityValue(notice.title)
                     }
                     if let message = displayedLatestError, latest.review == nil {
-                        noticeRow(
-                            message,
-                            systemImage: "exclamationmark.triangle",
-                            color: .red,
-                            rowID: "diary.latestError",
-                            dismissID: "diary.latestError.dismiss",
-                        ) {
-                            if latest.copyErrorMessage != nil {
-                                store.send(.latest(.dismissCopyError))
-                            } else {
-                                store.send(.latest(.dismissLatestError))
-                            }
-                        }
+                        Notice(
+                            message: message,
+                            tone: .error,
+                            messageIdentifier: "diary.latestError",
+                            dismiss: UiAction(
+                                String(localized: "diary.common.dismiss"),
+                                identifier: "diary.latestError.dismiss",
+                            ) {
+                                if latest.copyErrorMessage != nil {
+                                    store.send(.latest(.dismissCopyError))
+                                } else {
+                                    store.send(.latest(.dismissLatestError))
+                                }
+                            },
+                        )
                     }
                     manageMealSlotsRow
                     ForEach(groupedSections) { section in
@@ -867,37 +853,6 @@ public extension DiaryDay {
             .accessibilityIdentifier(identifier)
         }
 
-        private func noticeRow(
-            _ message: String,
-            systemImage: String,
-            color: Color,
-            rowID: String?,
-            dismissID: String?,
-            dismiss: (() -> Void)?,
-        ) -> some View {
-            HStack(spacing: 10) {
-                Label(message, systemImage: systemImage)
-                    .foregroundStyle(color)
-                    .font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier(rowID ?? "")
-                Spacer(minLength: 8)
-                if let dismiss, let dismissID {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "diary.common.dismiss"))
-                    .accessibilityIdentifier(dismissID)
-                }
-            }
-            .accessibilityElement(children: .contain)
-        }
-
         private func mealCard(_ section: DiarySection) -> some View {
             VStack(spacing: 0) {
                 if let slot = section.slot {
@@ -952,21 +907,12 @@ public extension DiaryDay {
                             Button {
                                 store.send(.diary(.openLogEditor(log.id)))
                             } label: {
-                                HStack(alignment: .firstTextBaseline) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(log.title)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                        if let quantity = log.quantity {
-                                            Text(quantity.described)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Spacer(minLength: 8)
-                                    Text(caloriesText(log.calories))
-                                        .font(.subheadline.weight(.semibold))
-                                        .monospacedDigit()
-                                }
+                                NutritionSummaryRow(
+                                    title: log.title,
+                                    subtitle: log.quantity?.described,
+                                    trailing: caloriesText(log.calories),
+                                    emphasizeTrailing: true,
+                                )
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                             }
@@ -1035,11 +981,7 @@ public extension DiaryDay {
                     }
                     if let message = displayedLatestError {
                         Section {
-                            Label(message, systemImage: "exclamationmark.triangle")
-                                .font(.footnote)
-                                .foregroundStyle(.red)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("diary.latest.error")
+                            Notice(message: message, tone: .error, messageIdentifier: "diary.latest.error")
                         }
                     }
                 }
