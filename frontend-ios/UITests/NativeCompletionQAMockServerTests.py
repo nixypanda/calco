@@ -164,6 +164,36 @@ class MockContractTests(unittest.TestCase):
                 self.fail(f"Batch in-flight never reached {expected}: {snapshot}")
             time.sleep(0.01)
 
+    def reset_and_login(self, body: dict | None = None) -> None:
+        payload = {"today": "2026-11-19"} if body is None else body
+        reset = self.request("POST", "/__qa/reset", payload)
+        self.assertEqual(reset[0], 200)
+        self.login()
+
+    @staticmethod
+    def keyed_log_body(
+        key: str,
+        *,
+        log_date: str = "2026-11-19",
+        meal_slot: str | None = "breakfast",
+        item_type: str = "product",
+        item_id: str = "qa-apple",
+        amount: str = "100",
+        unit: str = "g",
+        notes: str | None = None,
+        **extra,
+    ) -> dict:
+        body = {
+            "log_date": log_date,
+            "meal_slot": meal_slot,
+            "item": {"type": item_type, "id": item_id},
+            "quantity": {"amount": amount, "unit": unit},
+            "notes": notes,
+            "idempotency_key": key,
+        }
+        body.update(extra)
+        return body
+
     def test_session_identity_and_profile_are_distinct_valid_uuids(self) -> None:
         status, payload, _ = self.request("GET", "/api/auth/session")
         self.assertEqual(status, 200)
@@ -1212,6 +1242,7 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(status, 200)
         updated_energy = next(row["amount"] for row in updated["nutrients"] if row["code"] == "ENERGY_KCAL")
         self.assertEqual(str(updated_energy), "150")
+        self.assertEqual(self.state()["log_put_attempts"], 1)
 
         status, _, _ = self.request(
             "PUT",
@@ -1219,6 +1250,7 @@ class MockContractTests(unittest.TestCase):
             {"quantity": {"amount": "1", "unit": "serving"}},
         )
         self.assertEqual(status, 400)
+        self.assertEqual(self.state()["log_put_attempts"], 2)
         status, fetched, _ = self.request("GET", f"/api/logs/{log_id}")
         self.assertEqual(status, 200)
         self.assertEqual(fetched["quantity"], {"amount": "150", "unit": "g"})
@@ -1411,6 +1443,596 @@ class MockContractTests(unittest.TestCase):
         status, after, _ = self.request("GET", "/api/logs?log_date=2026-11-19")
         self.assertEqual(status, 200)
         self.assertNotIn("refresh-log-1", [row["id"] for row in after["items"]])
+
+    def test_log_put_attempts_count_success_missing_and_reset(self) -> None:
+        baseline = self.state()
+        self.assertEqual(baseline["log_put_attempts"], 0)
+        self.assertFalse(baseline["fail_log_put_once"])
+        self.assertFalse(baseline["log_put_fail_once_armed"])
+
+        status, updated, _ = self.request(
+            "PUT",
+            "/api/logs/hist-log-001",
+            {"meal_slot": "lunch"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["id"], "hist-log-001")
+        self.assertEqual(updated["meal_slot"], "lunch")
+        after_valid = self.state()
+        self.assertEqual(after_valid["log_put_attempts"], 1)
+        self.assertEqual(after_valid["log_count"], 8)
+
+        status, fetched, _ = self.request("GET", "/api/logs/hist-log-001")
+        self.assertEqual(status, 200)
+        self.assertEqual(fetched["id"], "hist-log-001")
+        self.assertEqual(fetched["log_date"], "2026-11-18")
+        self.assertEqual(fetched["quantity"], {"amount": "100", "unit": "g"})
+        self.assertEqual(fetched["notes"], "Native QA historical breakfast")
+        self.assertEqual(fetched["meal_slot"], "lunch")
+
+        status, payload, _ = self.request(
+            "PUT",
+            "/api/logs/hist-log-missing",
+            {"meal_slot": "dinner"},
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["error"]["code"], "not_found")
+        after_missing = self.state()
+        self.assertEqual(after_missing["log_put_attempts"], 2)
+        self.assertEqual(after_missing["logs"], after_valid["logs"])
+        self.assertEqual(after_missing["log_count"], 8)
+
+        self.reset_and_login()
+        after_reset = self.state()
+        self.assertEqual(after_reset["log_put_attempts"], 0)
+        self.assertEqual(after_reset["log_post_attempts"], 0)
+        self.assertEqual(after_reset["log_delete_attempts"], 0)
+        self.assertEqual(after_reset["log_count"], 8)
+        original = next(
+            row for row in after_reset["logs"] if row["id"] == "hist-log-001"
+        )
+        self.assertEqual(original["meal_slot"], "breakfast")
+
+    def test_fail_log_put_once_preserves_row_and_consumes_only_once(self) -> None:
+        self.reset_and_login(
+            {"today": "2026-11-19", "fail_log_put_once": True}
+        )
+        armed = self.state()
+        self.assertEqual(armed["log_put_attempts"], 0)
+        self.assertTrue(armed["fail_log_put_once"])
+        self.assertTrue(armed["log_put_fail_once_armed"])
+        before = armed["logs"]
+
+        status, payload, _ = self.request(
+            "PUT",
+            "/api/logs/hist-log-001",
+            {"meal_slot": "lunch"},
+        )
+        self.assertEqual(status, 503)
+        self.assertEqual(
+            payload,
+            {
+                "error": {
+                    "code": "temporarily_unavailable",
+                    "message": mock.TRANSIENT_FAILURE_MESSAGE,
+                }
+            },
+        )
+        failed = self.state()
+        self.assertEqual(failed["log_put_attempts"], 1)
+        self.assertFalse(failed["log_put_fail_once_armed"])
+        self.assertTrue(failed["fail_log_put_once"])
+        self.assertEqual(failed["logs"], before)
+        self.assertEqual(failed["log_count"], 8)
+
+        status, updated, _ = self.request(
+            "PUT",
+            "/api/logs/hist-log-001",
+            {"meal_slot": "lunch"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["meal_slot"], "lunch")
+        succeeded = self.state()
+        self.assertEqual(succeeded["log_put_attempts"], 2)
+        self.assertEqual(succeeded["log_count"], 8)
+
+        self.reset_and_login()
+        cleared = self.state()
+        self.assertEqual(cleared["log_put_attempts"], 0)
+        self.assertFalse(cleared["fail_log_put_once"])
+        self.assertFalse(cleared["log_put_fail_once_armed"])
+
+    def test_health_advertises_log_put_fail_once_capability(self) -> None:
+        status, payload, _ = self.request("GET", "/__qa/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["capabilities"]["fail_log_put_once"])
+
+        self.reset_and_login(
+            {"today": "2026-11-19", "fail_log_put_once": True}
+        )
+        status, payload, _ = self.request("GET", "/__qa/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["capabilities"]["fail_log_put_once"])
+        self.assertTrue(self.state()["fail_log_put_once"])
+
+    def test_keyed_product_post_replay_returns_existing_log_once(self) -> None:
+        key = "contract-key-product"
+        body = self.keyed_log_body(key)
+        status, created, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 201)
+        log_id = created["id"]
+        self.assertEqual(created["quantity"], {"amount": "100", "unit": "g"})
+        after_create = self.state()
+        self.assertEqual(after_create["log_post_attempts"], 1)
+        self.assertEqual(after_create["log_count"], 9)
+
+        status, replayed, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 200)
+        self.assertEqual(replayed["id"], log_id)
+        self.assertEqual(replayed, created)
+        after_replay = self.state()
+        self.assertEqual(after_replay["log_post_attempts"], 2)
+        self.assertEqual(after_replay["log_count"], 9)
+
+        status, updated, _ = self.request(
+            "PUT",
+            f"/api/logs/{log_id}",
+            {
+                "quantity": {"amount": "150", "unit": "g"},
+                "meal_slot": "dinner",
+                "notes": "edited after create",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["quantity"], {"amount": "150", "unit": "g"})
+        self.assertEqual(updated["meal_slot"], "dinner")
+        self.assertEqual(updated["notes"], "edited after create")
+
+        status, after_put, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 200)
+        self.assertEqual(after_put["id"], log_id)
+        self.assertEqual(after_put["quantity"], {"amount": "150", "unit": "g"})
+        self.assertEqual(after_put["meal_slot"], "dinner")
+        self.assertEqual(after_put["notes"], "edited after create")
+        after_edited_replay = self.state()
+        self.assertEqual(after_edited_replay["log_post_attempts"], 3)
+        self.assertEqual(after_edited_replay["log_put_attempts"], 1)
+        self.assertEqual(after_edited_replay["log_count"], 9)
+
+        with self.subTest("numeric and timezone padding normalize"):
+            self.reset_and_login()
+            key = "contract-key-normalized"
+            body = self.keyed_log_body(key, device_timezone="Europe/London")
+            status, created, _ = self.request("POST", "/api/logs", body)
+            self.assertEqual(status, 201)
+            log_id = created["id"]
+
+            for amount, timezone in [
+                ("100.0", "  Europe/London  "),
+                ("1E+2", "Europe/London"),
+            ]:
+                replay = self.keyed_log_body(
+                    key,
+                    amount=amount,
+                    device_timezone=timezone,
+                )
+                status, replayed, _ = self.request("POST", "/api/logs", replay)
+                self.assertEqual(status, 200)
+                self.assertEqual(replayed["id"], log_id)
+            state = self.state()
+            self.assertEqual(state["log_post_attempts"], 3)
+            self.assertEqual(state["log_count"], 9)
+
+        with self.subTest("blank omitted and null timezone normalize to none"):
+            self.reset_and_login()
+            key = "contract-key-timezone-none"
+            status, created, _ = self.request(
+                "POST",
+                "/api/logs",
+                self.keyed_log_body(key, device_timezone="   "),
+            )
+            self.assertEqual(status, 201)
+            log_id = created["id"]
+
+            omitted = self.keyed_log_body(key)
+            omitted.pop("device_timezone", None)
+            status, replayed, _ = self.request("POST", "/api/logs", omitted)
+            self.assertEqual(status, 200)
+            self.assertEqual(replayed["id"], log_id)
+
+            status, replayed, _ = self.request(
+                "POST",
+                "/api/logs",
+                self.keyed_log_body(key, device_timezone=None),
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(replayed["id"], log_id)
+            state = self.state()
+            self.assertEqual(state["log_post_attempts"], 3)
+            self.assertEqual(state["log_count"], 9)
+
+        with self.subTest("notes whitespace and unit remain significant"):
+            self.reset_and_login()
+            key = "contract-key-significant"
+            body = self.keyed_log_body(key, notes="exact notes")
+            status, created, _ = self.request("POST", "/api/logs", body)
+            self.assertEqual(status, 201)
+            log_id = created["id"]
+
+            status, payload, _ = self.request(
+                "POST",
+                "/api/logs",
+                self.keyed_log_body(key, notes="exact notes "),
+            )
+            self.assertEqual(status, 409)
+            self.assertEqual(payload["error"]["code"], "conflict")
+
+            status, payload, _ = self.request(
+                "POST",
+                "/api/logs",
+                self.keyed_log_body(key, notes="exact notes", unit="kg"),
+            )
+            self.assertEqual(status, 409)
+            self.assertEqual(payload["error"]["code"], "conflict")
+
+            state = self.state()
+            self.assertEqual(state["log_post_attempts"], 3)
+            self.assertEqual(state["log_count"], 9)
+            status, fetched, _ = self.request("GET", f"/api/logs/{log_id}")
+            self.assertEqual(status, 200)
+            self.assertEqual(fetched, created)
+
+        with self.subTest("fail once is not consumed by replay or conflict"):
+            self.reset_and_login()
+            key = "contract-key-fail-once"
+            body = self.keyed_log_body(key)
+            status, created, _ = self.request("POST", "/api/logs", body)
+            self.assertEqual(status, 201)
+            log_id = created["id"]
+
+            # Arm directly so the replay map is not cleared by a reset.
+            direct = type(self).server.state  # type: ignore[attr-defined]
+            with direct.lock:
+                direct.log_post_mode = "fail_once"
+                direct.log_fail_once_armed = True
+
+            status, replayed, _ = self.request("POST", "/api/logs", body)
+            self.assertEqual(status, 200)
+            self.assertEqual(replayed["id"], log_id)
+            with direct.lock:
+                self.assertTrue(direct.log_fail_once_armed)
+
+            status, payload, _ = self.request(
+                "POST",
+                "/api/logs",
+                self.keyed_log_body(key, amount="125"),
+            )
+            self.assertEqual(status, 409)
+            self.assertEqual(payload["error"]["code"], "conflict")
+            with direct.lock:
+                self.assertTrue(direct.log_fail_once_armed)
+
+            unknown = self.keyed_log_body("contract-key-fail-once-unknown")
+            status, payload, _ = self.request("POST", "/api/logs", unknown)
+            self.assertEqual(status, 503)
+            self.assertEqual(payload["error"]["code"], "temporarily_unavailable")
+            with direct.lock:
+                self.assertFalse(direct.log_fail_once_armed)
+            failed = self.state()
+            self.assertEqual(failed["log_post_attempts"], 4)
+            self.assertEqual(failed["log_count"], 9)
+
+            status, retried, _ = self.request("POST", "/api/logs", unknown)
+            self.assertEqual(status, 201)
+            self.assertNotEqual(retried["id"], log_id)
+            final = self.state()
+            self.assertEqual(final["log_post_attempts"], 5)
+            self.assertEqual(final["log_count"], 10)
+
+    def test_keyed_post_conflicting_fingerprint_fields_return_409(self) -> None:
+        cases = [
+            ("date", {}, {"log_date": "2026-11-20"}),
+            ("slot", {}, {"meal_slot": "lunch"}),
+            (
+                "item type",
+                {},
+                {"item_type": "meal", "item_id": "qa-meal-1"},
+            ),
+            ("item id", {}, {"item_id": "qa-pear"}),
+            ("amount", {}, {"amount": "125"}),
+            ("unit", {}, {"unit": "kg"}),
+            (
+                "timezone",
+                {"device_timezone": "Europe/London"},
+                {"device_timezone": "Europe/Paris"},
+            ),
+            ("notes", {"notes": "note"}, {"notes": "note "}),
+        ]
+        for label, create_overrides, conflict_overrides in cases:
+            with self.subTest(label):
+                self.reset_and_login()
+                key = "contract-conflict-" + label.replace(" ", "-")
+                body = self.keyed_log_body(key, **create_overrides)
+                status, created, _ = self.request("POST", "/api/logs", body)
+                self.assertEqual(status, 201)
+
+                status, payload, _ = self.request(
+                    "POST",
+                    "/api/logs",
+                    self.keyed_log_body(key, **conflict_overrides),
+                )
+                self.assertEqual(status, 409)
+                self.assertEqual(payload["error"]["code"], "conflict")
+                state = self.state()
+                self.assertEqual(state["log_post_attempts"], 2)
+                self.assertEqual(state["log_count"], 9)
+
+                status, fetched, _ = self.request(
+                    "GET", f"/api/logs/{created['id']}"
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(fetched, created)
+
+    def test_failed_keyed_post_does_not_reserve_key(self) -> None:
+        self.reset_and_login(
+            {"today": "2026-11-19", "log_post": "fail_once"}
+        )
+        key = "contract-key-failed-create"
+        body = self.keyed_log_body(key)
+        before = self.state()
+
+        status, payload, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 503)
+        self.assertEqual(payload["error"]["code"], "temporarily_unavailable")
+        failed = self.state()
+        self.assertEqual(failed["log_post_attempts"], 1)
+        self.assertEqual(failed["log_count"], 8)
+        self.assertEqual(failed["logs"], before["logs"])
+
+        status, created, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 201)
+        after_create = self.state()
+        self.assertEqual(after_create["log_post_attempts"], 2)
+        self.assertEqual(after_create["log_count"], 9)
+
+        status, replayed, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 200)
+        self.assertEqual(replayed["id"], created["id"])
+        final = self.state()
+        self.assertEqual(final["log_post_attempts"], 3)
+        self.assertEqual(final["log_count"], 9)
+
+    def test_deleting_keyed_log_releases_key_for_new_create(self) -> None:
+        key = "contract-key-delete-release"
+        body = self.keyed_log_body(key)
+        status, created, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 201)
+        old_id = created["id"]
+
+        status, _, _ = self.request("DELETE", f"/api/logs/{old_id}")
+        self.assertEqual(status, 204)
+        after_delete = self.state()
+        self.assertEqual(after_delete["log_delete_attempts"], 1)
+        self.assertEqual(after_delete["log_count"], 8)
+
+        status, replacement, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 201)
+        new_id = replacement["id"]
+        self.assertNotEqual(new_id, old_id)
+        after_recreate = self.state()
+        self.assertEqual(after_recreate["log_post_attempts"], 2)
+        self.assertEqual(after_recreate["log_count"], 9)
+
+        status, _, _ = self.request("GET", f"/api/logs/{old_id}")
+        self.assertEqual(status, 404)
+
+        status, payload, _ = self.request("DELETE", f"/api/logs/{old_id}")
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["error"]["code"], "not_found")
+        after_repeat = self.state()
+        self.assertEqual(after_repeat["log_delete_attempts"], 2)
+        self.assertEqual(after_repeat["log_count"], 9)
+        status, fetched, _ = self.request("GET", f"/api/logs/{new_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(fetched["id"], new_id)
+
+        status, replayed, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 200)
+        self.assertEqual(replayed["id"], new_id)
+        final = self.state()
+        self.assertEqual(final["log_post_attempts"], 3)
+        self.assertEqual(final["log_count"], 9)
+
+    def test_reset_clears_replay_map_counters_and_failure_flags(self) -> None:
+        self.reset_and_login(
+            {"today": "2026-11-19", "fail_log_put_once": True}
+        )
+        key = "contract-key-reset"
+        body = self.keyed_log_body(key)
+        status, created, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 201)
+        old_id = created["id"]
+
+        status, _, _ = self.request(
+            "PUT",
+            "/api/logs/hist-log-001",
+            {"meal_slot": "lunch"},
+        )
+        self.assertEqual(status, 503)
+        before_reset = self.state()
+        self.assertEqual(before_reset["log_put_attempts"], 1)
+        self.assertEqual(before_reset["log_post_attempts"], 1)
+        self.assertTrue(before_reset["fail_log_put_once"])
+        self.assertFalse(before_reset["log_put_fail_once_armed"])
+        epoch_before = before_reset["fixture_epoch"]
+
+        self.reset_and_login()
+        after_reset = self.state()
+        self.assertEqual(after_reset["fixture_epoch"], epoch_before + 1)
+        self.assertEqual(after_reset["log_put_attempts"], 0)
+        self.assertEqual(after_reset["log_post_attempts"], 0)
+        self.assertEqual(after_reset["log_delete_attempts"], 0)
+        self.assertFalse(after_reset["fail_log_put_once"])
+        self.assertFalse(after_reset["log_put_fail_once_armed"])
+        self.assertEqual(after_reset["log_count"], 8)
+        self.assertEqual(
+            [row["id"] for row in after_reset["logs"]],
+            [f"hist-log-{index:03d}" for index in range(1, 9)],
+        )
+        original = next(
+            row for row in after_reset["logs"] if row["id"] == "hist-log-001"
+        )
+        self.assertEqual(original["meal_slot"], "breakfast")
+
+        status, _, _ = self.request("GET", f"/api/logs/{old_id}")
+        self.assertEqual(status, 404)
+        status, recreated, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 201)
+        self.assertNotEqual(recreated["id"], old_id)
+        final = self.state()
+        self.assertEqual(final["log_post_attempts"], 1)
+        self.assertEqual(final["log_count"], 9)
+
+    def test_keyed_meal_post_and_replay_use_meal_nutrients(self) -> None:
+        key = "contract-key-meal"
+        body = self.keyed_log_body(
+            key,
+            item_type="meal",
+            item_id="qa-meal-1",
+        )
+        status, preview, _ = self.request(
+            "GET",
+            "/api/meals/qa-meal-1/nutrients?amount=100&unit=g",
+        )
+        self.assertEqual(status, 200)
+
+        status, created, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 201)
+        self.assertEqual(created["item"]["type"], "meal")
+        self.assertEqual(created["item"]["id"], "qa-meal-1")
+        self.assertEqual(created["nutrients"], preview["nutrients"])
+
+        status, replayed, _ = self.request("POST", "/api/logs", body)
+        self.assertEqual(status, 200)
+        self.assertEqual(replayed["id"], created["id"])
+        self.assertEqual(replayed["nutrients"], preview["nutrients"])
+        final = self.state()
+        self.assertEqual(final["log_post_attempts"], 2)
+        self.assertEqual(final["log_count"], 9)
+
+    def test_unkeyed_and_unslotted_posts_preserve_optional_contract(self) -> None:
+        def assert_slot_none(log_id: str) -> None:
+            status, fetched, _ = self.request("GET", f"/api/logs/{log_id}")
+            self.assertEqual(status, 200)
+            self.assertIsNone(fetched["meal_slot"])
+            row = next(
+                log for log in self.state()["logs"] if log["id"] == log_id
+            )
+            self.assertIsNone(row["meal_slot"])
+
+        with self.subTest("unkeyed identical posts create twice"):
+            self.reset_and_login()
+            body = self.keyed_log_body("unused-key")
+            body.pop("idempotency_key")
+            status, first, _ = self.request("POST", "/api/logs", body)
+            self.assertEqual(status, 201)
+            status, second, _ = self.request("POST", "/api/logs", body)
+            self.assertEqual(status, 201)
+            self.assertNotEqual(first["id"], second["id"])
+            state = self.state()
+            self.assertEqual(state["log_post_attempts"], 2)
+            self.assertEqual(state["log_count"], 10)
+
+        for label, item_type, item_id in [
+            ("product", "product", "qa-apple"),
+            ("meal", "meal", "qa-meal-1"),
+        ]:
+            with self.subTest(f"{label} absent then null slot"):
+                self.reset_and_login()
+                key = f"contract-unslotted-{label}-absent"
+                body = self.keyed_log_body(
+                    key,
+                    meal_slot=None,
+                    item_type=item_type,
+                    item_id=item_id,
+                )
+                body.pop("meal_slot")
+                status, created, _ = self.request("POST", "/api/logs", body)
+                self.assertEqual(status, 201)
+                self.assertIsNone(created["meal_slot"])
+                self.assertIsNone(created["notes"])
+
+                status, replayed, _ = self.request(
+                    "POST",
+                    "/api/logs",
+                    self.keyed_log_body(
+                        key,
+                        meal_slot=None,
+                        item_type=item_type,
+                        item_id=item_id,
+                    ),
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(replayed["id"], created["id"])
+                self.assertIsNone(replayed["meal_slot"])
+                self.assertIsNone(replayed["notes"])
+                assert_slot_none(created["id"])
+                self.assertEqual(self.state()["log_post_attempts"], 2)
+                self.assertEqual(self.state()["log_count"], 9)
+
+            with self.subTest(f"{label} null then omitted slot"):
+                self.reset_and_login()
+                key = f"contract-unslotted-{label}-null"
+                status, created, _ = self.request(
+                    "POST",
+                    "/api/logs",
+                    self.keyed_log_body(
+                        key,
+                        meal_slot=None,
+                        item_type=item_type,
+                        item_id=item_id,
+                    ),
+                )
+                self.assertEqual(status, 201)
+                self.assertIsNone(created["meal_slot"])
+
+                omitted = self.keyed_log_body(
+                    key,
+                    meal_slot=None,
+                    item_type=item_type,
+                    item_id=item_id,
+                )
+                omitted.pop("meal_slot")
+                status, replayed, _ = self.request(
+                    "POST", "/api/logs", omitted
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(replayed["id"], created["id"])
+                self.assertIsNone(replayed["meal_slot"])
+                assert_slot_none(created["id"])
+                self.assertEqual(self.state()["log_post_attempts"], 2)
+                self.assertEqual(self.state()["log_count"], 9)
+
+        with self.subTest("keyed and unkeyed posts stay independent"):
+            self.reset_and_login()
+            keyed_body = self.keyed_log_body("contract-key-vs-unkeyed")
+            status, keyed, _ = self.request("POST", "/api/logs", keyed_body)
+            self.assertEqual(status, 201)
+            unkeyed_body = dict(keyed_body)
+            unkeyed_body.pop("idempotency_key")
+            status, unkeyed, _ = self.request(
+                "POST", "/api/logs", unkeyed_body
+            )
+            self.assertEqual(status, 201)
+            self.assertNotEqual(keyed["id"], unkeyed["id"])
+            status, replayed, _ = self.request(
+                "POST", "/api/logs", keyed_body
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(replayed["id"], keyed["id"])
+            state = self.state()
+            self.assertEqual(state["log_post_attempts"], 3)
+            self.assertEqual(state["log_count"], 10)
 
 
 if __name__ == "__main__":

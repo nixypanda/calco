@@ -199,7 +199,7 @@ today); `.background` → new `AppRoot.Action.background` → when signed in,
 (build app + E2E build-for-testing, unit tests on iPhone 13 mini, SwiftFormat,
 SwiftLint strict, script tests). Pass: `OVERALL rc=0`, no app-source warnings,
 `Executed N tests, with 0 failures` (base 257).
-Fixture tests: `python3 -m unittest frontend-ios/UITests/NativeCompletionQAMockServerTests.py` (base 40).
+Fixture tests: `(cd frontend-ios/UITests && python3 -m unittest NativeCompletionQAMockServerTests)` (base 40; 50 after Step 4a).
 Script tests: `python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py'` (base 110).
 Orchestrator-only UI runs: `just test-frontend-ios-ui ios-mini …` (focused,
 `--only-testing`), `just test-frontend-ios-ui-all` (four simulators).

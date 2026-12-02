@@ -17,6 +17,7 @@ import datetime as dt
 import json
 import threading
 import uuid
+from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -497,7 +498,7 @@ def decorate_meal(state: "FixtureState", meal: dict) -> dict:
 def make_log(
     log_id: str,
     log_date: str,
-    meal_slot: str,
+    meal_slot: str | None,
     name: str,
     amount: str = "100",
     unit: str = "g",
@@ -518,6 +519,36 @@ def make_log(
         "nutrients": nutrient_amounts(float(amount)),
         "notes": notes,
     }
+
+
+def log_create_fingerprint(
+    log_date: str,
+    meal_slot: object,
+    device_timezone: object,
+    item_type: str,
+    item_id: str,
+    amount: str,
+    unit: str,
+    notes: object,
+) -> tuple:
+    timezone_value = None
+    if device_timezone is not None:
+        trimmed = str(device_timezone).strip()
+        timezone_value = trimmed or None
+    try:
+        normalized_amount = str(Decimal(amount).normalize())
+    except (InvalidOperation, TypeError, ValueError):
+        normalized_amount = amount
+    return (
+        log_date,
+        None if meal_slot is None else str(meal_slot),
+        timezone_value,
+        item_type,
+        item_id,
+        normalized_amount,
+        unit,
+        None if notes is None else str(notes),
+    )
 
 
 class FixtureState:
@@ -640,11 +671,15 @@ class FixtureState:
             ]
             self.log_post_attempts = 0
             self.log_delete_attempts = 0
+            self.log_put_attempts = 0
+            self.log_idempotency_keys: dict[str, tuple[tuple, str]] = {}
             self.epoch = getattr(self, "epoch", 0) + 1
             self.fail_batch_once = body.get("fail_batch_once") is True
             self.batch_fail_once_armed = self.fail_batch_once
             self.fail_log_delete_once = body.get("fail_log_delete_once") is True
             self.log_delete_fail_once_armed = self.fail_log_delete_once
+            self.fail_log_put_once = body.get("fail_log_put_once") is True
+            self.log_put_fail_once_armed = self.fail_log_put_once
             self.log_post_hold = body.get("log_post_hold") is True
             self.logs_get_attempts = 0
             self.logs_get_in_flight = 0
@@ -722,6 +757,7 @@ class FixtureState:
             "capabilities": {
                 "fail_batch_once": True,
                 "fail_log_delete_once": True,
+                "fail_log_put_once": True,
                 "log_post_hold": True,
                 "logs_get_hold": True,
                 "latest_slots_read_401": True,
@@ -918,6 +954,7 @@ class Handler(BaseHTTPRequestHandler):
                     ],
                     "log_post_attempts": self.state.log_post_attempts,
                     "log_delete_attempts": self.state.log_delete_attempts,
+                    "log_put_attempts": self.state.log_put_attempts,
                     "log_batch_post_commits": self.state.log_batch_post_commits,
                     "log_batch_post_in_flight": self.state.log_batch_post_in_flight,
                     "logs_get_attempts": self.state.logs_get_attempts,
@@ -929,6 +966,8 @@ class Handler(BaseHTTPRequestHandler):
                     "batch_fail_once_armed": self.state.batch_fail_once_armed,
                     "fail_log_delete_once": self.state.fail_log_delete_once,
                     "log_delete_fail_once_armed": self.state.log_delete_fail_once_armed,
+                    "fail_log_put_once": self.state.fail_log_put_once,
+                    "log_put_fail_once_armed": self.state.log_put_fail_once_armed,
                     "log_post_hold": self.state.log_post_hold,
                     "fixture_epoch": self.state.epoch,
                     "today": self.state.today,
@@ -1627,6 +1666,53 @@ class Handler(BaseHTTPRequestHandler):
             body = self._json_body()
             with self.state.lock:
                 self.state.log_post_attempts += 1
+                item = body.get("item") or {}
+                quantity = body.get("quantity") or {}
+                amount = str(quantity.get("amount") or "100")
+                unit = str(quantity.get("unit") or "g")
+                item_type = str(item.get("type") or "product")
+                item_id = str(item.get("id") or "qa-apple")
+                log_date = str(body.get("log_date") or self.state.today)
+                raw_slot = body.get("meal_slot")
+                meal_slot = None if raw_slot is None else str(raw_slot)
+                notes = body.get("notes")
+                raw_key = body.get("idempotency_key")
+                idempotency_key = (
+                    raw_key if isinstance(raw_key, str) and raw_key else None
+                )
+                fingerprint = log_create_fingerprint(
+                    log_date,
+                    meal_slot,
+                    body.get("device_timezone"),
+                    item_type,
+                    item_id,
+                    amount,
+                    unit,
+                    notes,
+                )
+                if idempotency_key is not None:
+                    replay = self.state.log_idempotency_keys.get(idempotency_key)
+                    if replay is not None:
+                        stored_fingerprint, stored_log_id = replay
+                        if stored_fingerprint != fingerprint:
+                            self._error(
+                                409,
+                                "conflict",
+                                "idempotency_key was already used with a different request",
+                            )
+                            return
+                        existing = next(
+                            (
+                                log
+                                for log in self.state.logs
+                                if log["id"] == stored_log_id
+                            ),
+                            None,
+                        )
+                        if existing is not None:
+                            self._send(200, existing)
+                            return
+                        del self.state.log_idempotency_keys[idempotency_key]
                 if self.state.log_post_mode == "fail_once" and self.state.log_fail_once_armed:
                     self.state.log_fail_once_armed = False
                     self._error(
@@ -1635,11 +1721,6 @@ class Handler(BaseHTTPRequestHandler):
                         "Injected transient failure; retry the submission.",
                     )
                     return
-                item = body.get("item") or {}
-                quantity = body.get("quantity") or {}
-                amount = str(quantity.get("amount") or "100")
-                item_type = str(item.get("type") or "product")
-                item_id = str(item.get("id") or "qa-apple")
                 custom = next(
                     (food for food in self.state.custom_foods if food["id"] == item_id),
                     None,
@@ -1649,7 +1730,6 @@ class Handler(BaseHTTPRequestHandler):
                     or (custom or {}).get("name")
                     or ("Native QA Meal" if item_type == "meal" else "Native QA Apple")
                 )
-                unit = str(quantity.get("unit") or "g")
                 try:
                     amount_value = float(amount)
                 except (TypeError, ValueError):
@@ -1675,12 +1755,12 @@ class Handler(BaseHTTPRequestHandler):
                     computed = nutrient_amounts(amount_value)
                 log = make_log(
                     "new-log-" + uuid.uuid4().hex[:8],
-                    str(body.get("log_date") or self.state.today),
-                    str(body.get("meal_slot") or "breakfast"),
+                    log_date,
+                    meal_slot,
                     name,
                     amount=amount,
                     unit=unit,
-                    notes=body.get("notes"),
+                    notes=notes,
                 )
                 log["item"] = {
                     "type": item_type,
@@ -1692,6 +1772,11 @@ class Handler(BaseHTTPRequestHandler):
                     log["item"]["brand"] = brand
                 log["nutrients"] = computed
                 self.state.logs.append(log)
+                if idempotency_key is not None:
+                    self.state.log_idempotency_keys[idempotency_key] = (
+                        fingerprint,
+                        log["id"],
+                    )
                 self._send(201, log)
             return
         if path == "/api/meals":
@@ -1815,6 +1900,18 @@ class Handler(BaseHTTPRequestHandler):
             log_id = path.rsplit("/", 1)[-1]
             body = self._json_body()
             with self.state.lock:
+                self.state.log_put_attempts += 1
+                if (
+                    self.state.fail_log_put_once
+                    and self.state.log_put_fail_once_armed
+                ):
+                    self.state.log_put_fail_once_armed = False
+                    self._error(
+                        503,
+                        "temporarily_unavailable",
+                        TRANSIENT_FAILURE_MESSAGE,
+                    )
+                    return
                 log = next(
                     (item for item in self.state.logs if item["id"] == log_id),
                     None,
@@ -1938,6 +2035,12 @@ class Handler(BaseHTTPRequestHandler):
                         item for item in self.state.logs if item["id"] != log_id
                     ]
                     removed = len(self.state.logs) != before
+                    if removed:
+                        self.state.log_idempotency_keys = {
+                            key: value
+                            for key, value in self.state.log_idempotency_keys.items()
+                            if value[1] != log_id
+                        }
             if fail_once:
                 self._error(
                     503,
