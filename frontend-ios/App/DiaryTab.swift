@@ -35,6 +35,7 @@ public struct DiaryTab {
                 date: today,
                 today: today,
                 sessionGeneration: sessionGeneration,
+                accountID: accountID,
             )
         }
     }
@@ -64,6 +65,8 @@ public struct DiaryTab {
         case sessionExpired(selectedDate: LocalDiaryDate)
         case openSettings
         case foodLogged(FoodLog, presentation: FoodLogPresentation)
+        case logDeletePending(id: UUID, foodName: String, logID: String, date: LocalDiaryDate)
+        case logDeleteRestored(id: UUID, intent: DiaryDeleteIntent)
     }
 
     @Dependency(\.uuid) var uuid
@@ -81,6 +84,21 @@ public struct DiaryTab {
         let selected = state.diary.selectedDate
         let expired = state.diary.diary.isSessionExpired
         switch action {
+        case let .diary(.delegate(.deletionStarted(id, foodName, logID, date))):
+            guard !expired, !state.diary.rowWorkStopped else { return .none }
+            return .send(.delegate(.logDeletePending(id: id, foodName: foodName, logID: logID, date: date)))
+
+        case let .diary(.delegate(.deletionRestored(id, intent))):
+            guard !expired, !state.diary.rowWorkStopped else { return .none }
+            return .send(.delegate(.logDeleteRestored(id: id, intent: intent)))
+
+        case let .diary(.delegate(.deletionCommitted(_, intent))):
+            guard !expired, !state.diary.rowWorkStopped else { return .none }
+            return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
+                generation: state.sessionGeneration,
+                editor: .deleted(id: intent.logID, date: intent.date, notice: nil),
+            )))
+
         case let .diary(.delegate(.addFood(slot, date, _))):
             guard !expired else { return .none }
             state.path.append(.addFood(FoodSearch.State(
@@ -91,7 +109,7 @@ public struct DiaryTab {
             return .none
 
         case let .diary(.delegate(.openLogEditor(id, date, _))):
-            guard !expired else { return .none }
+            guard !expired, !state.diary.rowWorkStopped, !state.diary.busyLogIDs.contains(id) else { return .none }
             if let last = state.path.last,
                case let .logEditor(editor) = last,
                editor.logID == id

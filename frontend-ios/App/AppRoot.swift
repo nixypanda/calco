@@ -77,6 +77,7 @@ struct AppRoot {
         case login(UsersLogin.Action)
         case window(WindowRoot.Action)
         case foreground
+        case background
         /// Calendar-day rollover observed once at the root, independent of
         /// scene-phase activity. `dayChanged` is idempotent, so an active
         /// transition and a calendar notification cannot produce a double read.
@@ -202,6 +203,10 @@ struct AppRoot {
                 guard case .signedIn = state.phase else { return .none }
                 return .send(.dayChanged(today()))
 
+            case .background:
+                guard state.window != nil else { return .none }
+                return .send(.window(.sceneDidEnterBackground))
+
             case .calendarDayChanged:
                 guard case .signedIn = state.phase else { return .none }
                 return .send(.dayChanged(today()))
@@ -304,8 +309,11 @@ extension AppRoot {
                 await store.send(.task).finish()
             }
             .onChange(of: scenePhase) { _, phase in
-                guard phase == .active else { return }
-                store.send(.foreground)
+                switch phase {
+                case .active: store.send(.foreground)
+                case .background: store.send(.background)
+                default: break
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
                 store.send(.calendarDayChanged)

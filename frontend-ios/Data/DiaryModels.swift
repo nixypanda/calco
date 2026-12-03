@@ -1,5 +1,30 @@
 import Foundation
 
+public struct DiaryDeleteIntent: Equatable, Sendable {
+    public let logID: String
+    public let date: LocalDiaryDate
+    public let foodName: String
+    public let log: DiaryLog
+
+    public init(logID: String, date: LocalDiaryDate, foodName: String, log: DiaryLog) {
+        self.logID = logID
+        self.date = date
+        self.foodName = foodName
+        self.log = log
+    }
+}
+
+public enum DiaryRowFailure: Equatable, Sendable {
+    case delete(DiaryDeleteIntent)
+
+    public var message: String {
+        switch self {
+        case let .delete(intent):
+            String(format: String(localized: "diary.rowActionError.delete"), intent.foodName)
+        }
+    }
+}
+
 public struct DiaryLog: Equatable, Identifiable, Sendable {
     public let id: String
     public let mealSlot: MealSlot?

@@ -8,6 +8,7 @@ struct ToastContent: Identifiable {
     let tone: Notice.Tone
     let action: UiAction?
     let dismiss: UiAction?
+    let feedback: SensoryFeedback?
 
     init(
         id: UUID,
@@ -15,12 +16,14 @@ struct ToastContent: Identifiable {
         tone: Notice.Tone = .info,
         action: UiAction? = nil,
         dismiss: UiAction? = nil,
+        feedback: SensoryFeedback? = nil,
     ) {
         self.id = id
         self.message = message
         self.tone = tone
         self.action = action
         self.dismiss = dismiss
+        self.feedback = feedback ?? (tone == .success ? .success : tone == .error ? .error : nil)
     }
 }
 
@@ -73,8 +76,7 @@ struct Toast<Host: View>: View {
                     AccessibilityNotification.Announcement(content.message).post()
                 }
             }
-            .sensoryFeedback(.success, trigger: content?.tone == .success ? content?.id : nil) { _, id in id != nil }
-            .sensoryFeedback(.error, trigger: content?.tone == .error ? content?.id : nil) { _, id in id != nil }
+            .sensoryFeedback(trigger: content?.id) { _, newID in newID == nil ? nil : content?.feedback }
     }
 
     private func card(_ content: ToastContent) -> some View {

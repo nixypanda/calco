@@ -10,6 +10,8 @@
       "device": "iPhone 13 mini",
       "suiteRuntimeSeconds": 1265.206,
       "tests": {
+        "testDiarySwipeDeleteUndoRestoresWithoutDelete": null,
+        "testDiarySwipeDeleteCommitsOnceOnDismissAndFailureOffersRetry": null,
         "testAPIKeySecretSceneAndDiscardGuards": 71.956,
         "testDiaryCalendarPickerCancelAndDoneUnchangedDayWriteNothing": 24.05,
         "testDiaryHistoricalNutritionDetailsReportOpensAndReturnsWithExactHistory": 17.678,
@@ -41,6 +43,8 @@
       "device": "iPad mini (A17 Pro)",
       "suiteRuntimeSeconds": 1343.264,
       "tests": {
+        "testDiarySwipeDeleteUndoRestoresWithoutDelete": null,
+        "testDiarySwipeDeleteCommitsOnceOnDismissAndFailureOffersRetry": null,
         "testAPIKeySecretSceneAndDiscardGuards": 72.868,
         "testDiaryCalendarPickerCancelAndDoneUnchangedDayWriteNothing": 24.68,
         "testDiaryHistoricalNutritionDetailsReportOpensAndReturnsWithExactHistory": 17.812,

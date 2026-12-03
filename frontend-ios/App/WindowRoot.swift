@@ -54,6 +54,7 @@ public struct WindowRoot {
         public var settingsTab: SettingsTab.State
         public var toast: LogToast?
         var pendingUndo: WindowUndoAttempt?
+        public var pendingRestoreDeletionID: UUID?
         var isEndingSession = false
 
         public var id: Identity {
@@ -116,6 +117,7 @@ public struct WindowRoot {
         case undoCompleted(id: UUID, generation: UInt64, result: Result<LogUndoClient.Success, LogUndoClient.Failure>)
         case dismissTapped
         case timerFired(id: UUID)
+        case sceneDidEnterBackground
         case delegate(Delegate)
     }
 
@@ -180,13 +182,33 @@ public struct WindowRoot {
             state.isEndingSession = true
             state.toast = nil
             state.pendingUndo = nil
-            return .merge(
-                .cancel(id: CancelID.toastTimer),
-                .cancel(id: CancelID.undoRequest),
-                .run { _ in
-                    _ = await sessionClient.signOut()
-                },
+            state.pendingRestoreDeletionID = nil
+            return .concatenate(
+                .send(.diaryTab(.diary(.stopRowWork))),
+                .merge(
+                    .cancel(id: CancelID.toastTimer),
+                    .cancel(id: CancelID.undoRequest),
+                    .run { _ in
+                        _ = await sessionClient.signOut()
+                    },
+                ),
             )
+
+        case let .diaryTab(.delegate(.logDeletePending(id, foodName, logID, date))):
+            guard !state.isEndingSession else { return .none }
+            return showToast(LogToast(
+                id: uuid(), ownerID: id, logID: logID, date: date,
+                generation: state.sessionGeneration, accountID: state.sessionAccountID,
+                foodName: foodName, phase: .shown, kind: .deleted(id),
+            ), state: &state)
+
+        case let .diaryTab(.delegate(.logDeleteRestored(id, intent))):
+            guard !state.isEndingSession, state.pendingRestoreDeletionID == id else { return .none }
+            return showToast(LogToast(
+                id: uuid(), ownerID: id, logID: intent.logID, date: intent.date,
+                generation: state.sessionGeneration, accountID: state.sessionAccountID,
+                foodName: intent.foodName, phase: .shown, kind: .restored,
+            ), state: &state)
 
         case let .diaryTab(.delegate(.sessionExpired(date))):
             return endSession(state: &state, selectedDate: date)
@@ -234,12 +256,10 @@ public struct WindowRoot {
                 foodName: log.itemName,
                 phase: .shown,
             )
-            state.toast = toast
-            return dismissTimer(id: toast.id)
+            return showToast(toast, state: &state)
 
         case .undoTapped:
             guard !state.isEndingSession,
-                  state.pendingUndo == nil,
                   let toast = state.toast,
                   toast.generation == state.sessionGeneration,
                   toast.accountID == state.sessionAccountID,
@@ -247,6 +267,15 @@ public struct WindowRoot {
             else {
                 return .none
             }
+            if case let .deleted(id) = toast.kind {
+                state.toast = nil
+                state.pendingRestoreDeletionID = id
+                return .concatenate(
+                    .cancel(id: CancelID.toastTimer),
+                    .send(.diaryTab(.diary(.deletions(.restore(id))))),
+                )
+            }
+            guard toast.usesNetworkUndo, state.pendingUndo == nil else { return .none }
             let attemptID = uuid()
             let context = LogUndoClient.RequestContext(
                 accountID: toast.accountID,
@@ -260,7 +289,7 @@ public struct WindowRoot {
                 date: toast.date,
             )
             state.pendingUndo = attempt
-            state.toast = LogToast(
+            let undoing = LogToast(
                 id: attemptID,
                 ownerID: toast.ownerID,
                 logID: toast.logID,
@@ -269,10 +298,11 @@ public struct WindowRoot {
                 accountID: toast.accountID,
                 foodName: toast.foodName,
                 phase: .undoing,
+                kind: toast.kind,
             )
             let client = logUndoClient
             return .merge(
-                .cancel(id: CancelID.toastTimer),
+                showToast(undoing, state: &state),
                 .run { send in
                     let result = await client.deleteLog(context, toast.logID, toast.date)
                     guard !Task.isCancelled else { return }
@@ -319,9 +349,9 @@ public struct WindowRoot {
                     accountID: toast.accountID,
                     foodName: toast.foodName,
                     phase: .undone,
+                    kind: toast.kind,
                 )
-                state.toast = removed
-                return .merge(fanout, dismissTimer(id: removed.id))
+                return .merge(fanout, showToast(removed, state: &state))
 
             case .failure(.sessionExpired):
                 return endSession(state: &state, selectedDate: selectedDate)
@@ -348,20 +378,31 @@ public struct WindowRoot {
                     accountID: toast.accountID,
                     foodName: toast.foodName,
                     phase: .undoFailed,
+                    kind: toast.kind,
                 )
-                state.toast = failed
-                return dismissTimer(id: failed.id)
+                return showToast(failed, state: &state)
             }
 
         case .dismissTapped:
+            state.pendingRestoreDeletionID = nil
             guard let toast = state.toast, toast.phase != .undoing else { return .none }
             state.toast = nil
-            return .cancel(id: CancelID.toastTimer)
+            return .merge(.cancel(id: CancelID.toastTimer), commitDeletedToast(toast))
 
         case let .timerFired(id):
-            guard state.toast?.id == id, state.toast?.phase != .undoing else { return .none }
+            guard let toast = state.toast, toast.id == id, toast.phase != .undoing else { return .none }
+            state.pendingRestoreDeletionID = nil
             state.toast = nil
-            return .none
+            return commitDeletedToast(toast)
+
+        case .sceneDidEnterBackground:
+            var effects: [Effect<Action>] = [.send(.diaryTab(.diary(.deletions(.commitUndoable))))]
+            if let toast = state.toast, case .deleted = toast.kind {
+                state.toast = nil
+                state.pendingRestoreDeletionID = nil
+                effects.append(.cancel(id: CancelID.toastTimer))
+            }
+            return .merge(effects)
 
         case let .settingsTab(.delegate(.goalSaved(targets, effectiveDate))):
             return .send(.diaryTab(.applySavedGoal(targets: targets, effectiveDate: effectiveDate)))
@@ -372,6 +413,24 @@ public struct WindowRoot {
         case .diaryTab, .searchTab, .libraryTab, .settingsTab, .delegate:
             return .none
         }
+    }
+
+    private func commitDeletedToast(_ toast: LogToast) -> Effect<Action> {
+        guard case let .deleted(id) = toast.kind else { return .none }
+        return .send(.diaryTab(.diary(.deletions(.commit(id)))))
+    }
+
+    private func showToast(_ toast: LogToast, state: inout State) -> Effect<Action> {
+        let old = state.toast
+        state.pendingRestoreDeletionID = nil
+        state.toast = toast
+        var effects: [Effect<Action>] = [
+            toast.phase == .undoing ? .cancel(id: CancelID.toastTimer) : dismissTimer(id: toast.id),
+        ]
+        if let old, old.id != toast.id {
+            effects.append(commitDeletedToast(old))
+        }
+        return .merge(effects)
     }
 
     private func stopDepartingBarcode(_ state: inout State) -> Effect<Action> {
@@ -402,14 +461,18 @@ public struct WindowRoot {
         state.isEndingSession = true
         state.toast = nil
         state.pendingUndo = nil
-        return .merge(
-            .cancel(id: CancelID.toastTimer),
-            .cancel(id: CancelID.undoRequest),
-            .send(.delegate(.sessionExpired(
-                selectedDate: selectedDate,
-                generation: state.sessionGeneration,
-                reason: .expired,
-            ))),
+        state.pendingRestoreDeletionID = nil
+        return .concatenate(
+            .send(.diaryTab(.diary(.stopRowWork))),
+            .merge(
+                .cancel(id: CancelID.toastTimer),
+                .cancel(id: CancelID.undoRequest),
+                .send(.delegate(.sessionExpired(
+                    selectedDate: selectedDate,
+                    generation: state.sessionGeneration,
+                    reason: .expired,
+                ))),
+            ),
         )
     }
 }
@@ -504,7 +567,7 @@ public extension WindowRoot {
                     title,
                     identifier: "toast.undo",
                     prominence: .prominent,
-                    isDisabled: store.pendingUndo != nil,
+                    isDisabled: toast.usesNetworkUndo && store.pendingUndo != nil,
                 ) {
                     store.send(.undoTapped)
                 }
@@ -523,7 +586,21 @@ public extension WindowRoot {
                 tone: noticeTone(toast.tone),
                 action: action,
                 dismiss: dismiss,
+                feedback: toastFeedback(toast),
             )
+        }
+
+        private func toastFeedback(_ toast: LogToast) -> SensoryFeedback? {
+            switch toast.kind {
+            case .deleted: .impact(weight: .medium)
+            case .restored, .moved: .success
+            case .logged, .copied:
+                switch toast.phase {
+                case .shown, .undone: .success
+                case .undoFailed: .error
+                case .undoing: nil
+                }
+            }
         }
 
         private var toastBottomInset: CGFloat? {

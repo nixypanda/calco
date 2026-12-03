@@ -1900,6 +1900,160 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         button.tap()
     }
 
+    private func swipeDeleteDiaryLog(_ id: String) throws {
+        let identifier = "diary.log.\(id)"
+        let row = try XCTUnwrap(scrollToElement(
+            identifier, marker: "diary.list", direction: .upward,
+        ))
+        XCTAssertTrue(row.isHittable)
+        let cell = app.cells.containing(.button, identifier: identifier).firstMatch
+        XCTAssertTrue(cell.exists)
+        cell.swipeLeft()
+        let delete = app.buttons["diary.log.delete.\(id)"]
+        XCTAssertTrue(delete.waitForExistence(timeout: Timeout.normal) && delete.isHittable)
+        delete.tap()
+    }
+
+    private func assertDeferredDeleteFixture(
+        _ baseline: FixtureState, deletes: Int, removed: Set<String> = [], reads: Int = 0,
+    ) throws {
+        let state = try fixtureState()
+        XCTAssertEqual(state.logPostAttempts, 0)
+        XCTAssertEqual(state.logDeleteAttempts, deletes)
+        XCTAssertEqual(state.logCount, 8 - removed.count)
+        XCTAssertEqual(Set(state.logs.map(\.id)), Set(baseline.logs.map(\.id)).subtracting(removed))
+        XCTAssertEqual(state.logsGetAttempts, (baseline.logsGetAttempts ?? -1) + reads)
+        XCTAssertEqual(state.logsGetCommits, (baseline.logsGetCommits ?? -1) + reads)
+        XCTAssertEqual(state.logsGetInFlight, 0)
+        XCTAssertEqual(state.batchInFlight, 0)
+    }
+
+    func testDiarySwipeDeleteUndoRestoresWithoutDelete() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        try requireLogsGetHoldCapability()
+        let initial = try fixtureState()
+        let history = Self.isoDay(historicalDayDate(fromFixtureToday: initial.today))
+        let armed = try mockRequest(
+            method: "POST", path: "/__qa/logs-get/arm",
+            json: ["log_date": history, "changed_row": false],
+        )
+        XCTAssertEqual(armed.status, 200)
+        ownedLogsGetHold = true
+        defer {
+            if ownedLogsGetHold {
+                try? mockRequest(method: "POST", path: "/__qa/logs-get/release")
+                ownedLogsGetHold = false
+            }
+        }
+        XCTAssertTrue(swipeDiaryHeader(toNextDay: false))
+        XCTAssertTrue(waitForFixtureState {
+            $0.logsGetAttempts == (initial.logsGetAttempts ?? -1) + 1
+                && $0.logsGetCommits == initial.logsGetCommits && $0.logsGetInFlight == 1
+        })
+        XCTAssertTrue(app.descendants(matching: .any)["diary.skeleton"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["diary.dateNavigation"].exists)
+        for identifier in [
+            Identifier.calories, "diary.rowActionError", "diary.mutationNotice",
+            "diary.refreshError", "diary.latestError", Identifier.addFoodBreakfast, Identifier.latestBreakfast,
+        ] {
+            XCTAssertFalse(app.descendants(matching: .any)[identifier].exists)
+        }
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'diary.log.'")).count, 0)
+        XCTAssertTrue(justLoggedDiaryRows().isEmpty)
+        XCTAssertTrue(app.buttons["diary.menu"].isEnabled)
+        XCTAssertFalse(app.buttons["diary.nutrition"].isEnabled)
+        XCTAssertEqual(try mockRequest(method: "POST", path: "/__qa/logs-get/release").status, 200)
+        ownedLogsGetHold = false
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        XCTAssertFalse(app.descendants(matching: .any)["diary.skeleton"].exists)
+        XCTAssertTrue(waitForFixtureState {
+            $0.logsGetAttempts == (initial.logsGetAttempts ?? -1) + 1
+                && $0.logsGetCommits == (initial.logsGetCommits ?? -1) + 1 && $0.logsGetInFlight == 0
+        })
+        XCTAssertEqual(collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs))
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
+        let baseline = try fixtureState()
+        let dateLabel = app.descendants(matching: .any)[Identifier.calendar].label
+        try swipeDeleteDiaryLog("hist-log-001")
+        XCTAssertFalse(app.buttons["diary.log.hist-log-001"].exists)
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calories))
+        XCTAssertTrue(waitForSummary(logged: 700, remaining: 1300, goal: 2000))
+        XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, dateLabel)
+        XCTAssertFalse(app.buttons["diary.nutrition"].isEnabled)
+        XCTAssertTrue(app.buttons["diary.menu"].isEnabled)
+        XCTAssertEqual(app.staticTexts["toast.message"].label, "Deleted Historical Oats")
+        let undo = app.buttons["toast.undo"]
+        XCTAssertTrue(undo.isEnabled && undo.label == "Undo")
+        try assertDeferredDeleteFixture(baseline, deletes: 0)
+        app.buttons["diary.nutrition"].tap()
+        XCTAssertFalse(app.descendants(matching: .any)["nutrition.details"].exists)
+        undo.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.app.staticTexts["toast.message"].label == "Restored Historical Oats"
+                && !self.app.buttons["toast.undo"].exists
+        })
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        XCTAssertTrue(app.buttons["diary.nutrition"].isEnabled)
+        let restored = try XCTUnwrap(scrollToElement(
+            "diary.log.hist-log-001", marker: "diary.list", direction: .upward,
+        ))
+        XCTAssertTrue(restored.label.contains("Historical Oats") && restored.label.contains("100 g"))
+        XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists)
+        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 7.1) {
+            (try? self.fixtureState().logDeleteAttempts) != 0
+        }, "Local Undo sent a DELETE before or after its original deadline.")
+        XCTAssertFalse(app.staticTexts["toast.message"].exists)
+        try assertDeferredDeleteFixture(baseline, deletes: 0)
+        XCTAssertEqual(collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs))
+    }
+
+    func testDiarySwipeDeleteCommitsOnceOnDismissAndFailureOffersRetry() throws {
+        try resetFixture(failLogDeleteOnce: true)
+        XCTAssertTrue(try launchSignedIn())
+        let initial = try fixtureState()
+        XCTAssertTrue(swipeDiaryHeader(toNextDay: false))
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        let baseline = try fixtureState()
+        XCTAssertEqual(baseline.logsGetAttempts, (initial.logsGetAttempts ?? -1) + 1)
+        XCTAssertEqual(baseline.logsGetCommits, (initial.logsGetCommits ?? -1) + 1)
+        try swipeDeleteDiaryLog("hist-log-001")
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calories))
+        XCTAssertTrue(waitForSummary(logged: 700, remaining: 1300, goal: 2000))
+        XCTAssertFalse(app.buttons["diary.nutrition"].isEnabled)
+        XCTAssertEqual(try fixtureState().logDeleteAttempts, 0)
+        XCTAssertTrue(tap("toast.dismiss"))
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.app.staticTexts["diary.rowActionError"].label == "Couldn't delete Historical Oats."
+        })
+        XCTAssertTrue(app.buttons["diary.nutrition"].isEnabled)
+        XCTAssertTrue(app.buttons["diary.rowActionError.dismiss"].exists)
+        XCTAssertFalse(try fixtureState().logDeleteFailOnceArmed == true)
+        try assertDeferredDeleteFixture(baseline, deletes: 1)
+        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1.2) {
+            (try? self.fixtureState().logDeleteAttempts) == 2
+        }, "A failed deferred DELETE automatically retried.")
+        XCTAssertTrue(tap("diary.rowActionError.retry"))
+        XCTAssertTrue(waitForSummary(logged: 700, remaining: 1300, goal: 2000))
+        XCTAssertFalse(app.staticTexts["diary.rowActionError"].exists)
+        XCTAssertFalse(app.buttons["toast.undo"].exists)
+        XCTAssertFalse(app.staticTexts["toast.message"].exists)
+        XCTAssertTrue(waitForFixtureState {
+            $0.logDeleteAttempts == 2 && $0.logCount == 7
+                && $0.logsGetAttempts == (baseline.logsGetAttempts ?? -1) + 1
+                && $0.logsGetCommits == (baseline.logsGetCommits ?? -1) + 1
+                && $0.logsGetInFlight == 0
+        })
+        XCTAssertTrue(app.buttons["diary.nutrition"].isEnabled)
+        XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists)
+        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 7.1) {
+            (try? self.fixtureState().logDeleteAttempts) != 2
+        })
+        try assertDeferredDeleteFixture(baseline, deletes: 2, removed: ["hist-log-001"], reads: 1)
+    }
+
     private func hittableCount(_ identifier: String) -> Int {
         app.descendants(matching: .any).matching(identifier: identifier)
             .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }.count
@@ -2061,20 +2215,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func readCalorieSummary() -> CalorieSummary? {
-        guard app.descendants(matching: .any)[Identifier.calories].exists else { return nil }
-        let remainingNode = app.descendants(matching: .any)[Identifier.remaining]
-        let remainingFrame = remainingNode.exists
-            && remainingNode.frame.width > 0
-            && remainingNode.frame.height > 0
-            ? remainingNode.frame.insetBy(dx: -1, dy: -1)
-            : nil
+        guard let summary = try? app.descendants(matching: .any)[Identifier.calories].snapshot()
+        else { return nil }
+        func descendants(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+            node.children.flatMap { [$0] + descendants($0) }
+        }
+        let nodes = descendants(summary)
+        guard let remainingNode = nodes.first(where: { $0.identifier == Identifier.remaining }) else { return nil }
+        let frame = remainingNode.frame
+        let remainingFrame = frame.width > 0 && frame.height > 0 ? frame.insetBy(dx: -1, dy: -1) : nil
 
         // Logged is the only standalone integer leaf outside the remaining
         // subtree. The goal caption ("of 2,000 kcal") is not a pure integer.
         var loggedCandidates: [Int] = []
         var goalCandidates: [Int] = []
-        let texts = app.descendants(matching: .any)[Identifier.calories]
-            .descendants(matching: .staticText).allElementsBoundByIndex
+        // One immutable AX snapshot keeps the three numbers consistent and
+        // avoids dozens of remote property reads inside a six-second Undo window.
+        let texts = nodes.filter { $0.elementType == .staticText }
         for text in texts {
             let raw = text.label.isEmpty ? (text.value as? String ?? "") : text.label
             let label = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2155,10 +2312,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func waitForSummary(logged: Int, remaining: Int, goal: Int) -> Bool {
-        _ = CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            self.app.collectionViews["diary.list"].isHittable
-        }
-        _ = revealDiaryTopControl(Identifier.calendar)
+        // A toast can cover the List's default hit point while every summary
+        // label remains visible. A collection view's hit point is not readiness.
+        guard revealDiaryTopControl(Identifier.calories) else { return false }
         return CalCoE2E.waitUntil(timeout: Timeout.long) {
             guard let summary = self.readCalorieSummary() else { return false }
             return summary.logged == logged
@@ -2508,18 +2664,31 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func revealDiaryTopControl(_ identifier: String) -> Bool {
-        let control = app.descendants(matching: .any)[identifier]
-        if control.exists, control.isHittable {
+        /// Asking a noninteractive SwiftUI summary Group for a hit point can
+        /// spend XCTest's entire internal timeout resolving its List ancestor.
+        /// Geometry is the visibility contract for this marker, not hittability.
+        func isRevealed() -> Bool {
+            if identifier == Identifier.calories {
+                return isDiarySummaryFrameInViewport()
+            }
+            let control = app.descendants(matching: .any)[identifier]
+            return control.exists && control.isHittable
+        }
+        let menu = app.buttons["diary.menu"]
+        guard menu.exists, menu.isHittable else { return false }
+        if isRevealed() {
             return true
         }
-        guard let container = scrollContainer(marker: Identifier.calories) else { return false }
-        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
-            self.app.buttons["diary.menu"].isHittable
-                && container.frame.intersects(self.app.frame)
+        guard CalCoE2E.waitUntil(timeout: 2, condition: {
+            let list = self.app.collectionViews["diary.list"]
+            let window = self.app.windows.firstMatch
+            return self.app.buttons["diary.menu"].isHittable
+                && list.exists && window.exists && list.frame.intersects(window.frame)
         }) else { return false }
         for _ in 0 ..< 14 {
-            container.swipeDown()
-            if control.exists, control.isHittable {
+            guard app.buttons["diary.menu"].isHittable else { return false }
+            app.collectionViews["diary.list"].swipeDown()
+            if isRevealed() {
                 return true
             }
         }
