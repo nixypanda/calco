@@ -3,61 +3,18 @@ import Foundation
 import SwiftUI
 
 @Reducer
-public struct DiarySettings {
-    public struct RequestContext: Equatable, Sendable {
-        public let accountID: String
-        public let generation: UInt64
-        public let settingsID: UUID
-    }
-
-    public enum SettingsPhase<Value: Equatable & Sendable>: Equatable, Sendable {
-        case idle
-        case loading
-        case loaded(Value)
-        case failed(String)
-    }
-
+public struct GoalSettings {
+    public typealias RequestContext = DiarySettings.RequestContext
+    public typealias SettingsPhase<Value: Equatable & Sendable> = DiarySettings.SettingsPhase<Value>
+    public typealias Lifecycle = DiarySettings.Lifecycle
+    public typealias Failure = DiarySettings.Failure
     public enum GoalSaveState: Equatable, Sendable {
         case idle
         case saving
-        case saved
+        case savedPendingDelivery
         case failed(String)
         case needsReconciliation(String, GoalReconciliation)
         case reconciling(String, GoalReconciliation)
-
-        public var isSaving: Bool {
-            switch self {
-            case .saving, .reconciling: true
-            default: false
-            }
-        }
-
-        public var isReconciliation: Bool {
-            switch self {
-            case .needsReconciliation, .reconciling: true
-            default: false
-            }
-        }
-
-        public var errorMessage: String? {
-            switch self {
-            case let .failed(message),
-                 let .needsReconciliation(message, _),
-                 let .reconciling(message, _):
-                message
-            default:
-                nil
-            }
-        }
-    }
-
-    public enum PreferencesSaveState: Equatable, Sendable {
-        case idle
-        case saving
-        case saved
-        case failed(String)
-        case needsReconciliation(String, PreferencesReconciliation)
-        case reconciling(String, PreferencesReconciliation)
 
         public var isSaving: Bool {
             switch self {
@@ -90,11 +47,6 @@ public struct DiarySettings {
     public enum DayReview: Equatable, Sendable {
         case none
         case required(String)
-    }
-
-    public enum Lifecycle: Equatable, Sendable {
-        case active
-        case expired
     }
 
     public enum GoalField: String, CaseIterable, Equatable, Sendable {
@@ -139,29 +91,6 @@ public struct DiarySettings {
         public let requestedDate: LocalDiaryDate
     }
 
-    public struct PreferencesReconciliation: Equatable, Sendable {
-        public let context: RequestContext
-        public let requested: DiaryPreferences
-        public let previous: DiaryPreferences
-    }
-
-    public enum Failure: Error, Equatable, Sendable {
-        case unauthorized
-        case ambiguous(String)
-        case rejected(String)
-        case cancelled
-        case message(String)
-
-        public var message: String {
-            switch self {
-            case .unauthorized: String(localized: "diary.error.sessionExpired")
-            case let .ambiguous(message), let .rejected(message), let .message(message):
-                message
-            case .cancelled: String(localized: "settings.error.cancelled")
-            }
-        }
-    }
-
     @ObservableState
     public struct State: Equatable {
         public let id: UUID
@@ -179,11 +108,6 @@ public struct DiarySettings {
         public var goalSave: GoalSaveState = .idle
         public var goalDayReview: DayReview = .none
         public var goalLoadToken = 0
-
-        public var prefsPhase: SettingsPhase<DiaryPreferences> = .idle
-        public var selectedSlots: Set<MealSlot> = []
-        public var prefsSave: PreferencesSaveState = .idle
-        public var prefsLoadToken = 0
 
         public var lifecycle: Lifecycle = .active
 
@@ -204,7 +128,15 @@ public struct DiarySettings {
         }
 
         public var isSaving: Bool {
-            goalSave.isSaving || prefsSave.isSaving
+            goalSave.isSaving
+        }
+
+        public var isAwaitingSavedDelivery: Bool {
+            goalSave == .savedPendingDelivery
+        }
+
+        public var isLeaveGuarded: Bool {
+            hasUnsavedGoalChanges || isSaving || isAwaitingSavedDelivery
         }
 
         public var isSessionExpired: Bool {
@@ -212,15 +144,15 @@ public struct DiarySettings {
         }
 
         public var canEditForm: Bool {
-            lifecycle == .active && !isSaving
+            lifecycle == .active && !isSaving && !isAwaitingSavedDelivery
         }
 
         public var canSaveGoals: Bool {
             guard canEditForm, goalDayReview == .none, unsupportedGoalFields.isEmpty else { return false }
             switch goalSave {
-            case .idle, .saved, .failed:
+            case .idle, .failed:
                 break
-            case .saving, .needsReconciliation, .reconciling:
+            case .saving, .savedPendingDelivery, .needsReconciliation, .reconciling:
                 return false
             }
             guard hasUnsavedGoalChanges else { return false }
@@ -231,27 +163,8 @@ public struct DiarySettings {
             }
         }
 
-        public var canSavePreferences: Bool {
-            guard canEditForm, hasUnsavedPreferencesChanges else { return false }
-            switch prefsSave {
-            case .idle, .saved, .failed:
-                break
-            case .saving, .needsReconciliation, .reconciling:
-                return false
-            }
-            if case .loaded = prefsPhase {
-                return true
-            } else {
-                return false
-            }
-        }
-
         public var canEditGoalFields: Bool {
             canEditForm && !goalSave.isReconciliation
-        }
-
-        public var canEditPreferenceFields: Bool {
-            canEditForm && !prefsSave.isReconciliation
         }
 
         public var hasUnsavedGoalChanges: Bool {
@@ -260,11 +173,6 @@ public struct DiarySettings {
                 || goalTexts.protein != (loadedGoalTexts[.protein] ?? "")
                 || goalTexts.carbs != (loadedGoalTexts[.carbs] ?? "")
                 || goalTexts.fat != (loadedGoalTexts[.fat] ?? "")
-        }
-
-        public var hasUnsavedPreferencesChanges: Bool {
-            guard case let .loaded(preferences) = prefsPhase else { return false }
-            return selectedSlots != preferences.enabledSlots
         }
 
         public var goalValidationMessage: String? {
@@ -285,16 +193,6 @@ public struct DiarySettings {
         public var goalSaveErrorMessage: String? {
             guard let message = goalSave.errorMessage else { return nil }
             return message == goalValidationMessage ? nil : message
-        }
-
-        public var preferencesValidationMessage: String? {
-            guard case .loaded = prefsPhase else { return nil }
-            return selectedSlots.isEmpty ? String(localized: "settings.slots.error.empty") : nil
-        }
-
-        public var preferencesSaveErrorMessage: String? {
-            guard let message = prefsSave.errorMessage else { return nil }
-            return message == preferencesValidationMessage ? nil : message
         }
 
         public var goalStatusMessage: String? {
@@ -328,37 +226,26 @@ public struct DiarySettings {
         case task
         case load
         case todayChanged(LocalDiaryDate)
-
-        case presentAccountSettings
-
+        case closeTapped
         case retryGoals
-        case retryPreferences
         case goalFieldChanged(GoalField, String)
-        case toggleSlot(MealSlot, Bool)
         case saveGoals
-        case savePreferences
         case reviewNewDayGoal
         case checkSavedGoal
-        case checkSavedPreferences
-
         case goalReceived(
             context: RequestContext,
             token: Int,
             date: LocalDiaryDate,
             result: Result<GoalSnapshot, Failure>,
         )
-        case prefsReceived(context: RequestContext, token: Int, result: Result<DiaryPreferences, Failure>)
         case goalSaveReceived(context: RequestContext, token: Int, result: Result<GoalSnapshot, Failure>)
-        case prefsSaveReceived(context: RequestContext, token: Int, result: Result<DiaryPreferences, Failure>)
         case goalReconcileReceived(context: RequestContext, token: Int, result: Result<GoalSnapshot, Failure>)
-        case prefsReconcileReceived(context: RequestContext, token: Int, result: Result<DiaryPreferences, Failure>)
         case goalReloadedForNewDay(
             context: RequestContext,
             token: Int,
             preserveDraft: Bool,
             result: Result<GoalSnapshot, Failure>,
         )
-
         case delegate(Delegate)
     }
 
@@ -369,54 +256,8 @@ public struct DiarySettings {
             targets: DiaryGoalTargets,
             effectiveDate: LocalDiaryDate,
         )
-        case preferencesSaved(
-            settingsID: UUID,
-            generation: UInt64,
-            prefs: DiaryPrefs,
-        )
         case sessionExpired(settingsID: UUID, generation: UInt64)
-        case openAccountSettings(settingsID: UUID)
-    }
-
-    public struct Client: Sendable {
-        public var fetchGoal: @Sendable (RequestContext, LocalDiaryDate) async throws -> GoalSnapshot
-        public var saveGoal: @Sendable (RequestContext, SaveGoalRequest) async throws -> GoalSnapshot
-        public var fetchPreferences: @Sendable (RequestContext) async throws -> DiaryPreferences
-        public var updatePreferences: @Sendable (RequestContext, DiaryPreferences) async throws -> DiaryPreferences
-        /// The current-session guard is mandatory: there is deliberately no
-        /// always-true default. Every closure checks the captured context before
-        /// transport and maps a stale identity to an unauthorized failure.
-        public static func live(
-            service: any DiarySettingsServicing,
-            isCurrent: @escaping @MainActor @Sendable (RequestContext) -> Bool,
-        ) -> Self {
-            Self(
-                fetchGoal: { context, date in
-                    guard await MainActor.run(body: { isCurrent(context) }) else {
-                        throw DiarySettingsServiceError.unauthorized
-                    }
-                    return try await service.fetchGoal(on: date)
-                },
-                saveGoal: { context, request in
-                    guard await MainActor.run(body: { isCurrent(context) }) else {
-                        throw DiarySettingsServiceError.unauthorized
-                    }
-                    return try await service.saveGoal(request)
-                },
-                fetchPreferences: { context in
-                    guard await MainActor.run(body: { isCurrent(context) }) else {
-                        throw DiarySettingsServiceError.unauthorized
-                    }
-                    return try await service.fetchDiaryPreferences()
-                },
-                updatePreferences: { context, preferences in
-                    guard await MainActor.run(body: { isCurrent(context) }) else {
-                        throw DiarySettingsServiceError.unauthorized
-                    }
-                    return try await service.updateDiaryPreferences(preferences)
-                },
-            )
-        }
+        case close(settingsID: UUID)
     }
 
     @Dependency(\.diarySettingsClient) private var client
@@ -427,31 +268,23 @@ public struct DiarySettings {
         Reduce { state, action in
             switch action {
             case .task:
-                guard state.goalPhase == .idle, state.prefsPhase == .idle else { return .none }
+                guard state.goalPhase == .idle, state.canEditForm else { return .none }
                 return .send(.load)
 
             case .load:
+                guard state.canEditForm else { return .none }
                 state.goalLoadToken += 1
-                state.prefsLoadToken += 1
-                let goalToken = state.goalLoadToken
-                let prefsToken = state.prefsLoadToken
-                let today = state.today
                 state.goalPhase = .loading
-                state.prefsPhase = .loading
                 state.goalSave = .idle
-                state.prefsSave = .idle
-                let context = state.requestContext
-                return .merge(
-                    fetchGoal(context: context, token: goalToken, date: today),
-                    fetchPreferences(context: context, token: prefsToken),
-                )
+                return fetchGoal(context: state.requestContext, token: state.goalLoadToken, date: state.today)
+
+            case .closeTapped:
+                guard !state.isSaving, !state.isAwaitingSavedDelivery else { return .none }
+                return .send(.delegate(.close(settingsID: state.id)))
 
             case let .todayChanged(date):
                 state.today = date
                 return .none
-
-            case .presentAccountSettings:
-                return .send(.delegate(.openAccountSettings(settingsID: state.id)))
 
             case .retryGoals:
                 guard state.canEditForm else { return .none }
@@ -461,14 +294,6 @@ public struct DiarySettings {
                 state.goalPhase = .loading
                 state.goalSave = .idle
                 return fetchGoal(context: state.requestContext, token: token, date: date)
-
-            case .retryPreferences:
-                guard state.canEditForm else { return .none }
-                state.prefsLoadToken += 1
-                let token = state.prefsLoadToken
-                state.prefsPhase = .loading
-                state.prefsSave = .idle
-                return fetchPreferences(context: state.requestContext, token: token)
 
             case let .goalFieldChanged(field, text):
                 guard state.canEditGoalFields else { return .none }
@@ -480,23 +305,8 @@ public struct DiarySettings {
                     state.unsupportedGoalFields.remove(field)
                 }
                 switch state.goalSave {
-                case .saved, .failed:
+                case .failed:
                     state.goalSave = .idle
-                default:
-                    break
-                }
-                return .none
-
-            case let .toggleSlot(slot, enabled):
-                guard state.canEditPreferenceFields else { return .none }
-                if enabled {
-                    state.selectedSlots.insert(slot)
-                } else {
-                    state.selectedSlots.remove(slot)
-                }
-                switch state.prefsSave {
-                case .saved, .failed:
-                    state.prefsSave = .idle
                 default:
                     break
                 }
@@ -547,35 +357,9 @@ public struct DiarySettings {
                             await send(.goalSaveReceived(
                                 context: context,
                                 token: token,
-                                result: .failure(Self.mapFailure(error)),
+                                result: .failure(DiarySettings.mapFailure(error)),
                             ))
                         }
-                    }
-                }
-
-            case .savePreferences:
-                guard state.canSavePreferences,
-                      case .loaded = state.prefsPhase else { return .none }
-                guard !state.selectedSlots.isEmpty else {
-                    state.prefsSave = .failed(String(localized: "settings.slots.error.empty"))
-                    return .none
-                }
-
-                let token = state.prefsLoadToken
-                let context = state.requestContext
-                let request = DiaryPreferences(enabledSlots: state.selectedSlots)
-                state.prefsSave = .saving
-                let client = client
-                return .run { send in
-                    do {
-                        let preferences = try await client.updatePreferences(context, request)
-                        await send(.prefsSaveReceived(context: context, token: token, result: .success(preferences)))
-                    } catch {
-                        await send(.prefsSaveReceived(
-                            context: context,
-                            token: token,
-                            result: .failure(Self.mapFailure(error)),
-                        ))
                     }
                 }
 
@@ -612,24 +396,10 @@ public struct DiarySettings {
                     state: &state,
                 )
 
-            case .checkSavedPreferences:
-                guard state.lifecycle == .active,
-                      !state.isSaving,
-                      case let .needsReconciliation(message, pending) = state.prefsSave
-                else {
-                    return .none
-                }
-                return performPreferencesReconciliation(
-                    pending,
-                    token: state.prefsLoadToken,
-                    message: message,
-                    state: &state,
-                )
-
             case let .goalReceived(context, token, date, result):
                 guard Self.isCurrent(context, in: state),
                       token == state.goalLoadToken,
-                      state.lifecycle == .active else { return .none }
+                      state.lifecycle == .active, !state.isAwaitingSavedDelivery else { return .none }
                 switch result {
                 case let .failure(failure):
                     if failure == .unauthorized {
@@ -652,31 +422,10 @@ public struct DiarySettings {
                     return .none
                 }
 
-            case let .prefsReceived(context, token, result):
-                guard Self.isCurrent(context, in: state),
-                      token == state.prefsLoadToken,
-                      state.lifecycle == .active else { return .none }
-                switch result {
-                case let .failure(failure):
-                    if failure == .unauthorized {
-                        return expire(state: &state)
-                    }
-                    state.prefsPhase = .failed(failure.message)
-                    return .none
-                case let .success(preferences):
-                    guard !preferences.enabledSlots.isEmpty else {
-                        state.prefsPhase = .failed(String(localized: "settings.error.generic"))
-                        return .none
-                    }
-                    applyLoadedPreferences(state: &state, preferences: preferences)
-                    state.prefsSave = .idle
-                    return .none
-                }
-
             case let .goalSaveReceived(context, token, result):
                 guard Self.isCurrent(context, in: state),
                       token == state.goalLoadToken,
-                      state.lifecycle == .active else { return .none }
+                      state.lifecycle == .active, !state.isAwaitingSavedDelivery else { return .none }
                 switch result {
                 case let .success(snapshot):
                     return applySavedGoal(state: &state, snapshot: snapshot)
@@ -696,7 +445,7 @@ public struct DiarySettings {
                         }
                         let attempt = GoalReconciliation(
                             context: context,
-                            attempted: DiarySettings.exactTargets(from: state.goalTexts, locale: state.locale),
+                            attempted: Self.exactTargets(from: state.goalTexts, locale: state.locale),
                             previous: previous,
                             requestedDate: state.today,
                         )
@@ -710,46 +459,10 @@ public struct DiarySettings {
                     }
                 }
 
-            case let .prefsSaveReceived(context, token, result):
-                guard Self.isCurrent(context, in: state),
-                      token == state.prefsLoadToken,
-                      state.lifecycle == .active else { return .none }
-                switch result {
-                case let .success(preferences):
-                    return applySavedPreferences(state: &state, preferences: preferences)
-                case let .failure(failure):
-                    switch failure {
-                    case .unauthorized:
-                        state.prefsSave = .failed(failure.message)
-                        return expire(state: &state)
-                    case let .rejected(message), let .message(message):
-                        state.prefsSave = .failed(message)
-                        return .none
-                    case .ambiguous, .cancelled:
-                        let message = failure.message
-                        guard case let .loaded(previous) = state.prefsPhase else {
-                            state.prefsSave = .failed(message)
-                            return .none
-                        }
-                        let attempt = PreferencesReconciliation(
-                            context: context,
-                            requested: DiaryPreferences(enabledSlots: state.selectedSlots),
-                            previous: previous,
-                        )
-                        state.prefsSave = .needsReconciliation(message, attempt)
-                        return performPreferencesReconciliation(
-                            attempt,
-                            token: token,
-                            message: message,
-                            state: &state,
-                        )
-                    }
-                }
-
             case let .goalReconcileReceived(context, token, result):
                 guard Self.isCurrent(context, in: state),
                       token == state.goalLoadToken,
-                      state.lifecycle == .active else { return .none }
+                      state.lifecycle == .active, !state.isAwaitingSavedDelivery else { return .none }
                 guard case let .reconciling(_, pending) = state.goalSave,
                       pending.context == context else { return .none }
                 switch result {
@@ -780,46 +493,10 @@ public struct DiarySettings {
                     return .none
                 }
 
-            case let .prefsReconcileReceived(context, token, result):
-                guard Self.isCurrent(context, in: state),
-                      token == state.prefsLoadToken,
-                      state.lifecycle == .active else { return .none }
-                guard case let .reconciling(_, pending) = state.prefsSave,
-                      pending.context == context else { return .none }
-                switch result {
-                case let .failure(failure):
-                    if failure == .unauthorized {
-                        state.prefsSave = .failed(failure.message)
-                        return expire(state: &state)
-                    }
-                    state.prefsSave = .needsReconciliation(
-                        String(localized: "settings.slots.error.reconcileFailed"),
-                        pending,
-                    )
-                    return .none
-                case let .success(preferences):
-                    guard !preferences.enabledSlots.isEmpty else {
-                        state.prefsSave = .needsReconciliation(
-                            String(localized: "settings.slots.error.reconcileFailed"),
-                            pending,
-                        )
-                        return .none
-                    }
-                    let canonical = DiaryPreferences(enabledSlots: preferences.enabledSlots)
-                    if canonical == pending.requested {
-                        return applySavedPreferences(state: &state, preferences: canonical)
-                    }
-                    state.prefsPhase = .loaded(canonical)
-                    state.prefsSave = .failed(canonical == pending.previous
-                        ? String(localized: "settings.slots.error.reconciled")
-                        : String(localized: "settings.slots.error.reconciledChanged"))
-                    return .none
-                }
-
             case let .goalReloadedForNewDay(context, token, preserveDraft, result):
                 guard Self.isCurrent(context, in: state),
                       token == state.goalLoadToken,
-                      state.lifecycle == .active else { return .none }
+                      state.lifecycle == .active, !state.isAwaitingSavedDelivery else { return .none }
                 let previous: GoalSnapshot? = if case let .loaded(snapshot) = state.goalPhase {
                     snapshot
                 } else {
@@ -866,20 +543,8 @@ public struct DiarySettings {
                     context: context,
                     token: token,
                     date: date,
-                    result: .failure(Self.mapFailure(error)),
+                    result: .failure(DiarySettings.mapFailure(error)),
                 ))
-            }
-        }
-    }
-
-    private func fetchPreferences(context: RequestContext, token: Int) -> Effect<Action> {
-        let client = client
-        return .run { send in
-            do {
-                let preferences = try await client.fetchPreferences(context)
-                await send(.prefsReceived(context: context, token: token, result: .success(preferences)))
-            } catch {
-                await send(.prefsReceived(context: context, token: token, result: .failure(Self.mapFailure(error))))
             }
         }
     }
@@ -905,7 +570,7 @@ public struct DiarySettings {
                     context: context,
                     token: token,
                     preserveDraft: preserveDraft,
-                    result: .failure(Self.mapFailure(error)),
+                    result: .failure(DiarySettings.mapFailure(error)),
                 ))
             }
         }
@@ -928,46 +593,19 @@ public struct DiarySettings {
                 await send(.goalReconcileReceived(
                     context: context,
                     token: token,
-                    result: .failure(Self.mapFailure(error)),
-                ))
-            }
-        }
-    }
-
-    private func performPreferencesReconciliation(
-        _ pending: PreferencesReconciliation,
-        token: Int,
-        message: String,
-        state: inout State,
-    ) -> Effect<Action> {
-        state.prefsSave = .reconciling(message, pending)
-        let client = client
-        let context = pending.context
-        return .run { send in
-            do {
-                let preferences = try await client.fetchPreferences(context)
-                await send(.prefsReconcileReceived(context: context, token: token, result: .success(preferences)))
-            } catch {
-                await send(.prefsReconcileReceived(
-                    context: context,
-                    token: token,
-                    result: .failure(Self.mapFailure(error)),
+                    result: .failure(DiarySettings.mapFailure(error)),
                 ))
             }
         }
     }
 
     private func expire(state: inout State) -> Effect<Action> {
-        guard state.lifecycle == .active else { return .none }
+        guard state.lifecycle == .active, !state.isAwaitingSavedDelivery else { return .none }
         state.lifecycle = .expired
         let message = String(localized: "diary.error.sessionExpired")
         state.goalPhase = .failed(message)
-        state.prefsPhase = .failed(message)
         if state.goalSave.isSaving {
             state.goalSave = .failed(message)
-        }
-        if state.prefsSave.isSaving {
-            state.prefsSave = .failed(message)
         }
         return .send(.delegate(.sessionExpired(
             settingsID: state.id,
@@ -976,7 +614,7 @@ public struct DiarySettings {
     }
 
     private func applyLoadedGoal(state: inout State, snapshot: GoalSnapshot) {
-        let exact = snapshot.exactTargets ?? DiarySettings.exactTargets(from: snapshot.targets)
+        let exact = snapshot.exactTargets ?? Self.exactTargets(from: snapshot.targets)
         let values: [GoalField: Decimal] = [
             .calories: exact.calorieTarget,
             .protein: exact.proteinTargetG,
@@ -997,36 +635,14 @@ public struct DiarySettings {
         state.goalDayReview = .none
     }
 
-    private func applyLoadedPreferences(state: inout State, preferences: DiaryPreferences) {
-        let canonical = DiaryPreferences(enabledSlots: preferences.enabledSlots)
-        state.prefsPhase = .loaded(canonical)
-        state.selectedSlots = canonical.enabledSlots
-    }
-
     private func applySavedGoal(state: inout State, snapshot: GoalSnapshot) -> Effect<Action> {
         applyLoadedGoal(state: &state, snapshot: snapshot)
-        state.goalSave = .saved
+        state.goalSave = .savedPendingDelivery
         return .send(.delegate(.goalSaved(
             settingsID: state.id,
             generation: state.sessionGeneration,
             targets: CalCoStoreMapping.diaryGoal(from: snapshot),
             effectiveDate: snapshot.requestedDate,
-        )))
-    }
-
-    private func applySavedPreferences(state: inout State, preferences: DiaryPreferences) -> Effect<Action> {
-        guard !preferences.enabledSlots.isEmpty else {
-            state.prefsSave = .failed(String(localized: "settings.error.generic"))
-            return .none
-        }
-        let canonical = DiaryPreferences(enabledSlots: preferences.enabledSlots)
-        state.prefsPhase = .loaded(canonical)
-        state.selectedSlots = canonical.enabledSlots
-        state.prefsSave = .saved
-        return .send(.delegate(.preferencesSaved(
-            settingsID: state.id,
-            generation: state.sessionGeneration,
-            prefs: CalCoStoreMapping.diaryPrefs(from: canonical),
         )))
     }
 
@@ -1037,16 +653,6 @@ public struct DiarySettings {
     private static func next(_ token: inout Int) -> Int {
         token += 1
         return token
-    }
-
-    private static func mapFailure(_ error: Error) -> Failure {
-        if isUnauthorizedDiarySettingsError(error) {
-            return .unauthorized
-        }
-        if isAmbiguousDiarySettingsError(error) {
-            return .ambiguous(diarySettingsErrorMessage(error))
-        }
-        return .rejected(diarySettingsErrorMessage(error))
     }
 
     private static func exactTargets(from texts: GoalTexts, locale: Locale) -> GoalTargetsDecimal {
@@ -1086,30 +692,10 @@ public struct DiarySettings {
     }
 }
 
-public extension DependencyValues {
-    var diarySettingsClient: DiarySettings.Client {
-        get { self[SettingsClientKey.self] }
-        set { self[SettingsClientKey.self] = newValue }
-    }
-}
-
-private enum SettingsClientKey: DependencyKey {
-    static let liveValue: DiarySettings.Client = .init(
-        fetchGoal: { _, _ in throw DiarySettingsServiceError.unknown },
-        saveGoal: { _, _ in throw DiarySettingsServiceError.unknown },
-        fetchPreferences: { _ in throw DiarySettingsServiceError.unknown },
-        updatePreferences: { _, _ in throw DiarySettingsServiceError.unknown },
-    )
-    static let testValue: DiarySettings.Client = liveValue
-}
-
-public extension DiarySettings {
+public extension GoalSettings {
     struct Content: View {
-        @Bindable private var store: StoreOf<DiarySettings>
-
-        private let onSignOut: () -> Void
-        private let connectedServer: URL?
-
+        @Bindable private var store: StoreOf<GoalSettings>
+        @SwiftUI.State private var isDiscardPresented = false
         @FocusState private var focusedField: SettingsField?
 
         private enum SettingsField: Hashable {
@@ -1119,57 +705,69 @@ public extension DiarySettings {
             case fat
         }
 
-        public init(
-            store: StoreOf<DiarySettings>,
-            onSignOut: @escaping () -> Void = {},
-            connectedServer: URL? = nil,
-        ) {
+        public init(store: StoreOf<GoalSettings>) {
             self.store = store
-            self.onSignOut = onSignOut
-            self.connectedServer = connectedServer
         }
 
         public var body: some View {
-            Form {
-                goalSection
-                mealSlotSection
-                accountSection
-            }
-            .accessibilityIdentifier("settings.sheet")
-            .navigationTitle(String(localized: "settings.title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button(String(localized: "diary.editor.keyboardDone")) {
-                        focusedField = nil
+            Form { goalSection }
+                .accessibilityIdentifier("settings.goals")
+                .navigationTitle(String(localized: "settings.goals.title"))
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationBarBackButtonHidden(store.isLeaveGuarded)
+                .interactiveDismissDisabled(store.isLeaveGuarded)
+                .toolbar {
+                    if store.isLeaveGuarded {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button {
+                                isDiscardPresented = true
+                            } label: {
+                                Label(String(localized: "library.common.back"), systemImage: "chevron.left")
+                                    .frame(minWidth: 44, minHeight: 44)
+                            }
+                            .disabled(store.isSaving || store.isAwaitingSavedDelivery)
+                            .accessibilityIdentifier("settings.goals.back")
+                        }
                     }
-                    .accessibilityIdentifier("settings.keyboard.done")
+                    if store.goalDayReview == .none, !store.goalSave.isReconciliation {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button { store.send(.saveGoals) } label: {
+                                saveButtonLabel(
+                                    title: String(localized: "settings.goals.save"),
+                                    saving: store.goalSave == .saving,
+                                )
+                            }
+                            .disabled(!store.canSaveGoals)
+                            .accessibilityIdentifier("settings.goals.save")
+                        }
+                    }
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button(String(localized: "diary.editor.keyboardDone")) {
+                            focusedField = nil
+                        }
+                        .accessibilityIdentifier("settings.keyboard.done")
+                    }
                 }
-            }
-            .interactiveDismissDisabled(store.isSaving)
-            .task {
-                await store.send(.task).finish()
-            }
+                .alert(String(localized: "diary.editor.discard.title"), isPresented: $isDiscardPresented) {
+                    Button(String(localized: "diary.editor.discard.action"), role: .destructive) {
+                        store.send(.closeTapped)
+                    }
+                    Button(String(localized: "diary.common.cancel"), role: .cancel) {}
+                } message: {
+                    Text(String(localized: "editor.discard.message"))
+                }
+                .task { await store.send(.task).finish() }
         }
 
-        private func goalBinding(_ field: DiarySettings.GoalField) -> Binding<String> {
+        private func goalBinding(_ field: GoalSettings.GoalField) -> Binding<String> {
             Binding(
                 get: { store.goalTexts[field] },
                 set: { store.send(.goalFieldChanged(field, $0)) },
             )
         }
 
-        private func slotBinding(_ slot: MealSlot) -> Binding<Bool> {
-            Binding(
-                get: { store.selectedSlots.contains(slot) },
-                set: { desired in
-                    store.send(.toggleSlot(slot, desired))
-                },
-            )
-        }
-
-        private func focusField(_ field: DiarySettings.GoalField) -> SettingsField {
+        private func focusField(_ field: GoalSettings.GoalField) -> SettingsField {
             switch field {
             case .calories: .calories
             case .protein: .protein
@@ -1270,39 +868,13 @@ public extension DiarySettings {
                     .buttonStyle(.bordered)
                     .disabled(store.isSaving)
                     .accessibilityIdentifier("settings.goals.reconcile")
-                } else {
-                    Button {
-                        // Text fields commit each edit through `goalFieldChanged`,
-                        // so the reducer already holds the typed values. Sending
-                        // directly avoids depending on focus-loss or task order.
-                        store.send(.saveGoals)
-                    } label: {
-                        saveButtonLabel(
-                            title: String(localized: "settings.goals.save"),
-                            saving: store.goalSave == .saving,
-                        )
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!store.canSaveGoals)
-                    .accessibilityIdentifier("settings.goals.save")
                 }
-            }
-
-            if store.goalSave == .saved {
-                Notice(
-                    message: String(localized: "settings.saved"),
-                    tone: .success,
-                    font: .footnote.weight(.semibold),
-                    messageIdentifier: "settings.goals.saved",
-                )
             }
         }
 
         private func goalField(
             title: String,
-            field: DiarySettings.GoalField,
+            field: GoalSettings.GoalField,
             identifier: String,
         ) -> some View {
             VStack(alignment: .leading, spacing: 4) {
@@ -1322,112 +894,6 @@ public extension DiarySettings {
                     .keyboardType(.decimalPad)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-
-        private var mealSlotSection: some View {
-            Section {
-                switch store.prefsPhase {
-                case .idle, .loading:
-                    loadingRow(identifier: "settings.slots.loading")
-                case let .failed(message):
-                    loadFailureRow(
-                        message: message,
-                        identifier: "settings.slots.error",
-                        retryIdentifier: "settings.slots.retry",
-                    ) {
-                        Task { await store.send(.retryPreferences).finish() }
-                    }
-                case .loaded:
-                    ForEach(MealSlot.allCases, id: \.self) { slot in
-                        Toggle(isOn: slotBinding(slot)) {
-                            Text(DiaryLabels.mealSlotName(slot))
-                        }
-                        .disabled(!store.canEditPreferenceFields)
-                        .accessibilityIdentifier("settings.slots.\(slot.rawValue)")
-                    }
-
-                    if let message = store.preferencesValidationMessage {
-                        validationText(message, identifier: "settings.slots.validationError")
-                    }
-                    if let message = store.preferencesSaveErrorMessage {
-                        validationText(message, identifier: "settings.slots.saveError")
-                    }
-
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) { preferencesSaveControls }
-                        VStack(alignment: .leading, spacing: 8) { preferencesSaveControls }
-                    }
-                }
-            } header: {
-                Text(String(localized: "settings.slots.title"))
-            } footer: {
-                Text(String(localized: "settings.slots.description"))
-            }
-        }
-
-        @ViewBuilder
-        private var preferencesSaveControls: some View {
-            if store.prefsSave.isReconciliation {
-                Button(String(localized: "settings.slots.reconcile")) {
-                    store.send(.checkSavedPreferences)
-                }
-                .buttonStyle(.bordered)
-                .disabled(store.isSaving)
-                .accessibilityIdentifier("settings.slots.reconcile")
-            } else {
-                Button {
-                    store.send(.savePreferences)
-                } label: {
-                    saveButtonLabel(
-                        title: String(localized: "settings.slots.save"),
-                        saving: store.prefsSave == .saving,
-                    )
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!store.canSavePreferences)
-                .accessibilityIdentifier("settings.slots.save")
-            }
-
-            if store.prefsSave == .saved {
-                Notice(
-                    message: String(localized: "settings.saved"),
-                    tone: .success,
-                    font: .footnote.weight(.semibold),
-                    messageIdentifier: "settings.slots.saved",
-                )
-            }
-        }
-
-        private var accountSection: some View {
-            Section {
-                if let connectedServer {
-                    LabeledContent(
-                        String(localized: "settings.server.connected",
-                               comment: "Account settings row showing the connected server"),
-                        value: connectedServer.absoluteString,
-                    )
-                    .accessibilityIdentifier("settings.server.connected")
-                }
-
-                Button {
-                    store.send(.presentAccountSettings)
-                } label: {
-                    Label(String(localized: "apiKeys.title"), systemImage: "key")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .disabled(store.isSaving)
-                .accessibilityIdentifier("settings.apiKeys.entry")
-
-                Button(role: .destructive) {
-                    onSignOut()
-                } label: {
-                    Label(String(localized: "auth.signOut"), systemImage: "rectangle.portrait.and.arrow.right")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .accessibilityIdentifier("auth.signOut")
-            } footer: {
-                Text(String(localized: "apiKeys.description"))
-            }
         }
 
         private func loadingRow(identifier: String) -> some View {

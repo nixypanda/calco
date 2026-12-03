@@ -1,10 +1,17 @@
 import ComposableArchitecture
 import SwiftUI
 
+public enum SettingsDestination: Equatable, Sendable {
+    case goals
+    case mealSlots
+}
+
 @Reducer
 public struct SettingsTab {
     @Reducer
     public enum Path {
+        case goals(GoalSettings)
+        case mealSlots(MealSlotSettings)
         case accountSettings(SettingsApiKeys)
     }
 
@@ -12,7 +19,8 @@ public struct SettingsTab {
     public struct State: Equatable {
         public let sessionGeneration: UInt64
         public let accountID: String
-        public var settings: DiarySettings.State
+        public var today: LocalDiaryDate
+        public var savedNotice: SettingsDestination?
         public var path = StackState<Path.State>()
 
         public var apiKeysClipboardReceipt: APIKeyClipboardReceipt? {
@@ -28,24 +36,22 @@ public struct SettingsTab {
             sessionGeneration: UInt64,
             accountID: String,
             today: LocalDiaryDate,
-            settingsID: UUID,
         ) {
             self.sessionGeneration = sessionGeneration
             self.accountID = accountID
-            settings = DiarySettings.State(
-                accountID: accountID,
-                today: today,
-                timeZone: .current,
-                sessionGeneration: sessionGeneration,
-                id: settingsID,
-                locale: .current,
-            )
+            self.today = today
         }
     }
 
     public enum Action: Sendable {
-        case settings(DiarySettings.Action)
+        case openGoals
+        case openMealSlots
+        case openAPIKeys
+        case open(SettingsDestination)
+        case popBlocked
         case path(StackActionOf<Path>)
+        case goalEditor(settingsID: UUID, action: GoalSettings.Action)
+        case mealSlotEditor(settingsID: UUID, action: MealSlotSettings.Action)
         case todayChanged(LocalDiaryDate)
         case clearAPIKeyClipboard
         case delegate(Delegate)
@@ -58,6 +64,64 @@ public struct SettingsTab {
     }
 
     @Dependency(\.date) var date
+    @Dependency(\.uuid) var uuid
+
+    private enum CancelID: Hashable {
+        case editor(UUID)
+    }
+
+    private static func owners(in state: State) -> Set<UUID> {
+        Set(state.path.compactMap {
+            switch $0 {
+            case let .goals(child): child.id
+            case let .mealSlots(child): child.id
+            case .accountSettings: nil
+            }
+        })
+    }
+
+    public static func open(_ destination: SettingsDestination, in state: inout State) {
+        @Dependency(\.uuid) var uuid
+        clearAPIKeyClipboards(&state)
+        for id in state.path.ids {
+            let keep: Bool = switch state.path[id: id] {
+            case let .goals(child): child.isLeaveGuarded
+            case let .mealSlots(child): child.isLeaveGuarded
+            default: false
+            }
+            if !keep {
+                state.path[id: id] = nil
+            }
+        }
+        state.savedNotice = nil
+        if let id = state.path.ids.first(where: { id in
+            switch (destination, state.path[id: id]) {
+            case (.goals, .goals), (.mealSlots, .mealSlots): true
+            default: false
+            }
+        }) {
+            guard id != state.path.ids.last, let child = state.path[id: id] else { return }
+            state.path[id: id] = nil
+            state.path.append(child)
+            return
+        }
+        append(destination, in: &state, id: uuid())
+    }
+
+    private static func append(_ destination: SettingsDestination, in state: inout State, id: UUID) {
+        state.savedNotice = nil
+        switch destination {
+        case .goals:
+            state.path.append(.goals(GoalSettings.State(
+                accountID: state.accountID, today: state.today,
+                sessionGeneration: state.sessionGeneration, id: id,
+            )))
+        case .mealSlots:
+            state.path.append(.mealSlots(MealSlotSettings.State(
+                accountID: state.accountID, sessionGeneration: state.sessionGeneration, id: id,
+            )))
+        }
+    }
 
     static func clearAPIKeyClipboards(_ state: inout State) {
         for id in state.path.ids {
@@ -68,16 +132,96 @@ public struct SettingsTab {
     }
 
     public var body: some ReducerOf<Self> {
-        Scope(state: \.settings, action: \.settings) {
-            DiarySettings()
+        Reduce { state, action in
+            let owners = Self.owners(in: state)
+            let effect: Effect<Action> = if case let .path(.popFrom(id)) = action,
+                                            let index = state.path.ids.firstIndex(of: id),
+                                            state.path.ids[index...].contains(where: { id in
+                                                switch state.path[id: id] {
+                                                case let .goals(child): child.isLeaveGuarded
+                                                case let .mealSlots(child): child.isLeaveGuarded
+                                                default: false
+                                                }
+                                            })
+            {
+                stack._reduce(into: &state, action: .popBlocked)
+            } else {
+                stack._reduce(into: &state, action: action)
+            }
+            return .merge(
+                [effect] + owners.subtracting(Self.owners(in: state)).map { .cancel(id: CancelID.editor($0)) },
+            )
         }
-        Reduce(core)
-            .forEach(\.path, action: \.path)
+    }
+
+    /// Always reconcile stack lifetime; only Account is stack-scoped, while
+    /// editors use UUID-owned effects so re-appending a draft cannot cancel it.
+    private var stack: some ReducerOf<Self> {
+        Reduce(reduce)
+            .forEach(\.path, action: \.path) {
+                Reduce<Path.State, Path.Action> { state, action in
+                    guard case var .accountSettings(child) = state,
+                          case let .accountSettings(childAction) = action else { return .none }
+                    let effect = SettingsApiKeys()._reduce(into: &child, action: childAction)
+                    state = .accountSettings(child)
+                    return effect.map { .accountSettings($0) }
+                }
+            }
+    }
+
+    private func reduce(state: inout State, action: Action) -> Effect<Action> {
+        switch action {
+        case let .goalEditor(owner, childAction):
+            guard let id = state.path.ids.first(where: {
+                state.path[id: $0, case: \.goals]?.id == owner
+            }) else { return .none }
+            return reduce(state: &state, action: .path(.element(id: id, action: .goals(childAction))))
+        case let .mealSlotEditor(owner, childAction):
+            guard let id = state.path.ids.first(where: {
+                state.path[id: $0, case: \.mealSlots]?.id == owner
+            }) else { return .none }
+            return reduce(state: &state, action: .path(.element(id: id, action: .mealSlots(childAction))))
+        case let .path(.element(id, .goals(childAction))):
+            guard var child = state.path[id: id, case: \.goals] else { return .none }
+            let owner = child.id
+            let effect = GoalSettings()._reduce(into: &child, action: childAction)
+            state.path[id: id] = .goals(child)
+            return .merge(
+                effect.map { .goalEditor(settingsID: owner, action: $0) }
+                    .cancellable(id: CancelID.editor(owner)),
+                core(state: &state, action: action),
+            )
+        case let .path(.element(id, .mealSlots(childAction))):
+            guard var child = state.path[id: id, case: \.mealSlots] else { return .none }
+            let owner = child.id
+            let effect = MealSlotSettings()._reduce(into: &child, action: childAction)
+            state.path[id: id] = .mealSlots(child)
+            return .merge(
+                effect.map { .mealSlotEditor(settingsID: owner, action: $0) }
+                    .cancellable(id: CancelID.editor(owner)),
+                core(state: &state, action: action),
+            )
+        default:
+            return core(state: &state, action: action)
+        }
     }
 
     private func core(state: inout State, action: Action) -> Effect<Action> {
         switch action {
-        case .settings(.delegate(.openAccountSettings)):
+        case let .open(destination):
+            Self.open(destination, in: &state)
+            return .none
+
+        case .openGoals:
+            Self.append(.goals, in: &state, id: uuid())
+            return .none
+
+        case .openMealSlots:
+            Self.append(.mealSlots, in: &state, id: uuid())
+            return .none
+
+        case .openAPIKeys:
+            state.savedNotice = nil
             guard !state.path.contains(where: { element in
                 if case .accountSettings = element {
                     return true
@@ -91,13 +235,42 @@ public struct SettingsTab {
             )))
             return .none
 
-        case let .settings(.delegate(.goalSaved(_, _, targets, date))):
+        case let .path(.element(id, .goals(.delegate(.goalSaved(owner, generation, targets, date))))):
+            guard let child = state.path[id: id, case: \.goals],
+                  child.id == owner, child.sessionGeneration == generation,
+                  generation == state.sessionGeneration else { return .none }
+            state.path[id: id] = nil
+            state.savedNotice = .goals
             return .send(.delegate(.goalSaved(targets: targets, effectiveDate: date)))
 
-        case let .settings(.delegate(.preferencesSaved(_, _, prefs))):
+        case let .path(.element(id, .mealSlots(.delegate(.preferencesSaved(owner, generation, prefs))))):
+            guard let child = state.path[id: id, case: \.mealSlots],
+                  child.id == owner, child.sessionGeneration == generation,
+                  generation == state.sessionGeneration else { return .none }
+            state.path[id: id] = nil
+            state.savedNotice = .mealSlots
             return .send(.delegate(.preferencesSaved(prefs)))
 
-        case .settings(.delegate(.sessionExpired)):
+        case let .path(.element(id, .goals(.delegate(.close(owner))))):
+            guard state.path[id: id, case: \.goals]?.id == owner else { return .none }
+            state.path[id: id] = nil
+            return .none
+
+        case let .path(.element(id, .mealSlots(.delegate(.close(owner))))):
+            guard state.path[id: id, case: \.mealSlots]?.id == owner else { return .none }
+            state.path[id: id] = nil
+            return .none
+
+        case let .path(.element(id, .goals(.delegate(.sessionExpired(owner, generation))))):
+            guard let child = state.path[id: id, case: \.goals],
+                  child.id == owner, child.sessionGeneration == generation,
+                  generation == state.sessionGeneration else { return .none }
+            return .send(.delegate(.sessionExpired))
+
+        case let .path(.element(id, .mealSlots(.delegate(.sessionExpired(owner, generation))))):
+            guard let child = state.path[id: id, case: \.mealSlots],
+                  child.id == owner, child.sessionGeneration == generation,
+                  generation == state.sessionGeneration else { return .none }
             return .send(.delegate(.sessionExpired))
 
         case .path(.element(_, .accountSettings(.delegate(.sessionExpired)))):
@@ -111,13 +284,17 @@ public struct SettingsTab {
             return .none
 
         case let .todayChanged(today):
-            return .send(.settings(.todayChanged(today)))
+            state.today = today
+            return .concatenate(state.path.ids.compactMap { id in
+                guard case .goals? = state.path[id: id] else { return nil }
+                return .send(.path(.element(id: id, action: .goals(.todayChanged(today)))))
+            })
 
         case .clearAPIKeyClipboard:
             Self.clearAPIKeyClipboards(&state)
             return .none
 
-        case .settings, .path, .delegate:
+        case .path, .goalEditor, .mealSlotEditor, .popBlocked, .delegate:
             return .none
         }
     }
@@ -132,6 +309,7 @@ public extension SettingsTab {
         @Bindable private var store: StoreOf<SettingsTab>
         private let onSignOut: () -> Void
         private let connectedServer: URL?
+        @SwiftUI.State private var isSignOutPresented = false
 
         public init(
             store: StoreOf<SettingsTab>,
@@ -145,17 +323,76 @@ public extension SettingsTab {
 
         public var body: some View {
             NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
-                DiarySettings.Content(
-                    store: store.scope(state: \.settings, action: \.settings),
-                    onSignOut: onSignOut,
-                    connectedServer: connectedServer,
-                )
+                root
             } destination: { pathStore in
                 switch pathStore.case {
+                case let .goals(child): GoalSettings.Content(store: child)
+                case let .mealSlots(child): MealSlotSettings.Content(store: child)
                 case let .accountSettings(accountStore):
                     SettingsApiKeys.Content(store: accountStore)
                 }
             }
+        }
+
+        private var root: some View {
+            List {
+                if store.savedNotice != nil {
+                    Notice(message: String(localized: "settings.saved"), tone: .success,
+                           messageIdentifier: "settings.saved")
+                }
+                Section(String(localized: "tab.diary")) {
+                    row(String(localized: "settings.goals.title"), icon: "target",
+                        identifier: "settings.row.goals") { store.send(.openGoals) }
+                    row(String(localized: "settings.slots.title"), icon: "list.bullet",
+                        identifier: "settings.row.slots") { store.send(.openMealSlots) }
+                }
+                Section {
+                    row(String(localized: "apiKeys.title"), icon: "key",
+                        identifier: "settings.apiKeys.entry") { store.send(.openAPIKeys) }
+                    if let connectedServer {
+                        LabeledContent(String(localized: "settings.server.connected"),
+                                       value: connectedServer.absoluteString)
+                            .accessibilityIdentifier("settings.server.connected")
+                    }
+                } header: {
+                    Text(String(localized: "settings.account.title"))
+                } footer: {
+                    Text(String(localized: "apiKeys.description"))
+                }
+                Section {
+                    Button(role: .destructive) { isSignOutPresented = true } label: {
+                        Label(String(localized: "auth.signOut"), systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                    .accessibilityIdentifier("auth.signOut")
+                    .confirmationDialog(String(localized: "settings.signOut.confirmTitle"),
+                                        isPresented: $isSignOutPresented, titleVisibility: .visible)
+                    {
+                        Button(String(localized: "auth.signOut"), role: .destructive, action: onSignOut)
+                            .accessibilityIdentifier("settings.signOut.confirm")
+                        Button(String(localized: "diary.common.cancel"), role: .cancel) {}
+                    } message: {
+                        Text(String(localized: "settings.signOut.confirmMessage"))
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .accessibilityIdentifier("settings.root")
+            .navigationTitle(String(localized: "tab.settings"))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+
+        private func row(_ title: String, icon: String, identifier: String, action: @escaping () -> Void) -> some View {
+            Button(action: action) {
+                HStack {
+                    Label(title, systemImage: icon)
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(identifier)
         }
     }
 }

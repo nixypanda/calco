@@ -3,7 +3,7 @@ import ComposableArchitecture
 import XCTest
 
 @MainActor
-final class DiarySettingsTests: XCTestCase {
+final class GoalSettingsTests: XCTestCase {
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 24)
     private let nextDay = LocalDiaryDate(year: 2026, month: 11, day: 25)
     private let generation = UInt64(42)
@@ -54,8 +54,8 @@ final class DiarySettingsTests: XCTestCase {
         protein: String = "150",
         carbs: String = "200",
         fat: String = "70",
-    ) -> DiarySettings.GoalTexts {
-        var value = DiarySettings.GoalTexts()
+    ) -> GoalSettings.GoalTexts {
+        var value = GoalSettings.GoalTexts()
         value[.calories] = calories
         value[.protein] = protein
         value[.carbs] = carbs
@@ -63,7 +63,7 @@ final class DiarySettingsTests: XCTestCase {
         return value
     }
 
-    private func loadedBaseline(_ snapshot: GoalSnapshot) -> [DiarySettings.GoalField: String] {
+    private func loadedBaseline(_ snapshot: GoalSnapshot) -> [GoalSettings.GoalField: String] {
         let exact = snapshot.exactTargets!
         return [
             .calories: DiaryGoalForm.text(forDecimal: exact.calorieTarget, locale: locale),
@@ -73,8 +73,8 @@ final class DiarySettingsTests: XCTestCase {
         ]
     }
 
-    private func initialState() -> DiarySettings.State {
-        var state = DiarySettings.State(
+    private func initialState() -> GoalSettings.State {
+        var state = GoalSettings.State(
             accountID: accountID,
             today: today,
             timeZone: TimeZone(identifier: "America/New_York")!,
@@ -83,14 +83,13 @@ final class DiarySettingsTests: XCTestCase {
             locale: locale,
         )
         state.goalLoadToken = 1
-        state.prefsLoadToken = 1
         return state
     }
 
     private func loadedGoalState(
         snapshot: GoalSnapshot? = nil,
-        texts edited: DiarySettings.GoalTexts? = nil,
-    ) -> DiarySettings.State {
+        texts edited: GoalSettings.GoalTexts? = nil,
+    ) -> GoalSettings.State {
         let snapshot = snapshot ?? goalSnapshot()
         var state = initialState()
         state.goalPhase = .loaded(snapshot)
@@ -100,7 +99,7 @@ final class DiarySettingsTests: XCTestCase {
     }
 
     private func makeStore(
-        state: DiarySettings.State,
+        state: GoalSettings.State,
         fetchGoal: @escaping @Sendable (DiarySettings.RequestContext, LocalDiaryDate) async throws
             -> GoalSnapshot = { _, _ in
                 XCTFail("unexpected fetchGoal")
@@ -120,9 +119,9 @@ final class DiarySettingsTests: XCTestCase {
                 XCTFail("unexpected updatePreferences")
                 throw DiarySettingsServiceError.unknown
             },
-    ) -> TestStore<DiarySettings.State, DiarySettings.Action> {
+    ) -> TestStore<GoalSettings.State, GoalSettings.Action> {
         TestStore(initialState: state) {
-            DiarySettings()
+            GoalSettings()
         } withDependencies: {
             $0.diarySettingsClient = DiarySettings.Client(
                 fetchGoal: fetchGoal,
@@ -133,38 +132,33 @@ final class DiarySettingsTests: XCTestCase {
         }
     }
 
-    func testTaskLoadsGoalAndPreferencesAsIndependentSiblings() async {
-        let gate = Gate()
+    func testTaskLoadsOnlyGoalsOnce() async {
         let goal = goalSnapshot()
-        let prefs = DiaryPreferences(enabledSlots: allSlots())
-
-        let store = makeStore(
-            state: initialState(),
-            fetchGoal: { _, _ in goal },
-            fetchPreferences: { _ in
-                await gate.wait()
-                return prefs
-            },
-        )
-
+        let calls = LockIsolated(0)
+        let store = makeStore(state: initialState(), fetchGoal: { _, _ in
+            calls.withValue { $0 += 1 }
+            return goal
+        })
         await store.send(.task)
         await store.receive(.load) {
             $0.goalLoadToken = 2
-            $0.prefsLoadToken = 2
             $0.goalPhase = .loading
-            $0.prefsPhase = .loading
         }
         await store.receive(.goalReceived(context: context, token: 2, date: today, result: .success(goal))) {
             $0.goalPhase = .loaded(goal)
             $0.goalTexts = self.texts()
             $0.loadedGoalTexts = self.loadedBaseline(goal)
         }
-        await gate.release()
-        await store.receive(.prefsReceived(context: context, token: 2, result: .success(prefs))) {
-            $0.prefsPhase = .loaded(prefs)
-            $0.selectedSlots = self.allSlots()
-            $0.prefsSave = .idle
+        await store.send(.task)
+        XCTAssertEqual(calls.value, 1)
+        await store.send(.load) {
+            $0.goalLoadToken = 3
+            $0.goalPhase = .loading
         }
+        await store.receive(.goalReceived(context: context, token: 3, date: today, result: .success(goal))) {
+            $0.goalPhase = .loaded(goal)
+        }
+        XCTAssertEqual(calls.value, 2)
     }
 
     func testStaleLoadCompletionCannotClobberNewerToken() async {
@@ -213,7 +207,7 @@ final class DiarySettingsTests: XCTestCase {
             $0.goalPhase = .loaded(authoritative)
             $0.goalTexts = self.texts(calories: "2075", fat: "75")
             $0.loadedGoalTexts = self.loadedBaseline(authoritative)
-            $0.goalSave = .saved
+            $0.goalSave = .savedPendingDelivery
             $0.goalDayReview = .none
         }
         await store.receive(.delegate(.goalSaved(
@@ -222,13 +216,21 @@ final class DiarySettingsTests: XCTestCase {
             targets: CalCoStoreMapping.diaryGoal(from: authoritative),
             effectiveDate: today,
         )))
+        XCTAssertTrue(store.state.isAwaitingSavedDelivery)
+        XCTAssertTrue(store.state.isLeaveGuarded)
+        XCTAssertFalse(store.state.hasUnsavedGoalChanges)
+        XCTAssertFalse(store.state.canEditForm)
+        await store.send(.closeTapped)
+        await store.send(.load)
+        await store.send(.retryGoals)
+        await store.send(.goalFieldChanged(.fat, "1"))
     }
 
     func testAmbiguousGoalSaveReconcilesFromFrozenAttempt() async {
         let baseline = goalSnapshot()
         let authoritative = goalSnapshot(calories: 2075, protein: 150, carbs: 200, fat: 75)
         let edited = texts(calories: "2075", fat: "75")
-        let freeze = DiarySettings.GoalReconciliation(
+        let freeze = GoalSettings.GoalReconciliation(
             context: context,
             attempted: GoalTargetsDecimal(
                 calorieTarget: Decimal(2075),
@@ -260,7 +262,7 @@ final class DiarySettingsTests: XCTestCase {
             $0.goalPhase = .loaded(authoritative)
             $0.goalTexts = self.texts(calories: "2075", fat: "75")
             $0.loadedGoalTexts = self.loadedBaseline(authoritative)
-            $0.goalSave = .saved
+            $0.goalSave = .savedPendingDelivery
             $0.goalDayReview = .none
         }
         await store.receive(.delegate(.goalSaved(
@@ -269,59 +271,6 @@ final class DiarySettingsTests: XCTestCase {
             targets: CalCoStoreMapping.diaryGoal(from: authoritative),
             effectiveDate: today,
         )))
-    }
-
-    func testPreferencesSaveDelegatesAuthoritativePrefs() async {
-        let original = DiaryPreferences(enabledSlots: allSlots())
-        let selected = allSlots().subtracting([.snack])
-        let authoritative = DiaryPreferences(enabledSlots: selected)
-        let captured = PrefsCapture()
-        var state = initialState()
-        state.prefsPhase = .loaded(original)
-        state.selectedSlots = selected
-
-        let store = makeStore(
-            state: state,
-            updatePreferences: { _, request in
-                await captured.record(request)
-                return authoritative
-            },
-        )
-        XCTAssertTrue(store.state.canSavePreferences)
-
-        await store.send(.savePreferences) {
-            $0.prefsSave = .saving
-        }
-        await captured.wait()
-        let savedPrefs = await captured.snapshot()
-        XCTAssertEqual(savedPrefs, DiaryPreferences(enabledSlots: selected))
-
-        await store.receive(.prefsSaveReceived(context: context, token: 1, result: .success(authoritative))) {
-            $0.prefsPhase = .loaded(authoritative)
-            $0.selectedSlots = selected
-            $0.prefsSave = .saved
-        }
-        await store.receive(.delegate(.preferencesSaved(
-            settingsID: settingsID,
-            generation: generation,
-            prefs: CalCoStoreMapping.diaryPrefs(from: authoritative),
-        )))
-    }
-
-    func testEmptySlotSelectionCannotBeSaved() async {
-        let original = DiaryPreferences(enabledSlots: allSlots())
-        var state = initialState()
-        state.prefsPhase = .loaded(original)
-        state.selectedSlots = []
-        let store = makeStore(state: state)
-
-        await store.send(.savePreferences) {
-            $0.prefsSave = .failed(String(localized: "settings.slots.error.empty"))
-        }
-        XCTAssertEqual(
-            store.state.prefsSave.errorMessage,
-            String(localized: "settings.slots.error.empty"),
-        )
     }
 
     func testDayChangePreservesDraftAndGatesSaveUntilReview() async {
@@ -377,17 +326,10 @@ final class DiarySettingsTests: XCTestCase {
         await store.receive(.goalSaveReceived(context: context, token: 1, result: .failure(.unauthorized))) {
             $0.goalSave = .failed(message)
             $0.goalPhase = .failed(message)
-            $0.prefsPhase = .failed(message)
             $0.lifecycle = .expired
         }
         await store.receive(.delegate(.sessionExpired(settingsID: settingsID, generation: generation)))
         await store.send(.goalReceived(context: context, token: 1, date: today, result: .success(baseline)))
-    }
-
-    func testAccountSettingsIsDelegatedNotCreatedLocally() async {
-        let store = makeStore(state: initialState())
-        await store.send(.presentAccountSettings)
-        await store.receive(.delegate(.openAccountSettings(settingsID: settingsID)))
     }
 
     func testStaleAccountContextCannotClobberNewerGoalSave() async {
@@ -421,7 +363,7 @@ final class DiarySettingsTests: XCTestCase {
             $0.goalPhase = .loaded(authoritative)
             $0.goalTexts = self.texts(calories: "2075", fat: "75")
             $0.loadedGoalTexts = self.loadedBaseline(authoritative)
-            $0.goalSave = .saved
+            $0.goalSave = .savedPendingDelivery
             $0.goalDayReview = .none
         }
         await store.receive(.delegate(.goalSaved(
@@ -432,46 +374,7 @@ final class DiarySettingsTests: XCTestCase {
         )))
     }
 
-    func testStaleOwnerContextCannotApplyPreferencesSave() async throws {
-        let original = DiaryPreferences(enabledSlots: allSlots())
-        let selected = allSlots().subtracting([.snack])
-        let authoritative = DiaryPreferences(enabledSlots: selected)
-        let foreign = try DiarySettings.RequestContext(
-            accountID: accountID,
-            generation: generation,
-            settingsID: XCTUnwrap(UUID(uuidString: "66666666-6666-6666-6666-666666666666")),
-        )
-        let foreignPrefs = DiaryPreferences(enabledSlots: [.breakfast])
-        var state = initialState()
-        state.prefsPhase = .loaded(original)
-        state.selectedSlots = selected
-
-        let gate = Gate()
-        let store = makeStore(state: state, updatePreferences: { _, _ in
-            await gate.wait()
-            return authoritative
-        })
-        await store.send(.savePreferences) {
-            $0.prefsSave = .saving
-        }
-        await store.send(.prefsSaveReceived(context: foreign, token: 1, result: .success(foreignPrefs)))
-        XCTAssertEqual(store.state.prefsSave, .saving)
-        XCTAssertEqual(store.state.selectedSlots, selected)
-
-        await gate.release()
-        await store.receive(.prefsSaveReceived(context: context, token: 1, result: .success(authoritative))) {
-            $0.prefsPhase = .loaded(authoritative)
-            $0.selectedSlots = selected
-            $0.prefsSave = .saved
-        }
-        await store.receive(.delegate(.preferencesSaved(
-            settingsID: settingsID,
-            generation: generation,
-            prefs: CalCoStoreMapping.diaryPrefs(from: authoritative),
-        )))
-    }
-
-    func testLiveClientRejectsStaleGenerationBeforeTransport() async {
+    func testLiveClientRejectsStaleGenerationBeforeTransport() async throws {
         let flag = Flag()
         let acceptedGeneration = generation + 1
         let service = ProbeService { await flag.mark() }
@@ -483,7 +386,7 @@ final class DiarySettingsTests: XCTestCase {
         let message = String(localized: "diary.error.sessionExpired")
 
         let store = TestStore(initialState: loadedGoalState(texts: edited)) {
-            DiarySettings()
+            GoalSettings()
         } withDependencies: {
             $0.diarySettingsClient = live
         }
@@ -494,12 +397,38 @@ final class DiarySettingsTests: XCTestCase {
         await store.receive(.goalSaveReceived(context: context, token: 1, result: .failure(.unauthorized))) {
             $0.goalSave = .failed(message)
             $0.goalPhase = .failed(message)
-            $0.prefsPhase = .failed(message)
             $0.lifecycle = .expired
         }
         await store.receive(.delegate(.sessionExpired(settingsID: settingsID, generation: generation)))
         let reachedTransport = await flag.value
         XCTAssertFalse(reachedTransport, "Stale generation must be rejected before PUT")
+        let date = today
+        let request = try SaveGoalRequest(localDate: date, deviceTimeZone: "UTC",
+                                          exactTargets: XCTUnwrap(goalSnapshot().exactTargets))
+        let prefs = DiaryPreferences(enabledSlots: [.breakfast])
+        for operation in 0 ..< 4 {
+            do {
+                switch operation {
+                case 0: _ = try await live.fetchGoal(context, date)
+                case 1: _ = try await live.saveGoal(context, request)
+                case 2: _ = try await live.fetchPreferences(context)
+                default: _ = try await live.updatePreferences(context, prefs)
+                }
+                XCTFail("Stale request accepted")
+            } catch {
+                XCTAssertTrue(isUnauthorizedDiarySettingsError(error))
+            }
+        }
+        let staleReachedTransport = await flag.value
+        XCTAssertFalse(staleReachedTransport)
+        let valid = DiarySettings.RequestContext(
+            accountID: accountID,
+            generation: acceptedGeneration,
+            settingsID: settingsID,
+        )
+        _ = try? await live.fetchGoal(valid, date)
+        let validReachedTransport = await flag.value
+        XCTAssertTrue(validReachedTransport, "The probe must be reachable for a current context")
     }
 
     private actor Flag {
@@ -575,30 +504,6 @@ final class DiarySettingsTests: XCTestCase {
         }
 
         func snapshot() -> SaveGoalRequest? {
-            request
-        }
-    }
-
-    private actor PrefsCapture {
-        private var request: DiaryPreferences?
-        private var recorded = false
-        private var continuation: CheckedContinuation<Void, Never>?
-
-        func record(_ request: DiaryPreferences) {
-            self.request = request
-            recorded = true
-            continuation?.resume()
-            continuation = nil
-        }
-
-        func wait() async {
-            if recorded {
-                return
-            }
-            await withCheckedContinuation { continuation = $0 }
-        }
-
-        func snapshot() -> DiaryPreferences? {
             request
         }
     }

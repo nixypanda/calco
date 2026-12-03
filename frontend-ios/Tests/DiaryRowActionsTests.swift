@@ -421,7 +421,6 @@ final class DiaryRowActionWindowStory {
             sessionGeneration: 7,
             today: today,
             sessionAccountID: Fixture.account,
-            settingsID: UUID(999),
         )
         state.diaryTab.diary = diary ?? Fixture.diary
         state.diaryTab.diary.rowFailure = failure

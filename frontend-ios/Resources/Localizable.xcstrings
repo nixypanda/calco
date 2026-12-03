@@ -2501,12 +2501,42 @@
         }
       }
     },
-    "settings.title" : {
+    "editor.discard.message" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diary Settings"
+            "value" : "Your changes haven't been saved. Discard them?"
+          }
+        }
+      }
+    },
+    "settings.signOut.confirmTitle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign out?"
+          }
+        }
+      }
+    },
+    "settings.signOut.confirmMessage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll need to sign in again to use CalCo on this device."
+          }
+        }
+      }
+    },
+    "settings.account.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account"
           }
         }
       }

@@ -78,7 +78,7 @@ final class DiaryTabTests: XCTestCase {
         let intent = DiaryDeleteTestFixture.intent()
         var state = WindowRoot.State(
             sessionGeneration: 7, today: DiaryDeleteTestFixture.today,
-            sessionAccountID: DiaryDeleteTestFixture.account, settingsID: UUID(999),
+            sessionAccountID: DiaryDeleteTestFixture.account,
         )
         state.diaryTab.diary = DiaryDeleteTestFixture.diary
         let store = TestStore(initialState: state) {
@@ -446,7 +446,7 @@ final class DiaryTabTests: XCTestCase {
         let intent = DiaryDeleteTestFixture.intent()
         var state = WindowRoot.State(
             sessionGeneration: 7, today: DiaryDeleteTestFixture.today,
-            sessionAccountID: DiaryDeleteTestFixture.account, settingsID: UUID(999),
+            sessionAccountID: DiaryDeleteTestFixture.account,
         )
         state.diaryTab.diary = DiaryDeleteTestFixture.diary
         let store = TestStore(initialState: state) {
@@ -3144,12 +3144,14 @@ final class DiaryTabTests: XCTestCase {
             guard case let .delegate(.sessionExpired(selectedDate)) = action else { return false }
             return selectedDate == self.date
         }
-        await store.send(.openSettingsTapped)
-        await store.receive { action in
-            if case .delegate(.openSettings) = action {
-                return true
+        for destination in [SettingsDestination.goals, .mealSlots] {
+            await store.send(.openSettingsTapped(destination))
+            await store.receive { action in
+                if case .delegate(.openSettings(destination)) = action {
+                    return true
+                }
+                return false
             }
-            return false
         }
         await store.finish()
     }

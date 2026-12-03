@@ -140,11 +140,68 @@ enum CalCoE2E {
             return
         }
 
-        let signOut = app.buttons["auth.signOut"]
-        if signOut.waitForExistence(timeout: 10) {
+        let settings = app.descendants(matching: .any).matching(identifier: "app.tab.settings")
+        let semanticSettings = app.tabBars.buttons["Settings"]
+        if waitUntil(timeout: 10, condition: {
+            settings.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+                || semanticSettings.isHittable
+        }) {
+            let tab = settings.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+                ?? semanticSettings
+            tab.tap()
+            let root = app.descendants(matching: .any)["settings.root"]
+            guard waitUntil(timeout: timeout, condition: {
+                root.exists || ["settings.goals", "settings.slots", "settings.apiKeys"].contains {
+                    app.descendants(matching: .any)[$0].exists
+                }
+            }) else {
+                throw StateError(description: "The Settings tab did not show its root or a retained page.")
+            }
+            for _ in 0 ..< 4 {
+                if root.exists {
+                    break
+                }
+                let page = ["settings.goals", "settings.slots", "settings.apiKeys"]
+                    .map { app.descendants(matching: .any)[$0] }.first { $0.exists }
+                let guardedBack = ["settings.goals.back", "settings.slots.back"]
+                    .map { app.buttons[$0] }.first { $0.exists && $0.isHittable && $0.isEnabled }
+                if let guardedBack {
+                    guardedBack.tap()
+                    let discard = app.alerts.buttons["Discard changes"]
+                    guard discard.waitForExistence(timeout: timeout) else {
+                        throw StateError(description: "The retained Settings draft did not offer guarded discard.")
+                    }
+                    discard.tap()
+                } else {
+                    let backs = app.navigationBars.buttons.matching(
+                        NSPredicate(format: "label == %@ OR label == %@", "Settings", "Back"),
+                    ).allElementsBoundByIndex.filter { $0.exists && $0.isHittable && $0.isEnabled }
+                    guard backs.count == 1, let back = backs.first else {
+                        throw StateError(description: "Cannot return the retained Settings page to its root.")
+                    }
+                    back.tap()
+                }
+                guard waitUntil(timeout: timeout, condition: {
+                    root.exists || (page != nil && page?.exists == false)
+                }) else {
+                    throw StateError(description: "Settings navigation did not settle.")
+                }
+            }
+            guard root.waitForExistence(timeout: timeout) else {
+                throw StateError(description: "Settings root did not appear before Sign Out.")
+            }
+            let signOut = app.buttons["auth.signOut"]
+            guard signOut.waitForExistence(timeout: timeout), signOut.isHittable else {
+                throw StateError(description: "Settings root Sign Out is not reachable.")
+            }
             signOut.tap()
+            let confirm = app.buttons["settings.signOut.confirm"]
+            guard confirm.waitForExistence(timeout: timeout) else {
+                throw StateError(description: "Sign Out did not offer its confirmation.")
+            }
+            confirm.tap()
             guard waitForLogin(in: app, timeout: timeout) else {
-                throw StateError(description: "Sign Out did not return to the login form.")
+                throw StateError(description: "Confirmed Sign Out did not return to the login form.")
             }
             return
         }

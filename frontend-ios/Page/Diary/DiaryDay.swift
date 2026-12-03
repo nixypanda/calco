@@ -491,7 +491,7 @@ public extension DiaryDay {
         @SwiftUI.State private var isDatePickerPresented = false
         @SwiftUI.State private var headerBottom: CGFloat = 0
 
-        private let onOpenSettings: () -> Void
+        private let onOpenSettings: (SettingsDestination) -> Void
         private let onOpenNutrition: (() -> Void)?
 
         private var valueTransition: Animation? {
@@ -527,7 +527,7 @@ public extension DiaryDay {
 
         public init(
             store: StoreOf<DiaryDay>,
-            onOpenSettings: @escaping () -> Void = {},
+            onOpenSettings: @escaping (SettingsDestination) -> Void = { _ in },
             onOpenNutrition: (() -> Void)? = nil,
         ) {
             self.store = store
@@ -704,13 +704,13 @@ public extension DiaryDay {
                         }
                         Menu {
                             Button {
-                                onOpenSettings()
+                                onOpenSettings(.goals)
                             } label: {
                                 Label(String(localized: "diary.editGoals"), systemImage: "target")
                             }
                             .accessibilityIdentifier("diary.editGoals")
                             Button {
-                                onOpenSettings()
+                                onOpenSettings(.mealSlots)
                             } label: {
                                 Label(String(localized: "diary.manageSlots"), systemImage: "list.bullet")
                             }

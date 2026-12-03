@@ -57,13 +57,13 @@ public struct DiaryTab {
         case applyAuthoritativeMutation(DiaryMutationDelivery)
         case applySavedGoal(targets: DiaryGoalTargets, effectiveDate: LocalDiaryDate)
         case applySavedPreferences(DiaryPrefs)
-        case openSettingsTapped
+        case openSettingsTapped(SettingsDestination)
         case delegate(Delegate)
     }
 
     public enum Delegate: Equatable, Sendable {
         case sessionExpired(selectedDate: LocalDiaryDate)
-        case openSettings
+        case openSettings(SettingsDestination)
         case foodLogged(FoodLog, presentation: FoodLogPresentation)
         case logDeletePending(id: UUID, foodName: String, logID: String, date: LocalDiaryDate)
         case logDeleteRestored(id: UUID, intent: DiaryDeleteIntent)
@@ -393,8 +393,8 @@ public struct DiaryTab {
                 prefs: prefs,
             ))))
 
-        case .openSettingsTapped:
-            return .send(.delegate(.openSettings))
+        case let .openSettingsTapped(destination):
+            return .send(.delegate(.openSettings(destination)))
 
         case .diary, .path, .sheet, .delegate:
             return .none
@@ -451,7 +451,7 @@ public extension DiaryTab {
             NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
                 DiaryDay.Content(
                     store: store.scope(state: \.diary, action: \.diary),
-                    onOpenSettings: { store.send(.openSettingsTapped) },
+                    onOpenSettings: { store.send(.openSettingsTapped($0)) },
                     onOpenNutrition: { store.send(.openNutrition) },
                 )
             } destination: { pathStore in

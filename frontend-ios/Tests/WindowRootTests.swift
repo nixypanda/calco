@@ -81,9 +81,17 @@ final class WindowRootTests: XCTestCase {
                 camera: .preparing(sessionID: UUID(0)), sessionGeneration: 7,
             )
         }
-        await store.send(.diaryTab(.delegate(.openSettings))) {
+        await store.send(.diaryTab(.delegate(.openSettings(.goals)))) {
             $0.selectedTab = .account
             $0.diaryTab.path[id: id, case: \.addFood]?.barcode = .init(sessionGeneration: 7)
+        }
+        await store.receive {
+            guard case .settingsTab(.open(.goals)) = $0 else { return false }
+            return true
+        } assert: {
+            $0.settingsTab.path[id: 1] = .goals(GoalSettings.State(
+                accountID: "", today: self.today, sessionGeneration: 7, id: UUID(1),
+            ))
         }
         await store.finish()
     }
@@ -143,9 +151,17 @@ final class WindowRootTests: XCTestCase {
                 barcodeInput: code, lookup: .lookingUp(requestID: UUID(0), barcode: code), sessionGeneration: 7,
             )
         }
-        await store.send(.diaryTab(.delegate(.openSettings))) {
+        await store.send(.diaryTab(.delegate(.openSettings(.mealSlots)))) {
             $0.selectedTab = .account
             $0.diaryTab.path[id: id, case: \.addFood]?.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+        }
+        await store.receive {
+            guard case .settingsTab(.open(.mealSlots)) = $0 else { return false }
+            return true
+        } assert: {
+            $0.settingsTab.path[id: 1] = .mealSlots(MealSlotSettings.State(
+                accountID: "", sessionGeneration: 7, id: UUID(1),
+            ))
         }
         let response = BarcodeScan.Action.lookupResponse(requestID: UUID(0), barcode: code, .success(hit))
         await store.send(.diaryTab(.path(.element(id: id, action: .addFood(.barcode(response))))))
@@ -164,7 +180,6 @@ final class WindowRootTests: XCTestCase {
                 sessionGeneration: 7,
                 today: today,
                 sessionAccountID: "acct-1",
-                settingsID: UUID(0),
             ),
         ) {
             WindowRoot()
@@ -260,7 +275,6 @@ final class WindowRootTests: XCTestCase {
             sessionGeneration: 7,
             today: today,
             sessionAccountID: "acct-1",
-            settingsID: UUID(0),
         )
         let selectedDate = today.addingDays(-2)
         state.diaryTab.diary = DiaryDay.State(date: selectedDate, today: today, sessionGeneration: 7)
@@ -322,14 +336,13 @@ final class WindowRootTests: XCTestCase {
         await store.finish()
     }
 
-    func testDiaryOpenSettingsSelectsAccountRootAndClearsClipboardReceipt() async {
+    func testDiaryOpenSettingsSelectsRequestedEditorAndClearsClipboardReceipt() async {
         let receipt = APIKeyClipboardReceipt(changeCount: 12)
         let cleared = LockIsolated<[APIKeyClipboardReceipt]>([])
         var state = WindowRoot.State(
             sessionGeneration: 7,
             today: today,
             sessionAccountID: "acct-1",
-            settingsID: UUID(0),
         )
         var apiKeys = SettingsApiKeys.State(accountID: "acct-1", generation: 7)
         apiKeys.clipboardReceipt = receipt
@@ -348,14 +361,157 @@ final class WindowRootTests: XCTestCase {
                 isCurrentSession: { _, _ in true },
             )
         }
-        await store.send(.diaryTab(.delegate(.openSettings))) {
+        await store.send(.diaryTab(.delegate(.openSettings(.goals)))) {
             $0.selectedTab = .account
-            $0.settingsTab.path = StackState()
+            $0.settingsTab.path[id: state.settingsTab.path.ids.first!, case: \.accountSettings]?.clipboardReceipt = nil
         }
-        XCTAssertTrue(store.state.settingsTab.path.isEmpty)
+        await store.receive {
+            guard case .settingsTab(.open(.goals)) = $0 else { return false }
+            return true
+        } assert: {
+            $0.settingsTab.path = StackState()
+            $0.settingsTab.path[id: 1] = .goals(GoalSettings.State(
+                accountID: "acct-1", today: self.today, sessionGeneration: 7, id: UUID(0),
+            ))
+        }
+        XCTAssertEqual(store.state.settingsTab.path.count, 1)
         XCTAssertNil(store.state.apiKeysClipboardReceipt)
         XCTAssertEqual(cleared.value, [receipt])
         await store.finish()
+    }
+
+    func testDiaryShortcutCancelsDepartedAPIKeysLoad() async throws {
+        for destination in [SettingsDestination.goals, .mealSlots] {
+            var state = WindowRoot.State(
+                sessionGeneration: 7,
+                today: today,
+                sessionAccountID: "acct-1",
+                selectedTab: .account,
+            )
+            state.settingsTab.path.append(.accountSettings(SettingsApiKeys.State(accountID: "acct-1", generation: 7)))
+            let accountID = try XCTUnwrap(state.settingsTab.path.ids.first)
+            let gate = SettingsHeldRequest<[APIKey]>()
+            let store = makeStore(state: state)
+            store.dependencies.apiKeyClient.listKeys = { _ in try await gate.hold() }
+            store.dependencies.apiKeyClient.isCurrentSession = { _, _ in true }
+            await store.send(.settingsTab(.path(.element(id: accountID, action: .accountSettings(.onAppear))))) {
+                $0.settingsTab.path[id: accountID, case: \.accountSettings]?.hasLoaded = true
+                $0.settingsTab.path[id: accountID, case: \.accountSettings]?.activeListRequestID = UUID(0)
+                $0.settingsTab.path[id: accountID, case: \.accountSettings]?.listPhase = .loading
+            }
+            await gate.waitForEntry()
+            await store.send(.selectTab(.diary)) { $0.selectedTab = .diary }
+            await store.receive {
+                guard case .settingsTab(.clearAPIKeyClipboard) = $0 else { return false }
+                return true
+            }
+            let cancelledOnTabSwitch = await gate.wasCancelled()
+            XCTAssertFalse(cancelledOnTabSwitch)
+            XCTAssertEqual(store.state.settingsTab.path.count, 1)
+            await store.send(.diaryTab(.delegate(.openSettings(destination)))) { $0.selectedTab = .account }
+            await store.receive {
+                guard case .settingsTab(.open(destination)) = $0 else { return false }
+                return true
+            } assert: {
+                $0.settingsTab.path[id: accountID] = nil
+                if destination == .goals {
+                    $0.settingsTab.path[id: 1] = .goals(GoalSettings.State(
+                        accountID: "acct-1", today: self.today, sessionGeneration: 7, id: UUID(1),
+                    ))
+                } else {
+                    $0.settingsTab.path[id: 3] = .mealSlots(MealSlotSettings.State(
+                        accountID: "acct-1", sessionGeneration: 7, id: UUID(1),
+                    ))
+                }
+            }
+            await gate.waitForCancellation()
+            await store.finish()
+        }
+    }
+
+    func testDiaryShortcutCleanupPreservesProtectedDraftAndShowsDestination() async throws {
+        for destination in [SettingsDestination.goals, .mealSlots] {
+            let receipt = APIKeyClipboardReceipt(changeCount: 12)
+            let cleared = LockIsolated<[APIKeyClipboardReceipt]>([])
+            let clock = TestClock()
+            let hit = try barcodeLookupFixture()
+            var state = WindowRoot.State(sessionGeneration: 7, today: today, sessionAccountID: "acct-1")
+            var goals = GoalSettings.State(accountID: "acct-1", today: today, sessionGeneration: 7, id: UUID(99))
+            let snapshot = GoalSnapshot(requestedDate: today, effectiveFrom: nil, source: .saved,
+                                        targets: GoalTargets(calorieTarget: 2230, proteinTargetG: 150,
+                                                             carbsTargetG: 250, fatTargetG: 70))
+            goals.goalPhase = .loaded(snapshot)
+            goals.loadedGoalTexts = [.calories: "2230", .protein: "150", .carbs: "250", .fat: "70"]
+            goals.goalTexts.calories = "2230"
+            goals.goalTexts.protein = "150"
+            goals.goalTexts.carbs = "250"
+            goals.goalTexts.fat = "70"
+            state.settingsTab.path.append(.goals(goals))
+            var account = SettingsApiKeys.State(accountID: "acct-1", generation: 7)
+            account.clipboardReceipt = receipt
+            state.settingsTab.path.append(.accountSettings(account))
+            var search = FoodSearch.State(date: today, mealSlot: .breakfast, generation: 7)
+            search.catalog.phase = .idle(query: "", scope: .barcode, results: [])
+            state.diaryTab.path.append(.addFood(search))
+            let goalID = state.settingsTab.path.ids[0]
+            let accountID = state.settingsTab.path.ids[1]
+            let searchID = state.diaryTab.path.ids[0]
+            let store = makeStore(state: state)
+            store.dependencies.apiKeyClient.clearSecret = { receipt in cleared.withValue { $0.append(receipt) } }
+            store.dependencies.barcodeClient = BarcodeClient { _ in
+                try await clock.sleep(for: .seconds(50))
+                return hit
+            }
+            await store.send(.settingsTab(.path(.element(
+                id: goalID,
+                action: .goals(.goalFieldChanged(.calories, "2275")),
+            )))) {
+                $0.settingsTab.path[id: goalID, case: \.goals]?.goalTexts.calories = "2275"
+            }
+            let draft = store.state.settingsTab.path[id: goalID]
+            await store.send(.diaryTab(.path(.element(
+                id: searchID,
+                action: .addFood(.queryChanged("0123456789012")),
+            )))) {
+                $0.diaryTab.path[id: searchID, case: \.addFood]?.barcode = .init(
+                    barcodeInput: "0123456789012",
+                    sessionGeneration: 7,
+                )
+            }
+            await store.send(.diaryTab(.path(.element(id: searchID, action: .addFood(.searchSubmitted))))) {
+                $0.diaryTab.path[id: searchID, case: \.addFood]?.barcode = .init(
+                    barcodeInput: "0123456789012",
+                    lookup: .lookingUp(requestID: UUID(0), barcode: "0123456789012"), sessionGeneration: 7,
+                )
+            }
+            await store.send(.diaryTab(.delegate(.openSettings(destination)))) {
+                $0.selectedTab = .account
+                $0.settingsTab.path[id: accountID, case: \.accountSettings]?.clipboardReceipt = nil
+                $0.diaryTab.path[id: searchID, case: \.addFood]?.barcode = .init(
+                    barcodeInput: "0123456789012",
+                    sessionGeneration: 7,
+                )
+            }
+            await store.receive {
+                guard case .settingsTab(.open(destination)) = $0 else { return false }
+                return true
+            } assert: {
+                $0.settingsTab.path[id: accountID] = nil
+                if destination == .mealSlots {
+                    $0.settingsTab.path[id: 6] = .mealSlots(MealSlotSettings.State(
+                        accountID: "acct-1", sessionGeneration: 7, id: UUID(1),
+                    ))
+                }
+            }
+            await store.send(.diaryTab(.path(.element(id: searchID, action: .addFood(.barcode(.lookupResponse(
+                requestID: UUID(0), barcode: "0123456789012", .success(hit),
+            )))))))
+            XCTAssertNil(store.state.diaryTab.sheet)
+            XCTAssertEqual(store.state.settingsTab.path[id: goalID], draft)
+            XCTAssertEqual(cleared.value, [receipt])
+            XCTAssertNil(store.state.apiKeysClipboardReceipt)
+            await store.finish()
+        }
     }
 
     func testLeavingSettingsTabClearsOwnedClipboardReceiptAndRetainsPath() async {
@@ -366,7 +522,6 @@ final class WindowRootTests: XCTestCase {
             today: today,
             sessionAccountID: "acct-1",
             selectedTab: .account,
-            settingsID: UUID(0),
         )
         var apiKeys = SettingsApiKeys.State(accountID: "acct-1", generation: 7)
         apiKeys.clipboardReceipt = receipt
@@ -533,12 +688,14 @@ final class WindowRootTests: XCTestCase {
             sessionGeneration: 7,
             today: today,
             sessionAccountID: "acct-1",
-            settingsID: UUID(0),
         )
         state.diaryTab.path.append(.nutrition(NutritionDetails.State(
             date: today,
             today: today,
             sessionGeneration: 7,
+        )))
+        state.settingsTab.path.append(.goals(GoalSettings.State(
+            accountID: "acct-1", today: today, sessionGeneration: 7, id: UUID(99),
         )))
         let store = makeStore(state: state)
         let nextDay = today.addingDays(1)
@@ -548,6 +705,8 @@ final class WindowRootTests: XCTestCase {
         await store.receive {
             guard case .settingsTab(.todayChanged(nextDay)) = $0 else { return false }
             return true
+        } assert: {
+            $0.settingsTab.today = nextDay
         }
         await store.receive {
             guard case .diaryTab(.todayChanged(nextDay)) = $0 else { return false }
@@ -568,10 +727,11 @@ final class WindowRootTests: XCTestCase {
             $0.libraryTab.today = nextDay
         }
         await store.receive {
-            guard case .settingsTab(.settings(.todayChanged(nextDay))) = $0 else { return false }
+            guard case .settingsTab(.path(.element(id: 1, action: .goals(.todayChanged(nextDay))))) = $0
+            else { return false }
             return true
         } assert: {
-            $0.settingsTab.settings.today = nextDay
+            $0.settingsTab.path[id: 1, case: \.goals]?.today = nextDay
         }
         await store.receive {
             guard case .diaryTab(.path(.element(
@@ -1155,7 +1315,7 @@ final class WindowRootTests: XCTestCase {
         let second = DiaryDeleteTestFixture.intent(1)
         var state = WindowRoot.State(
             sessionGeneration: 7, today: DiaryDeleteTestFixture.today,
-            sessionAccountID: DiaryDeleteTestFixture.account, settingsID: UUID(999),
+            sessionAccountID: DiaryDeleteTestFixture.account,
         )
         state.diaryTab.diary = DiaryDeleteTestFixture.diary
         let store = TestStore(initialState: state) {
@@ -1672,7 +1832,7 @@ final class WindowRootTests: XCTestCase {
             let gate = DiaryDeleteTestGate()
             var state = WindowRoot.State(
                 sessionGeneration: 7, today: DiaryDeleteTestFixture.today,
-                sessionAccountID: DiaryDeleteTestFixture.account, settingsID: UUID(999),
+                sessionAccountID: DiaryDeleteTestFixture.account,
             )
             state.diaryTab.diary = DiaryDeleteTestFixture.diary
             let store = TestStore(initialState: state) {
@@ -1847,7 +2007,6 @@ final class WindowRootTests: XCTestCase {
                 sessionGeneration: 7,
                 today: DiaryDeleteTestFixture.today,
                 sessionAccountID: DiaryDeleteTestFixture.account,
-                settingsID: UUID(999),
             )
             state.diaryTab.diary = DiaryDeleteTestFixture.diary
             let store = TestStore(initialState: state) { WindowRoot() } withDependencies: {
@@ -2007,7 +2166,6 @@ final class WindowRootTests: XCTestCase {
                 sessionGeneration: 7,
                 today: DiaryDeleteTestFixture.today,
                 sessionAccountID: DiaryDeleteTestFixture.account,
-                settingsID: UUID(998),
             )
             freshState.diaryTab.diary = DiaryDeleteTestFixture.diary
             let fresh = TestStore(initialState: freshState) { WindowRoot() } withDependencies: {
@@ -2499,7 +2657,7 @@ final class WindowRootTests: XCTestCase {
                     let clock = TestClock()
                     var initial = WindowRoot.State(
                         sessionGeneration: 7, today: DiaryDeleteTestFixture.today,
-                        sessionAccountID: DiaryDeleteTestFixture.account, settingsID: UUID(999),
+                        sessionAccountID: DiaryDeleteTestFixture.account,
                     )
                     initial.diaryTab.diary = DiaryDeleteTestFixture.diary
                     let store = TestStore(initialState: initial) {

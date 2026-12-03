@@ -71,7 +71,6 @@ public struct WindowRoot {
             sessionAccountID: String = "",
             serverURL: URL? = nil,
             selectedTab: WindowTab = .diary,
-            settingsID: UUID = UUID(),
         ) {
             self.sessionGeneration = sessionGeneration
             self.sessionAccountID = sessionAccountID
@@ -99,7 +98,6 @@ public struct WindowRoot {
                 sessionGeneration: sessionGeneration,
                 accountID: sessionAccountID,
                 today: today,
-                settingsID: settingsID,
             )
         }
     }
@@ -239,12 +237,11 @@ public struct WindowRoot {
             state.searchTab.pendingFoodLogFeedbackOwnerID = nil
             return .send(.logged(log, ownerID: ownerID))
 
-        case .diaryTab(.delegate(.openSettings)):
+        case let .diaryTab(.delegate(.openSettings(destination))):
             SettingsTab.clearAPIKeyClipboards(&state.settingsTab)
-            state.settingsTab.path = StackState()
             let stop = stopDepartingBarcode(&state)
             state.selectedTab = .account
-            return stop
+            return .concatenate(stop, .send(.settingsTab(.open(destination))))
 
         case let .searchTab(.delegate(.diaryMutated(delivery))),
              let .libraryTab(.delegate(.diaryMutated(delivery))):

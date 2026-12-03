@@ -206,7 +206,6 @@ final class DiaryDeleteWindowStory {
     init(highlight: String? = nil, failure: DiaryRowFailure? = nil) {
         var state = WindowRoot.State(
             sessionGeneration: 7, today: Fixture.today, sessionAccountID: Fixture.account,
-            settingsID: UUID(999),
         )
         state.diaryTab.diary = Fixture.diary
         state.diaryTab.diary.rowFailure = failure

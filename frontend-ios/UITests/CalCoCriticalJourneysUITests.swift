@@ -60,18 +60,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         static let historicalLogIDs = (1 ... 8).map { String(format: "diary.log.hist-log-%03d", $0) }
         static let historicalItemIDs = ["diary.latest.item.hist-log-001", "diary.latest.item.hist-log-002"]
 
-        static let settingsSheet = "settings.sheet"
+        static let settingsRoot = "settings.root"
+        static let settingsGoals = "settings.goals"
+        static let settingsSlots = "settings.slots"
         static let settingsCalories = "settings.goals.calories"
         static let settingsProtein = "settings.goals.protein"
         static let settingsCarbs = "settings.goals.carbs"
         static let settingsFat = "settings.goals.fat"
         static let settingsSave = "settings.goals.save"
-        static let settingsSaved = "settings.goals.saved"
+        static let settingsSaved = "settings.saved"
         static let mutationNotice = "diary.mutationNotice"
         static let diaryTab = "app.tab.diary"
 
         static let settingsSlotsSave = "settings.slots.save"
-        static let settingsSlotsSaved = "settings.slots.saved"
         static let settingsBreakfast = "settings.slots.breakfast"
         static let settingsLunch = "settings.slots.lunch"
         static let settingsDinner = "settings.slots.dinner"
@@ -726,15 +727,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let stateBefore = baselineState
         XCTAssertEqual(stateBefore.typedGoalCalories, 2000, "The fixture default goal must stay 2000.")
 
-        XCTAssertTrue(
-            openDiaryMenuItem(Identifier.editGoals, label: "Edit goals"),
-            "Edit goals is not reachable from the More menu.",
-        )
-        XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.settingsSheet]
-                .waitForExistence(timeout: Timeout.normal),
-            "settings.sheet is missing.",
-        )
+        openGoalsFromDiary()
         let caloriesField = app.textFields.matching(
             NSPredicate(format: "identifier ==[c] %@", Identifier.settingsCalories),
         ).firstMatch
@@ -757,11 +750,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: Timeout.normal), "settings.goals.save is missing.")
         XCTAssertTrue(save.isEnabled, "Save is disabled for a valid 2230 goal.")
         save.tap()
-        XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.settingsSaved]
-                .waitForExistence(timeout: Timeout.long),
-            "The settings save barrier never settled.",
-        )
+        waitForSettingsSaveReturn()
         XCTAssertTrue(
             waitForFixtureState(timeout: Timeout.long) { $0.typedGoalCalories == 2230 },
             "The fixture did not persist goal_calories 2230.",
@@ -770,9 +759,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tap(Identifier.diaryTab), "The Diary destination is not reachable.")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
-                !self.app.descendants(matching: .any)[Identifier.settingsSheet].exists
+                !self.app.descendants(matching: .any)[Identifier.settingsRoot].exists
             },
-            "settings.sheet was not dismissed.",
+            "Settings root remained visible on Diary.",
         )
         XCTAssertTrue(
             waitForSummary(logged: 0, remaining: 2230, goal: 2230),
@@ -877,22 +866,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         let baselineState = try fixtureState()
 
-        XCTAssertTrue(
-            openDiaryMenuItem(Identifier.manageSlots, label: "Manage meal slots"),
-            "Manage meal slots is not reachable from the More menu.",
-        )
-        XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.settingsSheet]
-                .waitForExistence(timeout: Timeout.normal),
-            "settings.sheet is missing.",
-        )
-        XCTAssertTrue(
-            CalCoE2E.waitUntil(timeout: Timeout.long) {
-                self.settingsRow(Identifier.settingsCalories) != nil
-                    && self.settingsRow(Identifier.settingsBreakfast) != nil
-            },
-            "Settings did not load both the goal and meal-slot sections.",
-        )
+        openSlotsFromDiary()
 
         setSlotToggle(Identifier.settingsBreakfast, on: false)
         setSlotToggle(Identifier.settingsLunch, on: false)
@@ -905,18 +879,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: Timeout.normal), "settings.slots.save is missing.")
         XCTAssertTrue(save.isEnabled, "Save is disabled for a valid preference draft.")
         save.tap()
-        XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.settingsSlotsSaved]
-                .waitForExistence(timeout: Timeout.long),
-            "The preferences save barrier never settled.",
-        )
+        waitForSettingsSaveReturn()
 
         XCTAssertTrue(tap(Identifier.diaryTab), "The Diary destination is not reachable.")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
-                !self.app.descendants(matching: .any)[Identifier.settingsSheet].exists
+                !self.app.descendants(matching: .any)[Identifier.settingsRoot].exists
             },
-            "settings.sheet was not dismissed.",
+            "Settings root remained visible on Diary.",
         )
 
         XCTAssertTrue(
@@ -992,33 +962,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         captureVisual("diary-today-slots-hidden")
 
-        XCTAssertTrue(
-            openDiaryMenuItem(Identifier.manageSlots, label: "Manage meal slots"),
-            "Manage meal slots is not reachable on Today.",
-        )
-        XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.settingsSheet]
-                .waitForExistence(timeout: Timeout.normal),
-            "settings.sheet did not reopen.",
-        )
-        XCTAssertTrue(
-            CalCoE2E.waitUntil(timeout: Timeout.long) {
-                self.settingsRow(Identifier.settingsBreakfast) != nil
-            },
-            "The meal-slot section did not reload.",
-        )
+        openSlotsFromDiary()
         XCTAssertEqual(slotToggleIsOn(Identifier.settingsBreakfast), false, "Breakfast did not persist OFF.")
         XCTAssertEqual(slotToggleIsOn(Identifier.settingsLunch), false, "Lunch did not persist OFF.")
         XCTAssertEqual(slotToggleIsOn(Identifier.settingsDinner), true, "Dinner did not persist ON.")
         XCTAssertEqual(slotToggleIsOn(Identifier.settingsSnack), true, "Snack did not persist ON.")
         XCTAssertEqual(slotToggleIsOn(Identifier.settingsLateNightSnack), true, "Late-night did not persist ON.")
 
+        try backToSettingsRoot()
         XCTAssertTrue(tap(Identifier.diaryTab), "The Diary destination is not reachable.")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
-                !self.app.descendants(matching: .any)[Identifier.settingsSheet].exists
+                !self.app.descendants(matching: .any)[Identifier.settingsRoot].exists
             },
-            "settings.sheet was not dismissed after the persistence check.",
+            "Settings root remained visible after the persistence check.",
         )
         let afterReturnState = try fixtureState()
         XCTAssertEqual(
@@ -2902,7 +2859,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func replaceGoalField(_ identifier: String, with value: String) -> Bool {
-        guard let field = try? revealFanoutControl(identifier, marker: "settings.sheet"),
+        guard let field = try? revealFanoutControl(identifier, marker: Identifier.settingsGoals),
               field.isHittable else { return false }
         return replaceFieldText(field, with: value)
     }
@@ -2966,19 +2923,54 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return true
     }
 
+    private func openGoalsFromDiary() {
+        XCTAssertTrue(openDiaryMenuItem(Identifier.editGoals, label: "Edit goals"))
+        XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsGoals]
+            .waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(app.textFields[Identifier.settingsCalories].waitForExistence(timeout: Timeout.long))
+    }
+
+    private func openSlotsFromDiary() {
+        XCTAssertTrue(openDiaryMenuItem(Identifier.manageSlots, label: "Manage meal slots"))
+        XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsSlots]
+            .waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            self.settingsRow(Identifier.settingsBreakfast) != nil
+        })
+    }
+
+    private func backToSettingsRoot() throws {
+        try tapSemanticBack(labels: ["Settings", "Back"])
+        XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsRoot]
+            .waitForExistence(timeout: Timeout.normal))
+    }
+
+    private func waitForSettingsSaveReturn() {
+        XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsRoot]
+            .waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsSaved]
+            .waitForExistence(timeout: Timeout.long))
+        XCTAssertFalse(app.descendants(matching: .any)[Identifier.settingsGoals].exists)
+        XCTAssertFalse(app.descendants(matching: .any)[Identifier.settingsSlots].exists)
+    }
+
     private func settingsForm() -> XCUIElement? {
+        let markers = [Identifier.settingsGoals, Identifier.settingsSlots]
+        guard let marker = markers.first(where: {
+            app.descendants(matching: .any)[$0].exists
+        }) else { return nil }
         let candidates = app.collectionViews.allElementsBoundByIndex
             + app.tables.allElementsBoundByIndex
             + app.scrollViews.allElementsBoundByIndex
         return candidates.first { container in
-            container.descendants(matching: .any)[Identifier.settingsCalories].exists
-                || container.descendants(matching: .any)[Identifier.settingsBreakfast].exists
+            container.identifier == marker || container.descendants(matching: .any)[marker].exists
         }
     }
 
     private func settingsRow(_ identifier: String) -> XCUIElement? {
+        guard let form = settingsForm() else { return nil }
         let predicate = NSPredicate(format: "identifier ==[c] %@", identifier)
-        let matches = app.descendants(matching: .any)
+        let matches = form.descendants(matching: .any)
             .matching(predicate)
             .allElementsBoundByIndex
             .filter(\.exists)
@@ -3080,7 +3072,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func uniqueSettingsSwitch(_ identifier: String) -> SettingsSwitch? {
         _ = scrollSettingsTo(identifier)
-        let candidates = app.switches.matching(identifier: identifier)
+        guard let form = settingsForm() else { return nil }
+        let candidates = form.switches.matching(identifier: identifier)
             .allElementsBoundByIndex.filter(\.exists)
         let leaves = candidates.filter {
             $0.descendants(matching: .switch).matching(identifier: identifier).count == 0
@@ -3604,12 +3597,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
         XCTAssertTrue(setMacroMode("Percent"))
         XCTAssertTrue(assertMacroModePercent())
-        XCTAssertTrue(openDiaryMenuItem(Identifier.manageSlots, label: "Manage meal slots"))
-        XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsSheet]
-            .waitForExistence(timeout: Timeout.normal))
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            self.settingsRow(Identifier.settingsBreakfast) != nil
-        })
+        openSlotsFromDiary()
         for identifier in [Identifier.settingsBreakfast, Identifier.settingsLunch,
                            Identifier.settingsDinner, Identifier.settingsSnack]
         {
@@ -3617,11 +3605,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         setSlotToggle(Identifier.settingsLateNightSnack, on: false)
         try tapFanoutButton(Identifier.settingsSlotsSave)
-        XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsSlotsSaved]
-            .waitForExistence(timeout: Timeout.long))
+        waitForSettingsSaveReturn()
         try tapFanoutButton(Identifier.diaryTab)
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            !self.app.descendants(matching: .any)[Identifier.settingsSheet].exists
+            !self.app.descendants(matching: .any)[Identifier.settingsRoot].exists
         })
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
         let state = try fixtureState()
@@ -3742,12 +3729,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func assertFanoutSettingsPreserved(
         _ baseline: FanoutBaseline, addedCalories: Int, expectedLogsGetCommits: Int, state: FixtureState,
     ) throws {
-        XCTAssertTrue(
-            openDiaryMenuItem(Identifier.manageSlots, label: "Manage meal slots"),
-            "Manage meal slots is not reachable.",
-        )
-        XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsSheet]
-            .waitForExistence(timeout: Timeout.normal))
+        openGoalsFromDiary()
         for (identifier, expected) in [
             (Identifier.settingsCalories, "2000"), (Identifier.settingsProtein, "150"),
             (Identifier.settingsCarbs, "250"), (Identifier.settingsFat, "70"),
@@ -3763,15 +3745,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTAssertEqual(goalFieldValue(identifier), expected,
                            "Goal \(identifier) changed.\n\(app.debugDescription)")
         }
+        try backToSettingsRoot()
+        XCTAssertTrue(tapTab("Diary"))
+        openSlotsFromDiary()
         for identifier in [Identifier.settingsBreakfast, Identifier.settingsLunch,
                            Identifier.settingsDinner, Identifier.settingsSnack]
         {
             XCTAssertEqual(slotToggleIsOn(identifier), true)
         }
         XCTAssertEqual(slotToggleIsOn(Identifier.settingsLateNightSnack), false)
+        try backToSettingsRoot()
         try tapFanoutButton(Identifier.diaryTab)
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            !self.app.descendants(matching: .any)[Identifier.settingsSheet].exists
+            !self.app.descendants(matching: .any)[Identifier.settingsRoot].exists
         })
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         XCTAssertTrue(waitForSummary(logged: 800 + addedCalories,
@@ -4055,22 +4041,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func assertDefaultGoalAndSlots() throws {
-        XCTAssertTrue(
-            openDiaryMenuItem(Identifier.manageSlots, label: "Manage meal slots"),
-            "Manage meal slots is not reachable.",
-        )
-        XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.settingsSheet]
-                .waitForExistence(timeout: Timeout.normal),
-            "settings.sheet is missing.",
-        )
-        XCTAssertTrue(
-            CalCoE2E.waitUntil(timeout: Timeout.long) {
-                self.settingsRow(Identifier.settingsCalories) != nil
-                    && self.settingsRow(Identifier.settingsBreakfast) != nil
-            },
-            "Settings did not load both the goal and meal-slot sections.",
-        )
+        openGoalsFromDiary()
         for (identifier, expected) in [
             (Identifier.settingsCalories, "2000"),
             (Identifier.settingsProtein, "150"),
@@ -4084,6 +4055,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTAssertEqual(goalFieldValue(identifier), expected,
                            "\(identifier) did not retain its exact default value.")
         }
+        try backToSettingsRoot()
+        XCTAssertTrue(tapTab("Diary"))
+        openSlotsFromDiary()
         for identifier in [
             Identifier.settingsBreakfast, Identifier.settingsLunch,
             Identifier.settingsDinner, Identifier.settingsSnack,
@@ -4092,12 +4066,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTAssertEqual(slotToggleIsOn(identifier), true,
                            "\(identifier) must be enabled by default.")
         }
+        try backToSettingsRoot()
         XCTAssertTrue(tap(Identifier.diaryTab), "The Diary destination is not reachable.")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
-                !self.app.descendants(matching: .any)[Identifier.settingsSheet].exists
+                !self.app.descendants(matching: .any)[Identifier.settingsRoot].exists
             },
-            "settings.sheet was not dismissed.",
+            "Settings root remained visible on Diary.",
         )
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
@@ -5761,23 +5736,134 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try assertNoWrites()
     }
 
+    func testSettingsRootDrillDownsAndSignOutConfirmation() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        let baseline = try fixtureState()
+        let counts = try mockCounts()
+        let library = try fanoutLibraryCounters()
+
+        XCTAssertTrue(tapTab("Settings"))
+        let root = app.descendants(matching: .any)[Identifier.settingsRoot]
+        XCTAssertTrue(root.waitForExistence(timeout: Timeout.normal))
+        for identifier in ["settings.row.goals", "settings.row.slots", "settings.apiKeys.entry"] {
+            XCTAssertTrue(app.buttons[identifier].exists, "Missing Settings row \(identifier).")
+        }
+        let server = app.descendants(matching: .any)["settings.server.connected"]
+        XCTAssertTrue(server.exists)
+        let serverLabels = ([server] + server.descendants(matching: .any).allElementsBoundByIndex)
+            .map(\.label).joined(separator: " ")
+        XCTAssertTrue(serverLabels.contains("Connected to"))
+        XCTAssertTrue(serverLabels.contains(Fixture.baseURL), "Settings must display the injected fixture server.")
+        XCTAssertFalse(app.buttons[Identifier.settingsSave].exists)
+        XCTAssertFalse(app.buttons[Identifier.settingsSlotsSave].exists)
+        XCTAssertFalse(app.navigationBars.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Back", "Close", "Cancel"]),
+        ).firstMatch.exists)
+
+        try tapFanoutButton("settings.row.goals")
+        XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsGoals]
+            .waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(app.textFields[Identifier.settingsCalories].waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(app.navigationBars["Daily Goals"].exists)
+        let goalSaves = app.navigationBars.buttons.matching(identifier: Identifier.settingsSave)
+            .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+        XCTAssertEqual(goalSaves.count, 1)
+        XCTAssertFalse(try XCTUnwrap(goalSaves.first).isEnabled, "Clean goals cannot be saved.")
+        for identifier in [Identifier.settingsBreakfast, Identifier.settingsLunch, Identifier.settingsDinner,
+                           Identifier.settingsSnack, Identifier.settingsLateNightSnack]
+        {
+            XCTAssertFalse(app.switches[identifier].exists)
+        }
+        try backToSettingsRoot()
+
+        try tapFanoutButton("settings.row.slots")
+        XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsSlots]
+            .waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            self.settingsRow(Identifier.settingsBreakfast) != nil
+        })
+        XCTAssertTrue(app.navigationBars["Meal Slots"].exists)
+        let slotSaves = app.navigationBars.buttons.matching(identifier: Identifier.settingsSlotsSave)
+            .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+        XCTAssertEqual(slotSaves.count, 1)
+        XCTAssertFalse(try XCTUnwrap(slotSaves.first).isEnabled, "Clean slots cannot be saved.")
+        for identifier in [Identifier.settingsCalories, Identifier.settingsProtein,
+                           Identifier.settingsCarbs, Identifier.settingsFat]
+        {
+            XCTAssertFalse(app.textFields[identifier].exists)
+        }
+        try backToSettingsRoot()
+
+        // Cancel must keep the draft; explicit discard must return without a write.
+        try tapFanoutButton("settings.row.goals")
+        XCTAssertTrue(app.textFields[Identifier.settingsCalories].waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(replaceGoalField(Identifier.settingsCalories, with: "2230"))
+        try tapFanoutButton("settings.keyboard.done")
+        try tapFanoutButton("settings.goals.back")
+        let discardAlert = app.alerts.firstMatch
+        XCTAssertTrue(discardAlert.waitForExistence(timeout: Timeout.normal))
+        discardAlert.buttons["Cancel"].tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) { !discardAlert.exists })
+        XCTAssertEqual(goalFieldValue(Identifier.settingsCalories), "2230")
+        try tapFanoutButton("settings.goals.back")
+        XCTAssertTrue(discardAlert.waitForExistence(timeout: Timeout.normal))
+        discardAlert.buttons["Discard changes"].tap()
+        XCTAssertTrue(root.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(try fixtureState().canonical, baseline.canonical)
+
+        let beforeSignOut = try mockCounts()
+        try tapFanoutButton("auth.signOut")
+        let confirm = app.buttons["settings.signOut.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: Timeout.normal))
+        // An anchored dialog may render as a popover without a Cancel button
+        // (dismissed by tapping outside); a sheet-style dialog shows Cancel.
+        let cancel = app.buttons.matching(NSPredicate(format: "label == %@", "Cancel"))
+            .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+        XCTAssertLessThanOrEqual(cancel.count, 1)
+        if let cancel = cancel.first {
+            cancel.tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        }
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { !confirm.exists })
+        XCTAssertTrue(root.exists)
+        XCTAssertTrue(tapTab("Diary"))
+        XCTAssertTrue(CalCoE2E.waitForLoadedDiary(in: app, timeout: Timeout.normal))
+        XCTAssertEqual(try fixtureState().canonical, baseline.canonical)
+        XCTAssertEqual(try fanoutLibraryCounters(), library)
+        XCTAssertEqual(try mockCounts().logAttempts, beforeSignOut.logAttempts)
+
+        XCTAssertTrue(tapTab("Settings"))
+        XCTAssertTrue(root.waitForExistence(timeout: Timeout.normal))
+        try tapFanoutButton("auth.signOut")
+        XCTAssertTrue(confirm.waitForExistence(timeout: Timeout.normal))
+        try tapFanoutButton("settings.signOut.confirm")
+        XCTAssertTrue(CalCoE2E.waitForLogin(in: app, timeout: Timeout.long))
+        XCTAssertFalse(root.exists)
+        XCTAssertFalse(app.descendants(matching: .any)[Identifier.calories].exists)
+        let after = try mockCounts()
+        XCTAssertEqual(after.foodCreates, counts.foodCreates)
+        XCTAssertEqual(after.logAttempts, counts.logAttempts)
+        XCTAssertEqual(after.logPutAttempts, counts.logPutAttempts)
+        XCTAssertEqual(after.logDeleteAttempts, counts.logDeleteAttempts)
+        XCTAssertEqual(after.logCount, counts.logCount)
+        XCTAssertEqual(after.apiKeys, counts.apiKeys)
+        XCTAssertEqual(try fanoutLibraryCounters(), library)
+        // /__qa/state contains domain/diagnostics, not authentication session fields.
+        let final = try fixtureState()
+        XCTAssertEqual(final.canonical, baseline.canonical)
+        XCTAssertEqual(try XCTUnwrap(final.logsGetAttempts), try XCTUnwrap(baseline.logsGetAttempts))
+        XCTAssertEqual(try XCTUnwrap(final.logsGetCommits), try XCTUnwrap(baseline.logsGetCommits))
+    }
+
     func testAPIKeySecretSceneAndDiscardGuards() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
-        XCTAssertTrue(
-            openDiaryMenuItem(Identifier.editGoals, label: "Edit goals"),
-            "Settings is not reachable from the More menu.",
-        )
-        XCTAssertTrue(app.textFields[Identifier.settingsCalories]
+        XCTAssertTrue(tapTab("Settings"))
+        XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsRoot]
             .waitForExistence(timeout: Timeout.normal))
-        guard let entry = scrollToElement("settings.apiKeys.entry",
-                                          marker: Identifier.settingsSheet,
-                                          direction: .upward)
-        else {
-            XCTFail("The API-key entry is not reachable in Settings.")
-            return
-        }
-        entry.tap()
+        try tapFanoutButton("settings.apiKeys.entry")
         let keysList = app.collectionViews["settings.apiKeys"]
         XCTAssertTrue(keysList.waitForExistence(timeout: Timeout.normal),
                       "The API Keys list is not visible.")
@@ -5835,9 +5921,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }, "The revoked key remained listed.")
 
         XCTAssertTrue(tapTab("Diary"))
-        XCTAssertTrue(openDiaryMenuItem(Identifier.editGoals, label: "Edit goals"))
+        openGoalsFromDiary()
         _ = try revealFanoutControl(Identifier.settingsCalories,
-                                    marker: "settings.apiKeys.entry")
+                                    marker: Identifier.settingsGoals)
         XCTAssertTrue(app.textFields[Identifier.settingsCalories]
             .waitForExistence(timeout: Timeout.normal))
         replaceGoalField(Identifier.settingsCalories, with: "2299")
