@@ -292,6 +292,7 @@ public extension DiaryDay {
         @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
         @SwiftUI.State private var isDatePickerPresented = false
+        @SwiftUI.State private var headerBottom: CGFloat = 0
 
         private let onOpenSettings: () -> Void
         private let onOpenNutrition: (() -> Void)?
@@ -310,7 +311,9 @@ public extension DiaryDay {
         }
 
         private var briefSurfaceFill: Color {
-            Color(uiColor: .secondarySystemBackground)
+            // Grouped variant: the Diary is an inset-grouped List, whose
+            // background is the plain secondary colour.
+            Color(uiColor: .secondarySystemGroupedBackground)
         }
 
         private func briefNumber(_ value: Double) -> String {
@@ -545,18 +548,18 @@ public extension DiaryDay {
         }
 
         private var loadingView: some View {
-            ScrollView {
-                VStack(spacing: 16) {
-                    dateNavigationRow
-                    dayPlaceholder
+            applyDaySwipe(
+                List {
+                    Section {
+                        headerRow { dateNavigationRow }
+                        headerRow { dayPlaceholder }
+                    }
                 }
-                .padding(16)
-            }
-            .diaryDaySwipe(
-                previous: { store.send(.diary(.previousDay)) },
-                next: { store.send(.diary(.nextDay)) },
+                .listStyle(.insetGrouped)
+                .accessibilityIdentifier("diary.loading")
+                .coordinateSpace(name: "diaryList")
+                .onPreferenceChange(DiaryHeaderBottomKey.self) { headerBottom = $0 },
             )
-            .accessibilityIdentifier("diary.loading")
         }
 
         private var dayPlaceholder: some View {
@@ -591,6 +594,7 @@ public extension DiaryDay {
             .foregroundStyle(.secondary.opacity(0.25))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(String(localized: "diary.loading"))
+            .accessibilityIdentifier("diary.skeleton")
         }
 
         private func errorView(message: String) -> some View {
@@ -619,60 +623,19 @@ public extension DiaryDay {
 
         private var contentView: some View {
             ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 16) {
-                        dateNavigationRow
-                        if showsDayPlaceholder {
-                            dayPlaceholder
-                        } else {
-                            summaryCard
-                        }
-                        if !showsDayPlaceholder, let message = refreshErrorMessage {
-                            Notice(message: message, tone: .warning, messageIdentifier: "diary.refreshError")
-                                .accessibilityElement(children: .contain)
-                                .accessibilityIdentifier("diary.refreshError")
-                        }
-                        if !showsDayPlaceholder, let notice = diary.mutationNotice {
-                            Notice(
-                                message: notice.message,
-                                tone: .success,
-                                messageIdentifier: "diary.mutationNotice",
-                                dismiss: UiAction(
-                                    String(localized: "diary.common.dismiss"),
-                                    identifier: "diary.mutationNotice.dismiss",
-                                ) { store.send(.diary(.clearMutationNotice)) },
-                            )
-                            .accessibilityValue(notice.title)
-                        }
-                        if !showsDayPlaceholder, let message = displayedLatestError, latest.review == nil {
-                            Notice(
-                                message: message,
-                                tone: .error,
-                                messageIdentifier: "diary.latestError",
-                                dismiss: UiAction(
-                                    String(localized: "diary.common.dismiss"),
-                                    identifier: "diary.latestError.dismiss",
-                                ) {
-                                    if latest.copyErrorMessage != nil {
-                                        store.send(.latest(.dismissCopyError))
-                                    } else {
-                                        store.send(.latest(.dismissLatestError))
-                                    }
-                                },
-                            )
-                        }
+                applyDaySwipe(
+                    List {
+                        headerSection
                         if !showsDayPlaceholder {
                             ForEach(groupedSections) { section in
-                                mealCard(section)
+                                mealSection(section)
                             }
                         }
                     }
-                    .padding(16)
-                }
-                .clipped()
-                .diaryDaySwipe(
-                    previous: { store.send(.diary(.previousDay)) },
-                    next: { store.send(.diary(.nextDay)) },
+                    .listStyle(.insetGrouped)
+                    .accessibilityIdentifier("diary.list")
+                    .coordinateSpace(name: "diaryList")
+                    .onPreferenceChange(DiaryHeaderBottomKey.self) { headerBottom = $0 },
                 )
                 .task(id: highlightScrollTarget) {
                     guard let target = highlightScrollTarget else { return }
@@ -717,6 +680,94 @@ public extension DiaryDay {
             }
         }
 
+        private var headerSection: some View {
+            Section {
+                headerRow { dateNavigationRow }
+                if showsDayPlaceholder {
+                    headerRow { dayPlaceholder }
+                } else {
+                    headerRow { summaryCard }
+                    if let message = refreshErrorMessage {
+                        headerRow {
+                            Notice(message: message, tone: .warning, messageIdentifier: "diary.refreshError")
+                                .accessibilityElement(children: .contain)
+                                .accessibilityIdentifier("diary.refreshError")
+                        }
+                    }
+                    if let notice = diary.mutationNotice {
+                        headerRow {
+                            Notice(
+                                message: notice.message,
+                                tone: .success,
+                                messageIdentifier: "diary.mutationNotice",
+                                dismiss: UiAction(
+                                    String(localized: "diary.common.dismiss"),
+                                    identifier: "diary.mutationNotice.dismiss",
+                                ) { store.send(.diary(.clearMutationNotice)) },
+                            )
+                            .accessibilityValue(notice.title)
+                        }
+                    }
+                    if let message = displayedLatestError, latest.review == nil {
+                        headerRow {
+                            Notice(
+                                message: message,
+                                tone: .error,
+                                messageIdentifier: "diary.latestError",
+                                dismiss: UiAction(
+                                    String(localized: "diary.common.dismiss"),
+                                    identifier: "diary.latestError.dismiss",
+                                ) {
+                                    if latest.copyErrorMessage != nil {
+                                        store.send(.latest(.dismissCopyError))
+                                    } else {
+                                        store.send(.latest(.dismissLatestError))
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        private func headerRow(@ViewBuilder content: () -> some View) -> some View {
+            content()
+                // The inset-grouped List already insets rows; zero horizontal
+                // insets keep the summary as wide as the meal cards.
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .background {
+                    GeometryReader { geometry in
+                        Color.clear.preference(
+                            key: DiaryHeaderBottomKey.self,
+                            value: geometry.frame(in: .named("diaryList")).maxY,
+                        )
+                    }
+                }
+        }
+
+        private func applyDaySwipe(_ content: some View) -> some View {
+            // `.gesture` blocks vertical List scrolling; `.simultaneousGesture` does not.
+            content.simultaneousGesture(daySwipeGesture)
+        }
+
+        private var daySwipeGesture: some Gesture {
+            DragGesture(minimumDistance: 40).onEnded { gesture in
+                guard gesture.startLocation.y <= headerBottom + 8 else { return }
+                let horizontal = gesture.translation.width
+                guard abs(horizontal) > 80,
+                      abs(horizontal) > abs(gesture.translation.height) * 1.5
+                else { return }
+                if horizontal > 0 {
+                    store.send(.diary(.previousDay))
+                } else {
+                    store.send(.diary(.nextDay))
+                }
+            }
+        }
+
         private var dateNavigationRow: some View {
             Group {
                 if usesAccessibilityLayout {
@@ -739,6 +790,7 @@ public extension DiaryDay {
                     }
                 }
             }
+            .buttonStyle(.borderless)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("diary.dateNavigation")
         }
@@ -1011,111 +1063,149 @@ public extension DiaryDay {
             .accessibilityIdentifier(identifier)
         }
 
-        private func mealCard(_ section: DiarySection) -> some View {
-            VStack(spacing: 0) {
-                if let slot = section.slot {
-                    MealArtHeader(slot: slot, title: DiaryLabels.mealSlotName(slot), calories: sectionCalories(section))
+        private func mealSection(_ section: DiarySection) -> some View {
+            Section {
+                if section.logs.isEmpty {
+                    emptySlotRow(section)
                 } else {
-                    HStack {
-                        Text(String(localized: "diary.unslotted"))
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        Text(caloriesText(sectionCalories(section)))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .monospacedDigit()
-                    }
-                    .padding(16)
-                    .background(.regularMaterial, in: Rectangle())
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    if section.logs.isEmpty {
-                        if let slot = section.slot, canLogLatest(for: slot) {
-                            Button {
-                                store.send(.latest(.prepareLatest(slot)))
-                            } label: {
-                                if latest.loadingSlot == slot {
-                                    HStack(spacing: 8) {
-                                        ProgressView()
-                                        Text(String(localized: "diary.latest.loading"))
-                                    }
-                                } else {
-                                    Label(
-                                        String(localized: "diary.latest.button"),
-                                        systemImage: "clock.arrow.circlepath",
-                                    )
-                                }
-                            }
-                            .disabled(
-                                latest.loadingSlot != nil
-                                    || isChangingDate
-                                    || diary.isSessionExpired,
-                            )
-                            .accessibilityIdentifier("diary.latest.\(slot.rawValue)")
-                            .frame(minHeight: 44, alignment: .leading)
-                        } else {
-                            Text(String(localized: "diary.slot.empty"))
-                                .foregroundStyle(.secondary)
-                                .padding(.vertical, 4)
-                        }
-                    } else {
-                        ForEach(section.logs) { log in
-                            let isHighlighted = store.highlightedLogID == log.id
-                                && store.highlightTargetDate == diary.selectedDate
-                            Button {
-                                store.send(.diary(.openLogEditor(log.id)))
-                            } label: {
-                                NutritionSummaryRow(
-                                    title: log.title,
-                                    subtitle: log.quantity?.described,
-                                    trailing: caloriesText(log.calories),
-                                    emphasizeTrailing: true,
-                                )
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                                .background {
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .fill(Color.accentColor)
-                                        .opacity(isHighlighted ? 0.2 : 0)
-                                        .padding(.horizontal, -6)
-                                }
-                                .overlay {
-                                    if isHighlighted, differentiateWithoutColor {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .stroke(Color.accentColor, lineWidth: 1)
-                                    }
-                                }
-                                .animation(valueTransition, value: isHighlighted)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(diary.isSessionExpired || isChangingDate)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("diary.log.\(log.id)")
-                            .accessibilityValue(
-                                isHighlighted ? String(localized: "diary.log.justLogged") : "",
-                            )
-                            .id(log.id)
-                        }
-                    }
-
-                    if let slot = section.slot {
-                        Divider()
-                        Button(String(localized: "diary.addFood")) {
-                            store.send(.diary(.addFood(slot)))
-                        }
-                        .disabled(diary.isSessionExpired || isChangingDate)
-                        .accessibilityLabel(DiaryLabels.addFood(for: slot))
-                        .accessibilityIdentifier("diary.addFood.\(slot.rawValue)")
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    ForEach(section.logs) { log in
+                        logRow(log)
                     }
                 }
-                .padding(12)
+                if let slot = section.slot {
+                    addFoodRow(slot)
+                }
+            } header: {
+                mealSectionHeader(section)
             }
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .accessibilityElement(children: .contain)
+        }
+
+        @ViewBuilder
+        private func mealSectionHeader(_ section: DiarySection) -> some View {
+            let corner = UnevenRoundedRectangle(
+                topLeadingRadius: 16,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: 16,
+                style: .continuous,
+            )
+            // Section headers add the grouped inset on top of listRowInsets;
+            // zero horizontal insets keep the banner flush with the card body.
+            let headerInsets = EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+            if let slot = section.slot {
+                MealArtHeader(
+                    slot: slot,
+                    title: DiaryLabels.mealSlotName(slot),
+                    calories: sectionCalories(section),
+                )
+                .clipShape(corner)
+                .listRowInsets(headerInsets)
+            } else {
+                HStack {
+                    Text(String(localized: "diary.unslotted"))
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Text(caloriesText(sectionCalories(section)))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .monospacedDigit()
+                }
+                .padding(16)
+                .background(briefSurfaceFill)
+                .clipShape(corner)
+                .listRowInsets(headerInsets)
+            }
+        }
+
+        private func logRow(_ log: DiaryLog) -> some View {
+            let isHighlighted = store.highlightedLogID == log.id
+                && store.highlightTargetDate == diary.selectedDate
+            return Button {
+                store.send(.diary(.openLogEditor(log.id)))
+            } label: {
+                NutritionSummaryRow(
+                    title: log.title,
+                    subtitle: log.quantity?.described,
+                    trailing: caloriesText(log.calories),
+                    emphasizeTrailing: true,
+                )
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .background {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(Color.accentColor)
+                        .opacity(isHighlighted ? 0.2 : 0)
+                        .padding(.horizontal, -6)
+                }
+                .overlay {
+                    if isHighlighted, differentiateWithoutColor {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(Color.accentColor, lineWidth: 1)
+                    }
+                }
+                .animation(valueTransition, value: isHighlighted)
+            }
+            .buttonStyle(.plain)
+            .disabled(diary.isSessionExpired || isChangingDate)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("diary.log.\(log.id)")
+            .accessibilityValue(
+                isHighlighted ? String(localized: "diary.log.justLogged") : "",
+            )
+            .id(log.id)
+            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+            .listRowSeparator(.hidden)
+        }
+
+        private func emptySlotRow(_ section: DiarySection) -> some View {
+            Group {
+                if let slot = section.slot, canLogLatest(for: slot) {
+                    Button {
+                        store.send(.latest(.prepareLatest(slot)))
+                    } label: {
+                        if latest.loadingSlot == slot {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text(String(localized: "diary.latest.loading"))
+                            }
+                        } else {
+                            Label(
+                                String(localized: "diary.latest.button"),
+                                systemImage: "clock.arrow.circlepath",
+                            )
+                        }
+                    }
+                    .disabled(
+                        latest.loadingSlot != nil
+                            || isChangingDate
+                            || diary.isSessionExpired,
+                    )
+                    .accessibilityIdentifier("diary.latest.\(slot.rawValue)")
+                    .frame(minHeight: 44, alignment: .leading)
+                } else {
+                    Text(String(localized: "diary.slot.empty"))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                }
+            }
+            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+            .listRowSeparator(.hidden)
+        }
+
+        private func addFoodRow(_ slot: MealSlot) -> some View {
+            VStack(spacing: 0) {
+                Divider()
+                Button(String(localized: "diary.addFood")) {
+                    store.send(.diary(.addFood(slot)))
+                }
+                .disabled(diary.isSessionExpired || isChangingDate)
+                .accessibilityLabel(DiaryLabels.addFood(for: slot))
+                .accessibilityIdentifier("diary.addFood.\(slot.rawValue)")
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+            .listRowSeparator(.hidden)
         }
 
         private func sectionCalories(_ section: DiarySection) -> Double {
@@ -1191,21 +1281,11 @@ public extension DiaryDay {
     }
 }
 
-private extension View {
-    func diaryDaySwipe(previous: @escaping () -> Void, next: @escaping () -> Void) -> some View {
-        simultaneousGesture(
-            DragGesture(minimumDistance: 40).onEnded { gesture in
-                let horizontal = gesture.translation.width
-                guard abs(horizontal) > 80,
-                      abs(horizontal) > abs(gesture.translation.height) * 1.5
-                else { return }
-                if horizontal > 0 {
-                    previous()
-                } else {
-                    next()
-                }
-            },
-        )
+private struct DiaryHeaderBottomKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 

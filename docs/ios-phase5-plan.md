@@ -1361,10 +1361,12 @@ iPhone 13 mini and iPad mini (portrait and landscape), light, dark, AX3:
   file scopes, fixture normalization). Round 3: 0 blockers, 3 major (restore metadata and toast ownership, terminal cleanup, move busy until local apply), 1 minor (unslotted fixture POST); addressed in this revision. Test-plan conflicts (4) resolved; Test plan merged.
 - Base: day swipe and skeleton committed as `7f15220a` (verified: build,
   257 unit, lint, two journeys on both families). Plan committed `e111c517`.
-- Step 4a: committed `0877314a` (50 fixture tests). Review pending.
+- Step 4a: committed `0877314a` (50 fixture tests). Review (Sol): APPROVE, 2
+  minor; type-only conflict case added in `f49f6ca1` (mutation-checked); the
+  plan's fixture command fix is an orchestrator edit.
 - Step 1: committed `030b7418` (257 unit, lint; 8 affected journeys pass on
   iPhone 13 mini and iPad mini; one helper fixed by the orchestrator to wait
-  for a hittable toolbar button). Review pending.
+  for a hittable toolbar button). Review (Sol): APPROVE, 0 findings.
 - Models: openai limits were hit; per the user, work continues on
   `opencode-go/deepseek-v4.1-flash#max` (fallback
   `opencode-go/iceman-contributor-free`), with openai Sol used for the
@@ -1373,3 +1375,18 @@ iPhone 13 mini and iPad mini (portrait and landscape), light, dark, AX3:
   orchestrator checked logs and screenshots; Step 2 frozen from it. Open
   items carried to Step 2: banner/card alignment, refresh cancellation
   (unit tests unchanged), notices inside the List header.
+- Step 2: first full run failed 12 executions across 7 methods: a
+  `revealDiaryTopControl` gate on the List's own hittability (fixed in the
+  helper) and, on iPhone, native toolbar search left over the Diary after Add
+  Food (also seen on the old ScrollView). Per the user, Diary Add Food now uses
+  the inline `UISearchBar` on every width (Search tab keeps `.searchable`);
+  inline resignation is deferred out of `updateUIView` (AttributeGraph cycle).
+  Full suite 25/25 per family on four simulators. Review (Sol): APPROVE, 1
+  minor (dead `searchPresentationToolbarBehavior`, removed). Orchestrator
+  follow-ups after that run: summary and skeleton use
+  `secondarySystemGroupedBackground` (the plain colour matched the List
+  background and hid the card) and header rows have zero horizontal insets
+  (summary as wide as meal cards); verify `all` green and the goal-writeback and
+  report journeys pass on both families on the final tree; the next full run is
+  Step 3's. Known, pre-existing: empty large-title space above the date row
+  (Diary root uses `.navigationTitle("")`); left for Step 5 manual QA.

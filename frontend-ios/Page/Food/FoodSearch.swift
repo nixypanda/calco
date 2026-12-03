@@ -541,7 +541,6 @@ public extension FoodSearch {
         private let store: StoreOf<FoodSearch>
         @Environment(\.scenePhase) private var scenePhase
         @Environment(\.openURL) private var openURL
-        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
         @FocusState private var searchIsFocused: Bool
         @SwiftUI.State private var showsInlineScopes = false
         @SwiftUI.State private var inlineSearchIsFocused = false
@@ -614,7 +613,7 @@ public extension FoodSearch {
         }
 
         private var usesInlineSearch: Bool {
-            isAddFoodPage && horizontalSizeClass == .regular
+            isAddFoodPage
         }
 
         public var body: some View {
@@ -634,7 +633,6 @@ public extension FoodSearch {
                             scopeOptions
                         }
                         .searchFocused($searchIsFocused)
-                        .searchPresentationToolbarBehavior(isAddFoodPage ? .avoidHidingContent : .automatic)
                         .onSubmit(of: .search) { store.send(.searchSubmitted) }
                 }
             }
@@ -681,14 +679,15 @@ public extension FoodSearch {
             }
         }
 
-        /// In a regular-width TabView, toolbar search can outlive a pushed
-        /// destination. Keep the native search field inside Add Food's content.
+        /// Toolbar search can outlive the popped Add Food page on iPhone and iPad,
+        /// leaving its scope bar, field and keyboard over Diary. Keep it inside this page.
         private var inlineSearch: some View {
             VStack(spacing: 8) {
                 InlineSearchBar(
                     text: searchText,
                     isFocused: $inlineSearchIsFocused,
                     placeholder: String(localized: catalog.scope == .barcode ? "barcode.field" : "search.prompt"),
+                    keyboardType: catalog.scope == .barcode ? .asciiCapableNumberPad : .default,
                     onBeginEditing: { showsInlineScopes = true },
                     onSubmit: { store.send(.searchSubmitted) },
                 )
@@ -1119,12 +1118,14 @@ private struct InlineSearchBar: UIViewRepresentable {
     @Binding var text: String
     @Binding var isFocused: Bool
     let placeholder: String
+    let keyboardType: UIKeyboardType
     let onBeginEditing: () -> Void
     let onSubmit: () -> Void
 
     func makeUIView(context: Context) -> UISearchBar {
         let bar = UISearchBar()
         bar.searchBarStyle = .minimal
+        bar.searchTextField.accessibilityIdentifier = "search.inline.field"
         bar.searchTextField.returnKeyType = .search
         bar.delegate = context.coordinator
         return bar
@@ -1136,8 +1137,18 @@ private struct InlineSearchBar: UIViewRepresentable {
             bar.text = text
         }
         bar.placeholder = placeholder
+        if bar.searchTextField.keyboardType != keyboardType {
+            bar.searchTextField.keyboardType = keyboardType
+            bar.searchTextField.reloadInputViews()
+        }
         if !isFocused, bar.searchTextField.isFirstResponder {
-            bar.searchTextField.resignFirstResponder()
+            // Resigning here synchronously re-enters SwiftUI's responder graph
+            // while it is updating, causing an AttributeGraph cycle.
+            let coordinator = context.coordinator
+            DispatchQueue.main.async { [weak bar] in
+                guard !coordinator.parent.isFocused else { return }
+                bar?.searchTextField.resignFirstResponder()
+            }
         }
     }
 

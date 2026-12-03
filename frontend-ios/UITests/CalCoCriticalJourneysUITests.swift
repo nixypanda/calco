@@ -787,15 +787,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
 
         let beforePreviousState = try fixtureState()
-        let diaryScroll = app.scrollViews.firstMatch
-        XCTAssertTrue(diaryScroll.exists, "Diary scroll view is missing.")
-        diaryScroll.swipeRight()
+        XCTAssertTrue(
+            swipeDiaryHeader(toNextDay: false),
+            "The Diary header was not hittable for the previous-day swipe.",
+        )
         XCTAssertTrue(
             waitForSummary(logged: 800, remaining: 1200, goal: 2000),
             "Swiping to the historical day did not keep its 2000 goal.",
         )
         captureVisual("diary-history-goal-2000")
         let afterPreviousState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(afterPreviousState.logsGetAttempts),
+            try XCTUnwrap(beforePreviousState.logsGetAttempts) + 1,
+            "Previous Day did not issue a real logs GET.",
+        )
         XCTAssertEqual(
             try XCTUnwrap(afterPreviousState.logsGetCommits),
             try XCTUnwrap(beforePreviousState.logsGetCommits) + 1,
@@ -806,13 +812,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "A logs GET is still parked after Previous Day.",
         )
         let beforeNextState = afterPreviousState
-        diaryScroll.swipeLeft()
+        XCTAssertTrue(
+            swipeDiaryHeader(toNextDay: true),
+            "The Diary header was not hittable for the next-day swipe.",
+        )
         XCTAssertTrue(
             waitForSummary(logged: 0, remaining: 2230, goal: 2230),
             "Swiping back to Today did not show the saved 2230 goal.",
         )
         captureVisual("diary-today-goal-2230")
         let afterNextState = try fixtureState()
+        XCTAssertEqual(
+            try XCTUnwrap(afterNextState.logsGetAttempts),
+            try XCTUnwrap(beforeNextState.logsGetAttempts) + 1,
+            "Next Day did not issue a real logs GET.",
+        )
         XCTAssertEqual(
             try XCTUnwrap(afterNextState.logsGetCommits),
             try XCTUnwrap(beforeNextState.logsGetCommits) + 1,
@@ -1034,20 +1048,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func waitForDiarySummaryVisible() -> Bool {
-        let node = app.descendants(matching: .any)[Identifier.calories]
-        if node.exists, node.frame.width > 0, node.frame.height > 0 {
+        if isDiarySummaryFrameInViewport() {
             return true
         }
         guard let container = scrollContainer(marker: Identifier.calories) else {
-            return node.waitForExistence(timeout: Timeout.normal)
+            return CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                self.isDiarySummaryFrameInViewport()
+            }
         }
         for _ in 0 ..< 8 {
             container.swipeDown()
-            if node.exists, node.frame.width > 0, node.frame.height > 0 {
+            if isDiarySummaryFrameInViewport() {
                 return true
             }
         }
-        return node.waitForExistence(timeout: Timeout.normal)
+        return CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.isDiarySummaryFrameInViewport()
+        }
     }
 
     func testNativeDiaryRecentOpensPortionSheetShortcutReturnsToHistoricalDayWithOneWriteAndRead() throws {
@@ -1901,10 +1918,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func isDiaryScreenReturned() -> Bool {
         let search = searchField()
         let context = app.descendants(matching: .any)["search.loggingContext"]
-        let calories = app.descendants(matching: .any)[Identifier.calories]
+        let diaryList = app.collectionViews["diary.list"]
         return (!search.exists || !search.isHittable)
             && (!context.exists || !context.isHittable)
-            && calories.exists
+            && diaryList.exists
     }
 
     private func assertDiarySearchDismissed(file: StaticString = #filePath, line: UInt = #line) {
@@ -2138,7 +2155,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func waitForSummary(logged: Int, remaining: Int, goal: Int) -> Bool {
-        CalCoE2E.waitUntil(timeout: Timeout.long) {
+        _ = CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.app.collectionViews["diary.list"].isHittable
+        }
+        _ = revealDiaryTopControl(Identifier.calendar)
+        return CalCoE2E.waitUntil(timeout: Timeout.long) {
             guard let summary = self.readCalorieSummary() else { return false }
             return summary.logged == logged
                 && summary.remaining == remaining
@@ -2322,11 +2343,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func scrollContainer(marker: String) -> XCUIElement? {
+        let diaryList = app.collectionViews["diary.list"]
+        // Diary helpers all use the summary as their marker; the lazy List owns
+        // it even when the summary cell is detached. Editor/sheet `diary.*`
+        // identifiers must keep their own scroll host.
+        if diaryList.exists, marker == Identifier.calories {
+            return diaryList
+        }
         let candidates = app.scrollViews.allElementsBoundByIndex
             + app.collectionViews.allElementsBoundByIndex
             + app.tables.allElementsBoundByIndex
-        return candidates.first { $0.exists && $0.descendants(matching: .any)[marker].exists }
-            ?? candidates.first { $0.exists }
+        if let scoped = candidates.first(where: {
+            $0.exists && $0.descendants(matching: .any)[marker].exists
+        }) {
+            return scoped
+        }
+        // Never fall back to the Diary List for a non-Diary marker.
+        return candidates.first { $0.exists && $0.identifier != "diary.list" }
     }
 
     private func searchField() -> XCUIElement {
@@ -2480,6 +2513,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return true
         }
         guard let container = scrollContainer(marker: Identifier.calories) else { return false }
+        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            self.app.buttons["diary.menu"].isHittable
+                && container.frame.intersects(self.app.frame)
+        }) else { return false }
         for _ in 0 ..< 14 {
             container.swipeDown()
             if control.exists, control.isHittable {
@@ -2487,6 +2524,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             }
         }
         return false
+    }
+
+    private func swipeDiaryHeader(toNextDay: Bool) -> Bool {
+        guard revealDiaryTopControl(Identifier.calendar) else { return false }
+        let header = app.descendants(matching: .any)["diary.dateNavigation"]
+        XCTAssertTrue(
+            header.waitForExistence(timeout: Timeout.normal),
+            "The Diary date row is missing after revealing the header.",
+        )
+        XCTAssertTrue(header.isHittable, "The Diary date row is not hittable for a day swipe.")
+        guard header.isHittable else { return false }
+        if toNextDay {
+            header.swipeLeft()
+        } else {
+            header.swipeRight()
+        }
+        return true
     }
 
     private func settingsForm() -> XCUIElement? {
@@ -3173,9 +3227,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func assertHistoricalFanout(_ baseline: FanoutBaseline, addedCalories: Int) throws {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            self.app.descendants(matching: .any)[Identifier.calories].exists
-                && self.app.descendants(matching: .any)[Identifier.calendar].exists
-        })
+            self.app.collectionViews["diary.list"].isHittable
+                || self.isSignedInDiaryVisible()
+        }, "The Diary did not return after the external mutation.")
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         XCTAssertTrue(waitForSummary(logged: 800 + addedCalories,
                                      remaining: 1200 - addedCalories, goal: 2000))
@@ -3219,7 +3273,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func assertHistoricalMetadataUnchanged(_ baseline: FanoutBaseline) throws {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            self.isSignedInDiaryVisible()
+            self.app.collectionViews["diary.list"].isHittable
+                || self.isSignedInDiaryVisible()
         }, "Metadata Save did not return to the QA Diary.")
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar), "Historical calendar is unreachable.")
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000),
@@ -4088,6 +4143,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 && self.app.staticTexts["toast.message"].label == "Removed"
                 && !self.app.buttons["toast.undo"].exists
         }, "Undo did not remove the highlighted row and replace the toast.")
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
+                      "The Undo journey could not reveal the Diary header.")
         XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists,
                        "Undo emitted the editor's duplicate delete notice.")
 
@@ -5179,7 +5236,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         field.typeText(code)
         XCTAssertEqual(searchField().value as? String, code, "The native field changed the barcode.")
-        try submitNativeSearch()
+        if field.identifier == "search.inline.field" {
+            let lookup = app.buttons["search.barcode.lookupButton"]
+            guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+                lookup.exists && lookup.isHittable && lookup.isEnabled
+            }) else {
+                throw HarnessError(
+                    description: "Inline barcode Look up button is not actionable.\n\(app.debugDescription)",
+                )
+            }
+            lookup.tap()
+        } else {
+            try submitNativeSearch()
+        }
     }
 
     func testSearchBarcodeFoundOpensPortionAndUnknownOffersAdHocActions() throws {
@@ -5297,8 +5366,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             ).firstMatch
         }
         for _ in 0 ..< 5 where !submit.isHittable {
-            let forms = app.collectionViews.allElementsBoundByIndex
-            guard let createForm = forms.last, createForm.exists else { break }
+            let forms = app.collectionViews.containing(
+                .textField, identifier: "settings.apiKeys.create.name",
+            ).allElementsBoundByIndex.filter(\.exists)
+            guard let createForm = forms.last else { break }
             createForm.swipeUp()
         }
         XCTAssertTrue(submit.exists && submit.isHittable, "Create API key is not reachable.")
