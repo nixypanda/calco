@@ -13,6 +13,7 @@
       "suiteRuntimeSeconds": 1687.652,
       "tests": {
         "testSettingsRootDrillDownsAndSignOutConfirmation": null,
+        "testLibrarySwipeDeleteAndMealSearch": null,
         "testDiarySwipeDeleteUndoRestoresWithoutDelete": 48.834,
         "testDiarySwipeDeleteCommitsOnceOnDismissAndFailureOffersRetry": 29.92,
         "testAPIKeySecretSceneAndDiscardGuards": 80.97,
@@ -49,6 +50,7 @@
       "suiteRuntimeSeconds": 1731.231,
       "tests": {
         "testSettingsRootDrillDownsAndSignOutConfirmation": null,
+        "testLibrarySwipeDeleteAndMealSearch": null,
         "testDiarySwipeDeleteUndoRestoresWithoutDelete": 36.211,
         "testDiarySwipeDeleteCommitsOnceOnDismissAndFailureOffersRetry": 27.495,
         "testAPIKeySecretSceneAndDiscardGuards": 87.255,

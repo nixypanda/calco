@@ -99,6 +99,12 @@ public struct Library {
         case failed(String)
     }
 
+    public enum ListDelete: Equatable, Sendable {
+        case confirming(id: String)
+        case deleting(id: String, requestID: UUID)
+        case delivering(id: String)
+    }
+
     @ObservableState
     public struct State: Equatable {
         public let accountID: String
@@ -113,6 +119,8 @@ public struct Library {
         public var searchText = ""
         public var loadRequestID: UUID?
         public var detail: CustomFoodShow.State?
+        public var listDelete: ListDelete?
+        public var deleteError: String?
 
         public init(
             accountID: String,
@@ -146,6 +154,18 @@ public struct Library {
             }
         }
 
+        public var isListDeleteActive: Bool {
+            listDelete != nil
+        }
+
+        public var isConfirmingListDelete: Bool {
+            if case .confirming = listDelete {
+                true
+            } else {
+                false
+            }
+        }
+
         public var requestContext: RequestContext {
             RequestContext(
                 accountID: accountID,
@@ -160,6 +180,15 @@ public struct Library {
         case loadCompleted(requestID: UUID, context: RequestContext, result: Result<[CustomFood], LibraryFailure>)
         case refresh
         case searchChanged(String)
+        case deleteRequested(id: String)
+        case cancelListDelete
+        case confirmListDelete
+        case listDeleteCompleted(
+            requestID: UUID,
+            context: RequestContext,
+            result: Result<LibraryDeleteSucceeded, LibraryFailure>,
+        )
+        case clearListDeleteError
         case openDetail(id: String)
         case detailDismissed
         case detail(CustomFoodShow.Action)
@@ -220,6 +249,7 @@ public struct Library {
         Reduce { state, action in
             switch action {
             case .load, .refresh:
+                guard state.listDelete == nil else { return .none }
                 let requestID = uuid()
                 state.loadRequestID = requestID
                 if state.foods.isEmpty {
@@ -268,7 +298,76 @@ public struct Library {
                 state.searchText = text
                 return .none
 
+            case let .deleteRequested(id):
+                guard state.listDelete == nil,
+                      state.foods.contains(where: { $0.id == id }) else { return .none }
+                state.deleteError = nil
+                state.listDelete = .confirming(id: id)
+                return .none
+
+            case .cancelListDelete:
+                guard case .confirming = state.listDelete else { return .none }
+                state.listDelete = nil
+                return .none
+
+            case .confirmListDelete:
+                guard case let .confirming(id) = state.listDelete else { return .none }
+                // A load that was already in flight can no longer describe the
+                // post-delete list; reject its completion even before the
+                // DELETE result arrives.
+                state.loadRequestID = nil
+                let requestID = uuid()
+                state.listDelete = .deleting(id: id, requestID: requestID)
+                let context = state.requestContext
+                let client = client
+                return .run { send in
+                    do {
+                        try await client.delete(context, id)
+                        await send(.listDeleteCompleted(
+                            requestID: requestID,
+                            context: context,
+                            result: .success(LibraryDeleteSucceeded()),
+                        ))
+                    } catch {
+                        await send(.listDeleteCompleted(
+                            requestID: requestID,
+                            context: context,
+                            result: .failure(LibraryFailure.map(error)),
+                        ))
+                    }
+                }
+
+            case let .listDeleteCompleted(requestID, context, result):
+                guard case let .deleting(id, pendingRequestID) = state.listDelete,
+                      requestID == pendingRequestID,
+                      context == state.requestContext else { return .none }
+                switch result {
+                case .success, .failure(.notFound):
+                    state.listDelete = .delivering(id: id)
+                    return .send(.delegate(.deleted(
+                        id: id, generation: state.sessionGeneration,
+                    )))
+                case .failure(.unauthorized):
+                    state.listDelete = nil
+                    return .send(.delegate(.sessionExpired(
+                        generation: state.sessionGeneration,
+                    )))
+                case .failure(.uncertain):
+                    state.listDelete = nil
+                    state.deleteError = String(localized: "library.delete.uncertain")
+                    return .send(.refresh)
+                case let .failure(failure):
+                    state.listDelete = nil
+                    state.deleteError = failure.message
+                    return .none
+                }
+
+            case .clearListDeleteError:
+                state.deleteError = nil
+                return .none
+
             case let .openDetail(id):
+                guard state.listDelete == nil else { return .none }
                 let presentationID = uuid()
                 state.detail = CustomFoodShow.State(
                     foodID: id,
@@ -302,6 +401,7 @@ public struct Library {
                 return .send(.refresh)
 
             case .openCustomFoodEditor:
+                guard state.listDelete == nil else { return .none }
                 return .send(.delegate(.openEditor(
                     mode: .create,
                     date: state.logContext.date,
@@ -311,6 +411,7 @@ public struct Library {
                 )))
 
             case let .openCreation(entry):
+                guard state.listDelete == nil else { return .none }
                 return .send(.delegate(.openCreation(
                     entry: entry,
                     date: state.logContext.date,
@@ -346,7 +447,14 @@ public struct Library {
                 }
                 return .none
 
-            case .delegate:
+            case let .delegate(delegate):
+                if case let .deleted(id, generation) = delegate {
+                    guard case let .delivering(deliveringID) = state.listDelete,
+                          deliveringID == id,
+                          generation == state.sessionGeneration else { return .none }
+                    state.listDelete = nil
+                    state.foods.removeAll { $0.id == id }
+                }
                 return .none
             }
         }
@@ -400,6 +508,19 @@ public extension Library {
                         Notice(message: error, tone: .warning, font: .body)
                     }
                 }
+                if let error = store.deleteError {
+                    Section {
+                        Notice(
+                            message: error,
+                            tone: .error,
+                            font: .body,
+                            dismiss: UiAction(String(localized: "diary.common.dismiss")) {
+                                store.send(.clearListDeleteError)
+                            },
+                        )
+                        .accessibilityIdentifier("library.list.delete.error")
+                    }
+                }
                 if store.isLoading, store.foods.isEmpty {
                     ContentState(
                         kind: .loading(message: String(localized: "library.loading")),
@@ -431,6 +552,17 @@ public extension Library {
                             }
                         }
                         .accessibilityIdentifier("library.row.\(food.id)")
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                store.send(.deleteRequested(id: food.id))
+                            } label: {
+                                Label(
+                                    String(localized: "library.detail.delete"),
+                                    systemImage: "trash",
+                                )
+                            }
+                            .accessibilityIdentifier("library.row.\(food.id).delete")
+                        }
                     }
                 }
             }
@@ -443,6 +575,28 @@ public extension Library {
                 placement: searchFieldPlacement,
                 prompt: Text(String(localized: "library.search.placeholder")),
             )
+            .alert(
+                String(localized: "library.detail.delete.confirmTitle"),
+                isPresented: Binding(
+                    get: { store.isConfirmingListDelete },
+                    set: {
+                        if !$0 {
+                            store.send(.cancelListDelete)
+                        }
+                    },
+                ),
+            ) {
+                Button(String(localized: "library.detail.delete.confirmAction"), role: .destructive) {
+                    store.send(.confirmListDelete)
+                }
+                .accessibilityIdentifier("library.list.delete.confirm.action")
+                Button(String(localized: "diary.common.cancel"), role: .cancel) {
+                    store.send(.cancelListDelete)
+                }
+                .accessibilityIdentifier("library.list.delete.confirm.cancel")
+            } message: {
+                Text(String(localized: "library.detail.delete.confirmMessage"))
+            }
             .navigationTitle(String(localized: "library.title"))
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -462,6 +616,7 @@ public extension Library {
                     }
                     .accessibilityLabel(String(localized: "library.add"))
                     .accessibilityIdentifier("library.add")
+                    .disabled(store.isListDeleteActive)
                 }
             }
             .refreshable { store.send(.refresh) }

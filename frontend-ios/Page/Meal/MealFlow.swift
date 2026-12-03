@@ -138,6 +138,25 @@ public struct MealFlow {
                 state.hasPendingMutationDelivery = true
                 return .send(.delegate(.logged(payload)))
 
+            case let .list(.delegate(.deleted(mealID, generation, presentationID))):
+                guard Self.isAuthorized(
+                    state,
+                    generation: generation,
+                    presentationID: presentationID,
+                ) else { return .none }
+                // A list delete is already at the root; only fan out the
+                // Diary-owner mutation and refresh. Never pop a pushed detail
+                // or editor that may have been opened while the DELETE was in
+                // flight.
+                return .concatenate(
+                    .send(.delegate(.deleted(
+                        mealID: mealID,
+                        generation: generation,
+                        presentationID: presentationID,
+                    ))),
+                    .send(.list(.refresh)),
+                )
+
             case let .list(.delegate(.sessionExpired(generation, presentationID))):
                 guard Self.isAuthorized(state, generation: generation, presentationID: presentationID) else {
                     return .none

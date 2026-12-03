@@ -619,12 +619,14 @@ class FixtureState:
             self.custom_food_create_count = 0
             self.custom_food_update_count = 0
             self.custom_food_delete_count = 0
+            self.custom_food_delete_attempts = 0
             self.assistant_enabled = body.get("assistant_enabled") is True
             self.assistant_draft_request_count = 0
             self.assistant_last_purpose: str | None = None
             self.meal_create_count = 0
             self.meal_update_count = 0
             self.meal_delete_count = 0
+            self.meal_delete_attempts = 0
             self.logs: list[dict] = []
             if self.seed_logs:
                 self.logs = [
@@ -973,10 +975,13 @@ class Handler(BaseHTTPRequestHandler):
                     "today": self.state.today,
                     "api_key_count": len(self.state.api_keys),
                     "goal_calories": self.state.goal.get("calorie_target"),
+                    "goal": self.state.goal,
+                    "preferences": {"enabled_meal_slots": list(self.state.enabled_slots)},
                     "custom_food_count": len(self.state.custom_foods),
                     "custom_food_create_count": self.state.custom_food_create_count,
                     "custom_food_update_count": self.state.custom_food_update_count,
                     "custom_food_delete_count": self.state.custom_food_delete_count,
+                    "custom_food_delete_attempts": self.state.custom_food_delete_attempts,
                     "assistant_enabled": self.state.assistant_enabled,
                     "assistant_draft_request_count": self.state.assistant_draft_request_count,
                     "assistant_last_purpose": self.state.assistant_last_purpose,
@@ -985,6 +990,7 @@ class Handler(BaseHTTPRequestHandler):
                     "meal_create_count": self.state.meal_create_count,
                     "meal_update_count": self.state.meal_update_count,
                     "meal_delete_count": self.state.meal_delete_count,
+                    "meal_delete_attempts": self.state.meal_delete_attempts,
                 }
                 if self.state.latest_diagnostics_enabled:
                     payload["latest_slots_read_attempts"] = self.state.latest_slots_read_attempts
@@ -2008,6 +2014,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/foods/custom/"):
             product_id = path.rsplit("/", 1)[-1]
             with self.state.lock:
+                self.state.custom_food_delete_attempts += 1
                 before = len(self.state.custom_foods)
                 self.state.custom_foods = [
                     food for food in self.state.custom_foods if food["id"] != product_id
@@ -2056,6 +2063,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/meals/"):
             meal_id = path.rsplit("/", 1)[-1]
             with self.state.lock:
+                self.state.meal_delete_attempts += 1
                 before = len(self.state.meals)
                 self.state.meals = [
                     item for item in self.state.meals if item["id"] != meal_id

@@ -35,12 +35,28 @@ public enum MealsListPhase: Equatable, Sendable {
 
 @Reducer
 public struct MealList {
+    public enum DeletePhase: Equatable, Sendable {
+        case confirming(mealID: String)
+        case deleting(mealID: String, requestID: UUID)
+        case delivering(mealID: String, requestID: UUID)
+    }
+
+    public enum DeleteOutcome: Equatable, Sendable {
+        case success
+        case notFound
+        case unauthorized
+        case failed(String)
+    }
+
     @ObservableState
     public struct State: Equatable {
         public let context: MealsCaptureContext
         public var phase: MealsListPhase = .idle
         public var transientError: String?
         public var quickAddState: MealQuickAddState = .idle
+        public var searchText = ""
+        public var pendingDelete: DeletePhase?
+        public var deleteError: String?
 
         var pendingLoadID: UUID?
         var activeSubmissionRequestID: UUID?
@@ -57,9 +73,27 @@ public struct MealList {
             phase.meals
         }
 
+        public var filteredMeals: [Meal] {
+            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { return meals }
+            return meals.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        }
+
         public var isEmpty: Bool {
             guard case let .loaded(meals) = phase else { return false }
             return meals.isEmpty
+        }
+
+        public var isConfirmingDelete: Bool {
+            if case .confirming = pendingDelete {
+                true
+            } else {
+                false
+            }
+        }
+
+        public var deleteErrorMessage: String? {
+            deleteError
         }
 
         public var quickAddMessage: String? {
@@ -74,12 +108,28 @@ public struct MealList {
             pendingDeliveryRequestID != nil
         }
 
+        public var isQuickAddInFlight: Bool {
+            if case .submitting = quickAddState {
+                true
+            } else {
+                false
+            }
+        }
+
         public var isWriteInFlight: Bool {
             if hasPendingMutationDelivery {
                 return true
             }
             if case .submitting = quickAddState {
                 return true
+            }
+            if let pendingDelete {
+                switch pendingDelete {
+                case .deleting, .delivering:
+                    return true
+                case .confirming:
+                    break
+                }
             }
             return false
         }
@@ -105,7 +155,7 @@ public struct MealList {
         }
     }
 
-    public enum Action: Sendable {
+    public enum Action: Equatable, Sendable {
         case onAppear
         case loadIfNeeded
         case load
@@ -115,8 +165,15 @@ public struct MealList {
         case loadUnauthorized(context: MealsRequestContext)
         case loadCancelled(context: MealsRequestContext)
         case dismissTransientError
+        case searchChanged(String)
         case openMeal(Meal)
         case createMeal
+        case editMeal(Meal)
+        case deleteRequested(mealID: String)
+        case cancelDelete
+        case confirmDelete
+        case deleteCompleted(context: MealsRequestContext, outcome: DeleteOutcome)
+        case clearDeleteError
         case quickAdd(mealID: String, portion: NutritionQuantity?)
         case quickAddSubmitted(mealID: String, payload: MealsLoggedPayload)
         case dismissQuickAddMessage
@@ -127,6 +184,7 @@ public struct MealList {
         case openDetail(mealID: String, context: LibraryLogContext, generation: UInt64, presentationID: UUID)
         case openEditor(id: String, name: String, context: LibraryLogContext, generation: UInt64, presentationID: UUID)
         case logged(MealsLoggedPayload)
+        case deleted(mealID: String, generation: UInt64, presentationID: UUID)
         case sessionExpired(generation: UInt64, presentationID: UUID)
     }
 
@@ -139,10 +197,12 @@ public struct MealList {
         Reduce { state, action in
             switch action {
             case .onAppear, .loadIfNeeded:
+                guard state.pendingDelete == nil else { return .none }
                 guard case .idle = state.phase else { return .none }
                 return .send(.load)
 
             case .load:
+                guard state.pendingDelete == nil else { return .none }
                 let hadContent = !state.meals.isEmpty
                 state.phase = hadContent ? .refreshing(previous: state.meals) : .loading
                 state.transientError = nil
@@ -160,6 +220,7 @@ public struct MealList {
                 }
 
             case .refresh:
+                guard state.pendingDelete == nil else { return .none }
                 return .send(.load)
 
             case let .mealsReceived(request, meals):
@@ -208,7 +269,93 @@ public struct MealList {
                 state.transientError = nil
                 return .none
 
+            case let .searchChanged(text):
+                state.searchText = text
+                return .none
+
+            case let .deleteRequested(mealID):
+                guard state.pendingDelete == nil,
+                      state.activeSubmissionRequestID == nil,
+                      state.pendingDeliveryRequestID == nil,
+                      !state.isQuickAddInFlight,
+                      state.meals.contains(where: { $0.id == mealID }) else { return .none }
+                state.deleteError = nil
+                state.pendingDelete = .confirming(mealID: mealID)
+                return .none
+
+            case .cancelDelete:
+                guard case .confirming = state.pendingDelete else { return .none }
+                state.pendingDelete = nil
+                return .none
+
+            case .confirmDelete:
+                guard case let .confirming(mealID) = state.pendingDelete else { return .none }
+                // A GET already in flight can no longer describe the
+                // post-delete list; reject its completion before the DELETE
+                // result arrives.
+                state.pendingLoadID = nil
+                if case let .refreshing(previous) = state.phase {
+                    state.phase = .loaded(previous)
+                }
+                let requestID = uuid()
+                state.pendingDelete = .deleting(mealID: mealID, requestID: requestID)
+                let request = state.context.requestContext(requestID: requestID)
+                let client = client
+                return .run { send in
+                    do {
+                        try await client.deleteMeal(mealID, request)
+                        guard await Self.isCurrent(request, client: client) else { return }
+                        await send(.deleteCompleted(context: request, outcome: .success))
+                    } catch {
+                        guard await Self.isCurrent(request, client: client) else { return }
+                        if isUnauthorizedMealError(error) {
+                            await send(.deleteCompleted(context: request, outcome: .unauthorized))
+                        } else if let mealError = error as? MealServiceError,
+                                  case .notFound = mealError
+                        {
+                            await send(.deleteCompleted(context: request, outcome: .notFound))
+                        } else {
+                            let message = mealServiceMessage(error)
+                            await send(.deleteCompleted(
+                                context: request,
+                                outcome: .failed(message.isEmpty
+                                    ? String(localized: "meals.list.delete.failed")
+                                    : message),
+                            ))
+                        }
+                    }
+                }
+
+            case let .deleteCompleted(context, outcome):
+                guard case let .deleting(mealID, requestID) = state.pendingDelete,
+                      context.requestID == requestID,
+                      Self.isAuthorized(state, request: context) else { return .none }
+                switch outcome {
+                case .success, .notFound:
+                    state.pendingDelete = .delivering(mealID: mealID, requestID: requestID)
+                    return .send(.delegate(.deleted(
+                        mealID: mealID,
+                        generation: state.context.generation,
+                        presentationID: state.context.id,
+                    )))
+                case .unauthorized:
+                    state.pendingDelete = nil
+                    return .send(.delegate(.sessionExpired(
+                        generation: state.context.generation,
+                        presentationID: state.context.id,
+                    )))
+                case let .failed(message):
+                    state.pendingDelete = nil
+                    state.deleteError = message
+                    return .none
+                }
+
+            case .clearDeleteError:
+                state.deleteError = nil
+                return .none
+
             case let .openMeal(meal):
+                guard state.pendingDelete == nil else { return .none }
                 return .send(.delegate(.openDetail(
                     mealID: meal.id,
                     context: state.context.loggingContext(),
@@ -217,6 +364,7 @@ public struct MealList {
                 )))
 
             case .createMeal:
+                guard state.pendingDelete == nil else { return .none }
                 return .send(.delegate(.openEditor(
                     id: "",
                     name: "",
@@ -225,8 +373,19 @@ public struct MealList {
                     presentationID: state.context.id,
                 )))
 
+            case let .editMeal(meal):
+                guard state.pendingDelete == nil else { return .none }
+                return .send(.delegate(.openEditor(
+                    id: meal.id,
+                    name: meal.name,
+                    context: state.context.loggingContext(),
+                    generation: state.context.generation,
+                    presentationID: state.context.id,
+                )))
+
             case let .quickAdd(mealID, portion):
-                guard state.context.allowsLogging,
+                guard state.pendingDelete == nil,
+                      state.context.allowsLogging,
                       case .idle = state.quickAddState,
                       let meal = state.meals.first(where: { $0.id == mealID }),
                       !meal.isDegraded else { return .none }
@@ -304,10 +463,27 @@ public struct MealList {
                 return .none
 
             case let .delegate(delegate):
-                if case let .logged(payload) = delegate,
-                   state.pendingDeliveryRequestID == payload.requestID
-                {
-                    state.pendingDeliveryRequestID = nil
+                switch delegate {
+                case let .logged(payload):
+                    if state.pendingDeliveryRequestID == payload.requestID {
+                        state.pendingDeliveryRequestID = nil
+                    }
+                case let .deleted(mealID, generation, presentationID):
+                    guard case let .delivering(deliveringID, _) = state.pendingDelete,
+                          deliveringID == mealID,
+                          generation == state.context.generation,
+                          presentationID == state.context.id else { return .none }
+                    state.pendingDelete = nil
+                    switch state.phase {
+                    case let .loaded(meals):
+                        state.phase = .loaded(meals.filter { $0.id != mealID })
+                    case let .refreshing(previous):
+                        state.phase = .refreshing(previous: previous.filter { $0.id != mealID })
+                    case .idle, .loading, .failed:
+                        break
+                    }
+                default:
+                    break
                 }
                 return .none
             }
@@ -402,12 +578,42 @@ public extension MealList {
                     if meals.isEmpty {
                         emptyView
                     } else {
-                        mealList(meals)
+                        mealList(store.filteredMeals)
                     }
                 }
             }
             .navigationTitle(String(localized: "meals.list.title"))
             .navigationBarTitleDisplayMode(.large)
+            .searchable(
+                text: Binding(
+                    get: { store.searchText },
+                    set: { store.send(.searchChanged($0)) },
+                ),
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: Text(String(localized: "meals.list.search.placeholder")),
+            )
+            .alert(
+                String(localized: "meals.detail.delete.confirmTitle"),
+                isPresented: Binding(
+                    get: { store.isConfirmingDelete },
+                    set: {
+                        if !$0 {
+                            store.send(.cancelDelete)
+                        }
+                    },
+                ),
+            ) {
+                Button(String(localized: "meals.detail.delete.confirmAction"), role: .destructive) {
+                    store.send(.confirmDelete)
+                }
+                .accessibilityIdentifier("meals.list.delete.confirm.action")
+                Button(String(localized: "diary.common.cancel"), role: .cancel) {
+                    store.send(.cancelDelete)
+                }
+                .accessibilityIdentifier("meals.list.delete.confirm.cancel")
+            } message: {
+                Text(String(localized: "meals.detail.delete.confirmMessage"))
+            }
             .toolbar {
                 if showsAddButton {
                     ToolbarItem(placement: .primaryAction) {
@@ -427,19 +633,43 @@ public extension MealList {
             .task { store.send(.onAppear) }
         }
 
-        private var emptyView: some View {
-            ContentState(kind: .empty(
-                title: String(localized: "meals.list.empty.title"),
-                message: String(localized: "meals.list.empty.message"),
-                systemImage: "fork.knife",
-                action: UiAction(
-                    String(localized: "meals.list.add"),
-                    identifier: "meals.list.empty.add",
-                    prominence: .prominent,
-                    isDisabled: isQuickAddInFlight,
-                ) { store.send(.createMeal) },
-            ))
-            .accessibilityIdentifier("meals.list.empty")
+        var emptyView: some View {
+            VStack(spacing: 16) {
+                deleteErrorNotice
+                    .padding(.horizontal)
+                ContentState(kind: .empty(
+                    title: String(localized: "meals.list.empty.title"),
+                    message: String(localized: "meals.list.empty.message"),
+                    systemImage: "fork.knife",
+                    action: UiAction(
+                        String(localized: "meals.list.add"),
+                        identifier: "meals.list.empty.add",
+                        prominence: .prominent,
+                        isDisabled: isQuickAddInFlight,
+                    ) { store.send(.createMeal) },
+                ))
+                .accessibilityIdentifier("meals.list.empty")
+            }
+        }
+
+        @ViewBuilder
+        private var deleteErrorNotice: some View {
+            if let deleteNotice {
+                deleteNotice
+                    .accessibilityIdentifier("meals.list.delete.error")
+            }
+        }
+
+        var deleteNotice: Notice? {
+            store.deleteError.map { message in
+                Notice(
+                    message: message,
+                    tone: .error,
+                    dismiss: UiAction(String(localized: "meals.common.dismiss")) {
+                        store.send(.clearDeleteError)
+                    },
+                )
+            }
         }
 
         private func failedView(_ message: String) -> some View {
@@ -498,9 +728,28 @@ public extension MealList {
                     }
                 }
 
+                if store.deleteError != nil {
+                    Section {
+                        deleteErrorNotice
+                    }
+                }
+
                 Section {
-                    ForEach(meals) { meal in
-                        mealRow(meal)
+                    if meals.isEmpty {
+                        ContentState(
+                            kind: .empty(
+                                title: String(localized: "meals.list.search.empty"),
+                                message: nil,
+                                systemImage: "magnifyingglass",
+                                action: nil,
+                            ),
+                            placement: .row,
+                        )
+                        .accessibilityIdentifier("meals.list.search.empty")
+                    } else {
+                        ForEach(meals) { meal in
+                            mealRow(meal)
+                        }
                     }
                 }
             }
@@ -561,15 +810,19 @@ public extension MealList {
                     Button {
                         store.send(.quickAdd(mealID: meal.id, portion: nil))
                     } label: {
-                        if case let .submitting(mealID) = store.quickAddState,
-                           mealID == meal.id
-                        {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "plus.circle")
-                                .font(.title3)
+                        Group {
+                            if case let .submitting(mealID) = store.quickAddState,
+                               mealID == meal.id
+                            {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "plus.circle")
+                                    .font(.title3)
+                            }
                         }
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(
@@ -580,6 +833,27 @@ public extension MealList {
                 }
             }
             .padding(.vertical, 2)
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) {
+                    store.send(.deleteRequested(mealID: meal.id))
+                } label: {
+                    Label(
+                        String(localized: "meals.detail.delete"),
+                        systemImage: "trash",
+                    )
+                }
+                .accessibilityIdentifier("meals.list.row.\(meal.id).delete")
+
+                Button {
+                    store.send(.editMeal(meal))
+                } label: {
+                    Label(
+                        String(localized: "meals.list.edit"),
+                        systemImage: "pencil",
+                    )
+                }
+                .accessibilityIdentifier("meals.list.row.\(meal.id).edit")
+            }
         }
 
         private func rowDetails(_ meal: Meal) -> String? {

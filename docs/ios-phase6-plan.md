@@ -221,6 +221,15 @@ Files: `scripts/test_design_system.py` (+ its rules), `docs/ios-design.md`,
   library metadata, 401 relogin, API keys, new root/sign-out journey) and the
   new journey on iPad Air 1/1. On iOS 26 the anchored sign-out dialog shows
   no Cancel button on iPhone; it is dismissed by tapping outside.
-- [ ] Step 2
+- [x] Step 2. Foods swipe Delete and Meals search + swipe Edit/Delete, all
+  reducer-owned with a `delivering` latch; confirm invalidates in-flight
+  loads; delete errors persist through refresh; quick-add and delete exclude
+  each other; fixture delete-attempt counters. Implemented on the fallback
+  model, reviewed on `sol` (5 findings fixed). Verified: 339 unit tests,
+  0 warnings, SwiftFormat 0/171, SwiftLint 0, 110 script + 53 fixture tests;
+  UI on iPhone 13 mini 4/4 (new swipe/search journey, meal recipe CRUD,
+  Meals segment, custom-food CRUD) and the new journey on iPad Air 1/1.
+  iOS 26 note: the drawer search shows Close on iPhone; on iPad the search
+  bar keeps focus after the keyboard hides until the next touch.
 - [ ] Step 3
 - [ ] Step 4

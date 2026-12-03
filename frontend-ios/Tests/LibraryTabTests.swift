@@ -43,10 +43,14 @@ final class LibraryTabTests: XCTestCase {
         state.library.searchText = "oats"
         state.meals.path.append(.detail(MealShow.State(context: state.meals.context, mealID: "meal-1")))
         let store = makeStore(initialState: state)
+        await store.send(.meals(.list(.searchChanged("porridge")))) {
+            $0.meals.list.searchText = "porridge"
+        }
         await store.send(.segmentChanged(.meals)) {
             $0.segment = .meals
         }
         XCTAssertEqual(store.state.library.foods, [food])
+        XCTAssertEqual(store.state.meals.list.searchText, "porridge")
         XCTAssertEqual(store.state.meals.path.count, 1)
         let mealDetail = store.state.meals.path[0]
         await store.send(.segmentChanged(.foods)) {
@@ -54,6 +58,7 @@ final class LibraryTabTests: XCTestCase {
         }
         XCTAssertEqual(store.state.library.foods, [food])
         XCTAssertEqual(store.state.library.searchText, "oats")
+        XCTAssertEqual(store.state.meals.list.searchText, "porridge")
         XCTAssertEqual(store.state.meals.path[0], mealDetail)
     }
 

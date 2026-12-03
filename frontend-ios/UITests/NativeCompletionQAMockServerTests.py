@@ -371,7 +371,68 @@ class MockContractTests(unittest.TestCase):
         state = self.request("GET", "/__qa/state")[1]
         self.assertEqual(state["custom_food_create_count"], 1)
         self.assertEqual(state["custom_food_delete_count"], 1)
+        self.assertEqual(state["custom_food_delete_attempts"], 1)
         self.assertEqual(state["custom_food_count"], 0)
+        goal = self.request("GET", "/api/goal")[1]
+        self.assertEqual(state["goal"], goal)
+        self.assertEqual(
+            state["preferences"], self.request("GET", "/api/diary-preferences")[1]
+        )
+
+    def create_custom_food(self, name: str = "Attempt Counter Food") -> str:
+        status, payload, _ = self.request(
+            "POST",
+            "/api/foods/custom",
+            {
+                "name": name,
+                "nutrients": [
+                    {"code": "ENERGY_KCAL", "amount_per_100g": 100},
+                    {"code": "PROTEIN_G", "amount_per_100g": 10},
+                    {"code": "CARBS_G", "amount_per_100g": 20},
+                    {"code": "FAT_G", "amount_per_100g": 5},
+                ],
+            },
+        )
+        self.assertEqual(status, 201)
+        return payload["id"]
+
+    def test_custom_food_delete_attempts_count_success_missing_and_reset(self) -> None:
+        food_id = self.create_custom_food("Attempts Custom Food")
+        state = self.state()
+        self.assertEqual(state["custom_food_delete_attempts"], 0)
+        self.assertEqual(state["custom_food_delete_count"], 0)
+
+        status, _, _ = self.request("DELETE", f"/api/foods/custom/{food_id}")
+        self.assertEqual(status, 204)
+        state = self.state()
+        self.assertEqual(state["custom_food_delete_attempts"], 1)
+        self.assertEqual(state["custom_food_delete_count"], 1)
+        self.assertEqual(state["custom_food_count"], 0)
+
+        status, _, _ = self.request("DELETE", f"/api/foods/custom/{food_id}")
+        self.assertEqual(status, 404)
+        state = self.state()
+        self.assertEqual(state["custom_food_delete_attempts"], 2)
+        self.assertEqual(state["custom_food_delete_count"], 1)
+        self.assertEqual(state["custom_food_count"], 0)
+
+        status, _, _ = self.request(
+            "DELETE", "/api/foods/custom/missing-custom-food"
+        )
+        self.assertEqual(status, 404)
+        state = self.state()
+        self.assertEqual(state["custom_food_delete_attempts"], 3)
+        self.assertEqual(state["custom_food_delete_count"], 1)
+        self.assertEqual(state["meal_delete_attempts"], 0)
+
+        reset = self.request("POST", "/__qa/reset", {"today": "2026-11-19"})
+        self.assertEqual(reset[0], 200)
+        state = self.state()
+        self.assertEqual(state["custom_food_delete_attempts"], 0)
+        self.assertEqual(state["custom_food_delete_count"], 0)
+        self.assertEqual(state["custom_food_count"], 0)
+        self.assertEqual(state["meal_delete_attempts"], 0)
+        self.assertEqual(state["meal_delete_count"], 0)
 
     def test_assistant_status_and_multipart_drafts_are_purpose_exact(self) -> None:
         status, payload, _ = self.request(
@@ -504,8 +565,79 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(state["meal_create_count"], 1)
         self.assertEqual(state["meal_update_count"], 1)
         self.assertEqual(state["meal_delete_count"], 1)
+        self.assertEqual(state["meal_delete_attempts"], 1)
         self.assertEqual(state["meal_count"], 1)
         self.assertNotIn(meal_id, [row["id"] for row in state["meals"]])
+
+    def test_meal_delete_attempts_count_success_missing_and_reset(self) -> None:
+        state = self.state()
+        self.assertEqual(state["meal_delete_attempts"], 0)
+        self.assertEqual(state["meal_delete_count"], 0)
+
+        status, _, _ = self.request("DELETE", "/api/meals/qa-meal-1")
+        self.assertEqual(status, 204)
+        state = self.state()
+        self.assertEqual(state["meal_delete_attempts"], 1)
+        self.assertEqual(state["meal_delete_count"], 1)
+        self.assertEqual(state["meal_count"], 0)
+
+        status, _, _ = self.request("DELETE", "/api/meals/qa-meal-1")
+        self.assertEqual(status, 404)
+        state = self.state()
+        self.assertEqual(state["meal_delete_attempts"], 2)
+        self.assertEqual(state["meal_delete_count"], 1)
+
+        status, _, _ = self.request("DELETE", "/api/meals/missing-meal")
+        self.assertEqual(status, 404)
+        state = self.state()
+        self.assertEqual(state["meal_delete_attempts"], 3)
+        self.assertEqual(state["meal_delete_count"], 1)
+        self.assertEqual(state["custom_food_delete_attempts"], 0)
+
+        reset = self.request("POST", "/__qa/reset", {"today": "2026-11-19"})
+        self.assertEqual(reset[0], 200)
+        state = self.state()
+        self.assertEqual(state["meal_delete_attempts"], 0)
+        self.assertEqual(state["meal_delete_count"], 0)
+        self.assertEqual([row["id"] for row in state["meals"]], ["qa-meal-1"])
+        self.assertEqual(state["custom_food_delete_attempts"], 0)
+
+    def test_unauthorized_delete_keeps_domain_and_authenticated_attempt_counters_unchanged(
+        self,
+    ) -> None:
+        food_id = self.create_custom_food("Unauthorized Attempts Food")
+        self.cookie = ""
+
+        status, _, _ = self.request("DELETE", f"/api/foods/custom/{food_id}")
+        self.assertEqual(status, 401)
+        status, _, _ = self.request("DELETE", "/api/meals/qa-meal-1")
+        self.assertEqual(status, 401)
+        state = self.state()
+        self.assertEqual(state["custom_food_delete_attempts"], 0)
+        self.assertEqual(state["meal_delete_attempts"], 0)
+        self.assertEqual(state["custom_food_delete_count"], 0)
+        self.assertEqual(state["meal_delete_count"], 0)
+        self.assertEqual(state["custom_food_count"], 1)
+        self.assertEqual(state["meal_count"], 1)
+
+        self.login()
+        status, _, _ = self.request("DELETE", f"/api/foods/custom/{food_id}")
+        self.assertEqual(status, 204)
+        status, _, _ = self.request("DELETE", "/api/meals/qa-meal-1")
+        self.assertEqual(status, 204)
+        state = self.state()
+        self.assertEqual(state["custom_food_delete_attempts"], 1)
+        self.assertEqual(state["meal_delete_attempts"], 1)
+        self.assertEqual(state["custom_food_delete_count"], 1)
+        self.assertEqual(state["meal_delete_count"], 1)
+
+        status, _, _ = self.request("DELETE", "/api/auth/api-keys/qa-api-key-1")
+        self.assertEqual(status, 204)
+        status, _, _ = self.request("DELETE", "/api/logs/hist-log-001")
+        self.assertEqual(status, 204)
+        state = self.state()
+        self.assertEqual(state["custom_food_delete_attempts"], 1)
+        self.assertEqual(state["meal_delete_attempts"], 1)
 
     def test_normal_log_create_batch_and_ad_hoc_are_unkeyed(self) -> None:
         log_body = {

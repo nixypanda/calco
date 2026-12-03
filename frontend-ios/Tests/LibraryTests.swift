@@ -241,6 +241,497 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(store.state.loadRequestID, UUID(0))
     }
 
+    func testListDeleteCancelThenConfirmRemovesOnce() async {
+        let almond = LibraryTestFixtures.food(id: "a", name: "Almonds")
+        let rice = LibraryTestFixtures.food(id: "b", name: "Rice")
+        let requestContext = RequestContext(
+            accountID: accountID, generation: generation, presentationID: presentationID,
+        )
+
+        for notFound in [false, true] {
+            let deleteCalls = LockIsolated(0)
+            let client = Library.Client(
+                list: { _ in [almond, rice] },
+                customFood: { _, id in id == almond.id ? almond : rice },
+                delete: { _, _ in
+                    deleteCalls.withValue { $0 += 1 }
+                    if notFound {
+                        throw CustomFoodServiceError.notFound("gone")
+                    }
+                },
+            )
+            let store = makeStore(client: client)
+
+            await load(store, requestID: UUID(0))
+            await receiveLoad(
+                store, requestID: UUID(0),
+                foods: [almond, rice], sortedFoods: [almond, rice],
+            )
+            await store.send(.searchChanged("alm")) {
+                $0.searchText = "alm"
+            }
+            await store.send(.deleteRequested(id: "a")) {
+                $0.deleteError = nil
+                $0.listDelete = .confirming(id: "a")
+            }
+            await store.send(.cancelListDelete) {
+                $0.listDelete = nil
+            }
+            XCTAssertEqual(deleteCalls.value, 0)
+            XCTAssertEqual(store.state.foods.map(\.id), ["a", "b"])
+            XCTAssertEqual(store.state.filteredFoods.map(\.id), ["a"])
+
+            await store.send(.deleteRequested(id: "a")) {
+                $0.deleteError = nil
+                $0.listDelete = .confirming(id: "a")
+            }
+            await store.send(.confirmListDelete) {
+                $0.loadRequestID = nil
+                $0.listDelete = .deleting(id: "a", requestID: UUID(1))
+            }
+
+            let result: Result<LibraryDeleteSucceeded, LibraryFailure> = notFound
+                ? .failure(.notFound("gone"))
+                : .success(LibraryDeleteSucceeded())
+            await store.receive(.listDeleteCompleted(
+                requestID: UUID(1), context: requestContext, result: result,
+            )) {
+                $0.listDelete = .delivering(id: "a")
+            }
+            XCTAssertEqual(store.state.foods.map(\.id), ["a", "b"],
+                           "The row must remain until the delivery delegate is processed.")
+            await store.receive(.delegate(.deleted(id: "a", generation: generation))) {
+                $0.listDelete = nil
+                $0.foods = [rice]
+            }
+            await store.send(.confirmListDelete)
+            XCTAssertEqual(deleteCalls.value, 1)
+            XCTAssertEqual(store.state.filteredFoods.map(\.id), [],
+                           "The search query must survive the list deletion.")
+            XCTAssertEqual(store.state.foods.map(\.id), ["b"])
+
+            await store.send(.listDeleteCompleted(
+                requestID: UUID(1), context: requestContext, result: result,
+            ))
+            XCTAssertEqual(store.state.foods.map(\.id), ["b"])
+            XCTAssertNil(store.state.listDelete)
+        }
+    }
+
+    func testListDeleteRejectsStaleCompletionsAndConcurrentRequests() async {
+        let almond = LibraryTestFixtures.food(id: "a", name: "Almonds")
+        let rice = LibraryTestFixtures.food(id: "b", name: "Rice")
+        let requestContext = RequestContext(
+            accountID: accountID, generation: generation, presentationID: presentationID,
+        )
+        let gate = LibraryDeleteGate()
+        let deleteCalls = LockIsolated(0)
+        let client = Library.Client(
+            list: { _ in [almond, rice] },
+            customFood: { _, id in id == almond.id ? almond : rice },
+            delete: { _, _ in
+                deleteCalls.withValue { $0 += 1 }
+                await gate.markEntered()
+                await gate.wait()
+            },
+        )
+        let store = makeStore(client: client)
+        await load(store, requestID: UUID(0))
+        await receiveLoad(
+            store, requestID: UUID(0),
+            foods: [almond, rice], sortedFoods: [almond, rice],
+        )
+
+        await store.send(.deleteRequested(id: "a")) {
+            $0.deleteError = nil
+            $0.listDelete = .confirming(id: "a")
+        }
+        await store.send(.deleteRequested(id: "b"))
+        await store.send(.load)
+        await store.send(.refresh)
+        await store.send(.openDetail(id: "b"))
+        await store.send(.openCustomFoodEditor)
+        await store.send(.openCreation(entry: .editor))
+        XCTAssertNil(store.state.detail)
+        XCTAssertEqual(store.state.listDelete, .confirming(id: "a"))
+
+        await store.send(.confirmListDelete) {
+            $0.loadRequestID = nil
+            $0.listDelete = .deleting(id: "a", requestID: UUID(1))
+        }
+        await gate.entered()
+        await store.send(.confirmListDelete)
+        await store.send(.deleteRequested(id: "b"))
+        await store.send(.load)
+        await store.send(.refresh)
+        await store.send(.openDetail(id: "b"))
+        await store.send(.openCustomFoodEditor)
+        await store.send(.openCreation(entry: .editor))
+        XCTAssertNil(store.state.detail)
+
+        await store.send(.loadCompleted(
+            requestID: UUID(0), context: requestContext,
+            result: .success([rice]),
+        ))
+        await store.send(.listDeleteCompleted(
+            requestID: UUID(0), context: requestContext,
+            result: .success(LibraryDeleteSucceeded()),
+        ))
+        await store.send(.listDeleteCompleted(
+            requestID: UUID(0), context: requestContext,
+            result: .failure(.unauthorized),
+        ))
+        let staleContexts = [
+            RequestContext(accountID: "other", generation: generation, presentationID: presentationID),
+            RequestContext(accountID: accountID, generation: generation + 1, presentationID: presentationID),
+            RequestContext(accountID: accountID, generation: generation, presentationID: UUID(9)),
+        ]
+        for context in staleContexts {
+            await store.send(.listDeleteCompleted(
+                requestID: UUID(1), context: context,
+                result: .success(LibraryDeleteSucceeded()),
+            ))
+            await store.send(.listDeleteCompleted(
+                requestID: UUID(1), context: context,
+                result: .failure(.unauthorized),
+            ))
+        }
+        XCTAssertEqual(store.state.foods.map(\.id), ["a", "b"])
+        XCTAssertEqual(store.state.listDelete, .deleting(id: "a", requestID: UUID(1)))
+
+        await gate.release()
+        await store.receive(.listDeleteCompleted(
+            requestID: UUID(1), context: requestContext,
+            result: .success(LibraryDeleteSucceeded()),
+        )) {
+            $0.listDelete = .delivering(id: "a")
+        }
+        XCTAssertEqual(store.state.foods.map(\.id), ["a", "b"])
+        await store.receive(.delegate(.deleted(id: "a", generation: generation))) {
+            $0.listDelete = nil
+            $0.foods = [rice]
+        }
+        XCTAssertEqual(deleteCalls.value, 1)
+        XCTAssertNil(store.state.listDelete)
+    }
+
+    func testListDeleteUnauthorizedAndFailureNeverRemoveRows() async {
+        let food = LibraryTestFixtures.food(id: "a", name: "Almonds")
+        let requestContext = RequestContext(
+            accountID: accountID, generation: generation, presentationID: presentationID,
+        )
+        let rateLimitedMessage = LibraryFailure.rateLimited(1).message
+        let failures: [(CustomFoodServiceError, LibraryFailure, String?)] = [
+            (.unauthorized, .unauthorized, nil),
+            (.failed("offline"), .failed("offline"), "offline"),
+            (.conflict("stale"), .conflict("stale"), "stale"),
+            (.rateLimited(retryAfterSeconds: 1), .rateLimited(1), rateLimitedMessage),
+        ]
+
+        for (index, entry) in failures.enumerated() {
+            let (error, failure, expectedError) = entry
+            let deleteCalls = LockIsolated(0)
+            let client = Library.Client(
+                list: { _ in [food] },
+                customFood: { _, _ in food },
+                delete: { _, _ in
+                    deleteCalls.withValue { $0 += 1 }
+                    throw error
+                },
+            )
+            let store = makeStore(client: client)
+            await load(store, requestID: UUID(0))
+            await receiveLoad(store, requestID: UUID(0), foods: [food], sortedFoods: [food])
+            await store.send(.deleteRequested(id: "a")) {
+                $0.deleteError = nil
+                $0.listDelete = .confirming(id: "a")
+            }
+            await store.send(.confirmListDelete) {
+                $0.loadRequestID = nil
+                $0.listDelete = .deleting(id: "a", requestID: UUID(1))
+            }
+            await store.receive(.listDeleteCompleted(
+                requestID: UUID(1), context: requestContext,
+                result: .failure(failure),
+            )) {
+                $0.listDelete = nil
+                if let expectedError {
+                    $0.deleteError = expectedError
+                }
+            }
+            XCTAssertEqual(store.state.foods.map(\.id), ["a"])
+            XCTAssertEqual(deleteCalls.value, 1)
+
+            if case .unauthorized = failure {
+                XCTAssertNil(store.state.deleteError)
+                await store.receive(.delegate(.sessionExpired(generation: generation)))
+            } else {
+                XCTAssertEqual(store.state.deleteError, expectedError)
+                await store.send(.refresh) {
+                    $0.loadRequestID = UUID(2)
+                    $0.refreshError = nil
+                }
+                await store.receive(.loadCompleted(
+                    requestID: UUID(2), context: requestContext,
+                    result: .success([food]),
+                ))
+                XCTAssertEqual(store.state.deleteError, expectedError,
+                               "A successful refresh must not clear the delete error.")
+                if index % 2 == 1 {
+                    await store.send(.clearListDeleteError) {
+                        $0.deleteError = nil
+                    }
+                } else {
+                    await store.send(.deleteRequested(id: "a")) {
+                        $0.deleteError = nil
+                        $0.listDelete = .confirming(id: "a")
+                    }
+                    await store.send(.cancelListDelete) {
+                        $0.listDelete = nil
+                    }
+                }
+            }
+            XCTAssertEqual(deleteCalls.value, 1, "A failure must not retry the DELETE.")
+        }
+    }
+
+    func testListDeleteUncertainRefreshesWithoutRepeatingDelete() async {
+        let food = LibraryTestFixtures.food(id: "a", name: "Almonds")
+        let requestContext = RequestContext(
+            accountID: accountID, generation: generation, presentationID: presentationID,
+        )
+        let uncertainMessage = String(localized: "library.delete.uncertain")
+
+        for authoritativeContainsFood in [true, false] {
+            let refreshGate = LibraryDeleteGate()
+            let listCalls = LockIsolated(0)
+            let deleteCalls = LockIsolated(0)
+            let client = Library.Client(
+                list: { _ in
+                    let call = listCalls.withValue { $0 += 1; return $0 }
+                    if call == 1 {
+                        return [food]
+                    }
+                    if call == 2 {
+                        await refreshGate.markEntered()
+                        await refreshGate.wait()
+                    }
+                    return authoritativeContainsFood ? [food] : []
+                },
+                customFood: { _, _ in food },
+                delete: { _, _ in
+                    deleteCalls.withValue { $0 += 1 }
+                    throw CustomFoodServiceError.uncertain("unknown")
+                },
+            )
+            let store = makeStore(client: client)
+            await load(store, requestID: UUID(0))
+            await receiveLoad(store, requestID: UUID(0), foods: [food], sortedFoods: [food])
+            await store.send(.deleteRequested(id: "a")) {
+                $0.deleteError = nil
+                $0.listDelete = .confirming(id: "a")
+            }
+            await store.send(.confirmListDelete) {
+                $0.loadRequestID = nil
+                $0.listDelete = .deleting(id: "a", requestID: UUID(1))
+            }
+            await store.receive(.listDeleteCompleted(
+                requestID: UUID(1), context: requestContext,
+                result: .failure(.uncertain("unknown")),
+            )) {
+                $0.listDelete = nil
+                $0.deleteError = uncertainMessage
+            }
+            await store.receive(.refresh) {
+                $0.loadRequestID = UUID(2)
+                $0.refreshError = nil
+            }
+            await refreshGate.entered()
+            XCTAssertEqual(store.state.deleteError, uncertainMessage)
+            XCTAssertEqual(store.state.foods, [food])
+            XCTAssertEqual(deleteCalls.value, 1)
+            await refreshGate.release()
+            if authoritativeContainsFood {
+                await store.receive(.loadCompleted(
+                    requestID: UUID(2), context: requestContext,
+                    result: .success([food]),
+                ))
+            } else {
+                await store.receive(.loadCompleted(
+                    requestID: UUID(2), context: requestContext,
+                    result: .success([]),
+                )) {
+                    $0.foods = []
+                }
+            }
+            XCTAssertEqual(store.state.deleteError, uncertainMessage,
+                           "The uncertain notice must survive the authoritative refresh.")
+            XCTAssertEqual(store.state.foods.map(\.id), authoritativeContainsFood ? ["a"] : [])
+            XCTAssertEqual(deleteCalls.value, 1)
+            XCTAssertEqual(listCalls.value, 2)
+
+            await store.send(.refresh) {
+                $0.loadRequestID = UUID(3)
+                $0.refreshError = nil
+                if $0.foods.isEmpty {
+                    $0.phase = .loading
+                }
+            }
+            if authoritativeContainsFood {
+                await store.receive(.loadCompleted(
+                    requestID: UUID(3), context: requestContext,
+                    result: .success([food]),
+                ))
+            } else {
+                await store.receive(.loadCompleted(
+                    requestID: UUID(3), context: requestContext,
+                    result: .success([]),
+                )) {
+                    $0.phase = .loaded
+                }
+            }
+            XCTAssertEqual(store.state.deleteError, uncertainMessage)
+            XCTAssertEqual(listCalls.value, 3)
+            XCTAssertEqual(deleteCalls.value, 1)
+            await store.send(.clearListDeleteError) {
+                $0.deleteError = nil
+            }
+        }
+    }
+
+    func testListDeleteInvalidatesOldLoadsAndLocksThroughDelegateDelivery() async {
+        let almond = LibraryTestFixtures.food(id: "a", name: "Almonds")
+        let rice = LibraryTestFixtures.food(id: "b", name: "Rice")
+        let requestContext = RequestContext(
+            accountID: accountID, generation: generation, presentationID: presentationID,
+        )
+
+        for notFound in [false, true] {
+            let listGate = LibraryDeleteGate()
+            let deleteGate = LibraryDeleteGate()
+            let listCalls = LockIsolated(0)
+            let deleteCalls = LockIsolated(0)
+            let client = Library.Client(
+                list: { _ in
+                    let call = listCalls.withValue { $0 += 1; return $0 }
+                    if call == 2 {
+                        await listGate.markEntered()
+                        await listGate.wait()
+                        return [almond, rice]
+                    }
+                    return call == 1 ? [almond, rice] : [rice]
+                },
+                customFood: { _, id in id == almond.id ? almond : rice },
+                delete: { _, _ in
+                    deleteCalls.withValue { $0 += 1 }
+                    await deleteGate.markEntered()
+                    await deleteGate.wait()
+                    if notFound {
+                        throw CustomFoodServiceError.notFound("gone")
+                    }
+                },
+            )
+            var initialState = Library.State(
+                accountID: accountID, generation: generation, logContext: context,
+                today: date, presentationID: presentationID,
+            )
+            initialState.phase = .loaded
+            initialState.foods = [almond, rice]
+            // The first GET is the pre-delete baseline; the second is held.
+            let mailbox = LockIsolated<Library.Action?>(nil)
+            let store = TestStore(initialState: initialState) {
+                DeliveryMailbox(feature: Library(), mailbox: mailbox) {
+                    if case .delegate(.deleted) = $0 {
+                        true
+                    } else {
+                        false
+                    }
+                }
+            } withDependencies: {
+                $0.libraryClient = client
+                $0.uuid = .incrementing
+            }
+            await store.send(.feature(.load)) {
+                $0.loadRequestID = UUID(0)
+            }
+            await store.receive(\.feature, .loadCompleted(
+                requestID: UUID(0), context: requestContext, result: .success([almond, rice]),
+            ))
+            await store.send(.feature(.refresh)) {
+                $0.loadRequestID = UUID(1)
+                $0.refreshError = nil
+            }
+            await listGate.entered()
+
+            await store.send(.feature(.deleteRequested(id: "a"))) {
+                $0.deleteError = nil
+                $0.listDelete = .confirming(id: "a")
+            }
+            await store.send(.feature(.confirmListDelete)) {
+                $0.loadRequestID = nil
+                $0.listDelete = .deleting(id: "a", requestID: UUID(2))
+            }
+            await deleteGate.entered()
+            await store.send(.feature(.confirmListDelete))
+            XCTAssertNil(store.state.loadRequestID)
+
+            await listGate.release()
+            await store.receive(\.feature, .loadCompleted(
+                requestID: UUID(1), context: requestContext,
+                result: .success([almond, rice]),
+            ))
+            XCTAssertEqual(store.state.foods.map(\.id), ["a", "b"])
+
+            await deleteGate.release()
+            let result: Result<LibraryDeleteSucceeded, LibraryFailure> = notFound
+                ? .failure(.notFound("gone"))
+                : .success(LibraryDeleteSucceeded())
+            await store.receive(\.feature, .listDeleteCompleted(
+                requestID: UUID(2), context: requestContext, result: result,
+            )) {
+                $0.listDelete = .delivering(id: "a")
+            }
+            XCTAssertEqual(store.state.foods.map(\.id), ["a", "b"])
+            await store.receive(\.mailbox, .delegate(.deleted(id: "a", generation: generation)))
+            XCTAssertEqual(mailbox.value, .delegate(.deleted(id: "a", generation: generation)))
+            await store.send(.feature(.loadCompleted(
+                requestID: UUID(1), context: requestContext,
+                result: .success([almond, rice]),
+            )))
+            await store.send(.feature(.load))
+            await store.send(.feature(.refresh))
+            await store.send(.feature(.openDetail(id: "b")))
+            await store.send(.feature(.openCustomFoodEditor))
+            await store.send(.feature(.openCreation(entry: .editor)))
+            await store.send(.feature(.deleteRequested(id: "b")))
+            XCTAssertNil(store.state.detail)
+            XCTAssertEqual(store.state.listDelete, .delivering(id: "a"))
+            XCTAssertEqual(listCalls.value, 2)
+            await store.send(.replay) {
+                $0.listDelete = nil
+                $0.foods = [rice]
+            }
+            XCTAssertEqual(deleteCalls.value, 1)
+
+            await store.send(.feature(.refresh)) {
+                $0.loadRequestID = UUID(3)
+                $0.refreshError = nil
+            }
+            await store.receive(\.feature, .loadCompleted(
+                requestID: UUID(3), context: requestContext,
+                result: .success([rice]),
+            ))
+            await store.send(.feature(.loadCompleted(
+                requestID: UUID(1), context: requestContext,
+                result: .success([almond, rice]),
+            )))
+            XCTAssertEqual(store.state.foods.map(\.id), ["b"])
+            XCTAssertNil(store.state.listDelete)
+            XCTAssertNil(mailbox.value)
+            await store.finish()
+        }
+    }
+
     func testUncertainDeleteConsultsAuthoritativeListBeforeSuccess() async throws {
         let food = LibraryTestFixtures.food(id: "food-x", name: "Oats")
         let listCalls = LockIsolated(0)
@@ -633,5 +1124,42 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(amounts["PROTEIN_G"], Decimal(4))
         XCTAssertEqual(amounts["CARBS_G"], Decimal(10))
         XCTAssertEqual(amounts["FAT_G"], Decimal(2))
+    }
+}
+
+/// Only selected emitted actions enter the mailbox. Replay consumes the exact
+/// captured action in the same running feature; all other effects route normally.
+struct DeliveryMailbox<Feature: Reducer>: Reducer where Feature.Action: Sendable {
+    typealias State = Feature.State
+
+    @CasePathable
+    enum Action: Sendable {
+        case feature(Feature.Action)
+        case mailbox(Feature.Action)
+        case replay
+    }
+
+    let feature: Feature
+    let mailbox: LockIsolated<Feature.Action?>
+    let intercept: @Sendable (Feature.Action) -> Bool
+
+    func reduce(into state: inout State, action: Action) -> Effect<Action> {
+        let featureAction: Feature.Action
+        switch action {
+        case let .mailbox(action):
+            mailbox.setValue(action)
+            return .none
+        case .replay:
+            guard let action = mailbox.withValue({ value in
+                defer { value = nil }
+                return value
+            }) else { return .none }
+            featureAction = action
+        case let .feature(action):
+            featureAction = action
+        }
+        return feature.reduce(into: &state, action: featureAction).map { action in
+            intercept(action) ? .mailbox(action) : .feature(action)
+        }
     }
 }

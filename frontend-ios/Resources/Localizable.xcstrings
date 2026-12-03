@@ -4911,6 +4911,26 @@
         }
       }
     },
+    "meals.list.delete.failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't delete this meal. Try again."
+          }
+        }
+      }
+    },
+    "meals.list.edit" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit"
+          }
+        }
+      }
+    },
     "meals.list.empty.message" : {
       "localizations" : {
         "en" : {
@@ -4977,6 +4997,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Retry"
+          }
+        }
+      }
+    },
+    "meals.list.search.empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No matching meals"
+          }
+        }
+      }
+    },
+    "meals.list.search.placeholder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search meals"
           }
         }
       }
@@ -5679,6 +5719,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Existing diary entries are not changed."
+          }
+        }
+      }
+    },
+    "library.delete.uncertain" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We couldn't confirm the delete. Pull to refresh to check."
           }
         }
       }

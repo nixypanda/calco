@@ -240,6 +240,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let mealCreateCount: Int?
         let mealUpdateCount: Int?
         let mealDeleteCount: Int?
+        let mealDeleteAttempts: Int?
+        let customFoodDeleteAttempts: Int?
         let logsGetAttempts: Int?
         let logsGetInFlight: Int?
         let logsGetHoldArmed: Bool?
@@ -259,6 +261,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             case mealCreateCount = "meal_create_count"
             case mealUpdateCount = "meal_update_count"
             case mealDeleteCount = "meal_delete_count"
+            case mealDeleteAttempts = "meal_delete_attempts"
+            case customFoodDeleteAttempts = "custom_food_delete_attempts"
             case logsGetAttempts = "logs_get_attempts"
             case logsGetInFlight = "logs_get_in_flight"
             case logsGetHoldArmed = "logs_get_hold_armed"
@@ -298,6 +302,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let mealCreateCount: Int?
         let mealUpdateCount: Int?
         let mealDeleteCount: Int?
+        let mealDeleteAttempts: Int?
+        let customFoodDeleteAttempts: Int?
         let logsGetAttempts: Int?
         let logsGetInFlight: Int?
         let logsGetHoldArmed: Bool?
@@ -3094,7 +3100,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// Library row on some layouts; prefer leaf buttons so a single saved food
     /// is not counted twice.
     private func libraryFoodRows() -> [XCUIElement] {
-        let predicate = NSPredicate(format: "identifier BEGINSWITH %@", "library.row.")
+        let predicate = NSPredicate(
+            format: "identifier BEGINSWITH %@ AND NOT identifier ENDSWITH %@",
+            "library.row.", ".delete",
+        )
         let candidates = app.buttons.matching(predicate)
             .allElementsBoundByIndex.filter { element in
                 element.exists && element.frame.width > 0 && element.frame.height > 0
@@ -3346,7 +3355,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         var canonicalObject = object
         for key in ["logs_get_attempts", "logs_get_in_flight",
                     "logs_get_hold_armed", "logs_get_commits", "log_delete_attempts",
-                    "log_put_attempts", "fail_log_put_once", "log_put_fail_once_armed"]
+                    "log_put_attempts", "fail_log_put_once", "log_put_fail_once_armed",
+                    "custom_food_delete_attempts", "meal_delete_attempts"]
         {
             canonicalObject.removeValue(forKey: key)
         }
@@ -3377,6 +3387,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             mealCreateCount: payload?.mealCreateCount,
             mealUpdateCount: payload?.mealUpdateCount,
             mealDeleteCount: payload?.mealDeleteCount,
+            mealDeleteAttempts: payload?.mealDeleteAttempts,
+            customFoodDeleteAttempts: payload?.customFoodDeleteAttempts,
             logsGetAttempts: payload?.logsGetAttempts,
             logsGetInFlight: payload?.logsGetInFlight,
             logsGetHoldArmed: payload?.logsGetHoldArmed,
@@ -3966,7 +3978,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         domain.removeValue(forKey: "latest_slots_401_consumed")
         for key in ["logs_get_attempts", "logs_get_in_flight",
                     "logs_get_hold_armed", "logs_get_commits", "log_delete_attempts",
-                    "log_put_attempts", "fail_log_put_once", "log_put_fail_once_armed"]
+                    "log_put_attempts", "fail_log_put_once", "log_put_fail_once_armed",
+                    "custom_food_delete_attempts", "meal_delete_attempts"]
         {
             domain.removeValue(forKey: key)
         }
@@ -4717,6 +4730,197 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(hittableCount("meals.close"), 0)
     }
 
+    /// Library list swipes delete only after confirmation and never replay the
+    /// DELETE; Meals search is name-only with a no-match state, and meal swipe
+    /// Edit/Delete stay at the root.
+    func testLibrarySwipeDeleteAndMealSearch() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        let baselineCounts = try mockCounts()
+        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
+        selectLibrarySegment(0)
+        XCTAssertTrue(app.descendants(matching: .any)["library.empty"]
+            .waitForExistence(timeout: Timeout.long),
+            "The reset Library should be empty.")
+        let foodID = try createLibraryFoodForSwipeJourney(named: "Swipe QA Food")
+
+        let beforeDeleteCounts = try mockCounts()
+        let beforeAttempts = try XCTUnwrap(beforeDeleteCounts.customFoodDeleteAttempts,
+                                           "Missing custom-food delete attempt diagnostics.")
+        let beforeMealAttempts = try XCTUnwrap(beforeDeleteCounts.mealDeleteAttempts,
+                                               "Missing meal delete attempt diagnostics.")
+        let beforeLibrary = try fanoutLibraryCounters()
+        let beforeState = try fixtureState()
+        XCTAssertEqual(beforeLibrary.foods, 1)
+        XCTAssertEqual(beforeLibrary.creates, 1)
+        func assertMetadataOnlyBoundary() throws {
+            let current = try fixtureState()
+            XCTAssertEqual(current.logs, beforeState.logs)
+            XCTAssertEqual(current.logPostAttempts, beforeState.logPostAttempts)
+            XCTAssertEqual(try XCTUnwrap(current.logPutAttempts), try XCTUnwrap(beforeState.logPutAttempts))
+            XCTAssertEqual(try XCTUnwrap(current.logDeleteAttempts), try XCTUnwrap(beforeState.logDeleteAttempts))
+            XCTAssertEqual(try XCTUnwrap(current.logsGetAttempts), try XCTUnwrap(beforeState.logsGetAttempts))
+            XCTAssertEqual(try XCTUnwrap(current.logsGetCommits), try XCTUnwrap(beforeState.logsGetCommits))
+            let baseline = try XCTUnwrap(JSONSerialization.jsonObject(
+                with: Data(beforeState.canonical.utf8),
+            ) as? [String: Any])
+            let actual = try XCTUnwrap(JSONSerialization.jsonObject(
+                with: Data(current.canonical.utf8),
+            ) as? [String: Any])
+            for key in ["goal", "preferences"] {
+                XCTAssertEqual(try XCTUnwrap(actual[key] as? NSDictionary),
+                               try XCTUnwrap(baseline[key] as? NSDictionary))
+            }
+        }
+
+        let foodRow = app.buttons["library.row.\(foodID)"]
+        XCTAssertTrue(foodRow.waitForExistence(timeout: Timeout.normal))
+        foodRow.swipeLeft()
+        let swipeDelete = app.buttons["library.row.\(foodID).delete"]
+        XCTAssertTrue(swipeDelete.waitForExistence(timeout: Timeout.normal),
+                      "The Food swipe Delete action did not appear.\n\(app.debugDescription)")
+        swipeDelete.tap()
+        XCTAssertTrue(waitForLibraryListDeleteAction("library.list.delete.confirm.action"),
+                      "The Food list delete confirmation did not appear.\n\(app.debugDescription)")
+        try dismissLibraryListDeleteConfirmation()
+        XCTAssertTrue(foodRow.waitForExistence(timeout: Timeout.normal),
+                      "Cancelling the Food delete removed its row.")
+        XCTAssertEqual(try XCTUnwrap(try mockCounts().customFoodDeleteAttempts), beforeAttempts,
+                       "Cancelling issued a DELETE.")
+        XCTAssertEqual(try fanoutLibraryCounters(), beforeLibrary,
+                       "Cancelling changed library counters.")
+        XCTAssertEqual(try fixtureState().canonical, beforeState.canonical,
+                       "Cancelling changed the fixture domain.")
+        try assertMetadataOnlyBoundary()
+
+        foodRow.swipeLeft()
+        XCTAssertTrue(app.buttons["library.row.\(foodID).delete"]
+            .waitForExistence(timeout: Timeout.normal))
+        app.buttons["library.row.\(foodID).delete"].tap()
+        XCTAssertTrue(waitForLibraryListDeleteAction("library.list.delete.confirm.action"))
+        let confirm = try XCTUnwrap(libraryListDeleteAction("library.list.delete.confirm.action"))
+        confirm.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            !self.app.buttons["library.row.\(foodID)"].exists
+        }, "The confirmed Food delete did not remove the row.\n\(app.debugDescription)")
+        XCTAssertTrue(app.descendants(matching: .any)["library.empty"]
+            .waitForExistence(timeout: Timeout.normal))
+        XCTAssertFalse(app.descendants(matching: .any)["library.detail"].exists,
+                       "The Food swipe delete opened the detail.")
+        XCTAssertTrue(app.descendants(matching: .any)["library.list"].exists)
+        XCTAssertEqual(try XCTUnwrap(try mockCounts().customFoodDeleteAttempts), beforeAttempts + 1,
+                       "The confirmed Food delete did not issue exactly one DELETE.")
+        let afterFoodDelete = try fanoutLibraryCounters()
+        XCTAssertEqual(afterFoodDelete.deletes, beforeLibrary.deletes + 1)
+        XCTAssertEqual(afterFoodDelete.foods, beforeLibrary.foods - 1)
+        XCTAssertEqual(try XCTUnwrap(try mockCounts().customFoodDeleteAttempts), beforeAttempts + 1,
+                       "A late duplicate Food DELETE changed the attempt count.")
+        try assertMetadataOnlyBoundary()
+
+        selectLibrarySegment(1)
+        XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
+            .waitForExistence(timeout: Timeout.long), "The Meals list did not load.")
+        let mealRow = app.buttons["meals.list.row.qa-meal-1"]
+        XCTAssertTrue(mealRow.waitForExistence(timeout: Timeout.normal),
+                      "The fixture meal row is missing.")
+        try setMealsListSearch(" nAtIvE ")
+        XCTAssertTrue(mealRow.waitForExistence(timeout: Timeout.normal),
+                      "Case/whitespace-normalized search hid the fixture meal.")
+        try setMealsListSearch("no matching fixture")
+        XCTAssertTrue(app.descendants(matching: .any)["meals.list.search.empty"]
+            .waitForExistence(timeout: Timeout.normal),
+            "The Meals no-match search state did not appear.\n\(app.debugDescription)")
+        XCTAssertFalse(mealRow.exists, "A no-match query still showed the fixture meal.")
+        try setMealsListSearch("")
+        XCTAssertTrue(mealRow.waitForExistence(timeout: Timeout.normal),
+                      "Clearing the Meals search did not restore the list.")
+        endMealsListSearch()
+        XCTAssertEqual(try XCTUnwrap(try mockCounts().mealDeleteAttempts), beforeMealAttempts,
+                       "Meals search changed the delete attempt count.")
+        try assertMetadataOnlyBoundary()
+
+        let beforeEdit = try fixtureState()
+        mealRow.swipeLeft()
+        let edit = app.buttons["meals.list.row.qa-meal-1.edit"]
+        if !edit.waitForExistence(timeout: Timeout.short) {
+            // On iPad the first touch after search ends the search focus.
+            mealRow.swipeLeft()
+        }
+        XCTAssertTrue(edit.waitForExistence(timeout: Timeout.normal),
+                      "The Meal swipe Edit action did not appear.\n\(app.debugDescription)")
+        edit.tap()
+        let editorName = app.textFields["meals.editor.name"]
+        XCTAssertTrue(editorName.waitForExistence(timeout: Timeout.long),
+                      "Meal swipe Edit did not push the editor.\n\(app.debugDescription)")
+        XCTAssertEqual(editorName.value as? String, "Native QA Meal")
+        try tapSemanticBack(labels: ["Meals", "My Meals", "Back"])
+        XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
+            .waitForExistence(timeout: Timeout.normal),
+            "Clean Back from the Meal editor did not return to the list.")
+        XCTAssertEqual(try fixtureState().canonical, beforeEdit.canonical,
+                       "Opening and backing out of Meal edit wrote data.")
+        try assertMetadataOnlyBoundary()
+
+        let beforeMealDelete = try mockCounts()
+        let mealAttempts = try XCTUnwrap(beforeMealDelete.mealDeleteAttempts)
+        mealRow.swipeLeft()
+        let mealDelete = app.buttons["meals.list.row.qa-meal-1.delete"]
+        XCTAssertTrue(mealDelete.waitForExistence(timeout: Timeout.normal),
+                      "The Meal swipe Delete action did not appear.\n\(app.debugDescription)")
+        mealDelete.tap()
+        XCTAssertTrue(waitForLibraryListDeleteAction("meals.list.delete.confirm.cancel"),
+                      "The Meal list delete confirmation did not appear.\n\(app.debugDescription)")
+        let mealCancel = try XCTUnwrap(libraryListDeleteAction("meals.list.delete.confirm.cancel"))
+        mealCancel.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.libraryListDeleteAction("meals.list.delete.confirm.cancel") == nil
+        })
+        XCTAssertEqual(try XCTUnwrap(try mockCounts().mealDeleteAttempts), mealAttempts,
+                       "Cancelling the Meal delete issued a DELETE.")
+        XCTAssertEqual(try fixtureState().canonical, beforeEdit.canonical,
+                       "Cancelling the Meal delete changed the fixture domain.")
+        try assertMetadataOnlyBoundary()
+
+        mealRow.swipeLeft()
+        XCTAssertTrue(app.buttons["meals.list.row.qa-meal-1.delete"]
+            .waitForExistence(timeout: Timeout.normal))
+        app.buttons["meals.list.row.qa-meal-1.delete"].tap()
+        XCTAssertTrue(waitForLibraryListDeleteAction("meals.list.delete.confirm.action"))
+        let mealConfirm = try XCTUnwrap(libraryListDeleteAction("meals.list.delete.confirm.action"))
+        mealConfirm.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            !self.app.buttons["meals.list.row.qa-meal-1"].exists
+        }, "The confirmed Meal delete did not remove the row.\n\(app.debugDescription)")
+        XCTAssertTrue(app.descendants(matching: .any)["meals.list.empty"]
+            .waitForExistence(timeout: Timeout.normal),
+            "The empty Meals state did not replace the deleted row.")
+        XCTAssertEqual(try XCTUnwrap(try mockCounts().mealDeleteAttempts), mealAttempts + 1,
+                       "The confirmed Meal delete did not issue exactly one DELETE.")
+        XCTAssertEqual(try fixtureState().mealCount, 0)
+        XCTAssertEqual(try XCTUnwrap(try fixtureState().mealDeleteCount),
+                       try XCTUnwrap(beforeEdit.mealDeleteCount) + 1)
+        let mealsAdd = app.buttons["meals.list.add"]
+        XCTAssertTrue(mealsAdd.waitForExistence(timeout: Timeout.normal)
+            && mealsAdd.isHittable && mealsAdd.isEnabled,
+            "The Meals root Add control is not reachable after delete.")
+        XCTAssertEqual(hittableCount("meals.close"), 0)
+        XCTAssertEqual(hittableCount("meals.library.back"), 0)
+        XCTAssertEqual(try XCTUnwrap(try mockCounts().mealDeleteAttempts), mealAttempts + 1,
+                       "A late duplicate Meal DELETE changed the attempt count.")
+        try assertMetadataOnlyBoundary()
+
+        let finalCounts = try mockCounts()
+        let finalState = try fixtureState()
+        XCTAssertEqual(finalCounts.logAttempts, baselineCounts.logAttempts,
+                       "Library deletion wrote a log.")
+        XCTAssertEqual(finalCounts.logCount, baselineCounts.logCount,
+                       "Library deletion changed the log set.")
+        XCTAssertEqual(finalState.logs, beforeState.logs)
+        XCTAssertEqual(finalState.typedGoalCalories, beforeState.typedGoalCalories)
+        XCTAssertEqual(try XCTUnwrap(finalCounts.customFoodDeleteAttempts), beforeAttempts + 1)
+        XCTAssertEqual(try XCTUnwrap(finalCounts.mealDeleteAttempts), mealAttempts + 1)
+    }
+
     private struct SavedFixtureMeal: Decodable {
         struct Quantity: Decodable, Equatable {
             let amount: String
@@ -5126,6 +5330,125 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             !self.hasLibraryDeleteConfirmAction()
         }, "Cancel did not close the delete confirmation.\n\(app.debugDescription)")
+    }
+
+    private func libraryListDeleteAction(_ identifier: String) -> XCUIElement? {
+        libraryDeleteAction(identifier)
+    }
+
+    private func waitForLibraryListDeleteAction(_ identifier: String) -> Bool {
+        CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.libraryListDeleteAction(identifier) != nil
+        }
+    }
+
+    private func dismissLibraryListDeleteConfirmation() throws {
+        let cancel = try XCTUnwrap(libraryListDeleteAction("library.list.delete.confirm.cancel"),
+                                   "Expected one identifier-addressable Cancel action.\n\(app.debugDescription)")
+        cancel.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.libraryListDeleteAction("library.list.delete.confirm.cancel") == nil
+        }, "Cancel did not close the list delete confirmation.\n\(app.debugDescription)")
+    }
+
+    /// Creates one manual custom food through the visible Library editor and
+    /// returns its row identifier suffix. Used by the swipe-delete journey so
+    /// the fixture reset starts from its documented zero-custom-food baseline.
+    private func createLibraryFoodForSwipeJourney(named name: String) throws -> String {
+        try tapFanoutButton("library.add")
+        try tapFanoutButton("library.add.custom")
+        let nameField = app.textFields["library.editor.name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: Timeout.long),
+                      "The manual Library editor did not open.\n\(app.debugDescription)")
+        nameField.tap()
+        nameField.typeText(name)
+        XCTAssertEqual(nameField.value as? String, name,
+                       "The manual editor did not retain the food name.")
+        try dismissFanoutLibraryKeyboard()
+        for (code, value) in [("ENERGY_KCAL", "120"), ("PROTEIN_G", "6"),
+                              ("CARBS_G", "12"), ("FAT_G", "3")]
+        {
+            let field = try revealFanoutControl("library.nutrient.\(code).field",
+                                                marker: "library.editor.name")
+            XCTAssertTrue(replaceFieldText(field, with: value),
+                          "The required \(code) amount was not replaced.")
+            try dismissFanoutLibraryKeyboard()
+        }
+        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
+        try dismissFanoutLibraryKeyboard()
+        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
+        try tapFanoutButton("library.editor.save")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            let rows = self.libraryFoodRows()
+            return rows.count == 1
+                && (rows.first?.label.contains(name) ?? false)
+        }, "Exactly one named saved food row did not return to Library.\n\(app.debugDescription)")
+        let rows = libraryFoodRows()
+        let row = try XCTUnwrap(rows.count == 1 ? rows.first : nil)
+        let prefix = "library.row."
+        guard row.identifier.hasPrefix(prefix) else {
+            throw HarnessError(description: "The saved food row has no scoped identifier: \(row.identifier)")
+        }
+        return String(row.identifier.dropFirst(prefix.count))
+    }
+
+    private func mealsListSearchField() -> XCUIElement {
+        app.searchFields.matching(
+            NSPredicate(format: "placeholderValue ==[c] %@", "Search meals"),
+        ).firstMatch
+    }
+
+    /// Leaves search mode with the search bar's own Close (iOS 26) or Cancel,
+    /// which clears the query and dismisses the keyboard on iPhone and iPad.
+    private func endMealsListSearch() {
+        let close = app.navigationBars.buttons.matching(
+            NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Close", "Cancel"),
+        ).allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+        if let close {
+            close.tap()
+        } else {
+            // iPad's drawer search bar has no Close; hide the keyboard with its
+            // own key. The bar keeps search focus until the next touch.
+            let hide = app.keyboards.buttons.matching(
+                NSPredicate(format: "label CONTAINS[c] %@", "hide keyboard"),
+            ).firstMatch
+            if hide.exists, hide.isHittable {
+                hide.tap()
+            }
+        }
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { !self.app.keyboards.firstMatch.exists },
+                      "Leaving Meals search did not dismiss the keyboard.\n\(app.debugDescription)")
+    }
+
+    private func setMealsListSearch(_ text: String) throws {
+        let field = mealsListSearchField()
+        guard field.waitForExistence(timeout: Timeout.normal) else {
+            throw HarnessError(description: "The Meals search field is missing.\n\(app.debugDescription)")
+        }
+        field.tap()
+        let current = field.value as? String ?? ""
+        if !current.isEmpty, current != field.placeholderValue {
+            // The tap can land the caret mid-text, so prefer the field's own
+            // clear control over a counted run of deletes.
+            let clear = field.buttons["Clear text"]
+            if clear.exists, clear.isHittable {
+                clear.tap()
+            } else {
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+            }
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                let value = field.value as? String ?? ""
+                return value.isEmpty || value == field.placeholderValue
+            }, "The Meals search field did not clear.")
+            if !app.keyboards.firstMatch.exists {
+                field.tap()
+            }
+        }
+        if !text.isEmpty {
+            field.typeText(text)
+        }
+        // Leave the keyboard up: the following checks only read list rows.
+        // `endMealsListSearch()` exits search mode before row gestures.
     }
 
     /// The current Library UI exposes no ad-hoc Log-only / Save-food-and-log
@@ -5953,6 +6276,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let logPutAttempts: Int?
         let failLogPutOnce: Bool?
         let logPutFailOnceArmed: Bool?
+        let customFoodDeleteAttempts: Int?
+        let mealDeleteAttempts: Int?
 
         enum CodingKeys: String, CodingKey {
             case logs
@@ -5965,6 +6290,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             case logPutAttempts = "log_put_attempts"
             case failLogPutOnce = "fail_log_put_once"
             case logPutFailOnceArmed = "log_put_fail_once_armed"
+            case customFoodDeleteAttempts = "custom_food_delete_attempts"
+            case mealDeleteAttempts = "meal_delete_attempts"
         }
     }
 
