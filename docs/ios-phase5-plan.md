@@ -1390,3 +1390,17 @@ iPhone 13 mini and iPad mini (portrait and landscape), light, dark, AX3:
   report journeys pass on both families on the final tree; the next full run is
   Step 3's. Known, pre-existing: empty large-title space above the date row
   (Diary root uses `.navigationTitle("")`); left for Step 5 manual QA.
+- Step 3: committed `25fed43b` (Sol). Approved deviations: `DiaryDeletions`
+  records are a plain `[Record]` (`IdentifiedArray` would need a new package
+  product link in the project), and the header day swipe needs a positive
+  `headerBottom` with no +8 spill. The first runs of the two new journeys
+  failed: XCTest reports the List as not hittable while a toast is up, so
+  `waitForSummary` waited 20 s and the 6 s toast expired first. The helpers now
+  check the summary by viewport geometry and read it from one snapshot (Delete
+  to Undo is now about 4 s). Review round 1 (Sol): REQUEST CHANGES, 1 major
+  (stories 10, 12 and 23 did not exercise the held or overlapping handoffs) and
+  1 minor (a clock not connected to the store). Fixed by extending the named
+  tests; 4 production mutations each failed their story. Round 2: APPROVE, 0
+  findings. Verified on the committed tree: 280 unit tests, 0 warnings, lint;
+  both new journeys passed twice in a row on both families; full suite 27/27
+  per family on four simulators (14m55s, `p5/ui-step3-full`).
