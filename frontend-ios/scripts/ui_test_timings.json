@@ -36,7 +36,9 @@
         "testNativeDiarySettingsPreferencesWritebackKeepsHistoryAndHidesEmptyTodaySections": 87.716,
         "testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt": 25.556,
         "testSearchRecentAndCatalogLoggingStayOnSearch": 57.017,
-        "testSearchBarcodeFoundOpensPortionAndUnknownOffersAdHocActions": 37.303
+        "testSearchBarcodeFoundOpensPortionAndUnknownOffersAdHocActions": 37.303,
+        "testDiaryContextMenuMoveToLunchWritesOncePut": null,
+        "testDiaryContextMenuCopyToTodayWritesOnceAndUndoDeletes": null
       }
     },
     "ipados": {
@@ -69,7 +71,9 @@
         "testNativeDiarySettingsPreferencesWritebackKeepsHistoryAndHidesEmptyTodaySections": 90.559,
         "testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt": 26.485,
         "testSearchRecentAndCatalogLoggingStayOnSearch": 58.298,
-        "testSearchBarcodeFoundOpensPortionAndUnknownOffersAdHocActions": 39.065
+        "testSearchBarcodeFoundOpensPortionAndUnknownOffersAdHocActions": 39.065,
+        "testDiaryContextMenuMoveToLunchWritesOncePut": null,
+        "testDiaryContextMenuCopyToTodayWritesOnceAndUndoDeletes": null
       }
     }
   }

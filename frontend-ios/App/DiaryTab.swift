@@ -67,6 +67,8 @@ public struct DiaryTab {
         case foodLogged(FoodLog, presentation: FoodLogPresentation)
         case logDeletePending(id: UUID, foodName: String, logID: String, date: LocalDiaryDate)
         case logDeleteRestored(id: UUID, intent: DiaryDeleteIntent)
+        case logMoved(FoodLog, toSlot: MealSlot)
+        case logCopied(FoodLog)
     }
 
     @Dependency(\.uuid) var uuid
@@ -98,6 +100,30 @@ public struct DiaryTab {
                 generation: state.sessionGeneration,
                 editor: .deleted(id: intent.logID, date: intent.date, notice: nil),
             )))
+
+        case let .diary(.delegate(.logMoved(log, toSlot))):
+            guard !expired, !state.diary.rowWorkStopped else { return .none }
+            var effects: [Effect<Action>] = [
+                .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
+                    generation: state.sessionGeneration,
+                    logs: [log],
+                ))),
+            ]
+            if log.logDate == selected {
+                effects.append(.send(.diary(.highlightLog(id: log.id, date: log.logDate))))
+            }
+            effects.append(.send(.delegate(.logMoved(log, toSlot: toSlot))))
+            return .concatenate(effects)
+
+        case let .diary(.delegate(.logCopied(log))):
+            guard !expired, !state.diary.rowWorkStopped else { return .none }
+            return .concatenate(
+                .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
+                    generation: state.sessionGeneration,
+                    logs: [log],
+                ))),
+                .send(.delegate(.logCopied(log))),
+            )
 
         case let .diary(.delegate(.addFood(slot, date, _))):
             guard !expired else { return .none }

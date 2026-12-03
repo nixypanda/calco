@@ -9,6 +9,7 @@ public struct DiaryDay {
         public var diary: DiaryEntries.State
         public var latest: DiaryLatest.State
         public var deletions: DiaryDeletions.State
+        public var rowActions: DiaryRowActions.State
         public var rowFailure: DiaryRowFailure?
         public var rowWorkStopped = false
 
@@ -22,7 +23,7 @@ public struct DiaryDay {
         }
 
         public var busyLogIDs: Set<String> {
-            deletions.busyLogIDs
+            deletions.busyLogIDs.union(rowActions.busyLogIDs)
         }
 
         public var canOpenNutrition: Bool {
@@ -70,6 +71,7 @@ public struct DiaryDay {
             )
             diary = diaryState
             deletions = DiaryDeletions.State(accountID: accountID, generation: sessionGeneration)
+            rowActions = DiaryRowActions.State(accountID: accountID, generation: sessionGeneration)
             latest = DiaryLatest.State(
                 destinationDate: diaryState.selectedDate,
                 today: diaryState.today,
@@ -91,6 +93,7 @@ public struct DiaryDay {
             self.diary = diary
             self.latest = latest
             deletions = DiaryDeletions.State(accountID: accountID, generation: diary.sessionGeneration)
+            rowActions = DiaryRowActions.State(accountID: accountID, generation: diary.sessionGeneration)
             self.sessionExpiryForwarded = sessionExpiryForwarded
             self.copiedRequestIDs = copiedRequestIDs
         }
@@ -100,7 +103,10 @@ public struct DiaryDay {
         case diary(DiaryEntries.Action)
         case latest(DiaryLatest.Action)
         case deletions(DiaryDeletions.Action)
+        case rowActions(DiaryRowActions.Action)
         case deleteRow(id: String)
+        case moveRow(id: String, toSlot: MealSlot)
+        case copyRow(id: String)
         case retryRowFailure
         case dismissRowFailure
         case stopRowWork
@@ -114,6 +120,8 @@ public struct DiaryDay {
         case deletionStarted(id: UUID, foodName: String, logID: String, date: LocalDiaryDate)
         case deletionRestored(id: UUID, intent: DiaryDeleteIntent)
         case deletionCommitted(id: UUID, intent: DiaryDeleteIntent)
+        case logMoved(FoodLog, toSlot: MealSlot)
+        case logCopied(FoodLog)
         case sessionExpired(selectedDate: LocalDiaryDate, generation: UInt64)
         case addFood(slot: MealSlot, date: LocalDiaryDate, generation: UInt64)
         case openLogEditor(id: String, date: LocalDiaryDate, generation: UInt64)
@@ -147,6 +155,9 @@ public struct DiaryDay {
         Scope(state: \.deletions, action: \.deletions) {
             DiaryDeletions()
         }
+        Scope(state: \.rowActions, action: \.rowActions) {
+            DiaryRowActions()
+        }
         Reduce { state, action in
             switch action {
             case let .deleteRow(id):
@@ -163,11 +174,55 @@ public struct DiaryDay {
                 )))))
                 return .concatenate(effects)
 
+            case let .moveRow(id, toSlot):
+                guard canStartRowWork(state), !state.busyLogIDs.contains(id),
+                      let day = state.displayedDay,
+                      let log = day.logs.first(where: { $0.id == id }),
+                      day.prefs.isEnabled(toSlot), log.mealSlot != toSlot else { return .none }
+                let intent = DiaryMoveIntent(
+                    id: uuid(), logID: log.id, date: day.date, foodName: log.title, toSlot: toSlot,
+                )
+                return .send(.rowActions(.move(intent)))
+
+            case let .copyRow(id):
+                guard canStartRowWork(state), !state.busyLogIDs.contains(id),
+                      state.diary.selectedDate != state.diary.today,
+                      let day = state.displayedDay,
+                      let log = day.logs.first(where: { $0.id == id }),
+                      DiaryRowActionRules.canCopy(log, selectedDate: day.date, today: state.diary.today),
+                      let item = log.itemReference,
+                      let quantity = log.quantity else { return .none }
+                let intent = DiaryCopyIntent(
+                    id: uuid(),
+                    sourceLogID: log.id,
+                    sourceDate: day.date,
+                    foodName: log.title,
+                    destinationDate: state.diary.today,
+                    timeZone: TimeZone.current.identifier,
+                    mealSlot: log.mealSlot,
+                    item: item,
+                    quantity: quantity,
+                    notes: log.notes,
+                    idempotencyKey: uuid().uuidString.lowercased(),
+                )
+                return .send(.rowActions(.copy(intent)))
+
             case .retryRowFailure:
-                guard canStartRowWork(state), case let .delete(intent)? = state.rowFailure,
-                      !state.busyLogIDs.contains(intent.logID) else { return .none }
-                state.rowFailure = nil
-                return .send(.deletions(.deleteNow(intent)))
+                guard canStartRowWork(state), let failure = state.rowFailure else { return .none }
+                switch failure {
+                case let .delete(intent):
+                    guard !state.busyLogIDs.contains(intent.logID) else { return .none }
+                    state.rowFailure = nil
+                    return .send(.deletions(.deleteNow(intent)))
+                case let .move(intent):
+                    guard !state.busyLogIDs.contains(intent.logID) else { return .none }
+                    state.rowFailure = nil
+                    return .send(.rowActions(.move(intent)))
+                case let .copy(intent):
+                    guard !state.busyLogIDs.contains(intent.sourceLogID) else { return .none }
+                    state.rowFailure = nil
+                    return .send(.rowActions(.copy(intent)))
+                }
 
             case .dismissRowFailure:
                 state.rowFailure = nil
@@ -176,7 +231,10 @@ public struct DiaryDay {
             case .stopRowWork:
                 state.rowWorkStopped = true
                 state.rowFailure = nil
-                return .send(.deletions(.expire))
+                return .concatenate(
+                    .send(.deletions(.expire)),
+                    .send(.rowActions(.expire)),
+                )
 
             case let .deletions(.delegate(delegate)):
                 if case let .sessionExpired(generation) = delegate {
@@ -200,6 +258,31 @@ public struct DiaryDay {
                 }
 
             case .deletions:
+                return .none
+
+            case let .rowActions(.delegate(delegate)):
+                if case let .sessionExpired(generation) = delegate {
+                    return expireSession(&state, generation: generation)
+                }
+                guard !state.rowWorkStopped, !state.diary.isSessionExpired else { return .none }
+                switch delegate {
+                case let .moved(log, intent):
+                    return .send(.delegate(.logMoved(log, toSlot: intent.toSlot)))
+                case let .copied(log, _):
+                    return .send(.delegate(.logCopied(log)))
+                case let .failed(intent):
+                    switch intent {
+                    case let .move(move):
+                        state.rowFailure = .move(move)
+                    case let .copy(copy):
+                        state.rowFailure = .copy(copy)
+                    }
+                    return .none
+                case .sessionExpired:
+                    return .none
+                }
+
+            case .rowActions:
                 return .none
 
             case let .diary(childAction):
@@ -244,6 +327,16 @@ public struct DiaryDay {
                             notice: notice,
                         )))
                     }
+                case let .applySavedLog(generation, log, _, onDate):
+                    guard generation == state.sessionGeneration,
+                          let entry = state.rowActions.inFlight[log.id],
+                          entry.awaitingApply,
+                          case let .move(intent) = entry.intent,
+                          intent.date == onDate
+                    else {
+                        return .none
+                    }
+                    return .send(.rowActions(.settled(logID: log.id)))
                 case let .applyDeletedLog(generation, id, onDate):
                     guard generation == state.sessionGeneration else { return .none }
                     var effects: [Effect<Action>] = []
@@ -304,8 +397,8 @@ public struct DiaryDay {
             case let .highlightLog(id, date):
                 guard !id.isEmpty,
                       date == state.diary.selectedDate,
-                      !state.diary.isSessionExpired,
-                      !state.busyLogIDs.contains(id)
+                      !state.deletions.busyLogIDs.contains(id),
+                      !state.diary.isSessionExpired
                 else {
                     return .none
                 }
@@ -359,6 +452,7 @@ public struct DiaryDay {
             .send(.diary(.expireSession)),
             .send(.latest(.expireSession)),
             .send(.deletions(.expire)),
+            .send(.rowActions(.expire)),
             .send(.delegate(.sessionExpired(selectedDate: state.selectedDate, generation: generation))),
         )
     }
@@ -1238,15 +1332,23 @@ public extension DiaryDay {
         private func logRow(_ log: DiaryLog) -> some View {
             let isHighlighted = store.highlightedLogID == log.id
                 && store.highlightTargetDate == diary.selectedDate
+            let isBusy = store.busyLogIDs.contains(log.id)
             return Button {
                 store.send(.diary(.openLogEditor(log.id)))
             } label: {
                 NutritionSummaryRow(
                     title: log.title,
                     subtitle: log.quantity?.described,
-                    trailing: caloriesText(log.calories),
+                    trailing: isBusy ? nil : caloriesText(log.calories),
                     emphasizeTrailing: true,
                 )
+                .overlay(alignment: .trailing) {
+                    if isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
                 .background {
@@ -1289,6 +1391,31 @@ public extension DiaryDay {
                         store.send(.diary(.openLogEditor(log.id)))
                     } label: {
                         Label(String(localized: "diary.row.edit"), systemImage: "pencil")
+                    }
+                    let moveTargets = DiaryRowActionRules.moveTargets(
+                        for: log,
+                        prefs: visibleDay?.prefs ?? DiaryPrefs(),
+                    )
+                    if !moveTargets.isEmpty {
+                        Menu(String(localized: "diary.row.moveTo")) {
+                            ForEach(moveTargets, id: \.rawValue) { slot in
+                                Button(DiaryLabels.mealSlotName(slot)) {
+                                    store.send(.moveRow(id: log.id, toSlot: slot))
+                                }
+                            }
+                        }
+                    }
+                    if DiaryRowActionRules.canCopy(
+                        log,
+                        selectedDate: diary.selectedDate,
+                        today: diary.today,
+                    ) {
+                        Button(
+                            String(localized: "diary.row.copyToToday"),
+                            systemImage: "doc.on.doc",
+                        ) {
+                            store.send(.copyRow(id: log.id))
+                        }
                     }
                     Button(role: .destructive) {
                         store.send(.deleteRow(id: log.id))

@@ -210,6 +210,22 @@ public struct WindowRoot {
                 foodName: intent.foodName, phase: .shown, kind: .restored,
             ), state: &state)
 
+        case let .diaryTab(.delegate(.logMoved(log, toSlot))):
+            guard !state.isEndingSession else { return .none }
+            return showToast(LogToast(
+                id: uuid(), ownerID: uuid(), logID: log.id, date: log.logDate,
+                generation: state.sessionGeneration, accountID: state.sessionAccountID,
+                foodName: log.itemName, phase: .shown, kind: .moved(toSlot),
+            ), state: &state)
+
+        case let .diaryTab(.delegate(.logCopied(log))):
+            guard !state.isEndingSession, log.itemReference != nil else { return .none }
+            return showToast(LogToast(
+                id: uuid(), ownerID: uuid(), logID: log.id, date: log.logDate,
+                generation: state.sessionGeneration, accountID: state.sessionAccountID,
+                foodName: log.itemName, phase: .shown, kind: .copied,
+            ), state: &state)
+
         case let .diaryTab(.delegate(.sessionExpired(date))):
             return endSession(state: &state, selectedDate: date)
 

@@ -21,6 +21,46 @@
         }
       }
     },
+    "diary.row.moveTo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to"
+          }
+        }
+      }
+    },
+    "diary.row.copyToToday" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy to Today"
+          }
+        }
+      }
+    },
+    "diary.rowActionError.move" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't move %@."
+          }
+        }
+      }
+    },
+    "diary.rowActionError.copy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't copy %@."
+          }
+        }
+      }
+    },
     "diary.rowActionError.delete" : {
       "localizations" : {
         "en" : {

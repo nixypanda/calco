@@ -138,6 +138,10 @@ final class NativeWindowRuntime: ObservableObject {
                 client: sessionAuthority.client,
                 isCurrentSession: isCurrentSession,
             )
+            $0.diaryRowActionsClient = .live(
+                client: sessionAuthority.client,
+                isCurrentSession: isCurrentSession,
+            )
             $0.diarySettingsClient = DiarySettings.Client.live(
                 service: CalCoSettingsServiceAdapter(client: sessionAuthority.client),
                 isCurrent: isCurrentSettingsContext,

@@ -209,7 +209,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let goal: Int
     }
 
-    private struct FixtureLog: Decodable {
+    private struct FixtureLog: Decodable, Equatable {
         let id: String
         let date: String
         let mealSlot: String?
@@ -246,6 +246,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let logDeleteAttempts: Int?
         let failLogDeleteOnce: Bool?
         let logDeleteFailOnceArmed: Bool?
+        let logPutAttempts: Int?
+        let failLogPutOnce: Bool?
+        let logPutFailOnceArmed: Bool?
 
         enum CodingKeys: String, CodingKey {
             case today, logs
@@ -262,6 +265,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             case logDeleteAttempts = "log_delete_attempts"
             case failLogDeleteOnce = "fail_log_delete_once"
             case logDeleteFailOnceArmed = "log_delete_fail_once_armed"
+            case logPutAttempts = "log_put_attempts"
+            case failLogPutOnce = "fail_log_put_once"
+            case logPutFailOnceArmed = "log_put_fail_once_armed"
             case logCount = "log_count"
             case logPostAttempts = "log_post_attempts"
             case logBatchPostCommits = "log_batch_post_commits"
@@ -298,6 +304,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let logDeleteAttempts: Int?
         let failLogDeleteOnce: Bool?
         let logDeleteFailOnceArmed: Bool?
+        let logPutAttempts: Int?
+        let failLogPutOnce: Bool?
+        let logPutFailOnceArmed: Bool?
     }
 
     private struct FixtureHealth: Decodable {
@@ -1914,6 +1923,78 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         delete.tap()
     }
 
+    private func openDiaryRowContextMenu(_ id: String) throws {
+        let identifier = "diary.log.\(id)"
+        let row = try XCTUnwrap(scrollToElement(
+            identifier, marker: "diary.list", direction: .upward,
+        ))
+        XCTAssertTrue(row.isHittable)
+        row.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(app.buttons["Move to"].exists)
+        XCTAssertTrue(app.buttons["Copy to Today"].exists)
+        XCTAssertTrue(app.buttons["Delete"].exists)
+    }
+
+    private func moveRowViaContextMenu(_ id: String, to slotLabel: String) throws {
+        try openDiaryRowContextMenu(id)
+        let move = app.buttons["Move to"]
+        XCTAssertTrue(move.isHittable)
+        move.tap()
+        let lunch = app.buttons[slotLabel]
+        XCTAssertTrue(lunch.waitForExistence(timeout: Timeout.normal))
+        var previousBottom = -CGFloat.infinity
+        for label in ["Lunch", "Dinner", "Snack", "Late-night snack"] {
+            XCTAssertTrue(app.buttons[label].exists, "Missing Move target \(label).")
+            XCTAssertGreaterThanOrEqual(app.buttons[label].frame.minY, previousBottom, "Move targets are out of order.")
+            previousBottom = app.buttons[label].frame.maxY
+        }
+        XCTAssertFalse(app.buttons["Breakfast"].exists, "The row's current slot must not be a Move target.")
+        lunch.tap()
+    }
+
+    private func copyRowViaContextMenu(_ id: String) throws {
+        try openDiaryRowContextMenu(id)
+        let copy = app.buttons["Copy to Today"]
+        XCTAssertTrue(copy.isHittable)
+        copy.tap()
+    }
+
+    private func requireRowActionCapabilities() throws {
+        let response = try mockRequest(method: "GET", path: "/__qa/health")
+        guard response.status == 200,
+              let health = try? JSONDecoder().decode(FixtureHealth.self, from: response.data),
+              health.fixture == Fixture.fixtureMarker,
+              health.capabilities["fail_log_put_once"] == true
+        else {
+            throw HarnessError(description:
+                "MANDATORY fixture capability missing: fail_log_put_once for row actions.")
+        }
+    }
+
+    private func fixtureLog(_ state: FixtureState, id: String) -> FixtureLog? {
+        state.logs.first { $0.id == id }
+    }
+
+    private func assertRowActionFixture(
+        _ baseline: FixtureState,
+        putAttempts: Int,
+        posts: Int,
+        deletes: Int,
+        reads: Int,
+    ) throws {
+        let state = try fixtureState()
+        XCTAssertEqual(state.logPutAttempts, putAttempts)
+        XCTAssertEqual(state.logPostAttempts, posts)
+        XCTAssertEqual(state.logDeleteAttempts, deletes)
+        XCTAssertEqual(state.logsGetAttempts, (baseline.logsGetAttempts ?? -1) + reads)
+        XCTAssertEqual(state.logsGetCommits, (baseline.logsGetCommits ?? -1) + reads)
+        XCTAssertEqual(state.logsGetInFlight, 0)
+        XCTAssertEqual(state.batchInFlight, 0)
+        XCTAssertFalse(try XCTUnwrap(state.failLogPutOnce))
+        XCTAssertFalse(try XCTUnwrap(state.logPutFailOnceArmed))
+    }
+
     private func assertDeferredDeleteFixture(
         _ baseline: FixtureState, deletes: Int, removed: Set<String> = [], reads: Int = 0,
     ) throws {
@@ -2052,6 +2133,179 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             (try? self.fixtureState().logDeleteAttempts) != 2
         })
         try assertDeferredDeleteFixture(baseline, deletes: 2, removed: ["hist-log-001"], reads: 1)
+    }
+
+    func testDiaryContextMenuMoveToLunchWritesOncePut() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        try requireRowActionCapabilities()
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        let initial = try fixtureState()
+        XCTAssertTrue(try XCTUnwrap(initial.logPutAttempts) == 0)
+        XCTAssertEqual(initial.logPostAttempts, 0)
+        XCTAssertEqual(initial.logDeleteAttempts, 0)
+        XCTAssertTrue(swipeDiaryHeader(toNextDay: false))
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        let baseline = try fixtureState()
+        XCTAssertEqual(baseline.logsGetAttempts, (initial.logsGetAttempts ?? -1) + 1)
+        XCTAssertEqual(baseline.logsGetCommits, (initial.logsGetCommits ?? -1) + 1)
+        XCTAssertEqual(baseline.logPutAttempts, 0)
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
+        let dateLabel = app.descendants(matching: .any)[Identifier.calendar].label
+
+        try moveRowViaContextMenu("hist-log-001", to: "Lunch")
+        let highlightedRow = app.buttons["diary.log.hist-log-001"]
+        var observedHighlight = false
+        for _ in 0 ..< 40 {
+            if (highlightedRow.value as? String) == "Just logged" {
+                observedHighlight = true
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(
+            observedHighlight,
+            "The moved row did not show its move highlight: value=\(String(describing: highlightedRow.value))",
+        )
+        XCTAssertEqual(app.buttons.matching(identifier: "diary.log.hist-log-001").count, 1)
+        XCTAssertEqual(justLoggedDiaryRows().count, 1)
+        let visibleFrame = highlightedRow.frame.intersection(app.frame)
+        XCTAssertTrue(visibleFrame.width > 0 && visibleFrame.height > 0,
+                      "The highlighted moved row was not visible.")
+        XCTAssertTrue(app.staticTexts["toast.message"].exists)
+        XCTAssertEqual(app.staticTexts["toast.message"].label, "Moved to Lunch")
+        XCTAssertFalse(app.buttons["toast.undo"].exists)
+        let lunchHeader = try XCTUnwrap(scrollToElement(
+            "Lunch", marker: "diary.list", direction: .upward,
+        ))
+        let dinnerHeader = try XCTUnwrap(scrollToElement(
+            "Dinner", marker: "diary.list", direction: .upward,
+        ))
+        let movedRowElement = try XCTUnwrap(app.buttons["diary.log.hist-log-001"].exists
+            ? app.buttons["diary.log.hist-log-001"] : nil)
+        XCTAssertTrue(lunchHeader.exists && dinnerHeader.exists)
+        XCTAssertGreaterThan(movedRowElement.frame.minY, lunchHeader.frame.maxY)
+        XCTAssertLessThan(movedRowElement.frame.maxY, dinnerHeader.frame.minY)
+
+        XCTAssertTrue(waitForFixtureState {
+            $0.logPutAttempts == 1 && $0.logCount == 8 && $0.logPostAttempts == 0
+                && $0.logDeleteAttempts == 0
+        })
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
+        XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, dateLabel)
+        let moved = try fixtureState()
+        let historyDate = Self.isoDay(historicalDayDate(fromFixtureToday: baseline.today))
+        let expectedIDs = Set((1 ... 8).map { String(format: "hist-log-%03d", $0) })
+        let movedRow = try XCTUnwrap(fixtureLog(moved, id: "hist-log-001"))
+        XCTAssertEqual(movedRow.date, historyDate)
+        XCTAssertEqual(movedRow.mealSlot, "lunch")
+        XCTAssertEqual(movedRow.amount, "100")
+        XCTAssertEqual(movedRow.unit, "g")
+        XCTAssertEqual(Set(moved.logs.map(\.id)), expectedIDs)
+        XCTAssertEqual(
+            moved.logs.filter { $0.id != movedRow.id }.sorted { $0.id < $1.id },
+            baseline.logs.filter { $0.id != movedRow.id }.sorted { $0.id < $1.id },
+        )
+        XCTAssertEqual(moved.logPostAttempts, baseline.logPostAttempts)
+        XCTAssertEqual(moved.logDeleteAttempts, baseline.logDeleteAttempts)
+        try assertRowActionFixture(baseline, putAttempts: 1, posts: 0, deletes: 0, reads: 1)
+        XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists)
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: 3) { self.justLoggedDiaryRows().isEmpty })
+        let afterHighlight = try fixtureState()
+        XCTAssertEqual(try XCTUnwrap(afterHighlight.logPutAttempts), 1, "The move re-sent its PUT.")
+    }
+
+    func testDiaryContextMenuCopyToTodayWritesOnceAndUndoDeletes() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        try requireRowActionCapabilities()
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        let initial = try fixtureState()
+        XCTAssertEqual(initial.logPostAttempts, 0)
+        XCTAssertEqual(initial.batchInFlight, 0)
+        XCTAssertTrue(swipeDiaryHeader(toNextDay: false))
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        let baseline = try fixtureState()
+        XCTAssertEqual(baseline.logsGetAttempts, (initial.logsGetAttempts ?? -1) + 1)
+        XCTAssertEqual(baseline.logsGetCommits, (initial.logsGetCommits ?? -1) + 1)
+        XCTAssertEqual(baseline.logPutAttempts, 0)
+        XCTAssertEqual(baseline.logDeleteAttempts, 0)
+        XCTAssertEqual(baseline.batchInFlight, 0)
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
+        let dateLabel = app.descendants(matching: .any)[Identifier.calendar].label
+
+        try copyRowViaContextMenu("hist-log-001")
+        XCTAssertEqual(app.staticTexts["toast.message"].label, "Copied to Today")
+        let undo = app.buttons["toast.undo"]
+        XCTAssertTrue(undo.exists && undo.isHittable && undo.label == "Undo")
+        XCTAssertTrue(waitForFixtureState {
+            $0.logPostAttempts == 1 && $0.logDeleteAttempts == 0
+                && $0.logPutAttempts == 0 && $0.logCount == 9
+                && $0.logsGetAttempts == baseline.logsGetAttempts
+                && $0.logsGetCommits == baseline.logsGetCommits
+                && $0.logsGetInFlight == 0
+                && $0.batchInFlight == 0
+        })
+        let copied = try fixtureState()
+        let baselineIDs = Set(baseline.logs.map(\.id))
+        let created = try XCTUnwrap(copied.logs.first { !baselineIDs.contains($0.id) })
+        XCTAssertEqual(created.date, baseline.today)
+        XCTAssertEqual(created.mealSlot, "breakfast")
+        XCTAssertEqual(created.amount, "100")
+        XCTAssertEqual(created.unit, "g")
+        XCTAssertEqual(
+            copied.logs.filter { baselineIDs.contains($0.id) }.map(\.id).sorted(),
+            baseline.logs.map(\.id).sorted(),
+        )
+        XCTAssertEqual(
+            copied.logs.filter { baselineIDs.contains($0.id) }.sorted { $0.id < $1.id },
+            baseline.logs.sorted { $0.id < $1.id },
+        )
+        XCTAssertEqual(copied.batchInFlight, 0)
+        XCTAssertFalse(try XCTUnwrap(copied.failLogPutOnce))
+        XCTAssertFalse(try XCTUnwrap(copied.logPutFailOnceArmed))
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
+        XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, dateLabel)
+
+        undo.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.app.staticTexts["toast.message"].label == "Removed"
+                && !self.app.buttons["toast.undo"].exists
+        })
+        XCTAssertTrue(waitForFixtureState {
+            $0.logPostAttempts == 1 && $0.logDeleteAttempts == 1
+                && $0.logPutAttempts == 0 && $0.logCount == 8
+                && $0.logsGetAttempts == baseline.logsGetAttempts
+                && $0.logsGetCommits == baseline.logsGetCommits
+                && $0.logsGetInFlight == 0
+        })
+        XCTAssertEqual(try fixtureState().logs.map(\.id).sorted(), baseline.logs.map(\.id).sorted())
+        let undone = try fixtureState()
+        XCTAssertEqual(undone.logs.sorted { $0.id < $1.id }, baseline.logs.sorted { $0.id < $1.id })
+        XCTAssertEqual(undone.batchInFlight, 0)
+        XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists)
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+
+        XCTAssertTrue(tap(Identifier.nextDay))
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        XCTAssertTrue(waitForFixtureState {
+            $0.logsGetAttempts == (baseline.logsGetAttempts ?? -1) + 1
+                && $0.logsGetCommits == (baseline.logsGetCommits ?? -1) + 1
+                && $0.logsGetInFlight == 0
+        })
+        let todayState = try fixtureState()
+        XCTAssertEqual(todayState.logCount, 8)
+        XCTAssertEqual(todayState.batchInFlight, 0)
+        XCTAssertFalse(todayState.logs.contains { $0.id == created.id })
+        XCTAssertEqual(todayState.logPostAttempts, 1)
+        XCTAssertEqual(todayState.logDeleteAttempts, 1)
+        XCTAssertEqual(todayState.logPutAttempts, 0)
+        XCTAssertEqual(
+            Set(todayState.logs.map(\.id)),
+            Set((1 ... 8).map { String(format: "hist-log-%03d", $0) }),
+        )
     }
 
     private func hittableCount(_ identifier: String) -> Int {
@@ -3019,6 +3273,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         assistantEnabled: Bool = false,
         trackNutritionReads: Bool = false,
         failLogDeleteOnce: Bool = false,
+        failLogPutOnce: Bool = false,
     ) throws {
         var body: [String: Any] = [
             "today": Self.isoDay(Date()),
@@ -3037,6 +3292,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
         if failLogDeleteOnce {
             body["fail_log_delete_once"] = true
+        }
+        if failLogPutOnce {
+            body["fail_log_put_once"] = true
         }
         ownedBatchHold = holdBatchPost
         let response = try mockRequest(method: "POST", path: "/__qa/reset", json: body)
@@ -3094,7 +3352,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // canonical domain snapshot; all domain fields stay compared exactly.
         var canonicalObject = object
         for key in ["logs_get_attempts", "logs_get_in_flight",
-                    "logs_get_hold_armed", "logs_get_commits", "log_delete_attempts"]
+                    "logs_get_hold_armed", "logs_get_commits", "log_delete_attempts",
+                    "log_put_attempts", "fail_log_put_once", "log_put_fail_once_armed"]
         {
             canonicalObject.removeValue(forKey: key)
         }
@@ -3132,6 +3391,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             logDeleteAttempts: payload?.logDeleteAttempts,
             failLogDeleteOnce: payload?.failLogDeleteOnce,
             logDeleteFailOnceArmed: payload?.logDeleteFailOnceArmed,
+            logPutAttempts: payload?.logPutAttempts,
+            failLogPutOnce: payload?.failLogPutOnce,
+            logPutFailOnceArmed: payload?.logPutFailOnceArmed,
         )
     }
 
@@ -3717,7 +3979,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         domain.removeValue(forKey: "latest_slots_401_armed")
         domain.removeValue(forKey: "latest_slots_401_consumed")
         for key in ["logs_get_attempts", "logs_get_in_flight",
-                    "logs_get_hold_armed", "logs_get_commits", "log_delete_attempts"]
+                    "logs_get_hold_armed", "logs_get_commits", "log_delete_attempts",
+                    "log_put_attempts", "fail_log_put_once", "log_put_fail_once_armed"]
         {
             domain.removeValue(forKey: key)
         }
@@ -5601,6 +5864,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let apiKeys: Int
         let logs: [FixtureLog]
         let logDeleteAttempts: Int?
+        let logPutAttempts: Int?
+        let failLogPutOnce: Bool?
+        let logPutFailOnceArmed: Bool?
 
         enum CodingKeys: String, CodingKey {
             case logs
@@ -5610,6 +5876,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             case logCount = "log_count"
             case apiKeys = "api_key_count"
             case logDeleteAttempts = "log_delete_attempts"
+            case logPutAttempts = "log_put_attempts"
+            case failLogPutOnce = "fail_log_put_once"
+            case logPutFailOnceArmed = "log_put_fail_once_armed"
         }
     }
 

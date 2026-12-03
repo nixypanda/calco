@@ -14,13 +14,94 @@ public struct DiaryDeleteIntent: Equatable, Sendable {
     }
 }
 
+public struct DiaryMoveIntent: Equatable, Sendable {
+    public let id: UUID
+    public let logID: String
+    public let date: LocalDiaryDate
+    public let foodName: String
+    public let toSlot: MealSlot
+
+    public init(id: UUID, logID: String, date: LocalDiaryDate, foodName: String, toSlot: MealSlot) {
+        self.id = id
+        self.logID = logID
+        self.date = date
+        self.foodName = foodName
+        self.toSlot = toSlot
+    }
+}
+
+public struct DiaryCopyIntent: Equatable, Sendable {
+    public let id: UUID
+    public let sourceLogID: String
+    public let sourceDate: LocalDiaryDate
+    public let foodName: String
+    public let destinationDate: LocalDiaryDate
+    public let timeZone: String
+    public let mealSlot: MealSlot?
+    public let item: ItemReference
+    public let quantity: NutritionQuantity
+    public let notes: String?
+    public let idempotencyKey: String
+
+    public init(
+        id: UUID,
+        sourceLogID: String,
+        sourceDate: LocalDiaryDate,
+        foodName: String,
+        destinationDate: LocalDiaryDate,
+        timeZone: String,
+        mealSlot: MealSlot?,
+        item: ItemReference,
+        quantity: NutritionQuantity,
+        notes: String?,
+        idempotencyKey: String,
+    ) {
+        self.id = id
+        self.sourceLogID = sourceLogID
+        self.sourceDate = sourceDate
+        self.foodName = foodName
+        self.destinationDate = destinationDate
+        self.timeZone = timeZone
+        self.mealSlot = mealSlot
+        self.item = item
+        self.quantity = quantity
+        self.notes = notes
+        self.idempotencyKey = idempotencyKey
+    }
+}
+
+public enum DiaryRowActionIntent: Equatable, Sendable {
+    case move(DiaryMoveIntent)
+    case copy(DiaryCopyIntent)
+
+    public var id: UUID {
+        switch self {
+        case let .move(intent): intent.id
+        case let .copy(intent): intent.id
+        }
+    }
+
+    public var sourceLogID: String {
+        switch self {
+        case let .move(intent): intent.logID
+        case let .copy(intent): intent.sourceLogID
+        }
+    }
+}
+
 public enum DiaryRowFailure: Equatable, Sendable {
     case delete(DiaryDeleteIntent)
+    case move(DiaryMoveIntent)
+    case copy(DiaryCopyIntent)
 
     public var message: String {
         switch self {
         case let .delete(intent):
             String(format: String(localized: "diary.rowActionError.delete"), intent.foodName)
+        case let .move(intent):
+            String(format: String(localized: "diary.rowActionError.move"), intent.foodName)
+        case let .copy(intent):
+            String(format: String(localized: "diary.rowActionError.copy"), intent.foodName)
         }
     }
 }
@@ -133,6 +214,20 @@ public struct DiaryDaySnapshot: Equatable, Sendable {
         self.logs = logs
         self.goal = goal
         self.prefs = prefs
+    }
+}
+
+public enum DiaryRowActionRules {
+    public static func moveTargets(for log: DiaryLog, prefs: DiaryPrefs) -> [MealSlot] {
+        MealSlot.allCases.filter { prefs.isEnabled($0) && $0 != log.mealSlot }
+    }
+
+    public static func canCopy(
+        _ log: DiaryLog,
+        selectedDate: LocalDiaryDate,
+        today: LocalDiaryDate,
+    ) -> Bool {
+        selectedDate != today && log.itemReference != nil && log.quantity != nil
     }
 }
 

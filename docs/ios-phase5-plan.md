@@ -1404,3 +1404,21 @@ iPhone 13 mini and iPad mini (portrait and landscape), light, dark, AX3:
   findings. Verified on the committed tree: 280 unit tests, 0 warnings, lint;
   both new journeys passed twice in a row on both families; full suite 27/27
   per family on four simulators (14m55s, `p5/ui-step3-full`).
+- Step 4b: implemented on DeepSeek (`opencode-go/deepseek-v4.1-flash#max`)
+  while Sol was rate-limited. Deviations: `.moveRow(id:toSlot:)` (SwiftLint
+  identifier length). `.highlightLog` no longer drops highlights for busy rows,
+  so a Move highlight survives awaitingApply, but it still rejects
+  deletion-owned IDs. Review round 1 (Sol): REQUEST CHANGES, 4 major (guard and
+  settlement stories missing their negative cases, fabricated cleanup
+  delegates, UI section checks that could pass vacuously, a lost-response fake
+  that ignored requests) and 1 minor (a queued highlight could come back after
+  Delete then Undo, fixed in production). Fixed on Sol; 15 production mutations
+  each failed their story. Round 2: APPROVE, 0 findings. The first full run
+  failed once on iPad (`testDiaryAddFoodBackAndBarcodeLogDismissSearch`), and
+  one focused rerun also failed. Both times XCTest waited minutes for the app
+  to go idle ("App animations complete notification not received"). It did not
+  reproduce in 10 further iPad runs or the next full run. Samples taken outside
+  a stall show the main thread idle in `mach_msg`, not looping. Cause unknown;
+  carried to manual QA. Verified on the committed tree: 308 unit tests, 0
+  warnings, lint, 50 fixture tests, 110 script tests; full suite 29/29 per
+  family on four simulators (15m16s, `p5/ui-step4b-full2`).
