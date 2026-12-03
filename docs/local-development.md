@@ -147,9 +147,6 @@ just dev-frontend                  # old name for the web dev server
 just dev                           # DB + backend + web frontend (unchanged)
 
 just dev-frontend-ios mini         # iPhone 13 mini (a booted device is reused)
-just dev-frontend-ios 18-pro       # iPhone 18 Pro — needs a newer Xcode/runtime
-just dev-frontend-ios duo          # iPhone Duo — needs a newer Xcode/runtime
-just dev-frontend-ipados mini      # iPad mini (A17 Pro)
 just dev-frontend-ipados air       # iPad Air 11-inch (M4)
 
 just format-frontend-ios           # SwiftFormat formatting and cleanup

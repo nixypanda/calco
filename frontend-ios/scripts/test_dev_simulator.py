@@ -34,20 +34,15 @@ def payload(devices: list[dict]) -> dict:
 class LabelValidationTests(unittest.TestCase):
     def test_exact_names_no_fallback(self):
         self.assertEqual(dv.validate_target_and_label("ios", "mini"), "iPhone 13 mini")
-        self.assertEqual(dv.validate_target_and_label("ios", "18-pro"), "iPhone 18 Pro")
-        self.assertNotEqual(
-            dv.validate_target_and_label("ios", "18-pro"), "iPhone 17 Pro"
-        )
-        self.assertEqual(dv.validate_target_and_label("ios", "duo"), "iPhone Duo")
-        self.assertEqual(
-            dv.validate_target_and_label("ipados", "mini"), "iPad mini (A17 Pro)"
-        )
         self.assertEqual(
             dv.validate_target_and_label("ipados", "air"), "iPad Air 11-inch (M4)"
         )
 
     def test_unknown_labels_are_rejected_with_usage(self):
-        for target, label in (("ios", "bogus"), ("ipados", "17-pro"), ("ios", "")):
+        for target, label in (
+            ("ios", "bogus"), ("ipados", "17-pro"), ("ios", ""),
+            ("ios", "18-pro"), ("ios", "duo"), ("ipados", "mini"),
+        ):
             with self.subTest(target=target, label=label):
                 with self.assertRaises(dv.UsageError) as ctx:
                     dv.validate_target_and_label(target, label)
@@ -92,18 +87,18 @@ class DeviceResolutionTests(unittest.TestCase):
 
     def test_prefers_unique_booted_match(self):
         data = payload([
-            device("iPad mini (A17 Pro)", "AAA-SHUTDOWN"),
-            device("iPad mini (A17 Pro)", "BBB-BOOTED", state="Booted"),
+            device("iPad Air 11-inch (M4)", "AAA-SHUTDOWN"),
+            device("iPad Air 11-inch (M4)", "BBB-BOOTED", state="Booted"),
         ])
-        found, note = dv.resolve_device("ipados", "mini", data)
+        found, note = dv.resolve_device("ipados", "air", data)
         self.assertEqual(found["udid"], "BBB-BOOTED")
         self.assertEqual(note, "")
 
     def test_duplicate_shutdown_names_are_deterministic(self):
-        a = device("iPad mini (A17 Pro)", "AAA-LOWER")
-        b = device("iPad mini (A17 Pro)", "ZZZ-HIGHER")
-        first, note = dv.resolve_device("ipados", "mini", payload([a, b]))
-        second, _ = dv.resolve_device("ipados", "mini", payload([b, a]))
+        a = device("iPad Air 11-inch (M4)", "AAA-LOWER")
+        b = device("iPad Air 11-inch (M4)", "ZZZ-HIGHER")
+        first, note = dv.resolve_device("ipados", "air", payload([a, b]))
+        second, _ = dv.resolve_device("ipados", "air", payload([b, a]))
         self.assertEqual(first["udid"], "AAA-LOWER")
         self.assertEqual(second["udid"], first["udid"])
         self.assertIn("AAA-LOWER", note)
@@ -134,31 +129,23 @@ class DeviceResolutionTests(unittest.TestCase):
         self.assertIn("NOPE", str(ctx.exception))
 
     def test_missing_device_errors_are_actionable(self):
-        data = payload([device("iPhone 13 mini", "REAL")])
+        data = payload([device("iPhone 17 Pro", "REAL")])
         with self.assertRaises(dv.UsageError) as ctx:
-            dv.resolve_device("ios", "18-pro", data)
+            dv.resolve_device("ios", "mini", data)
         message = str(ctx.exception)
-        self.assertIn("iPhone 18 Pro", message)
+        self.assertIn("iPhone 13 mini", message)
         self.assertIn("No fallback", message)
         self.assertIn(dv.DEVELOPER_DIR_ENV, message)
-        self.assertIn("iPhone 13 mini", message)
-
-        with self.assertRaises(dv.UsageError) as ctx:
-            dv.resolve_device("ios", "duo", data)
-        message = str(ctx.exception)
-        self.assertIn("iPhone Duo", message)
-        self.assertIn(dv.DEVELOPER_DIR_ENV, message)
+        self.assertIn("iPhone 17 Pro", message)
 
     def test_unavailable_list_filters_by_requested_platform(self):
         mixed = payload([
-            device("iPhone 13 mini", "IPH-MINI"),
             device("iPhone 18 Pro", "IPH-PRO"),
             device("iPad mini (A17 Pro)", "IPAD-MINI"),
         ])
         with self.assertRaises(dv.UsageError) as ctx:
-            dv.resolve_device("ios", "duo", mixed)
+            dv.resolve_device("ios", "mini", mixed)
         message = str(ctx.exception)
-        self.assertIn("iPhone 13 mini", message)
         self.assertIn("iPhone 18 Pro", message)
         self.assertNotIn("iPad mini", message)
 
@@ -347,7 +334,7 @@ class MainDryRunTests(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     code = dv.main(["ios", "18-pro"])
         self.assertEqual(code, 2)
-        self.assertIn("iPhone 18 Pro", err.getvalue())
+        self.assertIn("Unknown ios label '18-pro'", err.getvalue())
 
     def test_unknown_label_exits_with_message(self):
         err = io.StringIO()

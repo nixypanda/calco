@@ -143,9 +143,9 @@ If package macros need approval, follow the
 Each shard gets its own simulator, fixture, port (3932, 3933, …), Derived Data,
 and `.xcresult`; never point two simulators at one fixture. `--shards-per-device
 N` (default 1) balances selected tests longest-first from the checked-in timing
-file. The all-device recipe uses two shards per family, backed by reusable
-same-model simulators named `CalCo UI ios-mini 2` and
-`CalCo UI ipados-mini 2`. The `CalCo UI ` prefix is reserved for runner shards;
+file. The all-device recipe runs one iPhone 13 mini and one iPad Air 11-inch
+(M4) in parallel, with one worker per device and no extra simulator clones.
+Extra same-model shards are opt-in only. The `CalCo UI ` prefix is reserved for runner shards;
 `--delete-clones` removes only canonical `CalCo UI {target}-{label} {shard}`
 names with shard numbers of 2 or greater. Do not use the reserved
 `CalCo UI ` prefix for personal simulators. Without `--delete-clones`, clones

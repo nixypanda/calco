@@ -61,11 +61,8 @@ APP_NAME = "CalCo.app"
 DEVICE_LABELS = {
     "ios": {
         "mini": "iPhone 13 mini",
-        "18-pro": "iPhone 18 Pro",
-        "duo": "iPhone Duo",
     },
     "ipados": {
-        "mini": "iPad mini (A17 Pro)",
         "air": "iPad Air 11-inch (M4)",
     },
 }
@@ -337,13 +334,11 @@ def resolve_device(
         return pinned[0], f"UDID pinned via {UDID_ENV}."
 
     if not matches:
-        hint = ""
-        if label in {"18-pro", "duo"}:
-            hint = (
-                f"\nNo fallback model is used. Install the exact '{expected_name}' "
-                "simulator with a compatible Xcode/runtime. If using another "
-                f"Xcode, set {DEVELOPER_DIR_ENV} to its Developer directory."
-            )
+        hint = (
+            f"\nNo fallback model is used. Install the exact '{expected_name}' "
+            "simulator with a compatible Xcode/runtime. If using another "
+            f"Xcode, set {DEVELOPER_DIR_ENV} to its Developer directory."
+        )
         raise UsageError(
             f"No installed simulator named '{expected_name}' for {target} "
             f"label '{label}'.{hint}\n"

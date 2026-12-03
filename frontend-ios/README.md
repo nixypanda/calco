@@ -31,7 +31,7 @@ Run from the repository root inside `nix develop`.
 | :--- | :--- |
 | `just dev-frontend-ios LABEL` | Build Debug `CalCo` and launch on the chosen iPhone simulator |
 | `just dev-frontend-ipados LABEL` | Same on the chosen iPad simulator |
-| `just test-frontend-ios-ui-all` | Run critical UI journeys on two iPhone minis and two iPad minis |
+| `just test-frontend-ios-ui-all` | Run critical UI journeys on one iPhone mini and one iPad Air in parallel |
 | `just test-frontend-ios-ui ios:mini` | Run critical UI journeys on one simulator |
 | `just format-frontend-ios` | Format native Swift sources, including tests |
 | `just check-frontend-ios-format` | Check Swift formatting without changing files |
@@ -173,9 +173,12 @@ The app under test is `dev.calco.CalCo.Test` with default backend
 (localhost/127.0.0.1/::1, no userinfo/query/fragment); non-loopback URLs are
 rejected before launch.
 
-Run the native critical journeys with `just test-frontend-ios-ui-all` (two
-iPhone minis and two iPad minis), or `just test-frontend-ios-ui ios:mini` for a
-single simulator. `--shards-per-device N` splits each requested device family
+The supported device labels are `ios:mini` (iPhone 13 mini) and `ipados:air`
+(iPad Air 11-inch M4). Run the native critical journeys with
+`just test-frontend-ios-ui-all` on these two simulators in parallel, or
+`just test-frontend-ios-ui ios:mini` for a single simulator. The default uses
+one worker per device and does not create clones.
+An explicit `--shards-per-device N` splits each requested device family
 across N simulators (default 1), balancing the selected tests longest-first
 using `scripts/ui_test_timings.json`. Each shard gets a distinct fixture port,
 Derived Data directory, `.xcresult`, and test selector; the runner passes
@@ -210,7 +213,7 @@ Default smoke (no credentials):
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -project frontend-ios/CalCo.xcodeproj -scheme CalCo-E2E \
-  -configuration Test -destination 'platform=iOS Simulator,name=iPhone 17e' \
+  -configuration Test -destination 'platform=iOS Simulator,name=iPhone 13 mini' \
   -derivedDataPath "$DERIVED" \
   -only-testing:CalCoUITests/CalCoSmokeUITests/testLaunchShowsLoginOrDiary \
   test-without-building

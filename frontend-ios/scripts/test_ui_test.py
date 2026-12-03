@@ -27,10 +27,10 @@ def simctl_file(folder: str, extra_devices: list[dict] | None = None) -> str:
                 "deviceTypeIdentifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-13-mini",
             },
             {
-                "name": "iPad mini (A17 Pro)",
+                "name": "iPad Air 11-inch (M4)",
                 "udid": "PAD",
                 "state": "Booted",
-                "deviceTypeIdentifier": "com.apple.CoreSimulator.SimDeviceType.iPad-mini-A17-Pro",
+                "deviceTypeIdentifier": "com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M4",
             },
         ]
     }
@@ -104,7 +104,11 @@ class ProcessGroupTests(unittest.TestCase):
 class ParsingTests(unittest.TestCase):
     def test_tokens_validate_platform_label_and_shape(self):
         self.assertEqual(ui.parse_token("ios:mini"), ("ios", "mini"))
-        invalid = ("watch:mini", "ios:bogus", "iosmini", "ios:mini:extra")
+        self.assertEqual(ui.parse_token("ipados:air"), ("ipados", "air"))
+        invalid = (
+            "watch:mini", "ios:bogus", "iosmini", "ios:mini:extra",
+            "ios:18-pro", "ios:duo", "ipados:mini",
+        )
         for token in invalid:
             with self.subTest(token=token), self.assertRaises(dv.UsageError):
                 ui.parse_token(token)
@@ -492,7 +496,7 @@ class MainTests(unittest.TestCase):
                       "state": "Booted"}, "")
         with mock.patch.object(ui, "resolve_device", return_value=duplicate):
             with contextlib.redirect_stderr(err):
-                code = ui.main(["--dry-run", "ios:mini", "ipados:mini"])
+                code = ui.main(["--dry-run", "ios:mini", "ipados:air"])
         self.assertEqual(code, 2)
         self.assertIn("same simulator UDID", err.getvalue())
 
@@ -793,7 +797,7 @@ class MainTests(unittest.TestCase):
                     "--result-dir",
                     result,
                     "ios:mini",
-                    "ipados:mini",
+                    "ipados:air",
                 ],
                 out,
             )
@@ -851,7 +855,7 @@ class MainTests(unittest.TestCase):
         self.assertEqual(output.count("SHARD "), 4)
         self.assertIn("UI test run elapsed:", output)
         self.assertIn("ios-mini-shard-1.xcresult", output)
-        self.assertIn("ipados-mini-shard-2.xcresult", output)
+        self.assertIn("ipados-air-shard-2.xcresult", output)
 
     def test_failed_shard_exit_makes_the_runner_fail(self):
         result = self.prepare_run("failed-shard-exit")
@@ -989,7 +993,7 @@ class MainTests(unittest.TestCase):
                     "--result-dir",
                     result,
                     "ios:mini",
-                    "ipados:mini",
+                    "ipados:air",
                 ]
             )
         return code, fixtures, commands
@@ -1126,7 +1130,7 @@ class MainTests(unittest.TestCase):
                     "--result-dir",
                     result,
                     "ios:mini",
-                    "ipados:mini",
+                    "ipados:air",
                 ]
             )
         self.assertEqual(code, 0)
@@ -1194,7 +1198,7 @@ class MainTests(unittest.TestCase):
             contextlib.redirect_stderr(io.StringIO()),
         ):
             code = ui.main(
-                ["--result-dir", result, "ios:mini", "ipados:mini"]
+                ["--result-dir", result, "ios:mini", "ipados:air"]
             )
         self.assertEqual(code, 1)
         self.assertLess(

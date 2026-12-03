@@ -103,11 +103,11 @@ dev-frontend-web:
 # Backwards-compatible alias for `dev-frontend-web` (the web dev server).
 dev-frontend: dev-frontend-web
 
-# Build and run the native iOS app on a named iPhone simulator (mini|18-pro|duo).
+# Build and run the native iOS app on the iPhone 13 mini (mini).
 dev-frontend-ios LABEL:
     python3 frontend-ios/scripts/dev_simulator.py ios {{quote(LABEL)}}
 
-# Build and run the native iPadOS app on a named iPad simulator (mini|air).
+# Build and run the native iPadOS app on the iPad Air 11-inch (M4) (air).
 dev-frontend-ipados LABEL:
     python3 frontend-ios/scripts/dev_simulator.py ipados {{quote(LABEL)}}
 
@@ -120,10 +120,10 @@ test-ios-scripts:
 test-frontend-ios-ui +ARGS:
     python3 frontend-ios/scripts/ui_test.py "$@"
 
-# Run native critical UI journeys on two iPhones and two iPads.
+# Run native critical UI journeys on the iPhone mini and iPad Air in parallel.
 [positional-arguments]
 test-frontend-ios-ui-all *ARGS:
-    python3 frontend-ios/scripts/ui_test.py ios:mini ipados:mini --shards-per-device 2 "$@"
+    python3 frontend-ios/scripts/ui_test.py ios:mini ipados:air "$@"
 
 # Format native Swift sources with SwiftFormat (120-character wrapping width).
 format-frontend-ios:
