@@ -1422,3 +1422,10 @@ iPhone 13 mini and iPad mini (portrait and landscape), light, dark, AX3:
   carried to manual QA. Verified on the committed tree: 308 unit tests, 0
   warnings, lint, 50 fixture tests, 110 script tests; full suite 29/29 per
   family on four simulators (15m16s, `p5/ui-step4b-full2`).
+- Step 5 (Sol): timings refreshed from `p5/ui-step4b-full2`; Phase 5 Done in
+  the overhaul plan, QA runbook and design doc updated; Diary root uses an
+  inline title with zero List top content margin, which removes the empty
+  large-title space. Simulator QA ledger: `/tmp/calco-orch/reports/p5-5.md`.
+  Final cold run (`--clean`) on this tree: 29/29 per family on four
+  simulators (`p5/ui-p5-final`); 308 unit, 110 script and 50 fixture tests,
+  0 warnings, lint clean. Phase 5 is complete.

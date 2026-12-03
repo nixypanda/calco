@@ -65,6 +65,34 @@ is unavailable. Never modify the seed admin or normal test user for this flow.
 
 ## Layout, accessibility, and failure states
 
+### Native Diary
+
+- Swipe a row to reveal Delete; also try full swipe. Only that row disappears,
+  totals update and Nutrition for that date disables. Undo restores without a
+  DELETE. Dismiss, timeout, replacement and background each commit once; use
+  fixture counters. A failed commit restores the row with Retry, never automatic
+  retry. Retry during a date change sends nothing; settled off-date Retry uses
+  the captured date. Another date's Nutrition still works.
+- Long-press: Edit pushes the editor; Move to lists enabled slots in order,
+  excluding the current slot, and highlights the moved row. Copy to Today
+  keeps the historical date and offers Undo that deletes only the copy.
+  Copy is hidden on Today and ad-hoc rows; busy rows have no actions.
+  Check meal and unslotted rows too; no Move menu with no eligible destination.
+- Swipe the date header to change day; row and full swipes never change it.
+  Hold the fixture read: the fixed date header stays above `diary.skeleton`,
+  with one Loading label and no stale summary, rows or actions.
+- Check compact summary, macro toggle and Nutrition/More at normal and AX3
+  sizes, light/dark, small iPhone and iPad portrait/landscape. Pushed editors
+  and reports have no Diary toolbar or empty large-title gap. Check 44 pt
+  controls, wrapped names, visible move highlight, and the last row/Add Food
+  scrolling clear of the toast and tab bar.
+- On hardware, check haptics per toast kind and macro selection, plus VoiceOver
+  Delete actions, nested Move, loading label and Undo/Retry focus/announcements.
+  Record these as not run when only a simulator is available.
+- Background commit is best effort. Foreground kill loses undoable records;
+  no durable queue exists. Sign-out drops uncommitted records without requests;
+  an already committing request may reach the server.
+
 On both clients, verify menus, fields, loading/error/empty states, and
 confirmation actions stay readable and reachable at small and large sizes.
 Exercise keyboard/focus order, system text scaling, light/dark appearance, and

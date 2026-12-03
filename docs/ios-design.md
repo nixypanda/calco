@@ -37,6 +37,15 @@ and behavior with the web, not its pixels or navigation mechanics.
   diary order. An empty slot keeps Add Food visible. Expose the source date of a
   latest-slot repeat before confirmation; make clear that it copies the slot,
   not just the selected food.
+- Use a native `List` for meal sections. Keep Nutrition and More (Edit goals,
+  Manage meal slots) in the root toolbar only. Tap the compact summary macros
+  to switch grams/percent. Day swipes belong to the date header, not the rows;
+  keep that header fixed while the single accessible skeleton loads.
+- Rows tap to edit, swipe/full swipe to Delete, and offer Edit, Move to,
+  Copy to Today and Delete in a context menu where eligible. Deferred Delete
+  offers local Undo; Copy Undo removes the copy. Keep feedback above the tab
+  bar without hiding the last row. Background deletion is best effort, not
+  durable storage.
 - Keep slot recents separate from repeat. Quantity shortcuts should expose the
   portion and unit; the row itself should still let the user review and edit.
   Keep search and the selected date/slot intact when a logging task is canceled.

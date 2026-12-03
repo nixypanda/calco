@@ -1,6 +1,6 @@
 # iOS Overhaul Plan
 
-Status: Phases 0–4 done (including Phase 2.6 A–C). Covers
+Status: Phases 0–5 done (including Phase 2.6 A–C). Covers
 `frontend-ios/` UX, UI and code quality.
 
 This plan comes from reading the source on `feature/native-calco-ios`
@@ -612,6 +612,45 @@ Done (`b1550ee4`, `8f6ffff2`, `913aec75`, `079410f6`, `6a655393`,
 - Haptics for log, delete and undo.
 
 Detailed plan and design decisions: [ios-phase5-plan.md](ios-phase5-plan.md).
+
+Done:
+
+- Compact calorie bar and tappable grams/percent macros. Nutrition and More
+  (Edit goals, Manage meal slots) live in the Diary root toolbar, not pushed pages.
+- Meal sections use a native `List`. Only the date header handles day swipes;
+  changing days keeps it fixed above the `diary.skeleton` loading placeholder.
+- Row swipe/full swipe and context-menu Delete hide the row immediately.
+  Undo restores locally before the deferred DELETE; timeout, dismiss,
+  replacement and background commit it once. Failure offers explicit Retry.
+- Context menus offer Edit, Move to enabled slots and Copy to Today where
+  eligible. Move highlights the destination row; Copy has Undo.
+- Toast kinds map feedback separately from appearance, including Delete impact,
+  success and error haptics. Background commit is best effort, not a durable queue.
+- Deviations: Diary Add Food uses inline search on every width (Search keeps
+  `.searchable`); deletion records are `[Record]` to avoid a package/project
+  change; Move is named `moveRow(id:toSlot:)` for lint. Highlights survive a busy
+  Move awaiting local apply, but reject deletion-owned IDs; Delete clears a
+  queued highlight so Undo cannot revive it.
+- Verified on the Phase 5 docs commit (Xcode 27.2, iOS 26.5 simulators):
+  - Debug build has 0 app-source warnings, and 308 unit tests pass (257 before
+    Phase 5).
+  - 110 script tests and 50 fixture tests pass. SwiftFormat reports 0/168
+    files need changes; SwiftLint strict reports 0 violations.
+  - `just test-frontend-ios-ui-all --clean` passed 29/29 per family across four
+    simulators (iPhone 13 mini, iPad mini A17 Pro): 158.7 s cold build, 17m10s
+    wall clock.
+  - Simulator visual QA on iPhone 13 mini and iPad mini, light, dark and AX3:
+    root, history, skeleton, context menu, Move menu, swipe Delete, toasts and
+    pushed editor pass. The empty large-title space above the date row was
+    removed. Known: at AX3 on iPhone the system Move submenu cuts off its last
+    item, which you reach by scrolling the menu; native toolbar buttons report
+    36 pt AX frames (system hit regions not measured).
+  - Not run: iPad landscape (the simulator stayed portrait), the toast at
+    scroll end, busy-row spinner visuals, physical haptics, VoiceOver
+    usability and camera scanning.
+  - Open: twice during Step 4b, an iPad Add Food journey waited minutes for the
+    app to go idle. It did not reproduce in 10 focused reruns or the two later
+    full runs; the cause is unknown.
 
 ### Phase 6: Remaining screens
 

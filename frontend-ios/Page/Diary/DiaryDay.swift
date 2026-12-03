@@ -688,6 +688,7 @@ public extension DiaryDay {
                 }
             }
             .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !diary.isSessionExpired {
                     ToolbarItemGroup(placement: .topBarTrailing) {
@@ -826,6 +827,7 @@ public extension DiaryDay {
                         }
                     }
                     .listStyle(.insetGrouped)
+                    .contentMargins(.top, 0, for: .scrollContent)
                     .accessibilityIdentifier("diary.list")
                     .coordinateSpace(name: "diaryList")
                     .onPreferenceChange(DiaryHeaderBottomKey.self) { headerBottom = $0 },
