@@ -317,31 +317,65 @@ Files: `Page/Diary/DiaryDay.swift` (view only), `View/Diary.swift` (only if
 `UITests/CalCoCriticalJourneysUITests.swift` (helpers and every affected
 call site, including the goal-writeback journey body).
 
-Apply the frozen Step 0 results (inserted here by the orchestrator). No
-reducer change.
+Frozen by Step 0 (`/private/tmp/calco-orch/p5/spike-findings.md`, section
+"Frozen implementation for Step 2"; copy its snippets). No reducer change.
 
-1. `contentView`: `ScrollViewReader { proxy in List { … } }`,
-   `.listStyle(.insetGrouped)`, `.accessibilityIdentifier("diary.list")`.
-   Header `Section`: date row, then (placeholder gate) either `dayPlaceholder`
-   or summary + the three notices with their existing conditions, each its
-   own row, `.listRowSeparator(.hidden)`. Then, only when not
-   `showsDayPlaceholder`, `ForEach(groupedSections) { Section { … } header: { … } }`.
-2. Rows keep `Button { openLogEditor }`, the `NutritionSummaryRow` label, the
-   highlight background/overlay, `.accessibilityElement(children: .combine)`,
-   identifier, value and `.id(log.id)` exactly.
-3. Empty-slot content and Add Food are rows of their section, identifiers
-   unchanged.
-4. `loadingView`: same `List` shape with date row and `dayPlaceholder`;
-   keep `diary.loading` on the `List`.
-5. `diaryDaySwipe` on the header section rows. Highlight mechanism and
-   `.refreshable` as frozen by Step 0.
-6. `dayPlaceholder`: add `.accessibilityIdentifier("diary.skeleton")`; no
-   other change.
-7. UI helpers: `scrollContainer(marker:)` prefers
-   `app.collectionViews["diary.list"]` when present; the goal-writeback
-   journey's `app.scrollViews.firstMatch.swipeRight()/swipeLeft()`
-   (~789-808) swipes the header (selector from Step 0); the exact-one-GET
-   assertions stay.
+1. `contentView`: `ScrollViewReader { proxy in List { headerSection; if
+   !showsDayPlaceholder { ForEach(groupedSections) { mealSection($0) } } } }`,
+   `.listStyle(.insetGrouped)`, `.accessibilityIdentifier("diary.list")`,
+   `.coordinateSpace(name: "diaryList")`. The existing
+   `.task(id: highlightScrollTarget)` and `.refreshable` closures are kept
+   **byte for byte** on the List.
+2. `headerSection`: one `Section` of `headerRow { … }` rows (clear row
+   background, hidden separator, insets 6/16/6/16, reports its bottom through
+   a `DiaryHeaderBottomKey` preference): the date row, then either
+   `dayPlaceholder` (when `showsDayPlaceholder`) or the summary card followed
+   by the three existing notices with their existing conditions.
+3. Day swipe: **delete** the `diaryDaySwipe` view extension. Add a
+   `@SwiftUI.State headerBottom` and one `DragGesture(minimumDistance: 40)`
+   attached with `.simultaneousGesture` **to the List** (not to header rows,
+   where it never fires; `.gesture` blocks vertical scrolling), acting only
+   when `gesture.startLocation.y <= headerBottom + 8`, with today's
+   thresholds (80 pt, 1.5× vertical). Same on `loadingView`.
+4. `dateNavigationRow` gets `.buttonStyle(.borderless)` (inside a List row,
+   Previous Day otherwise also opens the date picker).
+5. `mealSection(section)`: `Section { rows } header: { header }`. Rows: the
+   existing log `Button`s (label, highlight background/overlay,
+   `.accessibilityElement(children: .combine)`, identifier, value,
+   `.id(log.id)` unchanged), then the empty-slot content (Repeat latest or
+   "No food logged", identifiers unchanged), then Add Food (identifier
+   unchanged). Row insets 0/12/0/12, separators hidden. Header: the existing
+   `MealArtHeader` (or the unslotted header), top corners rounded 16. **The
+   banner must line up flush with the card body below it** (the spike's
+   banner was ~36 pt narrower each side on iPhone): fix it with the section
+   header's insets/padding and show it in the report with a screenshot path
+   if you can take one; otherwise describe the exact insets you set.
+6. `loadingView`: `List { Section { headerRow { dateNavigationRow };
+   headerRow { dayPlaceholder } } }`, same style, identifier `diary.loading`,
+   same coordinate space and day swipe.
+7. `dayPlaceholder`: add `.accessibilityIdentifier("diary.skeleton")`; nothing
+   else changes.
+8. No swipe actions or context menus yet (Step 3).
+
+UI-test helpers (`CalCoCriticalJourneysUITests.swift`, helpers and every
+affected call site; no assertion weakened):
+
+- The Diary is now `app.collectionViews["diary.list"]`; there is no
+  `app.scrollViews` on the Diary. Off-screen cells, including the summary
+  and date row, **leave the accessibility tree** when scrolled away.
+- `scrollContainer(marker:)`: when `app.collectionViews["diary.list"]` exists,
+  return it first. Every Diary helper that uses `Identifier.calories` (or any
+  Diary row) as the scroll marker must work when that marker is off-screen:
+  `revealDiaryTopControl`, `waitForDiarySummaryVisible`,
+  `collectHistoricalLogIDs`, `scrollToElement`, `revealFanoutControl`,
+  `assertDisabledEmptySectionsAbsentOnToday`. Grep for
+  `scrollViews`, `marker:` and `Identifier.calories` and fix each use.
+- Goal-writeback journey (~789-808): replace
+  `app.scrollViews.firstMatch` swipes with swipes on
+  `app.descendants(matching: .any)["diary.dateNavigation"]` (reveal it
+  first). The exactly-one-GET assertions stay.
+- `diary.log.<id>` is still one `app.buttons` element with value "Just
+  logged" while highlighted; keep `justLoggedDiaryRows` as is.
 
 Done: verify `all` green; the orchestrator runs the **full** suite on four
 simulators (every journey goes through the Diary container).
@@ -1325,4 +1359,17 @@ iPhone 13 mini and iPad mini (portrait and landscape), light, dark, AX3:
   addresses them (entry actions, single failure owner, settlement on
   `applyDeletedLog`, teardown, atomic undoable transition, type fixes,
   file scopes, fixture normalization). Round 3: 0 blockers, 3 major (restore metadata and toast ownership, terminal cleanup, move busy until local apply), 1 minor (unslotted fixture POST); addressed in this revision. Test-plan conflicts (4) resolved; Test plan merged.
-- Step 0: not started.
+- Base: day swipe and skeleton committed as `7f15220a` (verified: build,
+  257 unit, lint, two journeys on both families). Plan committed `e111c517`.
+- Step 4a: committed `0877314a` (50 fixture tests). Review pending.
+- Step 1: committed `030b7418` (257 unit, lint; 8 affected journeys pass on
+  iPhone 13 mini and iPad mini; one helper fixed by the orchestrator to wait
+  for a hittable toolbar button). Review pending.
+- Models: openai limits were hit; per the user, work continues on
+  `opencode-go/deepseek-v4.1-flash#max` (fallback
+  `opencode-go/iceman-contributor-free`), with openai Sol used for the
+  remaining steps and all reviews once it resets.
+- Step 0: done on DeepSeek (worktree spike, not committed). List workable;
+  orchestrator checked logs and screenshots; Step 2 frozen from it. Open
+  items carried to Step 2: banner/card alignment, refresh cancellation
+  (unit tests unchanged), notices inside the List header.
