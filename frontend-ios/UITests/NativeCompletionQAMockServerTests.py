@@ -1738,6 +1738,9 @@ class MockContractTests(unittest.TestCase):
                 {},
                 {"item_type": "meal", "item_id": "qa-meal-1"},
             ),
+            # A known key is compared before the item is resolved, so a
+            # type-only change (same id) must already conflict.
+            ("item type only", {}, {"item_type": "meal"}),
             ("item id", {}, {"item_id": "qa-pear"}),
             ("amount", {}, {"amount": "125"}),
             ("unit", {}, {"unit": "kg"}),
