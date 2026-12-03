@@ -45,6 +45,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         static let nextDay = "diary.nextDay"
         static let manageSlots = "diary.manageSlots"
         static let editGoals = "diary.editGoals"
+        static let menu = "diary.menu"
+        static let nutrition = "diary.nutrition"
         static let datePicker = "diary.datePicker"
         static let datePickerCancel = "diary.datePicker.cancel"
         static let datePickerDone = "diary.datePicker.done"
@@ -388,8 +390,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             Identifier.calendar,
             Identifier.previousDay,
             Identifier.nextDay,
-            Identifier.manageSlots,
-            Identifier.editGoals,
+            Identifier.nutrition,
+            Identifier.menu,
             Identifier.latestBreakfast,
             Identifier.addFoodBreakfast,
         ] {
@@ -715,11 +717,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let stateBefore = baselineState
         XCTAssertEqual(stateBefore.typedGoalCalories, 2000, "The fixture default goal must stay 2000.")
 
-        XCTAssertNotNil(
-            scrollToElement(Identifier.editGoals, marker: Identifier.calories, direction: .upward),
-            "Edit Goals was not revealed by bounded diary scrolling.",
+        XCTAssertTrue(
+            openDiaryMenuItem(Identifier.editGoals, label: "Edit goals"),
+            "Edit goals is not reachable from the More menu.",
         )
-        XCTAssertTrue(tap(Identifier.editGoals), "Edit Goals is not reachable.")
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.settingsSheet]
                 .waitForExistence(timeout: Timeout.normal),
@@ -840,10 +841,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The historical day did not settle at 800/1200/2000.",
         )
 
-        let macroMenu = app.descendants(matching: .any)[Identifier.macroMode]
-        XCTAssertTrue(macroMenu.waitForExistence(timeout: Timeout.normal), "Macro menu is missing.")
-        macroMenu.tap()
-        XCTAssertTrue(selectMenuOption("Percent"), "The Percent option was not selectable.")
+        XCTAssertTrue(
+            app.descendants(matching: .any)[Identifier.macroMode]
+                .waitForExistence(timeout: Timeout.normal),
+            "Macro mode toggle is missing.",
+        )
+        XCTAssertTrue(setMacroMode("Percent"), "The Percent mode was not selectable.")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) { self.assertMacroModePercent() },
             "Macro mode did not switch to Percent.",
@@ -851,7 +854,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         let baselineState = try fixtureState()
 
-        XCTAssertTrue(tap(Identifier.manageSlots), "Manage Slots is not reachable.")
+        XCTAssertTrue(
+            openDiaryMenuItem(Identifier.manageSlots, label: "Manage meal slots"),
+            "Manage meal slots is not reachable from the More menu.",
+        )
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.settingsSheet]
                 .waitForExistence(timeout: Timeout.normal),
@@ -964,9 +970,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         captureVisual("diary-today-slots-hidden")
 
         XCTAssertTrue(
-            revealDiaryTopControl(Identifier.manageSlots), "Today's Manage Slots could not be revealed.",
+            openDiaryMenuItem(Identifier.manageSlots, label: "Manage meal slots"),
+            "Manage meal slots is not reachable on Today.",
         )
-        XCTAssertTrue(tap(Identifier.manageSlots), "Manage Slots is not reachable on Today.")
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.settingsSheet]
                 .waitForExistence(timeout: Timeout.normal),
@@ -2151,6 +2157,59 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         return true
     }
 
+    @discardableResult
+    private func openDiaryMenuItem(_ identifier: String, label: String) -> Bool {
+        guard tap(Identifier.menu) else { return false }
+        let byIdentifier = app.buttons.matching(identifier: identifier)
+        let byLabel = app.buttons.matching(NSPredicate(format: "label ==[c] %@", label))
+        let matches: XCUIElementQuery
+        if waitForHittableButton(byIdentifier) {
+            matches = byIdentifier
+        } else if waitForHittableButton(byLabel) {
+            matches = byLabel
+        } else {
+            XCTFail("The \(label) menu item did not appear.\n\(app.debugDescription)")
+            return false
+        }
+        let actionable = matches.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+        XCTAssertEqual(actionable.count, 1, "Expected exactly one actionable \(label) menu item.")
+        guard actionable.count == 1 else { return false }
+        actionable[0].tap()
+        return true
+    }
+
+    private func waitForHittableButton(_ matches: XCUIElementQuery) -> Bool {
+        CalCoE2E.waitUntil(timeout: Timeout.short) {
+            matches.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+        }
+    }
+
+    @discardableResult
+    private func setMacroMode(_ word: String) -> Bool {
+        let toggle = app.descendants(matching: .any)[Identifier.macroMode]
+        guard toggle.waitForExistence(timeout: Timeout.normal) else {
+            XCTFail("The macro mode toggle is missing.")
+            return false
+        }
+        for _ in 0 ..< 2 {
+            if macroModeLabel(of: toggle).localizedCaseInsensitiveContains(word) {
+                return true
+            }
+            guard toggle.isHittable else { return false }
+            toggle.tap()
+            _ = CalCoE2E.waitUntil(timeout: Timeout.short) {
+                self.macroModeLabel(of: toggle).localizedCaseInsensitiveContains(word)
+            }
+        }
+        let reached = macroModeLabel(of: toggle).localizedCaseInsensitiveContains(word)
+        XCTAssertTrue(reached, "The macro mode toggle did not reach \(word).")
+        return reached
+    }
+
+    private func macroModeLabel(of toggle: XCUIElement) -> String {
+        toggle.label.isEmpty ? (toggle.value as? String ?? "") : toggle.label
+    }
+
     private func openLatestBreakfastReview() throws {
         guard let latest = scrollToElement(
             Identifier.latestBreakfast,
@@ -2620,8 +2679,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func assertMacroModePercent() -> Bool {
         _ = waitForDiarySummaryVisible()
-        let menu = app.descendants(matching: .any)[Identifier.macroMode]
-        guard menu.exists, menu.label.localizedCaseInsensitiveContains("Percent") else {
+        let toggle = app.descendants(matching: .any)[Identifier.macroMode]
+        guard toggle.exists, toggle.label.localizedCaseInsensitiveContains("Percent") else {
             return false
         }
         for identifier in [Identifier.protein, Identifier.carbs, Identifier.fat] {
@@ -3058,10 +3117,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(tap(Identifier.previousDay))
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
-        XCTAssertTrue(tap(Identifier.macroMode))
-        XCTAssertTrue(selectMenuOption("Percent"))
+        XCTAssertTrue(setMacroMode("Percent"))
         XCTAssertTrue(assertMacroModePercent())
-        XCTAssertTrue(tap(Identifier.manageSlots))
+        XCTAssertTrue(openDiaryMenuItem(Identifier.manageSlots, label: "Manage meal slots"))
         XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsSheet]
             .waitForExistence(timeout: Timeout.normal))
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
@@ -3198,8 +3256,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func assertFanoutSettingsPreserved(
         _ baseline: FanoutBaseline, addedCalories: Int, expectedLogsGetCommits: Int, state: FixtureState,
     ) throws {
-        XCTAssertTrue(revealDiaryTopControl(Identifier.manageSlots))
-        XCTAssertTrue(tap(Identifier.manageSlots))
+        XCTAssertTrue(
+            openDiaryMenuItem(Identifier.manageSlots, label: "Manage meal slots"),
+            "Manage meal slots is not reachable.",
+        )
         XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsSheet]
             .waitForExistence(timeout: Timeout.normal))
         for (identifier, expected) in [
@@ -3479,12 +3539,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func assertDefaultGramModeAndTargets() throws {
-        let menu = app.descendants(matching: .any)[Identifier.macroMode]
-        guard menu.waitForExistence(timeout: Timeout.normal) else {
-            throw HarnessError(description: "The macro mode menu is missing.")
+        let toggle = app.descendants(matching: .any)[Identifier.macroMode]
+        guard toggle.waitForExistence(timeout: Timeout.normal) else {
+            throw HarnessError(description: "The macro mode toggle is missing.")
         }
         XCTAssertTrue(
-            menu.label.localizedCaseInsensitiveContains("Grams"),
+            toggle.label.localizedCaseInsensitiveContains("Grams"),
             "The default macro mode must be Grams.",
         )
         for (identifier, target) in [
@@ -3509,10 +3569,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
     private func assertDefaultGoalAndSlots() throws {
         XCTAssertTrue(
-            revealDiaryTopControl(Identifier.manageSlots),
-            "Today's Manage Slots control was not reachable.",
+            openDiaryMenuItem(Identifier.manageSlots, label: "Manage meal slots"),
+            "Manage meal slots is not reachable.",
         )
-        XCTAssertTrue(tap(Identifier.manageSlots), "Manage Slots is not reachable.")
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.settingsSheet]
                 .waitForExistence(timeout: Timeout.normal),
@@ -4879,14 +4938,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The historical log rows were not all retained before the report.",
         )
         XCTAssertTrue(
-            revealDiaryTopControl("diary.nutrition"),
-            "The historical Nutrition card control is unreachable before the report.",
+            revealDiaryTopControl(Identifier.calendar),
+            "The historical date control is unreachable before the report.",
         )
         XCTAssertFalse(isTodaySelected(), "Today was selected instead of the historical day.")
         let calendarBefore = app.descendants(matching: .any)[Identifier.calendar].label
         XCTAssertFalse(calendarBefore.isEmpty, "The historical calendar label is empty.")
 
-        XCTAssertTrue(tap("diary.nutrition"), "diary.nutrition is not reachable.")
+        XCTAssertTrue(
+            waitForHittableButton(app.buttons.matching(identifier: Identifier.nutrition)),
+            "The historical Nutrition toolbar control is unreachable before the report.\n\(app.debugDescription)",
+        )
+        XCTAssertTrue(tap(Identifier.nutrition), "diary.nutrition is not reachable.")
         XCTAssertTrue(
             app.descendants(matching: .any)["nutrition.details"]
                 .waitForExistence(timeout: Timeout.long),
@@ -5200,7 +5263,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     func testAPIKeySecretSceneAndDiscardGuards() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
-        XCTAssertTrue(tap(Identifier.editGoals), "Settings is not reachable.")
+        XCTAssertTrue(
+            openDiaryMenuItem(Identifier.editGoals, label: "Edit goals"),
+            "Settings is not reachable from the More menu.",
+        )
         XCTAssertTrue(app.textFields[Identifier.settingsCalories]
             .waitForExistence(timeout: Timeout.normal))
         guard let entry = scrollToElement("settings.apiKeys.entry",
@@ -5266,7 +5332,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }, "The revoked key remained listed.")
 
         XCTAssertTrue(tapTab("Diary"))
-        XCTAssertTrue(tap(Identifier.editGoals))
+        XCTAssertTrue(openDiaryMenuItem(Identifier.editGoals, label: "Edit goals"))
         _ = try revealFanoutControl(Identifier.settingsCalories,
                                     marker: "settings.apiKeys.entry")
         XCTAssertTrue(app.textFields[Identifier.settingsCalories]

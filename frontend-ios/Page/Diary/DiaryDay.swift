@@ -359,6 +359,14 @@ public extension DiaryDay {
             }
         }
 
+        private var canOpenNutrition: Bool {
+            if case .loaded = phase {
+                !isChangingDate
+            } else {
+                false
+            }
+        }
+
         private var showsDayPlaceholder: Bool {
             switch phase {
             case .idle, .initialLoading:
@@ -484,6 +492,40 @@ public extension DiaryDay {
                 }
             }
             .navigationTitle("")
+            .toolbar {
+                if !diary.isSessionExpired {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        if onOpenNutrition != nil {
+                            Button {
+                                onOpenNutrition?()
+                            } label: {
+                                Image(systemName: "chart.bar.doc.horizontal")
+                            }
+                            .accessibilityLabel(String(localized: "nutrition.title"))
+                            .accessibilityIdentifier("diary.nutrition")
+                            .disabled(!canOpenNutrition)
+                        }
+                        Menu {
+                            Button {
+                                onOpenSettings()
+                            } label: {
+                                Label(String(localized: "diary.editGoals"), systemImage: "target")
+                            }
+                            .accessibilityIdentifier("diary.editGoals")
+                            Button {
+                                onOpenSettings()
+                            } label: {
+                                Label(String(localized: "diary.manageSlots"), systemImage: "list.bullet")
+                            }
+                            .accessibilityIdentifier("diary.manageSlots")
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel(String(localized: "diary.menu"))
+                        .accessibilityIdentifier("diary.menu")
+                    }
+                }
+            }
             .sheet(isPresented: $isDatePickerPresented) {
                 DiaryCalendar(
                     selection: diary.selectedDate,
@@ -620,7 +662,6 @@ public extension DiaryDay {
                             )
                         }
                         if !showsDayPlaceholder {
-                            manageMealSlotsRow
                             ForEach(groupedSections) { section in
                                 mealCard(section)
                             }
@@ -770,33 +811,13 @@ public extension DiaryDay {
             .help(String(localized: "diary.nextDay"))
         }
 
-        private var manageMealSlotsRow: some View {
-            HStack {
-                Spacer(minLength: 0)
-                Button {
-                    onOpenSettings()
-                } label: {
-                    Text(String(localized: "diary.manageSlots"))
-                        .font(.subheadline)
-                        .foregroundStyle(Color.accentColor)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(diary.isSessionExpired)
-                .accessibilityIdentifier("diary.manageSlots")
-            }
-        }
-
         private var summaryCard: some View {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 calorieBrief
                 Divider()
                 macroBrief
-                Divider()
-                cardActions
             }
-            .padding(16)
+            .padding(14)
             .background(briefSurfaceFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .accessibilityElement(children: .contain)
         }
@@ -891,7 +912,7 @@ public extension DiaryDay {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Spacer(minLength: 0)
-                    macroControlsRow
+                    macroModeButton
                 }
                 if usesAccessibilityLayout {
                     VStack(alignment: .leading, spacing: 12) {
@@ -912,85 +933,19 @@ public extension DiaryDay {
             macroColumn(.fat, progress: fatProgress, identifier: "diary.summary.fat")
         }
 
-        private var cardActions: some View {
-            let layout = usesAccessibilityLayout
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-            return layout {
-                Button {
-                    onOpenSettings()
-                } label: {
-                    Text(String(localized: "diary.editGoals"))
-                        .font(.subheadline)
-                        .foregroundStyle(Color.accentColor)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(diary.isSessionExpired)
-                .accessibilityIdentifier("diary.editGoals")
-
-                if !usesAccessibilityLayout {
-                    Spacer(minLength: 8)
-                }
-                nutritionButton
-            }
+        private var macroModeText: String {
+            diary.macroMode == .grams
+                ? String(localized: "diary.macroMode.grams")
+                : String(localized: "diary.macroMode.percent")
         }
 
-        private var macroControlsRow: some View {
-            macroModeMenu
-        }
-
-        @ViewBuilder
-        private var nutritionButton: some View {
-            if let onOpenNutrition {
-                Button {
-                    onOpenNutrition()
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(String(localized: "nutrition.title"))
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(diary.isSessionExpired || isChangingDate)
-                .accessibilityIdentifier("diary.nutrition")
-            }
-        }
-
-        private var macroModeMenu: some View {
-            Menu {
-                Button {
-                    if diary.macroMode != .grams {
-                        store.send(.diary(.toggleMacroMode))
-                    }
-                } label: {
-                    Label(
-                        String(localized: "diary.macroMode.grams"),
-                        systemImage: diary.macroMode == .grams ? "checkmark" : "",
-                    )
-                }
-                Button {
-                    if diary.macroMode != .percent {
-                        store.send(.diary(.toggleMacroMode))
-                    }
-                } label: {
-                    Label(
-                        String(localized: "diary.macroMode.percent"),
-                        systemImage: diary.macroMode == .percent ? "checkmark" : "",
-                    )
-                }
+        private var macroModeButton: some View {
+            Button {
+                store.send(.diary(.toggleMacroMode))
             } label: {
                 HStack(spacing: 4) {
-                    Text(diary.macroMode == .grams
-                        ? String(localized: "diary.macroMode.grams")
-                        : String(localized: "diary.macroMode.percent"))
-                    Image(systemName: "chevron.down")
+                    Text(macroModeText)
+                    Image(systemName: "arrow.left.arrow.right")
                         .font(.caption2.weight(.semibold))
                 }
                 .font(.subheadline)
@@ -998,7 +953,13 @@ public extension DiaryDay {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .accessibilityIdentifier("diary.summary.macroMode")
+            .accessibilityLabel(
+                String(format: String(localized: "diary.macroMode.accessibilityLabel"), macroModeText),
+            )
+            .accessibilityHint(String(localized: "diary.macroMode.hint"))
+            .sensoryFeedback(.selection, trigger: diary.macroMode)
         }
 
         private func macroCurrentText(_ progress: DiaryGoalProgress) -> String {

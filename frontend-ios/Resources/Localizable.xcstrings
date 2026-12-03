@@ -1121,6 +1121,16 @@
         }
       }
     },
+    "diary.menu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More"
+          }
+        }
+      }
+    },
     "diary.common.cancel" : {
       "localizations" : {
         "en" : {
@@ -1407,6 +1417,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Percent"
+          }
+        }
+      }
+    },
+    "diary.macroMode.accessibilityLabel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Macros: %@"
+          }
+        }
+      }
+    },
+    "diary.macroMode.hint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switches between grams and percent"
           }
         }
       }
