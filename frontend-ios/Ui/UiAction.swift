@@ -11,6 +11,8 @@ struct UiAction {
     let title: String
     let identifier: String?
     let prominence: Prominence
+    let role: ButtonRole?
+    let systemImage: String?
     let isDisabled: Bool
     let perform: @MainActor () -> Void
 
@@ -18,12 +20,16 @@ struct UiAction {
         _ title: String,
         identifier: String? = nil,
         prominence: Prominence = .bordered,
+        role: ButtonRole? = nil,
+        systemImage: String? = nil,
         isDisabled: Bool = false,
         perform: @escaping @MainActor () -> Void,
     ) {
         self.title = title
         self.identifier = identifier
         self.prominence = prominence
+        self.role = role
+        self.systemImage = systemImage
         self.isDisabled = isDisabled
         self.perform = perform
     }
@@ -33,13 +39,21 @@ struct UiActionButton: View {
     let action: UiAction
 
     var body: some View {
-        styled(Button(action.title) { action.perform() })
-            .disabled(action.isDisabled)
-            .accessibilityIdentifier(ifPresent: action.identifier)
+        styled(Button(role: action.role) {
+            action.perform()
+        } label: {
+            if let systemImage = action.systemImage {
+                Label(action.title, systemImage: systemImage)
+            } else {
+                Text(action.title)
+            }
+        })
+        .disabled(action.isDisabled)
+        .accessibilityIdentifier(ifPresent: action.identifier)
     }
 
     @ViewBuilder
-    private func styled(_ button: Button<Text>) -> some View {
+    private func styled(_ button: Button<some View>) -> some View {
         switch action.prominence {
         case .prominent: button.buttonStyle(.borderedProminent)
         case .bordered: button.buttonStyle(.bordered)

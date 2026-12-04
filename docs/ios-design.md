@@ -15,6 +15,31 @@ and behavior with the web, not its pixels or navigation mechanics.
 | Fluid layout with a few structural changes | Start with the narrow phone, adapt for iPad width and landscape. Don't infer input method from width. |
 | Stable loading geometry | Keep navigation and context in place. Use native progress or placeholders for the affected content, with a readable empty/error state and local recovery. Don't replace an entire screen for an inline fetch. |
 
+## Button roles
+
+Use four roles. Plain list-row navigation is a placement/content rule, not a
+fifth role.
+
+| Role | Style | Placement | Label |
+| --- | --- | --- | --- |
+| Primary | System prominent (`.borderedProminent`) | One per screen; trailing `.confirmationAction`, sheet `PinnedActionBar`, or a modal footer's single primary | Verb only: Save, Log, Review, Create, Sign In |
+| Secondary | System bordered | Next to the content it affects | Verb-first; a noun when it selects a mode/destination |
+| Destructive | `Button(role: .destructive)`, standard row | Final Form section, swipe action, context menu or dialog; never prominent/filled | Delete, Remove, Revoke; confirmation title keeps the object |
+| Toolbar | `ToolbarItem` | Save `.confirmationAction`; Cancel `.cancellationAction`; Edit/Add `.primaryAction`; Back `.topBarLeading`; Done `.confirmationAction` for a toolbar date picker; keyboard Done `.keyboard` | Short verb; icon-only gets an AX label |
+
+Placement and content rules; they do not add roles:
+
+| Rule | Shape |
+| --- | --- |
+| Plain/list row | Default or `.plain`, whole-row `.contentShape`, 44 pt, primary text; no blue link styling |
+| Icon-only | Image + 44 × 44; AX verb + object ("Delete meal") |
+| Menu | `Menu` / `.contextMenu`; `Section` grouping; destructive last; flat when short |
+
+Do not use `.controlSize(.large)` on form or toolbar buttons. Keep one Save per
+screen and no duplicate Save in the form. A modal footer Done follows the sheet
+Primary rule. "Create API Key" keeps its noun because the sheet is generic.
+Selection controls (`Picker`, chips) are not buttons.
+
 ## Navigation and editing
 
 - Use native root tabs and system Back for drill-downs. Root tabs have no

@@ -180,8 +180,8 @@ class SwiftSource:
             and self.tokens[max(0, index - 2):index] == ["accessibilityIdentifier", "("]
         ]
 
-    def button_tokens(self) -> set[int]:
-        indices = set()
+    def button_ranges(self) -> list[tuple[int, int]]:
+        ranges: list[tuple[int, int]] = []
         for start, token in enumerate(self.tokens):
             if token != "Button":
                 continue
@@ -196,8 +196,15 @@ class SwiftSource:
                 if end + 2 not in self.pairs:
                     break
                 end = self.pairs[end + 2] + 1
-            indices.update(range(start, end))
-        return indices
+            ranges.append((start, end))
+        return ranges
+
+    def button_tokens(self) -> set[int]:
+        return {
+            index
+            for start, end in self.button_ranges()
+            for index in range(start, end)
+        }
 
 
 def save_placement_failures(sources: list[SwiftSource], identifiers=SAVE_IDS) -> list[str]:
@@ -230,6 +237,145 @@ def save_placement_failures(sources: list[SwiftSource], identifiers=SAVE_IDS) ->
                         and source.tokens[max(0, index - 3):index] == ["send", "(", "."]
                     ):
                         failures.append(source.diagnostic(index, f"{identifier}: Save action in Form/helper"))
+    return failures
+
+
+def _is_destructive(tokens: list[str], start: int, end: int) -> bool:
+    return any(
+        tokens[index:index + 4] == ["role", ":", ".", "destructive"]
+        for index in range(start, end - 3)
+    )
+
+
+def _has_call(tokens: list[str], start: int, end: int, name: str, argument: str) -> bool:
+    """True for `name(.argument)`, for example `.buttonStyle(.bordered)`."""
+    return any(
+        tokens[index] == name
+        and tokens[index + 1:index + 5] == ["(", ".", argument, ")"]
+        for index in range(start, end - 4)
+    )
+
+
+def _has_full_width_frame(tokens: list[str], start: int, end: int) -> bool:
+    return any(
+        tokens[index:index + 6] == ["frame", "(", "maxWidth", ":", ".", "infinity"]
+        for index in range(start, end - 5)
+    )
+
+
+def _button_label_range(source: SwiftSource, start: int, end: int) -> tuple[int, int] | None:
+    for index in range(start, end - 2):
+        if source.tokens[index:index + 3] == ["label", ":", "{"]:
+            closing = source.pairs.get(index + 2)
+            if closing is not None and closing < end:
+                return index + 3, closing
+    # `Button(role:action:)` puts the label in a trailing closure after its
+    # parenthesized argument list. Fall back to that closure when no literal
+    # `label:` exists.
+    arguments = start + 1
+    if source.tokens[arguments:arguments + 1] == ["("] and arguments in source.pairs:
+        trailing = source.pairs[arguments] + 1
+        if source.tokens[trailing:trailing + 1] == ["{"] and trailing in source.pairs:
+            closing = source.pairs[trailing]
+            if closing < end:
+                return trailing + 1, closing
+    return None
+
+
+def _context_menu_bodies(source: SwiftSource) -> list[tuple[int, int]]:
+    bodies: list[tuple[int, int]] = []
+    for index, token in enumerate(source.tokens):
+        if token != "contextMenu":
+            continue
+        opening = index + 1
+        if source.tokens[opening:opening + 1] == ["("] and opening in source.pairs:
+            closing = source.pairs[opening]
+            for position in range(opening + 1, closing - 2):
+                if source.tokens[position:position + 3] == ["menuItems", ":", "{"]:
+                    body = position + 2
+                    if body in source.pairs:
+                        bodies.append((body + 1, source.pairs[body]))
+                    break
+            continue
+        if source.tokens[opening:opening + 1] == ["{"] and opening in source.pairs:
+            bodies.append((opening + 1, source.pairs[opening]))
+    return bodies
+
+
+def _menu_range(source: SwiftSource, start: int) -> tuple[int, int] | None:
+    opening = start + 1
+    if source.tokens[opening:opening + 1] == ["("] and opening in source.pairs:
+        end = source.pairs[opening] + 1
+    elif source.tokens[opening:opening + 1] == ["{"] and opening in source.pairs:
+        end = source.pairs[opening] + 1
+    else:
+        return None
+    if source.tokens[end:end + 1] == ["{"] and end in source.pairs:
+        end = source.pairs[end] + 1
+    if source.tokens[end:end + 3] == ["label", ":", "{"] and end + 2 in source.pairs:
+        end = source.pairs[end + 2] + 1
+    return start, end
+
+
+def destructive_button_failures(sources: list[SwiftSource]) -> list[str]:
+    # Known blind spots: a red/tinted containing view (for example `.tint(.red)`
+    # on a parent), `Color.red`, `.red.opacity(...)`, and qualified
+    # `ButtonRole.destructive` are exact-token misses. A parent `.buttonStyle`
+    # is outside the Button range (accepted by test-plan correction 5).
+    failures: list[str] = []
+    for source in sources:
+        tokens = source.tokens
+        for start, end in source.button_ranges():
+            if not _is_destructive(tokens, start, end):
+                continue
+            if (
+                _has_call(tokens, start, end, "buttonStyle", "borderedProminent")
+                or _has_call(tokens, start, end, "buttonStyle", "bordered")
+            ):
+                failures.append(
+                    source.diagnostic(start, "destructive button uses a bordered/filled style"),
+                )
+                continue
+            label = _button_label_range(source, start, end)
+            if label is None:
+                continue
+            has_manual_red = any(
+                _has_call(tokens, start, end, name, "red")
+                for name in ("foregroundStyle", "foregroundColor", "tint")
+            )
+            if (
+                not _has_call(tokens, start, end, "buttonStyle", "borderless")
+                and _has_full_width_frame(tokens, *label)
+                and has_manual_red
+            ):
+                failures.append(
+                    source.diagnostic(
+                        start, "destructive button uses a full-width custom-red row",
+                    ),
+                )
+    return failures
+
+
+def diary_move_submenu_failures(sources: list[SwiftSource]) -> list[str]:
+    # Known blind spot: a `.contextMenu { content }` body factored into a helper
+    # is not expanded, so a Menu built in that helper is not scanned.
+    failures: list[str] = []
+    for source in sources:
+        for start, end in _context_menu_bodies(source):
+            for index in range(start, end):
+                if source.tokens[index] != "Menu":
+                    continue
+                menu = _menu_range(source, index)
+                if menu is None:
+                    continue
+                _, menu_end = menu
+                if any(
+                    source.tokens[position] == '"diary.row.moveTo"'
+                    for position in range(index, menu_end)
+                ):
+                    failures.append(
+                        source.diagnostic(index, "nested Move menu in context menu"),
+                    )
     return failures
 
 
@@ -312,6 +458,246 @@ class DesignSystemRegressionTests(unittest.TestCase):
         for variant in variants:
             with self.subTest(source=variant):
                 self.assertTrue(save_placement_failures([SwiftSource(variant)], (SAVE_IDS[0],)))
+
+    def test_destructive_scanner_old_log_editor_shape_fails(self):
+        source = '''
+            Button(role: .destructive) {
+                focusedField = nil
+                store.send(.deleteRequested)
+            } label: {
+                Text(String(localized: "diary.editor.delete"))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .tint(.red)
+            .disabled(store.isBusy)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("diary.editor.delete")
+        '''
+        failures = destructive_button_failures([SwiftSource(source)])
+        self.assertEqual(
+            failures,
+            ["<snippet>:2: destructive button uses a full-width custom-red row"],
+        )
+
+    def test_destructive_scanner_old_meal_failed_shape_fails(self):
+        source = '''
+            Button(role: .destructive) {
+                confirmDelete = true
+            } label: {
+                Text(String(localized: "meals.detail.delete"))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+            .disabled(store.isDeleting)
+            .accessibilityIdentifier("meals.detail.delete")
+        '''
+        failures = destructive_button_failures([SwiftSource(source)])
+        self.assertEqual(
+            failures,
+            ["<snippet>:2: destructive button uses a bordered/filled style"],
+        )
+
+    def test_destructive_scanner_bordered_prominent_fails(self):
+        source = '''
+            Button(role: .destructive) {
+                store.send(.delete)
+            } label: {
+                Text("Delete")
+            }
+            .buttonStyle(.borderedProminent)
+        '''
+        failures = destructive_button_failures([SwiftSource(source)])
+        self.assertEqual(
+            failures,
+            ["<snippet>:2: destructive button uses a bordered/filled style"],
+        )
+
+    def test_destructive_scanner_borderless_icon_passes(self):
+        source = '''
+            Button(role: .destructive) {
+                store.send(.delete)
+            } label: {
+                Image(systemName: "trash")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .tint(.red)
+            .accessibilityLabel("Delete")
+            .accessibilityIdentifier("row.delete")
+        '''
+        self.assertEqual(destructive_button_failures([SwiftSource(source)]), [])
+
+    def test_destructive_scanner_borderless_exemption_is_conditional(self):
+        bordered = '''
+            Button(role: .destructive) {
+                store.send(.delete)
+            } label: {
+                Text("Delete")
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderless)
+        '''
+        self.assertEqual(destructive_button_failures([SwiftSource(bordered)]), [])
+        failures = destructive_button_failures(
+            [SwiftSource(bordered.replace(".buttonStyle(.borderless)", ""))],
+        )
+        self.assertEqual(
+            failures,
+            ["<snippet>:2: destructive button uses a full-width custom-red row"],
+        )
+
+    def test_button_ranges_do_not_merge_adjacent_buttons(self):
+        source = SwiftSource(
+            '''
+            Button(role: .destructive) {
+                store.send(.delete)
+            } label: {
+                Text("Delete")
+            }
+            Button("Save") { store.send(.save) }
+                .buttonStyle(.bordered)
+            ''',
+        )
+        ranges = source.button_ranges()
+        self.assertEqual(len(ranges), 2, ranges)
+        (first_start, first_end), (second_start, second_end) = ranges
+        self.assertEqual(source.tokens[first_start], "Button")
+        self.assertEqual(source.tokens[second_start], "Button")
+        self.assertEqual(first_end, second_start)
+        self.assertEqual(source.tokens[first_end - 1], "}")
+        self.assertEqual(
+            source.tokens[second_end - 6:second_end],
+            [".", "buttonStyle", "(", ".", "bordered", ")"],
+        )
+        self.assertEqual(destructive_button_failures([source]), [])
+
+    def test_destructive_scanner_standard_trailing_label_fails(self):
+        source = '''
+            Button(role: .destructive) {
+                store.send(.delete)
+            } label: {
+                Text("Delete")
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity)
+            }
+        '''
+        failures = destructive_button_failures([SwiftSource(source)])
+        self.assertEqual(
+            failures,
+            ["<snippet>:2: destructive button uses a full-width custom-red row"],
+        )
+
+    def test_destructive_scanner_action_trailing_label_fails(self):
+        source = '''
+            Button(role: .destructive, action: {
+                store.send(.delete)
+            }) {
+                Text("Delete")
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity)
+            }
+        '''
+        failures = destructive_button_failures([SwiftSource(source)])
+        self.assertEqual(
+            failures,
+            ["<snippet>:2: destructive button uses a full-width custom-red row"],
+        )
+
+    def test_move_menu_scanner_string_localized_fails(self):
+        source = '''
+            .contextMenu {
+                Menu(String(localized: "diary.row.moveTo")) {
+                    Button("Lunch") { store.send(.move(slot: .lunch)) }
+                }
+            }
+        '''
+        failures = diary_move_submenu_failures([SwiftSource(source)])
+        self.assertEqual(
+            failures,
+            ["<snippet>:3: nested Move menu in context menu"],
+        )
+
+    def test_move_menu_scanner_literal_key_fails(self):
+        source = '''
+            .contextMenu {
+                Menu("diary.row.moveTo") {
+                    Button("Lunch") { store.send(.move(slot: .lunch)) }
+                }
+            }
+        '''
+        failures = diary_move_submenu_failures([SwiftSource(source)])
+        self.assertEqual(
+            failures,
+            ["<snippet>:3: nested Move menu in context menu"],
+        )
+
+    def test_move_menu_scanner_other_menu_passes(self):
+        source = '''
+            .contextMenu {
+                Menu(String(localized: "Sort")) {
+                    Button("Name") { store.send(.sortByName) }
+                }
+            }
+        '''
+        self.assertEqual(diary_move_submenu_failures([SwiftSource(source)]), [])
+
+    def test_move_menu_scanner_flat_section_passes(self):
+        source = '''
+            .contextMenu {
+                Section(String(localized: "diary.row.moveTo")) {
+                    Button("Move to Lunch") { store.send(.move(slot: .lunch)) }
+                }
+            }
+        '''
+        self.assertEqual(diary_move_submenu_failures([SwiftSource(source)]), [])
+
+    def test_move_menu_scanner_trailing_label_fails(self):
+        source = '''
+            .contextMenu {
+                Menu {
+                    Button("Lunch") { store.send(.move(slot: .lunch)) }
+                } label: {
+                    Text(String(localized: "diary.row.moveTo"))
+                }
+            }
+        '''
+        failures = diary_move_submenu_failures([SwiftSource(source)])
+        self.assertEqual(
+            failures,
+            ["<snippet>:3: nested Move menu in context menu"],
+        )
+
+    def test_move_menu_scanner_trailing_label_other_menu_passes(self):
+        source = '''
+            .contextMenu {
+                Menu {
+                    Button("Name") { store.send(.sortByName) }
+                } label: {
+                    Text(String(localized: "Sort"))
+                }
+            }
+        '''
+        self.assertEqual(diary_move_submenu_failures([SwiftSource(source)]), [])
+
+    def test_move_menu_scanner_context_menu_menu_items_fails(self):
+        source = '''
+            .contextMenu(menuItems: {
+                Menu(String(localized: "diary.row.moveTo")) {
+                    Button("Lunch") { store.send(.move(slot: .lunch)) }
+                }
+            })
+        '''
+        failures = diary_move_submenu_failures([SwiftSource(source)])
+        self.assertEqual(
+            failures,
+            ["<snippet>:3: nested Move menu in context menu"],
+        )
 
     def test_settings_root_scanner_rejects_save_in_root_helper(self):
         valid = '''
