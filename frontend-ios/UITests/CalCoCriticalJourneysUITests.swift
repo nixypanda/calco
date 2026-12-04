@@ -2727,7 +2727,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             + app.collectionViews.allElementsBoundByIndex
             + app.tables.allElementsBoundByIndex
         if let scoped = candidates.first(where: {
-            $0.exists && $0.descendants(matching: .any)[marker].exists
+            $0.exists && ($0.identifier == marker || $0.descendants(matching: .any)[marker].exists)
         }) {
             return scoped
         }
@@ -3580,10 +3580,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try fixtureState().canonical, baseline.state.canonical,
                        "Editing metadata must not persist anything before Save.")
         XCTAssertEqual(try fanoutLibraryCounters(), counters, "The unsaved editor wrote custom-food metadata.")
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
         try dismissFanoutLibraryKeyboard()
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
-        try tapFanoutButton("library.editor.save")
+        try tapFoodEditorToolbarSave()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             let rows = self.libraryFoodRows()
             return rows.count == 1
@@ -3869,16 +3867,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 return element
             }
         }
-        throw HarnessError(description: "Control \(identifier) is not reachable.")
+        throw HarnessError(description: "Control \(identifier) is not reachable.\n\(app.debugDescription)")
     }
 
     private func dismissFanoutLibraryKeyboard() throws {
         if app.keyboards.firstMatch.exists {
+            let ids = ["library.editor.keyboard.done", "library.adHoc.keyboard.done"]
+            var doneID: String?
             if CalCoE2E.waitUntil(timeout: Timeout.short, condition: {
-                self.app.buttons["library.editor.keyboard.done"].isHittable
-                    && self.app.buttons["library.editor.keyboard.done"].isEnabled
-            }) {
-                try tapFanoutButton("library.editor.keyboard.done")
+                doneID = ids.first {
+                    self.app.buttons[$0].isHittable && self.app.buttons[$0].isEnabled
+                }
+                return doneID != nil
+            }), let doneID {
+                try tapFanoutButton(doneID)
                 XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
                     !self.app.keyboards.firstMatch.exists
                 }, "The manual Library editor keyboard did not dismiss.\n\(app.debugDescription)")
@@ -4274,6 +4276,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tap("library.add.custom"), "Manual create is not reachable.")
         let manualName = app.textFields["library.editor.name"]
         XCTAssertTrue(manualName.waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(app.buttons["library.editor.cancel"].exists)
+        manualName.tap()
+        manualName.typeText("Discarded manual food")
+        try tapFanoutButton("library.editor.cancel")
+        try settleFoodEditorDiscard(confirm: false)
+        XCTAssertEqual(manualName.value as? String, "Discarded manual food")
+        try tapFanoutButton("library.editor.cancel")
+        try settleFoodEditorDiscard(confirm: true)
+        XCTAssertTrue(app.buttons["library.add"].waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(try mockCounts().foodCreates, beforeManual.foodCreates)
+        try tapFanoutButton("library.add")
+        XCTAssertTrue(tap("library.add.custom"))
+        XCTAssertTrue(manualName.waitForExistence(timeout: Timeout.normal))
         manualName.tap()
         manualName.typeText("Manual QA Food")
         XCTAssertEqual(beforeManual.foodCreates, try mockCounts().foodCreates,
@@ -4290,10 +4305,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                            "The required \(code) amount was not retained.")
             try dismissFanoutLibraryKeyboard()
         }
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
         try dismissFanoutLibraryKeyboard()
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
-        try tapFanoutButton("library.editor.save")
+        try tapFoodEditorToolbarSave()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             (try? self.mockCounts())?.foodCreates ?? -1 >= beforeManual.foodCreates + 1
         }, "Manual Save did not issue a food POST. "
@@ -4318,24 +4331,44 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
             .waitForExistence(timeout: Timeout.normal))
         sendAssistantPrompt("Draft a 100 g oat food with four macros for review.")
+        sendAssistantPrompt("Keep the same food and macros for review.")
+        sendAssistantPrompt("Keep that draft ready for review.")
+        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"].isHittable)
+        XCTAssertTrue(app.buttons["assistant.send"].isHittable)
         XCTAssertTrue(app.staticTexts["Native QA AI Oats"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["assistant.draft.warnings"].exists)
         captureVisual("assistant-draft-review")
         let beforeAccept = try mockCounts()
-        XCTAssertEqual(beforeAccept.draftRequests, baseline.draftRequests + 1)
+        XCTAssertEqual(beforeAccept.draftRequests, baseline.draftRequests + 3)
         app.buttons["assistant.draft.accept"].tap()
         let name = app.textFields["library.editor.name"]
         XCTAssertTrue(name.waitForExistence(timeout: Timeout.long))
         XCTAssertEqual(name.value as? String, "Native QA AI Oats")
+        XCTAssertTrue(app.navigationBars["Review Custom Food"].exists)
         XCTAssertEqual(try mockCounts().foodCreates, beforeAccept.foodCreates,
                        "Accepting the draft must not write a food.")
         XCTAssertEqual(try mockCounts().logAttempts, beforeAccept.logAttempts,
                        "Accepting the draft must not write a log.")
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
-        try tapFanoutButton("library.editor.save")
+        XCTAssertTrue(replaceFieldText(name, with: "Discarded AI edit"))
+        try tapFanoutButton("library.editor.back")
+        try settleFoodEditorDiscard(confirm: false)
+        XCTAssertEqual(name.value as? String, "Discarded AI edit")
+        try tapFanoutButton("library.editor.back")
+        try settleFoodEditorDiscard(confirm: true)
+        let accept = app.buttons["assistant.draft.accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(try mockCounts().foodCreates, beforeAccept.foodCreates)
+        XCTAssertEqual(try mockCounts().logAttempts, beforeAccept.logAttempts)
+        accept.tap()
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long))
+        XCTAssertEqual(name.value as? String, "Native QA AI Oats")
+        XCTAssertTrue(app.navigationBars["Review Custom Food"].exists)
+        XCTAssertEqual(try mockCounts().foodCreates, beforeAccept.foodCreates)
+        try tapFoodEditorToolbarSave()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             (try? self.mockCounts())?.foodCreates == beforeAccept.foodCreates + 1
         }, "Explicit review did not issue exactly one food POST.")
+        XCTAssertEqual(try mockCounts().foodCreates, beforeAccept.foodCreates + 1)
         XCTAssertEqual(try mockCounts().logAttempts, beforeAccept.logAttempts,
                        "A custom-food save must not write a log.")
     }
@@ -5374,10 +5407,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                           "The required \(code) amount was not replaced.")
             try dismissFanoutLibraryKeyboard()
         }
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
         try dismissFanoutLibraryKeyboard()
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
-        try tapFanoutButton("library.editor.save")
+        try tapFoodEditorToolbarSave()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             let rows = self.libraryFoodRows()
             return rows.count == 1
@@ -5468,6 +5499,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let name = app.textFields["library.editor.name"]
         XCTAssertTrue(name.waitForExistence(timeout: Timeout.long),
                       "The manual Library editor did not open.")
+        XCTAssertTrue(app.buttons["library.editor.cancel"].exists)
+        XCTAssertFalse(app.buttons["library.editor.back"].exists)
         name.tap()
         name.typeText("CRUD QA Food")
         XCTAssertEqual(name.value as? String, "CRUD QA Food", "The food name was not retained.")
@@ -5483,13 +5516,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                            "The required \(code) amount was not retained.")
             try dismissFanoutLibraryKeyboard()
         }
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
         try dismissFanoutLibraryKeyboard()
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
-        try dismissFanoutLibraryKeyboard()
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
-        try tapFanoutButton("library.editor.save")
+        try tapFoodEditorToolbarSave()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             let rows = self.libraryFoodRows()
             return rows.count == 1
@@ -5513,6 +5541,29 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try tapFanoutButton("library.detail.edit")
         XCTAssertTrue(app.textFields["library.editor.name"]
             .waitForExistence(timeout: Timeout.long), "The edit editor did not open.")
+        XCTAssertFalse(app.buttons["library.editor.cancel"].exists)
+        XCTAssertFalse(app.buttons["library.editor.back"].exists)
+        try tapSemanticBack(labels: ["CRUD QA Food", "Back"])
+        XCTAssertTrue(app.buttons["library.detail.edit"].waitForExistence(timeout: Timeout.normal))
+        try tapFanoutButton("library.detail.edit")
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(replaceFieldText(name, with: "Discarded CRUD edit"))
+        try tapFanoutButton("library.editor.back")
+        try settleFoodEditorDiscard(confirm: false)
+        XCTAssertEqual(name.value as? String, "Discarded CRUD edit")
+        XCTAssertEqual(try fanoutLibraryCounters().updates, beforeCounters.updates)
+        try tapFanoutButton("library.editor.back")
+        try settleFoodEditorDiscard(confirm: true)
+        XCTAssertTrue(app.buttons["library.detail.edit"].waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(try fanoutLibraryCounters().updates, beforeCounters.updates)
+        XCTAssertEqual(try mockCounts().foodCreates, afterCreate.foodCreates)
+        try tapFanoutButton("library.detail.edit")
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(tapTab("Diary"))
+        XCTAssertTrue(tapTab("Library"))
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(name.value as? String, "CRUD QA Food")
+        XCTAssertFalse(app.buttons["library.editor.cancel"].exists)
         let editName = app.textFields["library.editor.name"]
         XCTAssertTrue(clearFieldText(editName),
                       "The food name could not be cleared before editing.")
@@ -5525,8 +5576,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "The edited food name was not retained.")
         try dismissFanoutLibraryKeyboard()
         captureVisual("library-food-editor-edit")
-        _ = try revealFanoutControl("library.editor.save", marker: "library.editor.name")
-        try tapFanoutButton("library.editor.save")
+        try tapFoodEditorToolbarSave()
 
         let editedRowPredicate = NSPredicate(
             format: "identifier BEGINSWITH %@ AND label ==[c] %@",
@@ -6052,11 +6102,49 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.textFields["Food name"].waitForExistence(timeout: Timeout.long))
         XCTAssertFalse(app.buttons["Mode"].exists)
         XCTAssertFalse(app.buttons["Save and Log"].exists)
-        try tapFanoutButton("library.adHoc.cancel")
+        let adHocName = app.textFields["Food name"]
+        adHocName.tap()
+        adHocName.typeText("One-off barcode food")
+        try dismissFanoutLibraryKeyboard()
+        for (code, value) in [("ENERGY_KCAL", "100"), ("PROTEIN_G", "4"), ("CARBS_G", "10"), ("FAT_G", "2")] {
+            let field = try revealFanoutControl("library.nutrient.\(code).field", marker: "library.adHoc")
+            XCTAssertTrue(replaceFieldText(field, with: value))
+            XCTAssertEqual(field.value as? String, value)
+            if code != "FAT_G" {
+                try dismissFanoutLibraryKeyboard()
+            }
+        }
+        let review = app.buttons["library.adHoc.review"]
+        XCTAssertTrue(review.isHittable, "Pinned Review is covered by the keyboard.\n\(app.debugDescription)")
+        XCTAssertEqual(app.buttons.matching(identifier: "library.adHoc.review").count, 1)
+        review.tap()
+        let reviewAlert = app.alerts.firstMatch
+        XCTAssertTrue(reviewAlert.waitForExistence(timeout: Timeout.normal))
+        reviewAlert.buttons["Cancel"].tap()
+        try assertNoWrites()
+        review.tap()
+        try tapFanoutButton("library.adHoc.review.confirm")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !adHoc.exists })
         XCTAssertEqual(searchField().value as? String, "0012345")
         XCTAssertTrue(noFood.exists && assistant.exists && manual.exists)
-        try assertNoWrites()
+        XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts + 1)
+        XCTAssertEqual(try mockCounts().logCount, baseline.logCount + 1)
+        XCTAssertEqual(try mockCounts().foodCreates, baseline.foodCreates)
+    }
+
+    private func tapFoodEditorToolbarSave() throws {
+        let save = app.buttons.matching(identifier: "library.editor.save")
+        XCTAssertTrue(save.firstMatch.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(save.count, 1, "There must be exactly one toolbar Save.")
+        XCTAssertTrue(save.firstMatch.isHittable && save.firstMatch.isEnabled)
+        save.firstMatch.tap()
+    }
+
+    private func settleFoodEditorDiscard(confirm: Bool) throws {
+        let alert = app.alerts["Discard unsaved changes?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(alert.staticTexts["Your changes haven't been saved. Discard them?"].exists)
+        alert.buttons[confirm ? "Discard changes" : "Cancel"].tap()
     }
 
     func testSettingsRootDrillDownsAndSignOutConfirmation() throws {

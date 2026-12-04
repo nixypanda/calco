@@ -26,6 +26,9 @@ public struct CustomFoodCreate {
         public var isReviewPresented = false
 
         var isSheetDismissalLocked: Bool {
+            if editor?.isLeaveGuarded == true {
+                return true
+            }
             guard let adHoc else { return false }
             return adHoc.isWriteDeliveryLocked || (entry == .adHocLog && adHoc.hasUnsavedChanges)
         }
@@ -116,6 +119,7 @@ public struct CustomFoodCreate {
                             generation: state.sessionGeneration,
                             presentationID: state.presentationID,
                             assistantDraft: draft,
+                            isAssistantReview: true,
                         )
                     case .adHocLog:
                         state.adHoc = FoodLogCreateAdHoc.State(
@@ -145,6 +149,18 @@ public struct CustomFoodCreate {
             case let .editor(childAction):
                 guard state.editor != nil else { return .none }
                 switch childAction {
+                case .delegate(.discarded):
+                    guard let editor = state.editor,
+                          !editor.isSaving, editor.savedFoodID == nil else { return .none }
+                    if case .assistant = state.entry {
+                        state.editor = nil
+                        state.acceptedDraft = nil
+                        state.isReviewPresented = false
+                        return .none
+                    }
+                    return .send(.delegate(.finished(
+                        generation: state.sessionGeneration, presentationID: state.presentationID,
+                    )))
                 case let .delegate(.saved(id, generation, presentationID)):
                     guard generation == state.sessionGeneration,
                           presentationID == state.presentationID
@@ -173,6 +189,13 @@ public struct CustomFoodCreate {
             case let .adHoc(childAction):
                 guard state.adHoc != nil else { return .none }
                 switch childAction {
+                case .delegate(.discarded):
+                    guard case .assistant = state.entry,
+                          state.adHoc?.isWriteDeliveryLocked != true else { return .none }
+                    state.adHoc = nil
+                    state.acceptedDraft = nil
+                    state.isReviewPresented = false
+                    return .none
                 case let .delegate(.logged(event)):
                     guard event.generation == state.sessionGeneration,
                           event.accountID == state.accountID,
@@ -197,8 +220,15 @@ public struct CustomFoodCreate {
                 return .none
 
             case let .reviewPresentedChanged(presented):
-                guard presented || state.adHoc?.isWriteDeliveryLocked != true else { return .none }
+                guard presented || (state.adHoc?.isWriteDeliveryLocked != true
+                    && state.adHoc?.hasUnsavedChanges != true
+                    && state.editor?.isLeaveGuarded != true) else { return .none }
                 state.isReviewPresented = presented
+                if !presented, case .assistant = state.entry {
+                    state.editor = nil
+                    state.adHoc = nil
+                    state.acceptedDraft = nil
+                }
                 return .none
 
             case .delegate:
@@ -233,7 +263,7 @@ public extension CustomFoodCreate {
                     }
                 case .editor:
                     if let editorStore = store.scope(state: \.editor, action: \.editor) {
-                        FoodEditor.Content(store: editorStore)
+                        FoodEditor.Content(store: editorStore, isSheetRoot: true)
                     }
                 }
             }
@@ -253,7 +283,6 @@ public extension CustomFoodCreate {
                 FoodEditor.Content(store: editorStore)
             } else if let adHocStore = store.scope(state: \.adHoc, action: \.adHoc) {
                 FoodLogCreateAdHoc.Content(store: adHocStore)
-                    .navigationBarBackButtonHidden(adHocStore.isWriteDeliveryLocked)
             }
         }
     }

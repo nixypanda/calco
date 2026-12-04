@@ -793,16 +793,11 @@ public extension FoodAssistant {
         }
 
         private var statusDisabled: some View {
-            VStack(alignment: .leading, spacing: 12) {
-                Label(
-                    String(localized: "assistant.status.disabled.title"),
-                    systemImage: "sparkles",
-                )
-                .font(.headline)
-                Text(String(localized: "assistant.status.disabled.message"))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            ContentState(kind: .empty(
+                title: String(localized: "assistant.status.disabled.title"),
+                message: String(localized: "assistant.status.disabled.message"),
+                systemImage: "sparkles", action: nil,
+            ))
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .padding()
@@ -810,21 +805,14 @@ public extension FoodAssistant {
         }
 
         private func statusFailed(_ error: AssistantServiceError) -> some View {
-            VStack(alignment: .leading, spacing: 12) {
-                Label(
-                    String(localized: "assistant.status.failed"),
-                    systemImage: "exclamationmark.triangle",
-                )
-                .font(.headline)
-                Text(error.message)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(String(localized: "assistant.status.retry")) {
+            ContentState(kind: .failed(
+                message: String(localized: "assistant.status.failed") + "\n" + error.message,
+                retry: UiAction(
+                    String(localized: "assistant.status.retry"), identifier: "assistant.status.retry",
+                ) {
                     store.send(.retryStatus)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("assistant.status.retry")
-            }
+                },
+            ))
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .padding()
@@ -889,10 +877,14 @@ public extension FoodAssistant {
                             .accessibilityIdentifier("assistant.newResponse")
                         }
                     }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        VStack(spacing: 0) {
+                            Divider()
+                            composer
+                        }
+                        .background(.background)
+                    }
                 }
-
-                Divider()
-                composer
             }
             .toolbar {
                 ToolbarItem(placement: .automatic) {
@@ -1075,40 +1067,26 @@ public extension FoodAssistant {
         private var requestFailure: some View {
             if case let .failed(error) = store.request {
                 GroupBox {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label(
-                            String(localized: "assistant.error.title"),
-                            systemImage: "exclamationmark.triangle",
-                        )
-                        .font(.headline)
-                        Text(error.message)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if store.canRetryRequest {
-                            Button(String(localized: "assistant.retry")) {
-                                store.send(.retryRequest)
-                            }
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("assistant.retry")
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Notice(
+                        message: String(localized: "assistant.error.title") + "\n" + error.message,
+                        tone: .error, font: .subheadline,
+                        action: store.canRetryRequest ? UiAction(
+                            String(localized: "assistant.retry"), identifier: "assistant.retry",
+                        ) { store.send(.retryRequest) } : nil,
+                    )
                 }
                 .accessibilityIdentifier("assistant.error")
             }
         }
 
         private var sendingRow: some View {
-            HStack(spacing: 12) {
-                ProgressView()
-                Text(String(localized: "assistant.sending"))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button(String(localized: "assistant.cancel"), role: .cancel) {
-                    store.send(.cancelRequest)
-                }
-                .accessibilityIdentifier("assistant.cancel")
+            VStack(alignment: .leading, spacing: 12) {
+                ContentState(
+                    kind: .loading(message: String(localized: "assistant.sending")), placement: .row,
+                )
+                UiActionButton(action: UiAction(
+                    String(localized: "assistant.cancel"), identifier: "assistant.cancel",
+                ) { store.send(.cancelRequest) })
             }
             .accessibilityIdentifier("assistant.sending")
         }

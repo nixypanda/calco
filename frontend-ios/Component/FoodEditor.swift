@@ -16,6 +16,7 @@ public struct FoodEditor {
         public let sessionGeneration: UInt64
         public let presentationID: UUID
         public let initialAssistantDraft: AssistantReviewedDraft?
+        public let isAssistantReview: Bool
 
         public var loadPhase: LibraryLoadState = .loading
         public var isSaving = false
@@ -41,12 +42,14 @@ public struct FoodEditor {
             generation: UInt64,
             presentationID: UUID = UUID(),
             assistantDraft: AssistantReviewedDraft? = nil,
+            isAssistantReview: Bool = false,
         ) {
             self.mode = mode
             self.accountID = accountID
             sessionGeneration = generation
             self.presentationID = presentationID
             initialAssistantDraft = assistantDraft
+            self.isAssistantReview = isAssistantReview
         }
 
         public var foodID: String? {
@@ -54,7 +57,14 @@ public struct FoodEditor {
         }
 
         public var titleKey: String {
-            mode.isCreate ? "library.editor.create.title" : "library.editor.edit.title"
+            if isAssistantReview {
+                return "library.editor.review.title"
+            }
+            return mode.isCreate ? "library.editor.create.title" : "library.editor.edit.title"
+        }
+
+        public var isLeaveGuarded: Bool {
+            hasUnsavedChanges || isSaving || savedFoodID != nil
         }
 
         public var isFormEditable: Bool {
@@ -100,6 +110,7 @@ public struct FoodEditor {
         case load
         case loadCompleted(requestID: UUID, context: RequestContext, result: Result<LoadPayload, LibraryFailure>)
         case submit
+        case discardTapped
         case saveCompleted(
             requestID: UUID,
             context: RequestContext,
@@ -122,6 +133,7 @@ public struct FoodEditor {
     }
 
     public enum Delegate: Equatable, Sendable {
+        case discarded
         case saved(id: String, generation: UInt64, presentationID: UUID)
         case sessionExpired(generation: UInt64)
     }
@@ -168,6 +180,7 @@ public struct FoodEditor {
         Reduce { state, action in
             switch action {
             case .load:
+                guard !state.isSaving, state.savedFoodID == nil else { return .none }
                 let requestID = uuid()
                 state.loadRequestID = requestID
                 state.loadPhase = .loading
@@ -248,6 +261,9 @@ public struct FoodEditor {
                     state.loadPhase = .failed(failure.message)
                 }
                 return .none
+            case .discardTapped:
+                guard !state.isSaving, state.savedFoodID == nil else { return .none }
+                return .send(.delegate(.discarded))
             case .submit:
                 guard state.canSubmit, case .loaded = state.loadPhase else { return .none }
                 state.hasAttemptedSubmit = true
@@ -324,26 +340,33 @@ public struct FoodEditor {
                 }
                 return savedDelegate.map { .send($0) } ?? .none
             case let .nameChanged(value):
+                guard state.isFormEditable else { return .none }
                 markDirty(&state)
                 state.name = value
             case let .brandChanged(value):
+                guard state.isFormEditable else { return .none }
                 markDirty(&state)
                 state.brand = value
             case let .categoriesChanged(value):
+                guard state.isFormEditable else { return .none }
                 markDirty(&state)
                 state.categoriesText = value
             case let .defaultQuantityChanged(value):
+                guard state.isFormEditable else { return .none }
                 markDirty(&state)
                 state.defaultQuantity = value
             case let .defaultUnitChanged(value):
+                guard state.isFormEditable else { return .none }
                 markDirty(&state)
                 state.defaultUnit = value
             case .servingAdded:
                 guard state.isFormEditable else { return .none }
                 state.servings.append(ServingEditorRow(id: uuid().uuidString.lowercased()))
+                markDirty(&state)
             case let .servingRemoved(id):
                 guard state.isFormEditable else { return .none }
                 state.servings.removeAll { $0.id == id }
+                markDirty(&state)
             case let .servingUpdated(id, unit, gramsPerUnit):
                 guard state.isFormEditable,
                       let index = state.servings.firstIndex(where: { $0.id == id })
@@ -354,6 +377,7 @@ public struct FoodEditor {
                 if let gramsPerUnit {
                     state.servings[index].gramsPerUnit = gramsPerUnit
                 }
+                markDirty(&state)
             case let .nutrientAmountChanged(code, amount):
                 guard state.isFormEditable else { return .none }
                 state.nutrientEditor.setAmount(amount, for: code)
@@ -443,6 +467,14 @@ import UIKit
 public extension FoodEditor {
     struct Content: View {
         @Bindable public var store: StoreOf<FoodEditor>
+        @SwiftUI.State private var isDiscardPresented = false
+        private let isSheetRoot: Bool
+
+        public init(store: StoreOf<FoodEditor>, isSheetRoot: Bool = false) {
+            self.store = store
+            self.isSheetRoot = isSheetRoot
+        }
+
         public var body: some View {
             Form {
                 switch store.loadPhase {
@@ -459,7 +491,36 @@ public extension FoodEditor {
                 }
             }
             .navigationTitle(Text(LocalizedStringKey(store.titleKey)))
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(store.isLeaveGuarded)
             .toolbar {
+                if isSheetRoot {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "diary.common.cancel")) { requestClose() }
+                            .disabled(store.isSaving || store.savedFoodID != nil)
+                            .accessibilityIdentifier("library.editor.cancel")
+                    }
+                } else if store.isLeaveGuarded {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { requestClose() } label: {
+                            Label(String(localized: "library.common.back"), systemImage: "chevron.left")
+                        }
+                        .disabled(store.isSaving || store.savedFoodID != nil)
+                        .accessibilityIdentifier("library.editor.back")
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button { store.send(.submit) } label: {
+                        HStack(spacing: 6) {
+                            if store.isSaving {
+                                ProgressView().controlSize(.small)
+                            }
+                            Text(String(localized: store.isSaving ? "diary.editor.saving" : "library.editor.save"))
+                        }
+                    }
+                    .disabled(!store.canSubmit)
+                    .accessibilityIdentifier("library.editor.save")
+                }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button(String(localized: "library.common.done")) {
@@ -471,11 +532,29 @@ public extension FoodEditor {
                     .accessibilityIdentifier("library.editor.keyboard.done")
                 }
             }
+            .interactiveDismissDisabled(store.isLeaveGuarded)
+            .alert(String(localized: "diary.editor.discard.title"), isPresented: $isDiscardPresented) {
+                Button(String(localized: "diary.editor.discard.action"), role: .destructive) {
+                    store.send(.discardTapped)
+                }
+                Button(String(localized: "diary.common.cancel"), role: .cancel) {}
+            } message: {
+                Text(String(localized: "editor.discard.message"))
+            }
             .onAppear {
                 guard case .loading = store.loadPhase, store.loadRequestID == nil else { return }
                 store.send(.load)
             }
             .accessibilityIdentifier("library.editor")
+        }
+
+        private func requestClose() {
+            guard !store.isSaving, store.savedFoodID == nil else { return }
+            if store.hasUnsavedChanges {
+                isDiscardPresented = true
+            } else {
+                store.send(.discardTapped)
+            }
         }
 
         @ViewBuilder
@@ -528,7 +607,10 @@ public extension FoodEditor {
                                 store.send(.servingRemoved(id: row.id))
                             } label: {
                                 Image(systemName: "trash")
+                                    .frame(minWidth: 44, minHeight: 44)
                             }
+                            .accessibilityLabel(String(localized: "library.editor.serving.remove"))
+                            .disabled(!store.isFormEditable)
                         }
                     }
                     Button(String(localized: "library.editor.serving.add")) {
@@ -563,11 +645,6 @@ public extension FoodEditor {
                 if let id = store.savedFoodID {
                     Text(String(format: String(localized: "library.editor.saved"), id))
                 }
-                Button(String(localized: "library.editor.save")) {
-                    store.send(.submit)
-                }
-                .disabled(!store.canSubmit)
-                .accessibilityIdentifier("library.editor.save")
             }
         }
     }

@@ -179,6 +179,167 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(store.state.loadRequestID, UUID(1))
     }
 
+    private func openEditor(
+        _ store: TestStore<Library.State, Library.Action>, food: CustomFood, base: Int = 0,
+    ) async throws {
+        try await openAndLoadDetail(
+            store, food: food, detailPresentationID: UUID(base), loadRequestID: UUID(base + 1),
+        )
+        await store.send(.detail(.delegate(.edit(id: food.id, generation: generation)))) {
+            $0.editor = FoodEditor.State(
+                mode: .edit(id: food.id), accountID: self.accountID, generation: self.generation,
+                presentationID: UUID(base + 2),
+            )
+        }
+        XCTAssertNotEqual(store.state.editor?.presentationID, store.state.detail?.presentationID)
+        await store.send(.editor(.load)) { $0.editor?.loadRequestID = UUID(base + 3) }
+        await store.receive(.editor(.loadCompleted(
+            requestID: UUID(base + 3), context: store.state.editor!.requestContext,
+            result: .success(.init(definitions: LibraryTestFixtures.definitions, food: food)),
+        ))) {
+            $0.editor?.loadRequestID = nil
+            $0.editor?.loadPhase = .loaded
+            $0.editor?.name = food.name
+            $0.editor?.brand = food.brand ?? ""
+            $0.editor?.categoriesText = food.categories.joined(separator: ", ")
+            $0.editor?.defaultQuantity = food.defaultQuantity ?? ""
+            $0.editor?.defaultUnit = food.defaultUnit ?? ""
+            $0.editor?.nutrientEditor = .init(
+                definitions: LibraryTestFixtures.definitions, initial: food.nutrientsPer100g,
+            )
+        }
+    }
+
+    func testDetailEditPushesEditorAndSaveRefreshesFoodsRoot() async throws {
+        let food = LibraryTestFixtures.food(id: "food-1")
+        let renamed = LibraryTestFixtures.food(id: "food-1", name: "Renamed")
+        let updates = LockIsolated<[CustomFoodWriteRequest]>([])
+        let refreshes = LockIsolated(0)
+        let store = makeStore(client: .init(
+            list: { _ in
+                let call = refreshes.withValue { $0 += 1; return $0 }
+                return call == 1 ? [food] : [renamed]
+            },
+            customFood: { _, _ in food }, delete: { _, _ in XCTFail("No delete") },
+        ))
+        let account = accountID
+        let generation = generation
+        store.dependencies.customFoodEditorClient = .init(
+            definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
+            create: { _, _ in XCTFail("No create"); return "wrong" },
+            update: { context, id, request in
+                XCTAssertEqual(context.accountID, account)
+                XCTAssertEqual(context.generation, generation)
+                XCTAssertEqual(context.presentationID, UUID(3))
+                XCTAssertEqual(id, food.id)
+                updates.withValue { $0.append(request) }
+                return id
+            },
+        )
+        await load(store)
+        await receiveLoad(store, requestID: UUID(0), foods: [food], sortedFoods: [food])
+        let beforeSaveReads = refreshes.value
+        try await openEditor(store, food: food, base: 1)
+        XCTAssertEqual(store.state.logContext, context)
+        await store.send(.editor(.nameChanged("Renamed"))) {
+            $0.editor?.name = "Renamed"
+            $0.editor?.isDirty = true
+        }
+        await store.send(.editor(.submit)) {
+            $0.editor?.isSaving = true
+            $0.editor?.hasAttemptedSubmit = true
+            $0.editor?.saveRequestID = UUID(5)
+        }
+        try await store.receive(.editor(.saveCompleted(
+            requestID: UUID(5), context: XCTUnwrap(store.state.editor?.requestContext),
+            generation: generation, result: .success(food.id),
+        ))) {
+            $0.editor?.isSaving = false
+            $0.editor?.saveRequestID = nil
+            $0.editor?.savedFoodID = food.id
+            $0.editor?.isDirty = false
+        }
+        await store.receive(.editor(.delegate(.saved(
+            id: food.id, generation: generation, presentationID: UUID(3),
+        )))) { $0.editor = nil }
+        await store.receive(.foodSaved(id: food.id)) { $0.detail = nil }
+        await store.receive(.refresh) { $0.loadRequestID = UUID(6) }
+        await receiveLoad(store, requestID: UUID(6), foods: [renamed], sortedFoods: [renamed])
+        XCTAssertEqual(updates.value.map(\.name), ["Renamed"])
+        XCTAssertEqual(refreshes.value, beforeSaveReads + 1)
+    }
+
+    func testEditorDiscardReturnsToDetailWithoutRefreshingOrWriting() async throws {
+        let food = LibraryTestFixtures.food(id: "food-1")
+        let store = makeStore(client: .init(
+            list: { _ in XCTFail("Discard must not refresh"); return [] },
+            customFood: { _, _ in food }, delete: { _, _ in XCTFail("No delete") },
+        ))
+        store.dependencies.customFoodEditorClient = .init(
+            definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
+            create: { _, _ in XCTFail("No create"); return "wrong" },
+            update: { _, _, _ in XCTFail("No update"); return "wrong" },
+        )
+        try await openEditor(store, food: food)
+        let detail = store.state.detail
+        await store.send(.editor(.nameChanged("Discard"))) {
+            $0.editor?.name = "Discard"
+            $0.editor?.isDirty = true
+        }
+        await store.send(.editorDismissed)
+        await store.send(.detailDismissed)
+        await store.send(.editor(.discardTapped))
+        await store.receive(.editor(.delegate(.discarded))) { $0.editor = nil }
+        XCTAssertEqual(store.state.detail, detail)
+    }
+
+    func testEditorSavedIdentityAndSessionExpiryAreGuarded() async throws {
+        let food = LibraryTestFixtures.food(id: "food-1")
+        let store = makeStore(client: .init(
+            list: { _ in [food] }, customFood: { _, _ in food }, delete: { _, _ in },
+        ))
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        store.dependencies.customFoodEditorClient = .init(
+            definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
+            create: { _, _ in XCTFail("No create"); return "wrong" },
+            update: { _, id, _ in for await _ in gate {
+                break
+            }; return id },
+        )
+        try await openEditor(store, food: food)
+        await store.send(.editor(.delegate(.sessionExpired(generation: generation + 1))))
+        await store.send(.editor(.delegate(.sessionExpired(generation: generation))))
+        await store.receive(.delegate(.sessionExpired(generation: generation)))
+        await store.send(.editor(.submit)) {
+            $0.editor?.isSaving = true
+            $0.editor?.hasAttemptedSubmit = true
+            $0.editor?.saveRequestID = UUID(4)
+        }
+        // Queued delegates from an earlier presentation/generation cannot close
+        // this still-live child.
+        await store.send(.editor(.delegate(.saved(
+            id: food.id, generation: generation + 1, presentationID: UUID(2),
+        ))))
+        await store.send(.editor(.delegate(.saved(
+            id: food.id, generation: generation, presentationID: UUID(900),
+        ))))
+        release.finish()
+        try await store.receive(.editor(.saveCompleted(
+            requestID: UUID(4), context: XCTUnwrap(store.state.editor?.requestContext),
+            generation: generation, result: .success(food.id),
+        ))) {
+            $0.editor?.isSaving = false
+            $0.editor?.saveRequestID = nil
+            $0.editor?.savedFoodID = food.id
+        }
+        await store.receive(.editor(.delegate(.saved(
+            id: food.id, generation: generation, presentationID: UUID(2),
+        )))) { $0.editor = nil }
+        await store.receive(.foodSaved(id: food.id)) { $0.detail = nil }
+        await store.receive(.refresh) { $0.loadRequestID = UUID(5) }
+        await receiveLoad(store, requestID: UUID(5), foods: [food], sortedFoods: [food])
+    }
+
     func testRefreshFailureKeepsExistingRowsAndShowsRefreshError() async {
         let first = LibraryTestFixtures.food(id: "a", name: "Almonds")
         let attempts = LockIsolated(0)
@@ -1011,119 +1172,6 @@ final class LibraryTests: XCTestCase {
         XCTAssertNotNil(dismissedStore.state.detail, "Dismissal after RAW success must not remove the child")
         XCTAssertTrue(dismissedStore.state.detail?.isDeleting ?? false)
         XCTAssertEqual(dismissedStore.state.foods.map(\.id), ["food-raw"])
-    }
-
-    func testBlankRequiredNutrientsBlockCreateThenEnteredValuesPostOnce() async throws {
-        let createCount = LockIsolated(0)
-        let capturedRequest = LockIsolated<CustomFoodWriteRequest?>(nil)
-        let context = RequestContext(
-            accountID: accountID, generation: generation, presentationID: presentationID,
-        )
-        let store = TestStore(
-            initialState: FoodEditor.State(
-                mode: .create,
-                accountID: accountID,
-                generation: generation,
-                presentationID: presentationID,
-            ),
-        ) {
-            FoodEditor()
-        } withDependencies: {
-            $0.customFoodEditorClient = FoodEditor.Client(
-                definitions: { _ in LibraryTestFixtures.definitions },
-                customFood: { _, _ in throw CustomFoodServiceError.notFound("unexpected") },
-                create: { _, request in
-                    createCount.withValue { $0 += 1 }
-                    capturedRequest.withValue { $0 = request }
-                    return "food-created"
-                },
-                update: { _, id, _ in id },
-            )
-            $0.uuid = .incrementing
-        }
-
-        await store.send(.load) {
-            $0.loadPhase = .loading
-            $0.loadRequestID = UUID(0)
-            $0.submitError = nil
-        }
-        await store.receive(.loadCompleted(
-            requestID: UUID(0), context: context,
-            result: .success(FoodEditor.LoadPayload(
-                definitions: LibraryTestFixtures.definitions, food: nil,
-            )),
-        )) {
-            $0.loadRequestID = nil
-            $0.nutrientEditor = NutrientEditorState(definitions: LibraryTestFixtures.definitions)
-            $0.isDirty = false
-            $0.hasAttemptedSubmit = false
-            $0.loadPhase = .loaded
-        }
-        for code in CustomFoodNutrientCodes.required {
-            XCTAssertEqual(store.state.nutrientEditor.amount(for: code), "",
-                           "The old blank create form must not invent a nutrient value.")
-        }
-
-        await store.send(.nameChanged("Manual QA Food")) {
-            $0.isDirty = true
-            $0.submitError = nil
-            $0.name = "Manual QA Food"
-        }
-
-        let blankForm = store.state.formValues()
-        let blankError: String
-        switch blankForm.validate() {
-        case let .failure(error):
-            blankError = blankForm.errorMessage(error, definitions: LibraryTestFixtures.definitions)
-        case .success:
-            XCTFail("Blank required nutrients must not validate.")
-            return
-        }
-        await store.send(.submit) {
-            $0.hasAttemptedSubmit = true
-            $0.submitError = blankError
-        }
-        XCTAssertEqual(createCount.value, 0, "A blank create form must not issue a POST.")
-
-        for (code, amount) in [("ENERGY_KCAL", "100"), ("PROTEIN_G", "4"),
-                               ("CARBS_G", "10"), ("FAT_G", "2")]
-        {
-            await store.send(.nutrientAmountChanged(code: code, amount: amount)) {
-                $0.nutrientEditor.setAmount(amount, for: code)
-                $0.isDirty = true
-                $0.submitError = nil
-            }
-        }
-        await store.send(.submit) {
-            $0.hasAttemptedSubmit = true
-            $0.submitError = nil
-            $0.isSaving = true
-            $0.saveRequestID = UUID(1)
-        }
-        await store.receive(.saveCompleted(
-            requestID: UUID(1), context: context, generation: generation,
-            result: .success("food-created"),
-        )) {
-            $0.saveRequestID = nil
-            $0.isSaving = false
-            $0.savedFoodID = "food-created"
-            $0.isDirty = false
-        }
-        await store.receive(.delegate(.saved(
-            id: "food-created", generation: generation, presentationID: presentationID,
-        )))
-
-        XCTAssertEqual(createCount.value, 1)
-        let request = try XCTUnwrap(capturedRequest.value)
-        XCTAssertEqual(request.name, "Manual QA Food")
-        let amounts = Dictionary(uniqueKeysWithValues: request.nutrients.map {
-            ($0.code, $0.amountPer100g)
-        })
-        XCTAssertEqual(amounts.count, 4)
-        XCTAssertEqual(amounts["ENERGY_KCAL"], Decimal(100))
-        XCTAssertEqual(amounts["PROTEIN_G"], Decimal(4))
-        XCTAssertEqual(amounts["CARBS_G"], Decimal(10))
-        XCTAssertEqual(amounts["FAT_G"], Decimal(2))
     }
 }
 

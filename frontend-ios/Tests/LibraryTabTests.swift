@@ -152,16 +152,25 @@ final class LibraryTabTests: XCTestCase {
         )
     }
 
-    func testLibraryOpenEditorBuildsFoodCreationSheet() async {
-        let store = makeStore()
-        let presentationID = UUID(9)
-        await store.send(.library(.delegate(.openEditor(
-            mode: .edit(id: "food-1"),
+    func testLibraryCreateEditorStillBuildsFoodCreationSheet() async {
+        var state = LibraryTab.State(
+            sessionGeneration: 7, accountID: "acct-1", today: date,
+            libraryPresentationID: UUID(100), mealsContextID: UUID(101),
+        )
+        state.library = Library.State(
+            accountID: "acct-1", generation: 7,
+            logContext: LibraryLogContext(date: date, mealSlot: .dinner), today: date,
+        )
+        let store = makeStore(initialState: state)
+        let presentationID = UUID(0)
+        await store.send(.library(.openCustomFoodEditor))
+        await store.receive(\.library, .delegate(.openEditor(
+            mode: .create,
             date: date,
             slot: .dinner,
             generation: 7,
             presentationID: presentationID,
-        )))) {
+        ))) {
             $0.sheet = .foodCreation(CustomFoodCreate.State(
                 entry: .editor,
                 accountID: "acct-1",
@@ -169,8 +178,65 @@ final class LibraryTabTests: XCTestCase {
                 today: self.date,
                 logContext: LibraryLogContext(date: self.date, mealSlot: .dinner),
                 presentationID: presentationID,
-                editorMode: .edit(id: "food-1"),
+                editorMode: .create,
             ))
         }
+    }
+
+    func testDetailEditNeverPresentsSheetButManualCreateStillDoes() async throws {
+        var state = LibraryTab.State(
+            sessionGeneration: 7, accountID: "acct-1", today: date,
+            libraryPresentationID: UUID(100), mealsContextID: UUID(101),
+        )
+        state.library.detail = CustomFoodShow.State(
+            foodID: "food-1", accountID: "acct-1", generation: 7,
+        )
+        state.library.detail?.phase = .loaded(LibraryTestFixtures.food(id: "food-1"))
+        let store = makeStore(initialState: state)
+        let food = LibraryTestFixtures.food(id: "food-1")
+        store.dependencies.customFoodEditorClient = .init(
+            definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
+            create: { _, _ in XCTFail("No create"); return "wrong" },
+            update: { _, _, _ in XCTFail("No update"); return "wrong" },
+        )
+        await store.send(.library(.detail(.delegate(.edit(id: "food-1", generation: 7))))) {
+            $0.library.editor = FoodEditor.State(
+                mode: .edit(id: "food-1"), accountID: "acct-1", generation: 7, presentationID: UUID(0),
+            )
+        }
+        XCTAssertNil(store.state.sheet)
+        await store.send(.library(.editor(.load))) { $0.library.editor?.loadRequestID = UUID(1) }
+        try await store.receive(\.library, .editor(.loadCompleted(
+            requestID: UUID(1), context: XCTUnwrap(store.state.library.editor?.requestContext),
+            result: .success(.init(definitions: LibraryTestFixtures.definitions, food: food)),
+        ))) {
+            $0.library.editor?.loadRequestID = nil
+            $0.library.editor?.loadPhase = .loaded
+            $0.library.editor?.name = food.name
+            $0.library.editor?.defaultQuantity = food.defaultQuantity ?? ""
+            $0.library.editor?.defaultUnit = food.defaultUnit ?? ""
+            $0.library.editor?.nutrientEditor = .init(
+                definitions: LibraryTestFixtures.definitions, initial: food.nutrientsPer100g,
+            )
+        }
+        await store.send(.library(.editor(.nameChanged("Discard")))) {
+            $0.library.editor?.name = "Discard"
+            $0.library.editor?.isDirty = true
+        }
+        await store.send(.library(.editor(.discardTapped)))
+        await store.receive(\.library, .editor(.delegate(.discarded))) { $0.library.editor = nil }
+        XCTAssertNotNil(store.state.library.detail)
+        await store.send(.library(.openCustomFoodEditor))
+        await store.receive(\.library, .delegate(.openEditor(
+            mode: .create, date: date, slot: nil, generation: 7, presentationID: UUID(2),
+        ))) {
+            $0.sheet = .foodCreation(CustomFoodCreate.State(
+                entry: .editor, accountID: "acct-1", generation: 7, today: self.date,
+                logContext: LibraryLogContext(date: self.date), presentationID: UUID(2),
+            ))
+        }
+        await store.send(.library(.delegate(.openEditor(
+            mode: .edit(id: "food-1"), date: date, slot: nil, generation: 7, presentationID: UUID(9),
+        ))))
     }
 }

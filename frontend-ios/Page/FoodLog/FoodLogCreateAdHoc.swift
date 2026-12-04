@@ -1,6 +1,7 @@
 import ComposableArchitecture
 import Foundation
 import SwiftUI
+import UIKit
 
 @Reducer
 public struct FoodLogCreateAdHoc {
@@ -156,6 +157,7 @@ public struct FoodLogCreateAdHoc {
         case nutrientAdded(code: String)
         case nutrientRemoved(code: String)
         case reviewRequested
+        case discardTapped
         case reviewBindingCleared
         case reviewCancelled
         case reviewConfirmed(review: AdHocReview, context: RequestContext)
@@ -193,6 +195,7 @@ public struct FoodLogCreateAdHoc {
     }
 
     public enum Delegate: Equatable, Sendable {
+        case discarded
         case logged(event: LibraryLoggedEvent)
         case sessionExpired(generation: UInt64)
     }
@@ -370,6 +373,9 @@ public struct FoodLogCreateAdHoc {
                 guard state.canReview else { return .none }
                 state.nutrientEditor.remove(code: code)
                 markDirty(&state)
+            case .discardTapped:
+                guard !state.isWriteDeliveryLocked else { return .none }
+                return .send(.delegate(.discarded))
             case .reviewRequested:
                 return requestReview(&state)
             case .reviewBindingCleared:
@@ -957,7 +963,19 @@ public extension FoodLogCreateAdHoc {
                     formContent
                 }
             }
+            // On the Form itself, so it doesn't override the pinned Review id.
+            .accessibilityIdentifier("library.adHoc")
             .navigationTitle(String(localized: "library.adHoc.title"))
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                PinnedActionBar {
+                    Button { store.send(.reviewRequested) } label: {
+                        PinnedActionLabel(title: String(localized: "library.adHoc.review"))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!store.canReview)
+                    .accessibilityIdentifier("library.adHoc.review")
+                }
+            }
             .onAppear { store.send(.load) }
             .alert(String(localized: "library.adHoc.review.title"), isPresented: .init(
                 get: { store.isReviewAlertPresented },
@@ -993,8 +1011,19 @@ public extension FoodLogCreateAdHoc {
                     )
                 }
             }
-            .accessibilityIdentifier("library.adHoc")
+            .navigationBarBackButtonHidden(store.hasUnsavedChanges || store.isWriteDeliveryLocked)
             .toolbar {
+                // Decimal pads have no return key; give every field one way out.
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(String(localized: "library.common.done")) {
+                        UIApplication.shared.sendAction(
+                            #selector(UIResponder.resignFirstResponder),
+                            to: nil, from: nil, for: nil,
+                        )
+                    }
+                    .accessibilityIdentifier("library.adHoc.keyboard.done")
+                }
                 if isSheetRoot {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(String(localized: "diary.common.cancel")) {
@@ -1008,17 +1037,30 @@ public extension FoodLogCreateAdHoc {
                         .disabled(store.isWriteDeliveryLocked)
                         .accessibilityIdentifier("library.adHoc.cancel")
                     }
+                } else if store.hasUnsavedChanges || store.isWriteDeliveryLocked {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { isDiscardPresented = true } label: {
+                            Label(String(localized: "library.common.back"), systemImage: "chevron.left")
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .disabled(store.isWriteDeliveryLocked)
+                        .accessibilityIdentifier("library.adHoc.back")
+                    }
                 }
             }
             .alert(String(localized: "diary.editor.discard.title"), isPresented: $isDiscardPresented) {
                 Button(String(localized: "diary.editor.discard.action"), role: .destructive) {
                     if !store.isWriteDeliveryLocked {
-                        dismiss()
+                        if isSheetRoot {
+                            dismiss()
+                        } else {
+                            store.send(.discardTapped)
+                        }
                     }
                 }
                 Button(String(localized: "diary.common.cancel"), role: .cancel) {}
             } message: {
-                Text("diary.editor.discard.message")
+                Text(String(localized: "editor.discard.message"))
             }
         }
 
@@ -1135,11 +1177,6 @@ public extension FoodLogCreateAdHoc {
                     Text(String(format: String(localized: "library.adHoc.logged"), logID ?? ""))
                         .accessibilityIdentifier("library.adHoc.logged")
                 }
-                Button(String(localized: "library.adHoc.review")) {
-                    store.send(.reviewRequested)
-                }
-                .disabled(!store.canReview)
-                .accessibilityIdentifier("library.adHoc.review")
             }
         }
 

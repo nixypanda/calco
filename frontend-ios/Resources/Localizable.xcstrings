@@ -5533,6 +5533,26 @@
         }
       }
     },
+    "library.editor.review.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review Custom Food"
+          }
+        }
+      }
+    },
+    "library.editor.serving.remove" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove serving"
+          }
+        }
+      }
+    },
     "library.editor.serving.add" : {
       "localizations" : {
         "en" : {

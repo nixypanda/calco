@@ -119,6 +119,7 @@ public struct Library {
         public var searchText = ""
         public var loadRequestID: UUID?
         public var detail: CustomFoodShow.State?
+        public var editor: FoodEditor.State?
         public var listDelete: ListDelete?
         public var deleteError: String?
 
@@ -192,6 +193,8 @@ public struct Library {
         case openDetail(id: String)
         case detailDismissed
         case detail(CustomFoodShow.Action)
+        case editor(FoodEditor.Action)
+        case editorDismissed
         case removeFood(id: String)
         case foodSaved(id: String)
         case openCustomFoodEditor
@@ -381,9 +384,10 @@ public struct Library {
                 // A held DELETE must still be able to deliver its authoritative
                 // list refresh to the parent; a swipe/back during the write
                 // must not drop the optional child.
-                if state.detail?.isDeleting == true {
+                if state.detail?.isDeleting == true || state.editor?.isLeaveGuarded == true {
                     return .none
                 }
+                state.editor = nil
                 state.detail = nil
                 return .none
 
@@ -429,14 +433,15 @@ public struct Library {
                     state.detail = nil
                     return .send(.delegate(.deleted(id: id, generation: generation)))
                 case let .delegate(.edit(id, generation)):
-                    guard generation == state.sessionGeneration else { return .none }
-                    return .send(.delegate(.openEditor(
+                    guard generation == state.sessionGeneration,
+                          state.detail?.foodID == id, state.editor == nil else { return .none }
+                    state.editor = FoodEditor.State(
                         mode: .edit(id: id),
-                        date: state.logContext.date,
-                        slot: state.logContext.mealSlot,
+                        accountID: state.accountID,
                         generation: generation,
                         presentationID: uuid(),
-                    )))
+                    )
+                    return .none
                 case let .delegate(.sessionExpired(generation)):
                     guard generation == state.sessionGeneration else { return .none }
                     return .send(.delegate(.sessionExpired(generation: generation)))
@@ -445,6 +450,31 @@ public struct Library {
                 default:
                     break
                 }
+                return .none
+
+            case .editorDismissed:
+                guard state.editor?.isLeaveGuarded != true else { return .none }
+                state.editor = nil
+                return .none
+
+            case let .editor(.delegate(.saved(id, generation, presentationID))):
+                guard let editor = state.editor,
+                      generation == state.sessionGeneration,
+                      presentationID == editor.presentationID else { return .none }
+                state.editor = nil
+                return .send(.foodSaved(id: id))
+
+            case .editor(.delegate(.discarded)):
+                guard let editor = state.editor,
+                      !editor.isSaving, editor.savedFoodID == nil else { return .none }
+                state.editor = nil
+                return .none
+
+            case let .editor(.delegate(.sessionExpired(generation))):
+                guard generation == state.sessionGeneration else { return .none }
+                return .send(.delegate(.sessionExpired(generation: generation)))
+
+            case .editor:
                 return .none
 
             case let .delegate(delegate):
@@ -459,6 +489,7 @@ public struct Library {
             }
         }
         .ifLet(\.detail, action: \.detail) { CustomFoodShow() }
+        .ifLet(\.editor, action: \.editor) { FoodEditor() }
     }
 }
 
@@ -633,6 +664,20 @@ public extension Library {
             ) {
                 if let detailStore = store.scope(state: \.detail, action: \.detail) {
                     CustomFoodShow.Content(store: detailStore)
+                        .navigationDestination(
+                            isPresented: Binding(
+                                get: { store.editor != nil },
+                                set: {
+                                    if !$0 {
+                                        store.send(.editorDismissed)
+                                    }
+                                },
+                            ),
+                        ) {
+                            if let editorStore = store.scope(state: \.editor, action: \.editor) {
+                                FoodEditor.Content(store: editorStore)
+                            }
+                        }
                 }
             }
         }
