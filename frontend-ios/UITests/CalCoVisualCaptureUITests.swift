@@ -369,7 +369,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         let revoke = app.descendants(matching: .any)["settings.apiKeys.revoke.qa-api-key-1"].firstMatch
         if revoke.waitForExistence(timeout: 4) {
             try tap("settings.apiKeys.revoke.qa-api-key-1")
-            let confirm = app.alerts.buttons["Revoke key"].firstMatch
+            let confirm = app.alerts.buttons["Revoke"].firstMatch
             try require(confirm.waitForExistence(timeout: 8), "Missing revoke confirmation")
             confirm.tap()
         }

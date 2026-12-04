@@ -39,14 +39,6 @@ public struct FoodLogEntry {
             default: false
             }
         }
-
-        public var busyMessage: String {
-            switch self {
-            case .saving: String(localized: "diary.editor.saving")
-            case .deleting: String(localized: "diary.editor.deleting")
-            default: ""
-            }
-        }
     }
 
     public enum Confirmation: Equatable, Sendable {
@@ -480,10 +472,6 @@ public extension FoodLogEntry {
         @Bindable private var store: StoreOf<FoodLogEntry>
         @FocusState private var focusedField: LogFormField?
 
-        private var showsBottomSave: Bool {
-            focusedField == nil
-        }
-
         public init(store: StoreOf<FoodLogEntry>) {
             self.store = store
         }
@@ -508,11 +496,8 @@ public extension FoodLogEntry {
                     notesIdentifier: "diary.editor.notes",
                 )
                 if store.canEdit {
-                    Section { deleteButton }
+                    deleteSection
                 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                actionBar
             }
             .navigationTitle(String(localized: "diary.editor.title"))
             .navigationBarTitleDisplayMode(.inline)
@@ -534,14 +519,17 @@ public extension FoodLogEntry {
                     }
                     .accessibilityIdentifier("diary.editor.keyboardDone")
                 }
-                if focusedField != nil {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "diary.editor.save")) {
-                            save()
+                ToolbarItem(placement: .confirmationAction) {
+                    Button { save() } label: {
+                        HStack(spacing: 6) {
+                            if case .saving = store.phase {
+                                ProgressView().controlSize(.small)
+                            }
+                            Text(String(localized: "diary.editor.save"))
                         }
-                        .disabled(!store.canSave)
-                        .accessibilityIdentifier("diary.editor.save")
                     }
+                    .disabled(!store.canSave)
+                    .accessibilityIdentifier("diary.editor.save")
                 }
             }
             .confirmationDialog(
@@ -684,67 +672,30 @@ public extension FoodLogEntry {
         }
 
         /// One synchronous send. The store owns the effect lifecycle; clearing focus
-        /// afterwards must not race the action when the focused-only toolbar Save
-        /// disappears as part of the same SwiftUI update.
+        /// afterwards must not affect the always-mounted toolbar Save.
         private func save() {
             store.send(.saveTapped)
             focusedField = nil
         }
 
-        /// Actions live outside the scrolling form so they stay reachable with the
-        /// keyboard up and at accessibility text sizes on small phones/iPads.
-        /// Saving and deleting replace the actions with an explicit progress row so
-        /// the operation cannot be dismissed or hidden behind a disappearing bar.
-        @ViewBuilder
-        private var actionBar: some View {
-            if store.isBusy {
-                PinnedActionBar {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(store.phase.busyMessage)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
+        private var deleteSection: some View {
+            Section {
+                Button(role: .destructive) {
+                    focusedField = nil
+                    store.send(.deleteRequested)
+                } label: {
+                    if case .deleting = store.phase {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text(String(localized: "diary.editor.deleting"))
+                        }
+                    } else {
+                        Text(String(localized: "diary.editor.delete"))
                     }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("diary.editor.progress")
-            } else if store.canEdit, showsBottomSave {
-                PinnedActionBar {
-                    saveButton
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("diary.editor.actions")
+                .disabled(store.isBusy)
+                .accessibilityIdentifier("diary.editor.delete")
             }
-        }
-
-        private var saveButton: some View {
-            Button {
-                save()
-            } label: {
-                PinnedActionLabel(title: String(localized: "diary.editor.save"))
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(!store.canSave)
-            .frame(maxWidth: .infinity)
-            .accessibilityIdentifier("diary.editor.save")
-        }
-
-        private var deleteButton: some View {
-            Button(role: .destructive) {
-                focusedField = nil
-                store.send(.deleteRequested)
-            } label: {
-                Text(String(localized: "diary.editor.delete"))
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .tint(.red)
-            .disabled(store.isBusy)
-            .frame(maxWidth: .infinity)
-            .accessibilityIdentifier("diary.editor.delete")
         }
     }
 }

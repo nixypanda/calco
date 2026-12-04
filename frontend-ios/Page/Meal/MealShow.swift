@@ -971,23 +971,7 @@ public extension MealShow {
                 }
 
                 Section {
-                    Button(role: .destructive) {
-                        confirmDelete = true
-                    } label: {
-                        if store.isDeleting {
-                            HStack {
-                                ProgressView()
-                                Text(String(localized: "meals.detail.delete.deleting"))
-                            }
-                        } else {
-                            Label(
-                                String(localized: "meals.detail.delete"),
-                                systemImage: "trash",
-                            )
-                        }
-                    }
-                    .disabled(store.isDeleting)
-                    .accessibilityIdentifier("meals.detail.delete")
+                    deleteButton
                 }
             }
             .accessibilityIdentifier("meals.detail")
@@ -1029,19 +1013,13 @@ public extension MealShow {
             } label: {
                 if store.isDeleting {
                     HStack(spacing: 6) {
-                        ProgressView()
-                            .controlSize(.small)
+                        ProgressView().controlSize(.small)
                         Text(String(localized: "meals.detail.delete.deleting"))
                     }
-                    .frame(maxWidth: .infinity)
                 } else {
                     Text(String(localized: "meals.detail.delete"))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity)
                 }
             }
-            .buttonStyle(.bordered)
-            .tint(.red)
             .disabled(store.isDeleting)
             .accessibilityIdentifier("meals.detail.delete")
         }
@@ -1099,7 +1077,7 @@ struct MealLog: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(String(localized: "meals.detail.log"))
+            .navigationTitle(String(localized: "meals.detail.logTitle"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

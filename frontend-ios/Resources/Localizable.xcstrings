@@ -656,7 +656,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revoke key"
+            "value" : "Revoke"
           }
         }
       }
@@ -1326,7 +1326,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete Food"
+            "value" : "Delete"
           }
         }
       }
@@ -1906,7 +1906,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log Food"
+            "value" : "Log"
           }
         }
       }
@@ -2346,7 +2346,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save Goals"
+            "value" : "Save"
           }
         }
       }
@@ -2486,7 +2486,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save Meal Slots"
+            "value" : "Save"
           }
         }
       }
@@ -4196,7 +4196,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete Meal"
+            "value" : "Delete"
           }
         }
       }
@@ -4206,7 +4206,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete Meal"
+            "value" : "Delete"
           }
         }
       }
@@ -4256,7 +4256,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edit Meal"
+            "value" : "Edit"
           }
         }
       }
@@ -4322,6 +4322,16 @@
       }
     },
     "meals.detail.log" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log"
+          }
+        }
+      }
+    },
+    "meals.detail.logTitle" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -4666,7 +4676,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Save Meal"
+            "value" : "Save"
           }
         }
       }
@@ -5308,7 +5318,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log food"
+            "value" : "Log"
           }
         }
       }
@@ -5708,7 +5718,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete food"
+            "value" : "Delete"
           }
         }
       }

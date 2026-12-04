@@ -18,7 +18,6 @@ OBJECT_RE = re.compile(r"(?ms)^\t\t([0-9A-F]{24})(?: /\*.*?\*/)? = \{\n(.*?)^\t\
 
 # The remaining direct colours are intentional non-notice presentation.
 STATUS_COLOUR_ALLOWLIST: dict[str, int] = {
-    "Page/FoodLog/FoodLogEntry.swift": 1,  # destructive Delete label in the log editor
     "Page/Settings/SettingsApiKeys.swift": 1,  # uncertain-create heading; not a status notice
 }
 
@@ -76,7 +75,12 @@ def location(path: str, source: str, match: re.Match[str], token: str) -> str:
     return f"{os.path.relpath(path, IOS_ROOT)}:{line}: {token}"
 
 
-SAVE_IDS = ("library.editor.save", "settings.goals.save", "settings.slots.save")
+SAVE_IDS = (
+    "library.editor.save",
+    "settings.goals.save",
+    "settings.slots.save",
+    "diary.editor.save",
+)
 SWIFT_TOKEN_RE = re.compile(
     r'//[^\n]*|/\*|\s+|#*"""[\s\S]*?"""#*|#*"(?:\\.|[^"\\])*"#*'
     r"|[A-Za-z_][A-Za-z_0-9]*|.",
@@ -404,6 +408,14 @@ class DesignSystemRegressionTests(unittest.TestCase):
             with open(path, encoding="utf-8") as handle:
                 sources.append(SwiftSource(handle.read(), os.path.relpath(path, IOS_ROOT)))
         failures = save_placement_failures(sources)
+        self.assertEqual(failures, [], "\n".join(failures))
+
+    def test_destructive_buttons_are_not_filled_or_custom_red(self):
+        sources = []
+        for path in hosts():
+            with open(path, encoding="utf-8") as handle:
+                sources.append(SwiftSource(handle.read(), os.path.relpath(path, IOS_ROOT)))
+        failures = destructive_button_failures(sources)
         self.assertEqual(failures, [], "\n".join(failures))
 
     def test_settings_root_has_no_save_action(self):

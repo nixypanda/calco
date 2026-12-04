@@ -754,6 +754,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         let save = app.buttons[Identifier.settingsSave]
         XCTAssertTrue(save.waitForExistence(timeout: Timeout.normal), "settings.goals.save is missing.")
+        XCTAssertEqual(save.label, "Save",
+                       "settings.goals.save must drop the noun.")
         XCTAssertTrue(save.isEnabled, "Save is disabled for a valid 2230 goal.")
         save.tap()
         waitForSettingsSaveReturn()
@@ -883,6 +885,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         let save = app.buttons[Identifier.settingsSlotsSave]
         XCTAssertTrue(save.waitForExistence(timeout: Timeout.normal), "settings.slots.save is missing.")
+        XCTAssertEqual(save.label, "Save",
+                       "settings.slots.save must drop the noun.")
         XCTAssertTrue(save.isEnabled, "Save is disabled for a valid preference draft.")
         save.tap()
         waitForSettingsSaveReturn()
@@ -1215,6 +1219,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(replaceAmount(with: "200"), "Could not restore the save amount to 200.")
         captureVisual("diary-editor-amount-200")
 
+        let keyboardDone = app.buttons["diary.editor.keyboardDone"]
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: Timeout.normal),
+                      "The log editor keyboard Done control is missing.")
+        keyboardDone.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            !self.app.keyboards.firstMatch.exists
+        }, "The log editor keyboard did not dismiss before the one-Save check.")
+        XCTAssertEqual(
+            app.buttons.matching(identifier: "diary.editor.save")
+                .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }.count,
+            1,
+            "The log editor must show exactly one Save control without the keyboard.",
+        )
+
         let saveButtons = app.buttons.matching(
             NSPredicate(format: "identifier ==[c] %@", "diary.editor.save"),
         )
@@ -1226,6 +1244,20 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 }
             },
             "The editor Save control is not reachable by label.",
+        )
+
+        amount.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.app.keyboards.firstMatch.exists
+        }, "The amount field did not regain the keyboard before the focused save.")
+        XCTAssertTrue(
+            CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                saveButtons.allElementsBoundByIndex.contains {
+                    $0.exists && $0.isHittable && $0.isEnabled
+                        && $0.label.localizedCaseInsensitiveContains("Save")
+                }
+            },
+            "The toolbar Save is not reachable while the amount field is focused.",
         )
         try tapFanoutButton("diary.editor.save")
 
@@ -1318,6 +1350,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         captureVisual("diary-editor-history")
 
+        XCTAssertEqual(
+            app.buttons.matching(identifier: "diary.editor.save")
+                .allElementsBoundByIndex.filter(\.exists).count,
+            1,
+            "The log editor must show exactly one Save control.",
+        )
+
         guard let editorList = editorCollectionView() else {
             XCTFail("The editor CollectionView is not uniquely reachable; cannot reveal Delete.")
             return
@@ -1327,8 +1366,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return
         }
         XCTAssertEqual(
-            delete.label, "Delete Food",
-            "The editor Delete button label is not the exact English Delete Food string.",
+            hittableCount("diary.editor.delete"), 1,
+            "The log editor must show exactly one Delete row.",
+        )
+        captureVisual("diary-editor-delete-row")
+        XCTAssertEqual(
+            delete.label, "Delete",
+            "The editor Delete button label is not the exact English Delete string.",
         )
         delete.tap()
 
@@ -5094,6 +5138,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try dismissMealsKeyboard()
         XCTAssertEqual(quantity.value as? String, "100", "Done changed the ingredient quantity.")
         captureVisual("meals-recipe-editor")
+        let mealSave = app.buttons["meals.editor.save"]
+        XCTAssertTrue(mealSave.waitForExistence(timeout: Timeout.normal),
+                      "The meal editor Save control is missing.")
+        XCTAssertEqual(mealSave.label, "Save",
+                       "meals.editor.save must drop the noun.")
         try tapFanoutButton("meals.editor.save")
         XCTAssertTrue(app.descendants(matching: .any)["meals.detail"]
             .waitForExistence(timeout: Timeout.long), "Saving did not open the recipe detail.")
@@ -5108,6 +5157,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try assertSavedRecipe(createdMeal, name: "Native QA Recipe")
         captureVisual("meals-recipe-detail")
 
+        let mealEdit = app.buttons["meals.detail.edit"]
+        XCTAssertTrue(mealEdit.waitForExistence(timeout: Timeout.normal),
+                      "The meal detail Edit control is missing.")
+        XCTAssertEqual(mealEdit.label, "Edit",
+                       "meals.detail.edit must drop the noun.")
         try tapFanoutButton("meals.detail.edit")
         XCTAssertTrue(app.textFields["meals.editor.name"]
             .waitForExistence(timeout: Timeout.long), "The edit editor did not open.")
@@ -5134,13 +5188,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let editedMeal = try XCTUnwrap(try savedFixtureMeals().first { $0.id == createdMeal.id })
         try assertSavedRecipe(editedMeal, name: "Native QA Recipe Edited")
 
+        let mealDelete = app.buttons["meals.detail.delete"]
+        XCTAssertTrue(mealDelete.waitForExistence(timeout: Timeout.normal),
+                      "The meal detail Delete row is missing.")
+        XCTAssertEqual(mealDelete.label, "Delete",
+                       "meals.detail.delete must drop the noun.")
         try tapFanoutButton("meals.detail.delete")
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: Timeout.normal),
                       "The destructive delete confirmation did not appear.")
-        let confirm = alert.buttons["Delete Meal"]
+        let confirm = alert.buttons["Delete"]
         XCTAssertTrue(confirm.waitForExistence(timeout: Timeout.normal) && confirm.isHittable,
-                      "The Delete Meal confirmation is not actionable.")
+                      "The Delete confirmation is not actionable.")
         confirm.tap()
         XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
             .waitForExistence(timeout: Timeout.long), "Delete did not return to the Meals list.")
@@ -5348,8 +5407,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let titleFrame = title.element(boundBy: 0).frame
         XCTAssertFalse(titleFrame.isEmpty)
         XCTAssertTrue(titleFrame.intersects(app.frame), "The delete confirmation title is offscreen.")
-        return try XCTUnwrap(libraryDeleteAction("library.detail.delete.confirm.action"),
-                             "Expected one identifier-addressable destructive action.\n\(app.debugDescription)")
+        let confirm = try XCTUnwrap(
+            libraryDeleteAction("library.detail.delete.confirm.action"),
+            "Expected one identifier-addressable destructive action.\n\(app.debugDescription)",
+        )
+        XCTAssertEqual(confirm.label, "Delete",
+                       "The library delete confirmation action must drop the object noun.")
+        return confirm
     }
 
     private func libraryDeleteCancelButton() -> XCUIElement? {
@@ -6074,6 +6138,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 "Unexpected \(macro): \(label)",
             )
         }
+        XCTAssertEqual(app.buttons["foodLog.submit"].label, "Log",
+                       "The portion sheet primary action must read Log.")
         try assertNoWrites()
         try tapFanoutButton("foodLog.cancel")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists })
@@ -6123,6 +6189,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         reviewAlert.buttons["Cancel"].tap()
         try assertNoWrites()
         review.tap()
+        let adHocConfirm = app.buttons["library.adHoc.review.confirm"].firstMatch
+        XCTAssertTrue(adHocConfirm.waitForExistence(timeout: Timeout.normal),
+                      "The ad hoc review confirmation is missing.")
+        XCTAssertEqual(adHocConfirm.label, "Log",
+                       "library.adHoc.review.confirm must drop the noun.")
         try tapFanoutButton("library.adHoc.review.confirm")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !adHoc.exists })
         XCTAssertEqual(searchField().value as? String, "0012345")
@@ -6320,10 +6391,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         revoke.tap()
         let alert = app.alerts.firstMatch
         if alert.waitForExistence(timeout: Timeout.normal) {
-            XCTAssertTrue(alert.buttons["Revoke key"].exists)
-            alert.buttons["Revoke key"].tap()
+            XCTAssertTrue(alert.buttons["Revoke"].exists)
+            alert.buttons["Revoke"].tap()
         } else {
-            let confirm = app.sheets.firstMatch.buttons["Revoke key"]
+            let confirm = app.sheets.firstMatch.buttons["Revoke"]
             XCTAssertTrue(confirm.waitForExistence(timeout: Timeout.normal))
             confirm.tap()
         }
