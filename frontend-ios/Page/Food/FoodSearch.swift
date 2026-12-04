@@ -688,8 +688,11 @@ public extension FoodSearch {
                     isFocused: $inlineSearchIsFocused,
                     placeholder: String(localized: catalog.scope == .barcode ? "barcode.field" : "search.prompt"),
                     keyboardType: catalog.scope == .barcode ? .asciiCapableNumberPad : .default,
+                    lookupAccessory: catalog.scope == .barcode,
+                    canLookup: !barcodeLookupDisabled,
                     onBeginEditing: { showsInlineScopes = true },
                     onSubmit: { store.send(.searchSubmitted) },
+                    onLookup: { submitBarcodeLookup() },
                 )
                 .frame(height: 44)
                 if showsInlineScopes {
@@ -710,6 +713,17 @@ public extension FoodSearch {
         private func dismissSearchKeyboard() {
             searchIsFocused = false
             inlineSearchIsFocused = false
+        }
+
+        private var barcodeLookupDisabled: Bool {
+            barcodeChild.barcodeInput.isEmpty
+                || barcodeChild.isBusy
+                || barcodeChild.isScanning
+        }
+
+        private func submitBarcodeLookup() {
+            dismissSearchKeyboard()
+            store.send(.searchSubmitted)
         }
 
         private func stopBarcode(_ action: BarcodeScan.Action) {
@@ -752,15 +766,6 @@ public extension FoodSearch {
                 .padding(.top, 8)
                 .accessibilityIdentifier("search.loading.inline")
             }
-        }
-
-        private var barcodeLookupButton: some View {
-            barcodeButton(String(localized: "search.barcode.lookup"), identifier: "search.barcode.lookupButton") {
-                dismissSearchKeyboard()
-                store.send(.searchSubmitted)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(barcodeChild.barcodeInput.isEmpty || barcodeChild.isBusy)
         }
 
         private var categorySuggestions: some View {
@@ -933,10 +938,7 @@ public extension FoodSearch {
 
         private var barcodeContent: some View {
             VStack(alignment: .leading, spacing: 12) {
-                ViewThatFits(in: .horizontal) {
-                    HStack { barcodeControls }
-                    VStack(alignment: .leading) { barcodeControls }
-                }
+                barcodeControls
                 cameraContent
                 barcodeLookupContent
             }
@@ -944,21 +946,42 @@ public extension FoodSearch {
             .padding()
         }
 
-        @ViewBuilder
         private var barcodeControls: some View {
-            if barcodeChild.isScanning {
-                barcodeButton(String(localized: "barcode.cancel"), identifier: "search.barcode.cancelButton") {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { scanControl; lookupControl }
+                VStack(spacing: 8) { scanControl; lookupControl }
+            }
+        }
+
+        private var scanControl: some View {
+            barcodeButton(
+                barcodeChild.isScanning
+                    ? String(localized: "barcode.cancel")
+                    : String(localized: "barcode.scan"),
+                systemImage: barcodeChild.isScanning ? "xmark" : "barcode.viewfinder",
+                identifier: barcodeChild.isScanning
+                    ? "search.barcode.cancelButton" : "search.barcode.scanButton",
+            ) {
+                dismissSearchKeyboard()
+                if barcodeChild.isScanning {
                     store.send(.barcode(.cancelScan))
-                }
-                .buttonStyle(.bordered)
-            } else {
-                barcodeButton(String(localized: "barcode.scan"), identifier: "search.barcode.scanButton") {
-                    dismissSearchKeyboard()
+                } else {
                     store.send(.barcode(.scanTapped))
                 }
-                .buttonStyle(.bordered)
             }
-            barcodeLookupButton
+            .buttonStyle(.bordered)
+        }
+
+        private var lookupControl: some View {
+            barcodeButton(
+                String(localized: "search.barcode.lookup"),
+                systemImage: "magnifyingglass",
+                identifier: "search.barcode.lookupButton",
+            ) {
+                submitBarcodeLookup()
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(barcodeLookupDisabled)
         }
 
         @ViewBuilder
@@ -985,6 +1008,7 @@ public extension FoodSearch {
                 if problem == .denied {
                     barcodeButton(
                         String(localized: "barcode.camera.openSettings"),
+                        systemImage: "gearshape",
                         identifier: "search.barcode.openSettings",
                     ) {
                         if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -1030,15 +1054,18 @@ public extension FoodSearch {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("barcode.notFound.adHoc.title").font(.subheadline.weight(.semibold))
                     Text("barcode.notFound.adHoc.description").foregroundStyle(.secondary)
-                    barcodeButton(String(localized: "library.createWithAI"),
-                                  identifier: "search.barcode.createWithAI")
-                    {
+                    barcodeButton(
+                        String(localized: "library.createWithAI"),
+                        systemImage: "sparkles",
+                        identifier: "search.barcode.createWithAI",
+                    ) {
                         dismissSearchKeyboard()
                         store.send(.barcode(.createWithAI))
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     barcodeButton(
                         String(localized: "barcode.notFound.enterManually"),
+                        systemImage: "square.and.pencil",
                         identifier: "search.barcode.enterManually",
                     ) {
                         dismissSearchKeyboard()
@@ -1051,10 +1078,15 @@ public extension FoodSearch {
             }
         }
 
-        private func barcodeButton(_ title: String, identifier: String, action: @escaping () -> Void) -> some View {
+        private func barcodeButton(
+            _ title: String,
+            systemImage: String,
+            identifier: String,
+            action: @escaping () -> Void,
+        ) -> some View {
             Button(action: action) {
-                Text(title)
-                    .frame(minWidth: 44, minHeight: 44)
+                Label(title, systemImage: systemImage)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .accessibilityIdentifier(identifier)
@@ -1119,8 +1151,11 @@ private struct InlineSearchBar: UIViewRepresentable {
     @Binding var isFocused: Bool
     let placeholder: String
     let keyboardType: UIKeyboardType
+    let lookupAccessory: Bool
+    let canLookup: Bool
     let onBeginEditing: () -> Void
     let onSubmit: () -> Void
+    let onLookup: () -> Void
 
     func makeUIView(context: Context) -> UISearchBar {
         let bar = UISearchBar()
@@ -1141,6 +1176,19 @@ private struct InlineSearchBar: UIViewRepresentable {
             bar.searchTextField.keyboardType = keyboardType
             bar.searchTextField.reloadInputViews()
         }
+        if lookupAccessory != context.coordinator.hasLookupAccessory {
+            context.coordinator.hasLookupAccessory = lookupAccessory
+            if lookupAccessory {
+                bar.searchTextField.inputAccessoryView = context.coordinator.makeLookupAccessory()
+            } else {
+                bar.searchTextField.inputAccessoryView = nil
+                context.coordinator.lookupItem = nil
+            }
+            if bar.searchTextField.isFirstResponder {
+                bar.searchTextField.reloadInputViews()
+            }
+        }
+        context.coordinator.lookupItem?.isEnabled = canLookup
         if !isFocused, bar.searchTextField.isFirstResponder {
             // Resigning here synchronously re-enters SwiftUI's responder graph
             // while it is updating, causing an AttributeGraph cycle.
@@ -1163,9 +1211,30 @@ private struct InlineSearchBar: UIViewRepresentable {
 
     final class Coordinator: NSObject, UISearchBarDelegate {
         var parent: InlineSearchBar
+        var hasLookupAccessory = false
+        var lookupItem: UIBarButtonItem?
 
         init(_ parent: InlineSearchBar) {
             self.parent = parent
+        }
+
+        func makeLookupAccessory() -> UIToolbar {
+            let toolbar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+            toolbar.autoresizingMask = .flexibleWidth
+            let item = UIBarButtonItem(
+                title: String(localized: "search.barcode.lookup"),
+                style: .prominent,
+                target: self,
+                action: #selector(lookupTapped),
+            )
+            item.accessibilityIdentifier = "search.barcode.keyboardLookup"
+            toolbar.items = [UIBarButtonItem(systemItem: .flexibleSpace), item]
+            lookupItem = item
+            return toolbar
+        }
+
+        @objc func lookupTapped() {
+            parent.onLookup()
         }
 
         func searchBarTextDidBeginEditing(_: UISearchBar) {

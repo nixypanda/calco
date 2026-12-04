@@ -872,7 +872,7 @@ public extension FoodAssistant {
                                 Label(String(localized: "assistant.newResponse"), systemImage: "arrow.down")
                                     .frame(minHeight: 44)
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.bordered)
                             .padding()
                             .accessibilityIdentifier("assistant.newResponse")
                         }
@@ -1091,6 +1091,22 @@ public extension FoodAssistant {
             .accessibilityIdentifier("assistant.sending")
         }
 
+        @ViewBuilder
+        private var sendButton: some View {
+            let button = Button(String(localized: "assistant.send")) {
+                followsNextResponse = true
+                store.send(.send)
+            }
+            .disabled(!store.canSend)
+            .accessibilityIdentifier("assistant.send")
+
+            if store.reviewedDraft == nil {
+                button.buttonStyle(.borderedProminent)
+            } else {
+                button.buttonStyle(.bordered)
+            }
+        }
+
         private var composer: some View {
             VStack(alignment: .leading, spacing: 8) {
                 if let composerError = store.composerError {
@@ -1117,13 +1133,7 @@ public extension FoodAssistant {
                     .accessibilityIdentifier("assistant.composer")
                     .accessibilityLabel(String(localized: "assistant.composer.label"))
 
-                    Button(String(localized: "assistant.send")) {
-                        followsNextResponse = true
-                        store.send(.send)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!store.canSend)
-                    .accessibilityIdentifier("assistant.send")
+                    sendButton
                 }
             }
             .padding()

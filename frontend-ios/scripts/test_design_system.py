@@ -81,6 +81,11 @@ SAVE_IDS = (
     "settings.slots.save",
     "diary.editor.save",
 )
+BARCODE_CONTROL_IDS = (
+    "search.barcode.scanButton",
+    "search.barcode.cancelButton",
+    "search.barcode.lookupButton",
+)
 SWIFT_TOKEN_RE = re.compile(
     r'//[^\n]*|/\*|\s+|#*"""[\s\S]*?"""#*|#*"(?:\\.|[^"\\])*"#*'
     r"|[A-Za-z_][A-Za-z_0-9]*|.",
@@ -241,6 +246,25 @@ def save_placement_failures(sources: list[SwiftSource], identifiers=SAVE_IDS) ->
                         and source.tokens[max(0, index - 3):index] == ["send", "(", "."]
                     ):
                         failures.append(source.diagnostic(index, f"{identifier}: Save action in Form/helper"))
+    return failures
+
+
+def barcode_control_failures(sources: list[SwiftSource]) -> list[str]:
+    # Counts literal sites, not accessibilityIdentifier calls, because the
+    # identifiers flow through the shared barcodeButton helper.
+    failures: list[str] = []
+    for identifier in BARCODE_CONTROL_IDS:
+        sites = [
+            source.diagnostic(index, identifier)
+            for source in sources
+            for index, token in enumerate(source.tokens)
+            if token == f'"{identifier}"'
+        ]
+        if len(sites) != 1:
+            failures.append(
+                f"{', '.join(sites) or '<app>:1: ' + identifier}: "
+                f"expected one {identifier}, found {len(sites)}",
+            )
     return failures
 
 
@@ -416,6 +440,14 @@ class DesignSystemRegressionTests(unittest.TestCase):
             with open(path, encoding="utf-8") as handle:
                 sources.append(SwiftSource(handle.read(), os.path.relpath(path, IOS_ROOT)))
         failures = destructive_button_failures(sources)
+        self.assertEqual(failures, [], "\n".join(failures))
+
+    def test_barcode_controls_have_one_identifier_each(self):
+        sources = []
+        for path in hosts():
+            with open(path, encoding="utf-8") as handle:
+                sources.append(SwiftSource(handle.read(), os.path.relpath(path, IOS_ROOT)))
+        failures = barcode_control_failures(sources)
         self.assertEqual(failures, [], "\n".join(failures))
 
     def test_settings_root_has_no_save_action(self):

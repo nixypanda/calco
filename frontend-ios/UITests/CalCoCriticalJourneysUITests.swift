@@ -4751,7 +4751,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         try openAddFood()
         try selectSearchScope("Barcode")
-        try submitBarcode("0123456789012")
+        assertBarcodePairEqualWidth()
+        captureVisual("add-food-barcode-pair")
+        try submitBarcode("0123456789012", viaKeyboardLookup: true, captureKeyboardVisual: true)
         let sheet = app.descendants(matching: .any)["foodLog.sheet"]
         XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long))
         let note = app.descendants(matching: .any)["foodLog.lookupNote"]
@@ -4764,7 +4766,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts)
 
         try selectSearchScope("Barcode")
-        try submitBarcode("0123456789012")
+        try submitBarcode(
+            "0123456789012",
+            viaKeyboardLookup: ProcessInfo.processInfo.environment["CALCO_BARCODE_PAIR_STACKED"] == "1",
+        )
         XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long))
         try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field").tap()
         assertDiarySearchDismissed()
@@ -6058,7 +6063,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Reviewing and canceling the catalog portion sheet created another row.")
     }
 
-    private func submitBarcode(_ code: String) throws {
+    private func submitBarcode(
+        _ code: String,
+        viaKeyboardLookup: Bool = false,
+        captureKeyboardVisual: Bool = false,
+    ) throws {
         var field = try focusSearchField()
         if let prior = field.value as? String, !prior.isEmpty,
            prior.allSatisfy({ $0.isASCII && $0.isNumber })
@@ -6081,17 +6090,50 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         field.typeText(code)
         XCTAssertEqual(searchField().value as? String, code, "The native field changed the barcode.")
         if field.identifier == "search.inline.field" {
-            let lookup = app.buttons["search.barcode.lookupButton"]
-            guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
-                lookup.exists && lookup.isHittable && lookup.isEnabled
-            }) else {
-                throw HarnessError(
-                    description: "Inline barcode Look up button is not actionable.\n\(app.debugDescription)",
-                )
+            if viaKeyboardLookup {
+                let keyboardLookup = app.buttons["search.barcode.keyboardLookup"]
+                XCTAssertTrue(keyboardLookup.waitForExistence(timeout: Timeout.normal),
+                              "Inline barcode keyboard Look up is missing.")
+                XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+                    keyboardLookup.isHittable && keyboardLookup.isEnabled
+                }), "Inline barcode keyboard Look up is not actionable.")
+                if captureKeyboardVisual {
+                    captureVisual("add-food-barcode-keyboard")
+                }
+                keyboardLookup.tap()
+            } else {
+                let lookup = app.buttons["search.barcode.lookupButton"]
+                guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+                    lookup.exists && lookup.isHittable && lookup.isEnabled
+                }) else {
+                    throw HarnessError(
+                        description: "Inline barcode Look up button is not actionable.\n\(app.debugDescription)",
+                    )
+                }
+                lookup.tap()
             }
-            lookup.tap()
         } else {
             try submitNativeSearch()
+        }
+    }
+
+    private func assertBarcodePairEqualWidth() {
+        let scan = app.buttons["search.barcode.scanButton"]
+        let lookup = app.buttons["search.barcode.lookupButton"]
+        XCTAssertTrue(scan.waitForExistence(timeout: Timeout.normal),
+                      "The barcode Scan control is missing.")
+        XCTAssertTrue(lookup.waitForExistence(timeout: Timeout.normal),
+                      "The barcode Look up control is missing.")
+        XCTAssertEqual(scan.frame.width, lookup.frame.width, accuracy: 1,
+                       "Scan and Look up must be equal-width.")
+        if ProcessInfo.processInfo.environment["CALCO_BARCODE_PAIR_STACKED"] == "1" {
+            XCTAssertEqual(scan.frame.minX, lookup.frame.minX, accuracy: 1,
+                           "Stacked Scan and Look up must share one full-width column.")
+            XCTAssertLessThan(scan.frame.maxY, lookup.frame.minY + 1,
+                              "Scan must sit above Look up when the barcode pair stacks.")
+        } else {
+            XCTAssertEqual(scan.frame.minY, lookup.frame.minY, accuracy: 1,
+                           "Scan and Look up must sit on one barcode row at default text size.")
         }
     }
 
@@ -6111,6 +6153,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             self.searchField().placeholderValue == "Enter barcode" || self.searchField().label == "Enter barcode"
         })
+        assertBarcodePairEqualWidth()
+        XCTAssertEqual(app.buttons["search.barcode.lookupButton"].label, "Look up",
+                       "The barcode primary action must stay Look up.")
+        XCTAssertEqual(app.buttons["search.barcode.scanButton"].label, "Scan",
+                       "The barcode secondary action must stay Scan.")
+        captureVisual("search-barcode-pair")
         try submitBarcode("0123456789012")
 
         let sheet = app.descendants(matching: .any)["foodLog.sheet"]

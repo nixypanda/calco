@@ -577,11 +577,15 @@ public extension Library {
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(food.name)
+                                    .foregroundStyle(.primary)
                                 if let brand = food.brand, !brand.isEmpty {
                                     Text(brand).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("library.row.\(food.id)")
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
