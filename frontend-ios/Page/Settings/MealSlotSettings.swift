@@ -49,7 +49,7 @@ public struct MealSlotSettings {
     }
 
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public let id: UUID
         public let accountID: String
         public let sessionGeneration: UInt64
