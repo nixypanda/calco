@@ -244,4 +244,8 @@ Files: `scripts/test_design_system.py` (+ its rules), `docs/ios-design.md`,
   0 warnings, SwiftFormat 0/172, SwiftLint 0, 110 script + 53 fixture tests;
   UI on iPhone 13 mini 4/4 (custom-food edit/delete, manual + assistant
   create, library metadata, barcode ad-hoc) and iPad Air 3/3.
-- [ ] Step 4
+- [x] Step 4. Five design-system guards (editor Save ids only in a
+  confirmation toolbar button, never in a Form or its helpers; Settings root
+  has no Save; three scanner self-tests). Docs: `ios-design.md`, README
+  (focused UI selection), parent plan Phase 6 Done. Orchestrator mutation
+  check: a Save button put back in the FoodEditor form fails the guard.

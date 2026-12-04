@@ -20,9 +20,13 @@ and behavior with the web, not its pixels or navigation mechanics.
 - Use native root tabs and system Back for drill-downs. Root tabs have no
   Back or Close. Food details, Nutrition Details, and API Keys are drill-downs,
   not tabs. Returning from a child preserves the owning date, slot, or query.
-- Push longer food and meal editors with Back and a trailing Save. Guard
-  leaving dirty or in-flight forms; use a child page for meal ingredient search.
-  Avoid duplicate toolbar and bottom commit actions.
+- Settings is a root list of Daily Goals, Meal Slots and API Keys drill-downs,
+  with server information and Sign out. The root has no Save. Sign out confirms.
+- Pushed custom-food, meal, goals and slots editors have one trailing toolbar
+  Save. Guard Back while dirty or saving; confirm before discarding changes.
+  Use a child page for meal ingredient search. Do not duplicate Save in the form.
+- Library Foods and Meals are searchable. List swipe Delete always confirms;
+  Meals also offers swipe Edit. Library Meals keeps normal stack navigation.
 - Use sheets for bounded tasks such as logging a food or meal portion, choosing
   a date, or reviewing a repeat. Provide a clear Cancel and one Log/Done action.
   A fixed primary action stays outside scrolling content and above the keyboard;
@@ -54,8 +58,9 @@ and behavior with the web, not its pixels or navigation mechanics.
   explicit user action; it reuses the same idempotency key so it cannot create
   a duplicate. There is no offline queue or automatic replay.
 - Assistant suggestions are drafts. Give review and confirmation their own
-  clear states; don't write from a preview. Never display or capture API-key
-  secrets outside the intended one-time display.
+  clear states; don't write from a preview. Title custom-food draft review
+  "Review Custom Food". Keep the assistant composer above the keyboard.
+  Never display or capture API-key secrets outside the intended one-time display.
 
 ## Design review
 

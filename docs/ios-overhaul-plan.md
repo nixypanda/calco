@@ -1,6 +1,6 @@
 # iOS Overhaul Plan
 
-Status: Phases 0–5 done (including Phase 2.6 A–C). Covers
+Status: Phases 0–6 done (including Phase 2.6 A–C). Covers
 `frontend-ios/` UX, UI and code quality.
 
 This plan comes from reading the source on `feature/native-calco-ios`
@@ -660,6 +660,44 @@ Done:
 - Library lists: `.searchable` and swipe actions.
 - Meal editor and assistant: pinned primary actions, consistent states, and
   clear draft → review → confirm steps.
+
+Detailed plan and decisions: [ios-phase6-plan.md](ios-phase6-plan.md).
+
+Done (`feda952a`, `1d4b4abb`, `a0c40d6f` and the guards/docs step):
+
+- Settings is a root list of drill-downs. Goals and slots have separate reducers,
+  independent loads, one toolbar Save and guarded Back. Saved delivery removes
+  only the matching editor. Diary shortcuts preserve protected drafts and requests.
+  API Keys stays pushed. Sign out confirms.
+- Foods has swipe Delete. Meals has search and swipe Edit/Delete in every host.
+  Deletes confirm, invalidate old loads and stay locked through delegate delivery.
+  Delete errors survive refresh; neither list retries DELETE automatically.
+  Foods refreshes after an uncertain delete; Meals requires an explicit refresh.
+  The fixture counts authenticated delete attempts, including 404s.
+- Custom-food edit pushes from detail; manual create stays a sheet. FoodEditor
+  has toolbar Save, guarded Back/Cancel and discard confirmation. Serving changes
+  mark the draft dirty. Assistant review is titled "Review Custom Food"; discarding
+  it allows reviewing the same draft again. Ad-hoc review also guards Back.
+  Ad-hoc Review and the assistant composer stay above the keyboard. Assistant
+  states use `ContentState` and `Notice`.
+- Deviations and fixes: Settings effects use editor identity so moving a protected
+  editor keeps its request. The nested custom-food push was retained after focused
+  phone and tablet acceptance. Ad-hoc review gained keyboard Done on iPhone; its
+  screen identifier moved onto the Form to preserve the pinned button identifier.
+- Source guards require each editor Save identifier once, in a confirmation
+  toolbar Button, not a Form or its helpers. Settings root has no Save.
+- Per-step verification (focused UI journeys only, per AGENTS policy; no full
+  suite runs):
+  - `feda952a`: 324 unit, 110 script and 50 fixture tests; 0 app-source warnings,
+    SwiftFormat 0/171 and SwiftLint 0. iPhone 13 mini 7/7; iPad Air 1/1.
+  - `1d4b4abb`: 339 unit, 110 script and 53 fixture tests; 0 warnings,
+    SwiftFormat 0/171 and SwiftLint 0. iPhone 13 mini 4/4; iPad Air 1/1.
+  - `a0c40d6f`: 354 unit, 110 script and 53 fixture tests; 0 warnings,
+    SwiftFormat 0/172 and SwiftLint 0. iPhone 13 mini 4/4; iPad Air 3/3.
+- iOS 26 notes: dismiss the iPhone sign-out dialog by tapping outside (no Cancel
+  button). Meals drawer search shows Close on iPhone; iPad search keeps focus
+  after keyboard dismissal until the next touch.
+- Verified on <final revision>: TBD
 
 ### Phase 7: Verification
 

@@ -31,8 +31,8 @@ Run from the repository root inside `nix develop`.
 | :--- | :--- |
 | `just dev-frontend-ios LABEL` | Build Debug `CalCo` and launch on the chosen iPhone simulator |
 | `just dev-frontend-ipados LABEL` | Same on the chosen iPad simulator |
-| `just test-frontend-ios-ui-all` | Run critical UI journeys on one iPhone mini and one iPad Air in parallel |
-| `just test-frontend-ios-ui ios:mini` | Run critical UI journeys on one simulator |
+| `just test-frontend-ios-ui ios:mini --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testSettingsRootDrillDownsAndSignOutConfirmation` | Run one relevant UI journey on one simulator |
+| `just test-frontend-ios-ui-all --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testSettingsRootDrillDownsAndSignOutConfirmation` | Run the selected journey on both families when phone and tablet coverage is needed |
 | `just format-frontend-ios` | Format native Swift sources, including tests |
 | `just check-frontend-ios-format` | Check Swift formatting without changing files |
 | `just check-frontend-ios-lint` | SwiftLint with configured rules (not part of `just check`) |
@@ -157,6 +157,14 @@ page's TCA reducer and `Content` view in one file when a reducer is needed.
 No `Feature`/`View` suffixes on app-owned types; keep Swift source basenames
 unique within a target.
 
+Settings is a root list of Daily Goals, Meal Slots and API Keys drill-downs,
+server information and confirmed Sign out. Goals and slots load independently.
+Each editor has one toolbar Save and a guarded Back with discard confirmation.
+Library Foods and Meals are searchable and confirm swipe Delete; Meals also
+offers swipe Edit. Custom-food edit pushes from detail; manual create stays a
+sheet. The assistant custom-food review is titled "Review Custom Food", and its
+composer stays above the keyboard. Ad-hoc Review is pinned above the keyboard.
+
 ## Tests
 
 ### Unit tests
@@ -174,10 +182,11 @@ The app under test is `dev.calco.CalCo.Test` with default backend
 rejected before launch.
 
 The supported device labels are `ios:mini` (iPhone 13 mini) and `ipados:air`
-(iPad Air 11-inch M4). Run the native critical journeys with
-`just test-frontend-ios-ui-all` on these two simulators in parallel, or
-`just test-frontend-ios-ui ios:mini` for a single simulator. The default uses
-one worker per device and does not create clones.
+(iPad Air 11-inch M4). Run only focused journeys, selecting individual methods
+with `--only-testing` as below; never run the full UI suite or select a whole
+target or class. Repeat selectors for multiple relevant journeys. Use one
+simulator by default, and both families only when the change needs phone and
+tablet coverage. The default uses one worker per device and does not create clones.
 An explicit `--shards-per-device N` splits each requested device family
 across N simulators (default 1), balancing the selected tests longest-first
 using `scripts/ui_test_timings.json`. Each shard gets a distinct fixture port,

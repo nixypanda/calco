@@ -76,7 +76,265 @@ def location(path: str, source: str, match: re.Match[str], token: str) -> str:
     return f"{os.path.relpath(path, IOS_ROOT)}:{line}: {token}"
 
 
+SAVE_IDS = ("library.editor.save", "settings.goals.save", "settings.slots.save")
+SWIFT_TOKEN_RE = re.compile(
+    r'//[^\n]*|/\*|\s+|#*"""[\s\S]*?"""#*|#*"(?:\\.|[^"\\])*"#*'
+    r"|[A-Za-z_][A-Za-z_0-9]*|.",
+    re.DOTALL,
+)
+
+
+class SwiftSource:
+    """Small lexical scope scanner, not a Swift type checker.
+
+    Keep strings as single tokens (including quoted braces), discard comments,
+    and follow local property/function references without swallowing modifiers
+    after a Form's closing brace.
+    """
+
+    def __init__(self, source: str, path: str = "<snippet>"):
+        self.source, self.path = source, path
+        self.tokens: list[str] = []
+        self.offsets: list[int] = []
+        cursor = 0
+        while cursor < len(source):
+            match = SWIFT_TOKEN_RE.match(source, cursor)
+            token = match.group()
+            cursor = match.end()
+            if token == "/*":
+                depth = 1
+                while depth and cursor < len(source):
+                    if source.startswith("/*", cursor):
+                        depth += 1
+                        cursor += 2
+                    elif source.startswith("*/", cursor):
+                        depth -= 1
+                        cursor += 2
+                    else:
+                        cursor += 1
+                continue
+            if token.isspace() or token.startswith("//"):
+                continue
+            self.tokens.append(token)
+            self.offsets.append(match.start())
+        self.pairs: dict[int, int] = {}
+        stack = []
+        for index, token in enumerate(self.tokens):
+            if token in ("{", "("):
+                stack.append(index)
+            elif token in ("}", ")") and stack:
+                opening = stack.pop()
+                if (self.tokens[opening], token) in (("{", "}"), ("(", ")")):
+                    self.pairs[opening] = index
+        self.helpers: dict[str, list[tuple[int, int]]] = {}
+        for index, token in enumerate(self.tokens[:-1]):
+            if token not in ("var", "func"):
+                continue
+            name = self.tokens[index + 1]
+            opening = index + 2
+            while opening < len(self.tokens) and self.tokens[opening] not in ("{", "=", "}"):
+                if self.tokens[opening] == "(" and opening in self.pairs:
+                    opening = self.pairs[opening]
+                opening += 1
+            if opening in self.pairs and self.tokens[opening] == "{":
+                self.helpers.setdefault(name, []).append((opening + 1, self.pairs[opening]))
+
+    def diagnostic(self, index: int, action: str) -> str:
+        line = self.source.count("\n", 0, self.offsets[index]) + 1
+        return f"{self.path}:{line}: {action}"
+
+    def closures(self, name: str) -> list[tuple[int, int, int]]:
+        found = []
+        for index, token in enumerate(self.tokens):
+            if token != name:
+                continue
+            opening = index + 1
+            if opening in self.pairs and self.tokens[opening] == "(":
+                opening = self.pairs[opening] + 1
+            if opening in self.pairs and self.tokens[opening] == "{":
+                found.append((index, opening + 1, self.pairs[opening]))
+        return found
+
+    def reachable(self, start: int, end: int) -> set[int]:
+        indices = set(range(start, end))
+        pending = [(start, end)]
+        visited = {(start, end)}
+        while pending:
+            lower, upper = pending.pop()
+            for index in range(lower, upper):
+                # Member accesses aren't references to local view helpers.
+                if index > lower and self.tokens[index - 1] == ".":
+                    continue
+                for scope in self.helpers.get(self.tokens[index], []):
+                    if scope not in visited:
+                        visited.add(scope)
+                        indices.update(range(*scope))
+                        pending.append(scope)
+        return indices
+
+    def identifiers(self, identifier: str) -> list[int]:
+        return [
+            index
+            for index, token in enumerate(self.tokens)
+            if token == f'"{identifier}"'
+            and self.tokens[max(0, index - 2):index] == ["accessibilityIdentifier", "("]
+        ]
+
+    def button_tokens(self) -> set[int]:
+        indices = set()
+        for start, token in enumerate(self.tokens):
+            if token != "Button":
+                continue
+            end = start + 1
+            if self.tokens[end:end + 1] == ["("] and end in self.pairs:
+                end = self.pairs[end] + 1
+            if self.tokens[end:end + 1] == ["{"] and end in self.pairs:
+                end = self.pairs[end] + 1
+            if self.tokens[end:end + 3] == ["label", ":", "{"] and end + 2 in self.pairs:
+                end = self.pairs[end + 2] + 1
+            while self.tokens[end:end + 1] == ["."] and self.tokens[end + 2:end + 3] == ["("]:
+                if end + 2 not in self.pairs:
+                    break
+                end = self.pairs[end + 2] + 1
+            indices.update(range(start, end))
+        return indices
+
+
+def save_placement_failures(sources: list[SwiftSource], identifiers=SAVE_IDS) -> list[str]:
+    failures = []
+    for identifier in identifiers:
+        occurrences = [(source, index) for source in sources for index in source.identifiers(identifier)]
+        if len(occurrences) != 1:
+            sites = ", ".join(source.diagnostic(index, identifier) for source, index in occurrences)
+            failures.append(f"{sites or '<app>:1: ' + identifier}: expected one Save, found {len(occurrences)}")
+        for source, index in occurrences:
+            valid_toolbar = False
+            for call, start, end in source.closures("ToolbarItem"):
+                header = source.tokens[call:start - 1]
+                if any(header[i:i + 4] == ["placement", ":", ".", "confirmationAction"]
+                       for i in range(len(header))):
+                    reachable = source.reachable(start, end)
+                    if index in reachable and index in source.button_tokens():
+                        valid_toolbar = True
+            if not valid_toolbar:
+                failures.append(source.diagnostic(index, f"{identifier} is not a confirmation toolbar Button"))
+        for source in sources:
+            identifier_indices = source.identifiers(identifier)
+            for _, start, end in source.closures("Form"):
+                reachable = source.reachable(start, end)
+                for index in reachable:
+                    token = source.tokens[index]
+                    is_action = token in ("submit", "saveGoals", "savePreferences", "save")
+                    if index in identifier_indices or (
+                        identifier_indices and is_action
+                        and source.tokens[max(0, index - 3):index] == ["send", "(", "."]
+                    ):
+                        failures.append(source.diagnostic(index, f"{identifier}: Save action in Form/helper"))
+    return failures
+
+
+def settings_root_failures(source: SwiftSource) -> list[str]:
+    roots = source.closures("NavigationStack")
+    if len(roots) != 1:
+        return [f"{source.path}:1: settings.root: expected one NavigationStack root closure"]
+    _, start, end = roots[0]
+    reachable = source.reachable(start, end)
+    if not any(index in reachable for index in source.identifiers("settings.root")):
+        return [f"{source.path}:1: settings.root: missing root marker"]
+    failures = []
+    for index in sorted(reachable):
+        token = source.tokens[index]
+        if re.fullmatch(r"save(?:[A-Z_]\w*)?|submit", token) or (
+            token.startswith('"') and (token.strip('"') == "Save" or token.strip('"').endswith(".save"))
+        ):
+            failures.append(source.diagnostic(index, f"settings.root: Save action {token}"))
+    return failures
+
+
 class DesignSystemRegressionTests(unittest.TestCase):
+    def test_editor_save_actions_are_toolbar_only(self):
+        sources = []
+        for path in hosts():
+            with open(path, encoding="utf-8") as handle:
+                sources.append(SwiftSource(handle.read(), os.path.relpath(path, IOS_ROOT)))
+        failures = save_placement_failures(sources)
+        self.assertEqual(failures, [], "\n".join(failures))
+
+    def test_settings_root_has_no_save_action(self):
+        path = os.path.join(IOS_ROOT, "App", "SettingsTab.swift")
+        with open(path, encoding="utf-8") as handle:
+            failures = settings_root_failures(SwiftSource(handle.read(), "App/SettingsTab.swift"))
+        self.assertEqual(failures, [], "\n".join(failures))
+
+    def test_save_placement_scanner_detects_helper_form_button(self):
+        toolbar = '''
+            .toolbar { ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { store.send(.submit) }
+                    .accessibilityIdentifier("library.editor.save")
+            } }
+        '''
+        helper = '''
+            var body: some View { Form { editorContent } TOOLBAR }
+            var editorContent: some View { nestedContent }
+            func nestedContent() -> some View {
+                Button("Save") { store.send(.submit) }
+                    .accessibilityIdentifier("library.editor.save")
+            }
+        '''
+        for modifier in ("", toolbar):
+            with self.subTest(duplicate=bool(modifier)):
+                failures = save_placement_failures(
+                    [SwiftSource(helper.replace("TOOLBAR", modifier))], (SAVE_IDS[0],)
+                )
+                self.assertTrue(any("Form/helper" in failure for failure in failures), failures)
+                self.assertTrue(any("<snippet>:" in failure for failure in failures), failures)
+
+    def test_save_placement_scanner_accepts_toolbar_and_ignores_comments_and_strings(self):
+        valid = r'''
+            var body: some View {
+                Form { Text("quoted } { // text and \"library.editor.save\"") }
+                // .accessibilityIdentifier("library.editor.save") {
+                /* nested /* } */ .accessibilityIdentifier("library.editor.save") */
+                .toolbar { ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { store.send(.submit) }
+                        .accessibilityIdentifier("library.editor.save")
+                } }
+            }
+        '''
+        self.assertEqual(save_placement_failures([SwiftSource(valid)], (SAVE_IDS[0],)), [])
+        variants = (
+            valid.replace('Button("Save")', 'Text("Save")'),
+            valid.replace('Button("Save") { store.send(.submit) }', 'Button("Other") {} \n Text("Save")'),
+            valid.replace('.accessibilityIdentifier("library.editor.save")', ""),
+            valid + valid,
+            valid.replace(".confirmationAction", ".bottomBar"),
+        )
+        for variant in variants:
+            with self.subTest(source=variant):
+                self.assertTrue(save_placement_failures([SwiftSource(variant)], (SAVE_IDS[0],)))
+
+    def test_settings_root_scanner_rejects_save_in_root_helper(self):
+        valid = '''
+            var body: some View {
+                NavigationStack { root } destination: { child in
+                    Button("Save") { store.send(.saveGoals) }
+                        .accessibilityIdentifier("settings.goals.save")
+                }
+            }
+            var root: some View {
+                List { rows }.accessibilityIdentifier("settings.root")
+            }
+            var rows: some View { Text("Daily Goals") }
+        '''
+        self.assertEqual(settings_root_failures(SwiftSource(valid)), [])
+        for variant in (
+            valid.replace('Text("Daily Goals")', 'Button("Save") { store.send(.saveGoals) }'),
+            valid.replace('"settings.root"', '"wrong.root"'),
+            "",
+        ):
+            with self.subTest(source=variant):
+                self.assertTrue(settings_root_failures(SwiftSource(variant)))
+
     def test_empty_states_use_content_state(self):
         pattern = re.compile(r"\bContentUnavailableView\b")
         failures = []
