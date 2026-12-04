@@ -111,7 +111,12 @@ dev-frontend-ios LABEL:
 dev-frontend-ipados LABEL:
     python3 frontend-ios/scripts/dev_simulator.py ipados {{quote(LABEL)}}
 
-# Run the native dev-helper tests (device resolution, errors, dry-run).
+# Build the signed Release .ipa for real devices (team CR2269QVDK).
+[positional-arguments]
+build-frontend-ios-ipa *ARGS:
+    python3 frontend-ios/scripts/build_ipa.py "$@"
+
+# Run the native helper-script tests (device resolution, IPA packaging, dry-run).
 test-ios-scripts:
     python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py' -v
 

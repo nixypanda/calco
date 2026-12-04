@@ -31,6 +31,7 @@ Run from the repository root inside `nix develop`.
 | :--- | :--- |
 | `just dev-frontend-ios LABEL` | Build Debug `CalCo` and launch on the chosen iPhone simulator |
 | `just dev-frontend-ipados LABEL` | Same on the chosen iPad simulator |
+| `just build-frontend-ios-ipa` | Build the signed Release `.ipa` for real devices |
 | `just test-frontend-ios-ui ios:mini --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testSettingsRootDrillDownsAndSignOutConfirmation` | Run one relevant UI journey on one simulator |
 | `just test-frontend-ios-ui-all --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testSettingsRootDrillDownsAndSignOutConfirmation` | Run the selected journey on both families when phone and tablet coverage is needed |
 | `just format-frontend-ios` | Format native Swift sources, including tests |
@@ -70,6 +71,28 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
 If an incremental build has signing/linker issues or stale package intermediates,
 retry with a fresh `-derivedDataPath` and keep old outputs until the clean build
 passes. Keep unit-test outputs separate from app-only dev builds.
+
+### Build an installable IPA
+
+```bash
+just build-frontend-ios-ipa
+```
+
+This archives the shared `CalCo` scheme in `Release` for `generic/platform=iOS`,
+signs it automatically with the Crocodile Pie personal team (`CR2269QVDK`), and
+writes `frontend-ios/build/ipa/CalCo.ipa` and `CalCo.xcarchive`. There is no
+unsigned build mode; the team is fixed in `scripts/build_ipa.py` (`TEAM`).
+
+The default export method is `debugging` for a development-signed app. Use
+`--export-method release-testing` for ad-hoc/registered-device distribution, or
+`app-store-connect` for the App Store; supported methods depend on the archive
+and account type.
+
+Signed builds use automatic signing and `xcodebuild -exportArchive`, so the
+Xcode account must be able to create or download the provisioning profile. iOS
+apps are packaged as `.ipa`; `.ipk` is not an iOS app format. Use `--dry-run`
+(or `CALCO_IOS_IPA_DRY_RUN=1`) to inspect the archive and export commands
+without running them.
 
 ## Package macro audit policy
 
