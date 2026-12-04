@@ -697,7 +697,7 @@ Done (`feda952a`, `1d4b4abb`, `a0c40d6f` and the guards/docs step):
 - iOS 26 notes: dismiss the iPhone sign-out dialog by tapping outside (no Cancel
   button). Meals drawer search shows Close on iPhone; iPad search keeps focus
   after keyboard dismissal until the next touch.
-- Verified on <final revision>: TBD
+- Verified on `cc825711` (Xcode 27.2, iOS 26.5 simulators): 354 unit tests, 115 script and 53 fixture tests, 0 app-source warnings, SwiftFormat 0/172, SwiftLint strict 0. UI acceptance is the focused per-step runs above; no full-suite run. Not done: manual light/dark/AX3/VoiceOver pass on the changed screens, iPad Diary Meals-sheet search by hand, camera scanning.
 
 ### Phase 7: Verification
 
