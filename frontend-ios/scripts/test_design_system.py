@@ -442,6 +442,14 @@ class DesignSystemRegressionTests(unittest.TestCase):
         failures = destructive_button_failures(sources)
         self.assertEqual(failures, [], "\n".join(failures))
 
+    def test_diary_context_menu_has_no_nested_move_menu(self):
+        sources = []
+        for path in hosts():
+            with open(path, encoding="utf-8") as handle:
+                sources.append(SwiftSource(handle.read(), os.path.relpath(path, IOS_ROOT)))
+        failures = diary_move_submenu_failures(sources)
+        self.assertEqual(failures, [], "\n".join(failures))
+
     def test_barcode_controls_have_one_identifier_each(self):
         sources = []
         for path in hosts():

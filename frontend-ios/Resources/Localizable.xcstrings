@@ -31,6 +31,26 @@
         }
       }
     },
+    "diary.row.moveTo.slot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to %@"
+          }
+        }
+      }
+    },
+    "diary.row.copyTo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy to"
+          }
+        }
+      }
+    },
     "diary.row.copyToToday" : {
       "localizations" : {
         "en" : {

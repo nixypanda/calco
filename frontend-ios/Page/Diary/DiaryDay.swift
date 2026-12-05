@@ -1394,36 +1394,52 @@ public extension DiaryDay {
                     } label: {
                         Label(String(localized: "diary.row.edit"), systemImage: "pencil")
                     }
+                    .accessibilityIdentifier("diary.edit.\(log.id)")
+
                     let moveTargets = DiaryRowActionRules.moveTargets(
                         for: log,
                         prefs: visibleDay?.prefs ?? DiaryPrefs(),
                     )
                     if !moveTargets.isEmpty {
-                        Menu(String(localized: "diary.row.moveTo")) {
+                        Section(String(localized: "diary.row.moveTo")) {
                             ForEach(moveTargets, id: \.rawValue) { slot in
-                                Button(DiaryLabels.mealSlotName(slot)) {
+                                Button {
                                     store.send(.moveRow(id: log.id, toSlot: slot))
+                                } label: {
+                                    Text(DiaryLabels.mealSlotName(slot))
                                 }
+                                .accessibilityLabel(String(
+                                    format: String(localized: "diary.row.moveTo.slot"),
+                                    DiaryLabels.mealSlotName(slot),
+                                ))
+                                .accessibilityIdentifier("diary.move.\(log.id).\(slot.rawValue)")
                             }
                         }
                     }
+
                     if DiaryRowActionRules.canCopy(
                         log,
                         selectedDate: diary.selectedDate,
                         today: diary.today,
                     ) {
-                        Button(
-                            String(localized: "diary.row.copyToToday"),
-                            systemImage: "doc.on.doc",
-                        ) {
-                            store.send(.copyRow(id: log.id))
+                        Section(String(localized: "diary.row.copyTo")) {
+                            Button(
+                                String(localized: "diary.today"),
+                                systemImage: "doc.on.doc",
+                            ) {
+                                store.send(.copyRow(id: log.id))
+                            }
+                            .accessibilityLabel(String(localized: "diary.row.copyToToday"))
+                            .accessibilityIdentifier("diary.copy.\(log.id)")
                         }
                     }
+
                     Button(role: .destructive) {
                         store.send(.deleteRow(id: log.id))
                     } label: {
                         Label(String(localized: "diary.row.delete"), systemImage: "trash")
                     }
+                    .accessibilityIdentifier("diary.delete.\(log.id)")
                 }
             }
         }

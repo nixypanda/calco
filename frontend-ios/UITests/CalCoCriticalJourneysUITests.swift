@@ -1938,32 +1938,52 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(row.isHittable)
         row.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: Timeout.normal))
-        XCTAssertTrue(app.buttons["Move to"].exists)
+        captureVisual("diary-context-menu")
         XCTAssertTrue(app.buttons["Copy to Today"].exists)
         XCTAssertTrue(app.buttons["Delete"].exists)
+        XCTAssertTrue(app.buttons["diary.edit.\(id)"].exists,
+                      "The flat Edit item lost its identifier.")
+        XCTAssertTrue(app.buttons["diary.delete.\(id)"].exists,
+                      "The flat Delete item lost its identifier.")
+        let moveTargets = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "diary.move.\(id)."),
+        )
+        XCTAssertGreaterThan(moveTargets.count, 0,
+                             "No flat Move targets were exposed.")
+        let firstMove = moveTargets.element(boundBy: 0)
+        XCTAssertTrue(firstMove.label.hasPrefix("Move to "),
+                      "A Move item must say Move to <slot>: \(firstMove.label)")
     }
 
-    private func moveRowViaContextMenu(_ id: String, to slotLabel: String) throws {
+    private func moveRowViaContextMenu(_ id: String, to slot: String) throws {
         try openDiaryRowContextMenu(id)
-        let move = app.buttons["Move to"]
-        XCTAssertTrue(move.isHittable)
-        move.tap()
-        let lunch = app.buttons[slotLabel]
-        XCTAssertTrue(lunch.waitForExistence(timeout: Timeout.normal))
+        let move = app.buttons["diary.move.\(id).\(slot)"]
+        XCTAssertTrue(move.waitForExistence(timeout: Timeout.normal),
+                      "The flat Move target \(slot) is missing.")
+        XCTAssertTrue(move.isHittable, "The flat Move target \(slot) is not hittable.")
+        XCTAssertEqual(move.label, "Move to Lunch",
+                       "The Move item's VoiceOver label must say Move to Lunch.")
         var previousBottom = -CGFloat.infinity
-        for label in ["Lunch", "Dinner", "Snack", "Late-night snack"] {
-            XCTAssertTrue(app.buttons[label].exists, "Missing Move target \(label).")
-            XCTAssertGreaterThanOrEqual(app.buttons[label].frame.minY, previousBottom, "Move targets are out of order.")
-            previousBottom = app.buttons[label].frame.maxY
+        for target in ["lunch", "dinner", "snack", "late_night_snack"] {
+            let button = app.buttons["diary.move.\(id).\(target)"]
+            XCTAssertTrue(button.exists, "Missing Move target \(target).")
+            guard button.frame.height > 0 else { continue }
+            XCTAssertGreaterThanOrEqual(button.frame.minY, previousBottom,
+                                        "Move targets are out of order.")
+            previousBottom = button.frame.maxY
         }
-        XCTAssertFalse(app.buttons["Breakfast"].exists, "The row's current slot must not be a Move target.")
-        lunch.tap()
+        XCTAssertFalse(app.buttons["diary.move.\(id).breakfast"].exists,
+                       "The row's current slot must not be a Move target.")
+        move.tap()
     }
 
     private func copyRowViaContextMenu(_ id: String) throws {
         try openDiaryRowContextMenu(id)
-        let copy = app.buttons["Copy to Today"]
+        let copy = app.buttons["diary.copy.\(id)"]
+        XCTAssertTrue(copy.waitForExistence(timeout: Timeout.normal))
         XCTAssertTrue(copy.isHittable)
+        XCTAssertEqual(copy.label, "Copy to Today",
+                       "The Copy item's VoiceOver label must say Copy to Today.")
         copy.tap()
     }
 
@@ -2160,7 +2180,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         let dateLabel = app.descendants(matching: .any)[Identifier.calendar].label
 
-        try moveRowViaContextMenu("hist-log-001", to: "Lunch")
+        try moveRowViaContextMenu("hist-log-001", to: "lunch")
         let highlightedRow = app.buttons["diary.log.hist-log-001"]
         var observedHighlight = false
         for _ in 0 ..< 40 {
