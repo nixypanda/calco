@@ -820,6 +820,31 @@ final class FoodSearchQueryTests: XCTestCase {
         XCTAssertEqual(searched.value.map(\.1), [.history, .history])
         await store.finish()
     }
+
+    func testRecentsVisibleItemsKeepPriorRowsWhileReloading() {
+        let item = RecentLogItem(
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
+            lastUsedDate: date.addingDays(-1),
+            mealSlot: .breakfast,
+            quantity: NutritionQuantity(amount: "75", unit: "g"),
+        )
+        let loading = FoodSearchHistory.RecentsLoad.loading(
+            requestID: UUID(0),
+            contextDate: date,
+            contextMealSlot: .breakfast,
+            priorItems: [item],
+        )
+        XCTAssertEqual(loading.visibleItems, [item])
+        XCTAssertTrue(loading.isLoading)
+
+        let failed = FoodSearchHistory.RecentsLoad.failed(
+            requestID: UUID(1),
+            contextDate: date,
+            contextMealSlot: .breakfast,
+            message: "offline",
+        )
+        XCTAssertTrue(failed.visibleItems.isEmpty)
+    }
 }
 
 /// Deterministic in-flight gate: holds the first catalog request open so a

@@ -137,6 +137,14 @@ public struct FoodLogCreate {
             !isBusy && !didSubmitSuccessfully
         }
 
+        /// The pinned Log control is mounted from the first frame, so it must
+        /// stay disabled until the detail payload arrives as well as while a
+        /// write is in flight or already succeeded.
+        public var canSubmit: Bool {
+            guard case .loaded = load else { return false }
+            return isFormEditable
+        }
+
         public var nutritionPreview: [NutrientAmount]? {
             guard let food else { return nil }
             return makeNutritionPreview(for: food, amount: amount, unit: unit)
@@ -669,27 +677,25 @@ public extension FoodLogCreate {
                     }
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if case .loaded = store.load {
-                        PinnedActionBar {
-                            Button {
-                                focusedField = nil
-                                store.send(.submit)
-                            } label: {
-                                PinnedActionLabel(
-                                    title: submitTitle,
-                                    isBusy: store.isBusy,
-                                )
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .frame(maxWidth: .infinity)
-                            .disabled(store.isBusy || !store.isFormEditable)
-                            .accessibilityIdentifier("foodLog.submit")
-                            .accessibilityLabel(
-                                store.isBusy
-                                    ? String(localized: "foodDetail.logging")
-                                    : submitTitle,
+                    PinnedActionBar {
+                        Button {
+                            focusedField = nil
+                            store.send(.submit)
+                        } label: {
+                            PinnedActionLabel(
+                                title: submitTitle,
+                                isBusy: store.isBusy,
                             )
                         }
+                        .buttonStyle(.borderedProminent)
+                        .frame(maxWidth: .infinity)
+                        .disabled(!store.canSubmit)
+                        .accessibilityIdentifier("foodLog.submit")
+                        .accessibilityLabel(
+                            store.isBusy
+                                ? String(localized: "foodDetail.logging")
+                                : submitTitle,
+                        )
                     }
                 }
                 .interactiveDismissDisabled(store.isBusy)

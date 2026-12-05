@@ -605,6 +605,29 @@ final class FoodLogCreateTests: XCTestCase {
 
     // MARK: - Restored live tests
 
+    func testSubmitIsDisabledUntilFoodLoadsAndWhileBusy() {
+        var state = FoodLogCreate.State(
+            foodID: "food-1", date: date, generation: generation, accountID: accountID,
+        )
+        XCTAssertFalse(state.canSubmit, "The bar must be disabled before the food loads.")
+
+        state.load = .loaded
+        state.loadedFood = FoodDetail(id: "food-1", name: "Oats")
+        state.amount = "100"
+        state.unit = "g"
+        XCTAssertTrue(state.canSubmit)
+
+        state.submit = .submitting
+        XCTAssertFalse(state.canSubmit, "A submission must disable the bar.")
+
+        state.submit = .succeeded
+        XCTAssertFalse(state.canSubmit, "A terminal success must keep the bar disabled.")
+
+        state.submit = .idle
+        state.load = .failed("offline")
+        XCTAssertFalse(state.canSubmit, "A failed load must disable the bar.")
+    }
+
     func testValidateLogAmountRejectsInvalidValues() {
         XCTAssertNil(validateLogAmount("1"))
         XCTAssertNil(validateLogAmount("1.5"))

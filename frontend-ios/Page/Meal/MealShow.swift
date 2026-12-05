@@ -17,6 +17,7 @@ public struct MealShow {
         public var missingComponentIDs: Set<String> = []
         public var units: [ProductUnit] = []
         public var previewState: MealPortionPreviewState = .idle
+        var lastPreview: MealNutritionResponse?
         public var deleteState: MealDeleteState = .idle
         public var logState: MealLogState = .idle
         public var unitFallbackNotice: String?
@@ -243,6 +244,7 @@ public struct MealShow {
                 state.componentNames = [:]
                 state.missingComponentIDs = []
                 state.previewState = .idle
+                state.lastPreview = nil
                 state.unitFallbackNotice = nil
                 state.portionFallbackNotice = nil
                 state.portionWasEdited = false
@@ -383,6 +385,7 @@ public struct MealShow {
                       state.activePreviewRequestID == request.requestID else { return .none }
                 state.activePreviewRequestID = nil
                 state.previewState = .loaded(nutrition)
+                state.lastPreview = nutrition
                 return .none
 
             case let .previewFailed(request, token, message, unauthorized):
@@ -1117,25 +1120,16 @@ struct MealLog: View {
     private var previewSection: some View {
         Section {
             switch store.previewState {
-            case .idle, .loading:
-                ProgressView()
-            case let .loaded(response):
-                VStack(alignment: .leading, spacing: 16) {
-                    MacroSummary(items: [
-                        macroItem(response.nutrients, code: NutrientCodes.energyKcal,
-                                  label: String(localized: "meals.nutrient.energy")),
-                        macroItem(response.nutrients, code: NutrientCodes.proteinG,
-                                  label: String(localized: "meals.nutrient.protein"), color: macroColor(.protein)),
-                        macroItem(response.nutrients, code: NutrientCodes.carbsG,
-                                  label: String(localized: "meals.nutrient.carbs"), color: macroColor(.carbs)),
-                        macroItem(response.nutrients, code: NutrientCodes.fatG,
-                                  label: String(localized: "meals.nutrient.fat"), color: macroColor(.fat)),
-                    ])
-                    NutritionTable(rows: response.nutrients.map {
-                        NutritionTableRow(id: $0.code, name: MealNutrientDisplay.label(for: $0.code),
-                                          amount: $0.amount, unit: $0.unit)
-                    }, accessibilityScope: "meals.log.nutrients")
+            case .idle:
+                previewPlaceholder
+            case .loading:
+                if let last = store.lastPreview {
+                    previewContent(last)
+                } else {
+                    previewPlaceholder
                 }
+            case let .loaded(response):
+                previewContent(response)
             case let .failed(message), let .unavailable(message):
                 Text(message).foregroundStyle(.secondary)
                 Button(String(localized: "diary.common.retry")) {
@@ -1143,7 +1137,76 @@ struct MealLog: View {
                 }
             }
         } header: {
-            Text(String(localized: "foodDetail.nutritionPreview"))
+            HStack(spacing: 8) {
+                Text(String(localized: "foodDetail.nutritionPreview"))
+                    .accessibilityIdentifier("meals.log.preview.title")
+                if case .loading = store.previewState {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel(String(localized: "meals.detail.loading"))
+                }
+                Spacer()
+            }
+        }
+    }
+
+    private var previewPlaceholder: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            MacroSummary(items: [
+                (label: String(localized: "meals.nutrient.energy"), value: "0 kcal", color: nil),
+                (label: String(localized: "meals.nutrient.protein"), value: "0 g", color: macroColor(.protein)),
+                (label: String(localized: "meals.nutrient.carbs"), value: "0 g", color: macroColor(.carbs)),
+                (label: String(localized: "meals.nutrient.fat"), value: "0 g", color: macroColor(.fat)),
+            ])
+            NutritionTable(rows: [
+                NutritionTableRow(
+                    id: "placeholder-energy",
+                    name: MealNutrientDisplay.label(for: NutrientCodes.energyKcal),
+                    amount: "0.00", unit: "kcal",
+                ),
+                NutritionTableRow(
+                    id: "placeholder-protein",
+                    name: MealNutrientDisplay.label(for: NutrientCodes.proteinG),
+                    amount: "0.00", unit: "g",
+                ),
+                NutritionTableRow(
+                    id: "placeholder-carbs",
+                    name: MealNutrientDisplay.label(for: NutrientCodes.carbsG),
+                    amount: "0.00", unit: "g",
+                ),
+                NutritionTableRow(
+                    id: "placeholder-fat",
+                    name: MealNutrientDisplay.label(for: NutrientCodes.fatG),
+                    amount: "0.00", unit: "g",
+                ),
+                NutritionTableRow(
+                    id: "placeholder-fiber",
+                    name: MealNutrientDisplay.label(for: NutrientCodes.fiberG),
+                    amount: "0.00", unit: "g",
+                ),
+            ])
+        }
+        .redacted(reason: .placeholder)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(localized: "meals.detail.loading"))
+    }
+
+    private func previewContent(_ response: MealNutritionResponse) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            MacroSummary(items: [
+                macroItem(response.nutrients, code: NutrientCodes.energyKcal,
+                          label: String(localized: "meals.nutrient.energy")),
+                macroItem(response.nutrients, code: NutrientCodes.proteinG,
+                          label: String(localized: "meals.nutrient.protein"), color: macroColor(.protein)),
+                macroItem(response.nutrients, code: NutrientCodes.carbsG,
+                          label: String(localized: "meals.nutrient.carbs"), color: macroColor(.carbs)),
+                macroItem(response.nutrients, code: NutrientCodes.fatG,
+                          label: String(localized: "meals.nutrient.fat"), color: macroColor(.fat)),
+            ])
+            NutritionTable(rows: response.nutrients.map {
+                NutritionTableRow(id: $0.code, name: MealNutrientDisplay.label(for: $0.code),
+                                  amount: $0.amount, unit: $0.unit)
+            }, accessibilityScope: "meals.log.nutrients")
         }
     }
 

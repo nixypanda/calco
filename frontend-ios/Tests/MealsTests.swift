@@ -38,6 +38,35 @@ private actor MealsCreateGate {
     }
 }
 
+private actor PreviewNutritionGate {
+    private var continuations: [CheckedContinuation<MealNutritionResponse, Error>] = []
+    private var calls = 0
+    private var waiters: [(Int, CheckedContinuation<Void, Never>)] = []
+
+    func nutrients() async throws -> MealNutritionResponse {
+        calls += 1
+        let ready = waiters.filter { calls >= $0.0 }
+        waiters.removeAll { calls >= $0.0 }
+        for waiter in ready {
+            waiter.1.resume()
+        }
+        return try await withCheckedThrowingContinuation { continuations.append($0) }
+    }
+
+    func waitForCalls(_ count: Int) async {
+        guard calls < count else { return }
+        await withCheckedContinuation { waiters.append((count, $0)) }
+    }
+
+    func resolve(_ response: MealNutritionResponse) {
+        guard !continuations.isEmpty else {
+            XCTFail("No parked meal-nutrients call")
+            return
+        }
+        continuations.removeFirst().resume(returning: response)
+    }
+}
+
 @MainActor
 final class MealsTests: XCTestCase {
     private let generation: UInt64 = 91
@@ -74,6 +103,12 @@ final class MealsTests: XCTestCase {
         createError: (any Error & Sendable)? = nil,
         createCalls: LockIsolated<Int>? = nil,
         createGate: MealsCreateGate? = nil,
+        mealNutrients: @escaping @Sendable (
+            String, String, String, MealsRequestContext,
+        ) async throws -> MealNutritionResponse = { _, _, _, _ in
+            fatalError("unused")
+        },
+        debounceNanoseconds: UInt64 = 300_000_000,
     ) -> MealsClient {
         let created = createdMeal
         let gramUnit = gram
@@ -96,13 +131,14 @@ final class MealsTests: XCTestCase {
             },
             updateMeal: { _, _, _ in fatalError("unused") },
             deleteMeal: { _, _ in fatalError("unused") },
-            mealNutrients: { _, _, _, _ in fatalError("unused") },
+            mealNutrients: mealNutrients,
             fetchUnits: { _ in [gramUnit] },
             searchProducts: { _, _ in [] },
             fetchProduct: { id, _ in MealProduct(id: id, name: "Base") },
             lastUsedPortion: { _, _, _, _ in nil },
             submitDraft: { _, _ in .success([]) },
             isCurrentSession: { _, _ in true },
+            debounceNanoseconds: debounceNanoseconds,
         )
     }
 
@@ -253,6 +289,77 @@ final class MealsTests: XCTestCase {
         }
         XCTAssertFalse(store.state.isLogging)
         XCTAssertFalse(store.state.isWriteInFlight)
+    }
+
+    private func previewResponse(energy: String) -> MealNutritionResponse {
+        MealNutritionResponse(
+            mealID: createdMeal.id,
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
+            nutritionSummary: NutritionSummary(
+                energyKcal: energy, proteinG: "1", carbsG: "20", fatG: "0.5",
+            ),
+            nutrients: [
+                NutrientAmountValue(code: NutrientCodes.energyKcal, amount: energy, unit: "kcal"),
+                NutrientAmountValue(code: NutrientCodes.proteinG, amount: "1", unit: "g"),
+                NutrientAmountValue(code: NutrientCodes.carbsG, amount: "20", unit: "g"),
+                NutrientAmountValue(code: NutrientCodes.fatG, amount: "0.5", unit: "g"),
+            ],
+        )
+    }
+
+    func testLastPreviewRemainsDuringRefresh() async {
+        let gate = PreviewNutritionGate()
+        let first = previewResponse(energy: "100")
+        let second = previewResponse(energy: "150")
+        var state = MealShow.State(context: context, mealID: createdMeal.id)
+        state.loadedMeal = createdMeal
+        state.loadState = .loaded
+        state.portionAmount = "100"
+        state.portionUnit = "g"
+        state.previewState = .loaded(first)
+        state.lastPreview = first
+        let store = TestStore(initialState: state) {
+            MealShow()
+        } withDependencies: {
+            $0.mealsClient = makeClient(
+                mealNutrients: { _, _, _, _ in try await gate.nutrients() },
+                debounceNanoseconds: 0,
+            )
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.portionAmountChanged("150")) {
+            $0.portionWasEdited = true
+            $0.portionAmount = "150"
+            $0.previewToken = 1
+            $0.activePreviewRequestID = UUID(0)
+            $0.previewState = .loading
+        }
+        let request = context.requestContext(requestID: UUID(0))
+        await store.receive { action in
+            guard case let .previewTimerFired(received, token, amount, unit) = action else {
+                return false
+            }
+            return received == request && token == 1 && amount == "150" && unit == "g"
+        }
+        await gate.waitForCalls(1)
+        XCTAssertEqual(store.state.previewState, .loading)
+        XCTAssertEqual(store.state.lastPreview, first,
+                       "The previous nutrition payload must remain while the refresh loads.")
+
+        await gate.resolve(second)
+        await store.receive { action in
+            guard case let .previewReceived(received, token, nutrition) = action else {
+                return false
+            }
+            return received == request && token == 1 && nutrition == second
+        } assert: {
+            $0.activePreviewRequestID = nil
+            $0.previewState = .loaded(second)
+            $0.lastPreview = second
+        }
+        XCTAssertEqual(store.state.lastPreview, second)
+        XCTAssertEqual(store.state.previewState, .loaded(second))
     }
 
     func testMealsFlowWriteBusyPredicateCoversAllWrites() {

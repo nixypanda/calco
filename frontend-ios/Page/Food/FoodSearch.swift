@@ -666,7 +666,6 @@ public extension FoodSearch {
                     if !history.visibleCategorySuggestions.isEmpty {
                         categorySuggestions
                     }
-                    searchProgressRow
                     content
                 }
             }
@@ -736,36 +735,24 @@ public extension FoodSearch {
         }
 
         private var loggingContext: some View {
-            Label(
-                String(format: String(localized: "search.loggingContext"), contextSubtitle),
-                systemImage: "calendar",
-            )
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Label(
+                    String(format: String(localized: "search.loggingContext"), contextSubtitle),
+                    systemImage: "calendar",
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("search.loggingContext")
+                if catalog.isSearching, catalog.scope != .barcode, !catalog.results.isEmpty {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityIdentifier("search.loading.inline")
+                }
+                Spacer(minLength: 0)
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal)
             .padding(.top, 8)
-            .accessibilityIdentifier("search.loggingContext")
-        }
-
-        /// A small inline progress row inside the scroll content. The results stay
-        /// mounted while a new query is in flight, so typing no longer replaces the
-        /// results with a differently-sized loading placeholder.
-        @ViewBuilder
-        private var searchProgressRow: some View {
-            if catalog.isSearching, catalog.scope != .barcode {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(String(localized: "search.loading"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
-                .padding(.top, 8)
-                .accessibilityIdentifier("search.loading.inline")
-            }
         }
 
         private var categorySuggestions: some View {
@@ -813,7 +800,7 @@ public extension FoodSearch {
                 recentsContent
             case .debouncing, .loading:
                 if catalog.results.isEmpty {
-                    loadingView(identifier: "search.loading")
+                    resultsPlaceholder
                 } else {
                     resultsView(catalog.results)
                 }
@@ -844,13 +831,46 @@ public extension FoodSearch {
             .accessibilityIdentifier("search.results")
         }
 
+        /// First-query loading keeps the results region in place with three
+        /// representative rows. It deliberately carries neither `search.results`
+        /// nor any `search.result.<id>` identifier.
+        private var resultsPlaceholder: some View {
+            LazyVStack(spacing: 0) {
+                ForEach(0 ..< 3, id: \.self) { index in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Placeholder")
+                            .font(.body)
+                        Text("Placeholder")
+                            .font(.subheadline)
+                        Text("Placeholder")
+                            .font(.caption)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                    .redacted(reason: .placeholder)
+                    if index < 2 {
+                        Divider().padding(.leading)
+                    }
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "search.loading"))
+            .accessibilityIdentifier("search.loading")
+        }
+
         @ViewBuilder
         private var recentsContent: some View {
             switch history.recents {
             case .idle:
                 idleView
             case .loading:
-                loadingView(identifier: "search.recents.loading")
+                let items = history.recents.visibleItems
+                if items.isEmpty {
+                    recentsPlaceholder
+                } else {
+                    recentsList(items, isLoading: true)
+                }
             case let .loaded(_, _, _, items):
                 if items.isEmpty {
                     idleView
@@ -871,21 +891,68 @@ public extension FoodSearch {
             }
         }
 
-        private func recentsList(_ items: [RecentLogItem]) -> some View {
+        private func recentsList(_ items: [RecentLogItem], isLoading: Bool = false) -> some View {
             LazyVStack(spacing: 0) {
-                Text(String(localized: "search.recents.title"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-                    .padding(.top, 12)
-
+                recentsHeader(isLoading: isLoading)
                 ForEach(items) { item in
                     recentRow(item)
                     Divider().padding(.leading)
                 }
             }
             .accessibilityIdentifier("search.recents")
+        }
+
+        private func recentsHeader(isLoading: Bool = false) -> some View {
+            let title = String(localized: "search.recents.title")
+            return HStack(spacing: 8) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.top, 12)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                isLoading
+                    ? "\(title), \(String(localized: "search.loading"))"
+                    : title,
+            )
+        }
+
+        /// A recents refresh with no prior rows keeps the real section header
+        /// and three representative rows instead of a full-region spinner.
+        private var recentsPlaceholder: some View {
+            LazyVStack(spacing: 0) {
+                recentsHeader()
+                ForEach(0 ..< 3, id: \.self) { index in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Placeholder")
+                            .font(.body)
+                        Text("Placeholder")
+                            .font(.subheadline)
+                        Text("Placeholder")
+                            .font(.subheadline)
+                        Text("Placeholder")
+                            .font(.caption)
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .redacted(reason: .placeholder)
+                    if index < 2 {
+                        Divider().padding(.leading)
+                    }
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "search.loading"))
+            .accessibilityIdentifier("search.recents.loading")
         }
 
         private func recentRow(_ item: RecentLogItem) -> some View {
