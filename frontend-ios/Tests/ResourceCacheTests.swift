@@ -187,6 +187,35 @@ final class ResourceCacheTests: XCTestCase {
         XCTAssertEqual(withoutSlots.cached("units"), .success(4))
     }
 
+    func testMapSettledTransformsOnlySuccess() {
+        var cache = TestResourceCache()
+            .seed("success", value: 1)
+            .seed("failure", value: 2)
+        cache = cache.invalidate("failure")
+        guard let (failureInFlight, failureToken) = cache.request("failure") else {
+            return XCTFail("Expected the failure request token")
+        }
+        guard let settledFailure = failureInFlight.settling(
+            "failure", token: failureToken, result: .failure(.server),
+        ) else {
+            return XCTFail("Expected the failure read to settle")
+        }
+        cache = settledFailure
+        guard let (inFlight, token) = cache.request("inflight") else {
+            return XCTFail("Expected the in-flight token")
+        }
+        cache = inFlight
+        let generation = cache.generation
+
+        let mapped = cache.mapSettled { $0 * 10 }
+
+        XCTAssertEqual(mapped.cached("success"), .success(10))
+        XCTAssertEqual(mapped.cached("failure"), .failure(.server))
+        XCTAssertEqual(mapped.entry(for: "inflight"), .inFlight(token))
+        XCTAssertEqual(mapped.entry(for: "missing"), .notRequested)
+        XCTAssertEqual(mapped.generation, generation)
+    }
+
     func testInvalidateWhereCanClearAllDateKeys() {
         let seeded = TestResourceCache()
             .seed("2024-01-01", value: 1)

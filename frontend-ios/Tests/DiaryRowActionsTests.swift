@@ -843,10 +843,18 @@ final class DiaryRowActionWindowStory {
             if case .inFlight = $0.diaryTab.diary.diary.cache.entry(for: previous) {
                 $0.diaryTab.diary.diary.cache = $0.diaryTab.diary.diary.cache.invalidate(previous)
             }
+            let cachedTarget: DiaryDaySnapshot? = if case let .settled(.success(day)) =
+                $0.diaryTab.diary.diary.cache.entry(for: date),
+                day.date == date
+            {
+                day
+            } else {
+                nil
+            }
             let (cache, token) = $0.diaryTab.diary.diary.cache.invalidate(date).request(date)!
             $0.diaryTab.diary.diary.cache = cache
             $0.diaryTab.diary.diary.phase = .loaded(
-                day: $0.diaryTab.diary.diary.visibleDay!,
+                day: cachedTarget ?? $0.diaryTab.diary.diary.visibleDay!,
                 activity: .changingDate(from: previous, requestDate: date, token: token),
             )
         }

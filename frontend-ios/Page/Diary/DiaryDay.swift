@@ -14,8 +14,25 @@ public struct DiaryDay {
         public var rowWorkStopped = false
 
         public var displayedDay: DiaryDaySnapshot? {
-            guard let day = diary.visibleDay else { return nil }
-            let hidden = deletions.hiddenLogIDs(on: day.date)
+            displayedDay(for: diary.selectedDate)
+        }
+
+        /// The snapshot for `date`, preferring the retained visible day only
+        /// when it is actually that date. During a date change the retained
+        /// day is still the previous date, so it must not stand in for the
+        /// requested day.
+        public func displayedDay(for date: LocalDiaryDate) -> DiaryDaySnapshot? {
+            let day: DiaryDaySnapshot? = if let visible = diary.visibleDay, visible.date == date {
+                visible
+            } else if case let .settled(.success(cached)) = diary.cache.entry(for: date),
+                      cached.date == date
+            {
+                cached
+            } else {
+                nil
+            }
+            guard let day else { return nil }
+            let hidden = deletions.hiddenLogIDs(on: date)
             return DiaryDaySnapshot(
                 date: day.date, logs: day.logs.filter { !hidden.contains($0.id) },
                 goal: day.goal, prefs: day.prefs,

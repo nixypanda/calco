@@ -757,6 +757,23 @@ public struct DiaryEntries {
                     }
                 }
 
+                // Only rewrite a settled success. A refresh can be in flight
+                // for the same date; seeding over its token would park the
+                // authoritative read forever.
+                if case let .settled(.success(cachedDay)) = state.cache.entry(for: effectiveDate),
+                   cachedDay.date == effectiveDate
+                {
+                    state.cache = state.cache.seed(
+                        effectiveDate,
+                        value: DiaryDaySnapshot(
+                            date: cachedDay.date,
+                            logs: cachedDay.logs,
+                            goal: targets,
+                            prefs: cachedDay.prefs,
+                        ),
+                    )
+                }
+
                 return .none
 
             case let .applySavedPreferences(generation, prefs):
@@ -786,6 +803,18 @@ public struct DiaryEntries {
                     if case let .loaded(_, activity) = state.phase {
                         state.phase = .loaded(day: updatedDay, activity: activity)
                     }
+                }
+
+                // Every cached day shares the account's slot structure, so a
+                // saved preference set must write through all settled days
+                // without disturbing in-flight or failed entries.
+                state.cache = state.cache.mapSettled { day in
+                    DiaryDaySnapshot(
+                        date: day.date,
+                        logs: day.logs,
+                        goal: day.goal,
+                        prefs: prefs,
+                    )
                 }
 
                 if let token = activeToken {
@@ -866,6 +895,18 @@ public struct DiaryEntries {
             return settlePull(pullID)
         }
 
+        // A date change must show the cached day immediately. Capture the
+        // settled target before invalidation clears it for the authoritative
+        // revalidation read.
+        let cachedTarget: DiaryDaySnapshot? = if case let .settled(.success(day)) =
+            state.cache.entry(for: requestDate),
+            day.date == requestDate
+        {
+            day
+        } else {
+            nil
+        }
+
         state.cache = state.cache.invalidate(requestDate)
         guard let (newCache, token) = state.cache.request(requestDate) else {
             return settlePull(pullID)
@@ -894,7 +935,7 @@ public struct DiaryEntries {
                 state.phase = .initialLoading(requestDate: requestDate, token: token)
             }
         case let .change(from):
-            if let day = retainedDay {
+            if let day = cachedTarget ?? retainedDay {
                 state.phase = .loaded(
                     day: day,
                     activity: .changingDate(from: from, requestDate: requestDate, token: token),

@@ -133,6 +133,24 @@ public struct ResourceCache<Key: Hashable, Value, Failure: Error> {
         )
     }
 
+    /// Rewrites settled successes and leaves every other entry kind intact.
+    ///
+    /// Preference saves run while a day read may be in flight; replacing the
+    /// token would strand the authoritative read.
+    public func mapSettled(_ transform: (Value) -> Value) -> ResourceCache {
+        var updatedEntries = entries
+        for (key, entry) in entries {
+            guard case let .settled(.success(value)) = entry else { continue }
+            updatedEntries[key] = .settled(.success(transform(value)))
+        }
+        return ResourceCache(
+            issuanceID: issuanceID,
+            generation: generation,
+            nextRequestID: nextRequestID,
+            entries: updatedEntries,
+        )
+    }
+
     public func invalidate(_ key: Key) -> ResourceCache {
         var updatedEntries = entries
         updatedEntries[key] = .notRequested

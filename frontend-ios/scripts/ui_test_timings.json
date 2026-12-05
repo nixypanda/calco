@@ -42,7 +42,8 @@
         "testSearchRecentAndCatalogLoggingStayOnSearch": 51.139,
         "testSearchBarcodeFoundOpensPortionAndUnknownOffersAdHocActions": 46.505,
         "testDiaryContextMenuMoveToLunchWritesOncePut": 27.128,
-        "testDiaryContextMenuCopyToTodayWritesOnceAndUndoDeletes": 24.796
+        "testDiaryContextMenuCopyToTodayWritesOnceAndUndoDeletes": 24.796,
+        "testDiaryCachedDateChangeShowsDayWhileRevalidating": null
       }
     },
     "ipados": {
@@ -79,7 +80,8 @@
         "testSearchRecentAndCatalogLoggingStayOnSearch": 51.895,
         "testSearchBarcodeFoundOpensPortionAndUnknownOffersAdHocActions": 48.779,
         "testDiaryContextMenuMoveToLunchWritesOncePut": 25.568,
-        "testDiaryContextMenuCopyToTodayWritesOnceAndUndoDeletes": 24.129
+        "testDiaryContextMenuCopyToTodayWritesOnceAndUndoDeletes": 24.129,
+        "testDiaryCachedDateChangeShowsDayWhileRevalidating": null
       }
     }
   }

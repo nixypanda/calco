@@ -855,8 +855,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The Diary header was not hittable for the next-day swipe.",
         )
         XCTAssertTrue(
-            waitForSummary(logged: 0, remaining: 2230, goal: 2230),
-            "Swiping back to Today did not show the saved 2230 goal.",
+            try waitForSummaryAndCommit(
+                logged: 0, remaining: 2230, goal: 2230,
+                baselineCommits: XCTUnwrap(beforeNextState.logsGetCommits),
+            ),
+            "Swiping back to Today did not show the saved 2230 goal and commit its read.",
         )
         captureVisual("diary-today-goal-2230")
         let afterNextState = try fixtureState()
@@ -987,8 +990,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(revealDiaryTopControl(Identifier.nextDay), "Next Day could not be revealed.")
         XCTAssertTrue(tap(Identifier.nextDay), "Next Day is not reachable.")
         XCTAssertTrue(
-            waitForSummary(logged: 0, remaining: 2000, goal: 2000),
-            "Today did not settle at 0/2000/2000.",
+            try waitForSummaryAndCommit(
+                logged: 0, remaining: 2000, goal: 2000,
+                baselineCommits: XCTUnwrap(afterSaveState.logsGetCommits),
+            ),
+            "Today did not settle at 0/2000/2000 after the read committed.",
         )
         XCTAssertFalse(app.descendants(matching: .any)["diary.section.breakfast"].exists,
                        "Disabled empty Breakfast must have no Today section.")
@@ -1104,7 +1110,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let preNavigationState = try fixtureState()
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(
-            waitForSummary(logged: 800, remaining: 1200, goal: 2000),
+            try waitForSummaryAndCommit(
+                logged: 800, remaining: 1200, goal: 2000,
+                baselineCommits: XCTUnwrap(preNavigationState.logsGetCommits),
+            ),
             "The historical day did not settle at 800 logged / 1200 remaining.",
         )
         let navigationState = try fixtureState()
@@ -1362,7 +1371,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let preNavigationState = try fixtureState()
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(
-            waitForSummary(logged: 800, remaining: 1200, goal: 2000),
+            try waitForSummaryAndCommit(
+                logged: 800, remaining: 1200, goal: 2000,
+                baselineCommits: XCTUnwrap(preNavigationState.logsGetCommits),
+            ),
             "The historical day did not settle at 800 / 1200 / 2000.",
         )
         let navigationState = try fixtureState()
@@ -2317,6 +2329,79 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try assertDeferredDeleteFixture(baseline, deletes: 2, removed: ["hist-log-001"], reads: 1)
     }
 
+    func testDiaryCachedDateChangeShowsDayWhileRevalidating() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        try requireLogsGetHoldCapability()
+
+        // Cache the historical day, then return to Today (also cached on launch).
+        XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        let afterHistory = try fixtureState()
+        XCTAssertTrue(tap(Identifier.nextDay), "Next Day is not reachable.")
+        XCTAssertTrue(try waitForSummaryAndCommit(
+            logged: 0, remaining: 2000, goal: 2000,
+            baselineCommits: XCTUnwrap(afterHistory.logsGetCommits),
+        ), "Returning to Today did not commit its read.")
+        let cached = try fixtureState()
+        XCTAssertEqual(cached.logsGetInFlight, 0)
+        let history = Self.isoDay(historicalDayDate(fromFixtureToday: cached.today))
+
+        let armed = try mockRequest(
+            method: "POST", path: "/__qa/logs-get/arm",
+            json: ["log_date": history, "changed_row": false],
+        )
+        XCTAssertEqual(armed.status, 200)
+        ownedLogsGetHold = true
+        defer {
+            if ownedLogsGetHold {
+                try? mockRequest(method: "POST", path: "/__qa/logs-get/release")
+                ownedLogsGetHold = false
+            }
+        }
+
+        XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable on the cached visit.")
+        XCTAssertTrue(waitForFixtureState {
+            $0.logsGetInFlight == 1
+                && $0.logsGetAttempts == (cached.logsGetAttempts ?? -1) + 1
+                && $0.logsGetCommits == cached.logsGetCommits
+        }, "The revalidation GET was not parked.")
+
+        // The cached day must render while the GET is parked.
+        XCTAssertTrue(CalCoE2E.isLoadedDiary(in: app),
+                      "The cached day is not a loaded diary.")
+        XCTAssertTrue(app.descendants(matching: .any)["diary.log.hist-log-001"]
+            .waitForExistence(timeout: Timeout.normal),
+            "The cached historical row is not visible during revalidation.")
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000),
+                      "The cached summary is not visible during revalidation.")
+        XCTAssertFalse(app.descendants(matching: .any)["diary.skeleton"].exists,
+                       "The cache-seeded date change must not show the placeholder.")
+        XCTAssertTrue(app.collectionViews["diary.list"].exists,
+                      "The cached day must expose diary.list.")
+        XCTAssertFalse(app.collectionViews["diary.loading"].exists,
+                       "The cached day must not expose diary.loading.")
+        XCTAssertTrue(app.descendants(matching: .any)["diary.section.lunch"].exists,
+                      "The cached hero is missing during revalidation.")
+        captureVisual("cached-revisit")
+
+        XCTAssertEqual(try mockRequest(method: "POST", path: "/__qa/logs-get/release").status, 200)
+        ownedLogsGetHold = false
+        XCTAssertTrue(try waitForSummaryAndCommit(
+            logged: 800, remaining: 1200, goal: 2000,
+            baselineCommits: XCTUnwrap(cached.logsGetCommits),
+        ), "The cached day did not commit its revalidation read.")
+        let settled = try fixtureState()
+        XCTAssertEqual(settled.logsGetAttempts, (cached.logsGetAttempts ?? -1) + 1,
+                       "The cached date change must issue exactly one read.")
+        XCTAssertEqual(settled.logsGetCommits, (cached.logsGetCommits ?? -1) + 1)
+        XCTAssertEqual(settled.logsGetInFlight, 0)
+        XCTAssertEqual(settled.logPutAttempts, cached.logPutAttempts)
+        XCTAssertEqual(settled.logPostAttempts, cached.logPostAttempts)
+        XCTAssertEqual(settled.logDeleteAttempts, cached.logDeleteAttempts)
+    }
+
     func testDiaryContextMenuMoveToLunchWritesOncePut() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
@@ -2327,7 +2412,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(initial.logPostAttempts, 0)
         XCTAssertEqual(initial.logDeleteAttempts, 0)
         XCTAssertTrue(swipeDiaryHeader(toNextDay: false))
-        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        XCTAssertTrue(try waitForSummaryAndCommit(
+            logged: 800, remaining: 1200, goal: 2000,
+            baselineCommits: XCTUnwrap(initial.logsGetCommits),
+        ))
         let baseline = try fixtureState()
         XCTAssertEqual(baseline.logsGetAttempts, (initial.logsGetAttempts ?? -1) + 1)
         XCTAssertEqual(baseline.logsGetCommits, (initial.logsGetCommits ?? -1) + 1)
@@ -2752,12 +2840,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func waitForSummary(logged: Int, remaining: Int, goal: Int) -> Bool {
-        // During the placeholder there is no summary card yet. Waiting for it
-        // first lets revealDiaryTopControl find the loading List instead of
-        // spinning on a missing diary.list.
-        guard CalCoE2E.waitUntil(timeout: Timeout.long, condition: {
-            self.app.descendants(matching: .any)[Identifier.calories].exists
-        }) else { return false }
+        // A scrolled-down lazy List detaches the summary cell, so a bare
+        // existence check can never succeed there. Once the loaded List is
+        // mounted, reveal the top before re-checking. During the placeholder
+        // there is no summary or diary.list yet; keep waiting for the load.
+        let found = CalCoE2E.waitUntil(timeout: Timeout.long) {
+            if self.app.descendants(matching: .any)[Identifier.calories].exists {
+                return true
+            }
+            guard self.app.collectionViews["diary.list"].exists else { return false }
+            return self.revealDiaryTopControl(Identifier.calories)
+                && self.app.descendants(matching: .any)[Identifier.calories].exists
+        }
+        guard found else { return false }
         // A toast can cover the List's default hit point while every summary
         // label remains visible. A collection view's hit point is not readiness.
         guard revealDiaryTopControl(Identifier.calories) else { return false }
@@ -2766,6 +2861,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return summary.logged == logged
                 && summary.remaining == remaining
                 && summary.goal == goal
+        }
+    }
+
+    /// Waits for the exact summary and for the date change's authoritative read
+    /// to commit. Cached content can show the numbers before the read settles.
+    private func waitForSummaryAndCommit(
+        logged: Int,
+        remaining: Int,
+        goal: Int,
+        baselineCommits: Int,
+        timeout: TimeInterval = Timeout.long,
+    ) -> Bool {
+        guard waitForSummary(logged: logged, remaining: remaining, goal: goal) else {
+            return false
+        }
+        return waitForFixtureState(timeout: timeout) {
+            $0.logsGetCommits == baselineCommits + 1 && $0.logsGetInFlight == 0
         }
     }
 
@@ -3907,8 +4019,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 || self.isSignedInDiaryVisible()
         }, "The Diary did not return after the external mutation.")
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
-        XCTAssertTrue(waitForSummary(logged: 800 + addedCalories,
-                                     remaining: 1200 - addedCalories, goal: 2000))
+        XCTAssertTrue(waitForSummaryAndCommit(
+            logged: 800 + addedCalories,
+            remaining: 1200 - addedCalories,
+            goal: 2000,
+            baselineCommits: baseline.logsGetCommits,
+        ))
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, baseline.calendarLabel)
         XCTAssertTrue(assertMacroModePercent(), "The mutation reset Percent macro mode.")
         let after = try fixtureState()
@@ -4627,8 +4743,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let baseline = try fixtureState()
         XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log write.")
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
-        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000),
-                      "The historical day did not settle at 800 / 1200 / 2000.")
+        XCTAssertTrue(try waitForSummaryAndCommit(
+            logged: 800, remaining: 1200, goal: 2000,
+            baselineCommits: XCTUnwrap(baseline.logsGetCommits),
+        ), "The historical day did not settle at 800 / 1200 / 2000.")
         XCTAssertTrue(
             waitForDiarySummaryVisible(),
             "The historical diary summary was not visible before Food detail.",
@@ -6038,9 +6156,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             historicalDayDate(fromFixtureToday: seededState.today),
         )
         XCTAssertTrue(try launchSignedIn())
+        let preNavigationState = try fixtureState()
         XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
         XCTAssertTrue(
-            waitForSummary(logged: 800, remaining: 1200, goal: 2000),
+            try waitForSummaryAndCommit(
+                logged: 800, remaining: 1200, goal: 2000,
+                baselineCommits: XCTUnwrap(preNavigationState.logsGetCommits),
+            ),
             "The historical day did not settle at 800 / 1200 / 2000.",
         )
         XCTAssertEqual(
