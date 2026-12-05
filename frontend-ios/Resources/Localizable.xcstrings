@@ -1641,6 +1641,16 @@
         }
       }
     },
+    "diary.section.macros" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protein %@ g · Carbs %@ g · Fat %@ g"
+          }
+        }
+      }
+    },
     "diary.sessionExpired.title" : {
       "localizations" : {
         "en" : {

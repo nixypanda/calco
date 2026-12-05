@@ -66,16 +66,38 @@ struct AdaptiveLabeledRow<Horizontal: View, Vertical: View>: View {
     }
 }
 
-struct MealArtHeader: View {
-    let slot: MealSlot
-    let title: String
-    let calories: Double
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private var usesAccessibilityLayout: Bool {
-        dynamicTypeSize.isAccessibilitySize
+enum DiarySectionMacros {
+    static func line(for logs: [DiaryLog]) -> String? {
+        guard !logs.isEmpty else { return nil }
+        let protein = logs.reduce(0) { $0 + $1.proteinG }
+        let carbs = logs.reduce(0) { $0 + $1.carbsG }
+        let fat = logs.reduce(0) { $0 + $1.fatG }
+        guard [protein, carbs, fat].allSatisfy(\.isFinite) else { return nil }
+        let rounded = [protein, carbs, fat].map { $0.rounded() }
+        guard rounded.contains(where: { $0 != 0 }) else { return nil }
+        return String(
+            format: String(localized: "diary.section.macros"),
+            grams(protein), grams(carbs), grams(fat),
+        )
     }
+
+    private static func grams(_ value: Double) -> String {
+        let rounded = value.rounded()
+        if abs(rounded) < 9_000_000_000_000_000 {
+            return Int64(rounded).formatted(.number)
+        }
+        return String(format: "%.0f", rounded)
+    }
+}
+
+enum MealHeroMode: Equatable {
+    case live
+    case placeholder
+    case preview
+}
+
+struct MealArtBackground: View {
+    let slot: MealSlot
 
     private var assetName: String {
         switch slot {
@@ -107,53 +129,16 @@ struct MealArtHeader: View {
         }
     }
 
-    private var caloriesText: String {
-        "\(DiaryValueFormat.amount(calories)) kcal"
-    }
-
     var body: some View {
-        AdaptiveLabeledRow(
-            usesAccessibilityLayout,
-            horizontal: {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                    Spacer(minLength: 8)
-                    Text(caloriesText)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .monospacedDigit()
-                }
-            },
-            vertical: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                    Text(caloriesText)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .monospacedDigit()
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            },
-        )
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(minHeight: 80)
-        .background {
-            artBackground
-        }
-        .clipped()
-    }
-
-    private var artBackground: some View {
         GeometryReader { geo in
             let containerWidth = geo.size.width
             let containerHeight = geo.size.height
-            let renderedWidth = max(containerWidth, containerHeight * imageAspect)
-            let renderedHeight = renderedWidth / imageAspect
+            // The 1x slot art has a light border along its bottom edge. Overscan
+            // and clip it so the row below starts on the artwork, not a scrimmed
+            // white strip.
+            let overscan: CGFloat = 8
+            let renderedHeight = max(containerHeight, containerWidth / imageAspect) + overscan
+            let renderedWidth = renderedHeight * imageAspect
             // Bring the web focus point toward the horizontal centre, then pin
             // the leading edge into [containerWidth - renderedWidth, 0] so the
             // art always spans the full width with no uncovered band.
@@ -161,13 +146,14 @@ struct MealArtHeader: View {
             let leadingOffset = min(0, max(focusedLeading, containerWidth - renderedWidth))
             let verticalOffset = (containerHeight - renderedHeight) / 2
 
-            Image(assetName)
+            Image(decorative: assetName)
                 .resizable()
                 .scaledToFill()
                 .frame(width: renderedWidth, height: renderedHeight)
                 .offset(x: leadingOffset, y: verticalOffset)
                 .frame(width: containerWidth, height: containerHeight, alignment: .topLeading)
                 .clipped()
+                .accessibilityHidden(true)
                 .overlay {
                     // The white text can land over bright sky, so the scrim needs an opacity floor across the text
                     // band.
@@ -178,6 +164,126 @@ struct MealArtHeader: View {
                     )
                     .allowsHitTesting(false)
                 }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct MealHeroText: View {
+    let mode: MealHeroMode
+    let slot: MealSlot
+    let title: String
+    let calories: Double
+    let macros: String?
+    let onArt: Bool
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var usesAccessibilityLayout: Bool {
+        dynamicTypeSize.isAccessibilitySize
+    }
+
+    private var caloriesText: String {
+        "\(DiaryValueFormat.amount(calories)) kcal"
+    }
+
+    private var titleColor: Color {
+        onArt ? .white : .primary
+    }
+
+    private var caloriesColor: Color {
+        onArt ? .white : .primary
+    }
+
+    private var macrosColor: Color {
+        onArt ? .white.opacity(0.9) : .secondary
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            AdaptiveLabeledRow(
+                usesAccessibilityLayout,
+                horizontal: {
+                    HStack(alignment: .firstTextBaseline) {
+                        titleText
+                        Spacer(minLength: 8)
+                        caloriesLabel
+                    }
+                },
+                vertical: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        titleText
+                        caloriesLabel
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                },
+            )
+            if let macros {
+                Text(macros)
+                    .font(.footnote)
+                    .foregroundStyle(macrosColor)
+                    .monospacedDigit()
+                    .accessibilityIdentifier(
+                        ifPresent: mode == .live ? "diary.section.macros.\(slot.rawValue)" : nil,
+                    )
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 120, alignment: .bottomLeading)
+        .redacted(reason: mode == .placeholder ? .placeholder : [])
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(titleColor)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var caloriesLabel: some View {
+        Text(caloriesText)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(caloriesColor)
+            .monospacedDigit()
+    }
+}
+
+struct MealHeroRow: View {
+    let mode: MealHeroMode
+    let surfaceFill: Color
+    let slot: MealSlot
+    let title: String
+    let calories: Double
+    let macros: String?
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(spacing: 0) {
+                MealArtBackground(slot: slot)
+                    .frame(height: 88)
+                    .clipped()
+                MealHeroText(
+                    mode: mode,
+                    slot: slot,
+                    title: title,
+                    calories: calories,
+                    macros: macros,
+                    onArt: false,
+                )
+                .background(surfaceFill)
+            }
+        } else {
+            MealHeroText(
+                mode: mode,
+                slot: slot,
+                title: title,
+                calories: calories,
+                macros: macros,
+                onArt: true,
+            )
         }
     }
 }

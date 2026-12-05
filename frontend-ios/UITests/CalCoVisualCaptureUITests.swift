@@ -95,9 +95,9 @@ final class CalCoVisualCaptureUITests: XCTestCase {
     private func swipe(up upward: Bool) {
         swipeCount += 1
         if upward {
-            app.swipeUp()
+            app.swipeUp(velocity: .slow)
         } else {
-            app.swipeDown()
+            app.swipeDown(velocity: .slow)
         }
     }
 
@@ -165,6 +165,11 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         try require(button.waitForExistence(timeout: 8) && button.isHittable, "Missing Diary BackButton")
         try require(["Back", "Diary"].contains(button.label), "Unexpected Diary back label")
         button.tap()
+        if !CalCoE2E.waitForLoadedDiary(in: app, timeout: 4) {
+            // The taller Diary hero can leave the summary outside the List's
+            // window; reveal it before declaring the return failed.
+            _ = try? reveal("diary.summary.calories", up: false)
+        }
         try require(CalCoE2E.waitForLoadedDiary(in: app, timeout: 20), "Back did not return to Diary")
     }
 

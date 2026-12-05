@@ -1276,25 +1276,63 @@ public extension DiaryDay {
             .accessibilityIdentifier(identifier)
         }
 
+        @ViewBuilder
         private func mealSection(_ section: DiarySection) -> some View {
-            Section {
-                if section.logs.isEmpty {
-                    emptySlotRow(section)
-                } else {
-                    ForEach(section.logs) { log in
-                        logRow(log)
+            if let slot = section.slot {
+                Section {
+                    mealHeroRow(section, slot: slot)
+                    if section.logs.isEmpty {
+                        emptySlotRow(section)
+                    } else {
+                        ForEach(section.logs) { log in
+                            logRow(log)
+                        }
                     }
-                }
-                if let slot = section.slot {
                     addFoodRow(slot)
                 }
-            } header: {
-                mealSectionHeader(section)
+            } else {
+                Section {
+                    if section.logs.isEmpty {
+                        emptySlotRow(section)
+                    } else {
+                        ForEach(section.logs) { log in
+                            logRow(log)
+                        }
+                    }
+                } header: {
+                    unslottedSectionHeader(section)
+                }
             }
         }
 
         @ViewBuilder
-        private func mealSectionHeader(_ section: DiarySection) -> some View {
+        private func mealHeroRow(
+            _ section: DiarySection,
+            slot: MealSlot,
+            mode: MealHeroMode = .live,
+        ) -> some View {
+            let hero = MealHeroRow(
+                mode: mode,
+                surfaceFill: briefSurfaceFill,
+                slot: slot,
+                title: DiaryLabels.mealSlotName(slot),
+                calories: sectionCalories(section),
+                macros: sectionMacros(section),
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(ifPresent: mode == .live ? "diary.section.\(slot.rawValue)" : nil)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+
+            if usesAccessibilityLayout {
+                hero
+            } else {
+                hero.listRowBackground(MealArtBackground(slot: slot))
+            }
+        }
+
+        @ViewBuilder
+        private func unslottedSectionHeader(_ section: DiarySection) -> some View {
             let corner = UnevenRoundedRectangle(
                 topLeadingRadius: 16,
                 bottomLeadingRadius: 0,
@@ -1305,30 +1343,20 @@ public extension DiaryDay {
             // Section headers add the grouped inset on top of listRowInsets;
             // zero horizontal insets keep the banner flush with the card body.
             let headerInsets = EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
-            if let slot = section.slot {
-                MealArtHeader(
-                    slot: slot,
-                    title: DiaryLabels.mealSlotName(slot),
-                    calories: sectionCalories(section),
-                )
-                .clipShape(corner)
-                .listRowInsets(headerInsets)
-            } else {
-                HStack {
-                    Text(String(localized: "diary.unslotted"))
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    Text(caloriesText(sectionCalories(section)))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .monospacedDigit()
-                }
-                .padding(16)
-                .background(briefSurfaceFill)
-                .clipShape(corner)
-                .listRowInsets(headerInsets)
+            HStack {
+                Text(String(localized: "diary.unslotted"))
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text(caloriesText(sectionCalories(section)))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .monospacedDigit()
             }
+            .padding(16)
+            .background(briefSurfaceFill)
+            .clipShape(corner)
+            .listRowInsets(headerInsets)
         }
 
         private func logRow(_ log: DiaryLog) -> some View {
@@ -1340,17 +1368,11 @@ public extension DiaryDay {
             } label: {
                 NutritionSummaryRow(
                     title: log.title,
-                    subtitle: log.quantity?.described,
                     trailing: isBusy ? nil : caloriesText(log.calories),
+                    trailingDetail: log.quantity?.described,
+                    trailingProgress: isBusy,
                     emphasizeTrailing: true,
                 )
-                .overlay(alignment: .trailing) {
-                    if isBusy {
-                        ProgressView()
-                            .controlSize(.small)
-                            .accessibilityHidden(true)
-                    }
-                }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
                 .background {
@@ -1370,6 +1392,11 @@ public extension DiaryDay {
             .buttonStyle(.plain)
             .disabled(!canActOnRow(log))
             .accessibilityElement(children: .combine)
+            .accessibilityLabel(
+                [log.title, log.quantity?.described, caloriesText(log.calories)]
+                    .compactMap(\.self)
+                    .joined(separator: ", "),
+            )
             .accessibilityIdentifier("diary.log.\(log.id)")
             .accessibilityValue(
                 isHighlighted ? String(localized: "diary.log.justLogged") : "",
@@ -1501,6 +1528,10 @@ public extension DiaryDay {
 
         private func sectionCalories(_ section: DiarySection) -> Double {
             section.logs.reduce(0) { $0 + $1.calories }
+        }
+
+        private func sectionMacros(_ section: DiarySection) -> String? {
+            DiarySectionMacros.line(for: section.logs)
         }
 
         private func caloriesText(_ value: Double) -> String {

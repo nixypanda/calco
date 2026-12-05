@@ -91,6 +91,15 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         static let long: TimeInterval = 40
     }
 
+    private var usesAccessibilityContentSize: Bool {
+        (ProcessInfo.processInfo.environment["CALCO_CONTENT_SIZE"] ?? "large")
+            .contains("accessibility")
+    }
+
+    private func heroMacroLabel(protein: String, carbs: String, fat: String) -> String {
+        "Protein\u{00A0}\(protein)\u{00A0}g · Carbs\u{00A0}\(carbs)\u{00A0}g · Fat\u{00A0}\(fat)\u{00A0}g"
+    }
+
     /// Visual QA must never capture the password form, the Save Password prompt, or the API-key secret.
     private func captureVisual(_ name: String) {
         guard ProcessInfo.processInfo.environment["CALCO_VISUAL_QA"] == "1" else { return }
@@ -861,6 +870,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "The historical day did not settle at 800/1200/2000.",
         )
 
+        XCTAssertTrue(app.descendants(matching: .any)["diary.section.breakfast"].exists,
+                      "The Breakfast hero is missing on history.")
+        XCTAssertEqual(
+            app.staticTexts["diary.section.macros.breakfast"].label,
+            heroMacroLabel(protein: "2", carbs: "40", fat: "1"),
+            "The Breakfast macro line is wrong on history.",
+        )
+        XCTAssertFalse(app.buttons["Breakfast"].exists,
+                       "The Breakfast hero must not be a Button.")
+
         XCTAssertTrue(
             app.descendants(matching: .any)[Identifier.macroMode]
                 .waitForExistence(timeout: Timeout.normal),
@@ -948,6 +967,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             waitForSummary(logged: 0, remaining: 2000, goal: 2000),
             "Today did not settle at 0/2000/2000.",
         )
+        XCTAssertFalse(app.descendants(matching: .any)["diary.section.breakfast"].exists,
+                       "Disabled empty Breakfast must have no Today section.")
+        XCTAssertFalse(app.descendants(matching: .any)["diary.section.lunch"].exists,
+                       "Disabled empty Lunch must have no Today section.")
+        XCTAssertTrue(app.descendants(matching: .any)["diary.section.dinner"].exists,
+                      "Enabled empty Dinner keeps its hero.")
+        XCTAssertFalse(app.descendants(matching: .any)["diary.section.macros.dinner"].exists,
+                       "An empty enabled section must hide the macro line.")
+        XCTAssertFalse(app.buttons["Dinner"].exists,
+                       "An empty hero must not become a Button.")
         let afterNextState = try fixtureState()
         XCTAssertEqual(
             try XCTUnwrap(afterNextState.logsGetCommits),
@@ -2080,6 +2109,76 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             $0.logsGetAttempts == (initial.logsGetAttempts ?? -1) + 1
                 && $0.logsGetCommits == (initial.logsGetCommits ?? -1) + 1 && $0.logsGetInFlight == 0
         })
+        if usesAccessibilityContentSize {
+            XCTAssertNotNil(
+                scrollToElement(
+                    "diary.section.macros.breakfast",
+                    marker: "diary.list",
+                    direction: .upward,
+                ),
+                "The Breakfast macro line is unreachable at AX.",
+            )
+            let breakfastHero = app.descendants(matching: .any)["diary.section.breakfast"]
+            XCTAssertTrue(breakfastHero.waitForExistence(timeout: Timeout.normal),
+                          "The Breakfast hero is missing on the loaded historical day.")
+            XCTAssertTrue(app.staticTexts["Breakfast"].exists,
+                          "The hero title must stay an addressable text child.")
+            XCTAssertFalse(app.buttons["Breakfast"].exists,
+                           "The hero title must not be a Button.")
+            XCTAssertFalse(app.buttons["diary.section.breakfast"].exists,
+                           "The hero row must not be a Button.")
+            XCTAssertEqual(breakfastHero.buttons.count, 0,
+                           "The hero must not contain a Button.")
+            XCTAssertEqual(app.buttons.matching(
+                NSPredicate(format: "label BEGINSWITH %@", "Breakfast"),
+            ).count, 0, "The hero must not surface as a Button.")
+            let breakfastHeroCell = app.cells
+                .containing(.other, identifier: "diary.section.breakfast").firstMatch
+            XCTAssertTrue(breakfastHeroCell.exists, "The Breakfast hero is not in a List cell.")
+            XCTAssertEqual(breakfastHeroCell.buttons.count, 0,
+                           "The hero cell must not contain a Button.")
+            XCTAssertGreaterThan(breakfastHeroCell.frame.height, 120,
+                                 "The AX hero stacks the art band above the text.")
+            let breakfastMacros = app.staticTexts["diary.section.macros.breakfast"]
+            XCTAssertTrue(breakfastMacros.exists, "The Breakfast macro line is missing.")
+            XCTAssertEqual(
+                breakfastMacros.label,
+                heroMacroLabel(protein: "2", carbs: "40", fat: "1"),
+                "The hero macro line lost its totals or order.",
+            )
+            captureVisual("diary-hero-history")
+        } else {
+            let lunchHero = app.descendants(matching: .any)["diary.section.lunch"]
+            XCTAssertTrue(lunchHero.waitForExistence(timeout: Timeout.normal),
+                          "The Lunch hero is missing on the loaded historical day.")
+            XCTAssertTrue(app.staticTexts["Lunch"].exists,
+                          "The hero title must stay an addressable text child.")
+            XCTAssertFalse(app.buttons["Lunch"].exists,
+                           "The hero title must not be a Button.")
+            XCTAssertFalse(app.buttons["diary.section.lunch"].exists,
+                           "The hero row must not be a Button.")
+            XCTAssertEqual(lunchHero.buttons.count, 0,
+                           "The hero must not contain a Button.")
+            XCTAssertEqual(app.buttons.matching(
+                NSPredicate(format: "label BEGINSWITH %@", "Lunch"),
+            ).count, 0, "The hero must not surface as a Button.")
+            let lunchHeroCell = app.cells.containing(.other, identifier: "diary.section.lunch").firstMatch
+            XCTAssertTrue(lunchHeroCell.exists, "The Lunch hero is not in a List cell.")
+            XCTAssertEqual(lunchHeroCell.buttons.count, 0,
+                           "The hero cell must not contain a Button.")
+            XCTAssertEqual(lunchHeroCell.frame.height, 120, accuracy: 2,
+                           "The phone hero is ~120 pt.")
+            let lunchMacros = app.staticTexts["diary.section.macros.lunch"]
+            XCTAssertTrue(lunchMacros.exists, "The Lunch macro line is missing.")
+            XCTAssertEqual(
+                lunchMacros.label,
+                heroMacroLabel(protein: "2", carbs: "40", fat: "1"),
+                "The hero macro line lost its totals or order.",
+            )
+            captureVisual("diary-hero-history")
+        }
+        XCTAssertFalse(app.images["lunch"].exists || app.images["breakfast"].exists,
+                       "The decorative slot art must stay hidden from accessibility.")
         XCTAssertEqual(collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs))
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         let baseline = try fixtureState()
@@ -2107,7 +2206,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let restored = try XCTUnwrap(scrollToElement(
             "diary.log.hist-log-001", marker: "diary.list", direction: .upward,
         ))
-        XCTAssertTrue(restored.label.contains("Historical Oats") && restored.label.contains("100 g"))
+        XCTAssertTrue(restored.label.contains("Historical Oats"),
+                      "The row label lost its title: \(restored.label)")
+        XCTAssertTrue(restored.label.contains("100 g"),
+                      "The row label lost its quantity: \(restored.label)")
+        XCTAssertTrue(restored.label.contains("100 kcal"),
+                      "The row label lost its kcal: \(restored.label)")
         XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists)
         XCTAssertFalse(CalCoE2E.waitUntil(timeout: 7.1) {
             (try? self.fixtureState().logDeleteAttempts) != 0
@@ -2202,17 +2306,21 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["toast.message"].exists)
         XCTAssertEqual(app.staticTexts["toast.message"].label, "Moved to Lunch")
         XCTAssertFalse(app.buttons["toast.undo"].exists)
-        let lunchHeader = try XCTUnwrap(scrollToElement(
-            "Lunch", marker: "diary.list", direction: .upward,
+        let lunchSection = try XCTUnwrap(scrollToElement(
+            "diary.section.lunch", marker: "diary.list", direction: .upward,
         ))
-        let dinnerHeader = try XCTUnwrap(scrollToElement(
-            "Dinner", marker: "diary.list", direction: .upward,
+        let dinnerSection = try XCTUnwrap(scrollToElement(
+            "diary.section.dinner", marker: "diary.list", direction: .upward,
         ))
+        XCTAssertTrue(app.staticTexts["Lunch"].firstMatch.exists,
+                      "The Lunch hero title is missing after the move.")
+        XCTAssertTrue(app.staticTexts["diary.section.macros.lunch"].exists,
+                      "The Lunch macro line is missing after the move.")
         let movedRowElement = try XCTUnwrap(app.buttons["diary.log.hist-log-001"].exists
             ? app.buttons["diary.log.hist-log-001"] : nil)
-        XCTAssertTrue(lunchHeader.exists && dinnerHeader.exists)
-        XCTAssertGreaterThan(movedRowElement.frame.minY, lunchHeader.frame.maxY)
-        XCTAssertLessThan(movedRowElement.frame.maxY, dinnerHeader.frame.minY)
+        XCTAssertTrue(lunchSection.exists && dinnerSection.exists)
+        XCTAssertGreaterThan(movedRowElement.frame.minY, lunchSection.frame.maxY)
+        XCTAssertLessThan(movedRowElement.frame.maxY, dinnerSection.frame.minY)
 
         XCTAssertTrue(waitForFixtureState {
             $0.logPutAttempts == 1 && $0.logCount == 8 && $0.logPostAttempts == 0
