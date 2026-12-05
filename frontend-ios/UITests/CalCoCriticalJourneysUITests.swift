@@ -128,6 +128,29 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         add(attachment)
     }
 
+    /// Records the visible List cell frames so loading/loaded anchors can be
+    /// compared from one visual run. Test-only evidence; never gates the journey.
+    private func captureDiaryAnchors(_ name: String) {
+        guard ProcessInfo.processInfo.environment["CALCO_VISUAL_QA"] == "1" else { return }
+        let cells = app.cells.allElementsBoundByIndex
+        var lines = ["\(name) app=\(app.frame)"]
+        for (index, cell) in cells.prefix(10).enumerated() {
+            let identifiers = cell.descendants(matching: .any)
+                .allElementsBoundByIndex
+                .map(\.identifier)
+                .filter { !$0.isEmpty }
+            lines.append(
+                "cell[\(index)] id=\(cell.identifier) frame=\(cell.frame) ids=\(identifiers.joined(separator: ","))",
+            )
+        }
+        let text = lines.joined(separator: "\n")
+        print("T4A_ANCHORS_BEGIN\n\(text)\nT4A_ANCHORS_END")
+        let attachment = XCTAttachment(string: text)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private func captureDiarySummaryVisual(_ name: String) {
         guard ProcessInfo.processInfo.environment["CALCO_VISUAL_QA"] == "1" else { return }
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
@@ -2091,12 +2114,34 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         })
         XCTAssertTrue(app.descendants(matching: .any)["diary.skeleton"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["diary.dateNavigation"].exists)
+        XCTAssertTrue(app.collectionViews["diary.loading"].exists,
+                      "The loading day must expose diary.loading.")
+        XCTAssertFalse(app.collectionViews["diary.list"].exists,
+                       "The placeholder must not expose diary.list.")
+        XCTAssertFalse(CalCoE2E.isLoadedDiary(in: app),
+                       "The placeholder must not count as a loaded diary.")
+        XCTAssertEqual(
+            app.otherElements.matching(identifier: "diary.skeleton").count, 1,
+            "The placeholder must carry exactly one summary skeleton, not one per section.",
+        )
         for identifier in [
-            Identifier.calories, "diary.rowActionError", "diary.mutationNotice",
+            Identifier.calories, Identifier.remaining, Identifier.progress,
+            Identifier.protein, Identifier.carbs, Identifier.fat, Identifier.macroMode,
+            "diary.rowActionError", "diary.mutationNotice",
             "diary.refreshError", "diary.latestError", Identifier.addFoodBreakfast, Identifier.latestBreakfast,
+            "diary.list", "diary.section.breakfast", "diary.section.macros.breakfast",
+            "diary.log.hist-log-001",
         ] {
             XCTAssertFalse(app.descendants(matching: .any)[identifier].exists)
         }
+        for slotName in ["Breakfast", "Lunch", "Dinner", "Snack", "Late-night snack"] {
+            XCTAssertFalse(
+                app.staticTexts[slotName].exists,
+                "The placeholder hero must be hidden from VoiceOver: \(slotName).",
+            )
+        }
+        captureVisual("diary-loading-placeholder")
+        captureDiaryAnchors("t4a-anchors-loading")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'diary.log.'")).count, 0)
         XCTAssertTrue(justLoggedDiaryRows().isEmpty)
         XCTAssertTrue(app.buttons["diary.menu"].isEnabled)
@@ -2105,6 +2150,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         ownedLogsGetHold = false
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
         XCTAssertFalse(app.descendants(matching: .any)["diary.skeleton"].exists)
+        XCTAssertTrue(app.collectionViews["diary.list"].exists,
+                      "The loaded day must expose diary.list.")
+        XCTAssertFalse(app.collectionViews["diary.loading"].exists,
+                       "The placeholder must be gone after the read settles.")
+        captureVisual("diary-history-loaded")
+        captureDiaryAnchors("t4a-anchors-loaded")
         XCTAssertTrue(waitForFixtureState {
             $0.logsGetAttempts == (initial.logsGetAttempts ?? -1) + 1
                 && $0.logsGetCommits == (initial.logsGetCommits ?? -1) + 1 && $0.logsGetInFlight == 0
@@ -2701,6 +2752,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func waitForSummary(logged: Int, remaining: Int, goal: Int) -> Bool {
+        // During the placeholder there is no summary card yet. Waiting for it
+        // first lets revealDiaryTopControl find the loading List instead of
+        // spinning on a missing diary.list.
+        guard CalCoE2E.waitUntil(timeout: Timeout.long, condition: {
+            self.app.descendants(matching: .any)[Identifier.calories].exists
+        }) else { return false }
         // A toast can cover the List's default hit point while every summary
         // label remains visible. A collection view's hit point is not readiness.
         guard revealDiaryTopControl(Identifier.calories) else { return false }
@@ -2887,13 +2944,28 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
+    private func diaryScrollHost() -> XCUIElement? {
+        let loaded = app.collectionViews["diary.list"]
+        if loaded.exists {
+            return loaded
+        }
+        let loading = app.collectionViews["diary.loading"]
+        return loading.exists ? loading : nil
+    }
+
     private func scrollContainer(marker: String) -> XCUIElement? {
-        let diaryList = app.collectionViews["diary.list"]
+        let loaded = app.collectionViews["diary.list"]
+        let loading = app.collectionViews["diary.loading"]
         // Diary helpers all use the summary as their marker; the lazy List owns
         // it even when the summary cell is detached. Editor/sheet `diary.*`
         // identifiers must keep their own scroll host.
-        if diaryList.exists, marker == Identifier.calories {
-            return diaryList
+        if marker == Identifier.calories {
+            if loaded.exists {
+                return loaded
+            }
+            if loading.exists {
+                return loading
+            }
         }
         let candidates = app.scrollViews.allElementsBoundByIndex
             + app.collectionViews.allElementsBoundByIndex
@@ -2903,8 +2975,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }) {
             return scoped
         }
-        // Never fall back to the Diary List for a non-Diary marker.
-        return candidates.first { $0.exists && $0.identifier != "diary.list" }
+        // Never fall back to a Diary scroll host for a non-Diary marker.
+        return candidates.first {
+            $0.exists && $0.identifier != "diary.list" && $0.identifier != "diary.loading"
+        }
     }
 
     private func searchField() -> XCUIElement {
@@ -3069,14 +3143,16 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return true
         }
         guard CalCoE2E.waitUntil(timeout: 2, condition: {
-            let list = self.app.collectionViews["diary.list"]
+            guard let list = self.diaryScrollHost() else { return false }
             let window = self.app.windows.firstMatch
             return self.app.buttons["diary.menu"].isHittable
-                && list.exists && window.exists && list.frame.intersects(window.frame)
+                && window.exists && list.frame.intersects(window.frame)
         }) else { return false }
         for _ in 0 ..< 14 {
-            guard app.buttons["diary.menu"].isHittable else { return false }
-            app.collectionViews["diary.list"].swipeDown()
+            guard app.buttons["diary.menu"].isHittable,
+                  let list = diaryScrollHost()
+            else { return false }
+            list.swipeDown()
             if isRevealed() {
                 return true
             }

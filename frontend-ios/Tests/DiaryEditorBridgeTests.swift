@@ -178,6 +178,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
             $0.completedFetchCount += 1
             $0.cache = inFlight.settling(self.date, token: token, result: .success(fresh)) ?? inFlight
             $0.phase = .loaded(day: fresh, activity: .settled)
+            $0.knownPrefs = fresh.prefs
         }
         await store.receive(DiaryEntries.Action.delegate(.mutationNoticeReady(
             generation: generation, date: date, notice: notice,
@@ -371,6 +372,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 self.date, token: postWriteToken, result: .success(authoritativeDay),
             ) ?? $0.cache
             $0.phase = .loaded(day: authoritativeDay, activity: .settled)
+            $0.knownPrefs = authoritativeDay.prefs
         }
         await store.receive(DiaryEntries.Action.delegate(.mutationNoticeReady(
             generation: generation, date: date, notice: notice,
@@ -431,6 +433,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 self.date, token: token, result: .success(initialDay),
             ) ?? $0.cache
             $0.phase = .loaded(day: initialDay, activity: .settled)
+            $0.knownPrefs = initialDay.prefs
         }
     }
 
@@ -502,6 +505,7 @@ final class DiaryEditorBridgeTests: XCTestCase {
                 self.date, token: freshToken, result: .success(initialDay),
             ) ?? $0.cache
             $0.phase = .loaded(day: initialDay, activity: .settled)
+            $0.knownPrefs = initialDay.prefs
         }
     }
 }

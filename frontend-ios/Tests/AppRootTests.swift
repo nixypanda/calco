@@ -140,6 +140,7 @@ final class AppRootTests: XCTestCase {
             $0.window?.diaryTab.diary.diary.cache = cache
             $0.window?.diaryTab.diary.diary.completedFetchCount = 1
             $0.window?.diaryTab.diary.diary.phase = .loaded(day: filtered, activity: .settled)
+            $0.window?.diaryTab.diary.diary.knownPrefs = filtered.prefs
         }
         XCTAssertNil(store.state.window?.diaryTab.diary.diary.mutationNotice)
         let calls = await gate.calls

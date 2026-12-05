@@ -77,6 +77,7 @@ final class DiaryRefreshCancellationTests: XCTestCase {
                 self.date, token: token, result: .success(freshDay),
             ) ?? $0.cache
             $0.phase = .loaded(day: freshDay, activity: .settled)
+            $0.knownPrefs = freshDay.prefs
         }
         XCTAssertEqual(store.state.completedFetchCount, 1)
     }
@@ -135,6 +136,7 @@ final class DiaryRefreshCancellationTests: XCTestCase {
                 self.otherDate, token: newToken, result: .success(otherDay),
             ) ?? $0.cache
             $0.phase = .loaded(day: otherDay, activity: .settled)
+            $0.knownPrefs = otherDay.prefs
         }
         XCTAssertEqual(store.state.completedFetchCount, 1)
     }
@@ -232,6 +234,7 @@ final class DiaryRefreshCancellationTests: XCTestCase {
                 self.date, token: token, result: .success(freshDay),
             ) ?? $0.cache
             $0.phase = .loaded(day: freshDay, activity: .settled)
+            $0.knownPrefs = freshDay.prefs
         }
         await observer.value
         let wasCancelled = await fetch.wasCancelled()
@@ -352,6 +355,7 @@ final class DiaryRefreshCancellationTests: XCTestCase {
                 self.otherDate, token: newToken, result: .success(otherDay),
             ) ?? $0.cache
             $0.phase = .loaded(day: otherDay, activity: .settled)
+            $0.knownPrefs = otherDay.prefs
         }
         await store.finish()
     }

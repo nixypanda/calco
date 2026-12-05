@@ -726,6 +726,7 @@ final class DiaryRowActionWindowStory {
             )!
             $0.diaryTab.diary.diary.phase = .loaded(day: resolved, activity: .settled)
             $0.diaryTab.diary.diary.completedFetchCount += 1
+            $0.diaryTab.diary.diary.knownPrefs = resolved.prefs
         }
     }
 

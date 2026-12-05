@@ -226,6 +226,7 @@ struct MealHeroText: View {
                     .accessibilityIdentifier(
                         ifPresent: mode == .live ? "diary.section.macros.\(slot.rawValue)" : nil,
                     )
+                    .accessibilityHidden(mode == .placeholder)
             }
         }
         .padding(12)
@@ -239,6 +240,7 @@ struct MealHeroText: View {
             .foregroundStyle(titleColor)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
+            .accessibilityHidden(mode == .placeholder)
     }
 
     private var caloriesLabel: some View {
@@ -246,6 +248,7 @@ struct MealHeroText: View {
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(caloriesColor)
             .monospacedDigit()
+            .accessibilityHidden(mode == .placeholder)
     }
 }
 
@@ -260,30 +263,33 @@ struct MealHeroRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: 0) {
-                MealArtBackground(slot: slot)
-                    .frame(height: 88)
-                    .clipped()
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 0) {
+                    MealArtBackground(slot: slot)
+                        .frame(height: 88)
+                        .clipped()
+                    MealHeroText(
+                        mode: mode,
+                        slot: slot,
+                        title: title,
+                        calories: calories,
+                        macros: macros,
+                        onArt: false,
+                    )
+                    .background(surfaceFill)
+                }
+            } else {
                 MealHeroText(
                     mode: mode,
                     slot: slot,
                     title: title,
                     calories: calories,
                     macros: macros,
-                    onArt: false,
+                    onArt: true,
                 )
-                .background(surfaceFill)
             }
-        } else {
-            MealHeroText(
-                mode: mode,
-                slot: slot,
-                title: title,
-                calories: calories,
-                macros: macros,
-                onArt: true,
-            )
         }
+        .accessibilityHidden(mode == .placeholder)
     }
 }

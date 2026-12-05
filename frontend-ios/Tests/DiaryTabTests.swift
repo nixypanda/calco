@@ -232,6 +232,7 @@ final class DiaryTabTests: XCTestCase {
                 intent.date, token: token, result: .success(filtered),
             )!
             $0.diaryTab.diary.diary.completedFetchCount = 1
+            $0.diaryTab.diary.diary.knownPrefs = filtered.prefs
         }
         DiaryDeleteTestFixture.assertDisplay(store.state.diaryTab.diary, hidden: [intent.logID])
         await store.finish()
@@ -925,6 +926,7 @@ final class DiaryTabTests: XCTestCase {
             $0.diary.diary.phase = .loaded(day: day, activity: .settled)
             $0.diary.diary.savedLogOverrides[intent.date] = nil
             $0.diary.diary.completedFetchCount = 1
+            $0.diary.diary.knownPrefs = day.prefs
         }
         await store.finish()
     }
@@ -2949,6 +2951,7 @@ final class DiaryTabTests: XCTestCase {
                 result: .success(authoritativeDay),
             ) ?? $0.diary.diary.cache
             $0.diary.diary.phase = .loaded(day: authoritativeDay, activity: .settled)
+            $0.diary.diary.knownPrefs = authoritativeDay.prefs
         }
         await store.receive { action in
             guard case .diary(.diary(.delegate(.mutationNoticeReady(

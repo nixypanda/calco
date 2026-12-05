@@ -679,6 +679,8 @@ final class WindowRootTests: XCTestCase {
                 return false
             }
             return true
+        } assert: {
+            $0.diaryTab.diary.diary.knownPrefs = prefs
         }
         await store.finish()
     }
@@ -804,6 +806,7 @@ final class WindowRootTests: XCTestCase {
             ) ?? $0.diaryTab.diary.diary.cache
             $0.diaryTab.diary.diary.phase = .loaded(day: fresh, activity: .settled)
             $0.diaryTab.diary.diary.completedFetchCount += 1
+            $0.diaryTab.diary.diary.knownPrefs = fresh.prefs
         }
         await store.finish()
         XCTAssertEqual(store.state.today, nextDay)

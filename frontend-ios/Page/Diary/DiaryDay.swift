@@ -568,7 +568,9 @@ public extension DiaryDay {
             case .idle, .initialLoading:
                 true
             case .loaded(_, .changingDate):
-                true
+                // T4b seeds a cached target into this phase; only show the
+                // placeholder when the retained day is not the selected day.
+                visibleDay?.date != diary.selectedDate
             default:
                 false
             }
@@ -677,14 +679,14 @@ public extension DiaryDay {
         public var body: some View {
             Group {
                 switch phase {
-                case .initialLoading, .idle:
-                    loadingView
+                case .idle, .initialLoading:
+                    dayList(showsPlaceholder: true)
                 case let .initialFailed(_, _, message):
                     errorView(message: message)
                 case .sessionExpired:
                     sessionExpiredView
                 case .loaded:
-                    contentView
+                    dayList(showsPlaceholder: showsDayPlaceholder)
                 }
             }
             .navigationTitle("")
@@ -741,86 +743,16 @@ public extension DiaryDay {
             // The root already refreshes on foreground and day changes; doing it here would double-fetch.
         }
 
-        private var loadingView: some View {
-            applyDaySwipe(
-                List {
-                    Section {
-                        headerRow { dateNavigationRow }
-                        headerRow { dayPlaceholder }
-                    }
-                }
-                .listStyle(.insetGrouped)
-                .accessibilityIdentifier("diary.loading")
-                .coordinateSpace(name: "diaryList")
-                .onPreferenceChange(DiaryHeaderBottomKey.self) { headerBottom = $0 },
-            )
-        }
-
-        private var dayPlaceholder: some View {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 12) {
-                    RoundedRectangle(cornerRadius: 8)
-                        .frame(width: 130, height: 40)
-                    RoundedRectangle(cornerRadius: 6)
-                        .frame(maxWidth: .infinity, minHeight: 10)
-                    HStack(spacing: 12) {
-                        ForEach(0 ..< 3, id: \.self) { _ in
-                            RoundedRectangle(cornerRadius: 6)
-                                .frame(maxWidth: .infinity, minHeight: 32)
-                        }
-                    }
-                }
-                .padding(16)
-                .background(briefSurfaceFill, in: RoundedRectangle(cornerRadius: 16))
-                ForEach(0 ..< 3, id: \.self) { _ in
-                    VStack(alignment: .leading, spacing: 12) {
-                        RoundedRectangle(cornerRadius: 6)
-                            .frame(height: 48)
-                        RoundedRectangle(cornerRadius: 6)
-                            .frame(width: 180, height: 18)
-                        RoundedRectangle(cornerRadius: 6)
-                            .frame(maxWidth: .infinity, minHeight: 12)
-                    }
-                    .padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                }
-            }
-            .foregroundStyle(.secondary.opacity(0.25))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(String(localized: "diary.loading"))
-            .accessibilityIdentifier("diary.skeleton")
-        }
-
-        private func errorView(message: String) -> some View {
-            ContentState(kind: .failed(
-                message: message,
-                retry: UiAction(
-                    String(localized: "diary.retry"),
-                    identifier: "diary.retry",
-                    prominence: .prominent,
-                ) { store.send(.diary(.retry)) },
-            ))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding()
-            .accessibilityIdentifier("diary.error")
-        }
-
-        private var sessionExpiredView: some View {
-            ContentState(kind: .empty(
-                title: String(localized: "diary.sessionExpired.title"),
-                message: String(localized: "diary.error.sessionExpired"),
-                systemImage: "person.crop.circle.badge.exclamationmark",
-                action: nil,
-            ))
-            .accessibilityIdentifier("diary.sessionExpired")
-        }
-
-        private var contentView: some View {
+        private func dayList(showsPlaceholder: Bool) -> some View {
             ScrollViewReader { proxy in
                 applyDaySwipe(
                     List {
-                        headerSection
-                        if !showsDayPlaceholder {
+                        headerSection(isPlaceholder: showsPlaceholder)
+                        if showsPlaceholder {
+                            ForEach(placeholderSections) { section in
+                                placeholderMealSection(section)
+                            }
+                        } else {
                             ForEach(groupedSections) { section in
                                 mealSection(section)
                             }
@@ -828,7 +760,7 @@ public extension DiaryDay {
                     }
                     .listStyle(.insetGrouped)
                     .contentMargins(.top, 0, for: .scrollContent)
-                    .accessibilityIdentifier("diary.list")
+                    .accessibilityIdentifier(showsPlaceholder ? "diary.loading" : "diary.list")
                     .coordinateSpace(name: "diaryList")
                     .onPreferenceChange(DiaryHeaderBottomKey.self) { headerBottom = $0 },
                 )
@@ -875,13 +807,40 @@ public extension DiaryDay {
             }
         }
 
-        private var headerSection: some View {
+        private var placeholderSections: [DiarySection] {
+            diary.placeholderSlots
+                .map { DiarySection(id: $0.rawValue, slot: $0, logs: []) }
+        }
+
+        private func errorView(message: String) -> some View {
+            ContentState(kind: .failed(
+                message: message,
+                retry: UiAction(
+                    String(localized: "diary.retry"),
+                    identifier: "diary.retry",
+                    prominence: .prominent,
+                ) { store.send(.diary(.retry)) },
+            ))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding()
+            .accessibilityIdentifier("diary.error")
+        }
+
+        private var sessionExpiredView: some View {
+            ContentState(kind: .empty(
+                title: String(localized: "diary.sessionExpired.title"),
+                message: String(localized: "diary.error.sessionExpired"),
+                systemImage: "person.crop.circle.badge.exclamationmark",
+                action: nil,
+            ))
+            .accessibilityIdentifier("diary.sessionExpired")
+        }
+
+        private func headerSection(isPlaceholder: Bool) -> some View {
             Section {
                 headerRow { dateNavigationRow }
-                if showsDayPlaceholder {
-                    headerRow { dayPlaceholder }
-                } else {
-                    headerRow { summaryCard }
+                headerRow { summaryCard(isPlaceholder: isPlaceholder) }
+                if !isPlaceholder {
                     if let message = refreshErrorMessage {
                         headerRow {
                             Notice(message: message, tone: .warning, messageIdentifier: "diary.refreshError")
@@ -1076,18 +1035,28 @@ public extension DiaryDay {
             .help(String(localized: "diary.nextDay"))
         }
 
-        private var summaryCard: some View {
-            VStack(alignment: .leading, spacing: 10) {
-                calorieBrief
+        @ViewBuilder
+        private func summaryCard(isPlaceholder: Bool) -> some View {
+            let card = VStack(alignment: .leading, spacing: 10) {
+                calorieBrief(isPlaceholder: isPlaceholder)
                 Divider()
-                macroBrief
+                macroBrief(isPlaceholder: isPlaceholder)
             }
             .padding(14)
             .background(briefSurfaceFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .accessibilityElement(children: .contain)
+
+            if isPlaceholder {
+                card
+                    .redacted(reason: .placeholder)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(String(localized: "diary.loading"))
+                    .accessibilityIdentifier("diary.skeleton")
+            } else {
+                card.accessibilityElement(children: .contain)
+            }
         }
 
-        private var calorieBrief: some View {
+        private func calorieBrief(isPlaceholder: Bool) -> some View {
             VStack(alignment: .leading, spacing: 8) {
                 let layout = usesAccessibilityLayout
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
@@ -1109,26 +1078,28 @@ public extension DiaryDay {
                     if !usesAccessibilityLayout {
                         Spacer(minLength: 8)
                     }
-                    remainingView
+                    remainingView(identifier: isPlaceholder ? nil : "diary.summary.remaining")
                 }
 
-                if let fraction = calorieProgress.fraction {
-                    ProgressView(value: fraction)
-                        .progressViewStyle(MacroBarStyle(color: isOverGoal ? Color.red : Color.accentColor, height: 10))
-                        .accessibilityIdentifier("diary.summary.progress")
-                }
-                if let target = calorieProgress.targetText {
-                    Text(String(format: String(localized: "diary.brief.ofGoal"), target))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                // The progress track and goal line stay in the tree while
+                // placeholder/loading so the loaded card never changes height.
+                ProgressView(value: calorieProgress.fraction ?? 0)
+                    .progressViewStyle(MacroBarStyle(color: isOverGoal ? Color.red : Color.accentColor, height: 10))
+                    .opacity(calorieProgress.fraction == nil ? 0 : 1)
+                    .accessibilityHidden(calorieProgress.fraction == nil)
+                    .accessibilityIdentifier(ifPresent: isPlaceholder ? nil : "diary.summary.progress")
+                Text(String(format: String(localized: "diary.brief.ofGoal"), calorieProgress.targetText ?? ""))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .opacity(calorieProgress.targetText == nil ? 0 : 1)
+                    .accessibilityHidden(calorieProgress.targetText == nil)
             }
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("diary.summary.calories")
+            .accessibilityIdentifier(ifPresent: isPlaceholder ? nil : "diary.summary.calories")
         }
 
-        private var remainingView: some View {
+        private func remainingView(identifier: String?) -> some View {
             VStack(alignment: usesAccessibilityLayout ? .leading : .trailing, spacing: 2) {
                 if calorieProgress.hasTarget {
                     Text(remainingNumberText)
@@ -1144,8 +1115,9 @@ public extension DiaryDay {
                         .foregroundStyle(.secondary)
                 }
             }
+            .frame(minHeight: 44, alignment: usesAccessibilityLayout ? .leading : .trailing)
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("diary.summary.remaining")
+            .accessibilityIdentifier(ifPresent: identifier)
         }
 
         private var calorieDifference: Double? {
@@ -1173,29 +1145,48 @@ public extension DiaryDay {
             return String(localized: "diary.brief.onTarget")
         }
 
-        private var macroBrief: some View {
+        private func macroBrief(isPlaceholder: Bool) -> some View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Spacer(minLength: 0)
-                    macroModeButton
+                    if isPlaceholder {
+                        // Same slot as the macro-mode button, no tap target.
+                        Color.clear
+                            .frame(minHeight: 44)
+                            .accessibilityHidden(true)
+                    } else {
+                        macroModeButton
+                    }
                 }
                 if usesAccessibilityLayout {
                     VStack(alignment: .leading, spacing: 12) {
-                        macroColumns
+                        macroColumns(isPlaceholder: isPlaceholder)
                     }
                 } else {
                     HStack(alignment: .top, spacing: 8) {
-                        macroColumns
+                        macroColumns(isPlaceholder: isPlaceholder)
                     }
                 }
             }
         }
 
         @ViewBuilder
-        private var macroColumns: some View {
-            macroColumn(.protein, progress: proteinProgress, identifier: "diary.summary.protein")
-            macroColumn(.carbs, progress: carbsProgress, identifier: "diary.summary.carbs")
-            macroColumn(.fat, progress: fatProgress, identifier: "diary.summary.fat")
+        private func macroColumns(isPlaceholder: Bool) -> some View {
+            macroColumn(
+                .protein,
+                progress: proteinProgress,
+                identifier: isPlaceholder ? nil : "diary.summary.protein",
+            )
+            macroColumn(
+                .carbs,
+                progress: carbsProgress,
+                identifier: isPlaceholder ? nil : "diary.summary.carbs",
+            )
+            macroColumn(
+                .fat,
+                progress: fatProgress,
+                identifier: isPlaceholder ? nil : "diary.summary.fat",
+            )
         }
 
         private var macroModeText: String {
@@ -1242,7 +1233,7 @@ public extension DiaryDay {
         private func macroColumn(
             _ kind: DiaryMacroKind,
             progress: DiaryGoalProgress,
-            identifier: String,
+            identifier: String?,
         ) -> some View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(kind.fullLabel)
@@ -1260,20 +1251,20 @@ public extension DiaryDay {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
-                if let fraction = progress.fraction {
-                    ProgressView(value: fraction)
-                        .progressViewStyle(MacroBarStyle(color: macroColor(kind), height: 7))
-                        .accessibilityLabel(
-                            kind.voiceOverLabel(progress: progress, mode: diary.macroMode),
-                        )
-                }
+                ProgressView(value: progress.fraction ?? 0)
+                    .progressViewStyle(MacroBarStyle(color: macroColor(kind), height: 7))
+                    .opacity(progress.fraction == nil ? 0 : 1)
+                    .accessibilityHidden(progress.fraction == nil)
+                    .accessibilityLabel(
+                        kind.voiceOverLabel(progress: progress, mode: diary.macroMode),
+                    )
             }
             .frame(maxWidth: usesAccessibilityLayout ? nil : .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
                 kind.voiceOverLabel(progress: progress, mode: diary.macroMode),
             )
-            .accessibilityIdentifier(identifier)
+            .accessibilityIdentifier(ifPresent: identifier)
         }
 
         @ViewBuilder
@@ -1306,6 +1297,40 @@ public extension DiaryDay {
         }
 
         @ViewBuilder
+        private func placeholderMealSection(_ section: DiarySection) -> some View {
+            if let slot = section.slot {
+                Section {
+                    mealHeroRow(section, slot: slot, mode: .placeholder)
+                        .accessibilityHidden(true)
+                        .accessibilityRepresentation { EmptyView() }
+                    placeholderLogRow
+                    VStack(spacing: 0) {
+                        Divider()
+                        Text(String(localized: "diary.addFood"))
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .redacted(reason: .placeholder)
+                    .accessibilityHidden(true)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .listRowSeparator(.hidden)
+                }
+            }
+        }
+
+        private var placeholderLogRow: some View {
+            NutritionSummaryRow(title: "", trailing: "0 kcal", trailingDetail: "0 g")
+                .redacted(reason: .placeholder)
+                .frame(minHeight: 44)
+                .accessibilityHidden(true)
+                .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                .listRowSeparator(.hidden)
+        }
+
+        private var placeholderMacros: String {
+            String(format: String(localized: "diary.section.macros"), "0", "0", "0")
+        }
+
+        @ViewBuilder
         private func mealHeroRow(
             _ section: DiarySection,
             slot: MealSlot,
@@ -1317,9 +1342,9 @@ public extension DiaryDay {
                 slot: slot,
                 title: DiaryLabels.mealSlotName(slot),
                 calories: sectionCalories(section),
-                macros: sectionMacros(section),
+                macros: mode == .placeholder ? placeholderMacros : sectionMacros(section),
             )
-            .accessibilityElement(children: .contain)
+            .accessibilityElement(children: mode == .placeholder ? .ignore : .contain)
             .accessibilityIdentifier(ifPresent: mode == .live ? "diary.section.\(slot.rawValue)" : nil)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
@@ -1500,13 +1525,13 @@ public extension DiaryDay {
                             || diary.isSessionExpired,
                     )
                     .accessibilityIdentifier("diary.latest.\(slot.rawValue)")
-                    .frame(minHeight: 44, alignment: .leading)
                 } else {
                     Text(String(localized: "diary.slot.empty"))
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 4)
                 }
             }
+            .frame(minHeight: 44, alignment: .leading)
             .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
             .listRowSeparator(.hidden)
         }

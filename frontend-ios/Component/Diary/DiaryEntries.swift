@@ -71,6 +71,19 @@ public struct DiaryEntries {
         public var mutationNotice: DiaryMutationNotice?
         public var pendingMutationNotice: PendingMutationNotice?
         public var completedFetchCount: Int = 0
+        /// Last known slot structure. Drives the loading placeholder's section
+        /// count so it matches the loaded page before the first response.
+        public var knownPrefs: DiaryPrefs?
+
+        public var placeholderPrefs: DiaryPrefs {
+            knownPrefs ?? DiaryPrefs()
+        }
+
+        /// Enabled slots in diary order; the placeholder uses this so its
+        /// section count cannot drift from the loaded page.
+        public var placeholderSlots: [MealSlot] {
+            MealSlot.allCases.filter { placeholderPrefs.isEnabled($0) }
+        }
 
         public var selectedDate: LocalDiaryDate {
             switch phase {
@@ -122,6 +135,7 @@ public struct DiaryEntries {
             pendingGoalOverride: PendingGoalOverride? = nil,
             pendingPrefsOverride: PendingPrefsOverride? = nil,
             mutationNotice: DiaryMutationNotice? = nil,
+            knownPrefs: DiaryPrefs? = nil,
         ) {
             self.today = today
             phase = .idle(requestDate: min(date, today))
@@ -133,6 +147,7 @@ public struct DiaryEntries {
             self.pendingGoalOverride = pendingGoalOverride
             self.pendingPrefsOverride = pendingPrefsOverride
             self.mutationNotice = mutationNotice
+            self.knownPrefs = knownPrefs
         }
 
         init(
@@ -146,6 +161,7 @@ public struct DiaryEntries {
             pendingGoalOverride: PendingGoalOverride? = nil,
             pendingPrefsOverride: PendingPrefsOverride? = nil,
             mutationNotice: DiaryMutationNotice? = nil,
+            knownPrefs: DiaryPrefs? = nil,
         ) {
             self.today = today
             self.phase = phase
@@ -157,6 +173,7 @@ public struct DiaryEntries {
             self.pendingGoalOverride = pendingGoalOverride
             self.pendingPrefsOverride = pendingPrefsOverride
             self.mutationNotice = mutationNotice
+            self.knownPrefs = knownPrefs
         }
     }
 
@@ -481,6 +498,7 @@ public struct DiaryEntries {
                     state.pendingPrefsOverride = nil
                 }
                 state.cache = newCache
+                state.knownPrefs = reconciledDay.prefs
                 state.completedFetchCount += 1
 
                 switch state.phase {
@@ -550,6 +568,7 @@ public struct DiaryEntries {
                     state.pendingGoalOverride = nil
                     state.pendingPrefsOverride = nil
                     state.mutationNotice = nil
+                    state.knownPrefs = nil
                     state.phase = .sessionExpired(requestDate: requestDate)
                     return .send(.delegate(.sessionExpired(
                         selectedDate: requestDate,
@@ -744,6 +763,7 @@ public struct DiaryEntries {
                 guard generation == state.sessionGeneration else { return .none }
                 guard !state.isSessionExpired else { return .none }
                 guard !prefs.enabledSlots.isEmpty else { return .none }
+                state.knownPrefs = prefs
 
                 let activeToken: Token? = switch state.phase {
                 case let .initialLoading(requestDate, token) where requestDate == state.selectedDate:
@@ -804,6 +824,7 @@ public struct DiaryEntries {
                 state.pendingGoalOverride = nil
                 state.pendingPrefsOverride = nil
                 state.mutationNotice = nil
+                state.knownPrefs = nil
                 state.phase = .sessionExpired(requestDate: state.selectedDate)
                 return .cancel(id: CancelID.diary)
 
