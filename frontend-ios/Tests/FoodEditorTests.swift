@@ -420,6 +420,25 @@ final class FoodEditorTests: XCTestCase {
         XCTAssertEqual(request.servings.map(\.gramsPerUnit), [Decimal(1)])
     }
 
+    func testRemovingOnlyServingSavesEmptyServingList() async throws {
+        let store = makeStore()
+        let requests = LockIsolated<[CustomFoodWriteRequest]>([])
+        store.dependencies.customFoodEditorClient.update = { _, id, request in
+            requests.withValue { $0.append(request) }
+            return id
+        }
+        await load(store)
+        let id = try XCTUnwrap(store.state.servings.first).id
+        await store.send(.servingRemoved(id: id)) {
+            $0.servings.removeAll { $0.id == id }
+            $0.isDirty = true
+        }
+        XCTAssertTrue(store.state.servings.isEmpty)
+        await submit(store, requestID: UUID(2))
+        let request = try XCTUnwrap(requests.value.first)
+        XCTAssertTrue(request.servings.isEmpty)
+    }
+
     private var edits: [FoodEditor.Action] {
         [.nameChanged("late"), .brandChanged("late"), .categoriesChanged("late"),
          .defaultQuantityChanged("42"), .defaultUnitChanged("late"), .servingAdded,

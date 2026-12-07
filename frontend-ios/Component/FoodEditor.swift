@@ -641,24 +641,7 @@ public extension FoodEditor {
             if !store.mode.isCreate {
                 Section {
                     ForEach(store.servings) { row in
-                        HStack {
-                            TextField(String(localized: "library.editor.serving.unit"), text: Binding(
-                                get: { row.unit },
-                                set: { store.send(.servingUpdated(id: row.id, unit: $0, gramsPerUnit: nil)) },
-                            ))
-                            TextField(String(localized: "library.editor.serving.grams"), text: Binding(
-                                get: { row.gramsPerUnit },
-                                set: { store.send(.servingUpdated(id: row.id, unit: nil, gramsPerUnit: $0)) },
-                            ))
-                            Button(role: .destructive) {
-                                store.send(.servingRemoved(id: row.id))
-                            } label: {
-                                Image(systemName: "trash")
-                                    .frame(minWidth: 44, minHeight: 44)
-                            }
-                            .accessibilityLabel(String(localized: "library.editor.serving.remove"))
-                            .disabled(!store.isFormEditable)
-                        }
+                        servingRow(row)
                     }
                     Button(String(localized: "library.editor.serving.add")) {
                         store.send(.servingAdded)
@@ -692,6 +675,43 @@ public extension FoodEditor {
                 if let id = store.savedFoodID {
                     Text(String(format: String(localized: "library.editor.saved"), id))
                 }
+            }
+        }
+
+        @ViewBuilder
+        private func servingRow(_ row: ServingEditorRow) -> some View {
+            let content = HStack {
+                TextField(String(localized: "library.editor.serving.unit"), text: Binding(
+                    get: { row.unit },
+                    set: { store.send(.servingUpdated(id: row.id, unit: $0, gramsPerUnit: nil)) },
+                ))
+                TextField(String(localized: "library.editor.serving.grams"), text: Binding(
+                    get: { row.gramsPerUnit },
+                    set: { store.send(.servingUpdated(id: row.id, unit: nil, gramsPerUnit: $0)) },
+                ))
+                .keyboardType(.decimalPad)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if store.isFormEditable {
+                    Button(role: .destructive) {
+                        store.send(.servingRemoved(id: row.id))
+                    } label: {
+                        Label(
+                            String(localized: "library.editor.serving.remove"),
+                            systemImage: "trash",
+                        )
+                    }
+                }
+            }
+
+            if store.isFormEditable {
+                content.accessibilityAction(
+                    named: Text(String(localized: "library.editor.serving.remove")),
+                ) {
+                    store.send(.servingRemoved(id: row.id))
+                }
+            } else {
+                content
             }
         }
     }
