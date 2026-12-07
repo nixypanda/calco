@@ -8,7 +8,10 @@ final class CustomFoodCreateTests: XCTestCase {
     private let generation: UInt64 = 42
     private let accountID = "account-a"
 
-    private func draft(purpose: AssistantDraftPurpose = .customFood) throws -> AssistantReviewedDraft {
+    private func draft(
+        purpose: AssistantDraftPurpose = .customFood,
+        servings: [AssistantDraftServing] = [],
+    ) throws -> AssistantReviewedDraft {
         try AssistantReviewedDraft(
             purpose: purpose,
             assistantMessage: "Review before saving.",
@@ -20,6 +23,7 @@ final class CustomFoodCreateTests: XCTestCase {
                     .init(code: "CARBS_G", amountPer100g: "70"),
                     .init(code: "FAT_G", amountPer100g: "3"),
                 ],
+                servings: servings,
             ),
             suggestedLog: purpose == .adHocLog
                 ? AssistantSuggestedLog(amount: "300", unit: "g", totalWeightGrams: "300")
@@ -86,7 +90,8 @@ final class CustomFoodCreateTests: XCTestCase {
     }
 
     private func loadEditor(
-        _ store: TestStore<CustomFoodCreate.State, CustomFoodCreate.Action>, requestID: UUID = UUID(0),
+        _ store: TestStore<CustomFoodCreate.State, CustomFoodCreate.Action>,
+        requestID: UUID = UUID(0), servingStart: Int = 1,
     ) async {
         let reviewed = store.state.acceptedDraft
         await store.send(.editor(.load)) { $0.editor?.loadRequestID = requestID }
@@ -100,6 +105,17 @@ final class CustomFoodCreateTests: XCTestCase {
             if let reviewed {
                 $0.editor?.hasAppliedInitialAssistantDraft = true
                 $0.editor?.name = reviewed.name
+                $0.editor?.brand = reviewed.brand ?? ""
+                $0.editor?.categoriesText = reviewed.categories.joined(separator: ", ")
+                $0.editor?.defaultQuantity = reviewed.defaultQuantity ?? ""
+                $0.editor?.defaultUnit = reviewed.defaultUnit ?? ""
+                $0.editor?.servings = reviewed.servings.enumerated().map {
+                    .init(
+                        id: UUID($0.offset + servingStart).uuidString.lowercased(),
+                        unit: $0.element.unit,
+                        gramsPerUnit: ServingAmountText.normalizedLoaded($0.element.gramsPerUnit),
+                    )
+                }
                 $0.editor?.isDirty = true
                 $0.editor?.nutrientEditor = .init(
                     definitions: LibraryTestFixtures.definitions,
@@ -183,6 +199,21 @@ final class CustomFoodCreateTests: XCTestCase {
         await store.receive(.delegate(.finished(
             generation: generation, presentationID: store.state.presentationID,
         )))
+    }
+
+    func testAssistantDraftServingsAreNormalizedWhenTheEditorLoads() async throws {
+        let reviewed = try draft(servings: [
+            .init(unit: "portion", gramsPerUnit: "12.345"),
+            .init(unit: "cup", gramsPerUnit: "50.00"),
+        ])
+        let store = try makeStore(state: initialState(
+            entry: .assistant(purpose: .customFood), accepted: reviewed,
+        ))
+        await acceptAgain(store, reviewed: reviewed)
+        await loadEditor(store)
+        XCTAssertEqual(store.state.editor?.servings.map(\.unit), ["portion", "cup"])
+        XCTAssertEqual(store.state.editor?.servings.map(\.gramsPerUnit), ["12.35", "50"])
+        XCTAssertEqual(store.state.editor?.isDirty, true)
     }
 
     func testBarcodeManualEntryLogsAdHocWithoutCatalogCreate() async throws {

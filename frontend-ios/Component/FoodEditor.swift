@@ -2,6 +2,46 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
+/// Serving grams are shown and edited to two decimals, while the catalog keeps
+/// its own nutrient precision.
+enum ServingAmountText {
+    /// Rounds stored or drafted grams for display. Invalid text is returned
+    /// trimmed but otherwise unchanged so validation still blocks the save.
+    static func normalizedLoaded(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = CatalogDecimal.parseNonNegative(trimmed) else { return trimmed }
+        return DisplayNumberFormat.decimal(value)
+    }
+
+    /// Validates a proposed serving-grams edit, keeping one typed decimal
+    /// separator and at most two fractional digits. Invalid characters or a
+    /// second separator reject the whole edit; separators such as ".5" and "1."
+    /// are preserved. Empty text stays empty.
+    static func sanitizedInput(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        var result = ""
+        var hasSeparator = false
+        var fractionDigits = 0
+        for character in trimmed {
+            if character.isASCII, character.isNumber {
+                if hasSeparator {
+                    guard fractionDigits < 2 else { continue }
+                    fractionDigits += 1
+                }
+                result.append(character)
+            } else if character == "." || character == "," {
+                guard !hasSeparator else { return nil }
+                hasSeparator = true
+                result.append(character)
+            } else {
+                return nil
+            }
+        }
+        return result
+    }
+}
+
 @Reducer
 public struct FoodEditor {
     public struct LoadPayload: Equatable, Sendable {
@@ -228,7 +268,7 @@ public struct FoodEditor {
                             ServingEditorRow(
                                 id: uuid().uuidString.lowercased(),
                                 unit: $0.unit,
-                                gramsPerUnit: $0.gramsPerUnit,
+                                gramsPerUnit: ServingAmountText.normalizedLoaded($0.gramsPerUnit),
                             )
                         }
                         state.nutrientEditor = NutrientEditorState(
@@ -371,12 +411,19 @@ public struct FoodEditor {
                 guard state.isFormEditable,
                       let index = state.servings.firstIndex(where: { $0.id == id })
                 else { return .none }
-                if let unit {
+                var didChange = false
+                if let unit, unit != state.servings[index].unit {
                     state.servings[index].unit = unit
+                    didChange = true
                 }
-                if let gramsPerUnit {
-                    state.servings[index].gramsPerUnit = gramsPerUnit
+                if let gramsPerUnit,
+                   let sanitized = ServingAmountText.sanitizedInput(gramsPerUnit),
+                   sanitized != state.servings[index].gramsPerUnit
+                {
+                    state.servings[index].gramsPerUnit = sanitized
+                    didChange = true
                 }
+                guard didChange else { return .none }
                 markDirty(&state)
             case let .nutrientAmountChanged(code, amount):
                 guard state.isFormEditable else { return .none }
@@ -427,7 +474,7 @@ public struct FoodEditor {
             ServingEditorRow(
                 id: uuid().uuidString.lowercased(),
                 unit: $0.unit,
-                gramsPerUnit: $0.gramsPerUnit,
+                gramsPerUnit: ServingAmountText.normalizedLoaded($0.gramsPerUnit),
             )
         }
         state.nutrientEditor = NutrientEditorState(

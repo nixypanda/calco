@@ -8,25 +8,30 @@ final class FoodEditorTests: XCTestCase {
     private let generation: UInt64 = 42
     private let presentationID = UUID(100)
 
-    private static var servingFood: CustomFood {
+    private static func food(servings: [CustomFoodServing]) -> CustomFood {
         CustomFood(
             id: "food-1", name: "Oats", defaultQuantity: "100", defaultUnit: "g",
             nutrients: LibraryTestFixtures.food(id: "food-1").nutrients,
-            servings: [.init(unit: "portion", gramsPerUnit: "50")],
+            servings: servings,
         )
     }
 
-    private func makeStore(mode: CustomFoodEditorMode = .edit(id: "food-1"))
-        -> TestStore<FoodEditor.State, FoodEditor.Action>
-    {
-        let food = Self.servingFood
+    private static var servingFood: CustomFood {
+        food(servings: [.init(unit: "portion", gramsPerUnit: "50")])
+    }
+
+    private func makeStore(
+        mode: CustomFoodEditorMode = .edit(id: "food-1"),
+        food: CustomFood? = nil,
+    ) -> TestStore<FoodEditor.State, FoodEditor.Action> {
+        let fixture = food ?? Self.servingFood
         return TestStore(initialState: FoodEditor.State(
             mode: mode, accountID: accountID, generation: generation, presentationID: presentationID,
         )) { FoodEditor() } withDependencies: {
             $0.uuid = .incrementing
             $0.customFoodEditorClient = .init(
                 definitions: { _ in LibraryTestFixtures.definitions },
-                customFood: { _, _ in food },
+                customFood: { _, _ in fixture },
                 create: { _, _ in XCTFail("Unexpected POST"); return "unexpected" },
                 update: { _, _, _ in XCTFail("Unexpected PUT"); return "unexpected" },
             )
@@ -35,34 +40,61 @@ final class FoodEditorTests: XCTestCase {
 
     private func load(
         _ store: TestStore<FoodEditor.State, FoodEditor.Action>,
-        requestID: UUID = UUID(0), servingStart: Int = 1,
+        requestID: UUID = UUID(0), servingStart: Int = 1, food: CustomFood? = nil,
     ) async {
-        let food = store.state.mode.isCreate ? nil : Self.servingFood
+        let fixture = food ?? Self.servingFood
+        let loadedFood = store.state.mode.isCreate ? nil : fixture
         await store.send(.load) {
             $0.loadRequestID = requestID
             $0.loadPhase = .loading
         }
         await store.receive(.loadCompleted(
             requestID: requestID, context: store.state.requestContext,
-            result: .success(.init(definitions: LibraryTestFixtures.definitions, food: food)),
+            result: .success(.init(definitions: LibraryTestFixtures.definitions, food: loadedFood)),
         )) {
             $0.loadRequestID = nil
             $0.loadPhase = .loaded
-            if let food {
-                $0.name = food.name
-                $0.brand = food.brand ?? ""
-                $0.categoriesText = food.categories.joined(separator: ", ")
-                $0.defaultQuantity = food.defaultQuantity ?? ""
-                $0.defaultUnit = food.defaultUnit ?? ""
-                $0.servings = food.servings.enumerated().map {
-                    .init(id: UUID($0.offset + servingStart).uuidString.lowercased(), unit: $0.element.unit,
-                          gramsPerUnit: $0.element.gramsPerUnit)
+            if let loadedFood {
+                $0.name = loadedFood.name
+                $0.brand = loadedFood.brand ?? ""
+                $0.categoriesText = loadedFood.categories.joined(separator: ", ")
+                $0.defaultQuantity = loadedFood.defaultQuantity ?? ""
+                $0.defaultUnit = loadedFood.defaultUnit ?? ""
+                $0.servings = loadedFood.servings.enumerated().map {
+                    .init(
+                        id: UUID($0.offset + servingStart).uuidString.lowercased(),
+                        unit: $0.element.unit,
+                        gramsPerUnit: ServingAmountText.normalizedLoaded($0.element.gramsPerUnit),
+                    )
                 }
             }
             $0.nutrientEditor = NutrientEditorState(
-                definitions: LibraryTestFixtures.definitions, initial: food?.nutrientsPer100g ?? [],
+                definitions: LibraryTestFixtures.definitions, initial: loadedFood?.nutrientsPer100g ?? [],
             )
         }
+    }
+
+    private func submit(
+        _ store: TestStore<FoodEditor.State, FoodEditor.Action>,
+        requestID: UUID, savedID: String = "food-1",
+    ) async {
+        await store.send(.submit) {
+            $0.hasAttemptedSubmit = true
+            $0.isSaving = true
+            $0.saveRequestID = requestID
+        }
+        await store.receive(.saveCompleted(
+            requestID: requestID, context: store.state.requestContext, generation: generation,
+            result: .success(savedID),
+        )) {
+            $0.saveRequestID = nil
+            $0.isSaving = false
+            $0.savedFoodID = savedID
+            $0.isDirty = false
+        }
+        await store.receive(.delegate(.saved(
+            id: savedID, generation: generation, presentationID: presentationID,
+        )))
     }
 
     func testBlankRequiredNutrientsBlockCreateThenEnteredValuesPostOnce() async throws {
@@ -203,6 +235,189 @@ final class FoodEditorTests: XCTestCase {
             XCTAssertEqual(request.servings.first?.unit, unitOnly ? "pack" : row.unit)
             XCTAssertEqual(request.servings.first?.gramsPerUnit, Decimal(string: unitOnly ? row.gramsPerUnit : "80"))
         }
+    }
+
+    func testNormalizedLoadedRoundsValidCatalogGramsAndLeavesInvalidTextTrimmed() {
+        let cases: [(String, String)] = [
+            (" 50.125 ", "50.13"),
+            ("50.124", "50.12"),
+            ("50.50", "50.5"),
+            ("50.00", "50"),
+            (".5", "0.5"),
+            ("1.", "1"),
+            ("50,125", "50.13"),
+            ("abc", "abc"),
+            ("-1.234", "-1.234"),
+            ("1.2.3", "1.2.3"),
+            ("1.005", "1.01"),
+        ]
+        for (raw, expected) in cases {
+            XCTAssertEqual(
+                ServingAmountText.normalizedLoaded(raw), expected,
+                "normalizedLoaded(\(raw.debugDescription))",
+            )
+        }
+    }
+
+    func testSanitizedInputKeepsOneSeparatorAndTwoFractionDigits() {
+        let cases: [(String, String?)] = [
+            ("", ""),
+            ("12", "12"),
+            ("12.", "12."),
+            ("12,3", "12,3"),
+            ("12.345", "12.34"),
+            (".5", ".5"),
+            (" 12.34 ", "12.34"),
+            ("12.3.4", nil),
+            ("12,3.4", nil),
+            ("abc", nil),
+            ("-12", nil),
+            ("12e3", nil),
+            ("1 2", nil),
+        ]
+        for (raw, expected) in cases {
+            XCTAssertEqual(
+                ServingAmountText.sanitizedInput(raw), expected,
+                "sanitizedInput(\(raw.debugDescription))",
+            )
+        }
+    }
+
+    func testLoadingFoodNormalizesServingGramsAndStaysClean() async {
+        let food = Self.food(servings: [
+            .init(unit: "portion", gramsPerUnit: "12.345"),
+            .init(unit: "cup", gramsPerUnit: "50.00"),
+            .init(unit: "slice", gramsPerUnit: "abc"),
+        ])
+        let store = makeStore(food: food)
+        await load(store, food: food)
+        XCTAssertEqual(store.state.servings.map(\.unit), ["portion", "cup", "slice"])
+        XCTAssertEqual(store.state.servings.map(\.gramsPerUnit), ["12.35", "50", "abc"])
+        XCTAssertFalse(store.state.isDirty)
+        XCTAssertFalse(store.state.hasUnsavedChanges)
+        XCTAssertFalse(store.state.isLeaveGuarded)
+        XCTAssertNil(store.state.submitError)
+    }
+
+    func testInvalidLegacyServingGramsBlockSaveWithoutCallingUpdate() async {
+        let food = Self.food(servings: [.init(unit: "slice", gramsPerUnit: "abc")])
+        let store = makeStore(food: food)
+        await load(store, food: food)
+        let updates = LockIsolated(0)
+        store.dependencies.customFoodEditorClient.update = { _, id, _ in
+            updates.withValue { $0 += 1 }
+            return id
+        }
+        let form = store.state.formValues()
+        let error: CustomFoodFormError
+        switch form.validate() {
+        case let .failure(value):
+            error = value
+        case .success:
+            XCTFail("Invalid legacy serving grams must not validate.")
+            return
+        }
+        guard case let .servingGramsInvalid(unit) = error else {
+            XCTFail("Expected servingGramsInvalid, got \(error).")
+            return
+        }
+        XCTAssertEqual(unit, "slice")
+        let expectedMessage = form.errorMessage(error, definitions: store.state.nutrientEditor.definitions)
+        await store.send(.submit) {
+            $0.hasAttemptedSubmit = true
+            $0.submitError = expectedMessage
+        }
+        XCTAssertTrue(store.state.hasAttemptedSubmit)
+        XCTAssertFalse(store.state.isSaving)
+        XCTAssertEqual(store.state.submitError, expectedMessage)
+        XCTAssertEqual(updates.value, 0)
+    }
+
+    func testSavingNormalizedLoadedServingSendsTwoDecimalGrams() async throws {
+        let food = Self.food(servings: [.init(unit: "portion", gramsPerUnit: "12.345")])
+        let store = makeStore(food: food)
+        let requests = LockIsolated<[CustomFoodWriteRequest]>([])
+        store.dependencies.customFoodEditorClient.update = { _, id, request in
+            requests.withValue { $0.append(request) }
+            return id
+        }
+        await load(store, food: food)
+        await submit(store, requestID: UUID(2))
+        let request = try XCTUnwrap(requests.value.first)
+        let grams = try XCTUnwrap(Decimal(string: "12.35", locale: Locale(identifier: "en_US_POSIX")))
+        XCTAssertEqual(requests.value.count, 1)
+        XCTAssertEqual(request.servings.map(\.unit), ["portion"])
+        XCTAssertEqual(request.servings.map(\.gramsPerUnit), [grams])
+    }
+
+    func testTypingLocalizedSeparatorSanitizesGramsAndClearsSubmitError() async throws {
+        let food = Self.food(servings: [.init(unit: "portion", gramsPerUnit: "50")])
+        var state = FoodEditor.State(
+            mode: .edit(id: "food-1"), accountID: accountID, generation: generation,
+            presentationID: presentationID,
+        )
+        state.loadPhase = .loaded
+        state.name = food.name
+        state.defaultQuantity = food.defaultQuantity ?? ""
+        state.defaultUnit = food.defaultUnit ?? ""
+        state.servings = [.init(id: "row-1", unit: "portion", gramsPerUnit: "50")]
+        state.nutrientEditor = .init(
+            definitions: LibraryTestFixtures.definitions, initial: food.nutrientsPer100g,
+        )
+        state.submitError = "Previous failure"
+        let requests = LockIsolated<[CustomFoodWriteRequest]>([])
+        let store = TestStore(initialState: state) {
+            FoodEditor()
+        } withDependencies: {
+            $0.uuid = .incrementing
+            $0.customFoodEditorClient.update = { _, id, request in
+                requests.withValue { $0.append(request) }
+                return id
+            }
+        }
+        await store.send(.servingUpdated(id: "row-1", unit: nil, gramsPerUnit: "50,125")) {
+            $0.servings[0].gramsPerUnit = "50,12"
+            $0.isDirty = true
+            $0.submitError = nil
+        }
+        XCTAssertTrue(store.state.hasUnsavedChanges)
+        await submit(store, requestID: UUID(0))
+        let request = try XCTUnwrap(requests.value.last)
+        let grams = try XCTUnwrap(Decimal(string: "50.12", locale: Locale(identifier: "en_US_POSIX")))
+        XCTAssertEqual(request.servings.map(\.gramsPerUnit), [grams])
+    }
+
+    func testRejectedAndTruncatedServingEditsDoNotDirtyOrChangeLoadedState() async {
+        let food = Self.food(servings: [.init(unit: "portion", gramsPerUnit: "50.12")])
+        let store = makeStore(food: food)
+        await load(store, food: food)
+        let loaded = store.state
+        let id = store.state.servings[0].id
+        for grams in ["abc", "1.2.3", "-1", "50.123"] {
+            await store.send(.servingUpdated(id: id, unit: nil, gramsPerUnit: grams))
+        }
+        XCTAssertEqual(store.state, loaded)
+        XCTAssertEqual(store.state.servings.map(\.gramsPerUnit), ["50.12"])
+        XCTAssertFalse(store.state.isDirty)
+        XCTAssertFalse(store.state.isLeaveGuarded)
+    }
+
+    func testTrailingSeparatorServingInputSavesAsWholeNumber() async throws {
+        let store = makeStore()
+        let requests = LockIsolated<[CustomFoodWriteRequest]>([])
+        store.dependencies.customFoodEditorClient.update = { _, id, request in
+            requests.withValue { $0.append(request) }
+            return id
+        }
+        await load(store)
+        let id = try XCTUnwrap(store.state.servings.first).id
+        await store.send(.servingUpdated(id: id, unit: nil, gramsPerUnit: "1.")) {
+            $0.servings[0].gramsPerUnit = "1."
+            $0.isDirty = true
+        }
+        await submit(store, requestID: UUID(2))
+        let request = try XCTUnwrap(requests.value.first)
+        XCTAssertEqual(request.servings.map(\.gramsPerUnit), [Decimal(1)])
     }
 
     private var edits: [FoodEditor.Action] {
