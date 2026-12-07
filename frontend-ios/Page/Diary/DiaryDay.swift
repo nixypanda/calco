@@ -1453,6 +1453,7 @@ public extension DiaryDay {
                     .accessibilityIdentifier("diary.log.delete.\(log.id)")
                 }
             }
+            .contentShape(.contextMenuPreview, Rectangle())
             .contextMenu {
                 if canActOnRow(log) {
                     Button {
