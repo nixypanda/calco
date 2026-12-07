@@ -36,6 +36,22 @@ Use [Native Design](../docs/ios-design.md) for UI conventions and the
 - Run `python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py'`.
 - Build for iOS Simulator, then run the retained native unit suite.
   See `README.md` for Xcode commands and the audited package-macro policy.
+- Run only focused UI journeys relevant to the change. Never run the full
+  native UI suite, including for final acceptance or milestone checks.
+  This overrides full-suite instructions in the README, QA runbook and plans.
+- Every UI invocation must select individual methods with `--only-testing`
+  (or `-only-testing:` for direct `xcodebuild`). Do not select an entire target
+  or class, enumerate all journeys, or run an unfiltered `CalCo-E2E` test action.
+  Repeat selectors for multiple relevant journeys.
+- Use one relevant simulator by default. Run selected journeys on both device
+  families only when phone and tablet coverage is needed for the change.
+  Example:
+
+  ```bash
+  just test-frontend-ios-ui ios:mini \
+    --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testDiaryUndoFailureOffersRetryAndDoesNotAutoRetry
+  ```
+
 - Preserve UI accessibility identifiers, localization keys and API contracts
   during structural refactors.
 - Record acceptance against the revision tested; don't carry historical pass
