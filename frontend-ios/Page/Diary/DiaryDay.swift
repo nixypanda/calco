@@ -1300,6 +1300,7 @@ public extension DiaryDay {
                 }
             } else {
                 Section {
+                    unslottedSectionHeader(section)
                     if section.logs.isEmpty {
                         emptySlotRow(section)
                     } else {
@@ -1307,8 +1308,6 @@ public extension DiaryDay {
                             logRow(log)
                         }
                     }
-                } header: {
-                    unslottedSectionHeader(section)
                 }
             }
         }
@@ -1378,18 +1377,9 @@ public extension DiaryDay {
             }
         }
 
-        @ViewBuilder
         private func unslottedSectionHeader(_ section: DiarySection) -> some View {
-            let corner = UnevenRoundedRectangle(
-                topLeadingRadius: 16,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0,
-                topTrailingRadius: 16,
-                style: .continuous,
-            )
-            // Section headers add the grouped inset on top of listRowInsets;
-            // zero horizontal insets keep the banner flush with the card body.
-            let headerInsets = EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+            // The header is the first row of its section, so the inset-grouped
+            // List masks its top corners with the same radius as meal hero rows.
             HStack {
                 Text(String(localized: "diary.unslotted"))
                     .font(.headline)
@@ -1401,9 +1391,11 @@ public extension DiaryDay {
                     .monospacedDigit()
             }
             .padding(16)
-            .background(briefSurfaceFill)
-            .clipShape(corner)
-            .listRowInsets(headerInsets)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(briefSurfaceFill)
+            .listRowSeparator(.hidden)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
         }
 
         private func logRow(_ log: DiaryLog) -> some View {
