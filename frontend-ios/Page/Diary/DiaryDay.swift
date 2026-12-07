@@ -1344,7 +1344,12 @@ public extension DiaryDay {
         }
 
         private var placeholderMacros: String {
-            String(format: String(localized: "diary.section.macros"), "0", "0", "0")
+            switch diary.macroMode {
+            case .grams:
+                String(format: String(localized: "diary.section.macros"), "0", "0", "0")
+            case .percent:
+                String(format: String(localized: "diary.section.macros.percent"), "0%", "0%", "0%")
+            }
         }
 
         @ViewBuilder
@@ -1573,7 +1578,11 @@ public extension DiaryDay {
         }
 
         private func sectionMacros(_ section: DiarySection) -> String? {
-            DiarySectionMacros.line(for: section.logs)
+            DiarySectionMacros.line(
+                for: section.logs,
+                mode: diary.macroMode,
+                goal: visibleDay?.goal,
+            )
         }
 
         private func caloriesText(_ value: Double) -> String {

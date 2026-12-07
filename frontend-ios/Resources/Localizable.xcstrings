@@ -1651,6 +1651,16 @@
         }
       }
     },
+    "diary.section.macros.percent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protein %@ · Carbs %@ · Fat %@"
+          }
+        }
+      }
+    },
     "diary.sessionExpired.title" : {
       "localizations" : {
         "en" : {

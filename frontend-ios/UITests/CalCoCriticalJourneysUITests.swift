@@ -100,6 +100,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         "Protein\u{00A0}\(protein)\u{00A0}g · Carbs\u{00A0}\(carbs)\u{00A0}g · Fat\u{00A0}\(fat)\u{00A0}g"
     }
 
+    private func heroMacroPercentLabel(protein: String, carbs: String, fat: String) -> String {
+        "Protein\u{00A0}\(protein) · Carbs\u{00A0}\(carbs) · Fat\u{00A0}\(fat)"
+    }
+
     /// Visual QA must never capture the password form, the Save Password prompt, or the API-key secret.
     private func captureVisual(_ name: String) {
         guard ProcessInfo.processInfo.environment["CALCO_VISUAL_QA"] == "1" else { return }
@@ -915,6 +919,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) { self.assertMacroModePercent() },
             "Macro mode did not switch to Percent.",
+        )
+        let expectedBreakfastPercent = heroMacroPercentLabel(protein: "1%", carbs: "16%", fat: "1%")
+        XCTAssertTrue(
+            CalCoE2E.waitUntil(timeout: Timeout.short) {
+                self.app.staticTexts["diary.section.macros.breakfast"].label == expectedBreakfastPercent
+            },
+            "The Breakfast macro line did not switch to section percentages.",
         )
 
         let baselineState = try fixtureState()

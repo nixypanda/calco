@@ -67,7 +67,11 @@ struct AdaptiveLabeledRow<Horizontal: View, Vertical: View>: View {
 }
 
 enum DiarySectionMacros {
-    static func line(for logs: [DiaryLog]) -> String? {
+    static func line(
+        for logs: [DiaryLog],
+        mode: DiaryMacroDisplayMode = .grams,
+        goal: DiaryGoalTargets? = nil,
+    ) -> String? {
         guard !logs.isEmpty else { return nil }
         let protein = logs.reduce(0) { $0 + $1.proteinG }
         let carbs = logs.reduce(0) { $0 + $1.carbsG }
@@ -75,10 +79,21 @@ enum DiarySectionMacros {
         guard [protein, carbs, fat].allSatisfy(\.isFinite) else { return nil }
         let rounded = [protein, carbs, fat].map { $0.rounded() }
         guard rounded.contains(where: { $0 != 0 }) else { return nil }
-        return String(
-            format: String(localized: "diary.section.macros"),
-            grams(protein), grams(carbs), grams(fat),
-        )
+
+        switch mode {
+        case .grams:
+            return String(
+                format: String(localized: "diary.section.macros"),
+                grams(protein), grams(carbs), grams(fat),
+            )
+        case .percent:
+            return String(
+                format: String(localized: "diary.section.macros.percent"),
+                percent(protein, target: goal?.proteinTargetG),
+                percent(carbs, target: goal?.carbsTargetG),
+                percent(fat, target: goal?.fatTargetG),
+            )
+        }
     }
 
     private static func grams(_ value: Double) -> String {
@@ -87,6 +102,13 @@ enum DiarySectionMacros {
             return Int64(rounded).formatted(.number)
         }
         return String(format: "%.0f", rounded)
+    }
+
+    private static func percent(_ value: Double, target: Double?) -> String {
+        DiaryMacroDisplay.text(
+            for: DiaryGoalProgress(current: value, target: target ?? 0),
+            mode: .percent,
+        )
     }
 }
 
