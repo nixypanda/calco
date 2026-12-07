@@ -575,12 +575,19 @@ public extension Library {
                         Button {
                             store.send(.openDetail(id: food.id))
                         } label: {
-                            VStack(alignment: .leading) {
-                                Text(food.name)
-                                    .foregroundStyle(.primary)
-                                if let brand = food.brand, !brand.isEmpty {
-                                    Text(brand).font(.caption).foregroundStyle(.secondary)
+                            HStack(alignment: .center, spacing: 8) {
+                                VStack(alignment: .leading) {
+                                    Text(food.name)
+                                        .foregroundStyle(.primary)
+                                    if let brand = food.brand, !brand.isEmpty {
+                                        Text(brand).font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
                             }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())

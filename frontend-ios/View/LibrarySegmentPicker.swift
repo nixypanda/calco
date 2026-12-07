@@ -15,5 +15,6 @@ struct LibrarySegmentPicker: View {
         }
         .pickerStyle(.segmented)
         .accessibilityIdentifier("library.segment")
+        .padding(.top, 8)
     }
 }
