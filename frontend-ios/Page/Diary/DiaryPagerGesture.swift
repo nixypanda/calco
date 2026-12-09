@@ -173,6 +173,9 @@ struct DiaryPagerGesture: UIGestureRecognizerRepresentable {
             let velocity = pan.velocity(in: pan.view)
             // Claim only horizontal-dominant drags; vertical scrolls and pulls
             // belong to the List. Same ratio as the pager model's axis lock.
+            // Deliberately do not require the 12 pt lock distance here: UIKit
+            // asks once, so refusing could kill paging for the whole touch. A
+            // sub-12 pt horizontal wobble on a tap is treated like a scroll.
             let ratio = DiaryPagerModel.lockRatio
             let translationHorizontal = abs(translation.x) >= ratio * abs(translation.y)
             let velocityHorizontal = abs(velocity.x) >= ratio * abs(velocity.y)

@@ -2488,8 +2488,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // but keep the touch starting on the row and inside the app frame.
         let travel = app.frame.maxX - 1 - startX
         let endX = startX + travel
-        print("G6 rightward row drag start=(\(startX), \(rowFrame.midY)) "
-            + "end=(\(endX), \(rowFrame.midY)) travel=\(travel)")
         XCTAssertTrue(app.frame.contains(CGPoint(x: startX, y: rowFrame.midY)))
         XCTAssertTrue(app.frame.contains(CGPoint(x: endX, y: rowFrame.midY)))
         XCTAssertGreaterThanOrEqual(travel, 0.6 * app.frame.width - 0.5,
@@ -2576,6 +2574,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                         .waitForExistence(timeout: Timeout.normal))
                 }
 
+                // The trip can leave the list at another offset; bring the row
+                // back before querying its cell.
+                XCTAssertNotNil(scrollToElement(
+                    "diary.log.hist-log-001", marker: "diary.list", direction: .upward,
+                ), "The history row could not be revealed after the \(trip.rawValue) trip.")
                 // Baseline after the trip and after any read it started settles:
                 // the trip itself cannot confuse the counters.
                 XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
@@ -2650,9 +2653,26 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(revealDiaryTopControl(Identifier.calories))
 
         func assertNoScreen(_ name: String) {
-            XCTAssertFalse(picker.exists, "\(name): the date picker was presented.")
-            XCTAssertFalse(search.exists, "\(name): the food search screen was presented.")
-            XCTAssertFalse(review.exists, "\(name): the latest-review sheet was presented.")
+            // Observe the whole window: a screen that appears shortly after the
+            // drag must not slip through a single check.
+            var presented: String?
+            let deadline = Date().addingTimeInterval(1)
+            repeat {
+                if picker.exists {
+                    presented = "date picker"
+                }
+                if search.exists {
+                    presented = "food search"
+                }
+                if review.exists {
+                    presented = "latest-review sheet"
+                }
+                if presented != nil {
+                    break
+                }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            } while Date() < deadline
+            XCTAssertNil(presented, "\(name): \(presented ?? "") was presented.")
         }
 
         func dismissScreens() {
@@ -2675,7 +2695,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             }
         }
 
-        func runCase(_ name: String, from origin: XCUIElement, fast: Bool = false) throws {
+        func runCase(
+            _ name: String,
+            from origin: XCUIElement,
+            fast: Bool = false,
+            direction: PageDirection = .previous,
+        ) throws {
             try XCTContext.runActivity(named: name) { _ in
                 XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
                     $0.logsGetInFlight == 0
@@ -2683,35 +2708,60 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 let baseline = try fixtureState()
                 let before = app.descendants(matching: .any)[Identifier.calendar].label
                 XCTAssertFalse(before.isEmpty, "\(name): the starting calendar label is empty.")
+                XCTAssertTrue(origin.exists, "\(name): the drag origin does not exist.")
                 let originFrame = origin.frame
-                let startX = originFrame.minX + 0.15 * originFrame.width
+                XCTAssertTrue(app.frame.intersects(originFrame),
+                              "\(name): the drag origin is off screen: \(originFrame).")
+                let startFraction: CGFloat = direction == .previous ? 0.15 : 0.85
+                let startX = originFrame.minX + startFraction * originFrame.width
                 // Keep the whole drag on screen for narrow origins (the date title).
-                let distance = min(0.6 * app.frame.width, app.frame.maxX - 1 - startX)
-                XCTAssertGreaterThanOrEqual(distance, 131.25,
+                let edge = direction == .previous
+                    ? app.frame.maxX - 1 - startX
+                    : startX - app.frame.minX - 1
+                let distance = min(0.6 * app.frame.width, edge)
+                // A fast release can commit on the velocity branch, whose
+                // minimum is 8% of the width; a slow drag must reach the
+                // distance threshold.
+                let minimumDistance: CGFloat = fast ? 0.08 * app.frame.width : 131.25
+                XCTAssertGreaterThanOrEqual(distance, minimumDistance,
                                             "\(name): the clamped drag is below commit distance.")
+                XCTAssertTrue(app.frame.contains(CGPoint(x: startX, y: originFrame.midY)),
+                              "\(name): the drag start is outside the app frame.")
 
-                if fast {
-                    let start = origin.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+                if fast, direction == .next {
+                    // The Previous button sits at the left edge, so a nextward
+                    // drag has almost no runway; a fast fling still commits on
+                    // velocity. Activating the button would go BACK a day, so
+                    // landing on Today proves the pager won.
+                    origin.swipeLeft(velocity: .fast)
+                } else if fast {
+                    let start = origin.coordinate(withNormalizedOffset: CGVector(dx: startFraction, dy: 0.5))
                     let end = start.withOffset(CGVector(dx: distance, dy: 0))
                     start.press(forDuration: 0.05, thenDragTo: end)
                 } else {
                     XCTAssertTrue(dragDiaryPage(
-                        from: origin, direction: .previous, distance: distance,
+                        from: origin, direction: direction, distance: distance,
                     ), "\(name): the drag could not be synthesised.")
                 }
 
                 assertNoScreen(name)
                 dismissScreens()
+                // Wait for the authoritative read before trusting the label.
+                XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
+                    $0.logsGetAttempts == (baseline.logsGetAttempts ?? -1) + 1
+                        && $0.logsGetCommits == (baseline.logsGetCommits ?? -1) + 1
+                        && $0.logsGetInFlight == 0
+                }, "\(name): expected exactly one logs GET; before=\(before) "
+                    + "now=\(app.descendants(matching: .any)[Identifier.calendar].label).")
                 let calendar = app.descendants(matching: .any)[Identifier.calendar]
                 XCTAssertTrue(calendar.waitForExistence(timeout: Timeout.normal),
                               "\(name): the diary did not return.")
                 let after = calendar.label
                 XCTAssertNotEqual(after, before, "\(name): the day did not change.")
-                XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
-                    $0.logsGetAttempts == (baseline.logsGetAttempts ?? -1) + 1
-                        && $0.logsGetCommits == (baseline.logsGetCommits ?? -1) + 1
-                        && $0.logsGetInFlight == 0
-                }, "\(name): expected exactly one logs GET.")
+                if direction == .next {
+                    XCTAssertTrue(isTodaySelected(),
+                                  "\(name): the nextward drag did not page forward to Today.")
+                }
 
                 // Return to the starting day so the next case begins clean.
                 for _ in 0 ..< 3 where !isTodaySelected() {
@@ -2745,6 +2795,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(tap(Identifier.previousDay))
         XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
         let previous = app.descendants(matching: .any)[Identifier.previousDay]
+        // Toward NEXT: activating the Previous button would go back a day, so a
+        // page change proves the drag won rather than the button.
         try runCase("Previous button origin", from: previous)
     }
 
@@ -2763,8 +2815,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         ))
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, todayLabel)
         XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
-        XCTAssertFalse(app.descendants(matching: .any)["diary.preview.prev"].exists)
-        XCTAssertFalse(app.descendants(matching: .any)["diary.preview.next"].exists)
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            !self.app.descendants(matching: .any)["diary.preview.prev"].exists
+                && !self.app.descendants(matching: .any)["diary.preview.next"].exists
+        }, "A sub-threshold drag left a preview behind.")
 
         // Forward drag on Today: the inert direction.
         let summaryFrame = summary.frame
@@ -2773,8 +2827,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         let forwardTravel = 0.6 * app.frame.width
         let forwardEnd = CGPoint(x: forwardStart.x - forwardTravel, y: forwardStart.y)
-        print("G7 forward drag start=(\(forwardStart.x), \(forwardStart.y)) "
-            + "end=(\(forwardEnd.x), \(forwardEnd.y)) travel=\(forwardTravel)")
         XCTAssertTrue(app.frame.contains(forwardStart))
         XCTAssertTrue(app.frame.contains(forwardEnd))
         XCTAssertTrue(dragDiaryPage(
@@ -2782,7 +2834,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         ))
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, todayLabel)
         XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
-        XCTAssertFalse(app.descendants(matching: .any)["diary.preview.next"].exists)
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            !self.app.descendants(matching: .any)["diary.preview.next"].exists
+        }, "The Today-forward drag left a next preview behind.")
 
         XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1) {
             (try? self.fixtureState().logsGetAttempts) != baseline.logsGetAttempts
@@ -3822,13 +3876,22 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTFail("Cannot synthesise a drag from \(element) with an empty frame.")
             return false
         }
+        guard element.isHittable || app.frame.intersects(frame) else {
+            XCTFail("The drag origin \(element) is neither hittable nor on screen: \(frame).")
+            return false
+        }
         // M1: start at the edge the finger travels away from, so a `.next`
         // drag crosses the page instead of leaving the screen immediately.
         let startFraction: CGFloat = direction == .previous ? 0.15 : 0.85
         let start = element.coordinate(withNormalizedOffset: CGVector(dx: startFraction, dy: 0.5))
         let travel = direction == .previous ? distance : -distance
         let end = start.withOffset(CGVector(dx: travel, dy: 0))
-        let endPoint = CGPoint(x: start.screenPoint.x + travel, y: start.screenPoint.y)
+        let startPoint = start.screenPoint
+        let endPoint = CGPoint(x: startPoint.x + travel, y: startPoint.y)
+        XCTAssertTrue(
+            app.frame.contains(startPoint),
+            "The drag start \(startPoint) leaves the app frame \(app.frame).",
+        )
         XCTAssertTrue(
             app.frame.contains(endPoint),
             "The drag end \(endPoint) leaves the app frame \(app.frame).",

@@ -195,14 +195,6 @@ final class DiaryDayPageModelTests: XCTestCase {
         )
     }
 
-    /// B12
-    func testBuildB12LogIdentifierIsLiveOnly() {
-        let live = DiaryDayPageModel.build(date: history, mode: .live, day: day, placeholderSlots: [])
-        let preview = DiaryDayPageModel.build(date: history, mode: .preview, day: day, placeholderSlots: [])
-        XCTAssertEqual(live.logIdentifier(for: "log-a"), "diary.log.log-a")
-        XCTAssertNil(preview.logIdentifier(for: "log-a"))
-    }
-
     /// B13
     func testBuildB13GoalAndPrefsAreNotRewritten() {
         let model = DiaryDayPageModel.build(date: history, mode: .preview, day: day, placeholderSlots: [])

@@ -538,6 +538,11 @@ public extension DiaryDay {
             var isCommitting = false
             var isVerticalScrollDisabled = false
             var generation = 0
+            /// Reduce Motion: fade progress and which preview is fading in.
+            var progress: CGFloat = 0
+            var incomingDirection: PreviewDirection?
+            var commitHapticTrigger = 0
+            var todayClampTrigger = 0
         }
 
         private let store: StoreOf<DiaryDay>
@@ -546,6 +551,7 @@ public extension DiaryDay {
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
         @Environment(\.scenePhase) private var scenePhase
+        @Environment(\.layoutDirection) private var layoutDirection
 
         @SwiftUI.State private var isDatePickerPresented = false
         @SwiftUI.State private var pager = PagerState()
@@ -576,6 +582,16 @@ public extension DiaryDay {
         private func briefNumber(_ value: Double) -> String {
             guard value.isFinite else { return DiaryValueFormat.amount(value) }
             return Int64(value.rounded()).formatted(.number)
+        }
+
+        private func spokenDate(_ page: PageContext) -> String {
+            if page.date == page.today {
+                return String(localized: "diary.today")
+            }
+            if let date = DiaryDateConversion.date(from: page.date) {
+                return date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())
+            }
+            return page.date.formatted
         }
 
         private func compactDateTitle(_ page: PageContext) -> String {
@@ -890,6 +906,39 @@ public extension DiaryDay {
             scenePhase == .active && isPageablePhase && !diary.isSessionExpired && !pager.isCommitting
         }
 
+        private var layoutSign: CGFloat {
+            layoutDirection == .rightToLeft ? -1 : 1
+        }
+
+        /// Logical pager offset rendered on screen (mirrored in RTL).
+        private var pagerDisplayOffset: CGFloat {
+            DiaryPagerModel.displayOffset(pager.offset, isRightToLeft: layoutDirection == .rightToLeft)
+        }
+
+        private var previousPageOffset: CGFloat {
+            pagerDisplayOffset - layoutSign * pager.width
+        }
+
+        private var nextPageOffset: CGFloat {
+            pagerDisplayOffset + layoutSign * pager.width
+        }
+
+        private func incomingDirection(for translationX: CGFloat) -> PreviewDirection? {
+            if translationX > 0 {
+                return pager.previewPrevious == nil ? nil : .previous
+            }
+            if translationX < 0 {
+                return pager.previewNext == nil ? nil : .next
+            }
+            return nil
+        }
+
+        /// Reduce Motion keeps the outgoing page in place and dims it only
+        /// while an incoming preview is actually fading in.
+        private var reduceMotionDim: CGFloat {
+            pager.incomingDirection == nil ? 1 : 1 - 0.4 * pager.progress
+        }
+
         private func shouldReceivePagerTouch(_ touch: UITouch) -> Bool {
             guard canStartPaging(), !isDatePickerPresented, latest.review == nil else { return false }
             if UIAccessibility.isVoiceOverRunning {
@@ -905,12 +954,14 @@ public extension DiaryDay {
             velocity: CGPoint,
             width: CGFloat,
         ) -> DiaryPagerModel.Input {
+            // Layout direction is applied here, once, on the way into the
+            // model; every rendered offset goes through displayOffset.
             DiaryPagerModel.Input(
-                dx: translation.x,
-                dy: translation.y,
-                velocityX: velocity.x,
+                deltaX: translation.x * layoutSign,
+                deltaY: translation.y,
+                velocityX: velocity.x * layoutSign,
                 // BRIEF C2: UIKit has no predicted end translation.
-                predictedDx: translation.x + 0.1 * velocity.x,
+                predictedDx: (translation.x + 0.1 * velocity.x) * layoutSign,
                 width: width,
                 isToday: (pager.originDate ?? diary.selectedDate) >= diary.today,
             )
@@ -942,6 +993,8 @@ public extension DiaryDay {
             pager.scrollProxy = proxy
             pager.width = width
             pager.offset = 0
+            pager.progress = 0
+            pager.incomingDirection = nil
             pager.previewPrevious = nil
             pager.previewNext = nil
             pager.isActive = true
@@ -955,10 +1008,15 @@ public extension DiaryDay {
                 velocity: velocity,
                 width: width,
             ))
+            if tracking.todayLimitClamped {
+                pager.todayClampTrigger += 1
+            }
             switch tracking.axisLock {
             case .undecided, .vertical:
                 // A vertically locked gesture never moves the page.
                 pager.offset = 0
+                pager.progress = 0
+                pager.incomingDirection = nil
             case .horizontal:
                 if pager.previewPrevious == nil {
                     guard store.diary.selectedDate == origin else {
@@ -973,7 +1031,14 @@ public extension DiaryDay {
                     // Freeze vertical scrolling only once the axis is horizontal.
                     pager.isVerticalScrollDisabled = true
                 }
-                pager.offset = tracking.offset
+                if reduceMotion {
+                    // No horizontal translation: the incoming page fades in.
+                    pager.offset = 0
+                    pager.progress = tracking.pagingProgress
+                    pager.incomingDirection = incomingDirection(for: translation.x * layoutSign)
+                } else {
+                    pager.offset = tracking.offset
+                }
             }
         }
 
@@ -1012,13 +1077,24 @@ public extension DiaryDay {
             pager.commitOrigin = origin
             pager.commitTarget = target
             pager.isVerticalScrollDisabled = true
+            pager.commitHapticTrigger += 1
             let destination = direction == .previous ? pager.width : -pager.width
             let generation = pager.generation
-            withAnimation(.easeOut(duration: 0.24)) {
-                pager.offset = destination
-            } completion: {
-                guard pager.generation == generation else { return }
-                finishCommitPager()
+            if reduceMotion {
+                // Fade the incoming page to fully opaque, then swap.
+                withAnimation(.easeOut(duration: 0.2)) {
+                    pager.progress = 1
+                } completion: {
+                    guard pager.generation == generation else { return }
+                    finishCommitPager()
+                }
+            } else {
+                withAnimation(.easeOut(duration: 0.24)) {
+                    pager.offset = destination
+                } completion: {
+                    guard pager.generation == generation else { return }
+                    finishCommitPager()
+                }
             }
         }
 
@@ -1034,6 +1110,8 @@ public extension DiaryDay {
                 pager.isActive = false
                 pager.isCommitting = false
                 pager.offset = 0
+                pager.progress = 0
+                pager.incomingDirection = nil
                 pager.previewPrevious = nil
                 pager.previewNext = nil
                 pager.isVerticalScrollDisabled = false
@@ -1052,16 +1130,29 @@ public extension DiaryDay {
             pager.isActive = false
             pager.isVerticalScrollDisabled = false
             pager.originDate = nil
+            pager.offset = 0
             let generation = pager.generation
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
-                pager.offset = 0
-            } completion: {
-                // Keep the preview under the spring-back; a new drag bumps the
-                // generation and must not be clobbered by this completion.
+            let clearPreviews = {
                 guard pager.generation == generation, !pager.isActive else { return }
                 pager.previewPrevious = nil
                 pager.previewNext = nil
+                pager.incomingDirection = nil
                 pager.scrollProxy = nil
+            }
+            if reduceMotion {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    pager.progress = 0
+                } completion: {
+                    clearPreviews()
+                }
+            } else {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
+                    pager.offset = 0
+                } completion: {
+                    // Keep the preview under the spring-back; a new drag bumps the
+                    // generation and must not be clobbered by this completion.
+                    clearPreviews()
+                }
             }
         }
 
@@ -1072,6 +1163,8 @@ public extension DiaryDay {
             pager.isActive = false
             pager.isCommitting = false
             pager.offset = 0
+            pager.progress = 0
+            pager.incomingDirection = nil
             pager.previewPrevious = nil
             pager.previewNext = nil
             pager.isVerticalScrollDisabled = false
@@ -1094,7 +1187,8 @@ public extension DiaryDay {
                     pageList(livePage(showsPlaceholder: showsPlaceholder))
                         .accessibilityIdentifier(showsPlaceholder ? "diary.loading" : "diary.list")
                         .scrollDisabled(pager.isVerticalScrollDisabled)
-                        .offset(x: pager.offset)
+                        .offset(x: reduceMotion ? 0 : pagerDisplayOffset)
+                        .opacity(reduceMotion ? reduceMotionDim : 1)
                         .refreshable {
                             let pullID = UUID()
                             defer {
@@ -1135,15 +1229,26 @@ public extension DiaryDay {
                                 didFinishScrolling()
                             }
                         }
-                    if let previous = pager.previewPrevious {
-                        previewPageView(previous, direction: .previous)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .offset(x: pager.offset - pager.width)
-                    }
-                    if let next = pager.previewNext {
-                        previewPageView(next, direction: .next)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .offset(x: pager.offset + pager.width)
+                    if reduceMotion {
+                        if let direction = pager.incomingDirection,
+                           let incoming = direction == .previous ? pager.previewPrevious : pager.previewNext
+                        {
+                            // Stacked at offset 0 and faded in; nothing translates.
+                            previewPageView(incoming, direction: direction)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .opacity(pager.progress)
+                        }
+                    } else {
+                        if let previous = pager.previewPrevious {
+                            previewPageView(previous, direction: .previous)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .offset(x: previousPageOffset)
+                        }
+                        if let next = pager.previewNext {
+                            previewPageView(next, direction: .next)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .offset(x: nextPageOffset)
+                        }
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { geometry in
@@ -1173,6 +1278,9 @@ public extension DiaryDay {
                         resetPager(cancelRecognizer: true)
                     }
                 }
+                .onChange(of: reduceMotion) { _, _ in
+                    resetPager(cancelRecognizer: true)
+                }
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase != .active {
                         resetPager(cancelRecognizer: true)
@@ -1191,6 +1299,8 @@ public extension DiaryDay {
                 .onDisappear {
                     resetPager(cancelRecognizer: true)
                 }
+                .sensoryFeedback(.impact(weight: .light), trigger: pager.commitHapticTrigger)
+                .sensoryFeedback(.impact(flexibility: .rigid), trigger: pager.todayClampTrigger)
             }
         }
 
@@ -1372,6 +1482,18 @@ public extension DiaryDay {
             .animation(valueTransition, value: page.isChangingDate)
             .disabled(diary.isSessionExpired)
             .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.calendar"))
+            .accessibilityValue(spokenDate(page))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment:
+                    // `nextDay` is a no-op at Today.
+                    store.send(.diary(.nextDay))
+                case .decrement:
+                    store.send(.diary(.previousDay))
+                @unknown default:
+                    break
+                }
+            }
         }
 
         private func previousButton(_ page: PageContext) -> some View {

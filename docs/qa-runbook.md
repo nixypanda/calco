@@ -78,9 +78,15 @@ is unavailable. Never modify the seed admin or normal test user for this flow.
   keeps the historical date and offers Undo that deletes only the copy.
   Copy is hidden on Today and ad-hoc rows; busy rows have no actions.
   Check meal and unslotted rows too; no Move menu with no eligible destination.
-- Swipe the date header to change day; row and full swipes never change it.
-  Hold the fixture read: the fixed date header stays above `diary.skeleton`,
-  with one Loading label and no stale summary, rows or actions.
+- Swipe horizontally anywhere except a log row to change day; row and full
+  swipes never change it. A swipe that starts on Add Food, Log latest, the date
+  title or Previous must page without activating that button. A forward swipe
+  at Today rubber-bands and snaps back; with Reduce Motion on nothing moves
+  and the incoming page fades in place instead of sliding. Day paging is off
+  while VoiceOver runs; on the date button, swipe up/down adjusts the day and
+  double-tap opens the picker. Hold the fixture read: the date header stays
+  above `diary.skeleton`, with one Loading label and no stale summary, rows or
+  actions.
 - Check compact summary, macro toggle and Nutrition/More at normal and AX3
   sizes, light/dark, small iPhone and iPad portrait/landscape. Pushed editors
   and reports have no Diary toolbar or empty large-title gap. Check 44 pt

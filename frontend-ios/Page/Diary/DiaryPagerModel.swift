@@ -9,18 +9,16 @@ struct DiaryPagerModel: Equatable, Sendable {
     }
 
     enum Direction: Equatable, Sendable {
-        /// Toward earlier days: positive dx in LTR.
+        /// Toward earlier days: positive deltaX in LTR.
         case previous
-        /// Toward later days: negative dx in LTR.
+        /// Toward later days: negative deltaX in LTR.
         case next
     }
 
     /// Plain value inputs (BRIEF C2: UIKit pans have no predictedEndTranslation).
     struct Input: Equatable, Sendable {
-        // swiftlint:disable:next identifier_name
-        var dx: CGFloat
-        // swiftlint:disable:next identifier_name
-        var dy: CGFloat
+        var deltaX: CGFloat
+        var deltaY: CGFloat
         var velocityX: CGFloat
         var predictedDx: CGFloat
         var width: CGFloat
@@ -33,7 +31,7 @@ struct DiaryPagerModel: Equatable, Sendable {
         var axisLock: AxisLock
         /// One-shot: true on the first frame that reaches the Today rubber-band cap.
         var todayLimitClamped: Bool
-        /// Reduce Motion progress: min(1, abs(dx) / commitDistance).
+        /// Reduce Motion progress: min(1, abs(deltaX) / commitDistance).
         var pagingProgress: CGFloat
     }
 
@@ -73,15 +71,15 @@ struct DiaryPagerModel: Equatable, Sendable {
             return Tracking(offset: 0, axisLock: axisLock, todayLimitClamped: false, pagingProgress: 0)
         }
         if axisLock == .undecided {
-            axisLock = Self.lock(dx: input.dx, dy: input.dy)
+            axisLock = Self.lock(deltaX: input.deltaX, deltaY: input.deltaY)
         }
         let horizontal = axisLock == .horizontal
-        let offset = horizontal ? Self.offset(dx: input.dx, width: input.width, isToday: input.isToday) : 0
-        let progress = horizontal ? Self.pagingProgress(dx: input.dx, width: input.width) : 0
+        let offset = horizontal ? Self.offset(deltaX: input.deltaX, width: input.width, isToday: input.isToday) : 0
+        let progress = horizontal ? Self.pagingProgress(deltaX: input.deltaX, width: input.width) : 0
 
         var clamped = false
-        if horizontal, input.isToday, input.dx < 0, input.width > 0,
-           -input.dx >= input.width / 2, !todayLimitClamped
+        if horizontal, input.isToday, input.deltaX < 0, input.width > 0,
+           -input.deltaX >= input.width / 2, !todayLimitClamped
         {
             todayLimitClamped = true
             clamped = true
@@ -114,6 +112,13 @@ struct DiaryPagerModel: Equatable, Sendable {
         todayLimitClamped = false
     }
 
+    /// The logical offset (positive = previous in LTR) mapped to the screen.
+    /// Right-to-left mirrors every page offset, so this is the single place
+    /// layout direction is applied to the rendered position.
+    static func displayOffset(_ offset: CGFloat, isRightToLeft: Bool) -> CGFloat {
+        isRightToLeft ? -offset : offset
+    }
+
     static func commitDistance(width: CGFloat) -> CGFloat {
         min(commitFraction * width, commitCap)
     }
@@ -122,36 +127,33 @@ struct DiaryPagerModel: Equatable, Sendable {
         velocityMinFraction * width
     }
 
-    // swiftlint:disable:next identifier_name
-    static func offset(dx: CGFloat, width: CGFloat, isToday: Bool) -> CGFloat {
+    static func offset(deltaX: CGFloat, width: CGFloat, isToday: Bool) -> CGFloat {
         guard width > 0 else { return 0 }
-        if isToday, dx < 0 {
-            let excess = -dx
+        if isToday, deltaX < 0 {
+            let excess = -deltaX
             return -min(todayRubberFraction * excess, todayRubberCapFraction * width)
         }
-        return min(max(dx, -width), width)
+        return min(max(deltaX, -width), width)
     }
 
-    // swiftlint:disable:next identifier_name
-    static func pagingProgress(dx: CGFloat, width: CGFloat) -> CGFloat {
+    static func pagingProgress(deltaX: CGFloat, width: CGFloat) -> CGFloat {
         guard width > 0 else { return 0 }
-        return min(1, abs(dx) / commitDistance(width: width))
+        return min(1, abs(deltaX) / commitDistance(width: width))
     }
 
-    // swiftlint:disable:next identifier_name
-    static func lock(dx: CGFloat, dy: CGFloat) -> AxisLock {
-        guard max(abs(dx), abs(dy)) >= lockDistance else { return .undecided }
-        return abs(dx) >= lockRatio * abs(dy) ? .horizontal : .vertical
+    static func lock(deltaX: CGFloat, deltaY: CGFloat) -> AxisLock {
+        guard max(abs(deltaX), abs(deltaY)) >= lockDistance else { return .undecided }
+        return abs(deltaX) >= lockRatio * abs(deltaY) ? .horizontal : .vertical
     }
 
     static func commitDirection(_ input: Input) -> Direction? {
-        guard input.width > 0, input.dx != 0 else { return nil }
-        let sign: CGFloat = input.dx > 0 ? 1 : -1
+        guard input.width > 0, input.deltaX != 0 else { return nil }
+        let sign: CGFloat = input.deltaX > 0 ? 1 : -1
         let threshold = commitDistance(width: input.width)
-        let byDistance = abs(input.dx) >= threshold
+        let byDistance = abs(input.deltaX) >= threshold
         let byPrediction = abs(input.predictedDx) >= threshold && input.predictedDx * sign > 0
         let byVelocity = abs(input.velocityX) >= velocityThreshold
-            && abs(input.dx) >= velocityMinDistance(width: input.width)
+            && abs(input.deltaX) >= velocityMinDistance(width: input.width)
             && input.velocityX * sign > 0
         guard byDistance || byPrediction || byVelocity else { return nil }
         return sign > 0 ? .previous : .next

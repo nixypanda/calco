@@ -55,9 +55,4 @@ struct DiaryDayPageModel: Equatable, Sendable {
             sections: sections,
         )
     }
-
-    /// nil for preview rows, so a preview can never emit a diary.* row id.
-    func logIdentifier(for logID: String) -> String? {
-        mode == .live ? "diary.log.\(logID)" : nil
-    }
 }

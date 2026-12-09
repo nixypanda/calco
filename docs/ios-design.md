@@ -68,8 +68,14 @@ Selection controls (`Picker`, chips) are not buttons.
   not just the selected food.
 - Use a native `List` for meal sections. Keep Nutrition and More (Edit goals,
   Manage meal slots) in the root toolbar only. Tap the compact summary macros
-  to switch grams/percent. Day swipes belong to the date header, not the rows;
-  keep that header fixed while the single accessible skeleton loads.
+  to switch grams/percent. A horizontal day swipe may start anywhere on the
+  page except a log row: the whole page, including its date header, moves while
+  the toolbar and tab bar stay fixed. Vertical scrolling and pull-to-refresh
+  keep working, and Reduce Motion fades the incoming page instead of sliding
+  it. A forward swipe at Today rubber-bands and snaps back; with Reduce Motion
+  nothing moves. Day paging is off while VoiceOver runs. The date button is
+  adjustable (swipe up/down for next/previous day) and double-tap opens the
+  picker. Keep the single accessible skeleton while a day loads.
 - Rows tap to edit, swipe/full swipe to Delete, and offer Edit, Move to,
   Copy to Today and Delete in a context menu where eligible. Deferred Delete
   offers local Undo; Copy Undo removes the copy. Keep feedback above the tab
