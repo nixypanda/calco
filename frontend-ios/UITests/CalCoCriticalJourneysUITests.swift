@@ -2413,6 +2413,508 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(settled.logDeleteAttempts, cached.logDeleteAttempts)
     }
 
+    func testDiaryDaySwipeFromSummaryCommitsOnceAndFetchesOnce() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        XCTAssertTrue(isTodaySelected())
+
+        let baseline = try fixtureState()
+        let summary = app.descendants(matching: .any)[Identifier.calories]
+        XCTAssertTrue(summary.waitForExistence(timeout: Timeout.normal))
+
+        // This drag is the proof that `dragDiaryPage` really moves the page:
+        // it must land on the historical day, not silently do nothing.
+        XCTAssertTrue(dragDiaryPage(
+            from: summary, direction: .previous, distance: 0.6 * app.frame.width,
+        ))
+        XCTAssertTrue(try waitForSummaryAndCommit(
+            logged: 800, remaining: 1200, goal: 2000,
+            baselineCommits: XCTUnwrap(baseline.logsGetCommits),
+        ), "The summary drag did not page to the historical day.")
+
+        let settled = try fixtureState()
+        XCTAssertEqual(settled.logsGetAttempts, (baseline.logsGetAttempts ?? -1) + 1,
+                       "One drag must issue exactly one logs GET.")
+        XCTAssertEqual(settled.logsGetCommits, (baseline.logsGetCommits ?? -1) + 1,
+                       "One drag must commit exactly once.")
+        XCTAssertEqual(settled.logsGetInFlight, 0)
+        XCTAssertFalse(isTodaySelected())
+
+        // One gesture = one day: no second read arrives afterwards.
+        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1) {
+            (try? self.fixtureState().logsGetAttempts) != settled.logsGetAttempts
+        }, "A single drag issued a second logs GET.")
+    }
+
+    func testDiaryDaySwipeFromLogRowKeepsDayAndRevealsDelete() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        XCTAssertTrue(tap(Identifier.previousDay))
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calories))
+
+        let baseline = try fixtureState()
+        let dateLabel = app.descendants(matching: .any)[Identifier.calendar].label
+        let row = try XCTUnwrap(scrollToElement(
+            "diary.log.hist-log-001", marker: "diary.list", direction: .upward,
+        ))
+        XCTAssertTrue(row.isHittable)
+        let cell = app.cells.containing(.button, identifier: "diary.log.hist-log-001").firstMatch
+        XCTAssertTrue(cell.exists)
+        cell.swipeLeft()
+        let delete = app.buttons["diary.log.delete.hist-log-001"]
+        XCTAssertTrue(delete.waitForExistence(timeout: Timeout.normal) && delete.isHittable,
+                      "The row swipe did not reveal its Delete action.")
+        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1) {
+            (try? self.fixtureState().logsGetAttempts) != baseline.logsGetAttempts
+        }, "The row swipe issued a logs GET.")
+        let afterLeft = try fixtureState()
+        XCTAssertEqual(afterLeft.logsGetCommits, baseline.logsGetCommits)
+        XCTAssertEqual(afterLeft.logsGetInFlight, 0)
+
+        // Close the action without deleting.
+        cell.swipeRight()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            !self.app.buttons["diary.log.delete.hist-log-001"].exists
+        }, "The row action did not close.")
+
+        // M2: a rightward drag from the row is not absorbed by swipeActions,
+        // so it is the real proof that the page pager excludes row touches.
+        let rowFrame = cell.frame
+        let startX = rowFrame.minX + 0.15 * rowFrame.width
+        // End outside the row so the row Button cannot treat the drag as a tap,
+        // but keep the touch starting on the row and inside the app frame.
+        let travel = app.frame.maxX - 1 - startX
+        let endX = startX + travel
+        print("G6 rightward row drag start=(\(startX), \(rowFrame.midY)) "
+            + "end=(\(endX), \(rowFrame.midY)) travel=\(travel)")
+        XCTAssertTrue(app.frame.contains(CGPoint(x: startX, y: rowFrame.midY)))
+        XCTAssertTrue(app.frame.contains(CGPoint(x: endX, y: rowFrame.midY)))
+        XCTAssertGreaterThanOrEqual(travel, 0.6 * app.frame.width - 0.5,
+                                    "The rightward row drag was clamped short.")
+        let m2Start = cell.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+        let m2End = m2Start.withOffset(CGVector(dx: travel, dy: 0))
+        m2Start.press(forDuration: 0.01, thenDragTo: m2End)
+        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1) {
+            (try? self.fixtureState().logsGetAttempts) != baseline.logsGetAttempts
+        }, "The rightward row drag issued a logs GET.")
+        let afterRight = try fixtureState()
+        XCTAssertEqual(afterRight.logsGetCommits, baseline.logsGetCommits)
+        XCTAssertEqual(afterRight.logsGetInFlight, 0)
+
+        // A synthesized drag on the row Button is delivered as its tap, so the
+        // editor can open even though the pager did not claim the touch.
+        if app.navigationBars["Edit Food"].waitForExistence(timeout: 2) {
+            app.navigationBars["Edit Food"].buttons["BackButton"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)[Identifier.calories]
+                .waitForExistence(timeout: Timeout.normal))
+        }
+
+        // The date row is off-screen while the list is scrolled to the row;
+        // scroll back to it and compare the day for both row gestures.
+        let list = try XCTUnwrap(scrollContainer(marker: Identifier.calories))
+        for _ in 0 ..< 14 where !app.descendants(matching: .any)[Identifier.calendar].exists {
+            list.swipeDown()
+        }
+        let calendar = app.descendants(matching: .any)[Identifier.calendar]
+        XCTAssertTrue(calendar.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(calendar.label, dateLabel, "A row gesture changed the day.")
+    }
+
+    func testDiaryDaySwipeFromLogRowAfterRoundTripKeepsDay() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        XCTAssertTrue(tap(Identifier.previousDay))
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+
+        // No scrolling: the first history row must already be on screen, so the
+        // drag below starts on a row without any scroll offset change.
+        let row = app.descendants(matching: .any)["diary.log.hist-log-001"]
+        XCTAssertTrue(row.waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(row.isHittable, "The history row is not visible without scrolling.")
+        let historyLabel = app.descendants(matching: .any)[Identifier.calendar].label
+        XCTAssertFalse(historyLabel.isEmpty, "The history calendar label is empty.")
+
+        enum RoundTrip: String {
+            case picker = "date picker"
+            case editor = "log editor"
+            case tab = "settings tab"
+        }
+
+        // Comment out entries to isolate a trip while diagnosing.
+        let trips: [RoundTrip] = [.picker, .editor, .tab]
+        for trip in trips {
+            try XCTContext.runActivity(named: "Round trip: \(trip.rawValue)") { _ in
+                switch trip {
+                case .picker:
+                    XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
+                    XCTAssertTrue(tap(Identifier.calendar), "The calendar did not open the picker.")
+                    XCTAssertTrue(app.descendants(matching: .any)[Identifier.datePicker]
+                        .waitForExistence(timeout: Timeout.normal))
+                    XCTAssertTrue(tap(Identifier.datePickerCancel))
+                    XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                        !self.app.descendants(matching: .any)[Identifier.datePicker].exists
+                    }, "Cancel did not dismiss the picker.")
+                case .editor:
+                    XCTAssertTrue(row.isHittable, "The history row is not hittable before the editor trip.")
+                    row.tap()
+                    XCTAssertTrue(app.navigationBars["Edit Food"]
+                        .waitForExistence(timeout: Timeout.normal),
+                        "The row editor did not open.")
+                    app.navigationBars["Edit Food"].buttons["BackButton"].tap()
+                    XCTAssertTrue(app.descendants(matching: .any)[Identifier.calories]
+                        .waitForExistence(timeout: Timeout.normal))
+                case .tab:
+                    XCTAssertTrue(tap("app.tab.settings"))
+                    XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsRoot]
+                        .waitForExistence(timeout: Timeout.normal))
+                    XCTAssertTrue(tap(Identifier.diaryTab))
+                    XCTAssertTrue(app.descendants(matching: .any)[Identifier.calories]
+                        .waitForExistence(timeout: Timeout.normal))
+                }
+
+                // Baseline after the trip and after any read it started settles:
+                // the trip itself cannot confuse the counters.
+                XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
+                    $0.logsGetInFlight == 0
+                }, "The \(trip.rawValue) trip left a logs GET in flight.")
+                let baseline = try fixtureState()
+                let cell = app.cells.containing(.button, identifier: "diary.log.hist-log-001").firstMatch
+                XCTAssertTrue(cell.exists,
+                              "The history row cell is missing after the \(trip.rawValue) trip.")
+                let rowFrame = cell.frame
+                let startX = rowFrame.minX + 0.15 * rowFrame.width
+                let travel = app.frame.maxX - 1 - startX
+                let start = cell.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+                let end = start.withOffset(CGVector(dx: travel, dy: 0))
+                start.press(forDuration: 0.01, thenDragTo: end)
+
+                XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1) {
+                    (try? self.fixtureState().logsGetAttempts) != baseline.logsGetAttempts
+                }, "A row drag after the \(trip.rawValue) trip issued a logs GET.")
+
+                // A synthesized drag on the row Button can be delivered as its tap.
+                if app.navigationBars["Edit Food"].waitForExistence(timeout: 2) {
+                    app.navigationBars["Edit Food"].buttons["BackButton"].tap()
+                    XCTAssertTrue(app.descendants(matching: .any)[Identifier.calories]
+                        .waitForExistence(timeout: Timeout.normal))
+                }
+                let labelAfter = app.descendants(matching: .any)[Identifier.calendar].label
+                XCTAssertEqual(labelAfter, historyLabel,
+                               "A row drag after the \(trip.rawValue) trip changed the day.")
+            }
+        }
+    }
+
+    func testDiaryDaySwipeStartingOnButtonsPagesWithoutActivatingThem() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+
+        let picker = app.descendants(matching: .any)[Identifier.datePicker]
+        let search = app.descendants(matching: .any)["search.loggingContext"]
+        let review = app.descendants(matching: .any)[Identifier.latestReview]
+
+        // Prove each detector can see its screen when a tap actually opens it.
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
+        XCTAssertTrue(tap(Identifier.calendar), "The date title did not open the picker.")
+        XCTAssertTrue(picker.waitForExistence(timeout: Timeout.normal),
+                      "The date-picker detector never saw the picker.")
+        XCTAssertTrue(tap(Identifier.datePickerCancel))
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { !picker.exists },
+                      "The picker did not dismiss.")
+
+        let addFood = try XCTUnwrap(scrollToElement(
+            Identifier.addFoodBreakfast, marker: Identifier.calories, direction: .upward,
+        ))
+        addFood.tap()
+        XCTAssertTrue(search.waitForExistence(timeout: Timeout.long),
+                      "The Search detector never saw the Add Food screen.")
+        try returnFromFanoutSearch()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { !search.exists },
+                      "The Search screen did not dismiss.")
+
+        let latest = app.descendants(matching: .any)[Identifier.latestBreakfast]
+        let latestAvailable = latest.exists && latest.isHittable
+        if latestAvailable {
+            latest.tap()
+            XCTAssertTrue(review.waitForExistence(timeout: Timeout.long),
+                          "The latest-review detector never saw the sheet.")
+            XCTAssertTrue(tap(Identifier.latestCancel))
+            XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { !review.exists },
+                          "The latest-review sheet did not dismiss.")
+        }
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calories))
+
+        func assertNoScreen(_ name: String) {
+            XCTAssertFalse(picker.exists, "\(name): the date picker was presented.")
+            XCTAssertFalse(search.exists, "\(name): the food search screen was presented.")
+            XCTAssertFalse(review.exists, "\(name): the latest-review sheet was presented.")
+        }
+
+        func dismissScreens() {
+            if picker.exists {
+                _ = tap(Identifier.datePickerCancel)
+            }
+            if search.exists {
+                let back = app.navigationBars.buttons.matching(
+                    NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Back", "Diary"),
+                ).firstMatch
+                if back.exists, back.isHittable {
+                    back.tap()
+                }
+            }
+            if review.exists {
+                _ = tap(Identifier.latestCancel)
+            }
+            _ = CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                !picker.exists && !search.exists && !review.exists
+            }
+        }
+
+        func runCase(_ name: String, from origin: XCUIElement, fast: Bool = false) throws {
+            try XCTContext.runActivity(named: name) { _ in
+                XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
+                    $0.logsGetInFlight == 0
+                }, "\(name): a previous read was still in flight.")
+                let baseline = try fixtureState()
+                let before = app.descendants(matching: .any)[Identifier.calendar].label
+                XCTAssertFalse(before.isEmpty, "\(name): the starting calendar label is empty.")
+                let originFrame = origin.frame
+                let startX = originFrame.minX + 0.15 * originFrame.width
+                // Keep the whole drag on screen for narrow origins (the date title).
+                let distance = min(0.6 * app.frame.width, app.frame.maxX - 1 - startX)
+                XCTAssertGreaterThanOrEqual(distance, 131.25,
+                                            "\(name): the clamped drag is below commit distance.")
+
+                if fast {
+                    let start = origin.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+                    let end = start.withOffset(CGVector(dx: distance, dy: 0))
+                    start.press(forDuration: 0.05, thenDragTo: end)
+                } else {
+                    XCTAssertTrue(dragDiaryPage(
+                        from: origin, direction: .previous, distance: distance,
+                    ), "\(name): the drag could not be synthesised.")
+                }
+
+                assertNoScreen(name)
+                dismissScreens()
+                let calendar = app.descendants(matching: .any)[Identifier.calendar]
+                XCTAssertTrue(calendar.waitForExistence(timeout: Timeout.normal),
+                              "\(name): the diary did not return.")
+                let after = calendar.label
+                XCTAssertNotEqual(after, before, "\(name): the day did not change.")
+                XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
+                    $0.logsGetAttempts == (baseline.logsGetAttempts ?? -1) + 1
+                        && $0.logsGetCommits == (baseline.logsGetCommits ?? -1) + 1
+                        && $0.logsGetInFlight == 0
+                }, "\(name): expected exactly one logs GET.")
+
+                // Return to the starting day so the next case begins clean.
+                for _ in 0 ..< 3 where !isTodaySelected() {
+                    _ = tap(Identifier.nextDay)
+                    _ = CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                        self.isTodaySelected()
+                    }
+                }
+                XCTAssertTrue(isTodaySelected(), "\(name): the diary did not return to Today.")
+                XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
+                    $0.logsGetInFlight == 0
+                })
+            }
+        }
+
+        try runCase("Add Food origin", from: addFood)
+
+        let calendar = app.descendants(matching: .any)[Identifier.calendar]
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
+        try runCase("Date title origin", from: calendar)
+
+        if latestAvailable {
+            XCTAssertTrue(revealDiaryTopControl(Identifier.calories))
+            try runCase("Log latest origin", from: latest)
+        }
+
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calories))
+        try runCase("Add Food fast release", from: addFood, fast: true)
+
+        // On the historic day, the Previous button is itself a drag origin.
+        XCTAssertTrue(tap(Identifier.previousDay))
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
+        let previous = app.descendants(matching: .any)[Identifier.previousDay]
+        try runCase("Previous button origin", from: previous)
+    }
+
+    func testDiaryDaySwipeShortDragAndForwardAtTodayAreInert() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+
+        let baseline = try fixtureState()
+        let todayLabel = app.descendants(matching: .any)[Identifier.calendar].label
+        let summary = app.descendants(matching: .any)[Identifier.calories]
+
+        // Short drag, slow and held (BRIEF C5): 60 < commitDistance at both widths.
+        XCTAssertTrue(dragDiaryPage(
+            from: summary, direction: .previous, distance: 60, hold: 1.0,
+        ))
+        XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, todayLabel)
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        XCTAssertFalse(app.descendants(matching: .any)["diary.preview.prev"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["diary.preview.next"].exists)
+
+        // Forward drag on Today: the inert direction.
+        let summaryFrame = summary.frame
+        let forwardStart = CGPoint(
+            x: summaryFrame.minX + 0.85 * summaryFrame.width, y: summaryFrame.midY,
+        )
+        let forwardTravel = 0.6 * app.frame.width
+        let forwardEnd = CGPoint(x: forwardStart.x - forwardTravel, y: forwardStart.y)
+        print("G7 forward drag start=(\(forwardStart.x), \(forwardStart.y)) "
+            + "end=(\(forwardEnd.x), \(forwardEnd.y)) travel=\(forwardTravel)")
+        XCTAssertTrue(app.frame.contains(forwardStart))
+        XCTAssertTrue(app.frame.contains(forwardEnd))
+        XCTAssertTrue(dragDiaryPage(
+            from: summary, direction: .next, distance: forwardTravel, hold: 1.0,
+        ))
+        XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, todayLabel)
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        XCTAssertFalse(app.descendants(matching: .any)["diary.preview.next"].exists)
+
+        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1) {
+            (try? self.fixtureState().logsGetAttempts) != baseline.logsGetAttempts
+        }, "A sub-threshold or Today-forward drag issued a logs GET.")
+        let after = try fixtureState()
+        XCTAssertEqual(after.logsGetCommits, baseline.logsGetCommits)
+        XCTAssertEqual(after.logsGetInFlight, 0)
+    }
+
+    func testDiaryDaySwipeDuringChangingDateFetchesOncePerCommit() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        try requireLogsGetHoldCapability()
+
+        let baseline = try fixtureState()
+        let historyDate = historicalDayDate(fromFixtureToday: baseline.today)
+        let dayD = Self.isoDay(historyDate)
+        let dayDMinus1Date = try XCTUnwrap(
+            Calendar.current.date(byAdding: .day, value: -1, to: historyDate),
+        )
+        let dayDMinus1 = Self.isoDay(dayDMinus1Date)
+        let header = app.descendants(matching: .any)["diary.dateNavigation"]
+        XCTAssertTrue(header.waitForExistence(timeout: Timeout.normal))
+
+        let armedD = try mockRequest(
+            method: "POST", path: "/__qa/logs-get/arm",
+            json: ["log_date": dayD, "changed_row": false],
+        )
+        XCTAssertEqual(armedD.status, 200)
+        ownedLogsGetHold = true
+        defer {
+            if ownedLogsGetHold {
+                try? mockRequest(method: "POST", path: "/__qa/logs-get/release")
+                ownedLogsGetHold = false
+            }
+        }
+
+        XCTAssertTrue(dragDiaryPage(
+            from: header, direction: .previous, distance: 0.6 * app.frame.width,
+        ))
+        XCTAssertTrue(waitForFixtureState {
+            $0.logsGetInFlight == 1
+                && $0.logsGetAttempts == (baseline.logsGetAttempts ?? -1) + 1
+        }, "The first date change was not parked.")
+        let labelD = app.descendants(matching: .any)[Identifier.calendar].label
+
+        // The arm is one-shot and was consumed by D's GET, so re-arm for D-1.
+        let armedDMinus1 = try mockRequest(
+            method: "POST", path: "/__qa/logs-get/arm",
+            json: ["log_date": dayDMinus1, "changed_row": false],
+        )
+        XCTAssertEqual(armedDMinus1.status, 200)
+
+        XCTAssertTrue(dragDiaryPage(
+            from: header, direction: .previous, distance: 0.6 * app.frame.width,
+        ))
+        XCTAssertTrue(waitForFixtureState {
+            $0.logsGetInFlight == 2
+                && $0.logsGetAttempts == (baseline.logsGetAttempts ?? -1) + 2
+        }, "A second drag during changingDate was blocked.")
+        let labelDMinus1 = app.descendants(matching: .any)[Identifier.calendar].label
+        XCTAssertNotEqual(labelDMinus1, labelD, "The second drag did not change the day.")
+
+        XCTAssertEqual(try mockRequest(
+            method: "POST", path: "/__qa/logs-get/release",
+        ).status, 200)
+        ownedLogsGetHold = false
+
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
+            $0.logsGetInFlight == 0
+                && $0.logsGetCommits == (baseline.logsGetCommits ?? -1) + 2
+        }, "The two parked reads did not both commit.")
+
+        // No wedge: a third drag must still read and commit.
+        XCTAssertTrue(dragDiaryPage(
+            from: header, direction: .previous, distance: 0.6 * app.frame.width,
+        ))
+        XCTAssertTrue(waitForFixtureState(timeout: Timeout.long) {
+            $0.logsGetAttempts == (baseline.logsGetAttempts ?? -1) + 3
+                && $0.logsGetCommits == (baseline.logsGetCommits ?? -1) + 3
+                && $0.logsGetInFlight == 0
+        }, "The pager wedged after two parked reads.")
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+    }
+
+    func testDiaryDaySwipeFromScrolledListStartsIncomingAtTop() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        let baseline = try fixtureState()
+
+        let list = try XCTUnwrap(scrollContainer(marker: Identifier.calories))
+        // Scroll until the date header is gone; stop at the first such frame so
+        // the meal heroes near the top stay on screen.
+        for _ in 0 ..< 8 {
+            if !app.descendants(matching: .any)["diary.dateNavigation"].isHittable {
+                break
+            }
+            list.swipeUp()
+        }
+        let heroIDs = ["diary.section.lunch", "diary.section.dinner", "diary.section.breakfast"]
+        let start = try XCTUnwrap(
+            heroIDs.map { app.descendants(matching: .any)[$0] }
+                .first { $0.exists && $0.frame.intersection(app.frame).height > 20 },
+            "No meal hero was on screen after scrolling.",
+        )
+        XCTAssertTrue(dragDiaryPage(
+            from: start, direction: .previous, distance: 0.6 * app.frame.width,
+        ))
+
+        // Do not use waitForSummary here: it scrolls to the top and would mask
+        // an incoming page that inherited the outgoing scroll offset.
+        XCTAssertTrue(waitForFixtureState {
+            $0.logsGetCommits == (baseline.logsGetCommits ?? -1) + 1
+                && $0.logsGetInFlight == 0
+        }, "The drag from the scrolled list did not change the day.")
+
+        let nav = app.descendants(matching: .any)["diary.dateNavigation"]
+        XCTAssertTrue(nav.waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(nav.isHittable, "The incoming page did not start at the top.")
+        let breakfast = app.descendants(matching: .any)["diary.section.breakfast"]
+        XCTAssertTrue(breakfast.waitForExistence(timeout: Timeout.normal))
+        XCTAssertGreaterThan(breakfast.frame.intersection(app.frame).height, 0,
+                             "The first section is not visible at the top of the incoming page.")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            guard let summary = self.readCalorieSummary() else { return false }
+            return summary.logged == 800 && summary.remaining == 1200 && summary.goal == 2000
+        }, "The incoming day's summary is not 800/1200/2000.")
+    }
+
     func testDiaryContextMenuMoveToLunchWritesOncePut() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
@@ -3297,6 +3799,42 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         } else {
             header.swipeRight()
         }
+        return true
+    }
+
+    private enum PageDirection {
+        case previous
+        case next
+    }
+
+    /// Slow drag with a hold before release. The hold kills the release velocity,
+    /// so the velocity branch cannot decide the outcome (BRIEF C5).
+    @discardableResult
+    private func dragDiaryPage(
+        from element: XCUIElement,
+        direction: PageDirection,
+        distance: CGFloat,
+        hold: TimeInterval = 1.0,
+    ) -> Bool {
+        guard element.exists else { return false }
+        let frame = element.frame
+        guard frame.width > 0, frame.height > 0 else {
+            XCTFail("Cannot synthesise a drag from \(element) with an empty frame.")
+            return false
+        }
+        // M1: start at the edge the finger travels away from, so a `.next`
+        // drag crosses the page instead of leaving the screen immediately.
+        let startFraction: CGFloat = direction == .previous ? 0.15 : 0.85
+        let start = element.coordinate(withNormalizedOffset: CGVector(dx: startFraction, dy: 0.5))
+        let travel = direction == .previous ? distance : -distance
+        let end = start.withOffset(CGVector(dx: travel, dy: 0))
+        let endPoint = CGPoint(x: start.screenPoint.x + travel, y: start.screenPoint.y)
+        XCTAssertTrue(
+            app.frame.contains(endPoint),
+            "The drag end \(endPoint) leaves the app frame \(app.frame).",
+        )
+        start.press(forDuration: 0.05, thenDragTo: end,
+                    withVelocity: .slow, thenHoldForDuration: hold)
         return true
     }
 

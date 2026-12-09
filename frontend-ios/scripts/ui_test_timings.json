@@ -43,7 +43,14 @@
         "testSearchBarcodeFoundOpensPortionAndUnknownOffersAdHocActions": 46.505,
         "testDiaryContextMenuMoveToLunchWritesOncePut": 27.128,
         "testDiaryContextMenuCopyToTodayWritesOnceAndUndoDeletes": 24.796,
-        "testDiaryCachedDateChangeShowsDayWhileRevalidating": null
+        "testDiaryCachedDateChangeShowsDayWhileRevalidating": null,
+        "testDiaryDaySwipeFromSummaryCommitsOnceAndFetchesOnce": null,
+        "testDiaryDaySwipeFromLogRowKeepsDayAndRevealsDelete": null,
+        "testDiaryDaySwipeShortDragAndForwardAtTodayAreInert": null,
+        "testDiaryDaySwipeDuringChangingDateFetchesOncePerCommit": null,
+        "testDiaryDaySwipeFromScrolledListStartsIncomingAtTop": null,
+        "testDiaryDaySwipeFromLogRowAfterRoundTripKeepsDay": null,
+        "testDiaryDaySwipeStartingOnButtonsPagesWithoutActivatingThem": null
       }
     },
     "ipados": {
@@ -81,7 +88,14 @@
         "testSearchBarcodeFoundOpensPortionAndUnknownOffersAdHocActions": 48.779,
         "testDiaryContextMenuMoveToLunchWritesOncePut": 25.568,
         "testDiaryContextMenuCopyToTodayWritesOnceAndUndoDeletes": 24.129,
-        "testDiaryCachedDateChangeShowsDayWhileRevalidating": null
+        "testDiaryCachedDateChangeShowsDayWhileRevalidating": null,
+        "testDiaryDaySwipeFromSummaryCommitsOnceAndFetchesOnce": null,
+        "testDiaryDaySwipeFromLogRowKeepsDayAndRevealsDelete": null,
+        "testDiaryDaySwipeShortDragAndForwardAtTodayAreInert": null,
+        "testDiaryDaySwipeDuringChangingDateFetchesOncePerCommit": null,
+        "testDiaryDaySwipeFromScrolledListStartsIncomingAtTop": null,
+        "testDiaryDaySwipeFromLogRowAfterRoundTripKeepsDay": null,
+        "testDiaryDaySwipeStartingOnButtonsPagesWithoutActivatingThem": null
       }
     }
   }

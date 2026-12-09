@@ -499,14 +499,57 @@ import UIKit
 
 public extension DiaryDay {
     struct Content: View {
+        /// Everything the page builders read that differs per day, so the
+        /// live page and a neighbour preview render through the same code.
+        struct PageContext: Equatable {
+            let mode: DiaryDayPageModel.Mode
+            let date: LocalDiaryDate
+            let today: LocalDiaryDate
+            let day: DiaryDaySnapshot?
+            let sections: [DiarySection]
+            let isPlaceholder: Bool
+            let isChangingDate: Bool
+            let rowFailure: DiaryRowFailure?
+            let mutationNotice: DiaryMutationNotice?
+            let refreshError: String?
+            let latestError: String?
+        }
+
+        enum PreviewDirection {
+            case previous
+            case next
+        }
+
+        /// Transient day-paging state. It lives on `Content`, above the
+        /// `switch phase` in `body` (BRIEF C8): a phase change between
+        /// `.initialLoading` and `.loaded` gives the List a new identity, and
+        /// this state must survive it.
+        private struct PagerState {
+            var model = DiaryPagerModel()
+            var offset: CGFloat = 0
+            var previewPrevious: PageContext?
+            var previewNext: PageContext?
+            var originDate: LocalDiaryDate?
+            var commitOrigin: LocalDiaryDate?
+            var commitTarget: LocalDiaryDate?
+            var scrollProxy: ScrollViewProxy?
+            var width: CGFloat = 0
+            var isActive = false
+            var isCommitting = false
+            var isVerticalScrollDisabled = false
+            var generation = 0
+        }
+
         private let store: StoreOf<DiaryDay>
 
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+        @Environment(\.scenePhase) private var scenePhase
 
         @SwiftUI.State private var isDatePickerPresented = false
-        @SwiftUI.State private var headerBottom: CGFloat = 0
+        @SwiftUI.State private var pager = PagerState()
+        @SwiftUI.State private var pagerHandle = DiaryPagerGestureHandle()
 
         private let onOpenSettings: (SettingsDestination) -> Void
         private let onOpenNutrition: (() -> Void)?
@@ -535,11 +578,11 @@ public extension DiaryDay {
             return Int64(value.rounded()).formatted(.number)
         }
 
-        private var compactDateTitle: String {
-            if let date = DiaryDateConversion.date(from: store.diary.selectedDate) {
+        private func compactDateTitle(_ page: PageContext) -> String {
+            if let date = DiaryDateConversion.date(from: page.date) {
                 return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
             }
-            return store.diary.selectedDate.formatted
+            return page.date.formatted
         }
 
         public init(
@@ -605,41 +648,41 @@ public extension DiaryDay {
             latest.copyErrorMessage ?? latest.errorMessage
         }
 
-        private var isOverGoal: Bool {
-            let progress = calorieProgress
+        private func isOverGoal(_ page: PageContext) -> Bool {
+            let progress = calorieProgress(page)
             return progress.hasTarget && progress.current > progress.target
         }
 
-        private var calorieProgress: DiaryGoalProgress {
-            DiaryGoalProgress(current: totalCalories, target: visibleDay?.goal.calorieTarget ?? 0)
+        private func calorieProgress(_ page: PageContext) -> DiaryGoalProgress {
+            DiaryGoalProgress(current: totalCalories(page), target: page.day?.goal.calorieTarget ?? 0)
         }
 
-        private var proteinProgress: DiaryGoalProgress {
-            DiaryGoalProgress(current: totalProteinG, target: visibleDay?.goal.proteinTargetG ?? 0)
+        private func proteinProgress(_ page: PageContext) -> DiaryGoalProgress {
+            DiaryGoalProgress(current: totalProteinG(page), target: page.day?.goal.proteinTargetG ?? 0)
         }
 
-        private var carbsProgress: DiaryGoalProgress {
-            DiaryGoalProgress(current: totalCarbsG, target: visibleDay?.goal.carbsTargetG ?? 0)
+        private func carbsProgress(_ page: PageContext) -> DiaryGoalProgress {
+            DiaryGoalProgress(current: totalCarbsG(page), target: page.day?.goal.carbsTargetG ?? 0)
         }
 
-        private var fatProgress: DiaryGoalProgress {
-            DiaryGoalProgress(current: totalFatG, target: visibleDay?.goal.fatTargetG ?? 0)
+        private func fatProgress(_ page: PageContext) -> DiaryGoalProgress {
+            DiaryGoalProgress(current: totalFatG(page), target: page.day?.goal.fatTargetG ?? 0)
         }
 
-        private var totalCalories: Double {
-            visibleDay?.logs.reduce(0) { $0 + $1.calories } ?? 0
+        private func totalCalories(_ page: PageContext) -> Double {
+            page.day?.logs.reduce(0) { $0 + $1.calories } ?? 0
         }
 
-        private var totalProteinG: Double {
-            visibleDay?.logs.reduce(0) { $0 + $1.proteinG } ?? 0
+        private func totalProteinG(_ page: PageContext) -> Double {
+            page.day?.logs.reduce(0) { $0 + $1.proteinG } ?? 0
         }
 
-        private var totalCarbsG: Double {
-            visibleDay?.logs.reduce(0) { $0 + $1.carbsG } ?? 0
+        private func totalCarbsG(_ page: PageContext) -> Double {
+            page.day?.logs.reduce(0) { $0 + $1.carbsG } ?? 0
         }
 
-        private var totalFatG: Double {
-            visibleDay?.logs.reduce(0) { $0 + $1.fatG } ?? 0
+        private func totalFatG(_ page: PageContext) -> Double {
+            page.day?.logs.reduce(0) { $0 + $1.fatG } ?? 0
         }
 
         private var groupedSections: [DiarySection] {
@@ -674,11 +717,11 @@ public extension DiaryDay {
             return HighlightScrollTarget(id: id, revision: revision)
         }
 
-        private func canLogLatest(for slot: MealSlot) -> Bool {
+        private func canLogLatest(_ page: PageContext, for slot: MealSlot) -> Bool {
             guard !diary.isSessionExpired,
-                  !isChangingDate,
-                  visibleDay?.prefs.isEnabled(slot) ?? true else { return false }
-            guard let day = visibleDay else { return false }
+                  !page.isChangingDate,
+                  page.day?.prefs.isEnabled(slot) ?? true else { return false }
+            guard let day = page.day else { return false }
             return !day.logs.contains { $0.mealSlot == slot }
         }
 
@@ -760,66 +803,393 @@ public extension DiaryDay {
             // The root already refreshes on foreground and day changes; doing it here would double-fetch.
         }
 
-        private func dayList(showsPlaceholder: Bool) -> some View {
-            ScrollViewReader { proxy in
-                applyDaySwipe(
-                    List {
-                        headerSection(isPlaceholder: showsPlaceholder)
-                        if showsPlaceholder {
-                            ForEach(placeholderSections) { section in
-                                placeholderMealSection(section)
-                            }
-                        } else {
-                            ForEach(groupedSections) { section in
-                                mealSection(section)
-                            }
-                        }
+        private func livePage(showsPlaceholder: Bool) -> PageContext {
+            PageContext(
+                mode: .live,
+                date: diary.selectedDate,
+                today: diary.today,
+                day: visibleDay,
+                sections: showsPlaceholder ? placeholderSections : groupedSections,
+                isPlaceholder: showsPlaceholder,
+                isChangingDate: isChangingDate,
+                rowFailure: store.rowFailure,
+                mutationNotice: diary.mutationNotice,
+                refreshError: refreshErrorMessage,
+                latestError: latest.review == nil ? displayedLatestError : nil,
+            )
+        }
+
+        private func previewPage(for date: LocalDiaryDate) -> PageContext {
+            let model = DiaryDayPageModel.build(
+                date: date,
+                mode: .preview,
+                day: store.state.displayedDay(for: date),
+                placeholderSlots: diary.placeholderSlots,
+                hiddenLogIDs: store.deletions.hiddenLogIDs(on: date),
+                savedLogOverrides: diary.savedLogOverrides[date] ?? [:],
+                deletedIDs: diary.deletedIDs[date] ?? [],
+            )
+            return PageContext(
+                mode: model.mode,
+                date: model.date,
+                today: diary.today,
+                day: model.day,
+                sections: model.sections,
+                isPlaceholder: model.day == nil,
+                // A preview shows the page right after a date change.
+                isChangingDate: true,
+                rowFailure: store.rowFailure,
+                mutationNotice: nil,
+                refreshError: nil,
+                latestError: nil,
+            )
+        }
+
+        private func pageList(_ page: PageContext) -> some View {
+            List {
+                headerSection(page)
+                if page.isPlaceholder {
+                    ForEach(page.sections) { section in
+                        placeholderMealSection(page, section: section)
                     }
-                    .listStyle(.insetGrouped)
-                    .contentMargins(.top, 0, for: .scrollContent)
-                    .accessibilityIdentifier(showsPlaceholder ? "diary.loading" : "diary.list")
-                    .coordinateSpace(name: "diaryList")
-                    .onPreferenceChange(DiaryHeaderBottomKey.self) { headerBottom = $0 },
-                )
-                .task(id: highlightScrollTarget) {
-                    guard let target = highlightScrollTarget else { return }
-                    await Task.yield()
-                    guard !Task.isCancelled,
-                          highlightScrollTarget == target,
-                          store.highlightedLogID == target.id,
-                          store.highlightRevision == target.revision
-                    else {
-                        return
-                    }
-                    let didFinishScrolling = {
-                        _ = store.send(.highlightScrollCompleted(id: target.id, revision: target.revision))
-                    }
-                    if let valueTransition {
-                        withAnimation(valueTransition, completionCriteria: .logicallyComplete) {
-                            proxy.scrollTo(target.id, anchor: .center)
-                        } completion: {
-                            didFinishScrolling()
-                        }
-                    } else {
-                        proxy.scrollTo(target.id, anchor: .center)
-                        didFinishScrolling()
+                } else {
+                    ForEach(page.sections) { section in
+                        mealSection(page, section: section)
                     }
                 }
-                .refreshable {
-                    let pullID = UUID()
-                    defer {
-                        // Releases the registration if this observer ends for any
-                        // reason. Normally `settle` already removed it. The read
-                        // itself is never cancelled by observer teardown.
-                        DiaryRefreshWaiter.shared.abandon(id: pullID)
+            }
+            .listStyle(.insetGrouped)
+            .contentMargins(.top, 0, for: .scrollContent)
+        }
+
+        /// Non-interactive neighbour page behind a drag. The container carries
+        /// the only identifier; everything inside it is hidden from
+        /// accessibility so no `diary.*` element of the preview leaks out.
+        private func previewPageView(_ page: PageContext, direction: PreviewDirection) -> some View {
+            ZStack {
+                Color(uiColor: .systemGroupedBackground)
+                pageList(page)
+                    .scrollDisabled(true)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier(direction == .previous ? "diary.preview.prev" : "diary.preview.next")
+        }
+
+        // MARK: - Day paging
+
+        private var isPageablePhase: Bool {
+            switch phase {
+            case .loaded, .initialLoading: true
+            default: false
+            }
+        }
+
+        private func canStartPaging() -> Bool {
+            scenePhase == .active && isPageablePhase && !diary.isSessionExpired && !pager.isCommitting
+        }
+
+        private func shouldReceivePagerTouch(_ touch: UITouch) -> Bool {
+            guard canStartPaging(), !isDatePickerPresented, latest.review == nil else { return false }
+            if UIAccessibility.isVoiceOverRunning {
+                return false
+            }
+            // Rows are full width and an open swipe action shifts the row
+            // sideways, so only the touch's vertical position decides.
+            return !DiaryLogRowMarkerView.isLogRowTouch(touch)
+        }
+
+        private func pagerInput(
+            translation: CGPoint,
+            velocity: CGPoint,
+            width: CGFloat,
+        ) -> DiaryPagerModel.Input {
+            DiaryPagerModel.Input(
+                dx: translation.x,
+                dy: translation.y,
+                velocityX: velocity.x,
+                // BRIEF C2: UIKit has no predicted end translation.
+                predictedDx: translation.x + 0.1 * velocity.x,
+                width: width,
+                isToday: (pager.originDate ?? diary.selectedDate) >= diary.today,
+            )
+        }
+
+        private func handlePagerEvent(
+            _ event: DiaryPagerGestureEvent,
+            width: CGFloat,
+            proxy: ScrollViewProxy,
+        ) {
+            switch event {
+            case let .began(translation, velocity):
+                guard beginPager(width: width, proxy: proxy) else { return }
+                trackPager(translation: translation, velocity: velocity, width: width)
+            case let .changed(translation, velocity):
+                trackPager(translation: translation, velocity: velocity, width: width)
+            case let .ended(translation, velocity):
+                endPager(translation: translation, velocity: velocity, width: width)
+            case .cancelled, .failed:
+                resetPager(cancelRecognizer: false)
+            }
+        }
+
+        private func beginPager(width: CGFloat, proxy: ScrollViewProxy) -> Bool {
+            guard !pager.isActive, canStartPaging(), width > 0 else { return false }
+            pager.generation += 1
+            pager.model.begin()
+            pager.originDate = diary.selectedDate
+            pager.scrollProxy = proxy
+            pager.width = width
+            pager.offset = 0
+            pager.previewPrevious = nil
+            pager.previewNext = nil
+            pager.isActive = true
+            return true
+        }
+
+        private func trackPager(translation: CGPoint, velocity: CGPoint, width: CGFloat) {
+            guard pager.isActive, !pager.isCommitting, let origin = pager.originDate else { return }
+            let tracking = pager.model.track(pagerInput(
+                translation: translation,
+                velocity: velocity,
+                width: width,
+            ))
+            switch tracking.axisLock {
+            case .undecided, .vertical:
+                // A vertically locked gesture never moves the page.
+                pager.offset = 0
+            case .horizontal:
+                if pager.previewPrevious == nil {
+                    guard store.diary.selectedDate == origin else {
+                        resetPager(cancelRecognizer: true)
+                        return
                     }
-                    DiaryRefreshWaiter.shared.register(id: pullID)
-                    // `StoreTask.finish()` propagates SwiftUI's caller cancellation
-                    // into the read, so the store task is discarded. A checked
-                    // continuation is used because AsyncStream iteration ends on
-                    // caller cancellation in this toolchain.
-                    store.send(.diary(.pullRefresh(id: pullID)))
-                    await DiaryRefreshWaiter.shared.wait(id: pullID)
+                    // Snapshots are taken once at the horizontal lock.
+                    pager.previewPrevious = previewPage(for: origin.addingDays(-1))
+                    pager.previewNext = origin < diary.today
+                        ? previewPage(for: origin.addingDays(1))
+                        : nil
+                    // Freeze vertical scrolling only once the axis is horizontal.
+                    pager.isVerticalScrollDisabled = true
+                }
+                pager.offset = tracking.offset
+            }
+        }
+
+        private func endPager(translation: CGPoint, velocity: CGPoint, width: CGFloat) {
+            guard pager.isActive, !pager.isCommitting, let origin = pager.originDate else {
+                resetPager(cancelRecognizer: false)
+                return
+            }
+            let direction = pager.model.release(pagerInput(
+                translation: translation,
+                velocity: velocity,
+                width: width,
+            ))
+            var target: LocalDiaryDate?
+            var hasPreview = false
+            var allowed = false
+            if let direction {
+                target = direction == .previous ? origin.addingDays(-1) : origin.addingDays(1)
+                hasPreview = direction == .previous ? pager.previewPrevious != nil : pager.previewNext != nil
+                // Re-read the Today limit at release.
+                allowed = direction == .previous || origin < diary.today
+            }
+            if let direction, let target, hasPreview, allowed, store.diary.selectedDate == origin {
+                commitPager(direction: direction, origin: origin, target: target)
+            } else {
+                settlePager()
+            }
+        }
+
+        private func commitPager(
+            direction: DiaryPagerModel.Direction,
+            origin: LocalDiaryDate,
+            target: LocalDiaryDate,
+        ) {
+            pager.isCommitting = true
+            pager.commitOrigin = origin
+            pager.commitTarget = target
+            pager.isVerticalScrollDisabled = true
+            let destination = direction == .previous ? pager.width : -pager.width
+            let generation = pager.generation
+            withAnimation(.easeOut(duration: 0.24)) {
+                pager.offset = destination
+            } completion: {
+                guard pager.generation == generation else { return }
+                finishCommitPager()
+            }
+        }
+
+        /// The one non-animated swap: send the date change, reset the offset,
+        /// drop the previews and put the incoming page at the top (BRIEF C7).
+        private func finishCommitPager() {
+            guard pager.isCommitting else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                let target = pager.commitTarget
+                let stillOnOrigin = pager.commitOrigin.map { store.diary.selectedDate == $0 } ?? false
+                pager.isActive = false
+                pager.isCommitting = false
+                pager.offset = 0
+                pager.previewPrevious = nil
+                pager.previewNext = nil
+                pager.isVerticalScrollDisabled = false
+                pager.originDate = nil
+                pager.commitOrigin = nil
+                pager.commitTarget = nil
+                if stillOnOrigin, let target {
+                    store.send(.diary(.selectDate(target)))
+                    pager.scrollProxy?.scrollTo("diary.pageTop", anchor: .top)
+                }
+                pager.scrollProxy = nil
+            }
+        }
+
+        private func settlePager() {
+            pager.isActive = false
+            pager.isVerticalScrollDisabled = false
+            pager.originDate = nil
+            let generation = pager.generation
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
+                pager.offset = 0
+            } completion: {
+                // Keep the preview under the spring-back; a new drag bumps the
+                // generation and must not be clobbered by this completion.
+                guard pager.generation == generation, !pager.isActive else { return }
+                pager.previewPrevious = nil
+                pager.previewNext = nil
+                pager.scrollProxy = nil
+            }
+        }
+
+        /// Every interruption ends here: no commit, no stuck offset, no stuck
+        /// scroll freeze. `cancelRecognizer` also cancels the UIKit pan.
+        private func resetPager(cancelRecognizer: Bool) {
+            pager.generation += 1
+            pager.isActive = false
+            pager.isCommitting = false
+            pager.offset = 0
+            pager.previewPrevious = nil
+            pager.previewNext = nil
+            pager.isVerticalScrollDisabled = false
+            pager.originDate = nil
+            pager.commitOrigin = nil
+            pager.commitTarget = nil
+            pager.scrollProxy = nil
+            pager.model.cancel()
+            if cancelRecognizer {
+                let handle = pagerHandle
+                Task { @MainActor in
+                    handle.cancel()
+                }
+            }
+        }
+
+        private func dayList(showsPlaceholder: Bool) -> some View {
+            ScrollViewReader { proxy in
+                ZStack(alignment: .topLeading) {
+                    pageList(livePage(showsPlaceholder: showsPlaceholder))
+                        .accessibilityIdentifier(showsPlaceholder ? "diary.loading" : "diary.list")
+                        .scrollDisabled(pager.isVerticalScrollDisabled)
+                        .offset(x: pager.offset)
+                        .refreshable {
+                            let pullID = UUID()
+                            defer {
+                                // Releases the registration if this observer ends for any
+                                // reason. Normally `settle` already removed it. The read
+                                // itself is never cancelled by observer teardown.
+                                DiaryRefreshWaiter.shared.abandon(id: pullID)
+                            }
+                            DiaryRefreshWaiter.shared.register(id: pullID)
+                            // `StoreTask.finish()` propagates SwiftUI's caller cancellation
+                            // into the read, so the store task is discarded. A checked
+                            // continuation is used because AsyncStream iteration ends on
+                            // caller cancellation in this toolchain.
+                            store.send(.diary(.pullRefresh(id: pullID)))
+                            await DiaryRefreshWaiter.shared.wait(id: pullID)
+                        }
+                        .task(id: highlightScrollTarget) {
+                            guard let target = highlightScrollTarget else { return }
+                            await Task.yield()
+                            guard !Task.isCancelled,
+                                  highlightScrollTarget == target,
+                                  store.highlightedLogID == target.id,
+                                  store.highlightRevision == target.revision
+                            else {
+                                return
+                            }
+                            let didFinishScrolling = {
+                                _ = store.send(.highlightScrollCompleted(id: target.id, revision: target.revision))
+                            }
+                            if let valueTransition {
+                                withAnimation(valueTransition, completionCriteria: .logicallyComplete) {
+                                    proxy.scrollTo(target.id, anchor: .center)
+                                } completion: {
+                                    didFinishScrolling()
+                                }
+                            } else {
+                                proxy.scrollTo(target.id, anchor: .center)
+                                didFinishScrolling()
+                            }
+                        }
+                    if let previous = pager.previewPrevious {
+                        previewPageView(previous, direction: .previous)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .offset(x: pager.offset - pager.width)
+                    }
+                    if let next = pager.previewNext {
+                        previewPageView(next, direction: .next)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .offset(x: pager.offset + pager.width)
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.size.width
+                } action: { width in
+                    pager.width = width
+                }
+                .gesture(DiaryPagerGesture(
+                    handle: pagerHandle,
+                    shouldReceiveTouch: shouldReceivePagerTouch,
+                    onEvent: { event in
+                        handlePagerEvent(event, width: pager.width, proxy: proxy)
+                    },
+                    onSecondTouch: { resetPager(cancelRecognizer: true) },
+                ))
+                .onChange(of: diary.selectedDate) { _, newDate in
+                    guard let origin = pager.originDate, newDate != origin,
+                          pager.isActive || pager.isCommitting else { return }
+                    resetPager(cancelRecognizer: true)
+                }
+                .onChange(of: phase) { _, newPhase in
+                    guard pager.isActive || pager.isCommitting else { return }
+                    switch newPhase {
+                    case .loaded, .initialLoading:
+                        break
+                    default:
+                        resetPager(cancelRecognizer: true)
+                    }
+                }
+                .onChange(of: scenePhase) { _, newPhase in
+                    if newPhase != .active {
+                        resetPager(cancelRecognizer: true)
+                    }
+                }
+                .onChange(of: isDatePickerPresented) { _, presented in
+                    if presented {
+                        resetPager(cancelRecognizer: true)
+                    }
+                }
+                .onChange(of: latest.review) { _, review in
+                    if review != nil {
+                        resetPager(cancelRecognizer: true)
+                    }
+                }
+                .onDisappear {
+                    resetPager(cancelRecognizer: true)
                 }
             }
         }
@@ -853,41 +1223,51 @@ public extension DiaryDay {
             .accessibilityIdentifier("diary.sessionExpired")
         }
 
-        private func headerSection(isPlaceholder: Bool) -> some View {
+        private func headerSection(_ page: PageContext) -> some View {
             Section {
-                headerRow { dateNavigationRow }
-                headerRow { summaryCard(isPlaceholder: isPlaceholder) }
-                if !isPlaceholder {
-                    if let message = refreshErrorMessage {
-                        headerRow {
-                            Notice(message: message, tone: .warning, messageIdentifier: "diary.refreshError")
-                                .accessibilityElement(children: .contain)
-                                .accessibilityIdentifier("diary.refreshError")
+                headerRow(page) {
+                    if page.mode == .live {
+                        dateNavigationRow(page).id("diary.pageTop")
+                    } else {
+                        dateNavigationRow(page)
+                    }
+                }
+                headerRow(page) { summaryCard(page) }
+                if !page.isPlaceholder {
+                    if let message = page.refreshError {
+                        headerRow(page) {
+                            Notice(
+                                message: message,
+                                tone: .warning,
+                                messageIdentifier: pageIdentifier(page, "diary.refreshError"),
+                            )
+                            .accessibilityElement(children: .contain)
+                            .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.refreshError"))
                         }
                     }
-                    if let notice = diary.mutationNotice {
-                        headerRow {
+                    if let notice = page.mutationNotice {
+                        headerRow(page) {
                             Notice(
                                 message: notice.message,
                                 tone: .success,
-                                messageIdentifier: "diary.mutationNotice",
+                                messageIdentifier: pageIdentifier(page, "diary.mutationNotice"),
                                 dismiss: UiAction(
                                     String(localized: "diary.common.dismiss"),
-                                    identifier: "diary.mutationNotice.dismiss",
+                                    identifier: pageIdentifier(page, "diary.mutationNotice.dismiss"),
                                 ) { store.send(.diary(.clearMutationNotice)) },
                             )
                             .accessibilityValue(notice.title)
                         }
                     }
-                    if let message = displayedLatestError, latest.review == nil {
-                        headerRow {
+                    if let message = page.latestError {
+                        headerRow(page) {
                             Notice(
                                 message: message,
                                 tone: .error,
-                                messageIdentifier: "diary.latestError",
+                                messageIdentifier: pageIdentifier(page, "diary.latestError"),
                                 dismiss: UiAction(
                                     String(localized: "diary.common.dismiss"),
-                                    identifier: "diary.latestError.dismiss",
+                                    identifier: pageIdentifier(page, "diary.latestError.dismiss"),
                                 ) {
                                     if latest.copyErrorMessage != nil {
                                         store.send(.latest(.dismissCopyError))
@@ -898,19 +1278,19 @@ public extension DiaryDay {
                             )
                         }
                     }
-                    if let failure = store.rowFailure {
-                        headerRow {
+                    if let failure = page.rowFailure {
+                        headerRow(page) {
                             Notice(
                                 message: failure.message,
                                 tone: .error,
-                                messageIdentifier: "diary.rowActionError",
+                                messageIdentifier: pageIdentifier(page, "diary.rowActionError"),
                                 action: UiAction(
                                     String(localized: "diary.rowActionError.retry"),
-                                    identifier: "diary.rowActionError.retry",
+                                    identifier: pageIdentifier(page, "diary.rowActionError.retry"),
                                 ) { store.send(.retryRowFailure) },
                                 dismiss: UiAction(
                                     String(localized: "diary.rowActionError.dismiss"),
-                                    identifier: "diary.rowActionError.dismiss",
+                                    identifier: pageIdentifier(page, "diary.rowActionError.dismiss"),
                                 ) { store.send(.dismissRowFailure) },
                             )
                         }
@@ -919,82 +1299,60 @@ public extension DiaryDay {
             }
         }
 
-        private func headerRow(@ViewBuilder content: () -> some View) -> some View {
+        /// Identifiers are live-only: a preview must never expose a `diary.*`
+        /// element, so every identifier in the page builders goes through here.
+        private func pageIdentifier(_ page: PageContext, _ identifier: String?) -> String? {
+            guard let identifier else { return nil }
+            return page.mode == .live ? identifier : nil
+        }
+
+        private func headerRow(_: PageContext, @ViewBuilder content: () -> some View) -> some View {
             content()
                 // The inset-grouped List already insets rows; zero horizontal
                 // insets keep the summary as wide as the meal cards.
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                .background {
-                    GeometryReader { geometry in
-                        Color.clear.preference(
-                            key: DiaryHeaderBottomKey.self,
-                            value: geometry.frame(in: .named("diaryList")).maxY,
-                        )
-                    }
-                }
         }
 
-        private func applyDaySwipe(_ content: some View) -> some View {
-            // `.gesture` blocks vertical List scrolling; `.simultaneousGesture` does not.
-            content.simultaneousGesture(daySwipeGesture)
-        }
-
-        private var daySwipeGesture: some Gesture {
-            DragGesture(minimumDistance: 40).onEnded { gesture in
-                guard headerBottom > 0, gesture.startLocation.y >= 0,
-                      gesture.startLocation.y <= headerBottom else { return }
-                let horizontal = gesture.translation.width
-                guard abs(horizontal) > 80,
-                      abs(horizontal) > abs(gesture.translation.height) * 1.5
-                else { return }
-                if horizontal > 0 {
-                    store.send(.diary(.previousDay))
-                } else {
-                    store.send(.diary(.nextDay))
-                }
-            }
-        }
-
-        private var dateNavigationRow: some View {
+        private func dateNavigationRow(_ page: PageContext) -> some View {
             Group {
                 if usesAccessibilityLayout {
                     VStack(spacing: 8) {
-                        dateButton
+                        dateButton(page)
                             .frame(maxWidth: .infinity)
                         HStack {
-                            previousButton
+                            previousButton(page)
                             Spacer(minLength: 12)
-                            nextButton
+                            nextButton(page)
                         }
                     }
                 } else {
                     HStack(spacing: 12) {
-                        previousButton
+                        previousButton(page)
                         Spacer(minLength: 8)
-                        dateButton
+                        dateButton(page)
                         Spacer(minLength: 8)
-                        nextButton
+                        nextButton(page)
                     }
                 }
             }
             .buttonStyle(.borderless)
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("diary.dateNavigation")
+            .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.dateNavigation"))
         }
 
-        private var dateButton: some View {
+        private func dateButton(_ page: PageContext) -> some View {
             Button {
                 isDatePickerPresented = true
             } label: {
                 HStack(spacing: 4) {
-                    Text(diary.selectedDate == diary.today
+                    Text(page.date == page.today
                         ? String(localized: "diary.today")
-                        : compactDateTitle)
+                        : compactDateTitle(page))
                         .contentTransition(.opacity)
                         .fixedSize(horizontal: false, vertical: true)
-                    if isChangingDate {
+                    if page.isChangingDate {
                         ProgressView()
                             .controlSize(.small)
                             .frame(width: 14, height: 14)
@@ -1010,13 +1368,13 @@ public extension DiaryDay {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .animation(valueTransition, value: diary.selectedDate)
-            .animation(valueTransition, value: isChangingDate)
+            .animation(valueTransition, value: page.date)
+            .animation(valueTransition, value: page.isChangingDate)
             .disabled(diary.isSessionExpired)
-            .accessibilityIdentifier("diary.calendar")
+            .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.calendar"))
         }
 
-        private var previousButton: some View {
+        private func previousButton(_ page: PageContext) -> some View {
             Button {
                 store.send(.diary(.previousDay))
             } label: {
@@ -1028,16 +1386,23 @@ public extension DiaryDay {
             .disabled(diary.isSessionExpired)
             .opacity(diary.isSessionExpired ? 0.4 : 1)
             .accessibilityLabel(String(localized: "diary.previousDay"))
-            .accessibilityIdentifier("diary.previousDay")
+            .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.previousDay"))
             .help(String(localized: "diary.previousDay"))
         }
 
-        private var nextDayDisabled: Bool {
-            !diary.canGoNext || diary.isSessionExpired
+        private func nextDayDisabled(_ page: PageContext) -> Bool {
+            switch page.mode {
+            case .live:
+                !diary.canGoNext || diary.isSessionExpired
+            case .preview:
+                // The preview's own date decides whether a later day exists.
+                !(page.date < page.today)
+            }
         }
 
-        private var nextButton: some View {
-            Button {
+        private func nextButton(_ page: PageContext) -> some View {
+            let isDisabled = nextDayDisabled(page)
+            return Button {
                 store.send(.diary(.nextDay))
             } label: {
                 Image(systemName: "arrow.right")
@@ -1045,49 +1410,50 @@ public extension DiaryDay {
                     .background(Circle().fill(briefSurfaceFill))
                     .contentShape(Rectangle())
             }
-            .disabled(nextDayDisabled)
-            .opacity(nextDayDisabled ? 0.4 : 1)
+            .disabled(isDisabled)
+            .opacity(isDisabled ? 0.4 : 1)
             .accessibilityLabel(String(localized: "diary.nextDay"))
-            .accessibilityIdentifier("diary.nextDay")
+            .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.nextDay"))
             .help(String(localized: "diary.nextDay"))
         }
 
         @ViewBuilder
-        private func summaryCard(isPlaceholder: Bool) -> some View {
+        private func summaryCard(_ page: PageContext) -> some View {
             let card = VStack(alignment: .leading, spacing: 10) {
-                calorieBrief(isPlaceholder: isPlaceholder)
+                calorieBrief(page)
                 Divider()
-                macroBrief(isPlaceholder: isPlaceholder)
+                macroBrief(page)
             }
             .padding(14)
             .background(briefSurfaceFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-            if isPlaceholder {
+            if page.isPlaceholder {
                 card
                     .redacted(reason: .placeholder)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(String(localized: "diary.loading"))
-                    .accessibilityIdentifier("diary.skeleton")
+                    .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.skeleton"))
             } else {
                 card.accessibilityElement(children: .contain)
             }
         }
 
-        private func calorieBrief(isPlaceholder: Bool) -> some View {
+        private func calorieBrief(_ page: PageContext) -> some View {
             VStack(alignment: .leading, spacing: 8) {
+                let progress = calorieProgress(page)
                 let layout = usesAccessibilityLayout
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                     : AnyLayout(HStackLayout(alignment: .top))
                 layout {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(briefNumber(calorieProgress.current))
+                        Text(briefNumber(progress.current))
                             .font(.system(size: loggedFontSize, weight: .bold))
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .foregroundStyle(.primary)
                             .contentTransition(.opacity)
-                            .animation(valueTransition, value: calorieProgress.current)
+                            .animation(valueTransition, value: progress.current)
                         Text(String(localized: "diary.brief.kcalLogged"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -1095,39 +1461,51 @@ public extension DiaryDay {
                     if !usesAccessibilityLayout {
                         Spacer(minLength: 8)
                     }
-                    remainingView(identifier: isPlaceholder ? nil : "diary.summary.remaining")
+                    remainingView(
+                        page,
+                        identifier: page.isPlaceholder ? nil : pageIdentifier(page, "diary.summary.remaining"),
+                    )
                 }
 
                 // The progress track and goal line stay in the tree while
                 // placeholder/loading so the loaded card never changes height.
-                ProgressView(value: calorieProgress.fraction ?? 0)
-                    .progressViewStyle(MacroBarStyle(color: isOverGoal ? Color.red : Color.accentColor, height: 10))
-                    .opacity(calorieProgress.fraction == nil ? 0 : 1)
-                    .accessibilityHidden(calorieProgress.fraction == nil)
-                    .accessibilityIdentifier(ifPresent: isPlaceholder ? nil : "diary.summary.progress")
-                Text(String(format: String(localized: "diary.brief.ofGoal"), calorieProgress.targetText ?? ""))
+                ProgressView(value: progress.fraction ?? 0)
+                    .progressViewStyle(MacroBarStyle(
+                        color: isOverGoal(page) ? Color.red : Color.accentColor,
+                        height: 10,
+                    ))
+                    .opacity(progress.fraction == nil ? 0 : 1)
+                    .accessibilityHidden(progress.fraction == nil)
+                    .accessibilityIdentifier(
+                        ifPresent: page.isPlaceholder ? nil : pageIdentifier(page, "diary.summary.progress"),
+                    )
+                Text(String(format: String(localized: "diary.brief.ofGoal"), progress.targetText ?? ""))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .opacity(calorieProgress.targetText == nil ? 0 : 1)
-                    .accessibilityHidden(calorieProgress.targetText == nil)
+                    .opacity(progress.targetText == nil ? 0 : 1)
+                    .accessibilityHidden(progress.targetText == nil)
             }
             .accessibilityElement(children: .contain)
-            .accessibilityIdentifier(ifPresent: isPlaceholder ? nil : "diary.summary.calories")
+            .accessibilityIdentifier(ifPresent: page.isPlaceholder ? nil : pageIdentifier(
+                page,
+                "diary.summary.calories",
+            ))
         }
 
-        private func remainingView(identifier: String?) -> some View {
-            VStack(alignment: usesAccessibilityLayout ? .leading : .trailing, spacing: 2) {
-                if calorieProgress.hasTarget {
-                    Text(remainingNumberText)
+        private func remainingView(_ page: PageContext, identifier: String?) -> some View {
+            let progress = calorieProgress(page)
+            return VStack(alignment: usesAccessibilityLayout ? .leading : .trailing, spacing: 2) {
+                if progress.hasTarget {
+                    Text(remainingNumberText(progress))
                         .font(.system(size: remainingFontSize, weight: .bold))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .foregroundStyle(.primary)
                         .contentTransition(.opacity)
-                        .animation(valueTransition, value: calorieProgress.current)
-                    Text(remainingCaptionText)
+                        .animation(valueTransition, value: progress.current)
+                    Text(remainingCaptionText(progress))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -1137,20 +1515,13 @@ public extension DiaryDay {
             .accessibilityIdentifier(ifPresent: identifier)
         }
 
-        private var calorieDifference: Double? {
-            let progress = calorieProgress
-            guard progress.hasTarget else { return nil }
-            let difference = progress.target - progress.current
-            return difference.isFinite ? difference : nil
-        }
-
-        private var remainingNumberText: String {
-            guard let calorieDifference else { return "—" }
+        private func remainingNumberText(_ progress: DiaryGoalProgress) -> String {
+            guard let calorieDifference = difference(progress) else { return "—" }
             return briefNumber(abs(calorieDifference))
         }
 
-        private var remainingCaptionText: String {
-            guard let calorieDifference else {
+        private func remainingCaptionText(_ progress: DiaryGoalProgress) -> String {
+            guard let calorieDifference = difference(progress) else {
                 return String(localized: "diary.brief.remaining")
             }
             if calorieDifference > 0 {
@@ -1162,47 +1533,56 @@ public extension DiaryDay {
             return String(localized: "diary.brief.onTarget")
         }
 
-        private func macroBrief(isPlaceholder: Bool) -> some View {
+        private func difference(_ progress: DiaryGoalProgress) -> Double? {
+            guard progress.hasTarget else { return nil }
+            let difference = progress.target - progress.current
+            return difference.isFinite ? difference : nil
+        }
+
+        private func macroBrief(_ page: PageContext) -> some View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Spacer(minLength: 0)
-                    if isPlaceholder {
+                    if page.isPlaceholder {
                         // Same slot as the macro-mode button, no tap target.
                         Color.clear
                             .frame(minHeight: 44)
                             .accessibilityHidden(true)
                     } else {
-                        macroModeButton
+                        macroModeButton(page)
                     }
                 }
                 if usesAccessibilityLayout {
                     VStack(alignment: .leading, spacing: 12) {
-                        macroColumns(isPlaceholder: isPlaceholder)
+                        macroColumns(page)
                     }
                 } else {
                     HStack(alignment: .top, spacing: 8) {
-                        macroColumns(isPlaceholder: isPlaceholder)
+                        macroColumns(page)
                     }
                 }
             }
         }
 
         @ViewBuilder
-        private func macroColumns(isPlaceholder: Bool) -> some View {
+        private func macroColumns(_ page: PageContext) -> some View {
             macroColumn(
+                page,
                 .protein,
-                progress: proteinProgress,
-                identifier: isPlaceholder ? nil : "diary.summary.protein",
+                progress: proteinProgress(page),
+                identifier: page.isPlaceholder ? nil : "diary.summary.protein",
             )
             macroColumn(
+                page,
                 .carbs,
-                progress: carbsProgress,
-                identifier: isPlaceholder ? nil : "diary.summary.carbs",
+                progress: carbsProgress(page),
+                identifier: page.isPlaceholder ? nil : "diary.summary.carbs",
             )
             macroColumn(
+                page,
                 .fat,
-                progress: fatProgress,
-                identifier: isPlaceholder ? nil : "diary.summary.fat",
+                progress: fatProgress(page),
+                identifier: page.isPlaceholder ? nil : "diary.summary.fat",
             )
         }
 
@@ -1212,8 +1592,9 @@ public extension DiaryDay {
                 : String(localized: "diary.macroMode.percent")
         }
 
-        private var macroModeButton: some View {
-            Button {
+        @ViewBuilder
+        private func macroModeButton(_ page: PageContext) -> some View {
+            let button = Button {
                 store.send(.diary(.toggleMacroMode))
             } label: {
                 HStack(spacing: 4) {
@@ -1227,12 +1608,17 @@ public extension DiaryDay {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("diary.summary.macroMode")
+            .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.summary.macroMode"))
             .accessibilityLabel(
                 String(format: String(localized: "diary.macroMode.accessibilityLabel"), macroModeText),
             )
             .accessibilityHint(String(localized: "diary.macroMode.hint"))
-            .sensoryFeedback(.selection, trigger: diary.macroMode)
+
+            if page.mode == .live {
+                button.sensoryFeedback(.selection, trigger: diary.macroMode)
+            } else {
+                button
+            }
         }
 
         private func macroCurrentText(_ progress: DiaryGoalProgress) -> String {
@@ -1248,6 +1634,7 @@ public extension DiaryDay {
         }
 
         private func macroColumn(
+            _ page: PageContext,
             _ kind: DiaryMacroKind,
             progress: DiaryGoalProgress,
             identifier: String?,
@@ -1281,31 +1668,31 @@ public extension DiaryDay {
             .accessibilityLabel(
                 kind.voiceOverLabel(progress: progress, mode: diary.macroMode),
             )
-            .accessibilityIdentifier(ifPresent: identifier)
+            .accessibilityIdentifier(ifPresent: pageIdentifier(page, identifier))
         }
 
         @ViewBuilder
-        private func mealSection(_ section: DiarySection) -> some View {
+        private func mealSection(_ page: PageContext, section: DiarySection) -> some View {
             if let slot = section.slot {
                 Section {
-                    mealHeroRow(section, slot: slot)
+                    mealHeroRow(page, section, slot: slot)
                     if section.logs.isEmpty {
-                        emptySlotRow(section)
+                        emptySlotRow(page, section)
                     } else {
                         ForEach(section.logs) { log in
-                            logRow(log)
+                            logRow(page, log)
                         }
                     }
-                    addFoodRow(slot)
+                    addFoodRow(page, slot)
                 }
             } else {
                 Section {
                     unslottedSectionHeader(section)
                     if section.logs.isEmpty {
-                        emptySlotRow(section)
+                        emptySlotRow(page, section)
                     } else {
                         ForEach(section.logs) { log in
-                            logRow(log)
+                            logRow(page, log)
                         }
                     }
                 }
@@ -1313,10 +1700,10 @@ public extension DiaryDay {
         }
 
         @ViewBuilder
-        private func placeholderMealSection(_ section: DiarySection) -> some View {
+        private func placeholderMealSection(_ page: PageContext, section: DiarySection) -> some View {
             if let slot = section.slot {
                 Section {
-                    mealHeroRow(section, slot: slot, mode: .placeholder)
+                    mealHeroRow(page, section, slot: slot, mode: .placeholder)
                         .accessibilityHidden(true)
                         .accessibilityRepresentation { EmptyView() }
                     placeholderLogRow
@@ -1353,6 +1740,7 @@ public extension DiaryDay {
 
         @ViewBuilder
         private func mealHeroRow(
+            _ page: PageContext,
             _ section: DiarySection,
             slot: MealSlot,
             mode: MealHeroMode = .live,
@@ -1363,10 +1751,12 @@ public extension DiaryDay {
                 slot: slot,
                 title: DiaryLabels.mealSlotName(slot),
                 calories: sectionCalories(section),
-                macros: mode == .placeholder ? placeholderMacros : sectionMacros(section),
+                macros: mode == .placeholder ? placeholderMacros : sectionMacros(page, section),
             )
             .accessibilityElement(children: mode == .placeholder ? .ignore : .contain)
-            .accessibilityIdentifier(ifPresent: mode == .live ? "diary.section.\(slot.rawValue)" : nil)
+            .accessibilityIdentifier(
+                ifPresent: mode == .live && page.mode == .live ? "diary.section.\(slot.rawValue)" : nil,
+            )
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
 
@@ -1398,9 +1788,41 @@ public extension DiaryDay {
             .accessibilityAddTraits(.isHeader)
         }
 
-        private func logRow(_ log: DiaryLog) -> some View {
+        @ViewBuilder
+        private func logRow(_ page: PageContext, _ log: DiaryLog) -> some View {
             let isHighlighted = store.highlightedLogID == log.id
-                && store.highlightTargetDate == diary.selectedDate
+                && store.highlightTargetDate == page.date
+            if page.mode == .live {
+                logRowButton(page, log, isHighlighted: isHighlighted)
+                    .id(log.id)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .listRowSeparator(.hidden)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        if canActOnRow(page, log) {
+                            Button(role: .destructive) {
+                                store.send(.deleteRow(id: log.id))
+                            } label: {
+                                Label(String(localized: "diary.row.delete"), systemImage: "trash")
+                            }
+                            .accessibilityIdentifier("diary.log.delete.\(log.id)")
+                        }
+                    }
+                    .contentShape(.contextMenuPreview, Rectangle())
+                    .contextMenu {
+                        logRowContextMenu(page, log)
+                    }
+            } else {
+                logRowButton(page, log, isHighlighted: isHighlighted)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .listRowSeparator(.hidden)
+            }
+        }
+
+        private func logRowButton(
+            _ page: PageContext,
+            _ log: DiaryLog,
+            isHighlighted: Bool,
+        ) -> some View {
             let isBusy = store.busyLogIDs.contains(log.id)
             return Button {
                 store.send(.diary(.openLogEditor(log.id)))
@@ -1413,6 +1835,13 @@ public extension DiaryDay {
                     emphasizeTrailing: true,
                 )
                 .frame(minHeight: 44)
+                .background {
+                    if page.mode == .live {
+                        // Fills the label; the pager rejects row touches by
+                        // querying these markers live at touch time.
+                        DiaryLogRowMarker()
+                    }
+                }
                 .contentShape(Rectangle())
                 .background {
                     RoundedRectangle(cornerRadius: 8)
@@ -1429,96 +1858,84 @@ public extension DiaryDay {
                 .animation(valueTransition, value: isHighlighted)
             }
             .buttonStyle(.plain)
-            .disabled(!canActOnRow(log))
+            .disabled(!canActOnRow(page, log))
             .accessibilityElement(children: .combine)
             .accessibilityLabel(
                 [log.title, log.quantity?.described, caloriesText(log.calories)]
                     .compactMap(\.self)
                     .joined(separator: ", "),
             )
-            .accessibilityIdentifier("diary.log.\(log.id)")
+            .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.log.\(log.id)"))
             .accessibilityValue(
                 isHighlighted ? String(localized: "diary.log.justLogged") : "",
             )
-            .id(log.id)
-            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
-            .listRowSeparator(.hidden)
-            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                if canActOnRow(log) {
-                    Button(role: .destructive) {
-                        store.send(.deleteRow(id: log.id))
-                    } label: {
-                        Label(String(localized: "diary.row.delete"), systemImage: "trash")
-                    }
-                    .accessibilityIdentifier("diary.log.delete.\(log.id)")
-                }
-            }
-            .contentShape(.contextMenuPreview, Rectangle())
-            .contextMenu {
-                if canActOnRow(log) {
-                    Button {
-                        store.send(.diary(.openLogEditor(log.id)))
-                    } label: {
-                        Label(String(localized: "diary.row.edit"), systemImage: "pencil")
-                    }
-                    .accessibilityIdentifier("diary.edit.\(log.id)")
+        }
 
-                    let moveTargets = DiaryRowActionRules.moveTargets(
-                        for: log,
-                        prefs: visibleDay?.prefs ?? DiaryPrefs(),
-                    )
-                    if !moveTargets.isEmpty {
-                        Section(String(localized: "diary.row.moveTo")) {
-                            ForEach(moveTargets, id: \.rawValue) { slot in
-                                Button {
-                                    store.send(.moveRow(id: log.id, toSlot: slot))
-                                } label: {
-                                    Text(DiaryLabels.mealSlotName(slot))
-                                }
-                                .accessibilityLabel(String(
-                                    format: String(localized: "diary.row.moveTo.slot"),
-                                    DiaryLabels.mealSlotName(slot),
-                                ))
-                                .accessibilityIdentifier("diary.move.\(log.id).\(slot.rawValue)")
+        @ViewBuilder
+        private func logRowContextMenu(_ page: PageContext, _ log: DiaryLog) -> some View {
+            if canActOnRow(page, log) {
+                Button {
+                    store.send(.diary(.openLogEditor(log.id)))
+                } label: {
+                    Label(String(localized: "diary.row.edit"), systemImage: "pencil")
+                }
+                .accessibilityIdentifier("diary.edit.\(log.id)")
+
+                let moveTargets = DiaryRowActionRules.moveTargets(
+                    for: log,
+                    prefs: page.day?.prefs ?? DiaryPrefs(),
+                )
+                if !moveTargets.isEmpty {
+                    Section(String(localized: "diary.row.moveTo")) {
+                        ForEach(moveTargets, id: \.rawValue) { slot in
+                            Button {
+                                store.send(.moveRow(id: log.id, toSlot: slot))
+                            } label: {
+                                Text(DiaryLabels.mealSlotName(slot))
                             }
+                            .accessibilityLabel(String(
+                                format: String(localized: "diary.row.moveTo.slot"),
+                                DiaryLabels.mealSlotName(slot),
+                            ))
+                            .accessibilityIdentifier("diary.move.\(log.id).\(slot.rawValue)")
                         }
                     }
-
-                    if DiaryRowActionRules.canCopy(
-                        log,
-                        selectedDate: diary.selectedDate,
-                        today: diary.today,
-                    ) {
-                        Section(String(localized: "diary.row.copyTo")) {
-                            Button(
-                                String(localized: "diary.today"),
-                                systemImage: "doc.on.doc",
-                            ) {
-                                store.send(.copyRow(id: log.id))
-                            }
-                            .accessibilityLabel(String(localized: "diary.row.copyToToday"))
-                            .accessibilityIdentifier("diary.copy.\(log.id)")
-                        }
-                    }
-
-                    Button(role: .destructive) {
-                        store.send(.deleteRow(id: log.id))
-                    } label: {
-                        Label(String(localized: "diary.row.delete"), systemImage: "trash")
-                    }
-                    .accessibilityIdentifier("diary.delete.\(log.id)")
                 }
+
+                if DiaryRowActionRules.canCopy(
+                    log,
+                    selectedDate: page.date,
+                    today: page.today,
+                ) {
+                    Section(String(localized: "diary.row.copyTo")) {
+                        Button(
+                            String(localized: "diary.today"),
+                            systemImage: "doc.on.doc",
+                        ) {
+                            store.send(.copyRow(id: log.id))
+                        }
+                        .accessibilityLabel(String(localized: "diary.row.copyToToday"))
+                        .accessibilityIdentifier("diary.copy.\(log.id)")
+                    }
+                }
+
+                Button(role: .destructive) {
+                    store.send(.deleteRow(id: log.id))
+                } label: {
+                    Label(String(localized: "diary.row.delete"), systemImage: "trash")
+                }
+                .accessibilityIdentifier("diary.delete.\(log.id)")
             }
         }
 
-        private func canActOnRow(_ log: DiaryLog) -> Bool {
-            !diary.isSessionExpired && !isChangingDate && !store.rowWorkStopped
+        private func canActOnRow(_ page: PageContext, _ log: DiaryLog) -> Bool {
+            !diary.isSessionExpired && !page.isChangingDate && !store.rowWorkStopped
                 && !store.busyLogIDs.contains(log.id)
         }
 
-        private func emptySlotRow(_ section: DiarySection) -> some View {
+        private func emptySlotRow(_ page: PageContext, _ section: DiarySection) -> some View {
             Group {
-                if let slot = section.slot, canLogLatest(for: slot) {
+                if let slot = section.slot, canLogLatest(page, for: slot) {
                     Button {
                         store.send(.latest(.prepareLatest(slot)))
                     } label: {
@@ -1536,10 +1953,10 @@ public extension DiaryDay {
                     }
                     .disabled(
                         latest.loadingSlot != nil
-                            || isChangingDate
+                            || page.isChangingDate
                             || diary.isSessionExpired,
                     )
-                    .accessibilityIdentifier("diary.latest.\(slot.rawValue)")
+                    .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.latest.\(slot.rawValue)"))
                 } else {
                     Text(String(localized: "diary.slot.empty"))
                         .foregroundStyle(.secondary)
@@ -1551,15 +1968,15 @@ public extension DiaryDay {
             .listRowSeparator(.hidden)
         }
 
-        private func addFoodRow(_ slot: MealSlot) -> some View {
+        private func addFoodRow(_ page: PageContext, _ slot: MealSlot) -> some View {
             VStack(spacing: 0) {
                 Divider()
                 Button(String(localized: "diary.addFood")) {
                     store.send(.diary(.addFood(slot)))
                 }
-                .disabled(diary.isSessionExpired || isChangingDate)
+                .disabled(diary.isSessionExpired || page.isChangingDate)
                 .accessibilityLabel(DiaryLabels.addFood(for: slot))
-                .accessibilityIdentifier("diary.addFood.\(slot.rawValue)")
+                .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.addFood.\(slot.rawValue)"))
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
             .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
@@ -1570,11 +1987,11 @@ public extension DiaryDay {
             section.logs.reduce(0) { $0 + $1.calories }
         }
 
-        private func sectionMacros(_ section: DiarySection) -> String? {
+        private func sectionMacros(_ page: PageContext, _ section: DiarySection) -> String? {
             DiarySectionMacros.line(
                 for: section.logs,
                 mode: diary.macroMode,
-                goal: visibleDay?.goal,
+                goal: page.day?.goal,
             )
         }
 
@@ -1644,14 +2061,6 @@ public extension DiaryDay {
                 .interactiveDismissDisabled(latest.isSubmitting)
             }
         }
-    }
-}
-
-private struct DiaryHeaderBottomKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
     }
 }
 

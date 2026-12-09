@@ -445,24 +445,12 @@ public struct DiaryEntries {
                 // and let local saved rows win until the server catches up.
                 // Compute all local results first; commit them only after the
                 // cache accepts this completion.
-                let fetchedIDs = Set(day.logs.map(\.id))
-                var overrides = state.savedLogOverrides[requestDate] ?? [:]
-                overrides = overrides.filter { fetchedIDs.contains($0.key) }
-                let tombstones = state.deletedIDs[requestDate] ?? []
-                let stillStale = tombstones.intersection(fetchedIDs)
-
-                let resolvedLogs = day.logs
-                    .filter { !tombstones.contains($0.id) }
-                    .map { row -> DiaryLog in
-                        guard let saved = overrides[row.id] else { return row }
-                        if saved == row {
-                            var mutableOverrides = overrides
-                            mutableOverrides.removeValue(forKey: row.id)
-                            overrides = mutableOverrides
-                            return row
-                        }
-                        return saved
-                    }
+                let reconciliation = DiaryDayReconciler.reconcile(
+                    day: day,
+                    savedLogOverrides: state.savedLogOverrides[requestDate] ?? [:],
+                    deletedIDs: state.deletedIDs[requestDate] ?? [],
+                    hiddenLogIDs: [],
+                )
 
                 let hasPendingGoal = state.pendingGoalOverride?.activeToken == token
                     && state.pendingGoalOverride?.date == requestDate
@@ -478,8 +466,8 @@ public struct DiaryEntries {
                 }
 
                 let reconciledDay = DiaryDaySnapshot(
-                    date: day.date,
-                    logs: resolvedLogs,
+                    date: reconciliation.day.date,
+                    logs: reconciliation.day.logs,
                     goal: resolvedGoal,
                     prefs: resolvedPrefs,
                 )
@@ -489,8 +477,10 @@ public struct DiaryEntries {
                     return .none
                 }
 
-                state.savedLogOverrides[requestDate] = overrides.isEmpty ? nil : overrides
-                state.deletedIDs[requestDate] = stillStale.isEmpty ? nil : stillStale
+                state.savedLogOverrides[requestDate] = reconciliation.savedLogOverrides.isEmpty
+                    ? nil : reconciliation.savedLogOverrides
+                state.deletedIDs[requestDate] = reconciliation.deletedIDs.isEmpty
+                    ? nil : reconciliation.deletedIDs
                 if hasPendingGoal {
                     state.pendingGoalOverride = nil
                 }
