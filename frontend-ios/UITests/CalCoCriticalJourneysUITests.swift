@@ -69,7 +69,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         static let settingsFat = "settings.goals.fat"
         static let settingsSave = "settings.goals.save"
         static let settingsSaved = "settings.saved"
-        static let mutationNotice = "diary.mutationNotice"
         static let diaryTab = "app.tab.diary"
 
         static let settingsSlotsSave = "settings.slots.save"
@@ -812,10 +811,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Today did not settle at 0 logged / 2230 remaining / 2230 goal.",
         )
         assertExactMacroTotals(protein: 0, carbs: 0, fat: 0)
-        XCTAssertFalse(
-            app.descendants(matching: .any)[Identifier.mutationNotice].exists,
-            "A goal save must not show a mutation notice.",
-        )
         let afterSaveState = try fixtureState()
         XCTAssertEqual(try XCTUnwrap(afterSaveState.logsGetCommits),
                        try XCTUnwrap(baselineState.logsGetCommits),
@@ -964,10 +959,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "Macro mode did not survive on history.",
         )
         captureVisual("diary-history-percent")
-        XCTAssertFalse(
-            app.descendants(matching: .any)[Identifier.mutationNotice].exists,
-            "A preference save must not show a mutation notice.",
-        )
         let afterSaveState = try fixtureState()
         XCTAssertEqual(
             try XCTUnwrap(afterSaveState.logsGetCommits),
@@ -1030,10 +1021,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.short) { self.assertMacroModePercent() },
             "Macro mode did not survive on Today.",
-        )
-        XCTAssertFalse(
-            app.descendants(matching: .any)[Identifier.mutationNotice].exists,
-            "A date change must not show a mutation notice.",
         )
         XCTAssertTrue(
             assertDisabledEmptySectionsAbsentOnToday(),
@@ -1353,9 +1340,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         XCTAssertTrue(
             waitForDiarySummaryVisible(),
-            "The summary/notice band did not return into view after Save.",
+            "The summary did not return into view after Save.",
         )
-        assertNotice(message: "Food saved", title: "Native QA Apple")
 
         let postSaveState = try fixtureState()
         XCTAssertEqual(
@@ -1490,9 +1476,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         XCTAssertTrue(
             waitForDiarySummaryVisible(),
-            "The summary/notice band did not return into view after Delete.",
+            "The summary did not return into view after Delete.",
         )
-        assertNotice(message: "Food deleted", title: "Historical Oats")
 
         let postDeleteState = try fixtureState()
         XCTAssertEqual(
@@ -1548,7 +1533,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             throw HarnessError(description: "Add Food lost its captured Breakfast context.")
         }
         let created = try logRecentAppleUsing50gShortcut()
-        XCTAssertTrue(app.staticTexts["toast.message"].exists)
         XCTAssertTrue(
             waitForSummary(logged: 850, remaining: 1150, goal: 2000),
             "The recent portion-sheet log did not reconcile to 850 / 1150 / 2000.",
@@ -1598,10 +1582,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Selecting a recent or shortcut must not create a row before Log.")
         try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field").tap()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists })
-        let toast = app.staticTexts["toast.message"]
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            toast.exists && toast.label.localizedCaseInsensitiveContains("Logged Native QA Apple")
-        }, "The successful recent log did not show its toast.")
 
         XCTAssertTrue(waitForFixtureState {
             $0.logPostAttempts == beforeLog.logPostAttempts + 1
@@ -1808,46 +1788,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             leafConfirm() != nil
         }) else { return nil }
         return leafConfirm()
-    }
-
-    private func assertNotice(message: String, title: String) {
-        let noticeID = "diary.mutationNotice"
-        let messageQuery = app.staticTexts.matching(identifier: noticeID)
-        XCTAssertTrue(
-            CalCoE2E.waitUntil(timeout: Timeout.long) {
-                messageQuery.count == 1 && messageQuery.element.exists
-            },
-            "The mutation notice message did not appear as a unique static text.",
-        )
-        XCTAssertEqual(
-            messageQuery.count, 1,
-            "Expected exactly one mutation notice message static text.",
-        )
-        let messageText = messageQuery.element.label.isEmpty
-            ? (messageQuery.element.value as? String ?? "")
-            : messageQuery.element.label
-        XCTAssertTrue(
-            messageText.localizedCaseInsensitiveContains(message),
-            "The notice is not the localized \(message) message: \(messageText)",
-        )
-
-        let titleQuery = app.otherElements
-            .containing(.staticText, identifier: noticeID)
-            .matching(NSPredicate(format: "value == %@", title))
-        XCTAssertTrue(
-            CalCoE2E.waitUntil(timeout: Timeout.long) {
-                titleQuery.count == 1 && titleQuery.element.exists
-            },
-            "The mutation notice title did not appear as a unique parent value.",
-        )
-        XCTAssertEqual(
-            titleQuery.count, 1,
-            "Expected exactly one mutation notice parent with title \(title).",
-        )
-        XCTAssertEqual(
-            titleQuery.element.value as? String ?? "", title,
-            "The notice title is not \(title).",
-        )
     }
 
     private func makeApp(freshSession: Bool = false) -> XCUIApplication {
@@ -2100,7 +2040,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(state.logPutFailOnceArmed))
     }
 
-    private func assertDeferredDeleteFixture(
+    private func assertImmediateDeleteFixture(
         _ baseline: FixtureState, deletes: Int, removed: Set<String> = [], reads: Int = 0,
     ) throws {
         let state = try fixtureState()
@@ -2114,7 +2054,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(state.batchInFlight, 0)
     }
 
-    func testDiarySwipeDeleteUndoRestoresWithoutDelete() throws {
+    func testDiaryUncachedDateChangeShowsLoadingPlaceholder() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
@@ -2153,7 +2093,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         for identifier in [
             Identifier.calories, Identifier.remaining, Identifier.progress,
             Identifier.protein, Identifier.carbs, Identifier.fat, Identifier.macroMode,
-            "diary.rowActionError", "diary.mutationNotice",
+            "diary.rowActionError",
             "diary.refreshError", "diary.latestError", Identifier.addFoodBreakfast, Identifier.latestBreakfast,
             "diary.list", "diary.section.breakfast", "diary.section.macros.breakfast",
             "diary.log.hist-log-001",
@@ -2257,48 +2197,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertFalse(app.images["lunch"].exists || app.images["breakfast"].exists,
                        "The decorative slot art must stay hidden from accessibility.")
         XCTAssertEqual(collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs))
-        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
-        let baseline = try fixtureState()
-        let dateLabel = app.descendants(matching: .any)[Identifier.calendar].label
-        try swipeDeleteDiaryLog("hist-log-001")
-        XCTAssertFalse(app.buttons["diary.log.hist-log-001"].exists)
-        XCTAssertTrue(revealDiaryTopControl(Identifier.calories))
-        XCTAssertTrue(waitForSummary(logged: 700, remaining: 1300, goal: 2000))
-        XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, dateLabel)
-        XCTAssertFalse(app.buttons["diary.nutrition"].isEnabled)
-        XCTAssertTrue(app.buttons["diary.menu"].isEnabled)
-        XCTAssertEqual(app.staticTexts["toast.message"].label, "Deleted Historical Oats")
-        let undo = app.buttons["toast.undo"]
-        XCTAssertTrue(undo.isEnabled && undo.label == "Undo")
-        try assertDeferredDeleteFixture(baseline, deletes: 0)
-        app.buttons["diary.nutrition"].tap()
-        XCTAssertFalse(app.descendants(matching: .any)["nutrition.details"].exists)
-        undo.tap()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            self.app.staticTexts["toast.message"].label == "Restored Historical Oats"
-                && !self.app.buttons["toast.undo"].exists
-        })
-        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
-        XCTAssertTrue(app.buttons["diary.nutrition"].isEnabled)
-        let restored = try XCTUnwrap(scrollToElement(
-            "diary.log.hist-log-001", marker: "diary.list", direction: .upward,
-        ))
-        XCTAssertTrue(restored.label.contains("Historical Oats"),
-                      "The row label lost its title: \(restored.label)")
-        XCTAssertTrue(restored.label.contains("100 g"),
-                      "The row label lost its quantity: \(restored.label)")
-        XCTAssertTrue(restored.label.contains("100 kcal"),
-                      "The row label lost its kcal: \(restored.label)")
-        XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists)
-        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 7.1) {
-            (try? self.fixtureState().logDeleteAttempts) != 0
-        }, "Local Undo sent a DELETE before or after its original deadline.")
-        XCTAssertFalse(app.staticTexts["toast.message"].exists)
-        try assertDeferredDeleteFixture(baseline, deletes: 0)
-        XCTAssertEqual(collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs))
     }
 
-    func testDiarySwipeDeleteCommitsOnceOnDismissAndFailureOffersRetry() throws {
+    func testDiarySwipeDeleteCommitsImmediatelyAndFailureOffersRetry() throws {
         try resetFixture(failLogDeleteOnce: true)
         XCTAssertTrue(try launchSignedIn())
         let initial = try fixtureState()
@@ -2308,39 +2209,41 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(baseline.logsGetAttempts, (initial.logsGetAttempts ?? -1) + 1)
         XCTAssertEqual(baseline.logsGetCommits, (initial.logsGetCommits ?? -1) + 1)
         try swipeDeleteDiaryLog("hist-log-001")
+        // The swipe sends its DELETE immediately; the fail-once fixture
+        // rejects it, so the row is restored and the error offers Retry.
+        XCTAssertTrue(
+            waitForFixtureState { $0.logDeleteAttempts == 1 },
+            "The swipe did not issue its DELETE immediately.",
+        )
         XCTAssertTrue(revealDiaryTopControl(Identifier.calories))
-        XCTAssertTrue(waitForSummary(logged: 700, remaining: 1300, goal: 2000))
-        XCTAssertFalse(app.buttons["diary.nutrition"].isEnabled)
-        XCTAssertEqual(try fixtureState().logDeleteAttempts, 0)
-        XCTAssertTrue(tap("toast.dismiss"))
-        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
             self.app.staticTexts["diary.rowActionError"].label == "Couldn't delete Historical Oats."
         })
+        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
         XCTAssertTrue(app.buttons["diary.nutrition"].isEnabled)
         XCTAssertTrue(app.buttons["diary.rowActionError.dismiss"].exists)
+        XCTAssertTrue(app.buttons["diary.rowActionError.retry"].exists)
         XCTAssertFalse(try fixtureState().logDeleteFailOnceArmed == true)
-        try assertDeferredDeleteFixture(baseline, deletes: 1)
+        try assertImmediateDeleteFixture(baseline, deletes: 1)
         XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1.2) {
             (try? self.fixtureState().logDeleteAttempts) == 2
-        }, "A failed deferred DELETE automatically retried.")
+        }, "A failed DELETE automatically retried.")
         XCTAssertTrue(tap("diary.rowActionError.retry"))
         XCTAssertTrue(waitForSummary(logged: 700, remaining: 1300, goal: 2000))
         XCTAssertFalse(app.staticTexts["diary.rowActionError"].exists)
-        XCTAssertFalse(app.buttons["toast.undo"].exists)
-        XCTAssertFalse(app.staticTexts["toast.message"].exists)
         XCTAssertTrue(waitForFixtureState {
             $0.logDeleteAttempts == 2 && $0.logCount == 7
                 && $0.logsGetAttempts == (baseline.logsGetAttempts ?? -1) + 1
                 && $0.logsGetCommits == (baseline.logsGetCommits ?? -1) + 1
                 && $0.logsGetInFlight == 0
         })
-        XCTAssertTrue(app.buttons["diary.nutrition"].isEnabled)
-        XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists)
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.app.buttons["diary.nutrition"].isEnabled
+        })
         XCTAssertFalse(CalCoE2E.waitUntil(timeout: 7.1) {
             (try? self.fixtureState().logDeleteAttempts) != 2
         })
-        try assertDeferredDeleteFixture(baseline, deletes: 2, removed: ["hist-log-001"], reads: 1)
+        try assertImmediateDeleteFixture(baseline, deletes: 2, removed: ["hist-log-001"], reads: 1)
     }
 
     func testDiaryCachedDateChangeShowsDayWhileRevalidating() throws {
@@ -3028,9 +2931,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let visibleFrame = highlightedRow.frame.intersection(app.frame)
         XCTAssertTrue(visibleFrame.width > 0 && visibleFrame.height > 0,
                       "The highlighted moved row was not visible.")
-        XCTAssertTrue(app.staticTexts["toast.message"].exists)
-        XCTAssertEqual(app.staticTexts["toast.message"].label, "Moved to Lunch")
-        XCTAssertFalse(app.buttons["toast.undo"].exists)
         let lunchSection = try XCTUnwrap(scrollToElement(
             "diary.section.lunch", marker: "diary.list", direction: .upward,
         ))
@@ -3070,13 +2970,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(moved.logPostAttempts, baseline.logPostAttempts)
         XCTAssertEqual(moved.logDeleteAttempts, baseline.logDeleteAttempts)
         try assertRowActionFixture(baseline, putAttempts: 1, posts: 0, deletes: 0, reads: 1)
-        XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists)
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: 3) { self.justLoggedDiaryRows().isEmpty })
         let afterHighlight = try fixtureState()
         XCTAssertEqual(try XCTUnwrap(afterHighlight.logPutAttempts), 1, "The move re-sent its PUT.")
     }
 
-    func testDiaryContextMenuCopyToTodayWritesOnceAndUndoDeletes() throws {
+    func testDiaryContextMenuCopyToTodayWritesOnce() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         try requireRowActionCapabilities()
@@ -3096,9 +2995,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let dateLabel = app.descendants(matching: .any)[Identifier.calendar].label
 
         try copyRowViaContextMenu("hist-log-001")
-        XCTAssertEqual(app.staticTexts["toast.message"].label, "Copied to Today")
-        let undo = app.buttons["toast.undo"]
-        XCTAssertTrue(undo.exists && undo.isHittable && undo.label == "Undo")
         XCTAssertTrue(waitForFixtureState {
             $0.logPostAttempts == 1 && $0.logDeleteAttempts == 0
                 && $0.logPutAttempts == 0 && $0.logCount == 9
@@ -3129,42 +3025,23 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, dateLabel)
 
-        undo.tap()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            self.app.staticTexts["toast.message"].label == "Removed"
-                && !self.app.buttons["toast.undo"].exists
-        })
-        XCTAssertTrue(waitForFixtureState {
-            $0.logPostAttempts == 1 && $0.logDeleteAttempts == 1
-                && $0.logPutAttempts == 0 && $0.logCount == 8
-                && $0.logsGetAttempts == baseline.logsGetAttempts
-                && $0.logsGetCommits == baseline.logsGetCommits
-                && $0.logsGetInFlight == 0
-        })
-        XCTAssertEqual(try fixtureState().logs.map(\.id).sorted(), baseline.logs.map(\.id).sorted())
-        let undone = try fixtureState()
-        XCTAssertEqual(undone.logs.sorted { $0.id < $1.id }, baseline.logs.sorted { $0.id < $1.id })
-        XCTAssertEqual(undone.batchInFlight, 0)
-        XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists)
-        XCTAssertTrue(waitForSummary(logged: 800, remaining: 1200, goal: 2000))
-
         XCTAssertTrue(tap(Identifier.nextDay))
-        XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
+        XCTAssertTrue(waitForSummary(logged: 100, remaining: 1900, goal: 2000))
         XCTAssertTrue(waitForFixtureState {
             $0.logsGetAttempts == (baseline.logsGetAttempts ?? -1) + 1
                 && $0.logsGetCommits == (baseline.logsGetCommits ?? -1) + 1
                 && $0.logsGetInFlight == 0
         })
         let todayState = try fixtureState()
-        XCTAssertEqual(todayState.logCount, 8)
+        XCTAssertEqual(todayState.logCount, 9)
         XCTAssertEqual(todayState.batchInFlight, 0)
-        XCTAssertFalse(todayState.logs.contains { $0.id == created.id })
+        XCTAssertTrue(todayState.logs.contains { $0.id == created.id })
         XCTAssertEqual(todayState.logPostAttempts, 1)
-        XCTAssertEqual(todayState.logDeleteAttempts, 1)
+        XCTAssertEqual(todayState.logDeleteAttempts, 0)
         XCTAssertEqual(todayState.logPutAttempts, 0)
         XCTAssertEqual(
             Set(todayState.logs.map(\.id)),
-            Set((1 ... 8).map { String(format: "hist-log-%03d", $0) }),
+            Set(baseline.logs.map(\.id)).union([created.id]),
         )
     }
 
@@ -3281,13 +3158,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let highlightedFrame = highlightedRow.frame.intersection(app.frame)
         XCTAssertGreaterThan(highlightedFrame.width, 0)
         XCTAssertGreaterThan(highlightedFrame.height, 0)
-        XCTAssertEqual(
-            app.staticTexts["toast.message"].label,
-            "Logged Native QA Apple",
-            "The successful Add Food log did not show its toast.",
-        )
-        let undo = app.buttons["toast.undo"]
-        XCTAssertTrue(undo.exists && undo.isHittable, "The Undo action is not reachable.")
 
         let expectedLogsGetAttempts = try XCTUnwrap(baseline.logsGetAttempts) + 1
         let expectedLogsGetCommits = try XCTUnwrap(baseline.logsGetCommits) + 1
@@ -3344,7 +3214,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         var loggedCandidates: [Int] = []
         var goalCandidates: [Int] = []
         // One immutable AX snapshot keeps the three numbers consistent and
-        // avoids dozens of remote property reads inside a six-second Undo window.
+        // avoids dozens of remote property reads per summary check.
         let texts = nodes.filter { $0.elementType == .staticText }
         for text in texts {
             let raw = text.label.isEmpty ? (text.value as? String ?? "") : text.label
@@ -3439,8 +3309,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 && self.app.descendants(matching: .any)[Identifier.calories].exists
         }
         guard found else { return false }
-        // A toast can cover the List's default hit point while every summary
-        // label remains visible. A collection view's hit point is not readiness.
+        // Another overlay can cover the List's default hit point while every
+        // summary label remains visible. A collection view's hit point is not readiness.
         guard revealDiaryTopControl(Identifier.calories) else { return false }
         return CalCoE2E.waitUntil(timeout: Timeout.long) {
             guard let summary = self.readCalorieSummary() else { return false }
@@ -5555,7 +5425,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         captureDiarySummaryVisual("diary-after-food-detail-log")
     }
 
-    func testDiaryAddFoodLogToastUndoRemovesHighlightedRowExactlyOnce() throws {
+    func testDiaryAddFoodLogHighlightsRowAndRefreshesOnce() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         let result = try logQaAppleFromDiary()
@@ -5580,107 +5450,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(result.newLog.amount, "100")
         XCTAssertEqual(result.newLog.unit, "g")
         XCTAssertEqual(result.highlightedRow.identifier, "diary.log.\(result.newLog.id)")
-
-        let message = app.staticTexts["toast.message"]
-        let undo = app.buttons["toast.undo"]
-        XCTAssertTrue(message.exists && message.label == "Logged Native QA Apple")
-        XCTAssertTrue(undo.exists && undo.isHittable && undo.label == "Undo")
+        XCTAssertTrue(result.highlightedRow.exists, "The newly logged row is not visible.")
         assertDiarySearchDismissed()
-        undo.tap()
-
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            !result.highlightedRow.exists
-                && self.app.staticTexts["toast.message"].label == "Removed"
-                && !self.app.buttons["toast.undo"].exists
-        }, "Undo did not remove the highlighted row and replace the toast.")
-        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
-                      "The Undo journey could not reveal the Diary header.")
-        XCTAssertFalse(app.descendants(matching: .any)["diary.mutationNotice"].exists,
-                       "Undo emitted the editor's duplicate delete notice.")
-
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            guard let state = try? self.fixtureState(),
-                  let attempts = state.logDeleteAttempts
-            else {
-                return false
-            }
-            return attempts == (baseline.logDeleteAttempts ?? -1) + 1
-                && state.logCount == baseline.logCount
-                && Set(state.logs.map(\.id)) == Set(baseline.logs.map(\.id))
-                && state.logsGetInFlight == 0
-        }, "The fixture did not settle after the single Undo DELETE.")
-        let final = try fixtureState()
-        XCTAssertEqual(final.logCount, baseline.logCount, "Undo did not restore the seeded row count.")
-        XCTAssertEqual(Set(final.logs.map(\.id)), Set(baseline.logs.map(\.id)))
-        XCTAssertEqual(final.logPostAttempts, baseline.logPostAttempts + 1, "Undo retried or duplicated the POST.")
-        XCTAssertEqual(try XCTUnwrap(final.logDeleteAttempts), try XCTUnwrap(baseline.logDeleteAttempts) + 1)
-        XCTAssertEqual(
-            try XCTUnwrap(final.logsGetAttempts),
-            try XCTUnwrap(baseline.logsGetAttempts) + 2,
-            "The visible Undo mutation must trigger exactly one additional Diary read.",
-        )
-        XCTAssertEqual(
-            try XCTUnwrap(final.logsGetCommits),
-            try XCTUnwrap(baseline.logsGetCommits) + 2,
-        )
-        XCTAssertEqual(final.logsGetInFlight, 0)
-        XCTAssertEqual(final.batchInFlight, 0)
-    }
-
-    func testDiaryUndoFailureOffersRetryAndDoesNotAutoRetry() throws {
-        try resetFixture(failLogDeleteOnce: true)
-        XCTAssertTrue(try launchSignedIn())
-        let result = try logQaAppleFromDiary()
-        let baseline = result.baseline
-        XCTAssertTrue(baseline.failLogDeleteOnce == true)
-        XCTAssertTrue(baseline.logDeleteFailOnceArmed == true)
-
-        let undo = app.buttons["toast.undo"]
-        XCTAssertTrue(undo.waitForExistence(timeout: Timeout.normal) && undo.isHittable)
-        undo.tap()
-        let message = app.staticTexts["toast.message"]
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            message.exists && message.label == "Couldn’t remove the log."
-        }, "The rejected DELETE did not show the Undo error.")
-        XCTAssertTrue(result.highlightedRow.exists, "The row disappeared after the failed DELETE.")
-
-        let failed = try fixtureState()
-        XCTAssertEqual(try XCTUnwrap(failed.logDeleteAttempts), try XCTUnwrap(baseline.logDeleteAttempts) + 1)
-        XCTAssertEqual(failed.logCount, baseline.logCount + 1)
-        XCTAssertEqual(failed.logsGetAttempts, result.created.logsGetAttempts,
-                       "A failed DELETE must not start a Diary refresh.")
-        XCTAssertEqual(failed.logsGetCommits, result.created.logsGetCommits)
-        XCTAssertFalse(failed.logDeleteFailOnceArmed == true)
-
-        XCTAssertFalse(CalCoE2E.waitUntil(timeout: 1.2) {
-            (try? self.fixtureState().logDeleteAttempts) == (baseline.logDeleteAttempts ?? -1) + 2
-        }, "Undo automatically retried the failed DELETE.")
-        let retry = app.buttons["toast.undo"]
-        XCTAssertTrue(retry.exists && retry.isHittable && retry.label == "Retry")
-        retry.tap()
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            !result.highlightedRow.exists
-                && self.app.staticTexts["toast.message"].label == "Removed"
-        }, "Explicit Retry did not remove the row.")
-
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            guard let state = try? self.fixtureState() else { return false }
-            return state.logDeleteAttempts == (baseline.logDeleteAttempts ?? -1) + 2
-                && state.logCount == baseline.logCount
-                && Set(state.logs.map(\.id)) == Set(baseline.logs.map(\.id))
-                && state.logsGetInFlight == 0
-        }, "The fixture did not settle after explicit Retry.")
-        let final = try fixtureState()
-        XCTAssertEqual(final.logPostAttempts, baseline.logPostAttempts + 1)
-        XCTAssertEqual(try XCTUnwrap(final.logDeleteAttempts), try XCTUnwrap(baseline.logDeleteAttempts) + 2)
-        XCTAssertEqual(
-            try XCTUnwrap(final.logsGetAttempts),
-            try XCTUnwrap(baseline.logsGetAttempts) + 2,
-            "Only the successful POST and DELETE should refresh the visible day.",
-        )
-        XCTAssertEqual(try XCTUnwrap(final.logsGetCommits), try XCTUnwrap(baseline.logsGetCommits) + 2)
-        XCTAssertEqual(final.logsGetInFlight, 0)
-        XCTAssertEqual(final.batchInFlight, 0)
     }
 
     func testDiaryAddFoodBackAndBarcodeLogDismissSearch() throws {
@@ -6896,8 +6667,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "Back changed the historical summary.")
         XCTAssertEqual(collectHistoricalLogIDs(), Set(Identifier.historicalLogIDs),
                        "Back dropped or changed a historical log row.")
-        XCTAssertFalse(app.descendants(matching: .any)[Identifier.mutationNotice].exists,
-                       "The report journey showed a mutation notice.")
         XCTAssertEqual(try fixtureState().logCount, 8, "The report journey added or removed a log.")
         XCTAssertEqual(try fixtureState().logPostAttempts, 0, "The report journey wrote a log.")
     }

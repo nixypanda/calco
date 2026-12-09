@@ -20,7 +20,6 @@ public struct DiaryTab {
         public var path = StackState<Path.State>()
         @Presents public var sheet: WindowSheet.State?
         var pendingFoodLogFeedback: FoodLog?
-        var pendingFoodLogFeedbackOwnerID: UUID?
 
         public init(
             sessionGeneration: UInt64,
@@ -64,11 +63,6 @@ public struct DiaryTab {
     public enum Delegate: Equatable, Sendable {
         case sessionExpired(selectedDate: LocalDiaryDate)
         case openSettings(SettingsDestination)
-        case foodLogged(FoodLog, presentation: FoodLogPresentation)
-        case logDeletePending(id: UUID, foodName: String, logID: String, date: LocalDiaryDate)
-        case logDeleteRestored(id: UUID, intent: DiaryDeleteIntent)
-        case logMoved(FoodLog, toSlot: MealSlot)
-        case logCopied(FoodLog)
     }
 
     @Dependency(\.uuid) var uuid
@@ -86,22 +80,14 @@ public struct DiaryTab {
         let selected = state.diary.selectedDate
         let expired = state.diary.diary.isSessionExpired
         switch action {
-        case let .diary(.delegate(.deletionStarted(id, foodName, logID, date))):
-            guard !expired, !state.diary.rowWorkStopped else { return .none }
-            return .send(.delegate(.logDeletePending(id: id, foodName: foodName, logID: logID, date: date)))
-
-        case let .diary(.delegate(.deletionRestored(id, intent))):
-            guard !expired, !state.diary.rowWorkStopped else { return .none }
-            return .send(.delegate(.logDeleteRestored(id: id, intent: intent)))
-
         case let .diary(.delegate(.deletionCommitted(_, intent))):
             guard !expired, !state.diary.rowWorkStopped else { return .none }
             return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
                 generation: state.sessionGeneration,
-                editor: .deleted(id: intent.logID, date: intent.date, notice: nil),
+                editor: .deleted(id: intent.logID, date: intent.date),
             )))
 
-        case let .diary(.delegate(.logMoved(log, toSlot))):
+        case let .diary(.delegate(.logMoved(log, _))):
             guard !expired, !state.diary.rowWorkStopped else { return .none }
             var effects: [Effect<Action>] = [
                 .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
@@ -112,18 +98,14 @@ public struct DiaryTab {
             if log.logDate == selected {
                 effects.append(.send(.diary(.highlightLog(id: log.id, date: log.logDate))))
             }
-            effects.append(.send(.delegate(.logMoved(log, toSlot: toSlot))))
             return .concatenate(effects)
 
         case let .diary(.delegate(.logCopied(log))):
             guard !expired, !state.diary.rowWorkStopped else { return .none }
-            return .concatenate(
-                .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
-                    generation: state.sessionGeneration,
-                    logs: [log],
-                ))),
-                .send(.delegate(.logCopied(log))),
-            )
+            return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
+                generation: state.sessionGeneration,
+                logs: [log],
+            )))
 
         case let .diary(.delegate(.addFood(slot, date, _))):
             guard !expired else { return .none }
@@ -176,14 +158,6 @@ public struct DiaryTab {
 
         case let .stopAddFoodBarcode(workID):
             return Self.stopBarcodeWork(&state, matching: workID)
-
-        case let .diary(.delegate(.mutationNoticeReady(_, date, notice))):
-            guard selected == date, !expired else { return .none }
-            return .send(.diary(.diary(.showMutationNotice(
-                generation: state.sessionGeneration,
-                date: date,
-                notice: notice,
-            ))))
 
         case let .diary(.delegate(.sessionExpired(selectedDate, _))):
             return .send(.delegate(.sessionExpired(selectedDate: selectedDate)))
@@ -258,17 +232,17 @@ public struct DiaryTab {
                  .logEditor(.delegate(.sessionExpired)),
                  .nutrition(.delegate(.sessionExpired)):
                 return .send(.delegate(.sessionExpired(selectedDate: selected)))
-            case let .logEditor(.delegate(.saved(_, logID, date, log, notice, _))):
+            case let .logEditor(.delegate(.saved(_, logID, date, log, _))):
                 state.path.pop(from: id)
                 return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
                     generation: state.sessionGeneration,
-                    editor: .saved(originalID: logID, date: date, log: log, notice: notice),
+                    editor: .saved(originalID: logID, date: date, log: log),
                 )))
-            case let .logEditor(.delegate(.deleted(_, logID, date, notice, _))):
+            case let .logEditor(.delegate(.deleted(_, logID, date, _))):
                 state.path.pop(from: id)
                 return .send(.applyAuthoritativeMutation(DiaryMutationDelivery(
                     generation: state.sessionGeneration,
-                    editor: .deleted(id: logID, date: date, notice: notice),
+                    editor: .deleted(id: logID, date: date),
                 )))
             case .logEditor(.delegate(.dismiss)):
                 state.path.pop(from: id)
@@ -293,13 +267,11 @@ public struct DiaryTab {
             case let .foodLog(.delegate(.logged(_, _, generation, submission))):
                 guard generation == state.sessionGeneration,
                       submission.accountID == state.accountID,
-                      case let .foodLog(foodLogState)? = state.sheet
+                      case .foodLog? = state.sheet
                 else {
                     return .none
                 }
-                let log = submission.log
-                state.pendingFoodLogFeedback = log
-                state.pendingFoodLogFeedbackOwnerID = foodLogState.presentationID
+                state.pendingFoodLogFeedback = submission.log
                 state.sheet = nil
                 state.path = StackState()
                 let delivery = DiaryMutationDelivery(generation: generation, logs: [submission.log])
@@ -311,7 +283,6 @@ public struct DiaryTab {
                     return .none
                 }
                 state.pendingFoodLogFeedback = nil
-                state.pendingFoodLogFeedbackOwnerID = nil
                 state.sheet = nil
                 return .send(.delegate(.sessionExpired(selectedDate: selected)))
             case let .foodCreation(.delegate(.logged(event))):
@@ -342,18 +313,15 @@ public struct DiaryTab {
 
         case .sheetDidDismiss:
             guard state.sheet == nil,
-                  let log = state.pendingFoodLogFeedback,
-                  state.pendingFoodLogFeedbackOwnerID != nil
+                  let log = state.pendingFoodLogFeedback
             else {
                 return .none
             }
             state.pendingFoodLogFeedback = nil
-            var effects: [Effect<Action>] = []
             if log.logDate == selected {
-                effects.append(.send(.diary(.highlightLog(id: log.id, date: log.logDate))))
+                return .send(.diary(.highlightLog(id: log.id, date: log.logDate)))
             }
-            effects.append(.send(.delegate(.foodLogged(log, presentation: .diaryAddFood))))
-            return .concatenate(effects)
+            return .none
 
         case let .todayChanged(today):
             state.today = today

@@ -215,24 +215,20 @@ public struct FoodLogEntry {
         case delegate(Delegate)
     }
 
-    /// Typed, authoritative server callbacks. The notice is built before the
-    /// asynchronous handoff so a later generation/date change cannot rewrite
-    /// what the user did. Exactly one success is emitted per presentation ID;
-    /// the owner is the sole applier.
+    /// Typed, authoritative server callbacks. Exactly one success is emitted
+    /// per presentation ID; the owner is the sole applier.
     public enum Delegate: Equatable, Sendable {
         case saved(
             presentationID: UUID,
             logID: String,
             date: LocalDiaryDate,
             authoritativeDiaryLog: DiaryLog,
-            notice: DiaryMutationNotice,
             generation: UInt64,
         )
         case deleted(
             presentationID: UUID,
             logID: String,
             date: LocalDiaryDate,
-            notice: DiaryMutationNotice,
             generation: UInt64,
         )
         case sessionExpired(generation: UInt64)
@@ -333,7 +329,6 @@ public struct FoodLogEntry {
                     logID: state.logID,
                     date: state.date,
                     authoritativeDiaryLog: log,
-                    notice: DiaryMutationNotice(kind: .saved, title: state.title),
                     generation: state.sessionGeneration,
                 )))
 
@@ -392,7 +387,6 @@ public struct FoodLogEntry {
                     presentationID: state.presentationID,
                     logID: state.logID,
                     date: state.date,
-                    notice: DiaryMutationNotice(kind: .deleted, title: state.title),
                     generation: state.sessionGeneration,
                 )))
 

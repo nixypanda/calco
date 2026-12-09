@@ -67,16 +67,16 @@ is unavailable. Never modify the seed admin or normal test user for this flow.
 
 ### Native Diary
 
-- Swipe a row to reveal Delete; also try full swipe. Only that row disappears,
-  totals update and Nutrition for that date disables. Undo restores without a
-  DELETE. Dismiss, timeout, replacement and background each commit once; use
-  fixture counters. A failed commit restores the row with Retry, never automatic
-  retry. Retry during a date change sends nothing; settled off-date Retry uses
-  the captured date. Another date's Nutrition still works.
+- Swipe a row to reveal Delete; also try full swipe and the context-menu
+  Delete. One DELETE is sent immediately: the row disappears, totals update and
+  Nutrition for that date disables, with no Undo window; use fixture counters.
+  A failed DELETE restores the row with Retry and never retries automatically.
+  Retry during a date change sends nothing; settled off-date Retry uses the
+  captured date. Another date's Nutrition still works.
 - Long-press: Edit pushes the editor; Move to lists enabled slots in order,
   excluding the current slot, and highlights the moved row. Copy to Today
-  keeps the historical date and offers Undo that deletes only the copy.
-  Copy is hidden on Today and ad-hoc rows; busy rows have no actions.
+  keeps the historical date and writes the copy once. Copy is hidden on Today
+  and ad-hoc rows; busy rows have no actions.
   Check meal and unslotted rows too; no Move menu with no eligible destination.
 - Swipe horizontally anywhere except a log row to change day; row and full
   swipes never change it. A swipe that starts on Add Food, Log latest, the date
@@ -91,13 +91,14 @@ is unavailable. Never modify the seed admin or normal test user for this flow.
   sizes, light/dark, small iPhone and iPad portrait/landscape. Pushed editors
   and reports have no Diary toolbar or empty large-title gap. Check 44 pt
   controls, wrapped names, visible move highlight, and the last row/Add Food
-  scrolling clear of the toast and tab bar.
-- On hardware, check haptics per toast kind and macro selection, plus VoiceOver
-  Delete actions, nested Move, loading label and Undo/Retry focus/announcements.
-  Record these as not run when only a simulator is available.
-- Background commit is best effort. Foreground kill loses undoable records;
-  no durable queue exists. Sign-out drops uncommitted records without requests;
-  an already committing request may reach the server.
+  scrolling clear of the tab bar.
+- On hardware, check the remaining haptics (day paging, macro selection, failed
+  submit), plus VoiceOver Delete actions, nested Move, loading label and Retry
+  focus/announcements. Record these as not run when only a simulator is
+  available.
+- An in-flight delete is cancelled on sign-out; the server may already have
+  received it. No durable queue exists, so a foreground kill does not replay
+  unfinished requests.
 
 On both clients, verify menus, fields, loading/error/empty states, and
 confirmation actions stay readable and reachable at small and large sizes.
@@ -134,14 +135,13 @@ Reports go to `docs/images/skeleton-stability/` (ignored).
 
 **Native fixture:** The critical UI suite uses the isolated Test app and
 loopback-only in-memory fixture (not PostgreSQL). Run the contract and helper
-tests, then run the suite:
+tests, then run only the focused journeys you need:
 
 ```bash
 just test-ios-scripts
 python3 frontend-ios/UITests/NativeCompletionQAMockServerTests.py
-just test-frontend-ios-ui-all
-# Or target one simulator:
-just test-frontend-ios-ui ios:mini
+just test-frontend-ios-ui ios:mini \
+  --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testDiarySwipeDeleteCommitsImmediatelyAndFailureOffersRetry
 ```
 
 If package macros need approval, follow the

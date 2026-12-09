@@ -144,75 +144,9 @@ final class AppRootTests: XCTestCase {
         }
     }
 
-    func testBackgroundForwardsToWindow() async {
-        let gate = DiaryDeleteTestGate()
-        let clock = TestClock()
-        var signedIn = signedInState(user: user, generation: 7)
-        signedIn.window.diaryTab.diary = DiaryDeleteTestFixture.diary
-        signedIn.window.diaryTab.diary.deletions.accountID = user.id
-        let store = TestStore(initialState: AppRoot.State(phase: .signedIn(signedIn), sessionGeneration: 7)) {
-            AppRoot()
-        } withDependencies: {
-            $0.uuid = .incrementing
-            $0.continuousClock = clock
-            $0.logUndoClient = gate.client
-            $0.diaryClient = DiaryEntries.Client(fetchDay: { _, _ in DiaryDeleteTestFixture.day })
-        }
-        await startAppDelete(store)
-        await store.send(.background)
-        await store.receive {
-            if case .window(.sceneDidEnterBackground) = $0 {
-                return true
-            }; return false
-        } assert: {
-            $0.window?.toast = nil
-        }
-        await store.receive {
-            if case .window(.diaryTab(.diary(.deletions(.commitUndoable)))) = $0 {
-                return true
-            }; return false
-        }
-        await store.receive {
-            if case .window(.diaryTab(.diary(.deletions(.commit(UUID(0)))))) = $0 {
-                return true
-            }; return false
-        } assert: { $0.window?.diaryTab.diary.deletions.records[0].phase = .committing }
-        await gate.waitForCalls(1)
-        await store.send(.background)
-        await store.receive {
-            if case .window(.sceneDidEnterBackground) = $0 {
-                return true
-            }; return false
-        }
-        await store.receive {
-            if case .window(.diaryTab(.diary(.deletions(.commitUndoable)))) = $0 {
-                return true
-            }; return false
-        }
-        let intent = DiaryDeleteTestFixture.intent()
-        await gate.resolve(UUID(0), .success(.deleted))
-        store.exhaustivity = .off
-        await store.receive {
-            if case .window(.diaryTab(.diary(.deletions(.settled(UUID(0)))))) = $0 {
-                return true
-            }; return false
-        }
-        let calls = await gate.calls
-        XCTAssertEqual(calls.count, 1)
-        XCTAssertEqual(store.state.window?.diaryTab.diary.deletions.records, [])
-        XCTAssertEqual(store.state.window?.diaryTab.diary.diary.deletedIDs[intent.date], [intent.logID])
-        await store.finish()
-        for phase in [AppRoot.Phase.restoring, .signedOut(nil, UsersLogin.State())] {
-            let idle = TestStore(initialState: AppRoot.State(phase: phase)) { AppRoot() }
-            await idle.send(.background)
-            await idle.finish()
-        }
-    }
-
     func testSessionReplacementDropsDeleteRecordsAndRejectsLateResults() async throws {
         for switchAccount in [false, true] {
             let gate = DiaryDeleteTestGate()
-            let clock = TestClock()
             let receipt = APIKeyClipboardReceipt(changeCount: 31)
             let clearedReceipts = LockIsolated<[APIKeyClipboardReceipt]>([])
             var signedIn = signedInState(user: user, generation: 7)
@@ -230,7 +164,6 @@ final class AppRootTests: XCTestCase {
                 }
             } withDependencies: {
                 $0.uuid = .incrementing
-                $0.continuousClock = clock
                 $0.logUndoClient = gate.client
                 $0.date = .constant(todayDate)
                 $0.apiKeyClient = APIKeyClient(
@@ -244,9 +177,9 @@ final class AppRootTests: XCTestCase {
             }
             await startAppDelete(store)
             if switchAccount {
-                await startAppDelete(store, index: 1, recordID: 2, toastID: 3)
-                await gate.waitForCalls(1)
+                await startAppDelete(store, index: 1, recordID: 1)
             }
+            await gate.waitForCalls(switchAccount ? 2 : 1)
             let replacementUser = otherUser
             let phase: SessionCoordinator.Phase = switchAccount ? .signedIn(replacementUser) : .signedOut(.signedOut)
             await store.send(.sessionSnapshot(SessionSnapshot(phase: phase, generation: 8))) {
@@ -265,68 +198,35 @@ final class AppRootTests: XCTestCase {
                 }
             }
             if switchAccount {
-                await gate.waitForCancellations(1)
+                await gate.waitForCancellations(2)
                 await store.send(.window(.diaryTab(.diary(.deletions(.completed(UUID(0), .success(.deleted)))))))
                 await store.send(.window(.diaryTab(.diary(.deletions(.completed(
                     UUID(0), .failure(.sessionExpired),
                 ))))))
                 XCTAssertTrue(try XCTUnwrap(store.state.window?.diaryTab.diary.deletions.records.isEmpty))
-                XCTAssertNil(store.state.window?.toast)
                 XCTAssertNil(store.state.window?.diaryTab.diary.rowFailure)
             }
             let calls = await gate.calls
-            XCTAssertEqual(calls.count, switchAccount ? 1 : 0)
+            XCTAssertEqual(calls.count, switchAccount ? 2 : 1)
             XCTAssertEqual(clearedReceipts.value, [receipt])
             await store.finish()
         }
     }
 
     private func startAppDelete(
-        _ store: TestStore<AppRoot.State, AppRoot.Action>, index: Int = 0, recordID: Int = 0, toastID: Int = 1,
+        _ store: TestStore<AppRoot.State, AppRoot.Action>, index: Int = 0, recordID: Int = 0,
     ) async {
         let intent = DiaryDeleteTestFixture.intent(index)
-        let oldToast = store.state.window?.toast
-        let oldID = store.state.window?.diaryTab.diary.deletions.undoableID
         await store.send(.window(.diaryTab(.diary(.deleteRow(id: intent.logID)))))
-        await store.receive {
-            if case .window(.diaryTab(.diary(.deletions(.delete(intent))))) = $0 {
-                return true
-            }; return false
-        } assert: {
-            if oldID != nil {
-                $0.window?.diaryTab.diary.deletions.records[0].phase = .committing
-            }
-            $0.window?.diaryTab.diary.deletions.records.append(
-                .init(id: UUID(recordID), intent: intent, phase: .undoable),
-            )
-        }
-        await store.receive {
-            if case .window(.diaryTab(.diary(.deletions(.delegate(.started))))) = $0 {
-                return true
-            }; return false
-        }
-        await store.receive {
-            if case .window(.diaryTab(.diary(.delegate(.deletionStarted)))) = $0 {
-                return true
-            }; return false
-        }
-        await store.receive {
-            if case .window(.diaryTab(.delegate(.logDeletePending))) = $0 {
-                return true
-            }; return false
-        } assert: {
-            $0.window?.toast = LogToast(
-                id: UUID(toastID), ownerID: UUID(recordID), logID: intent.logID, date: intent.date, generation: 7,
-                accountID: self.user.id, foodName: intent.foodName, phase: .shown, kind: .deleted(UUID(recordID)),
-            )
-        }
-        if let oldToast, case let .deleted(oldID) = oldToast.kind {
-            await store.receive { action in
-                if case .window(.diaryTab(.diary(.deletions(.commit(oldID))))) = action {
-                    return true
-                }
+        await store.receive { action in
+            guard case let .window(.diaryTab(.diary(.deletions(.deleteNow(actual))))) = action else {
                 return false
             }
+            return actual == intent
+        } assert: {
+            $0.window?.diaryTab.diary.deletions.records.append(
+                .init(id: UUID(recordID), intent: intent, phase: .committing),
+            )
         }
     }
 

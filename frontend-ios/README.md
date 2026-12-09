@@ -168,7 +168,7 @@ second `@main`; keep the app entry point in `App/CalCoApp.swift`.
 | `Page/` | SwiftUI screens, with their reducer in the same file when needed |
 | `Component/` | Stateful child reducers/forms |
 | `View/` | Shared domain presentation |
-| `Ui/` | Generic design primitives: `ContentState`, `Notice`, `Toast`, `PinnedActionBar`/`PinnedActionLabel`, `MacroBarStyle`, `MacroSummary`, `NutritionSummaryRow`, and the shared `UiAction` button model |
+| `Ui/` | Generic design primitives: `ContentState`, `Notice`, `PinnedActionBar`/`PinnedActionLabel`, `MacroBarStyle`, `MacroSummary`, `NutritionSummaryRow`, and the shared `UiAction` button model |
 | `Lib/` | Formatting, coding, platform utilities |
 | `Resources/` | `Localizable.xcstrings`, `Assets.xcassets` |
 | `Tests/` | Unit tests (`CalCoTests`) |

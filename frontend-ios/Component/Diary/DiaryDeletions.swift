@@ -17,7 +17,7 @@ public struct DiaryDeletions {
         }
 
         public enum Phase: Equatable, Sendable {
-            case undoable, committing, awaitingApply
+            case committing, awaitingApply
         }
 
         public init(accountID: String, generation: UInt64) {
@@ -31,10 +31,6 @@ public struct DiaryDeletions {
 
         public var busyLogIDs: Set<String> {
             Set(records.map(\.intent.logID))
-        }
-
-        public var undoableID: UUID? {
-            records.first { $0.phase == .undoable }?.id
         }
 
         fileprivate subscript(record id: UUID) -> Record? {
@@ -51,11 +47,7 @@ public struct DiaryDeletions {
     }
 
     public enum Action: Equatable, Sendable {
-        case delete(DiaryDeleteIntent)
         case deleteNow(DiaryDeleteIntent)
-        case restore(UUID)
-        case commit(UUID)
-        case commitUndoable
         case completed(UUID, Result<LogUndoClient.Success, LogUndoClient.Failure>)
         case settled(UUID)
         case expire
@@ -63,8 +55,6 @@ public struct DiaryDeletions {
     }
 
     public enum Delegate: Equatable, Sendable {
-        case started(id: UUID, foodName: String, logID: String, date: LocalDiaryDate)
-        case restored(id: UUID, intent: DiaryDeleteIntent)
         case committed(id: UUID, intent: DiaryDeleteIntent)
         case failed(DiaryDeleteIntent)
         case sessionExpired(generation: UInt64)
@@ -80,43 +70,11 @@ public struct DiaryDeletions {
     public var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case let .delete(intent):
-                guard !state.isStopped, !state.busyLogIDs.contains(intent.logID) else { return .none }
-                var effects: [Effect<Action>] = []
-                if let oldID = state.undoableID, var old = state[record: oldID] {
-                    old.phase = .committing
-                    state[record: oldID] = old
-                    effects.append(commit(old, state: state))
-                }
-                let record = State.Record(id: uuid(), intent: intent, phase: .undoable)
-                state.records.append(record)
-                effects.append(.send(.delegate(.started(
-                    id: record.id, foodName: intent.foodName, logID: intent.logID, date: intent.date,
-                ))))
-                return .merge(effects)
-
             case let .deleteNow(intent):
                 guard !state.isStopped, !state.busyLogIDs.contains(intent.logID) else { return .none }
                 let record = State.Record(id: uuid(), intent: intent, phase: .committing)
                 state.records.append(record)
                 return commit(record, state: state)
-
-            case let .restore(id):
-                guard !state.isStopped, let record = state[record: id], record.phase == .undoable
-                else { return .none }
-                state[record: id] = nil
-                return .send(.delegate(.restored(id: id, intent: record.intent)))
-
-            case let .commit(id):
-                guard !state.isStopped, var record = state[record: id], record.phase == .undoable
-                else { return .none }
-                record.phase = .committing
-                state[record: id] = record
-                return commit(record, state: state)
-
-            case .commitUndoable:
-                guard !state.isStopped, let id = state.undoableID else { return .none }
-                return .send(.commit(id))
 
             case let .completed(id, result):
                 guard !state.isStopped, var record = state[record: id], record.phase == .committing

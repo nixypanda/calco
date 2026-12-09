@@ -111,46 +111,6 @@
         }
       }
     },
-    "toast.deleted" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deleted %@"
-          }
-        }
-      }
-    },
-    "toast.restored" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restored %@"
-          }
-        }
-      }
-    },
-    "toast.moved" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Moved to %@"
-          }
-        }
-      }
-    },
-    "toast.copied" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copied to Today"
-          }
-        }
-      }
-    },
     "app.config.error.title" : {
       "localizations" : {
         "en" : {
@@ -1587,26 +1547,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Switches between grams and percent"
-          }
-        }
-      }
-    },
-    "diary.mutation.deleted" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Food deleted"
-          }
-        }
-      }
-    },
-    "diary.mutation.saved" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Food saved"
           }
         }
       }
@@ -6219,77 +6159,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Just logged"
-          }
-        }
-      }
-    },
-    "toast.dismiss" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dismiss"
-          }
-        }
-      }
-    },
-    "toast.logged" : {
-      "comment" : "Placeholder is the logged food name.",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Logged %@"
-          }
-        }
-      }
-    },
-    "toast.removed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Removed"
-          }
-        }
-      }
-    },
-    "toast.removing" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Removing…"
-          }
-        }
-      }
-    },
-    "toast.retry" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retry"
-          }
-        }
-      }
-    },
-    "toast.undo" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Undo"
-          }
-        }
-      }
-    },
-    "toast.undoFailed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t remove the log."
           }
         }
       }

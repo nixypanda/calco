@@ -11,7 +11,6 @@ public struct SearchTab {
         public var search: FoodSearch.State
         @Presents public var sheet: WindowSheet.State?
         var pendingFoodLogFeedback: FoodLog?
-        var pendingFoodLogFeedbackOwnerID: UUID?
 
         public init(
             sessionGeneration: UInt64,
@@ -37,7 +36,6 @@ public struct SearchTab {
 
     public enum Delegate: Equatable, Sendable {
         case diaryMutated(DiaryMutationDelivery)
-        case foodLogged(FoodLog, presentation: FoodLogPresentation)
         case sessionExpired
     }
 
@@ -133,14 +131,13 @@ public struct SearchTab {
             case let .foodLog(.delegate(.logged(_, _, generation, submission))):
                 guard generation == state.sessionGeneration,
                       submission.accountID == state.accountID,
-                      case let .foodLog(foodLogState)? = state.sheet
+                      case .foodLog? = state.sheet
                 else {
                     return .none
                 }
                 state.sheet = nil
                 let log = submission.log
                 state.pendingFoodLogFeedback = log
-                state.pendingFoodLogFeedbackOwnerID = foodLogState.presentationID
                 let delivery = DiaryMutationDelivery(generation: generation, logs: [log])
                 var effects: [Effect<Action>] = [.send(.delegate(.diaryMutated(delivery)))]
                 if state.search.catalog.scope == .all || state.search.catalog.scope == .history {
@@ -154,7 +151,6 @@ public struct SearchTab {
                     return .none
                 }
                 state.pendingFoodLogFeedback = nil
-                state.pendingFoodLogFeedbackOwnerID = nil
                 state.sheet = nil
                 return .send(.delegate(.sessionExpired))
             case let .meals(.delegate(.logged(payload))):
@@ -196,13 +192,12 @@ public struct SearchTab {
 
         case .sheetDidDismiss:
             guard state.sheet == nil,
-                  let log = state.pendingFoodLogFeedback,
-                  state.pendingFoodLogFeedbackOwnerID != nil
+                  state.pendingFoodLogFeedback != nil
             else {
                 return .none
             }
             state.pendingFoodLogFeedback = nil
-            return .send(.delegate(.foodLogged(log, presentation: .search)))
+            return .none
 
         case .search, .sheet, .delegate:
             return .none

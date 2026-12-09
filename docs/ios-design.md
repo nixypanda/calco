@@ -77,10 +77,10 @@ Selection controls (`Picker`, chips) are not buttons.
   adjustable (swipe up/down for next/previous day) and double-tap opens the
   picker. Keep the single accessible skeleton while a day loads.
 - Rows tap to edit, swipe/full swipe to Delete, and offer Edit, Move to,
-  Copy to Today and Delete in a context menu where eligible. Deferred Delete
-  offers local Undo; Copy Undo removes the copy. Keep feedback above the tab
-  bar without hiding the last row. Background deletion is best effort, not
-  durable storage.
+  Copy to Today and Delete in a context menu where eligible. Delete applies
+  immediately; a failed request restores the row and offers Retry near the
+  action, never an automatic retry. Move highlights the destination row, and
+  Copy writes the new row once.
 - Keep slot recents separate from repeat. Quantity shortcuts should expose the
   portion and unit; the row itself should still let the user review and edit.
   Keep search and the selected date/slot intact when a logging task is canceled.

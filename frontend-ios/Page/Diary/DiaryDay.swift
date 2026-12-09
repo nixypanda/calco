@@ -134,8 +134,6 @@ public struct DiaryDay {
     }
 
     public enum Delegate: Equatable, Sendable {
-        case deletionStarted(id: UUID, foodName: String, logID: String, date: LocalDiaryDate)
-        case deletionRestored(id: UUID, intent: DiaryDeleteIntent)
         case deletionCommitted(id: UUID, intent: DiaryDeleteIntent)
         case logMoved(FoodLog, toSlot: MealSlot)
         case logCopied(FoodLog)
@@ -150,7 +148,6 @@ public struct DiaryDay {
             sessionGeneration: UInt64,
             logs: [FoodLog],
         )
-        case mutationNoticeReady(generation: UInt64, date: LocalDiaryDate, notice: DiaryMutationNotice)
     }
 
     public init() {}
@@ -186,7 +183,7 @@ public struct DiaryDay {
                     clearHighlight(&state)
                     effects.append(.cancel(id: CancelID.highlight))
                 }
-                effects.append(.send(.deletions(.delete(DiaryDeleteIntent(
+                effects.append(.send(.deletions(.deleteNow(DiaryDeleteIntent(
                     logID: id, date: day.date, foodName: log.title, log: log,
                 )))))
                 return .concatenate(effects)
@@ -259,12 +256,6 @@ public struct DiaryDay {
                 }
                 guard !state.rowWorkStopped, !state.diary.isSessionExpired else { return .none }
                 switch delegate {
-                case let .started(id, foodName, logID, date):
-                    return .send(.delegate(.deletionStarted(
-                        id: id, foodName: foodName, logID: logID, date: date,
-                    )))
-                case let .restored(id, intent):
-                    return .send(.delegate(.deletionRestored(id: id, intent: intent)))
                 case let .committed(id, intent):
                     return .send(.delegate(.deletionCommitted(id: id, intent: intent)))
                 case let .failed(intent):
@@ -335,14 +326,6 @@ public struct DiaryDay {
                         guard generation == state.sessionGeneration else { return .none }
                         guard !state.diary.isSessionExpired else { return .none }
                         return .send(.delegate(.openMeals(date: date, mealSlot: mealSlot, generation: generation)))
-                    case let .mutationNoticeReady(generation, date, notice):
-                        guard generation == state.sessionGeneration else { return .none }
-                        guard date == state.diary.selectedDate else { return .none }
-                        return .send(.delegate(.mutationNoticeReady(
-                            generation: generation,
-                            date: date,
-                            notice: notice,
-                        )))
                     }
                 case let .applySavedLog(generation, log, _, onDate):
                     guard generation == state.sessionGeneration,
@@ -510,7 +493,6 @@ public extension DiaryDay {
             let isPlaceholder: Bool
             let isChangingDate: Bool
             let rowFailure: DiaryRowFailure?
-            let mutationNotice: DiaryMutationNotice?
             let refreshError: String?
             let latestError: String?
         }
@@ -829,7 +811,6 @@ public extension DiaryDay {
                 isPlaceholder: showsPlaceholder,
                 isChangingDate: isChangingDate,
                 rowFailure: store.rowFailure,
-                mutationNotice: diary.mutationNotice,
                 refreshError: refreshErrorMessage,
                 latestError: latest.review == nil ? displayedLatestError : nil,
             )
@@ -855,7 +836,6 @@ public extension DiaryDay {
                 // A preview shows the page right after a date change.
                 isChangingDate: true,
                 rowFailure: store.rowFailure,
-                mutationNotice: nil,
                 refreshError: nil,
                 latestError: nil,
             )
@@ -1353,20 +1333,6 @@ public extension DiaryDay {
                             )
                             .accessibilityElement(children: .contain)
                             .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.refreshError"))
-                        }
-                    }
-                    if let notice = page.mutationNotice {
-                        headerRow(page) {
-                            Notice(
-                                message: notice.message,
-                                tone: .success,
-                                messageIdentifier: pageIdentifier(page, "diary.mutationNotice"),
-                                dismiss: UiAction(
-                                    String(localized: "diary.common.dismiss"),
-                                    identifier: pageIdentifier(page, "diary.mutationNotice.dismiss"),
-                                ) { store.send(.diary(.clearMutationNotice)) },
-                            )
-                            .accessibilityValue(notice.title)
                         }
                     }
                     if let message = page.latestError {

@@ -49,7 +49,7 @@ Use [Native Design](../docs/ios-design.md) for UI conventions and the
 
   ```bash
   just test-frontend-ios-ui ios:mini \
-    --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testDiaryUndoFailureOffersRetryAndDoesNotAutoRetry
+    --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testDiarySwipeDeleteCommitsImmediatelyAndFailureOffersRetry
   ```
 
 - Preserve UI accessibility identifiers, localization keys and API contracts

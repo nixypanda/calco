@@ -302,8 +302,6 @@ final class DiaryPrefetchTests: XCTestCase {
                 day: farDay,
                 activity: .changingDate(from: self.far, requestDate: self.today, token: token),
             )
-            $0.mutationNotice = nil
-            $0.pendingMutationNotice = nil
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
@@ -521,8 +519,6 @@ final class DiaryPrefetchTests: XCTestCase {
                 day: middleDay,
                 activity: .changingDate(from: self.middle, requestDate: self.next, token: token),
             )
-            $0.mutationNotice = nil
-            $0.pendingMutationNotice = nil
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
@@ -579,8 +575,6 @@ final class DiaryPrefetchTests: XCTestCase {
                 day: nextDay,
                 activity: .changingDate(from: self.middle, requestDate: self.next, token: token),
             )
-            $0.mutationNotice = nil
-            $0.pendingMutationNotice = nil
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
@@ -770,7 +764,6 @@ final class DiaryPrefetchTests: XCTestCase {
             $0.deletedIDs = [:]
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
-            $0.mutationNotice = nil
             $0.knownPrefs = nil
             $0.phase = .sessionExpired(requestDate: self.middle)
             $0.prefetching = [:]
@@ -805,7 +798,6 @@ final class DiaryPrefetchTests: XCTestCase {
 
         await store.send(.foregroundRefresh(newToday: newToday)) {
             $0.today = newToday
-            $0.mutationNotice = nil
             var cache = $0.cache.invalidate(oldNeighbour)
             cache = cache.invalidateWhere {
                 ![newToday.addingDays(-1), newToday, newToday.addingDays(1)].contains($0)
@@ -866,8 +858,6 @@ final class DiaryPrefetchTests: XCTestCase {
                 day: nextDay,
                 activity: .changingDate(from: self.middle, requestDate: self.next, token: token),
             )
-            $0.mutationNotice = nil
-            $0.pendingMutationNotice = nil
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
@@ -986,7 +976,6 @@ final class DiaryPrefetchTests: XCTestCase {
             $0.deletedIDs = [:]
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
-            $0.mutationNotice = nil
             $0.knownPrefs = nil
             $0.phase = .sessionExpired(requestDate: self.middle)
         }

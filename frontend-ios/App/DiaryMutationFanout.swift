@@ -26,14 +26,14 @@ public struct DiaryMutationFanoutPlan: Sendable {
                 date: editor.date,
             )))
             switch editor {
-            case let .saved(originalID, date, log, _):
+            case let .saved(originalID, date, log):
                 actions.append(.diary(.applySavedLog(
                     generation: delivery.generation,
                     log: log,
                     replacingID: originalID,
                     onDate: date,
                 )))
-            case let .deleted(id, date, _):
+            case let .deleted(id, date):
                 actions.append(.diary(.applyDeletedLog(
                     generation: delivery.generation,
                     id: id,
@@ -41,13 +41,6 @@ public struct DiaryMutationFanoutPlan: Sendable {
                 )))
             }
             let isVisible = visibleDate == editor.date
-            if isVisible, let notice = editor.notice {
-                actions.append(.diary(.queueMutationNotice(
-                    generation: delivery.generation,
-                    date: editor.date,
-                    notice: notice,
-                )))
-            }
             if isVisible {
                 actions.append(.diary(.refresh))
             }

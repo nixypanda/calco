@@ -215,8 +215,6 @@ final class DiaryRefreshCancellationTests: XCTestCase {
                 day: initialDay,
                 activity: .changingDate(from: self.date, requestDate: self.otherDate, token: token),
             )
-            $0.mutationNotice = nil
-            $0.pendingMutationNotice = nil
         }
         guard case let .inFlight(newToken) = store.state.cache.entry(for: otherDate) else {
             return XCTFail("Expected the newly selected date's token")
@@ -273,7 +271,6 @@ final class DiaryRefreshCancellationTests: XCTestCase {
             $0.deletedIDs = [:]
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
-            $0.mutationNotice = nil
             $0.phase = .sessionExpired(requestDate: self.date)
         }
 

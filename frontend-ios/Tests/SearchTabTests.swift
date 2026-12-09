@@ -52,7 +52,7 @@ final class SearchTabTests: XCTestCase {
         )
     }
 
-    func testFoodLogSuccessClosesSheetPreservesSearchAndRefreshesRecents() async {
+    func testFoodLogSuccessClosesSheetPreservesSearchRefreshesRecentsAndClearsPendingFeedback() async {
         let result = FoodSearchResult(id: "food-1", name: "Oats")
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
         search.catalog.phase = .loaded(
@@ -122,7 +122,6 @@ final class SearchTabTests: XCTestCase {
         )))))) {
             $0.sheet = nil
             $0.pendingFoodLogFeedback = log
-            $0.pendingFoodLogFeedbackOwnerID = UUID(0)
         }
         await store.receive { action in
             guard case let .delegate(.diaryMutated(delivery)) = action else { return false }
@@ -164,8 +163,27 @@ final class SearchTabTests: XCTestCase {
         await store.send(.sheetDidDismiss) {
             $0.pendingFoodLogFeedback = nil
         }
-        await store.receive(\.delegate, .foodLogged(log, presentation: .search))
-        await store.send(.sheetDidDismiss)
+
+        // The cleared pending feedback must not block the next sheet.
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-1",
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
+            lookupNote: nil,
+        )))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(2),
+            ))
+        }
+        await store.send(.sheet(.dismiss)) { $0.sheet = nil }
         await store.finish()
     }
 
@@ -232,7 +250,6 @@ final class SearchTabTests: XCTestCase {
             submission: staleSubmission,
         ))))))
         XCTAssertNil(store.state.pendingFoodLogFeedback)
-        XCTAssertNil(store.state.pendingFoodLogFeedbackOwnerID)
         XCTAssertEqual(store.state.sheet, .foodLog(FoodLogCreate.State(
             foodID: "food-current",
             date: date,

@@ -54,7 +54,6 @@ final class DiaryLatestTests: XCTestCase {
                     generation: generation,
                     editor: .saved(
                         originalID: "log-1", date: date, log: diaryLog(),
-                        notice: DiaryMutationNotice(kind: .saved, title: "Oats"),
                     ),
                 ),
                 [date], true,
@@ -64,7 +63,6 @@ final class DiaryLatestTests: XCTestCase {
                     generation: generation,
                     editor: .saved(
                         originalID: "log-1", date: otherDate, log: diaryLog(),
-                        notice: DiaryMutationNotice(kind: .saved, title: "Oats"),
                     ),
                 ),
                 [otherDate], false,
@@ -74,7 +72,6 @@ final class DiaryLatestTests: XCTestCase {
                     generation: generation,
                     editor: .deleted(
                         id: "log-1", date: otherDate,
-                        notice: DiaryMutationNotice(kind: .deleted, title: "Oats"),
                     ),
                 ),
                 [otherDate], false,

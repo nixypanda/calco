@@ -17,12 +17,6 @@ public struct DiaryEntries {
         public let activeToken: Token
     }
 
-    public struct PendingMutationNotice: Equatable, Sendable {
-        public let generation: UInt64
-        public let date: LocalDiaryDate
-        public let notice: DiaryMutationNotice
-    }
-
     public enum Activity: Equatable, Sendable {
         case settled
         case refreshing(requestDate: LocalDiaryDate, token: Token)
@@ -68,8 +62,6 @@ public struct DiaryEntries {
         public var deletedIDs: [LocalDiaryDate: Set<String>] = [:]
         public var pendingGoalOverride: PendingGoalOverride?
         public var pendingPrefsOverride: PendingPrefsOverride?
-        public var mutationNotice: DiaryMutationNotice?
-        public var pendingMutationNotice: PendingMutationNotice?
         public var completedFetchCount: Int = 0
         /// Last known slot structure. Drives the loading placeholder's section
         /// count so it matches the loaded page before the first response.
@@ -138,7 +130,6 @@ public struct DiaryEntries {
             deletedIDs: [LocalDiaryDate: Set<String>] = [:],
             pendingGoalOverride: PendingGoalOverride? = nil,
             pendingPrefsOverride: PendingPrefsOverride? = nil,
-            mutationNotice: DiaryMutationNotice? = nil,
             knownPrefs: DiaryPrefs? = nil,
             prefetching: [LocalDiaryDate: Token] = [:],
             prefetchBackoff: Bool = false,
@@ -152,7 +143,6 @@ public struct DiaryEntries {
             self.deletedIDs = deletedIDs
             self.pendingGoalOverride = pendingGoalOverride
             self.pendingPrefsOverride = pendingPrefsOverride
-            self.mutationNotice = mutationNotice
             self.knownPrefs = knownPrefs
             self.prefetching = prefetching
             self.prefetchBackoff = prefetchBackoff
@@ -168,7 +158,6 @@ public struct DiaryEntries {
             deletedIDs: [LocalDiaryDate: Set<String>] = [:],
             pendingGoalOverride: PendingGoalOverride? = nil,
             pendingPrefsOverride: PendingPrefsOverride? = nil,
-            mutationNotice: DiaryMutationNotice? = nil,
             knownPrefs: DiaryPrefs? = nil,
             prefetching: [LocalDiaryDate: Token] = [:],
             prefetchBackoff: Bool = false,
@@ -182,7 +171,6 @@ public struct DiaryEntries {
             self.deletedIDs = deletedIDs
             self.pendingGoalOverride = pendingGoalOverride
             self.pendingPrefsOverride = pendingPrefsOverride
-            self.mutationNotice = mutationNotice
             self.knownPrefs = knownPrefs
             self.prefetching = prefetching
             self.prefetchBackoff = prefetchBackoff
@@ -213,9 +201,6 @@ public struct DiaryEntries {
         case invalidateCachedDay(generation: UInt64, date: LocalDiaryDate)
         case applySavedGoal(generation: UInt64, targets: DiaryGoalTargets, effectiveDate: LocalDiaryDate)
         case applySavedPreferences(generation: UInt64, prefs: DiaryPrefs)
-        case showMutationNotice(generation: UInt64, date: LocalDiaryDate, notice: DiaryMutationNotice)
-        case queueMutationNotice(generation: UInt64, date: LocalDiaryDate, notice: DiaryMutationNotice)
-        case clearMutationNotice
         case expireSession
         /// Starts background reads for the neighbours of the selected day.
         case prefetchNeighbours
@@ -229,11 +214,6 @@ public struct DiaryEntries {
         case addFood(slot: MealSlot, date: LocalDiaryDate, generation: UInt64)
         case openLogEditor(id: String, date: LocalDiaryDate, generation: UInt64)
         case openMeals(date: LocalDiaryDate, mealSlot: MealSlot?, generation: UInt64)
-        case mutationNoticeReady(
-            generation: UInt64,
-            date: LocalDiaryDate,
-            notice: DiaryMutationNotice,
-        )
     }
 
     private enum CancelID: Hashable {
@@ -355,12 +335,6 @@ public struct DiaryEntries {
                     }
                 }
 
-                // A real date change retires any mutation notice tied to the
-                // previous day, including one still awaiting read completion.
-                // Same-date refreshes/retries preserve it.
-                state.mutationNotice = nil
-                state.pendingMutationNotice = nil
-
                 if case .inFlight = state.cache.entry(for: current) {
                     state.cache = state.cache.invalidate(current)
                 }
@@ -385,7 +359,6 @@ public struct DiaryEntries {
                 state.today = newToday
 
                 if wasViewingToday || state.selectedDate > newToday {
-                    state.mutationNotice = nil
                     if state.isSessionExpired {
                         state.phase = .sessionExpired(requestDate: newToday)
                         return .none
@@ -538,25 +511,10 @@ public struct DiaryEntries {
                     state.phase = .loaded(day: reconciledDay, activity: .settled)
                 }
 
-                let noticeEffect: Effect<Action>
-                if let pending = state.pendingMutationNotice,
-                   pending.generation == generation,
-                   pending.date == requestDate,
-                   state.selectedDate == requestDate
-                {
-                    state.pendingMutationNotice = nil
-                    noticeEffect = .send(.delegate(.mutationNoticeReady(
-                        generation: generation,
-                        date: pending.date,
-                        notice: pending.notice,
-                    )))
-                } else {
-                    noticeEffect = .none
-                }
                 let prefetchEffect: Effect<Action> =
                     (settlesFromInitialOrChange && diaryPrefetch.isEnabled)
                         ? .send(.prefetchNeighbours) : .none
-                return .merge(noticeEffect, prefetchEffect)
+                return prefetchEffect
 
             case let .diaryFailed(generation, requestDate, token, error):
                 guard generation == state.sessionGeneration else { return .none }
@@ -596,7 +554,6 @@ public struct DiaryEntries {
                     state.deletedIDs = [:]
                     state.pendingGoalOverride = nil
                     state.pendingPrefsOverride = nil
-                    state.mutationNotice = nil
                     state.knownPrefs = nil
                     state.phase = .sessionExpired(requestDate: requestDate)
                     return .merge(
@@ -620,27 +577,11 @@ public struct DiaryEntries {
                     return .none
                 }
                 state.cache = newCache
-                let failureEffect = applyFailure(
+                return applyFailure(
                     state: &state,
                     requestDate: requestDate,
                     token: token,
                     message: message,
-                )
-                guard let pending = state.pendingMutationNotice,
-                      pending.generation == generation,
-                      pending.date == requestDate,
-                      state.selectedDate == requestDate
-                else {
-                    return failureEffect
-                }
-                state.pendingMutationNotice = nil
-                return .merge(
-                    failureEffect,
-                    .send(.delegate(.mutationNoticeReady(
-                        generation: generation,
-                        date: pending.date,
-                        notice: pending.notice,
-                    ))),
                 )
 
             case let .applySavedLog(generation, log, replacingID, onDate):
@@ -861,28 +802,6 @@ public struct DiaryEntries {
 
                 return .none
 
-            case let .showMutationNotice(generation, date, notice):
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.isSessionExpired else { return .none }
-                guard date == state.selectedDate else { return .none }
-                state.mutationNotice = notice
-                return .none
-
-            case let .queueMutationNotice(generation, date, notice):
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.isSessionExpired else { return .none }
-                guard date == state.selectedDate else { return .none }
-                state.pendingMutationNotice = PendingMutationNotice(
-                    generation: generation,
-                    date: date,
-                    notice: notice,
-                )
-                return .none
-
-            case .clearMutationNotice:
-                state.mutationNotice = nil
-                return .none
-
             case .expireSession:
                 guard !state.isSessionExpired else { return .none }
                 let cancelPrefetchesEffect = cancelPrefetches(state: &state, keeping: [])
@@ -892,7 +811,6 @@ public struct DiaryEntries {
                 state.deletedIDs = [:]
                 state.pendingGoalOverride = nil
                 state.pendingPrefsOverride = nil
-                state.mutationNotice = nil
                 state.knownPrefs = nil
                 state.phase = .sessionExpired(requestDate: state.selectedDate)
                 return .merge(cancelPrefetchesEffect, .cancel(id: CancelID.diary))

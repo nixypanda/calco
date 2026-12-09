@@ -29,15 +29,9 @@ UI_TYPES_BY_FILE = {
     "NutritionSummaryRow": ["NutritionSummaryRow"],
     "MacroSummary": ["MacroSummary"],
     "MacroBar": ["MacroBarStyle"],
-    "Toast": ["Toast"],
 }
 
-SINGLE_HOST_EXCEPTIONS = {
-    "Toast": (
-        "App/WindowRoot.swift",
-        "Window-level feedback must render and announce once across tabs.",
-    ),
-}
+SINGLE_HOST_EXCEPTIONS = {}
 
 
 def swift_files(directory: str) -> list[str]:
@@ -862,20 +856,6 @@ class DesignSystemRegressionTests(unittest.TestCase):
                         f"requires {required}"
                     )
         self.assertEqual(failures, [], "\n".join(failures))
-
-    def test_toast_has_documented_window_root_single_host(self):
-        self.assertEqual(set(SINGLE_HOST_EXCEPTIONS), {"Toast"})
-        allowed_host, reason = SINGLE_HOST_EXCEPTIONS["Toast"]
-        self.assertEqual(allowed_host, "App/WindowRoot.swift")
-        self.assertTrue(reason.strip(), "Toast's single-host exception needs a reason")
-
-        pattern = re.compile(r"\bToast\s*\(")
-        actual_hosts = {
-            os.path.relpath(path, IOS_ROOT)
-            for path, source in ((path, source_code(path)) for path in hosts())
-            if pattern.search(source)
-        }
-        self.assertEqual(actual_hosts, {allowed_host})
 
     def test_ui_is_generic(self):
         patterns = (

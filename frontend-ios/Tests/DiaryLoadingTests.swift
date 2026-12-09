@@ -81,7 +81,6 @@ final class DiaryLoadingTests: XCTestCase {
             $0.cache = $0.cache.reset()
             $0.phase = .sessionExpired(requestDate: self.date)
             $0.knownPrefs = nil
-            $0.mutationNotice = nil
             $0.savedLogOverrides = [:]
             $0.deletedIDs = [:]
             $0.pendingGoalOverride = nil
@@ -117,8 +116,6 @@ final class DiaryLoadingTests: XCTestCase {
                 day: historyDay,
                 activity: .changingDate(from: self.date, requestDate: history, token: token),
             )
-            $0.mutationNotice = nil
-            $0.pendingMutationNotice = nil
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
@@ -247,7 +244,7 @@ final class DiaryLoadingTests: XCTestCase {
             latest: DiaryLatest.State(destinationDate: history, today: date, sessionGeneration: generation),
         )
         state.deletions.records = [
-            .init(id: UUID(0), intent: DiaryDeleteTestFixture.intent(), phase: .undoable),
+            .init(id: UUID(0), intent: DiaryDeleteTestFixture.intent(), phase: .committing),
         ]
 
         XCTAssertEqual(

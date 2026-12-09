@@ -5,7 +5,6 @@ import XCTest
 @MainActor
 final class DiaryEditorBridgeTests: XCTestCase {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
-    private let otherDate = LocalDiaryDate(year: 2026, month: 11, day: 16)
     private let generation: UInt64 = 42
 
     private func log(id: String = "log-1", amount: String) -> DiaryLog {
@@ -115,145 +114,12 @@ final class DiaryEditorBridgeTests: XCTestCase {
         }
     }
 
-    func testMutationNoticeGuardsStaleCompletionAndTabProjection() async {
-        do {
-            do {
-                let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
-                let store = store(day: day(logs: [log(amount: "150")]))
-
-                await store.send(.showMutationNotice(
-                    generation: generation + 1, date: date, notice: notice,
-                ))
-                await store.send(.showMutationNotice(
-                    generation: generation, date: otherDate, notice: notice,
-                ))
-                XCTAssertNil(store.state.mutationNotice)
-
-                await store.send(.showMutationNotice(generation: generation, date: date, notice: notice)) {
-                    $0.mutationNotice = notice
-                }
-                await store.send(.clearMutationNotice) {
-                    $0.mutationNotice = nil
-                }
-            }
-            do {
-                let cache = DiaryEntries.Cache().reset()
-                guard let (inFlight, token) = cache.request(date) else {
-                    return XCTFail("Expected a fresh request token")
-                }
-                let store = TestStore(
-                    initialState: DiaryEntries.State(
-                        today: date,
-                        phase: .initialLoading(requestDate: date, token: token),
-                        sessionGeneration: generation,
-                        cache: inFlight,
-                    ),
-                ) {
-                    DiaryEntries()
-                }
-
-                await store.send(DiaryEntries.Action.diaryReceived(
-                    generation: generation + 1, requestDate: date, token: token, day: day(logs: []),
-                ))
-                await store.send(DiaryEntries.Action.diaryReceived(
-                    generation: generation, requestDate: otherDate, token: token, day: day(logs: []),
-                ))
-                XCTAssertEqual(store.state.completedFetchCount, 0)
-                XCTAssertEqual(store.state.phase, .initialLoading(requestDate: date, token: token))
-            }
-        }
-        do {
-            let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
-            let store = TestStore(
-                initialState: DiaryTab.State(
-                    sessionGeneration: generation,
-                    accountID: "acct-1",
-                    today: date,
-                    diary: DiaryDay.State(date: date, today: date, sessionGeneration: generation),
-                ),
-            ) {
-                DiaryTab()
-            }
-
-            await store.send(.diary(.delegate(.mutationNoticeReady(
-                generation: generation, date: otherDate, notice: notice,
-            ))))
-            XCTAssertNil(store.state.diary.diary.mutationNotice)
-
-            await store.send(.diary(.delegate(.mutationNoticeReady(
-                generation: generation + 1, date: date, notice: notice,
-            ))))
-            await store.receive { action in
-                guard case let .diary(.diary(.showMutationNotice(
-                    receivedGeneration,
-                    receivedDate,
-                    receivedNotice,
-                ))) = action
-                else { return false }
-                return receivedGeneration == self.generation
-                    && receivedDate == self.date
-                    && receivedNotice == notice
-            } assert: {
-                $0.diary.diary.mutationNotice = notice
-            }
-        }
-    }
-
-    func testMutationNoticeWaitsForAuthoritativeReadCompletion() async {
-        let cache = DiaryEntries.Cache().reset()
-        guard let (inFlight, token) = cache.request(date) else {
-            return XCTFail("Expected a fresh request token")
-        }
-        let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
-        let store = TestStore(
-            initialState: DiaryEntries.State(
-                today: date,
-                phase: .loaded(
-                    day: day(logs: []),
-                    activity: .refreshing(requestDate: date, token: token),
-                ),
-                sessionGeneration: generation,
-                cache: inFlight,
-            ),
-        ) {
-            DiaryEntries()
-        }
-
-        await store.send(DiaryEntries.Action.queueMutationNotice(generation: generation, date: date, notice: notice)) {
-            $0.pendingMutationNotice = DiaryEntries.PendingMutationNotice(
-                generation: self.generation, date: self.date, notice: notice,
-            )
-        }
-        XCTAssertNil(store.state.mutationNotice, "A queued notice must not be shown before the GET")
-
-        await store.send(DiaryEntries.Action.queueMutationNotice(
-            generation: generation + 1, date: date, notice: notice,
-        ))
-        XCTAssertNotNil(store.state.pendingMutationNotice)
-        await store.send(DiaryEntries.Action.diaryReceived(
-            generation: generation + 1, requestDate: date, token: token, day: day(logs: []),
-        ))
-        XCTAssertNil(store.state.mutationNotice)
-
-        let fresh = day(logs: [])
-        await store.send(DiaryEntries.Action.diaryReceived(
-            generation: generation, requestDate: date, token: token, day: fresh,
-        )) {
-            $0.pendingMutationNotice = nil
-            self.settleRead(&$0, day: fresh, token: token)
-        }
-        await store.receive(DiaryEntries.Action.delegate(.mutationNoticeReady(
-            generation: generation, date: date, notice: notice,
-        )))
-    }
-
     func testHeldPreWriteGetInvalidatedDuplicateCoalescesAndCancelledReleases() async {
         let held = DiaryDeleteReadGate()
         let original = log(amount: "150")
         let saved = log(amount: "200")
         let stalePreWriteDay = day(logs: [original])
         let authoritativeDay = day(logs: [saved])
-        let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
 
         let initialDay = day(logs: [original])
         let store = TestStore(
@@ -288,8 +154,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
         await store.receive(DiaryEntries.Action.diaryReceived(
             generation: generation, requestDate: date, token: preWriteToken, day: stalePreWriteDay,
         ))
-        XCTAssertNil(store.state.mutationNotice)
-        XCTAssertNil(store.state.pendingMutationNotice)
         XCTAssertEqual(store.state.completedFetchCount, 0)
 
         await store.send(.applySavedLog(
@@ -300,12 +164,6 @@ final class DiaryEditorBridgeTests: XCTestCase {
             $0.phase = .loaded(
                 day: updated,
                 activity: .refreshing(requestDate: self.date, token: preWriteToken),
-            )
-        }
-
-        await store.send(.queueMutationNotice(generation: generation, date: date, notice: notice)) {
-            $0.pendingMutationNotice = DiaryEntries.PendingMutationNotice(
-                generation: self.generation, date: self.date, notice: notice,
             )
         }
 
@@ -321,14 +179,9 @@ final class DiaryEditorBridgeTests: XCTestCase {
         await store.receive(DiaryEntries.Action.diaryReceived(
             generation: generation, requestDate: date, token: postWriteToken, day: authoritativeDay,
         )) {
-            $0.pendingMutationNotice = nil
             $0.savedLogOverrides = [:]
             self.settleRead(&$0, day: authoritativeDay, token: postWriteToken)
         }
-        await store.receive(DiaryEntries.Action.delegate(.mutationNoticeReady(
-            generation: generation, date: date, notice: notice,
-        )))
-        XCTAssertNil(store.state.mutationNotice)
         XCTAssertEqual(store.state.completedFetchCount, 1)
 
         await store.send(.refresh) { self.beginRefresh(&$0, day: authoritativeDay) }

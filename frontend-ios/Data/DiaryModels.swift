@@ -394,30 +394,6 @@ enum DiaryMacroKind: String, Sendable {
     }
 }
 
-public enum DiaryMutationKind: String, Equatable, Sendable {
-    case saved
-    case deleted
-}
-
-public struct DiaryMutationNotice: Equatable, Sendable {
-    public let kind: DiaryMutationKind
-    public let title: String
-
-    public init(kind: DiaryMutationKind, title: String) {
-        self.kind = kind
-        self.title = title
-    }
-
-    public var message: String {
-        switch kind {
-        case .saved:
-            String(localized: "diary.mutation.saved")
-        case .deleted:
-            String(localized: "diary.mutation.deleted")
-        }
-    }
-}
-
 enum DiaryMacroDisplay {
     static func text(for progress: DiaryGoalProgress, mode: DiaryMacroDisplayMode) -> String {
         switch mode {
