@@ -258,6 +258,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         app = XCUIApplication(bundleIdentifier: "dev.calco.CalCo.Test")
         app.launchEnvironment["CALCO_API_BASE_URL"] = baseURL
         app.launchEnvironment["CALCO_E2E_FRESH_SESSION"] = "1"
+        app.launchEnvironment["CALCO_DIARY_PREFETCH"] = "0"
         app.launch()
         try marker("auth.login.username")
         try prompts()

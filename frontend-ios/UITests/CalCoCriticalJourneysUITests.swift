@@ -1853,6 +1853,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func makeApp(freshSession: Bool = false) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "dev.calco.CalCo.Test")
         app.launchEnvironment["CALCO_API_BASE_URL"] = Fixture.baseURL
+        // Exact GET counts are asserted throughout these journeys; a neighbour
+        // prefetch would steal one-shot holds and inflate them.
+        app.launchEnvironment["CALCO_DIARY_PREFETCH"] = "0"
         if freshSession {
             app.launchEnvironment["CALCO_E2E_FRESH_SESSION"] = "1"
         } else if let fixtureSessionCookie {
@@ -2411,6 +2414,22 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(settled.logPutAttempts, cached.logPutAttempts)
         XCTAssertEqual(settled.logPostAttempts, cached.logPostAttempts)
         XCTAssertEqual(settled.logDeleteAttempts, cached.logDeleteAttempts)
+
+        // Prefetch fires in the same turn as the settle, so absence needs an
+        // explicit bounded window. With CALCO_DIARY_PREFETCH=0 nothing may move.
+        let windowStart = try fixtureState()
+        // Pin the absolute value first: a prefetch landing between the exact
+        // count read above and the window start would otherwise be invisible.
+        XCTAssertEqual(windowStart.logsGetAttempts, (cached.logsGetAttempts ?? -1) + 1)
+        XCTAssertEqual(windowStart.logsGetCommits, (cached.logsGetCommits ?? -1) + 1)
+        Thread.sleep(forTimeInterval: 1)
+        let windowEnd = try fixtureState()
+        XCTAssertEqual(
+            windowEnd.logsGetAttempts, windowStart.logsGetAttempts,
+            "A neighbour prefetch issued a logs GET with CALCO_DIARY_PREFETCH=0.",
+        )
+        XCTAssertEqual(windowEnd.logsGetCommits, windowStart.logsGetCommits)
+        XCTAssertEqual(windowEnd.logsGetInFlight, 0)
     }
 
     func testDiaryDaySwipeFromSummaryCommitsOnceAndFetchesOnce() throws {

@@ -60,6 +60,7 @@ enum CalCoE2E {
         let baseURL = try resolvedBaseURL(environment: environment)
         let app = XCUIApplication(bundleIdentifier: appBundleIdentifier)
         app.launchEnvironment[appBaseURLEnvironmentKey] = baseURL.absoluteString
+        app.launchEnvironment["CALCO_DIARY_PREFETCH"] = "0"
         return app
     }
 

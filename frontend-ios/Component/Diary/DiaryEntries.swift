@@ -74,6 +74,10 @@ public struct DiaryEntries {
         /// Last known slot structure. Drives the loading placeholder's section
         /// count so it matches the loaded page before the first response.
         public var knownPrefs: DiaryPrefs?
+        /// Tracked neighbour prefetches. Token-conditional; cleared on session reset.
+        public var prefetching: [LocalDiaryDate: Token] = [:]
+        /// Set by a prefetch 401; cleared by the next accepted authoritative read.
+        public var prefetchBackoff: Bool = false
 
         public var placeholderPrefs: DiaryPrefs {
             knownPrefs ?? DiaryPrefs()
@@ -136,6 +140,8 @@ public struct DiaryEntries {
             pendingPrefsOverride: PendingPrefsOverride? = nil,
             mutationNotice: DiaryMutationNotice? = nil,
             knownPrefs: DiaryPrefs? = nil,
+            prefetching: [LocalDiaryDate: Token] = [:],
+            prefetchBackoff: Bool = false,
         ) {
             self.today = today
             phase = .idle(requestDate: min(date, today))
@@ -148,6 +154,8 @@ public struct DiaryEntries {
             self.pendingPrefsOverride = pendingPrefsOverride
             self.mutationNotice = mutationNotice
             self.knownPrefs = knownPrefs
+            self.prefetching = prefetching
+            self.prefetchBackoff = prefetchBackoff
         }
 
         init(
@@ -162,6 +170,8 @@ public struct DiaryEntries {
             pendingPrefsOverride: PendingPrefsOverride? = nil,
             mutationNotice: DiaryMutationNotice? = nil,
             knownPrefs: DiaryPrefs? = nil,
+            prefetching: [LocalDiaryDate: Token] = [:],
+            prefetchBackoff: Bool = false,
         ) {
             self.today = today
             self.phase = phase
@@ -174,6 +184,8 @@ public struct DiaryEntries {
             self.pendingPrefsOverride = pendingPrefsOverride
             self.mutationNotice = mutationNotice
             self.knownPrefs = knownPrefs
+            self.prefetching = prefetching
+            self.prefetchBackoff = prefetchBackoff
         }
     }
 
@@ -205,6 +217,10 @@ public struct DiaryEntries {
         case queueMutationNotice(generation: UInt64, date: LocalDiaryDate, notice: DiaryMutationNotice)
         case clearMutationNotice
         case expireSession
+        /// Starts background reads for the neighbours of the selected day.
+        case prefetchNeighbours
+        case prefetchReceived(date: LocalDiaryDate, token: Token, day: DiaryDaySnapshot)
+        case prefetchFailed(date: LocalDiaryDate, token: Token, error: DiaryServiceError)
         case delegate(Delegate)
     }
 
@@ -222,6 +238,7 @@ public struct DiaryEntries {
 
     private enum CancelID: Hashable {
         case diary
+        case prefetch(LocalDiaryDate)
     }
 
     public struct Client: Sendable {
@@ -267,6 +284,7 @@ public struct DiaryEntries {
     }
 
     @Dependency(\.diaryClient) private var diaryClient
+    @Dependency(\.diaryPrefetch) private var diaryPrefetch
 
     public init() {}
 
@@ -418,6 +436,16 @@ public struct DiaryEntries {
                 guard requestDate == state.selectedDate else { return .none }
                 guard isTokenActive(state.phase, requestDate: requestDate, token: token) else { return .none }
 
+                // C9: only a settle that begins with no retained day or a date
+                // change may prefetch. Refresh-driven reads (pull, retry from a
+                // loaded failure, foreground refresh) keep the current window.
+                let settlesFromInitialOrChange = switch state.phase {
+                case .initialLoading, .loaded(_, .changingDate):
+                    true
+                default:
+                    false
+                }
+
                 if day.date != requestDate {
                     if state.pendingGoalOverride?.activeToken == token {
                         state.pendingGoalOverride = nil
@@ -490,6 +518,9 @@ public struct DiaryEntries {
                 state.cache = newCache
                 state.knownPrefs = reconciledDay.prefs
                 state.completedFetchCount += 1
+                // A successful authoritative read is the only thing that
+                // clears a prefetch 401 backoff.
+                state.prefetchBackoff = false
 
                 switch state.phase {
                 case .initialLoading, .idle:
@@ -507,19 +538,25 @@ public struct DiaryEntries {
                     state.phase = .loaded(day: reconciledDay, activity: .settled)
                 }
 
-                guard let pending = state.pendingMutationNotice,
-                      pending.generation == generation,
-                      pending.date == requestDate,
-                      state.selectedDate == requestDate
-                else {
-                    return .none
+                let noticeEffect: Effect<Action>
+                if let pending = state.pendingMutationNotice,
+                   pending.generation == generation,
+                   pending.date == requestDate,
+                   state.selectedDate == requestDate
+                {
+                    state.pendingMutationNotice = nil
+                    noticeEffect = .send(.delegate(.mutationNoticeReady(
+                        generation: generation,
+                        date: pending.date,
+                        notice: pending.notice,
+                    )))
+                } else {
+                    noticeEffect = .none
                 }
-                state.pendingMutationNotice = nil
-                return .send(.delegate(.mutationNoticeReady(
-                    generation: generation,
-                    date: pending.date,
-                    notice: pending.notice,
-                )))
+                let prefetchEffect: Effect<Action> =
+                    (settlesFromInitialOrChange && diaryPrefetch.isEnabled)
+                        ? .send(.prefetchNeighbours) : .none
+                return .merge(noticeEffect, prefetchEffect)
 
             case let .diaryFailed(generation, requestDate, token, error):
                 guard generation == state.sessionGeneration else { return .none }
@@ -552,6 +589,8 @@ public struct DiaryEntries {
                 }
 
                 if isUnauthorizedDiaryError(error) {
+                    let cancelPrefetchesEffect = cancelPrefetches(state: &state, keeping: [])
+                    state.prefetchBackoff = false
                     state.cache = state.cache.reset()
                     state.savedLogOverrides = [:]
                     state.deletedIDs = [:]
@@ -560,10 +599,13 @@ public struct DiaryEntries {
                     state.mutationNotice = nil
                     state.knownPrefs = nil
                     state.phase = .sessionExpired(requestDate: requestDate)
-                    return .send(.delegate(.sessionExpired(
-                        selectedDate: requestDate,
-                        generation: state.sessionGeneration,
-                    )))
+                    return .merge(
+                        cancelPrefetchesEffect,
+                        .send(.delegate(.sessionExpired(
+                            selectedDate: requestDate,
+                            generation: state.sessionGeneration,
+                        ))),
+                    )
                 }
 
                 if state.pendingGoalOverride?.activeToken == token {
@@ -605,6 +647,9 @@ public struct DiaryEntries {
                 guard generation == state.sessionGeneration else { return .none }
                 guard !state.isSessionExpired else { return .none }
 
+                // A late prefetch for this date must not overwrite or prune
+                // the local intent written below.
+                let retireEffect = retirePrefetch(state: &state, date: onDate)
                 let effectiveID = log.id.isEmpty ? replacingID : log.id
 
                 var overrides = state.savedLogOverrides[onDate] ?? [:]
@@ -658,12 +703,13 @@ public struct DiaryEntries {
                     break
                 }
 
-                return .none
+                return retireEffect
 
             case let .applyDeletedLog(generation, id, onDate):
                 guard generation == state.sessionGeneration else { return .none }
                 guard !state.isSessionExpired else { return .none }
 
+                let retireEffect = retirePrefetch(state: &state, date: onDate)
                 state.savedLogOverrides[onDate]?.removeValue(forKey: id)
                 if state.savedLogOverrides[onDate]?.isEmpty == true {
                     state.savedLogOverrides[onDate] = nil
@@ -703,13 +749,15 @@ public struct DiaryEntries {
                     break
                 }
 
-                return .none
+                return retireEffect
 
             case let .invalidateCachedDay(generation, date):
                 guard generation == state.sessionGeneration else { return .none }
                 guard !state.isSessionExpired else { return .none }
+                let retireEffect = retirePrefetch(state: &state, date: date)
+                let pruneEffect = cancelPrefetches(state: &state, keeping: window(state.selectedDate))
                 state.cache = state.cache.invalidate(date)
-                return .none
+                return .merge(retireEffect, pruneEffect)
 
             case let .applySavedGoal(generation, targets, effectiveDate):
                 guard generation == state.sessionGeneration else { return .none }
@@ -837,6 +885,8 @@ public struct DiaryEntries {
 
             case .expireSession:
                 guard !state.isSessionExpired else { return .none }
+                let cancelPrefetchesEffect = cancelPrefetches(state: &state, keeping: [])
+                state.prefetchBackoff = false
                 state.cache = state.cache.reset()
                 state.savedLogOverrides = [:]
                 state.deletedIDs = [:]
@@ -845,7 +895,91 @@ public struct DiaryEntries {
                 state.mutationNotice = nil
                 state.knownPrefs = nil
                 state.phase = .sessionExpired(requestDate: state.selectedDate)
-                return .cancel(id: CancelID.diary)
+                return .merge(cancelPrefetchesEffect, .cancel(id: CancelID.diary))
+
+            case .prefetchNeighbours:
+                guard diaryPrefetch.isEnabled,
+                      !state.isSessionExpired,
+                      !state.prefetchBackoff
+                else { return .none }
+
+                var effects: [Effect<Action>] = []
+                for target in prefetchTargets(selected: state.selectedDate, today: state.today) {
+                    guard state.prefetching[target] == nil,
+                          case .notRequested = state.cache.entry(for: target),
+                          !isDirty(state, target),
+                          let (cache, token) = state.cache.request(target)
+                    else { continue }
+                    state.cache = cache
+                    state.prefetching[target] = token
+
+                    let generation = state.sessionGeneration
+                    let client = diaryClient
+                    effects.append(
+                        .run { send in
+                            do {
+                                let day = try await client.fetchDay(target, generation)
+                                await send(.prefetchReceived(date: target, token: token, day: day))
+                            } catch {
+                                // A cancelled prefetch is silent: no action, no backoff.
+                                if isCancelledDiaryError(error) {
+                                    return
+                                }
+                                await send(.prefetchFailed(
+                                    date: target, token: token, error: Self.diaryServiceError(from: error),
+                                ))
+                            }
+                        }
+                        .cancellable(id: CancelID.prefetch(target), cancelInFlight: true),
+                    )
+                }
+                return effects.isEmpty ? .none : .merge(effects)
+
+            case let .prefetchReceived(date, token, day):
+                guard state.prefetching[date] == token else { return .none }
+                state.prefetching[date] = nil
+
+                guard day.date == date else {
+                    // A mismatched payload is a silent, retryable failure:
+                    // release the token without caching another day's snapshot.
+                    if case let .inFlight(pending) = state.cache.entry(for: date), pending == token {
+                        state.cache = state.cache.invalidate(date)
+                    }
+                    return .none
+                }
+
+                let reconciliation = DiaryDayReconciler.reconcile(
+                    day: day,
+                    savedLogOverrides: state.savedLogOverrides[date] ?? [:],
+                    deletedIDs: state.deletedIDs[date] ?? [],
+                    hiddenLogIDs: [],
+                )
+                // knownPrefs is the newest account-wide slot structure; never write it here.
+                let resolved = DiaryDaySnapshot(
+                    date: reconciliation.day.date,
+                    logs: reconciliation.day.logs,
+                    goal: reconciliation.day.goal,
+                    prefs: state.knownPrefs ?? reconciliation.day.prefs,
+                )
+                guard let newCache = state.cache.settling(
+                    date, token: token, result: .success(resolved),
+                ) else { return .none }
+                state.cache = newCache
+                // Deliberately discard reconciliation.savedLogOverrides/deletedIDs:
+                // a background read must not retire local intent.
+                return .none
+
+            case let .prefetchFailed(date, token, error):
+                guard state.prefetching[date] == token else { return .none }
+                state.prefetching[date] = nil
+                if case let .inFlight(pending) = state.cache.entry(for: date), pending == token {
+                    state.cache = state.cache.invalidate(date)
+                }
+                if isUnauthorizedDiaryError(error) {
+                    // Never expire the session from a background read.
+                    state.prefetchBackoff = true
+                }
+                return .none
 
             case .delegate:
                 return .none
@@ -868,6 +1002,81 @@ public struct DiaryEntries {
         return .run { _ in DiaryRefreshWaiter.shared.settle(id: pullID) }
     }
 
+    /// The cache window around a date: the date itself plus both neighbours.
+    /// The selected day is included so a cached date change stays instant.
+    private func window(_ date: LocalDiaryDate) -> Set<LocalDiaryDate> {
+        [date.addingDays(-1), date, date.addingDays(1)]
+    }
+
+    /// The previous day always; the next day only while it is not beyond Today.
+    private func prefetchTargets(
+        selected: LocalDiaryDate,
+        today: LocalDiaryDate,
+    ) -> [LocalDiaryDate] {
+        var targets: [LocalDiaryDate] = []
+        let previous = selected.addingDays(-1)
+        // Same Today rule as the forward target: never build beyond Today.
+        if previous <= today {
+            targets.append(previous)
+        }
+        if selected < today {
+            targets.append(selected.addingDays(1))
+        }
+        return targets
+    }
+
+    /// A target with local intent must not be re-read behind the mutation.
+    private func isDirty(_ state: State, _ date: LocalDiaryDate) -> Bool {
+        if let overrides = state.savedLogOverrides[date], !overrides.isEmpty {
+            return true
+        }
+        if let deletions = state.deletedIDs[date], !deletions.isEmpty {
+            return true
+        }
+        return false
+    }
+
+    private static func diaryServiceError(from error: Error) -> DiaryServiceError {
+        if let typed = error as? DiaryServiceError {
+            typed
+        } else if isUnauthorizedDiaryError(error) {
+            .unauthorized
+        } else if isCancelledDiaryError(error) {
+            .cancelled
+        } else {
+            .server(diaryErrorMessage(error))
+        }
+    }
+
+    /// Cancels every tracked prefetch outside `keeping`, token-conditionally
+    /// invalidates its entry, clears its token, then prunes the cache to
+    /// `keeping`. With the switch off the cache is left exactly as it was
+    /// before T6b, so `CALCO_DIARY_PREFETCH=0` is a true control.
+    private func cancelPrefetches(
+        state: inout State,
+        keeping: Set<LocalDiaryDate>,
+    ) -> Effect<Action> {
+        var effects: [Effect<Action>] = []
+        // Array(...) snapshot: retirePrefetch mutates the dictionary.
+        for date in Array(state.prefetching.keys) where !keeping.contains(date) {
+            effects.append(retirePrefetch(state: &state, date: date))
+        }
+        if diaryPrefetch.isEnabled {
+            state.cache = state.cache.invalidateWhere { !keeping.contains($0) }
+        }
+        return effects.isEmpty ? .none : .merge(effects)
+    }
+
+    /// Forgets one tracked prefetch, releasing its cache entry only when the
+    /// entry still belongs to that exact token.
+    private func retirePrefetch(state: inout State, date: LocalDiaryDate) -> Effect<Action> {
+        guard let token = state.prefetching.removeValue(forKey: date) else { return .none }
+        if case let .inFlight(pending) = state.cache.entry(for: date), pending == token {
+            state.cache = state.cache.invalidate(date)
+        }
+        return .cancel(id: CancelID.prefetch(date))
+    }
+
     private func startRequest(
         state: inout State,
         requestDate: LocalDiaryDate,
@@ -881,8 +1090,13 @@ public struct DiaryEntries {
         state.pendingGoalOverride = nil
         state.pendingPrefsOverride = nil
 
+        // Retire the target's prefetch before the duplicate guard below: its
+        // in-flight entry would otherwise silently coalesce this visible read.
+        let retireEffect = retirePrefetch(state: &state, date: requestDate)
+        let pruneEffect = cancelPrefetches(state: &state, keeping: window(requestDate))
+
         if case .inFlight = state.cache.entry(for: requestDate) {
-            return settlePull(pullID)
+            return .merge(retireEffect, pruneEffect, settlePull(pullID))
         }
 
         // A date change must show the cached day immediately. Capture the
@@ -899,7 +1113,7 @@ public struct DiaryEntries {
 
         state.cache = state.cache.invalidate(requestDate)
         guard let (newCache, token) = state.cache.request(requestDate) else {
-            return settlePull(pullID)
+            return .merge(retireEffect, pruneEffect, settlePull(pullID))
         }
         state.cache = newCache
 
@@ -937,7 +1151,7 @@ public struct DiaryEntries {
 
         let generation = state.sessionGeneration
         let client = diaryClient
-        return .run { send in
+        let requestEffect: Effect<Action> = .run { send in
             await withTaskCancellationHandler {
                 // Success, failure and cancellation all release the pull's
                 // wait. SwiftUI's caller task never carries cancellation into
@@ -951,20 +1165,11 @@ public struct DiaryEntries {
                     let day = try await client.fetchDay(requestDate, generation)
                     await send(.diaryReceived(generation: generation, requestDate: requestDate, token: token, day: day))
                 } catch {
-                    let serviceError: DiaryServiceError = if let typed = error as? DiaryServiceError {
-                        typed
-                    } else if isUnauthorizedDiaryError(error) {
-                        .unauthorized
-                    } else if isCancelledDiaryError(error) {
-                        .cancelled
-                    } else {
-                        .server(diaryErrorMessage(error))
-                    }
                     await send(.diaryFailed(
                         generation: generation,
                         requestDate: requestDate,
                         token: token,
-                        error: serviceError,
+                        error: Self.diaryServiceError(from: error),
                     ))
                 }
             } onCancel: {
@@ -974,6 +1179,7 @@ public struct DiaryEntries {
             }
         }
         .cancellable(id: CancelID.diary, cancelInFlight: true)
+        return .merge(retireEffect, pruneEffect, requestEffect)
     }
 
     private func applyFailure(
