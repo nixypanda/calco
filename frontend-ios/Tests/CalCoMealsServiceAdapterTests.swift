@@ -6,44 +6,32 @@ final class CalCoMealsServiceAdapterTests: XCTestCase {
         APIErrorPayload(code: code, message: message)
     }
 
-    func test404WithStructuredMissingComponentsCodeMapsToMissingComponents() {
+    func testStructuredMissingComponentsMapsOnWriteAndReadPaths() {
         let message = "Recipe has invalid components."
-        let error = CalCoAPIError.badStatus(
-            statusCode: 404,
-            payload: payload(code: "missing_components", message: message),
-        )
 
-        XCTAssertEqual(
-            CalCoMealsServiceAdapter.map(error),
-            .missingComponents(message),
-            "Structured code must work on write paths (default flag false)",
-        )
-        XCTAssertEqual(
-            CalCoMealsServiceAdapter.map(error, allowLegacyMissingComponents: true),
-            .missingComponents(message),
-            "Structured code must also work on read paths",
-        )
-        XCTAssertTrue(isMissingComponentsMealError(CalCoMealsServiceAdapter.map(error)))
+        for statusCode in [404, 409] {
+            let error = CalCoAPIError.badStatus(
+                statusCode: statusCode,
+                payload: payload(code: "missing_components", message: message),
+            )
+            let writePath = CalCoMealsServiceAdapter.map(error)
+            XCTAssertEqual(writePath, .missingComponents(message))
+            XCTAssertTrue(isMissingComponentsMealError(writePath))
+            XCTAssertEqual(
+                CalCoMealsServiceAdapter.map(error, allowLegacyMissingComponents: true),
+                .missingComponents(message),
+            )
+        }
+
+        // A blank server message must still leave the user something actionable.
+        let blank = MealServiceError.missingComponents("  ")
+        XCTAssertFalse(mealServiceMessage(blank).isEmpty)
+        XCTAssertTrue(isMissingComponentsMealError(blank))
     }
 
-    func testLegacyCatalogMessageMapsToMissingComponentsOnReadPathsOnly() {
-        let message = "product 2c1f0e6a-7b3d-4f8e-9a12-5d6e7f8a0b1c not found"
-        let error = CalCoAPIError.badStatus(
-            statusCode: 404,
-            payload: payload(code: "not_found", message: message),
-        )
-
-        let readPath = CalCoMealsServiceAdapter.map(error, allowLegacyMissingComponents: true)
-        XCTAssertEqual(readPath, .missingComponents(message))
-        XCTAssertTrue(isMissingComponentsMealError(readPath))
-
-        let writePath = CalCoMealsServiceAdapter.map(error)
-        XCTAssertEqual(writePath, .notFound(message))
-        XCTAssertFalse(isMissingComponentsMealError(writePath))
-    }
-
-    func test404UnrelatedPlaintextStaysNotFoundInBothModes() {
-        let messages = [
+    func testLegacyCatalog404OnlyMapsToMissingComponentsOnReadPaths() {
+        let legacy = "product 2c1f0e6a-7b3d-4f8e-9a12-5d6e7f8a0b1c not found"
+        let unrelated = [
             "product not found",
             "meal not found",
             "no product with that id was found",
@@ -52,40 +40,26 @@ final class CalCoMealsServiceAdapterTests: XCTestCase {
             "product 123 not found",
             "product 2c1f0e6a-7b3d-4f8e-9a12-5d6e7f8a0b1c extra not found",
         ]
-        for message in messages {
+
+        for (message, isLegacy) in [(legacy, true)] + unrelated.map { ($0, false) } {
             let error = CalCoAPIError.badStatus(
                 statusCode: 404,
                 payload: payload(code: "not_found", message: message),
             )
+            let readPath = CalCoMealsServiceAdapter.map(
+                error, allowLegacyMissingComponents: true,
+            )
+            let writePath = CalCoMealsServiceAdapter.map(error)
 
-            XCTAssertEqual(
-                CalCoMealsServiceAdapter.map(error),
-                .notFound(message),
-                "Unrelated 404 text must not be treated as missing components: \(message)",
-            )
-            XCTAssertEqual(
-                CalCoMealsServiceAdapter.map(error, allowLegacyMissingComponents: true),
-                .notFound(message),
-                "The narrow legacy fallback must not broaden to unrelated text: \(message)",
-            )
-            XCTAssertFalse(
-                isMissingComponentsMealError(
-                    CalCoMealsServiceAdapter.map(error, allowLegacyMissingComponents: true),
-                ),
-            )
+            if isLegacy {
+                XCTAssertEqual(readPath, .missingComponents(message))
+                XCTAssertTrue(isMissingComponentsMealError(readPath))
+            } else {
+                XCTAssertEqual(readPath, .notFound(message))
+                XCTAssertFalse(isMissingComponentsMealError(readPath))
+            }
+            XCTAssertEqual(writePath, .notFound(message))
         }
-    }
-
-    func test409MissingComponentsStillMapsToMissingComponents() {
-        let error = CalCoAPIError.badStatus(
-            statusCode: 409,
-            payload: payload(code: "missing_components", message: "broken recipe"),
-        )
-
-        XCTAssertEqual(
-            CalCoMealsServiceAdapter.map(error),
-            .missingComponents("broken recipe"),
-        )
     }
 
     func testOtherStatusCodesKeepTheirExistingMapping() {
@@ -111,14 +85,12 @@ final class CalCoMealsServiceAdapterTests: XCTestCase {
         )
         XCTAssertEqual(CalCoMealsServiceAdapter.map(CalCoAPIError.cancelled), .cancelled)
         XCTAssertEqual(
+            mealServiceMessage(MealServiceError.network),
+            String(localized: "meals.error.network"),
+        )
+        XCTAssertEqual(
             CalCoMealsServiceAdapter.map(CalCoAPIError.rateLimited(retryAfterSeconds: 7)),
             .rateLimited(retryAfterSeconds: 7),
         )
-    }
-
-    func testMissingComponentsKeepsAnActionableMessageForRepair() {
-        let error = MealServiceError.missingComponents("  ")
-        XCTAssertFalse(mealServiceMessage(error).isEmpty)
-        XCTAssertTrue(isMissingComponentsMealError(error))
     }
 }

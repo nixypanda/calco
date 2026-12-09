@@ -33,83 +33,53 @@
     final class E2ECookieSeederTests: XCTestCase {
         private let baseURL = URL(string: "http://127.0.0.1:3932")!
 
-        func testFreshCookieIsInsertedForLoopbackHost() throws {
+        func testSeedingWritesFreshScopedCookieAndPreservesUnrelatedCookies() throws {
             let storage = makeStorage()
+            try storage.setCookie(cookie(name: "calco_session", value: "stale"))
+            try storage.setCookie(cookie(name: "preferences", value: "dark"))
+            try storage.setCookie(cookie(name: "calco_session", value: "other-host", domain: "localhost"))
 
             let result = CalCoE2ECookieSeeder.prepare(
                 baseURL: baseURL,
-                cookieValue: "fresh-session-123",
+                cookieValue: "fresh",
                 freshSession: false,
                 storage: storage,
             )
 
             XCTAssertEqual(result, .seeded)
             let sessionCookie = try XCTUnwrap(sessionCookies(in: storage).first)
-            XCTAssertEqual(sessionCookie.value, "fresh-session-123")
+            XCTAssertEqual(sessionCookies(in: storage).map(\.value), ["fresh"])
             XCTAssertEqual(sessionCookie.domain, "127.0.0.1")
             XCTAssertEqual(sessionCookie.path, "/")
             XCTAssertTrue(sessionCookie.isHTTPOnly)
-        }
-
-        func testFreshCookieReplacesStaleCookieForHost() throws {
-            let storage = makeStorage()
-            try storage.setCookie(cookie(name: "calco_session", value: "stale"))
-
-            let result = CalCoE2ECookieSeeder.prepare(
-                baseURL: baseURL,
-                cookieValue: "fresh",
-                freshSession: false,
-                storage: storage,
-            )
-
-            XCTAssertEqual(result, .seeded)
-            XCTAssertEqual(sessionCookies(in: storage).map(\.value), ["fresh"])
-        }
-
-        func testSeedingKeepsOtherCookieNamesAndHosts() throws {
-            let storage = makeStorage()
-            let otherName = try cookie(name: "preferences", value: "dark")
-            let otherHost = try cookie(
-                name: "calco_session",
-                value: "other-host",
-                domain: "localhost",
-            )
-            storage.setCookie(otherName)
-            storage.setCookie(otherHost)
-
-            let result = CalCoE2ECookieSeeder.prepare(
-                baseURL: baseURL,
-                cookieValue: "fresh",
-                freshSession: false,
-                storage: storage,
-            )
-
-            XCTAssertEqual(result, .seeded)
             let remaining = storage.cookies ?? []
             XCTAssertTrue(remaining.contains { $0.name == "preferences" && $0.value == "dark" })
             XCTAssertTrue(remaining.contains { $0.name == "calco_session" && $0.value == "other-host" })
-            XCTAssertTrue(remaining.contains { $0.name == "calco_session" && $0.value == "fresh" })
-        }
 
-        func testSeederRejectsNonLoopbackBaseURLWithoutChangingCookies() throws {
-            let storage = makeStorage()
-            let existing = try cookie(name: "calco_session", value: "still-present")
-            storage.setCookie(existing)
-
-            let result = CalCoE2ECookieSeeder.prepare(
-                baseURL: URL(string: "https://example.com"),
-                cookieValue: "fresh",
-                freshSession: false,
+            let refreshed = CalCoE2ECookieSeeder.prepare(
+                baseURL: baseURL,
+                cookieValue: "ignored",
+                freshSession: true,
                 storage: storage,
             )
-
-            XCTAssertEqual(result, .rejected(.nonLoopbackBaseURL))
-            XCTAssertTrue(storage.cookies?.contains(existing) == true)
+            XCTAssertEqual(refreshed, .cleared)
+            XCTAssertTrue(sessionCookies(in: storage).isEmpty)
+            XCTAssertTrue((storage.cookies ?? []).contains { $0.name == "preferences" && $0.value == "dark" })
         }
 
-        func testSeederRejectsMissingAndInvalidInputs() {
+        func testPrepareRejectsInvalidInputsWithoutChangingCookies() throws {
             let storage = makeStorage()
+            try storage.setCookie(cookie(name: "calco_session", value: "still-present"))
 
+            XCTAssertEqual(
+                CalCoE2ECookieSeeder.prepare(
+                    baseURL: URL(string: "https://example.com"),
+                    cookieValue: "fresh",
+                    freshSession: false,
+                    storage: storage,
+                ),
+                .rejected(.nonLoopbackBaseURL),
+            )
             XCTAssertEqual(
                 CalCoE2ECookieSeeder.prepare(
                     baseURL: nil,
@@ -137,25 +107,7 @@
                 ),
                 .rejected(.invalidCookie),
             )
-            XCTAssertTrue(sessionCookies(in: storage).isEmpty)
-        }
-
-        func testFreshSessionModeClearsCookieWithoutSeeding() throws {
-            let storage = makeStorage()
-            try storage.setCookie(cookie(name: "calco_session", value: "stale"))
-            let unrelated = try cookie(name: "preferences", value: "dark")
-            storage.setCookie(unrelated)
-
-            let result = CalCoE2ECookieSeeder.prepare(
-                baseURL: baseURL,
-                cookieValue: "ignored",
-                freshSession: true,
-                storage: storage,
-            )
-
-            XCTAssertEqual(result, .cleared)
-            XCTAssertTrue(sessionCookies(in: storage).isEmpty)
-            XCTAssertTrue(storage.cookies?.contains(unrelated) == true)
+            XCTAssertTrue((storage.cookies ?? []).contains { $0.value == "still-present" })
         }
 
         func testSeededCookieFlowsThroughNormalSessionRestore() async {

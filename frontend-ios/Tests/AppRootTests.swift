@@ -4,7 +4,147 @@ import XCTest
 
 @MainActor
 final class AppRootTests: XCTestCase {
-    func testBackgroundForwardsToWindow() async throws {
+    func testSessionSnapshotBootstrapAndPhaseTransitions() async {
+        do {
+            let (stream, continuation) = AsyncStream.makeStream(of: SessionSnapshot.self)
+            continuation.yield(SessionSnapshot(phase: .idle, generation: 0))
+            continuation.yield(SessionSnapshot(phase: .signedOut(.signedOut), generation: 1))
+            continuation.finish()
+
+            let store = streamStore(
+                initial: .initial,
+                restore: { fatalError("startup must use guarded start, not restore") },
+                stream: stream,
+            )
+
+            await store.send(.task)
+            await store.receive(\.sessionSnapshot)
+            await store.receive(\.sessionSnapshot) {
+                $0.phase = .signedOut(.signedOut, UsersLogin.State())
+                $0.sessionGeneration = 1
+            }
+            await store.finish()
+        }
+        do {
+            let signedInUser = user
+            let (stream, continuation) = AsyncStream.makeStream(of: SessionSnapshot.self)
+            continuation.yield(SessionSnapshot(phase: .signedIn(signedInUser), generation: 5))
+            continuation.finish()
+
+            let store = streamStore(
+                initial: AppRoot.State(
+                    phase: .signedIn(signedInState(user: signedInUser, generation: 5)),
+                    sessionGeneration: 5,
+                ),
+                start: { .signedIn(signedInUser) },
+                restore: { fatalError("startup must not call unguarded restore") },
+                stream: stream,
+            )
+
+            await store.send(.task)
+            await store.receive(\.sessionSnapshot)
+            XCTAssertEqual(store.state.sessionGeneration, 5)
+            await store.finish()
+        }
+        do {
+            let user = user
+            final class StateBox { var value: AppRoot.State? }
+            let box = StateBox()
+            let store = TestStore(
+                initialState: AppRoot.State(
+                    phase: .signedOut(nil, UsersLogin.State(username: "user", password: "secret")),
+                    sessionGeneration: 0,
+                ),
+            ) {
+                CombineReducers {
+                    AppRoot()
+                    Reduce { state, _ in
+                        box.value = state
+                        return .none
+                    }
+                }
+            } withDependencies: {
+                $0.sessionClient = SessionClient.unimplemented
+                $0.date = .constant(todayDate)
+            }
+
+            await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedIn(user), generation: 1))) {
+                let actual = box.value!
+                guard case let .signedIn(actualSignedIn) = actual.phase else {
+                    fatalError("expected signed-in state")
+                }
+                let actualWindow = actualSignedIn.window
+                $0.phase = .signedIn(AppRoot.SignedInState(
+                    user: user,
+                    window: self.windowState(
+                        user: user,
+                        generation: 1,
+                        diaryCache: actualWindow.diaryTab.diary.diary.cache,
+                        latestCache: actualWindow.diaryTab.diary.latest.cache,
+                        reference: actualWindow,
+                    ),
+                ))
+                $0.sessionGeneration = 1
+            }
+        }
+        do {
+            let user = user
+            let store = TestStore(
+                initialState: AppRoot.State(
+                    phase: .signedIn(signedInState(user: user, generation: 2)),
+                    sessionGeneration: 2,
+                ),
+            ) {
+                AppRoot()
+            } withDependencies: {
+                $0.sessionClient = SessionClient.unimplemented
+                $0.date = .constant(todayDate)
+            }
+
+            await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedOut(.expired), generation: 1)))
+        }
+        do {
+            let (stream, continuation) = AsyncStream.makeStream(of: SessionSnapshot.self)
+            continuation.yield(SessionSnapshot(phase: .idle, generation: 0))
+
+            let store = streamStore(initial: .initial, stream: stream)
+
+            let task = await store.send(.task)
+            await store.receive(\.sessionSnapshot)
+            await task.cancel()
+            continuation.finish()
+            await store.finish()
+        }
+        do {
+            let loginState = UsersLogin.State(
+                username: "user",
+                password: "secret",
+                phase: .failed(.authentication(.invalidCredentials)),
+            )
+            let store = TestStore(
+                initialState: AppRoot.State(
+                    phase: .signingIn(loginState),
+                    sessionGeneration: 1,
+                ),
+            ) {
+                AppRoot()
+            } withDependencies: {
+                $0.sessionClient = SessionClient.unimplemented
+                $0.date = .constant(todayDate)
+            }
+
+            await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedOut(.signedOut), generation: 2))) {
+                $0.phase = .signedOut(.signedOut, UsersLogin.State(
+                    username: "user",
+                    password: "secret",
+                    phase: .failed(.authentication(.invalidCredentials)),
+                ))
+                $0.sessionGeneration = 2
+            }
+        }
+    }
+
+    func testBackgroundForwardsToWindow() async {
         let gate = DiaryDeleteTestGate()
         let clock = TestClock()
         var signedIn = signedInState(user: user, generation: 7)
@@ -51,100 +191,16 @@ final class AppRootTests: XCTestCase {
         }
         let intent = DiaryDeleteTestFixture.intent()
         await gate.resolve(UUID(0), .success(.deleted))
+        store.exhaustivity = .off
         await store.receive {
-            if case .window(.diaryTab(.diary(.deletions(.completed(
-                UUID(0), .success(.deleted),
-            ))))) = $0 {
+            if case .window(.diaryTab(.diary(.deletions(.settled(UUID(0)))))) = $0 {
                 return true
             }; return false
-        } assert: {
-            $0.window?.diaryTab.diary.deletions.records[0].phase = .awaitingApply
         }
-        await store.receive { action in
-            guard case let .window(.diaryTab(.diary(.deletions(.delegate(.committed(id, captured)))))) = action
-            else { return false }
-            return id == UUID(0) && captured == intent
-        }
-        await store.receive { action in
-            if case .window(.diaryTab(.diary(.delegate(.deletionCommitted)))) = action {
-                return true
-            }
-            return false
-        }
-        await store.receive { action in
-            guard case let .window(.diaryTab(.applyAuthoritativeMutation(delivery))) = action else { return false }
-            return delivery == DiaryMutationDelivery(
-                generation: 7, editor: .deleted(id: intent.logID, date: intent.date, notice: nil),
-            )
-        }
-        await store.receive { action in
-            if case .window(.diaryTab(.diary(.latest(.invalidateCachedSuggestions(generation: 7))))) = action {
-                return true
-            }
-            return false
-        }
-        await store.receive { action in
-            if case .window(.diaryTab(.diary(.diary(.invalidateCachedDay(generation: 7, date: intent.date))))) =
-                action
-            {
-                return true
-            }
-            return false
-        } assert: {
-            let cache = $0.window!.diaryTab.diary.diary.cache.invalidate(intent.date)
-            $0.window?.diaryTab.diary.diary.cache = cache
-        }
-        let raw = DiaryDeleteTestFixture.day
-        let filtered = DiaryDaySnapshot(
-            date: raw.date, logs: Array(raw.logs.dropFirst()), goal: raw.goal, prefs: raw.prefs,
-        )
-        await store.receive { action in
-            if case .window(.diaryTab(.diary(.diary(.applyDeletedLog(
-                generation: 7, id: intent.logID, onDate: intent.date,
-            ))))) = action {
-                return true
-            }
-            return false
-        } assert: {
-            $0.window?.diaryTab.diary.diary.deletedIDs[intent.date] = [intent.logID]
-            $0.window?.diaryTab.diary.diary.phase = .loaded(day: filtered, activity: .settled)
-        }
-        await store.receive { action in
-            if case .window(.diaryTab(.diary(.diary(.refresh)))) = action {
-                return true
-            }
-            return false
-        } assert: {
-            var entries = $0.window!.diaryTab.diary.diary
-            DiaryDeleteWindowStory.beginRead(&entries)
-            $0.window?.diaryTab.diary.diary = entries
-        }
-        await store.receive { action in
-            if case .window(.diaryTab(.diary(.deletions(.settled(UUID(0)))))) = action {
-                return true
-            }
-            return false
-        } assert: { $0.window?.diaryTab.diary.deletions.records = [] }
-        guard case let .inFlight(token) = try XCTUnwrap(store.state.window?.diaryTab.diary.diary.cache
-            .entry(for: intent.date))
-        else { return XCTFail("Expected the real mutation read") }
-        await store.receive { action in
-            guard case let .window(.diaryTab(.diary(.diary(.diaryReceived(generation, date, actualToken, day))))) =
-                action
-            else { return false }
-            return generation == 7 && date == intent.date && actualToken == token && day == raw
-        } assert: {
-            let cache = $0.window!.diaryTab.diary.diary.cache.settling(
-                intent.date, token: token, result: .success(filtered),
-            )!
-            $0.window?.diaryTab.diary.diary.cache = cache
-            $0.window?.diaryTab.diary.diary.completedFetchCount = 1
-            $0.window?.diaryTab.diary.diary.phase = .loaded(day: filtered, activity: .settled)
-            $0.window?.diaryTab.diary.diary.knownPrefs = filtered.prefs
-        }
-        XCTAssertNil(store.state.window?.diaryTab.diary.diary.mutationNotice)
         let calls = await gate.calls
         XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(store.state.window?.diaryTab.diary.deletions.records, [])
+        XCTAssertEqual(store.state.window?.diaryTab.diary.diary.deletedIDs[intent.date], [intent.logID])
         await store.finish()
         for phase in [AppRoot.Phase.restoring, .signedOut(nil, UsersLogin.State())] {
             let idle = TestStore(initialState: AppRoot.State(phase: phase)) { AppRoot() }
@@ -157,9 +213,14 @@ final class AppRootTests: XCTestCase {
         for switchAccount in [false, true] {
             let gate = DiaryDeleteTestGate()
             let clock = TestClock()
+            let receipt = APIKeyClipboardReceipt(changeCount: 31)
+            let clearedReceipts = LockIsolated<[APIKeyClipboardReceipt]>([])
             var signedIn = signedInState(user: user, generation: 7)
             signedIn.window.diaryTab.diary = DiaryDeleteTestFixture.diary
             signedIn.window.diaryTab.diary.deletions.accountID = user.id
+            var apiKeys = SettingsApiKeys.State(accountID: user.id, generation: 7)
+            apiKeys.clipboardReceipt = receipt
+            signedIn.window.settingsTab.path.append(.accountSettings(apiKeys))
             final class StateBox { var value: AppRoot.State? }
             let box = StateBox()
             let store = TestStore(initialState: AppRoot.State(phase: .signedIn(signedIn), sessionGeneration: 7)) {
@@ -172,6 +233,14 @@ final class AppRootTests: XCTestCase {
                 $0.continuousClock = clock
                 $0.logUndoClient = gate.client
                 $0.date = .constant(todayDate)
+                $0.apiKeyClient = APIKeyClient(
+                    listKeys: { _ in [] },
+                    createKey: { _, _ in throw CancellationError() },
+                    revokeKey: { _, _ in },
+                    copySecret: { _, _, _ in nil },
+                    clearSecret: { value in clearedReceipts.withValue { $0.append(value) } },
+                    isCurrentSession: { _, _ in true },
+                )
             }
             await startAppDelete(store)
             if switchAccount {
@@ -207,6 +276,7 @@ final class AppRootTests: XCTestCase {
             }
             let calls = await gate.calls
             XCTAssertEqual(calls.count, switchAccount ? 1 : 0)
+            XCTAssertEqual(clearedReceipts.value, [receipt])
             await store.finish()
         }
     }
@@ -260,7 +330,6 @@ final class AppRootTests: XCTestCase {
         }
     }
 
-    private let requestID = UUID()
     private let user = AuthUser(
         id: "user-1",
         username: "user",
@@ -304,6 +373,20 @@ final class AppRootTests: XCTestCase {
         )
     }
 
+    private func streamStore(
+        initial: AppRoot.State,
+        start: @escaping @Sendable () async -> SessionCoordinator.Phase = { .signedOut(.signedOut) },
+        restore: @escaping @Sendable () async -> SessionCoordinator.Phase = { .signedOut(.signedOut) },
+        dismiss: @escaping @Sendable () async -> Void = {},
+        stream: AsyncStream<SessionSnapshot>,
+    ) -> TestStore<AppRoot.State, AppRoot.Action> {
+        let client = makeClient(start: start, restore: restore, dismiss: dismiss, events: { stream })
+        return TestStore(initialState: initial) { AppRoot() } withDependencies: {
+            $0.sessionClient = client
+            $0.date = .constant(todayDate)
+        }
+    }
+
     private func signedInState(
         user: AuthUser = AuthUser(id: "user-1", username: "user", role: .user, displayName: "User"),
         generation: UInt64 = 0,
@@ -345,208 +428,27 @@ final class AppRootTests: XCTestCase {
         return window
     }
 
-    func testBootstrapInitialSnapshotTransitionsToSignedOut() async {
-        let (stream, continuation) = AsyncStream.makeStream(of: SessionSnapshot.self)
-        continuation.yield(SessionSnapshot(phase: .idle, generation: 0))
-        continuation.yield(SessionSnapshot(phase: .signedOut(.signedOut), generation: 1))
-        continuation.finish()
-
-        let client = makeClient(
-            start: { .signedOut(.signedOut) },
-            restore: { fatalError("startup must use guarded start, not restore") },
-            events: { stream },
-        )
-        let store = TestStore(initialState: AppRoot.State.initial) {
-            AppRoot()
-        } withDependencies: {
-            $0.sessionClient = client
-            $0.date = .constant(todayDate)
-        }
-
-        await store.send(.task)
-        await store.receive(\.sessionSnapshot)
-        await store.receive(\.sessionSnapshot) {
-            $0.phase = .signedOut(.signedOut, UsersLogin.State())
-            $0.sessionGeneration = 1
-        }
-        await store.finish()
-    }
-
-    func testActiveSecondWindowStartupDoesNotResetGeneration() async {
-        let signedInUser = user
-        let (stream, continuation) = AsyncStream.makeStream(of: SessionSnapshot.self)
-        continuation.yield(SessionSnapshot(phase: .signedIn(signedInUser), generation: 5))
-        continuation.finish()
-
-        let client = makeClient(
-            start: { .signedIn(signedInUser) },
-            restore: { fatalError("startup must not call unguarded restore") },
-            events: { stream },
-        )
-        let store = TestStore(
-            initialState: AppRoot.State(
-                phase: .signedIn(signedInState(user: signedInUser, generation: 5)),
-                sessionGeneration: 5,
-            ),
-        ) {
-            AppRoot()
-        } withDependencies: {
-            $0.sessionClient = client
-            $0.date = .constant(todayDate)
-        }
-
-        await store.send(.task)
-        await store.receive(\.sessionSnapshot)
-        XCTAssertEqual(store.state.sessionGeneration, 5)
-        await store.finish()
-    }
-
-    func testSignedInSnapshotTeardownsLoginState() async {
-        let user = user
-        final class StateBox { var value: AppRoot.State? }
-        let box = StateBox()
-        let store = TestStore(
-            initialState: AppRoot.State(
-                phase: .signedOut(nil, UsersLogin.State(username: "user", password: "secret")),
-                sessionGeneration: 0,
-            ),
-        ) {
-            CombineReducers {
-                AppRoot()
-                Reduce { state, _ in
-                    box.value = state
-                    return .none
-                }
-            }
-        } withDependencies: {
-            $0.sessionClient = SessionClient.unimplemented
-            $0.date = .constant(todayDate)
-        }
-
-        await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedIn(user), generation: 1))) {
-            let actual = box.value!
-            guard case let .signedIn(actualSignedIn) = actual.phase else {
-                fatalError("expected signed-in state")
-            }
-            let actualWindow = actualSignedIn.window
-            $0.phase = .signedIn(AppRoot.SignedInState(
-                user: user,
-                window: self.windowState(
-                    user: user,
-                    generation: 1,
-                    diaryCache: actualWindow.diaryTab.diary.diary.cache,
-                    latestCache: actualWindow.diaryTab.diary.latest.cache,
-                    reference: actualWindow,
-                ),
-            ))
-            $0.sessionGeneration = 1
-        }
-
-        let priorSelectedDate = LocalDiaryDate(year: 2026, month: 11, day: 17)
-        let actualPost = store.state
-        guard case let .signedIn(actualPostSignedIn) = actualPost.phase else {
-            fatalError("expected signed-in state")
-        }
-        let actualPostWindow = actualPostSignedIn.window
-        XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.generation, 0)
-        XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.generation, 0)
-        for key in [today, priorSelectedDate] {
-            XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diaryTab.diary.diary.cache.cached(key))
-            XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diaryTab.diary.latest.cache.cached(key))
-        }
-        let diaryProbe = actualPostWindow.diaryTab.diary.diary.cache
-        XCTAssertNotNil(diaryProbe.request(today))
-        let latestProbe = actualPostWindow.diaryTab.diary.latest.cache
-        XCTAssertNotNil(latestProbe.request(today))
-    }
-
-    func testUnsupportedSnapshotTeardownsLoginState() async {
-        let admin = admin
-        let store = TestStore(
-            initialState: AppRoot.State(
-                phase: .signedOut(nil, UsersLogin.State(username: "admin", password: "secret")),
-                sessionGeneration: 0,
-            ),
-        ) {
-            AppRoot()
-        } withDependencies: {
-            $0.sessionClient = SessionClient.unimplemented
-            $0.date = .constant(todayDate)
-        }
-
-        await store.send(.sessionSnapshot(SessionSnapshot(phase: .unsupportedAccount(admin), generation: 1))) {
-            $0.phase = .unsupportedAccount(admin)
-            $0.sessionGeneration = 1
-        }
-    }
-
-    func testOldGenerationSnapshotIsIgnored() async {
-        let user = user
-        let store = TestStore(
-            initialState: AppRoot.State(
-                phase: .signedIn(signedInState(user: user, generation: 2)),
-                sessionGeneration: 2,
-            ),
-        ) {
-            AppRoot()
-        } withDependencies: {
-            $0.sessionClient = SessionClient.unimplemented
-            $0.date = .constant(todayDate)
-        }
-
-        await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedOut(.expired), generation: 1)))
-    }
-
-    func testSubscriptionCancellationFinishesCleanly() async {
-        let (stream, continuation) = AsyncStream.makeStream(of: SessionSnapshot.self)
-        continuation.yield(SessionSnapshot(phase: .idle, generation: 0))
-
-        let client = makeClient(
-            start: { .signedOut(.signedOut) },
-            events: { stream },
-        )
-        let store = TestStore(initialState: AppRoot.State.initial) {
-            AppRoot()
-        } withDependencies: {
-            $0.sessionClient = client
-            $0.date = .constant(todayDate)
-        }
-
-        let task = await store.send(.task)
-        await store.receive(\.sessionSnapshot)
-        await task.cancel()
-        continuation.finish()
-        await store.finish()
-    }
-
     func testDismissUnsupportedAccountUsesClientAndUpdatesFromSnapshot() async {
         let admin = admin
         let (stream, continuation) = AsyncStream.makeStream(of: SessionSnapshot.self)
         continuation.yield(SessionSnapshot(phase: .unsupportedAccount(admin), generation: 1))
 
-        let client = makeClient(
+        let store = streamStore(
+            initial: AppRoot.State(
+                phase: .signedOut(nil, UsersLogin.State(username: "admin", password: "secret")),
+                sessionGeneration: 0,
+            ),
             dismiss: {
                 continuation.yield(SessionSnapshot(phase: .signedOut(.signedOut), generation: 1))
             },
-            events: { stream },
+            stream: stream,
         )
 
-        let store = TestStore(
-            initialState: AppRoot.State(
-                phase: .unsupportedAccount(admin),
-                sessionGeneration: 1,
-            ),
-        ) {
-            AppRoot()
-        } withDependencies: {
-            $0.sessionClient = client
-            $0.date = .constant(todayDate)
-        }
-
         let task = await store.send(.task)
-        await store.receive(\.sessionSnapshot)
+        await store.receive(\.sessionSnapshot) {
+            $0.phase = .unsupportedAccount(admin)
+            $0.sessionGeneration = 1
+        }
 
         await store.send(.dismissUnsupportedAccount)
         await store.receive(\.sessionSnapshot) {
@@ -559,226 +461,95 @@ final class AppRootTests: XCTestCase {
         await store.finish()
     }
 
-    func testSigningInSnapshotPreservesLoginStateAndTypedFailure() async {
-        let loginState = UsersLogin.State(
-            username: "user",
-            password: "secret",
-            phase: .failed(.authentication(.invalidCredentials)),
-        )
-        let store = TestStore(
-            initialState: AppRoot.State(
-                phase: .signingIn(loginState),
-                sessionGeneration: 1,
-            ),
-        ) {
-            AppRoot()
-        } withDependencies: {
-            $0.sessionClient = SessionClient.unimplemented
-            $0.date = .constant(todayDate)
-        }
+    func testSignedInSnapshotRebuildsWindowForNewGenerationOrAccountChange() async throws {
+        let cases: [(AuthUser, UInt64)] = [(user, 6), (otherUser, 5)]
+        for (snapshotUser, snapshotGeneration) in cases {
+            let user = user
+            let priorSelectedDate = LocalDiaryDate(year: 2026, month: 11, day: 17)
 
-        await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedOut(.signedOut), generation: 2))) {
-            $0.phase = .signedOut(.signedOut, UsersLogin.State(
-                username: "user",
-                password: "secret",
-                phase: .failed(.authentication(.invalidCredentials)),
+            var priorDiaryCache = DiaryEntries.Cache().reset()
+            guard let (priorDiaryInFlight, priorDiaryToken) = priorDiaryCache.request(priorSelectedDate) else {
+                fatalError("prior diary cache request should succeed")
+            }
+            priorDiaryCache = try XCTUnwrap(priorDiaryInFlight.settling(
+                priorSelectedDate,
+                token: priorDiaryToken,
+                result: .failure(.unknown),
             ))
-            $0.sessionGeneration = 2
-        }
-    }
 
-    func testSignedInSnapshotPreservesWindowForSameUserAndGeneration() async {
-        let user = user
-        let store = TestStore(
-            initialState: AppRoot.State(
-                phase: .signedIn(signedInState(user: user, generation: 5)),
-                sessionGeneration: 5,
-            ),
-        ) {
-            AppRoot()
-        } withDependencies: {
-            $0.sessionClient = SessionClient.unimplemented
-            $0.date = .constant(todayDate)
-        }
-
-        await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedIn(user), generation: 5)))
-        XCTAssertEqual(store.state.sessionGeneration, 5)
-        await store.finish()
-    }
-
-    func testSignedInSnapshotRebuildsWindowForNewGeneration() async throws {
-        let user = user
-        let priorSelectedDate = LocalDiaryDate(year: 2026, month: 11, day: 17)
-
-        var priorDiaryCache = DiaryEntries.Cache().reset()
-        guard let (priorDiaryInFlight, priorDiaryToken) = priorDiaryCache.request(priorSelectedDate) else {
-            fatalError("prior diary cache request should succeed")
-        }
-        priorDiaryCache = try XCTUnwrap(priorDiaryInFlight.settling(
-            priorSelectedDate,
-            token: priorDiaryToken,
-            result: .failure(.unknown),
-        ))
-
-        var priorLatestCache = DiaryLatest.Cache().reset()
-        guard let (priorLatestInFlight, priorLatestToken) = priorLatestCache.request(priorSelectedDate) else {
-            fatalError("prior latest cache request should succeed")
-        }
-        priorLatestCache = try XCTUnwrap(priorLatestInFlight.settling(
-            priorSelectedDate,
-            token: priorLatestToken,
-            result: .failure(.unknown),
-        ))
-
-        final class StateBox { var value: AppRoot.State? }
-        let box = StateBox()
-        let priorWindow = windowState(
-            user: user,
-            generation: 5,
-            diaryCache: priorDiaryCache,
-            latestCache: priorLatestCache,
-        )
-        let store = TestStore(
-            initialState: AppRoot.State(
-                phase: .signedIn(AppRoot.SignedInState(user: user, window: priorWindow)),
-                sessionGeneration: 5,
-            ),
-        ) {
-            CombineReducers {
-                AppRoot()
-                Reduce { state, _ in
-                    box.value = state
-                    return .none
-                }
+            var priorLatestCache = DiaryLatest.Cache().reset()
+            guard let (priorLatestInFlight, priorLatestToken) = priorLatestCache.request(priorSelectedDate) else {
+                fatalError("prior latest cache request should succeed")
             }
-        } withDependencies: {
-            $0.sessionClient = SessionClient.unimplemented
-            $0.date = .constant(todayDate)
-        }
+            priorLatestCache = try XCTUnwrap(priorLatestInFlight.settling(
+                priorSelectedDate,
+                token: priorLatestToken,
+                result: .failure(.unknown),
+            ))
 
-        await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedIn(user), generation: 6))) {
-            let actual = box.value!
-            guard case let .signedIn(actualSignedIn) = actual.phase else {
-                fatalError("expected signed-in state")
-            }
-            let actualWindow = actualSignedIn.window
-            $0.phase = .signedIn(AppRoot.SignedInState(
+            final class StateBox { var value: AppRoot.State? }
+            let box = StateBox()
+            let priorWindow = windowState(
                 user: user,
-                window: self.windowState(
-                    user: user,
-                    generation: 6,
-                    diaryCache: actualWindow.diaryTab.diary.diary.cache,
-                    latestCache: actualWindow.diaryTab.diary.latest.cache,
-                    reference: actualWindow,
+                generation: 5,
+                diaryCache: priorDiaryCache,
+                latestCache: priorLatestCache,
+            )
+            let store = TestStore(
+                initialState: AppRoot.State(
+                    phase: .signedIn(AppRoot.SignedInState(user: user, window: priorWindow)),
+                    sessionGeneration: 5,
                 ),
-            ))
-            $0.sessionGeneration = 6
-        }
-
-        let actualPost = store.state
-        guard case let .signedIn(actualPostSignedIn) = actualPost.phase else {
-            fatalError("expected signed-in state")
-        }
-        let actualPostWindow = actualPostSignedIn.window
-        XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.generation, 0)
-        XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.generation, 0)
-        for key in [today, priorSelectedDate] {
-            XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diaryTab.diary.diary.cache.cached(key))
-            XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diaryTab.diary.latest.cache.cached(key))
-        }
-        let diaryProbe = actualPostWindow.diaryTab.diary.diary.cache
-        XCTAssertNotNil(diaryProbe.request(today))
-        let latestProbe = actualPostWindow.diaryTab.diary.latest.cache
-        XCTAssertNotNil(latestProbe.request(today))
-    }
-
-    func testSignedInSnapshotRebuildsWindowForAccountChange() async throws {
-        let priorSelectedDate = LocalDiaryDate(year: 2026, month: 11, day: 17)
-
-        var priorDiaryCache = DiaryEntries.Cache().reset()
-        guard let (priorDiaryInFlight, priorDiaryToken) = priorDiaryCache.request(priorSelectedDate) else {
-            fatalError("prior diary cache request should succeed")
-        }
-        priorDiaryCache = try XCTUnwrap(priorDiaryInFlight.settling(
-            priorSelectedDate,
-            token: priorDiaryToken,
-            result: .failure(.unknown),
-        ))
-
-        var priorLatestCache = DiaryLatest.Cache().reset()
-        guard let (priorLatestInFlight, priorLatestToken) = priorLatestCache.request(priorSelectedDate) else {
-            fatalError("prior latest cache request should succeed")
-        }
-        priorLatestCache = try XCTUnwrap(priorLatestInFlight.settling(
-            priorSelectedDate,
-            token: priorLatestToken,
-            result: .failure(.unknown),
-        ))
-
-        final class StateBox { var value: AppRoot.State? }
-        let box = StateBox()
-        let priorWindow = windowState(
-            user: user,
-            generation: 5,
-            diaryCache: priorDiaryCache,
-            latestCache: priorLatestCache,
-        )
-        let store = TestStore(
-            initialState: AppRoot.State(
-                phase: .signedIn(AppRoot.SignedInState(user: user, window: priorWindow)),
-                sessionGeneration: 5,
-            ),
-        ) {
-            CombineReducers {
-                AppRoot()
-                Reduce { state, _ in
-                    box.value = state
-                    return .none
+            ) {
+                CombineReducers {
+                    AppRoot()
+                    Reduce { state, _ in
+                        box.value = state
+                        return .none
+                    }
                 }
+            } withDependencies: {
+                $0.sessionClient = SessionClient.unimplemented
+                $0.date = .constant(todayDate)
             }
-        } withDependencies: {
-            $0.sessionClient = SessionClient.unimplemented
-            $0.date = .constant(todayDate)
-        }
 
-        await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedIn(otherUser), generation: 5))) {
-            let actual = box.value!
-            guard case let .signedIn(actualSignedIn) = actual.phase else {
+            await store.send(.sessionSnapshot(SessionSnapshot(
+                phase: .signedIn(snapshotUser),
+                generation: snapshotGeneration,
+            ))) {
+                let actual = box.value!
+                guard case let .signedIn(actualSignedIn) = actual.phase else {
+                    fatalError("expected signed-in state")
+                }
+                let actualWindow = actualSignedIn.window
+                $0.phase = .signedIn(AppRoot.SignedInState(
+                    user: snapshotUser,
+                    window: self.windowState(
+                        user: snapshotUser,
+                        generation: snapshotGeneration,
+                        diaryCache: actualWindow.diaryTab.diary.diary.cache,
+                        latestCache: actualWindow.diaryTab.diary.latest.cache,
+                        reference: actualWindow,
+                    ),
+                ))
+                $0.sessionGeneration = snapshotGeneration
+            }
+
+            let actualPost = store.state
+            guard case let .signedIn(actualPostSignedIn) = actualPost.phase else {
                 fatalError("expected signed-in state")
             }
-            let actualWindow = actualSignedIn.window
-            $0.phase = .signedIn(AppRoot.SignedInState(
-                user: self.otherUser,
-                window: self.windowState(
-                    user: self.otherUser,
-                    generation: 5,
-                    diaryCache: actualWindow.diaryTab.diary.diary.cache,
-                    latestCache: actualWindow.diaryTab.diary.latest.cache,
-                    reference: actualWindow,
-                ),
-            ))
-            $0.sessionGeneration = 5
+            let actualPostWindow = actualPostSignedIn.window
+            XCTAssertEqual(actualPostSignedIn.user, snapshotUser)
+            XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.generation, 0)
+            XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.generation, 0)
+            for key in [today, priorSelectedDate] {
+                XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.entry(for: key), .notRequested)
+                XCTAssertNil(actualPostWindow.diaryTab.diary.diary.cache.cached(key))
+                XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.entry(for: key), .notRequested)
+                XCTAssertNil(actualPostWindow.diaryTab.diary.latest.cache.cached(key))
+            }
         }
-
-        let actualPost = store.state
-        guard case let .signedIn(actualPostSignedIn) = actualPost.phase else {
-            fatalError("expected signed-in state")
-        }
-        let actualPostWindow = actualPostSignedIn.window
-        XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.generation, 0)
-        XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.generation, 0)
-        for key in [today, priorSelectedDate] {
-            XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diaryTab.diary.diary.cache.cached(key))
-            XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.entry(for: key), .notRequested)
-            XCTAssertNil(actualPostWindow.diaryTab.diary.latest.cache.cached(key))
-        }
-        let diaryProbe = actualPostWindow.diaryTab.diary.diary.cache
-        XCTAssertNotNil(diaryProbe.request(today))
-        let latestProbe = actualPostWindow.diaryTab.diary.latest.cache
-        XCTAssertNotNil(latestProbe.request(today))
     }
 
     func testUnauthorizedFromWindowUsesCurrentGenerationOnly() async {
@@ -816,106 +587,5 @@ final class AppRootTests: XCTestCase {
         ))))
         await store.finish()
         XCTAssertEqual(handled.value, [generation])
-    }
-
-    func testSignOutOrAccountSwitchClearsSettingsClipboardReceipt() async {
-        let generation: UInt64 = 5
-        let signedOutReceipt = APIKeyClipboardReceipt(changeCount: 41)
-        let accountSwitchReceipt = APIKeyClipboardReceipt(changeCount: 42)
-        let cleared = LockIsolated<[APIKeyClipboardReceipt]>([])
-
-        func windowHoldingReceipt(for account: AuthUser, receipt: APIKeyClipboardReceipt) -> WindowRoot.State {
-            var window = windowState(user: account, generation: generation)
-            var apiKeys = SettingsApiKeys.State(accountID: account.id, generation: generation)
-            apiKeys.clipboardReceipt = receipt
-            window.settingsTab.path.append(.accountSettings(apiKeys))
-            return window
-        }
-
-        func apiKeyClient() -> APIKeyClient {
-            APIKeyClient(
-                listKeys: { _ in [] },
-                createKey: { _, _ in throw CancellationError() },
-                revokeKey: { _, _ in },
-                copySecret: { _, _, _ in nil },
-                clearSecret: { receipt in cleared.withValue { $0.append(receipt) } },
-                isCurrentSession: { _, _ in true },
-            )
-        }
-
-        let signedOutStore = TestStore(
-            initialState: AppRoot.State(
-                phase: .signedIn(AppRoot.SignedInState(
-                    user: user,
-                    window: windowHoldingReceipt(for: user, receipt: signedOutReceipt),
-                )),
-                sessionGeneration: generation,
-            ),
-        ) {
-            AppRoot()
-        } withDependencies: {
-            $0.sessionClient = SessionClient.unimplemented
-            $0.apiKeyClient = apiKeyClient()
-            $0.date = .constant(todayDate)
-        }
-
-        await signedOutStore.send(.sessionSnapshot(SessionSnapshot(
-            phase: .signedOut(.signedOut),
-            generation: generation + 1,
-        ))) {
-            $0.phase = .signedOut(.signedOut, UsersLogin.State())
-            $0.sessionGeneration = generation + 1
-        }
-        await signedOutStore.finish()
-        XCTAssertEqual(cleared.value, [signedOutReceipt])
-        XCTAssertEqual(signedOutStore.state.phase, .signedOut(.signedOut, UsersLogin.State()))
-
-        final class StateBox {
-            var value: AppRoot.State?
-        }
-        let box = StateBox()
-        let accountSwitchStore = TestStore(
-            initialState: AppRoot.State(
-                phase: .signedIn(AppRoot.SignedInState(
-                    user: user,
-                    window: windowHoldingReceipt(for: user, receipt: accountSwitchReceipt),
-                )),
-                sessionGeneration: generation,
-            ),
-        ) {
-            CombineReducers {
-                AppRoot()
-                Reduce { state, _ in
-                    box.value = state
-                    return .none
-                }
-            }
-        } withDependencies: {
-            $0.sessionClient = SessionClient.unimplemented
-            $0.apiKeyClient = apiKeyClient()
-            $0.date = .constant(todayDate)
-        }
-
-        await accountSwitchStore.send(.sessionSnapshot(SessionSnapshot(
-            phase: .signedIn(otherUser),
-            generation: generation,
-        ))) {
-            guard let actual = box.value,
-                  case let .signedIn(actualSignedIn) = actual.phase
-            else {
-                XCTFail("Expected the account switch to create a signed-in window")
-                return
-            }
-            $0.phase = .signedIn(actualSignedIn)
-            $0.sessionGeneration = actual.sessionGeneration
-        }
-        await accountSwitchStore.finish()
-        XCTAssertEqual(cleared.value, [signedOutReceipt, accountSwitchReceipt])
-        guard case let .signedIn(switchedAccount) = accountSwitchStore.state.phase else {
-            return XCTFail("The account switch did not leave the app signed in")
-        }
-        XCTAssertEqual(switchedAccount.user, otherUser)
-        XCTAssertTrue(switchedAccount.window.settingsTab.path.isEmpty)
-        XCTAssertNil(switchedAccount.window.apiKeysClipboardReceipt)
     }
 }

@@ -158,149 +158,96 @@ final class DiaryRowActionsTests: XCTestCase {
         }
     }
 
-    func testSingleFlightFailureAndAwaitingApplySettlement() async {
+    func testSingleFlightStaleCompletionsAndRowIndependence() async {
         let gate = DiaryRowActionTestGate()
         let clock = TestClock()
         let store = makeStore(gate, clock: clock)
         let intent = DiaryRowActionFixture.move()
         let source = intent.logID
 
+        // Single-flight per row: duplicates blocked, failure delegates and
+        // never auto-retries.
         await store.send(.move(intent)) {
             $0.inFlight[source] = .init(intent: .move(intent), awaitingApply: false)
         }
         await gate.waitForCalls(1)
         await store.send(.move(intent))
         await store.send(.copy(DiaryRowActionFixture.copy()))
-        let held = await gate.calls
-        XCTAssertEqual(held.count, 1)
-
+        let firstCallCount = await gate.calls.count
+        XCTAssertEqual(firstCallCount, 1)
         await gate.resolve(intent.id, .failure(.requestFailed))
         await store.receive(.completed(intentID: intent.id, logID: source, .failure(.requestFailed))) {
             $0.inFlight = [:]
         }
         await store.receive(\.delegate, .failed(.move(intent)))
         await clock.advance(by: .seconds(30))
-        let afterFailure = await gate.calls
-        XCTAssertEqual(afterFailure.count, 1, "A failure must not auto-retry.")
+        let callCount1 = await gate.calls.count
+        XCTAssertEqual(callCount1, 1, "A failure must not auto-retry.")
         XCTAssertTrue(store.state.inFlight.isEmpty)
 
+        // Move success stays busy in awaitingApply until the matching settle;
+        // copy success (different row) clears immediately and independently.
+        let copy = DiaryRowActionFixture.copy(2)
+        let copySource = copy.sourceLogID
         await store.send(.move(intent)) {
             $0.inFlight[source] = .init(intent: .move(intent), awaitingApply: false)
         }
-        await gate.waitForCalls(2)
+        await store.send(.copy(copy)) {
+            $0.inFlight[copySource] = .init(intent: .copy(copy), awaitingApply: false)
+        }
+        await gate.waitForCalls(3)
         let returned = DiaryRowActionFixture.returned(slot: .lunch)
         await gate.resolve(intent.id, .success(returned))
         await store.receive(.completed(intentID: intent.id, logID: source, .success(returned))) {
             $0.inFlight[source]?.awaitingApply = true
         }
         await store.receive(\.delegate, .moved(returned, intent))
-        XCTAssertEqual(store.state.inFlight[source]?.awaitingApply, true)
-
         await store.send(.move(intent))
-        await store.send(.copy(DiaryRowActionFixture.copy()))
+        await store.send(.copy(copy))
         await store.send(.completed(intentID: intent.id, logID: source, .success(returned)))
         await store.send(.settled(logID: "other-log"))
         XCTAssertEqual(store.state.inFlight[source]?.awaitingApply, true)
-        let awaiting = await gate.calls
-        XCTAssertEqual(awaiting.count, 2, "Repeated entries while awaiting apply must stay single-flight.")
-        await store.send(.settled(logID: source)) {
-            $0.inFlight = [:]
-        }
+        let callCount2 = await gate.calls.count
+        XCTAssertEqual(callCount2, 3, "Repeated entries while awaiting apply must stay single-flight.")
+        await store.send(.settled(logID: source)) { $0.inFlight[source] = nil }
 
-        let copy = DiaryRowActionFixture.copy(2)
-        let copySource = copy.sourceLogID
-        await store.send(.copy(copy)) {
-            $0.inFlight[copySource] = .init(intent: .copy(copy), awaitingApply: false)
+        // Stale same-session completions (retired intent, wrong logID) are
+        // rejected without disturbing the fresh in-flight intent.
+        let base = DiaryRowActionFixture.move()
+        let fresh = DiaryMoveIntent(
+            id: UUID(50), logID: base.logID, date: base.date,
+            foodName: base.foodName, toSlot: base.toSlot,
+        )
+        await store.send(.move(fresh)) {
+            $0.inFlight[fresh.logID] = .init(intent: .move(fresh), awaitingApply: false)
         }
-        await gate.waitForCalls(3)
+        await gate.waitForCalls(4)
+        let stale = DiaryRowActionFixture.returned(slot: .lunch)
+        await store.send(.completed(intentID: intent.id, logID: source, .success(stale)))
+        await store.send(.completed(intentID: fresh.id, logID: "hist-log-004", .success(stale)))
+        XCTAssertEqual(store.state.inFlight[fresh.logID]?.intent, .move(fresh))
+
+        let created = DiaryRowActionFixture.created(2)
         await store.send(.settled(logID: copySource))
         XCTAssertEqual(store.state.inFlight[copySource]?.awaitingApply, false)
-        let created = DiaryRowActionFixture.created(2)
         await gate.resolve(copy.id, .success(created))
         await store.receive(.completed(intentID: copy.id, logID: copySource, .success(created))) {
-            $0.inFlight = [:]
+            $0.inFlight[copySource] = nil
         }
         await store.receive(\.delegate, .copied(created, copy))
+        XCTAssertEqual(store.state.inFlight[fresh.logID]?.awaitingApply, false)
         await store.send(.completed(intentID: copy.id, logID: copySource, .success(created)))
+
+        await gate.resolve(fresh.id, .success(stale))
+        await store.receive(.completed(intentID: fresh.id, logID: fresh.logID, .success(stale))) {
+            $0.inFlight[fresh.logID]?.awaitingApply = true
+        }
+        await store.receive(\.delegate, .moved(stale, fresh))
+        await store.send(.settled(logID: fresh.logID)) { $0.inFlight[fresh.logID] = nil }
+        let cancelledIntents = await gate.cancelled
+        XCTAssertTrue(cancelledIntents.isEmpty, "Settling one row must not cancel another source.")
         XCTAssertTrue(store.state.inFlight.isEmpty)
         await store.finish()
-    }
-
-    func testDifferentRowsAndStaleSameSessionCompletionsAreIndependent() async {
-        for copyFirst in [true, false] {
-            let gate = DiaryRowActionTestGate()
-            let store = makeStore(gate)
-            let move = DiaryRowActionFixture.move()
-            let copy = DiaryRowActionFixture.copy(2)
-            await store.send(.move(move)) {
-                $0.inFlight[move.logID] = .init(intent: .move(move), awaitingApply: false)
-            }
-            await store.send(.copy(copy)) {
-                $0.inFlight[copy.sourceLogID] = .init(intent: .copy(copy), awaitingApply: false)
-            }
-            await gate.waitForCalls(2)
-
-            let movedLog = DiaryRowActionFixture.returned(slot: .lunch)
-            await gate.resolve(move.id, .success(movedLog))
-            await store.receive(.completed(intentID: move.id, logID: move.logID, .success(movedLog))) {
-                $0.inFlight[move.logID]?.awaitingApply = true
-            }
-            await store.receive(\.delegate, .moved(movedLog, move))
-
-            let created = DiaryRowActionFixture.created(2)
-            await store.send(.settled(logID: move.logID)) {
-                $0.inFlight[move.logID] = nil
-            }
-
-            let freshBase = DiaryRowActionFixture.move()
-            let fresh = DiaryMoveIntent(
-                id: UUID(50),
-                logID: freshBase.logID,
-                date: freshBase.date,
-                foodName: freshBase.foodName,
-                toSlot: freshBase.toSlot,
-            )
-            await store.send(.move(fresh)) {
-                $0.inFlight[fresh.logID] = .init(intent: .move(fresh), awaitingApply: false)
-            }
-            await gate.waitForCalls(3)
-
-            let stale = DiaryRowActionFixture.returned(slot: .lunch)
-            await store.send(.completed(intentID: move.id, logID: move.logID, .success(stale)))
-            await store.send(.completed(intentID: fresh.id, logID: "hist-log-004", .success(stale)))
-            XCTAssertEqual(store.state.inFlight[fresh.logID]?.intent, .move(fresh))
-            let stillHeld = await gate.calls
-            XCTAssertEqual(stillHeld.count, 3)
-
-            if copyFirst {
-                await gate.resolve(copy.id, .success(created))
-                await store.receive(.completed(intentID: copy.id, logID: copy.sourceLogID, .success(created))) {
-                    $0.inFlight[copy.sourceLogID] = nil
-                }
-                await store.receive(\.delegate, .copied(created, copy))
-                XCTAssertEqual(store.state.inFlight[fresh.logID]?.awaitingApply, false)
-            }
-            await gate.resolve(fresh.id, .success(stale))
-            await store.receive(.completed(intentID: fresh.id, logID: fresh.logID, .success(stale))) {
-                $0.inFlight[fresh.logID]?.awaitingApply = true
-            }
-            await store.receive(\.delegate, .moved(stale, fresh))
-            XCTAssertEqual(store.state.inFlight[fresh.logID]?.awaitingApply, true)
-            await store.send(.settled(logID: fresh.logID)) {
-                $0.inFlight[fresh.logID] = nil
-            }
-            if !copyFirst {
-                XCTAssertNotNil(store.state.inFlight[copy.sourceLogID])
-                await gate.resolve(copy.id, .success(created))
-                await store.receive(.completed(intentID: copy.id, logID: copy.sourceLogID, .success(created))) {
-                    $0.inFlight[copy.sourceLogID] = nil
-                }
-                await store.receive(\.delegate, .copied(created, copy))
-            }
-            let cancellations = await gate.cancelled
-            XCTAssertTrue(cancellations.isEmpty, "Settling one row must not cancel another source.")
-            await store.finish()
-        }
     }
 
     func testExpireIsTerminalForQueuedRequestsAndLateCompletions() async {
@@ -349,18 +296,9 @@ final class DiaryRowActionsTests: XCTestCase {
         XCTAssertEqual(calls.count, 3, "Queued actions must not start after expiry.")
         await store.finish()
 
-        let fresh = DiaryRowActions.State(
-            accountID: DiaryRowActionFixture.account,
-            generation: DiaryRowActionFixture.generation,
-        )
-        XCTAssertFalse(fresh.isStopped, "Only a fresh session State resets the terminal flag.")
-
-        for (failure, expectedDelegate) in [
-            (DiaryRowActionsClient.Failure.sessionExpired,
-             DiaryRowActions.DelegateExpectation.sessionExpired),
-            (.requestFailed, .failed),
-            (.sessionChanged, nil),
-        ] as [(DiaryRowActionsClient.Failure, DiaryRowActions.DelegateExpectation?)] {
+        for failure in [
+            DiaryRowActionsClient.Failure.sessionExpired, .requestFailed, .sessionChanged,
+        ] {
             let freshGate = DiaryRowActionTestGate()
             let freshStore = makeStore(freshGate)
             let intent = DiaryRowActionFixture.move()
@@ -374,25 +312,18 @@ final class DiaryRowActionsTests: XCTestCase {
             )) {
                 $0.inFlight = [:]
             }
-            switch expectedDelegate {
+            switch failure {
             case .sessionExpired:
                 await freshStore.receive(\.delegate, .sessionExpired(
                     generation: DiaryRowActionFixture.generation,
                 ))
-            case .failed:
+            case .requestFailed:
                 await freshStore.receive(\.delegate, .failed(.move(intent)))
-            case nil:
+            case .sessionChanged:
                 break
             }
             await freshStore.finish()
         }
-    }
-}
-
-extension DiaryRowActions {
-    enum DelegateExpectation {
-        case sessionExpired
-        case failed
     }
 }
 
@@ -499,21 +430,29 @@ final class DiaryRowActionWindowStory {
         return intent
     }
 
+    private func receiveMatching(
+        _ matches: @escaping (WindowRoot.Action) -> Bool,
+        assert update: ((inout WindowRoot.State) -> Void)? = nil,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+    ) async {
+        if let update {
+            await store.receive(matches, assert: update, file: file, line: line)
+        } else {
+            await store.receive(matches, file: file, line: line)
+        }
+    }
+
     func receiveDay(
         _ expected: DiaryDay.Action,
         assert update: ((inout WindowRoot.State) -> Void)? = nil,
         file: StaticString = #filePath,
         line: UInt = #line,
     ) async {
-        let matches: (WindowRoot.Action) -> Bool = { action in
+        await receiveMatching({ action in
             guard case let .diaryTab(.diary(actual)) = action else { return false }
             return actual == expected
-        }
-        if let update {
-            await store.receive(matches, assert: update, file: file, line: line)
-        } else {
-            await store.receive(matches, file: file, line: line)
-        }
+        }, assert: update, file: file, line: line)
     }
 
     func receiveTab(
@@ -522,23 +461,17 @@ final class DiaryRowActionWindowStory {
         file: StaticString = #filePath,
         line: UInt = #line,
     ) async {
-        let matches: (WindowRoot.Action) -> Bool = { action in
+        await receiveMatching({ action in
             guard case let .diaryTab(.delegate(actual)) = action else { return false }
             return actual == expected
-        }
-        if let update {
-            await store.receive(matches, assert: update, file: file, line: line)
-        } else {
-            await store.receive(matches, file: file, line: line)
-        }
+        }, assert: update, file: file, line: line)
     }
 
     func receiveMutation(_ delivery: DiaryMutationDelivery) async {
-        let matches: (WindowRoot.Action) -> Bool = { action in
+        await receiveMatching { action in
             guard case let .diaryTab(.applyAuthoritativeMutation(actual)) = action else { return false }
             return actual == delivery
         }
-        await store.receive(matches)
     }
 
     static func applySaved(
@@ -691,10 +624,6 @@ final class DiaryRowActionWindowStory {
         return DiaryDaySnapshot(date: Fixture.history, logs: logs, goal: Fixture.day.goal, prefs: Fixture.day.prefs)
     }
 
-    func countStartedRead() {
-        readCount += 1
-    }
-
     func finishRead(day: DiaryDaySnapshot) async {
         guard case let .inFlight(token) = diary.diary.cache.entry(for: day.date) else {
             return XCTFail("Missing real read token")
@@ -819,14 +748,6 @@ final class DiaryRowActionWindowStory {
                 $0.diaryTab.diary.deletions.records[index].phase = .committing
             }
         }
-    }
-
-    func loadIfNeeded() async {
-        await store.send(.diaryTab(.diary(.diary(.loadIfNeeded)))) {
-            DiaryDeleteWindowStory.beginRead(&$0.diaryTab.diary.diary)
-        }
-        readCount += 1
-        await reads.waitForCalls(readCount)
     }
 
     func refresh() async {

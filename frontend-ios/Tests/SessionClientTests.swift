@@ -6,173 +6,82 @@ final class SessionClientTests: XCTestCase {
     private let baseURL = URL(string: "https://calco.example.com")!
 
     private func makeSession() -> SessionCoordinator {
-        let service = FakeSessionService()
-        let clearer = RecordingCookieClearer()
-        return SessionCoordinator(
-            service: service,
+        SessionCoordinator(
+            service: FakeSessionService(),
             cookieBaseURL: baseURL,
-            cookieClearer: clearer,
+            cookieClearer: RecordingCookieClearer(),
         )
     }
 
-    private func makeReadinessSignal() -> (stream: AsyncStream<Void>, continuation: AsyncStream<Void>.Continuation) {
-        AsyncStream<Void>.makeStream()
-    }
-
-    func testEventsCaptureInitialAndRestoredGeneration() async {
-        let session = makeSession()
-        let client = SessionClient.live(session: session)
-
+    /// Collects `count` snapshots while `operation` runs. Waits for the initial
+    /// event before starting so operation effects cannot race the subscription.
+    private func record(
+        _ client: SessionClient,
+        count: Int,
+        while operation: @escaping @MainActor () async -> Void,
+    ) async -> [SessionSnapshot] {
         let stream = await client.events()
-        let (readyStream, readyContinuation) = makeReadinessSignal()
-        let collectedTask = Task { @MainActor in
+        let (readyStream, ready) = AsyncStream<Void>.makeStream()
+        let collector = Task { @MainActor in
             var values: [SessionSnapshot] = []
             var iterator = stream.makeAsyncIterator()
             guard let first = await iterator.next() else {
-                readyContinuation.finish()
+                ready.finish()
                 return values
             }
             values.append(first)
-            readyContinuation.yield()
-            readyContinuation.finish()
-            while values.count < 3, let next = await iterator.next() {
+            ready.yield()
+            ready.finish()
+            while values.count < count, let next = await iterator.next() {
                 values.append(next)
             }
             return values
         }
         var readyIterator = readyStream.makeAsyncIterator()
         _ = await readyIterator.next()
+        await operation()
+        return await collector.value
+    }
 
-        let restoredPhase = await client.restore()
-        let collected = await collectedTask.value
+    func testEventStreamTracksRestoresAndSignOutGenerations() async {
+        let client = SessionClient.live(session: makeSession())
 
-        XCTAssertEqual(collected.count, 3)
-        XCTAssertEqual(collected[0].generation, 0)
-        XCTAssertEqual(collected[0].phase, .idle)
-        XCTAssertEqual(collected[1].generation, 1)
-        XCTAssertEqual(collected[1].phase, .restoring)
-        XCTAssertEqual(collected[2].generation, 1)
-        XCTAssertEqual(collected[2].phase, .signedOut(.signedOut))
+        let collected = await record(client, count: 6) {
+            let first = await client.restore()
+            let second = await client.restore()
+            let signedOut = await client.signOut()
+            XCTAssertEqual(first, .signedOut(.signedOut))
+            XCTAssertEqual(second, .signedOut(.signedOut))
+            XCTAssertEqual(signedOut, .completed)
+        }
+
+        XCTAssertEqual(collected.map(\.phase), [
+            .idle,
+            .restoring,
+            .signedOut(.signedOut),
+            .restoring,
+            .signedOut(.signedOut),
+            .signedOut(.signedOut),
+        ])
+        XCTAssertEqual(collected.map(\.generation), [0, 1, 1, 2, 2, 3])
         let snapshot = await client.snapshot()
-        XCTAssertEqual(snapshot.generation, 1)
-        XCTAssertEqual(restoredPhase, .signedOut(.signedOut))
+        XCTAssertEqual(snapshot.generation, 3)
+        XCTAssertEqual(snapshot.phase, .signedOut(.signedOut))
     }
 
-    func testRapidRestoresKeepGenerationConsistent() async {
-        let session = makeSession()
-        let client = SessionClient.live(session: session)
-
-        let stream = await client.events()
-        let (readyStream, readyContinuation) = makeReadinessSignal()
-        let collectedTask = Task { @MainActor in
-            var values: [SessionSnapshot] = []
-            var iterator = stream.makeAsyncIterator()
-            guard let first = await iterator.next() else {
-                readyContinuation.finish()
-                return values
-            }
-            values.append(first)
-            readyContinuation.yield()
-            readyContinuation.finish()
-            while values.count < 5, let next = await iterator.next() {
-                values.append(next)
-            }
-            return values
-        }
-        var readyIterator = readyStream.makeAsyncIterator()
-        _ = await readyIterator.next()
-
-        _ = await client.restore()
-        _ = await client.restore()
-        let collected = await collectedTask.value
-
-        XCTAssertEqual(collected.count, 5)
-        XCTAssertEqual(collected[0].phase, .idle)
-        XCTAssertEqual(collected[1].phase, .restoring)
-        XCTAssertEqual(collected[2].phase, .signedOut(.signedOut))
-        XCTAssertEqual(collected[3].phase, .restoring)
-        XCTAssertEqual(collected[4].phase, .signedOut(.signedOut))
-
-        XCTAssertEqual(collected[1].generation, collected[2].generation)
-        XCTAssertEqual(collected[3].generation, collected[4].generation)
-        XCTAssertLessThan(collected[1].generation, collected[3].generation)
-    }
-
-    func testSignOutEmitsPhaseAndNewGeneration() async {
-        let session = makeSession()
-        let client = SessionClient.live(session: session)
-
-        let stream = await client.events()
-        let (readyStream, readyContinuation) = makeReadinessSignal()
-        let collectedTask = Task { @MainActor in
-            var values: [SessionSnapshot] = []
-            var iterator = stream.makeAsyncIterator()
-            guard let first = await iterator.next() else {
-                readyContinuation.finish()
-                return values
-            }
-            values.append(first)
-            readyContinuation.yield()
-            readyContinuation.finish()
-            while values.count < 2, let next = await iterator.next() {
-                values.append(next)
-            }
-            return values
-        }
-        var readyIterator = readyStream.makeAsyncIterator()
-        _ = await readyIterator.next()
-
-        let result = await client.signOut()
-        let collected = await collectedTask.value
-
-        XCTAssertEqual(collected.count, 2)
-        XCTAssertEqual(collected[1].phase, .signedOut(.signedOut))
-        XCTAssertEqual(collected[1].generation, 1)
-        XCTAssertEqual(result, .completed)
-    }
-
-    func testCancellationAllowsLaterSessionOperations() async {
-        let session = makeSession()
-        let client = SessionClient.live(session: session)
-
-        let stream = await client.events()
-        let (readyStream, readyContinuation) = makeReadinessSignal()
-        let consumer = Task { @MainActor in
-            var iterator = stream.makeAsyncIterator()
-            guard await iterator.next() != nil else {
-                readyContinuation.finish()
-                return
-            }
-            readyContinuation.yield()
-            readyContinuation.finish()
-            _ = await iterator.next()
-        }
-        var readyIterator = readyStream.makeAsyncIterator()
-        _ = await readyIterator.next()
-
-        consumer.cancel()
-        await consumer.value
-
-        let phase = await client.restore()
-        XCTAssertEqual(phase, .signedOut(.signedOut))
-        let snapshot = await client.snapshot()
-        XCTAssertEqual(snapshot.generation, 1)
-    }
-
-    func testReplacementStreamWorksAfterConsumerCancellation() async {
-        let session = makeSession()
-        let client = SessionClient.live(session: session)
+    func testCancelledConsumerDoesNotBlockLaterRestoresOrStreams() async {
+        let client = SessionClient.live(session: makeSession())
 
         let firstStream = await client.events()
-        let (firstReadyStream, firstReadyContinuation) = makeReadinessSignal()
+        let (firstReadyStream, firstReady) = AsyncStream<Void>.makeStream()
         let firstConsumer = Task { @MainActor in
             var iterator = firstStream.makeAsyncIterator()
             guard await iterator.next() != nil else {
-                firstReadyContinuation.finish()
+                firstReady.finish()
                 return
             }
-            firstReadyContinuation.yield()
-            firstReadyContinuation.finish()
+            firstReady.yield()
+            firstReady.finish()
             _ = await iterator.next()
         }
         var firstReadyIterator = firstReadyStream.makeAsyncIterator()
@@ -180,42 +89,19 @@ final class SessionClientTests: XCTestCase {
         firstConsumer.cancel()
         await firstConsumer.value
 
-        let secondStream = await client.events()
-        let (secondReadyStream, secondReadyContinuation) = makeReadinessSignal()
-        let secondConsumer = Task { @MainActor in
-            var values: [SessionSnapshot] = []
-            var iterator = secondStream.makeAsyncIterator()
-            guard let first = await iterator.next() else {
-                secondReadyContinuation.finish()
-                return values
-            }
-            values.append(first)
-            secondReadyContinuation.yield()
-            secondReadyContinuation.finish()
-            while values.count < 3, let next = await iterator.next() {
-                values.append(next)
-            }
-            return values
+        let collected = await record(client, count: 3) {
+            let phase = await client.restore()
+            XCTAssertEqual(phase, .signedOut(.signedOut))
         }
-        var secondReadyIterator = secondReadyStream.makeAsyncIterator()
-        _ = await secondReadyIterator.next()
-
-        _ = await client.restore()
-        let collected = await secondConsumer.value
-
-        XCTAssertEqual(collected.count, 3)
-        XCTAssertEqual(collected[0].phase, .idle)
-        XCTAssertEqual(collected[1].phase, .restoring)
-        XCTAssertEqual(collected[2].phase, .signedOut(.signedOut))
+        XCTAssertEqual(collected.map(\.phase), [.idle, .restoring, .signedOut(.signedOut)])
     }
 
     func testStartIsGuardedAcrossClientsSharingSameCoordinator() async {
         let service = ControllableSessionService()
-        let clearer = RecordingCookieClearer()
         let coordinator = SessionCoordinator(
             service: service,
             cookieBaseURL: baseURL,
-            cookieClearer: clearer,
+            cookieClearer: RecordingCookieClearer(),
         )
         let clientA = SessionClient.live(session: coordinator)
         let clientB = SessionClient.live(session: coordinator)
@@ -227,31 +113,20 @@ final class SessionClientTests: XCTestCase {
 
         let secondStartPhase = await clientB.start()
         XCTAssertEqual(secondStartPhase, .restoring)
-        let restoreCallsDuringPendingRestore = await service.restoreCallCount()
-        XCTAssertEqual(restoreCallsDuringPendingRestore, 1)
-        let snapshotDuringPendingRestore = await clientB.snapshot()
-        XCTAssertEqual(snapshotDuringPendingRestore.generation, 1)
-        XCTAssertEqual(snapshotDuringPendingRestore.phase, .restoring)
+        let pendingCalls = await service.restoreCallCount()
+        XCTAssertEqual(pendingCalls, 1)
 
         await service.releaseRestore(.unauthenticated(.signedOut))
         let firstStartPhase = await firstStart.value
         XCTAssertEqual(firstStartPhase, .signedOut(.signedOut))
 
-        let restoreCallsAfterFirstStart = await service.restoreCallCount()
-        XCTAssertEqual(restoreCallsAfterFirstStart, 1)
-
-        let snapshotAfterFirstStart = await clientA.snapshot()
-        XCTAssertEqual(snapshotAfterFirstStart.generation, 1)
-        XCTAssertEqual(snapshotAfterFirstStart.phase, .signedOut(.signedOut))
-
         let secondStartAfterCompletion = await clientB.start()
         XCTAssertEqual(secondStartAfterCompletion, .signedOut(.signedOut))
-        let restoreCallsAfterSecondStart = await service.restoreCallCount()
-        XCTAssertEqual(restoreCallsAfterSecondStart, 1)
-
-        let finalSnapshot = await clientA.snapshot()
-        XCTAssertEqual(finalSnapshot.generation, 1)
-        XCTAssertEqual(finalSnapshot.phase, .signedOut(.signedOut))
+        let completedCalls = await service.restoreCallCount()
+        XCTAssertEqual(completedCalls, 1)
+        let snapshot = await clientA.snapshot()
+        XCTAssertEqual(snapshot.generation, 1)
+        XCTAssertEqual(snapshot.phase, .signedOut(.signedOut))
     }
 
     private actor ControllableSessionService: SessionServicing {

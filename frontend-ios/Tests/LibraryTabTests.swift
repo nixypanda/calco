@@ -152,37 +152,6 @@ final class LibraryTabTests: XCTestCase {
         )
     }
 
-    func testLibraryCreateEditorStillBuildsFoodCreationSheet() async {
-        var state = LibraryTab.State(
-            sessionGeneration: 7, accountID: "acct-1", today: date,
-            libraryPresentationID: UUID(100), mealsContextID: UUID(101),
-        )
-        state.library = Library.State(
-            accountID: "acct-1", generation: 7,
-            logContext: LibraryLogContext(date: date, mealSlot: .dinner), today: date,
-        )
-        let store = makeStore(initialState: state)
-        let presentationID = UUID(0)
-        await store.send(.library(.openCustomFoodEditor))
-        await store.receive(\.library, .delegate(.openEditor(
-            mode: .create,
-            date: date,
-            slot: .dinner,
-            generation: 7,
-            presentationID: presentationID,
-        ))) {
-            $0.sheet = .foodCreation(CustomFoodCreate.State(
-                entry: .editor,
-                accountID: "acct-1",
-                generation: 7,
-                today: self.date,
-                logContext: LibraryLogContext(date: self.date, mealSlot: .dinner),
-                presentationID: presentationID,
-                editorMode: .create,
-            ))
-        }
-    }
-
     func testDetailEditNeverPresentsSheetButManualCreateStillDoes() async throws {
         var state = LibraryTab.State(
             sessionGeneration: 7, accountID: "acct-1", today: date,

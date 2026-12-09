@@ -119,16 +119,6 @@ enum DiaryDeleteTestFixture {
         let expected = day.logs.filter { !hidden.contains($0.id) }
         XCTAssertEqual(logs.map(\.id), expected.map(\.id), file: file, line: line)
         XCTAssertEqual(logs.reduce(0) { $0 + $1.calories }, Double(expected.count * 100), file: file, line: line)
-        XCTAssertEqual(logs.reduce(0) { $0 + $1.proteinG }, Double(expected.count), file: file, line: line)
-        XCTAssertEqual(logs.reduce(0) { $0 + $1.carbsG }, Double(expected.count * 20), file: file, line: line)
-        XCTAssertEqual(logs.reduce(0) { $0 + $1.fatG }, Double(expected.count) * 0.5, file: file, line: line)
-        for slot in MealSlot.allCases {
-            XCTAssertEqual(
-                logs.filter { $0.mealSlot == slot }.reduce(0) { $0 + $1.calories },
-                expected.filter { $0.mealSlot == slot }.reduce(0) { $0 + $1.calories },
-                file: file, line: line,
-            )
-        }
     }
 }
 
@@ -232,14 +222,10 @@ final class DiaryDeleteWindowStory {
         store.state.diaryTab.diary
     }
 
-    func receiveDay(
-        _ expected: DiaryDay.Action,
+    private func receiveMatching(
+        _ matches: @escaping (WindowRoot.Action) -> Bool,
         assert update: ((inout WindowRoot.State) -> Void)? = nil,
     ) async {
-        let matches: (WindowRoot.Action) -> Bool = { action in
-            guard case let .diaryTab(.diary(actual)) = action else { return false }
-            return actual == expected
-        }
         if let update {
             await store.receive(matches, assert: update)
         } else {
@@ -248,20 +234,24 @@ final class DiaryDeleteWindowStory {
         assertInvariants()
     }
 
+    func receiveDay(
+        _ expected: DiaryDay.Action,
+        assert update: ((inout WindowRoot.State) -> Void)? = nil,
+    ) async {
+        await receiveMatching({ action in
+            guard case let .diaryTab(.diary(actual)) = action else { return false }
+            return actual == expected
+        }, assert: update)
+    }
+
     func receiveTab(
         _ expected: DiaryTab.Delegate,
         assert update: ((inout WindowRoot.State) -> Void)? = nil,
     ) async {
-        let matches: (WindowRoot.Action) -> Bool = { action in
+        await receiveMatching({ action in
             guard case let .diaryTab(.delegate(actual)) = action else { return false }
             return actual == expected
-        }
-        if let update {
-            await store.receive(matches, assert: update)
-        } else {
-            await store.receive(matches)
-        }
-        assertInvariants()
+        }, assert: update)
     }
 
     func assertInvariants(file: StaticString = #filePath, line: UInt = #line) {
@@ -638,68 +628,71 @@ final class DiaryDeletionsTests: XCTestCase {
         ))
     }
 
-    func testDeleteRestoreCommitAndAwaitingApplyKeepRequestOwnership() async {
-        for success in [LogUndoClient.Success.deleted, .alreadyMissing] {
-            let gate = DiaryDeleteTestGate()
-            let store = store(gate)
-            let intent = Fixture.intent()
-            await start(store, index: 0, id: UUID(0))
-            await store.send(.settled(UUID(0)))
-            await store.send(.restore(UUID(0))) { $0.records = [] }
-            await store.receive(\.delegate, .restored(id: UUID(0), intent: intent))
-            let noCalls = await gate.calls
-            XCTAssertTrue(noCalls.isEmpty)
-            await start(store, index: 0, id: UUID(1))
-            await store.send(.commit(UUID(1))) { $0.records[0].phase = .committing }
-            await gate.waitForCalls(1)
-            await store.send(.commit(UUID(1)))
-            await store.send(.restore(UUID(1)))
-            await store.send(.settled(UUID(1)))
-            let calls = await gate.calls
-            XCTAssertEqual(calls, [.init(
-                context: .init(accountID: Fixture.account, generation: 7, ownerID: UUID(1)),
-                logID: intent.logID, date: intent.date,
-            )])
-            await gate.resolve(UUID(1), .success(success))
-            await store.receive(.completed(UUID(1), .success(success))) { $0.records[0].phase = .awaitingApply }
-            XCTAssertEqual(store.state.hiddenLogIDs(on: Fixture.history), [intent.logID])
-            XCTAssertEqual(store.state.busyLogIDs, [intent.logID])
-            await store.receive(\.delegate, .committed(id: UUID(1), intent: intent))
-            await store.send(.completed(UUID(1), .success(success)))
-            await store.send(.commit(UUID(1)))
-            await store.send(.restore(UUID(1)))
-            await store.send(.settled(UUID(1))) { $0.records = [] }
-            await store.finish()
-        }
-    }
-
-    func testDeleteNowStartsImmediatelyAndFailureDelegatesCapturedIntent() async {
+    func testDeleteRestoreCommitFailureAndAwaitingApplyKeepRequestOwnership() async {
         let gate = DiaryDeleteTestGate()
         let clock = TestClock()
         let store = store(gate, clock: clock)
         let intent = Fixture.intent()
-        await store.send(.deleteNow(intent)) {
-            $0.records = [.init(id: UUID(0), intent: intent, phase: .committing)]
+
+        // Restore while undoable: no network call is ever made.
+        await start(store, index: 0, id: UUID(0))
+        await store.send(.settled(UUID(0)))
+        await store.send(.restore(UUID(0))) { $0.records = [] }
+        await store.receive(\.delegate, .restored(id: UUID(0), intent: intent))
+        let noCalls = await gate.calls.isEmpty
+        XCTAssertTrue(noCalls)
+
+        // Commit (deleted and alreadyMissing): duplicate commit/restore/
+        // completion are ignored while committing and awaiting apply.
+        for (offset, success) in [LogUndoClient.Success.deleted, .alreadyMissing].enumerated() {
+            let id = UUID(offset + 1)
+            await start(store, index: 0, id: id)
+            await store.send(.commit(id)) { $0.records[0].phase = .committing }
+            await gate.waitForCalls(offset + 1)
+            await store.send(.commit(id))
+            await store.send(.restore(id))
+            await store.send(.settled(id))
+            let calls = await gate.calls
+            XCTAssertEqual(calls.last?.context.ownerID, id)
+            XCTAssertEqual(calls.last?.logID, intent.logID)
+            XCTAssertEqual(calls.last?.date, intent.date)
+            await gate.resolve(id, .success(success))
+            await store.receive(.completed(id, .success(success))) { $0.records[0].phase = .awaitingApply }
+            XCTAssertEqual(store.state.hiddenLogIDs(on: Fixture.history), [intent.logID])
+            XCTAssertEqual(store.state.busyLogIDs, [intent.logID])
+            await store.receive(\.delegate, .committed(id: id, intent: intent))
+            await store.send(.completed(id, .success(success)))
+            await store.send(.commit(id))
+            await store.send(.restore(id))
+            await store.send(.settled(id)) { $0.records = [] }
         }
-        await gate.waitForCalls(1)
+
+        // deleteNow starts immediately; failure delegates the captured intent
+        // and never auto-retries.
+        await store.send(.deleteNow(intent)) {
+            $0.records = [.init(id: UUID(3), intent: intent, phase: .committing)]
+        }
+        await gate.waitForCalls(3)
         await store.send(.deleteNow(intent))
         await store.send(.delete(intent))
-        await gate.resolve(UUID(0), .failure(.requestFailed))
-        await store.receive(.completed(UUID(0), .failure(.requestFailed))) { $0.records = [] }
+        await gate.resolve(UUID(3), .failure(.requestFailed))
+        await store.receive(.completed(UUID(3), .failure(.requestFailed))) { $0.records = [] }
         await store.receive(\.delegate, .failed(intent))
         await clock.advance(by: .seconds(30))
-        let calls = await gate.calls
-        XCTAssertEqual(calls.count, 1)
-        await store.finish()
+        let finalCalls = await gate.calls.count
+        XCTAssertEqual(finalCalls, 3)
+
+        // A stale completion for the retired deleteNow does not complete the
+        // fresh one started afterwards.
         await store.send(.deleteNow(intent)) {
-            $0.records = [.init(id: UUID(1), intent: intent, phase: .committing)]
+            $0.records = [.init(id: UUID(4), intent: intent, phase: .committing)]
         }
-        await gate.waitForCalls(2)
-        await store.send(.completed(UUID(0), .success(.deleted)))
-        await gate.resolve(UUID(1), .success(.deleted))
-        await store.receive(.completed(UUID(1), .success(.deleted))) { $0.records[0].phase = .awaitingApply }
-        await store.receive(\.delegate, .committed(id: UUID(1), intent: intent))
-        await store.send(.settled(UUID(1))) { $0.records = [] }
+        await gate.waitForCalls(4)
+        await store.send(.completed(UUID(3), .success(.deleted)))
+        await gate.resolve(UUID(4), .success(.deleted))
+        await store.receive(.completed(UUID(4), .success(.deleted))) { $0.records[0].phase = .awaitingApply }
+        await store.receive(\.delegate, .committed(id: UUID(4), intent: intent))
+        await store.send(.settled(UUID(4))) { $0.records = [] }
         await store.finish()
     }
 

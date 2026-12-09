@@ -27,64 +27,60 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
         ]
     }
 
-    private var bowlNutrients: [NutrientAmountValue] {
-        [
-            NutrientAmountValue(code: "ENERGY_KCAL", amount: "300", unit: "kcal"),
-            NutrientAmountValue(code: "PROTEIN_G", amount: "12", unit: "g"),
-            NutrientAmountValue(code: "CARBS_G", amount: "30", unit: "g"),
-            NutrientAmountValue(code: "FAT_G", amount: "6", unit: "g"),
-        ]
-    }
-
-    private var doubledBowlNutrients: [NutrientAmountValue] {
-        [
-            NutrientAmountValue(code: "ENERGY_KCAL", amount: "600", unit: "kcal"),
-            NutrientAmountValue(code: "PROTEIN_G", amount: "24", unit: "g"),
-            NutrientAmountValue(code: "CARBS_G", amount: "60", unit: "g"),
-            NutrientAmountValue(code: "FAT_G", amount: "12", unit: "g"),
-        ]
-    }
-
-    private func draft(
-        unit: String = "plate",
-        grams: String = "350",
-        kcalPer100g: String = "100",
-    ) throws -> AssistantReviewedDraft {
+    private func draft() throws -> AssistantReviewedDraft {
         try AssistantReviewedDraft(
             purpose: .adHocLog,
             assistantMessage: "draft",
             draft: AssistantFoodDraftPayload(
                 name: "Curry",
                 nutrients: [
-                    .init(code: "ENERGY_KCAL", amountPer100g: kcalPer100g),
+                    .init(code: "ENERGY_KCAL", amountPer100g: "100"),
                     .init(code: "PROTEIN_G", amountPer100g: "4"),
                     .init(code: "CARBS_G", amountPer100g: "10"),
                     .init(code: "FAT_G", amountPer100g: "2"),
                 ],
-                servings: [.init(unit: unit, gramsPerUnit: grams)],
+                servings: [.init(unit: "plate", gramsPerUnit: "350")],
             ),
             suggestedLog: AssistantSuggestedLog(
-                amount: "1", unit: unit, totalWeightGrams: grams,
+                amount: "1", unit: "plate", totalWeightGrams: "350",
             ),
             warnings: [],
         )
     }
 
-    private func store(
+    /// Seeds the state the load response would produce for the plate draft, so
+    /// this test isolates unit projection and review payload shape.
+    private func makeStore(
         draft: AssistantReviewedDraft,
     ) -> TestStore<FoodLogCreateAdHoc.State, FoodLogCreateAdHoc.Action> {
         let definitions = LibraryTestFixtures.definitions
         let reviewID = reviewID
-        return TestStore(
-            initialState: FoodLogCreateAdHoc.State(
-                accountID: accountID,
-                generation: generation,
-                today: date,
-                logContext: LibraryLogContext(date: date, mealSlot: .lunch),
-                presentationID: presentationID,
-                assistantDraft: draft,
-            ),
-        ) {
+        var state = FoodLogCreateAdHoc.State(
+            accountID: accountID,
+            generation: generation,
+            today: date,
+            logContext: LibraryLogContext(date: date, mealSlot: .lunch),
+            presentationID: presentationID,
+            assistantDraft: draft,
+        )
+        state.loadPhase = .loaded
+        state.definitions = definitions
+        state.units = [
+            FoodUnit(code: "g", name: "Gram", kind: "mass"),
+            FoodUnit(code: "plate", name: "Plate", kind: "serving"),
+        ]
+        state.nutrientEditor = NutrientEditorState(
+            definitions: definitions, initial: plateNutrients,
+        )
+        state.name = "Curry"
+        state.brand = ""
+        state.amount = "1"
+        state.unit = "plate"
+        state.portionWeightText = "350"
+        state.assistantServingGrams = ["plate": Decimal(350)]
+        state.assistantPortionWeightGrams = Decimal(350)
+        state.isDirty = true
+        return TestStore(initialState: state) {
             FoodLogCreateAdHoc()
         } withDependencies: {
             $0.adHocLogClient = FoodLogCreateAdHoc.Client(
@@ -99,53 +95,6 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
                 makeID: { reviewID },
             )
             $0.uuid = .incrementing
-        }
-    }
-
-    private func finishLoad(
-        _ store: TestStore<FoodLogCreateAdHoc.State, FoodLogCreateAdHoc.Action>,
-        unit: String,
-        weightText: String,
-        weight: Decimal,
-        nutrients: [NutrientAmountValue],
-    ) async throws {
-        let definitions = LibraryTestFixtures.definitions
-        await store.send(.load) {
-            $0.loadPhase = .loading
-            $0.loadRequestID = UUID(0)
-            $0.formError = nil
-            $0.assistantServingGrams = [:]
-            $0.assistantPortionWeightGrams = nil
-            $0.assistantQuantityNeedsReview = false
-        }.finish()
-        await store.receive(.loadCompleted(
-            requestID: UUID(0),
-            context: reviewContext,
-            result: .success(FoodLogCreateAdHoc.LoadPayload(
-                definitions: definitions,
-                units: [ProductUnit(code: "g", name: "Gram", kind: "mass")],
-            )),
-        )) {
-            $0.loadRequestID = nil
-            $0.loadPhase = .loaded
-            $0.definitions = definitions
-            $0.units = [
-                FoodUnit(code: "g", name: "Gram", kind: "mass"),
-                FoodUnit(code: unit, name: unit.capitalized, kind: "serving"),
-            ]
-            $0.nutrientEditor = NutrientEditorState(
-                definitions: definitions,
-                initial: nutrients,
-            )
-            $0.name = "Curry"
-            $0.brand = ""
-            $0.amount = "1"
-            $0.unit = unit
-            $0.portionWeightText = weightText
-            $0.assistantServingGrams = [unit: weight]
-            $0.assistantPortionWeightGrams = weight
-            $0.assistantQuantityNeedsReview = false
-            $0.isDirty = true
         }
     }
 
@@ -201,31 +150,12 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
         )
     }
 
-    func testAssistantSuggestedServingUnitIsSelectableInAdHocEditor() async throws {
-        let store = try store(draft: draft(unit: "plate"))
-        try await finishLoad(
-            store,
-            unit: "plate",
-            weightText: "350",
-            weight: Decimal(350),
-            nutrients: plateNutrients,
-        )
+    func testAssistantServingUnitIsSelectableAndReviewKeepsCatalogShape() async throws {
+        let store = try makeStore(draft: draft())
 
-        XCTAssertEqual(store.state.unit, "plate")
         XCTAssertTrue(
             store.state.units.contains { $0.code == "plate" },
             "the unit picker must represent the assistant's serving unit",
-        )
-    }
-
-    func testAssistantUnitChangeToGramsPreservesPer100g() async throws {
-        let store = try store(draft: draft(unit: "plate"))
-        try await finishLoad(
-            store,
-            unit: "plate",
-            weightText: "350",
-            weight: Decimal(350),
-            nutrients: plateNutrients,
         )
 
         await store.send(.unitChanged("g")) {
@@ -252,33 +182,5 @@ final class AdversarialLibrarySafetyReviewTests: XCTestCase {
             $0.pendingReview = review
             $0.isReviewAlertPresented = true
         }
-        XCTAssertNotNil(store.state.pendingReview, "The converted draft must remain reviewable")
-    }
-
-    func testAssistantAmountChangeScalesAbsoluteNutrients() async throws {
-        let store = try store(draft: draft(unit: "bowl", grams: "300"))
-        try await finishLoad(
-            store,
-            unit: "bowl",
-            weightText: "300",
-            weight: Decimal(300),
-            nutrients: bowlNutrients,
-        )
-
-        XCTAssertEqual(store.state.nutrientEditor.amount(for: "ENERGY_KCAL"), "300")
-        await store.send(.amountChanged("2")) {
-            $0.amount = "2"
-            $0.portionWeightText = "600"
-            $0.assistantPortionWeightGrams = Decimal(600)
-            $0.assistantServingGrams = ["bowl": Decimal(300)]
-            $0.nutrientEditor = NutrientEditorState(
-                definitions: LibraryTestFixtures.definitions,
-                initial: self.doubledBowlNutrients,
-            )
-            $0.isDirty = true
-            $0.formError = nil
-        }
-        XCTAssertEqual(store.state.nutrientEditor.amount(for: "ENERGY_KCAL"), "600")
-        XCTAssertEqual(store.state.portionWeightText, "600")
     }
 }

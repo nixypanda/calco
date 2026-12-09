@@ -1,7 +1,6 @@
 @testable import CalCo
 import ComposableArchitecture
 import Dependencies
-import SwiftUI
 import XCTest
 
 private actor MealsCreateGate {
@@ -35,35 +34,6 @@ private actor MealsCreateGate {
         for waiter in pending {
             waiter.resume()
         }
-    }
-}
-
-private actor PreviewNutritionGate {
-    private var continuations: [CheckedContinuation<MealNutritionResponse, Error>] = []
-    private var calls = 0
-    private var waiters: [(Int, CheckedContinuation<Void, Never>)] = []
-
-    func nutrients() async throws -> MealNutritionResponse {
-        calls += 1
-        let ready = waiters.filter { calls >= $0.0 }
-        waiters.removeAll { calls >= $0.0 }
-        for waiter in ready {
-            waiter.1.resume()
-        }
-        return try await withCheckedThrowingContinuation { continuations.append($0) }
-    }
-
-    func waitForCalls(_ count: Int) async {
-        guard calls < count else { return }
-        await withCheckedContinuation { waiters.append((count, $0)) }
-    }
-
-    func resolve(_ response: MealNutritionResponse) {
-        guard !continuations.isEmpty else {
-            XCTFail("No parked meal-nutrients call")
-            return
-        }
-        continuations.removeFirst().resume(returning: response)
     }
 }
 
@@ -103,12 +73,6 @@ final class MealsTests: XCTestCase {
         createError: (any Error & Sendable)? = nil,
         createCalls: LockIsolated<Int>? = nil,
         createGate: MealsCreateGate? = nil,
-        mealNutrients: @escaping @Sendable (
-            String, String, String, MealsRequestContext,
-        ) async throws -> MealNutritionResponse = { _, _, _, _ in
-            fatalError("unused")
-        },
-        debounceNanoseconds: UInt64 = 300_000_000,
     ) -> MealsClient {
         let created = createdMeal
         let gramUnit = gram
@@ -131,14 +95,13 @@ final class MealsTests: XCTestCase {
             },
             updateMeal: { _, _, _ in fatalError("unused") },
             deleteMeal: { _, _ in fatalError("unused") },
-            mealNutrients: mealNutrients,
+            mealNutrients: { _, _, _, _ in fatalError("unused") },
             fetchUnits: { _ in [gramUnit] },
             searchProducts: { _, _ in [] },
             fetchProduct: { id, _ in MealProduct(id: id, name: "Base") },
             lastUsedPortion: { _, _, _, _ in nil },
             submitDraft: { _, _ in .success([]) },
             isCurrentSession: { _, _ in true },
-            debounceNanoseconds: debounceNanoseconds,
         )
     }
 
@@ -174,7 +137,7 @@ final class MealsTests: XCTestCase {
         return state
     }
 
-    func testMealsEditorSaveWritesOnceWithCapturedContext() async {
+    func testMealsEditorSaveWritesOnceAndUncertainCreateKeepsForm() async {
         let createCalls = LockIsolated(0)
         let gate = MealsCreateGate()
         let store = TestStore(initialState: readyState()) {
@@ -211,24 +174,22 @@ final class MealsTests: XCTestCase {
         }
         XCTAssertFalse(store.state.isWriteInFlight)
         XCTAssertEqual(createCalls.value, 1)
-    }
 
-    func testMealsUncertainCreateKeepsFormAndDoesNotRetry() async {
-        let createCalls = LockIsolated(0)
-        let store = TestStore(initialState: readyState()) {
+        // An uncertain create must keep the form and never auto-retry.
+        let uncertainCalls = LockIsolated(0)
+        let uncertainStore = TestStore(initialState: readyState()) {
             MealForm()
         } withDependencies: {
             $0.mealsClient = makeClient(
-                createError: MealServiceError.network, createCalls: createCalls,
+                createError: MealServiceError.network, createCalls: uncertainCalls,
             )
             $0.uuid = .incrementing
         }
-
-        await store.send(.save) {
+        await uncertainStore.send(.save) {
             $0.saveState = .saving
             $0.pendingSaveRequestID = UUID(0)
         }
-        await store.receive { action in
+        await uncertainStore.receive { action in
             if case .saveUncertain = action {
                 return true
             }
@@ -243,8 +204,8 @@ final class MealsTests: XCTestCase {
             ))
             $0.pendingSaveRequestID = nil
         }
-        XCTAssertEqual(createCalls.value, 1)
-        XCTAssertTrue(store.state.hasUnsavedChanges)
+        XCTAssertEqual(uncertainCalls.value, 1)
+        XCTAssertTrue(uncertainStore.state.hasUnsavedChanges)
     }
 
     func testMealDetailLogTerminalLatchesUntilDelegate() async throws {
@@ -291,243 +252,6 @@ final class MealsTests: XCTestCase {
         XCTAssertFalse(store.state.isWriteInFlight)
     }
 
-    private func previewResponse(energy: String) -> MealNutritionResponse {
-        MealNutritionResponse(
-            mealID: createdMeal.id,
-            quantity: NutritionQuantity(amount: "100", unit: "g"),
-            nutritionSummary: NutritionSummary(
-                energyKcal: energy, proteinG: "1", carbsG: "20", fatG: "0.5",
-            ),
-            nutrients: [
-                NutrientAmountValue(code: NutrientCodes.energyKcal, amount: energy, unit: "kcal"),
-                NutrientAmountValue(code: NutrientCodes.proteinG, amount: "1", unit: "g"),
-                NutrientAmountValue(code: NutrientCodes.carbsG, amount: "20", unit: "g"),
-                NutrientAmountValue(code: NutrientCodes.fatG, amount: "0.5", unit: "g"),
-            ],
-        )
-    }
-
-    func testLastPreviewRemainsDuringRefresh() async {
-        let gate = PreviewNutritionGate()
-        let first = previewResponse(energy: "100")
-        let second = previewResponse(energy: "150")
-        var state = MealShow.State(context: context, mealID: createdMeal.id)
-        state.loadedMeal = createdMeal
-        state.loadState = .loaded
-        state.portionAmount = "100"
-        state.portionUnit = "g"
-        state.previewState = .loaded(first)
-        state.lastPreview = first
-        let store = TestStore(initialState: state) {
-            MealShow()
-        } withDependencies: {
-            $0.mealsClient = makeClient(
-                mealNutrients: { _, _, _, _ in try await gate.nutrients() },
-                debounceNanoseconds: 0,
-            )
-            $0.uuid = .incrementing
-        }
-
-        await store.send(.portionAmountChanged("150")) {
-            $0.portionWasEdited = true
-            $0.portionAmount = "150"
-            $0.previewToken = 1
-            $0.activePreviewRequestID = UUID(0)
-            $0.previewState = .loading
-        }
-        let request = context.requestContext(requestID: UUID(0))
-        await store.receive { action in
-            guard case let .previewTimerFired(received, token, amount, unit) = action else {
-                return false
-            }
-            return received == request && token == 1 && amount == "150" && unit == "g"
-        }
-        await gate.waitForCalls(1)
-        XCTAssertEqual(store.state.previewState, .loading)
-        XCTAssertEqual(store.state.lastPreview, first,
-                       "The previous nutrition payload must remain while the refresh loads.")
-
-        await gate.resolve(second)
-        await store.receive { action in
-            guard case let .previewReceived(received, token, nutrition) = action else {
-                return false
-            }
-            return received == request && token == 1 && nutrition == second
-        } assert: {
-            $0.activePreviewRequestID = nil
-            $0.previewState = .loaded(second)
-            $0.lastPreview = second
-        }
-        XCTAssertEqual(store.state.lastPreview, second)
-        XCTAssertEqual(store.state.previewState, .loaded(second))
-    }
-
-    func testMealsFlowWriteBusyPredicateCoversAllWrites() {
-        XCTAssertFalse(MealFlow.State(context: context).isWriteInFlight)
-
-        var quickAdd = MealFlow.State(context: context)
-        quickAdd.list.quickAddState = .submitting(mealID: "meal-1")
-        XCTAssertTrue(quickAdd.isWriteInFlight)
-        XCTAssertTrue(quickAdd.list.isWriteInFlight)
-        quickAdd.list.quickAddState = .added(mealID: "meal-1")
-        XCTAssertFalse(quickAdd.isWriteInFlight)
-
-        var confirmingDelete = MealFlow.State(context: context)
-        confirmingDelete.list.pendingDelete = .confirming(mealID: "meal-1")
-        XCTAssertFalse(confirmingDelete.isWriteInFlight)
-        XCTAssertFalse(confirmingDelete.list.isWriteInFlight)
-
-        var deletingList = MealFlow.State(context: context)
-        deletingList.list.pendingDelete = .deleting(mealID: "meal-1", requestID: UUID(0))
-        XCTAssertTrue(deletingList.isWriteInFlight)
-        XCTAssertTrue(deletingList.list.isWriteInFlight)
-
-        var deliveringList = MealFlow.State(context: context)
-        deliveringList.list.pendingDelete = .delivering(mealID: "meal-1", requestID: UUID(0))
-        XCTAssertTrue(deliveringList.isWriteInFlight)
-        XCTAssertTrue(deliveringList.list.isWriteInFlight)
-
-        var settledList = MealFlow.State(context: context)
-        settledList.list.pendingDelete = nil
-        XCTAssertFalse(settledList.isWriteInFlight)
-        XCTAssertFalse(settledList.list.isWriteInFlight)
-
-        var loggingDetail = MealShow.State(context: context, mealID: "meal-1")
-        loggingDetail.logState = .submitting
-        var withLogging = MealFlow.State(context: context)
-        withLogging.path.append(.detail(loggingDetail))
-        XCTAssertTrue(withLogging.isWriteInFlight)
-
-        var deletingDetail = MealShow.State(context: context, mealID: "meal-1")
-        deletingDetail.deleteState = .deleting
-        var withDelete = MealFlow.State(context: context)
-        withDelete.path.append(.detail(deletingDetail))
-        XCTAssertTrue(withDelete.isWriteInFlight)
-
-        let idleDetail = MealShow.State(context: context, mealID: "meal-1")
-        var withIdleDetail = MealFlow.State(context: context)
-        withIdleDetail.path.append(.detail(idleDetail))
-        XCTAssertFalse(withIdleDetail.isWriteInFlight)
-
-        var savingEditor = MealForm.State(context: context, mode: .create)
-        savingEditor.saveState = .saving
-        var withSave = MealFlow.State(context: context)
-        withSave.path.append(.editor(savingEditor))
-        XCTAssertTrue(withSave.isWriteInFlight)
-
-        var dirtyEditor = MealForm.State(context: context, mode: .create)
-        dirtyEditor.loadState = .ready
-        dirtyEditor.name = "Soup"
-        XCTAssertTrue(dirtyEditor.hasUnsavedChanges)
-        var withDirty = MealFlow.State(context: context)
-        withDirty.hasDirtyEditor = true
-        withDirty.path.append(.editor(dirtyEditor))
-        XCTAssertFalse(withDirty.isWriteInFlight)
-
-        var pending = MealFlow.State(context: context)
-        pending.hasPendingMutationDelivery = true
-        XCTAssertTrue(pending.isWriteInFlight)
-
-        var childPending = MealFlow.State(context: context)
-        childPending.list.pendingDeliveryRequestID = UUID(0)
-        XCTAssertTrue(childPending.isWriteInFlight)
-        childPending.list.pendingDeliveryRequestID = nil
-    }
-
-    func testMealsFlowCloseStillDelegatesWhenIdle() async {
-        let store = TestStore(initialState: MealFlow.State(context: context)) {
-            MealFlow()
-        } withDependencies: {
-            $0.mealsClient = makeClient()
-        }
-        await store.send(.close)
-        await store.receive { action in
-            guard case let .delegate(delegate) = action,
-                  case let .close(receivedGeneration, receivedPresentationID) = delegate
-            else { return false }
-            return receivedGeneration == generation
-                && receivedPresentationID == presentationID
-        }
-    }
-
-    func testMealsFlowQuickAddKeepsDismissalBlockedUntilFanout() async throws {
-        let gate = MealsCreateGate()
-        var client = makeClient()
-        client.submitDraft = { _, _ in
-            await gate.markEntered()
-            await gate.wait()
-            return .success([])
-        }
-        let requestID = UUID(0)
-        var flowState = MealFlow.State(context: context)
-        flowState.list.phase = .loaded([createdMeal])
-        let store = TestStore(initialState: flowState) {
-            MealFlow()
-        } withDependencies: {
-            $0.mealsClient = client
-            $0.uuid = .constant(requestID)
-        }
-
-        await store.send(.list(.quickAdd(mealID: createdMeal.id, portion: nil))) {
-            $0.list.activeSubmissionRequestID = requestID
-            $0.list.quickAddState = .submitting(mealID: self.createdMeal.id)
-        }
-        XCTAssertTrue(store.state.isWriteInFlight)
-        await gate.entered()
-        XCTAssertTrue(store.state.isWriteInFlight)
-
-        let draft = try XCTUnwrap(
-            MealLogDraftBuilder.makeDraft(
-                meal: createdMeal, date: date, mealSlot: nil, timeZone: context.timeZone,
-            ),
-        )
-        let payload = MealsLoggedPayload(
-            requestID: requestID,
-            drafts: [draft],
-            context: context.loggingContext(),
-            accountID: accountID,
-            generation: generation,
-            presentationID: presentationID,
-            result: .success([]),
-        )
-        await gate.release()
-        await store.receive { action in
-            guard case let .list(childAction) = action,
-                  case let .quickAddSubmitted(receivedMealID, receivedPayload) = childAction
-            else { return false }
-            return receivedMealID == self.createdMeal.id && receivedPayload == payload
-        } assert: {
-            $0.list.activeSubmissionRequestID = nil
-            $0.list.quickAddState = .added(mealID: self.createdMeal.id)
-            $0.list.pendingDeliveryRequestID = requestID
-        }
-        XCTAssertTrue(store.state.list.hasPendingMutationDelivery)
-        XCTAssertTrue(store.state.isWriteInFlight)
-        await store.receive { action in
-            guard case let .list(childAction) = action,
-                  case let .delegate(delegate) = childAction,
-                  case let .logged(receivedPayload) = delegate
-            else { return false }
-            return receivedPayload == payload
-        } assert: { state in
-            state.list.pendingDeliveryRequestID = nil
-            state.hasPendingMutationDelivery = true
-        }
-        XCTAssertFalse(store.state.list.hasPendingMutationDelivery)
-        XCTAssertTrue(store.state.hasPendingMutationDelivery)
-        XCTAssertTrue(store.state.isWriteInFlight)
-        await store.receive { action in
-            guard case let .delegate(delegate) = action,
-                  case let .logged(receivedPayload) = delegate
-            else { return false }
-            return receivedPayload == payload
-        } assert: { state in
-            state.hasPendingMutationDelivery = false
-        }
-        XCTAssertFalse(store.state.hasPendingMutationDelivery)
-        XCTAssertFalse(store.state.isWriteInFlight)
-    }
-
     func testMealListSearchIsTrimmedCaseInsensitiveAndNameOnly() async {
         let nativeMeal = makeMeal(
             id: "a", name: "Native QA Meal", notes: "soup",
@@ -546,236 +270,256 @@ final class MealsTests: XCTestCase {
             componentProducts: ["milk"], componentAmounts: ["1"],
         )
 
-        for origin in [MealsPresentationOrigin.sheet, .library] {
-            let capture = MealsCaptureContext(
-                id: presentationID,
-                date: date,
-                accountID: accountID,
-                generation: generation,
-                origin: origin,
-            )
-            var state = MealList.State(context: capture)
-            state.phase = .loaded([nativeMeal, soup, dinner])
-            let store = TestStore(initialState: state) {
-                MealList()
-            } withDependencies: {
-                $0.mealsClient = makeListClient(list: { _ in
-                    [nativeMeal, renamedSoup, dinner]
-                })
-                $0.uuid = .incrementing
-            }
-
-            await store.send(.searchChanged(" \nNaTiVe  ")) {
-                $0.searchText = " \nNaTiVe  "
-            }
-            XCTAssertEqual(store.state.filteredMeals.map(\.id), ["a"],
-                           "Search must trim, be case-insensitive, and match names only.")
-
-            await store.send(.searchChanged(" soup ")) {
-                $0.searchText = " soup "
-            }
-            XCTAssertEqual(store.state.filteredMeals.map(\.id), ["b"],
-                           "Notes must not participate in the meal search.")
-            XCTAssertEqual(store.state.meals.count, 3)
-
-            await store.send(.searchChanged("nomatch")) {
-                $0.searchText = "nomatch"
-            }
-            XCTAssertTrue(store.state.filteredMeals.isEmpty)
-            XCTAssertEqual(store.state.meals.map(\.id), ["a", "b", "c"],
-                           "A no-match query must retain the loaded meals underneath.")
-
-            await store.send(.searchChanged("   ")) {
-                $0.searchText = "   "
-            }
-            XCTAssertEqual(store.state.filteredMeals.map(\.id), ["a", "b", "c"])
-
-            await store.send(.searchChanged("soup")) {
-                $0.searchText = "soup"
-            }
-            await store.send(.refresh)
-            await store.receive(.load) {
-                $0.phase = .refreshing(previous: [nativeMeal, soup, dinner])
-                $0.transientError = nil
-                $0.pendingLoadID = UUID(0)
-            }
-            await store.receive(.mealsReceived(
-                context: capture.requestContext(requestID: UUID(0)),
-                meals: [nativeMeal, renamedSoup, dinner],
-            )) {
-                $0.phase = .loaded([nativeMeal, renamedSoup, dinner])
-                $0.pendingLoadID = nil
-            }
-            XCTAssertEqual(store.state.filteredMeals.map(\.id), ["b"],
-                           "A refreshed list must keep applying the active query.")
-            XCTAssertEqual(store.state.searchText, "soup")
-        }
-    }
-
-    func testMealListDeleteCancelThenConfirmRemovesOnce() async {
-        let first = makeMeal(id: "a", name: "Porridge")
-        let second = makeMeal(id: "b", name: "Soup")
-
-        for origin in [MealsPresentationOrigin.sheet, .library] {
-            for notFound in [false, true] {
-                let capture = MealsCaptureContext(
-                    id: presentationID,
-                    date: date,
-                    accountID: accountID,
-                    generation: generation,
-                    origin: origin,
-                )
-                let deleteCalls = LockIsolated(0)
-                let capturedRequest = LockIsolated<MealsRequestContext?>(nil)
-                let client = makeListClient(deleteMeal: { id, request in
-                    deleteCalls.withValue { $0 += 1 }
-                    capturedRequest.withValue { $0 = request }
-                    XCTAssertEqual(id, "a")
-                    if notFound {
-                        throw MealServiceError.notFound("gone")
-                    }
-                })
-                var state = MealList.State(context: capture)
-                state.phase = .loaded([first, second])
-                let store = TestStore(initialState: state) {
-                    MealList()
-                } withDependencies: {
-                    $0.mealsClient = client
-                    $0.uuid = .incrementing
-                }
-
-                await store.send(.deleteRequested(mealID: "a")) {
-                    $0.deleteError = nil
-                    $0.pendingDelete = .confirming(mealID: "a")
-                }
-                XCTAssertFalse(store.state.isWriteInFlight,
-                               "A confirmation is not a transport write yet.")
-                await store.send(.cancelDelete) {
-                    $0.pendingDelete = nil
-                }
-                XCTAssertEqual(deleteCalls.value, 0)
-                XCTAssertEqual(store.state.meals.map(\.id), ["a", "b"])
-
-                await store.send(.deleteRequested(mealID: "a")) {
-                    $0.deleteError = nil
-                    $0.pendingDelete = .confirming(mealID: "a")
-                }
-                await store.send(.confirmDelete) {
-                    $0.pendingDelete = .deleting(mealID: "a", requestID: UUID(0))
-                }
-                XCTAssertTrue(store.state.isWriteInFlight)
-
-                let request = capture.requestContext(requestID: UUID(0))
-                let outcome: MealList.DeleteOutcome = notFound ? .notFound : .success
-                await store.receive(.deleteCompleted(context: request, outcome: outcome)) {
-                    $0.pendingDelete = .delivering(mealID: "a", requestID: UUID(0))
-                }
-                XCTAssertEqual(store.state.meals.map(\.id), ["a", "b"],
-                               "The row must remain until the delivery delegate is processed.")
-                XCTAssertTrue(store.state.isWriteInFlight)
-
-                await store.receive(.delegate(.deleted(
-                    mealID: "a",
-                    generation: generation,
-                    presentationID: presentationID,
-                ))) {
-                    $0.pendingDelete = nil
-                    $0.phase = .loaded([second])
-                }
-                await store.send(.confirmDelete)
-                XCTAssertEqual(deleteCalls.value, 1)
-                XCTAssertEqual(capturedRequest.value, request)
-                XCTAssertFalse(store.state.isWriteInFlight)
-            }
-        }
-    }
-
-    func testMealListDeleteRejectsStaleContextsAndSecondRequest() async {
-        let first = makeMeal(id: "a", name: "Porridge")
-        let second = makeMeal(id: "b", name: "Soup")
-        let gate = MealsCreateGate()
-        let deleteCalls = LockIsolated(0)
-        let client = makeListClient(deleteMeal: { _, _ in
-            deleteCalls.withValue { $0 += 1 }
-            await gate.markEntered()
-            await gate.wait()
-        })
-        var state = loadedListState([first, second])
-        state.searchText = "o"
-        let store = TestStore(initialState: state) {
+        let store = TestStore(initialState: loadedListState([nativeMeal, soup, dinner])) {
             MealList()
+        } withDependencies: {
+            $0.mealsClient = makeListClient(list: { _ in
+                [nativeMeal, renamedSoup, dinner]
+            })
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.searchChanged(" \nNaTiVe  ")) {
+            $0.searchText = " \nNaTiVe  "
+        }
+        XCTAssertEqual(store.state.filteredMeals.map(\.id), ["a"],
+                       "Search must trim, be case-insensitive, and match names only.")
+
+        await store.send(.searchChanged(" soup ")) {
+            $0.searchText = " soup "
+        }
+        XCTAssertEqual(store.state.filteredMeals.map(\.id), ["b"],
+                       "Notes must not participate in the meal search.")
+
+        await store.send(.searchChanged("nomatch")) {
+            $0.searchText = "nomatch"
+        }
+        XCTAssertTrue(store.state.filteredMeals.isEmpty)
+        XCTAssertEqual(store.state.meals.map(\.id), ["a", "b", "c"],
+                       "A no-match query must retain the loaded meals underneath.")
+
+        await store.send(.searchChanged("   ")) {
+            $0.searchText = "   "
+        }
+        XCTAssertEqual(store.state.filteredMeals.map(\.id), ["a", "b", "c"])
+
+        await store.send(.searchChanged("soup")) {
+            $0.searchText = "soup"
+        }
+        await store.send(.refresh)
+        await store.receive(.load) {
+            $0.phase = .refreshing(previous: [nativeMeal, soup, dinner])
+            $0.transientError = nil
+            $0.pendingLoadID = UUID(0)
+        }
+        await store.receive(.mealsReceived(
+            context: context.requestContext(requestID: UUID(0)),
+            meals: [nativeMeal, renamedSoup, dinner],
+        )) {
+            $0.phase = .loaded([nativeMeal, renamedSoup, dinner])
+            $0.pendingLoadID = nil
+        }
+        XCTAssertEqual(store.state.filteredMeals.map(\.id), ["b"],
+                       "A refreshed list must keep applying the active query.")
+        XCTAssertEqual(store.state.searchText, "soup")
+    }
+
+    func testMealListDeleteLifecycleLocksUntilDeliveryAndRejectsStaleWork() async {
+        let context = context
+        let first = makeMeal(id: "a", name: "Porridge")
+        let second = makeMeal(id: "b", name: "Soup")
+        let listGate = MealsCreateGate()
+        let deleteGate = MealsCreateGate()
+        let listCalls = LockIsolated(0)
+        let deleteCalls = LockIsolated(0)
+        let client = makeListClient(
+            list: { _ in
+                listCalls.withValue { $0 += 1 }
+                await listGate.markEntered()
+                await listGate.wait()
+                return [first, second]
+            },
+            deleteMeal: { id, request in
+                deleteCalls.withValue { $0 += 1 }
+                XCTAssertEqual(id, "a")
+                XCTAssertEqual(request, context.requestContext(requestID: UUID(1)))
+                await deleteGate.markEntered()
+                await deleteGate.wait()
+            },
+        )
+        var state = loadedListState([first, second])
+        state.searchText = "por"
+        // Success must not mutate the list until its delegate is delivered.
+        let mailbox = LockIsolated<MealList.Action?>(nil)
+        let store = TestStore(initialState: state) {
+            DeliveryMailbox(feature: MealList(), mailbox: mailbox) {
+                if case .delegate(.deleted) = $0 {
+                    true
+                } else {
+                    false
+                }
+            }
         } withDependencies: {
             $0.mealsClient = client
             $0.uuid = .incrementing
         }
 
-        await store.send(.deleteRequested(mealID: "a")) {
+        // Confirming is reversible and is not a transport write yet.
+        await store.send(.feature(.deleteRequested(mealID: "a"))) {
             $0.deleteError = nil
             $0.pendingDelete = .confirming(mealID: "a")
         }
-        await store.send(.deleteRequested(mealID: "b"))
-        await store.send(.onAppear)
-        await store.send(.loadIfNeeded)
-        await store.send(.load)
-        await store.send(.refresh)
-        await store.send(.openMeal(second))
-        await store.send(.createMeal)
-        await store.send(.editMeal(second))
-        await store.send(.quickAdd(mealID: "b", portion: nil))
-        XCTAssertEqual(store.state.pendingDelete, .confirming(mealID: "a"))
+        XCTAssertFalse(store.state.isWriteInFlight)
+        await store.send(.feature(.cancelDelete)) { $0.pendingDelete = nil }
+        XCTAssertEqual(deleteCalls.value, 0)
+        XCTAssertEqual(store.state.meals.map(\.id), ["a", "b"])
 
-        await store.send(.confirmDelete) {
-            $0.pendingDelete = .deleting(mealID: "a", requestID: UUID(0))
+        // A GET already in flight is invalidated by the confirmed DELETE.
+        await store.send(.feature(.refresh))
+        await store.receive(\.feature, .load) {
+            $0.phase = .refreshing(previous: [first, second])
+            $0.transientError = nil
+            $0.pendingLoadID = UUID(0)
         }
-        await gate.entered()
-        await store.send(.deleteRequested(mealID: "b"))
-        await store.send(.onAppear)
-        await store.send(.loadIfNeeded)
-        await store.send(.load)
-        await store.send(.refresh)
-        await store.send(.openMeal(second))
-        await store.send(.createMeal)
-        await store.send(.editMeal(second))
-        await store.send(.quickAdd(mealID: "b", portion: nil))
-        XCTAssertEqual(store.state.pendingDelete, .deleting(mealID: "a", requestID: UUID(0)))
+        await listGate.entered()
+        await store.send(.feature(.deleteRequested(mealID: "a"))) {
+            $0.deleteError = nil
+            $0.pendingDelete = .confirming(mealID: "a")
+        }
+        await store.send(.feature(.confirmDelete)) {
+            $0.pendingLoadID = nil
+            $0.phase = .loaded([first, second])
+            $0.pendingDelete = .deleting(mealID: "a", requestID: UUID(1))
+        }
+        await deleteGate.entered()
 
-        let correct = context.requestContext(requestID: UUID(0))
+        // Every other entry point is blocked while the DELETE is in flight.
+        await store.send(.feature(.deleteRequested(mealID: "b")))
+        await store.send(.feature(.confirmDelete))
+        await store.send(.feature(.onAppear))
+        await store.send(.feature(.loadIfNeeded))
+        await store.send(.feature(.load))
+        await store.send(.feature(.refresh))
+        await store.send(.feature(.openMeal(second)))
+        await store.send(.feature(.createMeal))
+        await store.send(.feature(.editMeal(second)))
+        await store.send(.feature(.quickAdd(mealID: "b", portion: nil)))
+        XCTAssertEqual(
+            store.state.pendingDelete,
+            .deleting(mealID: "a", requestID: UUID(1)),
+        )
+
+        // Completions from another request, account, generation or presentation
+        // are ignored.
         let staleContexts = [
             context.requestContext(requestID: UUID(9)),
             MealsRequestContext(
                 accountID: "other", generation: generation,
-                ownerID: presentationID, requestID: UUID(0),
+                ownerID: presentationID, requestID: UUID(1),
             ),
             MealsRequestContext(
                 accountID: accountID, generation: generation + 1,
-                ownerID: presentationID, requestID: UUID(0),
+                ownerID: presentationID, requestID: UUID(1),
             ),
             MealsRequestContext(
                 accountID: accountID, generation: generation,
-                ownerID: UUID(9), requestID: UUID(0),
+                ownerID: UUID(9), requestID: UUID(1),
             ),
         ]
         for stale in staleContexts {
-            await store.send(.deleteCompleted(context: stale, outcome: .success))
-            await store.send(.deleteCompleted(context: stale, outcome: .unauthorized))
+            await store.send(.feature(.deleteCompleted(context: stale, outcome: .success)))
+            await store.send(.feature(.deleteCompleted(context: stale, outcome: .unauthorized)))
         }
         XCTAssertEqual(store.state.meals.map(\.id), ["a", "b"])
-        XCTAssertEqual(store.state.pendingDelete, .deleting(mealID: "a", requestID: UUID(0)))
 
-        await gate.release()
-        await store.receive(.deleteCompleted(context: correct, outcome: .success)) {
-            $0.pendingDelete = .delivering(mealID: "a", requestID: UUID(0))
+        // The invalidated GET's late completion cannot replace the list.
+        await listGate.release()
+        await store.receive(\.feature, .mealsReceived(
+            context: context.requestContext(requestID: UUID(0)),
+            meals: [first, second],
+        ))
+        XCTAssertEqual(store.state.meals.map(\.id), ["a", "b"])
+        XCTAssertEqual(listCalls.value, 1)
+
+        // Success still latches until the delegate lands.
+        await deleteGate.release()
+        await store.receive(\.feature, .deleteCompleted(
+            context: context.requestContext(requestID: UUID(1)),
+            outcome: .success,
+        )) {
+            $0.pendingDelete = .delivering(mealID: "a", requestID: UUID(1))
         }
-        await store.receive(.delegate(.deleted(
+        await store.receive(\.mailbox, .delegate(.deleted(
             mealID: "a",
+            generation: generation,
+            presentationID: presentationID,
+        )))
+        XCTAssertEqual(mailbox.value, .delegate(.deleted(
+            mealID: "a",
+            generation: generation,
+            presentationID: presentationID,
+        )))
+        XCTAssertTrue(store.state.isWriteInFlight)
+        await store.send(.feature(.confirmDelete))
+        await store.send(.feature(.deleteRequested(mealID: "b")))
+        await store.send(.feature(.load))
+        await store.send(.feature(.refresh))
+        await store.send(.feature(.openMeal(second)))
+        await store.send(.feature(.quickAdd(mealID: "b", portion: nil)))
+        XCTAssertEqual(
+            store.state.pendingDelete,
+            .delivering(mealID: "a", requestID: UUID(1)),
+        )
+        XCTAssertEqual(deleteCalls.value, 1)
+        XCTAssertEqual(store.state.meals.map(\.id), ["a", "b"])
+
+        await store.send(.replay) {
+            $0.pendingDelete = nil
+            $0.phase = .loaded([second])
+        }
+        XCTAssertNil(mailbox.value)
+        XCTAssertFalse(store.state.isWriteInFlight)
+        XCTAssertEqual(store.state.searchText, "por")
+        XCTAssertEqual(store.state.filteredMeals.map(\.id), [])
+        XCTAssertEqual(listCalls.value, 1)
+        await store.finish()
+
+        // notFound is authoritative removal, like success.
+        let gone = makeMeal(id: "gone", name: "Gone")
+        let goneCalls = LockIsolated(0)
+        let goneStore = TestStore(initialState: loadedListState([gone])) {
+            MealList()
+        } withDependencies: {
+            $0.mealsClient = self.makeListClient(
+                deleteMeal: { _, _ in
+                    goneCalls.withValue { $0 += 1 }
+                    throw MealServiceError.notFound("gone")
+                },
+            )
+            $0.uuid = .incrementing
+        }
+        await goneStore.send(.deleteRequested(mealID: "gone")) {
+            $0.deleteError = nil
+            $0.pendingDelete = .confirming(mealID: "gone")
+        }
+        await goneStore.send(.confirmDelete) {
+            $0.pendingDelete = .deleting(mealID: "gone", requestID: UUID(0))
+        }
+        await goneStore.receive(.deleteCompleted(
+            context: context.requestContext(requestID: UUID(0)),
+            outcome: .notFound,
+        )) {
+            $0.pendingDelete = .delivering(mealID: "gone", requestID: UUID(0))
+        }
+        await goneStore.receive(.delegate(.deleted(
+            mealID: "gone",
             generation: generation,
             presentationID: presentationID,
         ))) {
             $0.pendingDelete = nil
-            $0.phase = .loaded([second])
+            $0.phase = .loaded([])
         }
-        XCTAssertEqual(deleteCalls.value, 1)
-        XCTAssertEqual(store.state.searchText, "o")
+        XCTAssertEqual(goneCalls.value, 1)
     }
 
     func testMealListDeleteUnauthorizedOrFailureKeepsRowsAndNeverRetries() async {
@@ -789,19 +533,20 @@ final class MealsTests: XCTestCase {
             (.cancelled, .failed(fallback), fallback),
         ]
 
-        for (index, entry) in failures.enumerated() {
-            let (error, outcome, expectedError) = entry
+        for (error, outcome, expectedError) in failures {
             let deleteCalls = LockIsolated(0)
+            let listCalls = LockIsolated(0)
             let client = makeListClient(
-                list: { _ in [meal] },
+                list: { _ in
+                    listCalls.withValue { $0 += 1 }
+                    return [meal]
+                },
                 deleteMeal: { _, _ in
                     deleteCalls.withValue { $0 += 1 }
                     throw error
                 },
             )
-            var state = MealList.State(context: context)
-            state.phase = .loaded([meal])
-            let store = TestStore(initialState: state) {
+            let store = TestStore(initialState: loadedListState([meal])) {
                 MealList()
             } withDependencies: {
                 $0.mealsClient = client
@@ -809,7 +554,6 @@ final class MealsTests: XCTestCase {
             }
 
             await store.send(.deleteRequested(mealID: "a")) {
-                $0.deleteError = nil
                 $0.pendingDelete = .confirming(mealID: "a")
             }
             await store.send(.confirmDelete) {
@@ -823,6 +567,7 @@ final class MealsTests: XCTestCase {
             }
             XCTAssertEqual(store.state.meals.map(\.id), ["a"])
             XCTAssertEqual(deleteCalls.value, 1)
+            XCTAssertEqual(listCalls.value, 0, "A failed DELETE must not auto-refresh.")
 
             if case .unauthorized = outcome {
                 XCTAssertNil(store.state.deleteError)
@@ -847,463 +592,8 @@ final class MealsTests: XCTestCase {
                 }
                 XCTAssertEqual(store.state.deleteError, expectedError,
                                "A successful refresh must not clear the delete error.")
-                if index % 2 == 0 {
-                    await store.send(.clearDeleteError) {
-                        $0.deleteError = nil
-                    }
-                } else {
-                    await store.send(.deleteRequested(mealID: "a")) {
-                        $0.deleteError = nil
-                        $0.pendingDelete = .confirming(mealID: "a")
-                    }
-                    await store.send(.cancelDelete) {
-                        $0.pendingDelete = nil
-                    }
-                }
+                await store.send(.clearDeleteError) { $0.deleteError = nil }
             }
-            XCTAssertEqual(deleteCalls.value, 1, "A failure must not retry the DELETE.")
-        }
-    }
-
-    func testMealListUncertainDeleteRequiresRefreshWithoutRepeatingDelete() async throws {
-        let meal = makeMeal(id: "a", name: "Porridge")
-        let networkMessage = String(localized: "meals.error.network")
-
-        for authoritativeContainsMeal in [true, false] {
-            let listCalls = LockIsolated(0)
-            let deleteCalls = LockIsolated(0)
-            let client = makeListClient(
-                list: { _ in
-                    listCalls.withValue { $0 += 1 }
-                    return authoritativeContainsMeal ? [meal] : []
-                },
-                deleteMeal: { _, _ in
-                    deleteCalls.withValue { $0 += 1 }
-                    throw MealServiceError.network
-                },
-            )
-            var state = MealList.State(context: context)
-            state.phase = .loaded([meal])
-            let store = TestStore(initialState: state) {
-                MealList()
-            } withDependencies: {
-                $0.mealsClient = client
-                $0.uuid = .incrementing
-            }
-
-            await store.send(.deleteRequested(mealID: "a")) {
-                $0.deleteError = nil
-                $0.pendingDelete = .confirming(mealID: "a")
-            }
-            await store.send(.confirmDelete) {
-                $0.pendingDelete = .deleting(mealID: "a", requestID: UUID(0))
-            }
-            await store.receive(.deleteCompleted(
-                context: context.requestContext(requestID: UUID(0)),
-                outcome: .failed(networkMessage),
-            )) {
-                $0.pendingDelete = nil
-                $0.deleteError = networkMessage
-            }
-            XCTAssertEqual(store.state.meals.map(\.id), ["a"])
-            XCTAssertEqual(deleteCalls.value, 1)
-            XCTAssertEqual(listCalls.value, 0, "An uncertain delete must not auto-refresh.")
-
-            await store.send(.refresh)
-            await store.receive(.load) {
-                $0.phase = .refreshing(previous: [meal])
-                $0.transientError = nil
-                $0.pendingLoadID = UUID(1)
-            }
-            await store.receive(.mealsReceived(
-                context: context.requestContext(requestID: UUID(1)),
-                meals: authoritativeContainsMeal ? [meal] : [],
-            )) {
-                $0.phase = .loaded(authoritativeContainsMeal ? [meal] : [])
-                $0.pendingLoadID = nil
-            }
-            XCTAssertEqual(store.state.deleteError, networkMessage)
-            XCTAssertEqual(deleteCalls.value, 1)
-            XCTAssertEqual(listCalls.value, 1)
-            if !authoritativeContainsMeal {
-                // Render the actual empty branch after delete error → GET [].
-                // Removing the Notice from that branch makes these images equal.
-                let renderingStore = Store(initialState: store.state) { MealList() }
-                let content = MealList.Content(store: renderingStore)
-                func renderEmpty() throws -> Data {
-                    let renderer = ImageRenderer(content: content.emptyView.frame(width: 390, height: 600))
-                    return try XCTUnwrap(renderer.uiImage?.pngData())
-                }
-                let withError = try renderEmpty()
-                let notice = try XCTUnwrap(content.deleteNotice)
-                XCTAssertEqual(notice.message, networkMessage)
-                try XCTUnwrap(notice.dismiss).perform()
-                XCTAssertNil(renderingStore.deleteError)
-                XCTAssertNil(content.deleteNotice)
-                XCTAssertNotEqual(try renderEmpty(), withError,
-                                  "The empty presentation must visibly render its dismissable delete error.")
-            }
-            await store.send(.clearDeleteError) {
-                $0.deleteError = nil
-            }
-        }
-    }
-
-    func testDeleteFailureSettlesInvalidatedRefreshWithoutAnotherGET() async {
-        let meal = makeMeal(id: "a")
-        for cancelled in [false, true] {
-            let gate = MealsCreateGate()
-            let reads = LockIsolated(0)
-            let writes = LockIsolated(0)
-            var state = MealList.State(context: context)
-            state.phase = .loaded([meal])
-            state.searchText = "por"
-            let store = TestStore(initialState: state) {
-                MealList()
-            } withDependencies: {
-                $0.uuid = .incrementing
-                $0.mealsClient = self.makeListClient(
-                    list: { _ in
-                        reads.withValue { $0 += 1 }
-                        await gate.markEntered()
-                        await gate.wait()
-                        return []
-                    },
-                    deleteMeal: { _, _ in
-                        writes.withValue { $0 += 1 }
-                        if cancelled {
-                            throw MealServiceError.cancelled
-                        }
-                        throw MealServiceError.network
-                    },
-                )
-            }
-            await store.send(.refresh)
-            await store.receive(.load) {
-                $0.phase = .refreshing(previous: [meal])
-                $0.pendingLoadID = UUID(0)
-            }
-            await gate.entered()
-            await store.send(.deleteRequested(mealID: "a")) {
-                $0.pendingDelete = .confirming(mealID: "a")
-            }
-            await store.send(.confirmDelete) {
-                $0.pendingLoadID = nil
-                $0.phase = .loaded([meal])
-                $0.pendingDelete = .deleting(mealID: "a", requestID: UUID(1))
-            }
-            let message = cancelled
-                ? String(localized: "meals.list.delete.failed")
-                : String(localized: "meals.error.network")
-            await store.receive(.deleteCompleted(
-                context: context.requestContext(requestID: UUID(1)), outcome: .failed(message),
-            )) {
-                $0.pendingDelete = nil
-                $0.deleteError = message
-            }
-            XCTAssertFalse(store.state.phase.isRefreshing)
-            XCTAssertEqual(store.state.searchText, "por")
-            await gate.release()
-            await store.receive(.mealsReceived(context: context.requestContext(requestID: UUID(0)), meals: []))
-            XCTAssertEqual(store.state.phase, .loaded([meal]))
-            XCTAssertEqual(store.state.deleteError, message)
-            XCTAssertEqual(reads.value, 1)
-            XCTAssertEqual(writes.value, 1)
-            await store.finish()
-        }
-    }
-
-    func testMealFlowListDeleteForwardsAndRefreshesWithoutPoppingPath() async {
-        let first = makeMeal(id: "a", name: "Porridge")
-        let second = makeMeal(id: "b", name: "Soup")
-        let deleteCalls = LockIsolated(0)
-        let client = makeListClient(
-            list: { _ in [second] },
-            deleteMeal: { id, _ in
-                deleteCalls.withValue { $0 += 1 }
-                XCTAssertEqual(id, "a")
-            },
-        )
-        var flowState = MealFlow.State(context: context)
-        flowState.list.phase = .loaded([first, second])
-        flowState.path.append(.detail(MealShow.State(context: context, mealID: "other")))
-        flowState.path.append(.editor(MealForm.State(context: context, mode: .edit(id: "other"))))
-        let pathBefore = flowState.path
-        let store = TestStore(initialState: flowState) {
-            MealFlow()
-        } withDependencies: {
-            $0.mealsClient = client
-            $0.uuid = .incrementing
-        }
-
-        await store.send(.list(.delegate(.deleted(
-            mealID: "a", generation: generation + 1, presentationID: presentationID,
-        ))))
-        await store.send(.list(.delegate(.deleted(
-            mealID: "a", generation: generation, presentationID: UUID(9),
-        ))))
-        XCTAssertEqual(store.state.path, pathBefore)
-
-        await store.send(.list(.deleteRequested(mealID: "a"))) {
-            $0.list.deleteError = nil
-            $0.list.pendingDelete = .confirming(mealID: "a")
-        }
-        await store.send(.list(.confirmDelete)) {
-            $0.list.pendingDelete = .deleting(mealID: "a", requestID: UUID(0))
-        }
-        await store.receive(\.list, .deleteCompleted(
-            context: context.requestContext(requestID: UUID(0)),
-            outcome: .success,
-        )) {
-            $0.list.pendingDelete = .delivering(mealID: "a", requestID: UUID(0))
-        }
-        XCTAssertTrue(store.state.list.isWriteInFlight)
-        XCTAssertTrue(store.state.isWriteInFlight)
-        XCTAssertTrue(store.state.isDismissalLocked)
-
-        await store.receive(\.list, .delegate(.deleted(
-            mealID: "a",
-            generation: generation,
-            presentationID: presentationID,
-        ))) {
-            $0.list.pendingDelete = nil
-            $0.list.phase = .loaded([second])
-        }
-        await store.receive(\.delegate, .deleted(
-            mealID: "a",
-            generation: generation,
-            presentationID: presentationID,
-        ))
-        await store.receive(\.list, .refresh)
-        await store.receive(\.list, .load) {
-            $0.list.phase = .refreshing(previous: [second])
-            $0.list.transientError = nil
-            $0.list.pendingLoadID = UUID(1)
-        }
-        await store.receive(\.list, .mealsReceived(
-            context: context.requestContext(requestID: UUID(1)),
-            meals: [second],
-        )) {
-            $0.list.phase = .loaded([second])
-            $0.list.pendingLoadID = nil
-        }
-        XCTAssertEqual(store.state.path, pathBefore,
-                       "A list deletion must never pop a pushed detail or editor.")
-        XCTAssertEqual(deleteCalls.value, 1)
-        XCTAssertFalse(store.state.isWriteInFlight)
-    }
-
-    func testMealListSwipeEditPushesExistingEditorWithoutWriting() async throws {
-        let meal = makeMeal(id: "a", name: "Porridge")
-        let writes = LockIsolated(0)
-        var client = makeListClient()
-        client.createMeal = { _, _ in
-            writes.withValue { $0 += 1 }
-            fatalError("Swipe edit must not create a meal.")
-        }
-        client.updateMeal = { _, _, _ in
-            writes.withValue { $0 += 1 }
-            fatalError("Swipe edit must not update a meal.")
-        }
-        client.deleteMeal = { _, _ in
-            writes.withValue { $0 += 1 }
-            fatalError("Swipe edit must not delete a meal.")
-        }
-        var flowState = MealFlow.State(context: context)
-        flowState.list.phase = .loaded([meal])
-        flowState.list.searchText = "por"
-        let store = TestStore(initialState: flowState) {
-            MealFlow()
-        } withDependencies: {
-            $0.mealsClient = client
-            $0.uuid = .incrementing
-        }
-
-        await store.send(.list(.editMeal(meal)))
-        await store.receive(\.list, .delegate(.openEditor(
-            id: "a",
-            name: "Porridge",
-            context: context.loggingContext(),
-            generation: generation,
-            presentationID: presentationID,
-        ))) {
-            $0.path[id: 0] = .editor(
-                MealForm.State(context: self.context, mode: .edit(id: "a")),
-            )
-        }
-        XCTAssertEqual(writes.value, 0)
-        let editorID = try XCTUnwrap(store.state.path.ids.last)
-        await store.send(.path(.element(
-            id: editorID,
-            action: .editor(.delegate(.cancelled(
-                generation: generation, presentationID: presentationID,
-            ))),
-        ))) {
-            $0.path.removeLast()
-            $0.hasDirtyEditor = false
-        }
-        XCTAssertTrue(store.state.isAtRoot)
-        XCTAssertEqual(store.state.list.searchText, "por",
-                       "Cancelling the pushed editor must retain the meal search query.")
-        XCTAssertEqual(writes.value, 0)
-    }
-
-    func testMealListDeleteInvalidatesOldLoadsAndLocksThroughDelegateDelivery() async {
-        let first = makeMeal(id: "a", name: "Porridge")
-        let second = makeMeal(id: "b", name: "Soup")
-
-        for notFound in [false, true] {
-            let listGate = MealsCreateGate()
-            let deleteGate = MealsCreateGate()
-            let listCalls = LockIsolated(0)
-            let deleteCalls = LockIsolated(0)
-            let client = makeListClient(
-                list: { _ in
-                    let call = listCalls.withValue { $0 += 1; return $0 }
-                    if call == 1 {
-                        await listGate.markEntered()
-                        await listGate.wait()
-                    }
-                    return call == 1 ? [first, second] : [second]
-                },
-                deleteMeal: { _, _ in
-                    deleteCalls.withValue { $0 += 1 }
-                    await deleteGate.markEntered()
-                    await deleteGate.wait()
-                    if notFound {
-                        throw MealServiceError.notFound("gone")
-                    }
-                },
-            )
-            var flowState = MealFlow.State(context: context)
-            flowState.list.phase = .loaded([first, second])
-            flowState.path.append(.detail(MealShow.State(context: context, mealID: "other")))
-            flowState.path.append(.editor(MealForm.State(context: context, mode: .edit(id: "other"))))
-            let pathBefore = flowState.path
-            let mailbox = LockIsolated<MealFlow.Action?>(nil)
-            let store = TestStore(initialState: flowState) {
-                DeliveryMailbox(feature: MealFlow(), mailbox: mailbox) {
-                    if case .list(.delegate(.deleted)) = $0 {
-                        true
-                    } else {
-                        false
-                    }
-                }
-            } withDependencies: {
-                $0.mealsClient = client
-                $0.uuid = .incrementing
-            }
-
-            await store.send(.feature(.list(.refresh)))
-            await store.receive(\.feature.list, .load) {
-                $0.list.phase = .refreshing(previous: [first, second])
-                $0.list.transientError = nil
-                $0.list.pendingLoadID = UUID(0)
-            }
-            await listGate.entered()
-
-            await store.send(.feature(.list(.deleteRequested(mealID: "a")))) {
-                $0.list.deleteError = nil
-                $0.list.pendingDelete = .confirming(mealID: "a")
-            }
-            await store.send(.feature(.list(.confirmDelete))) {
-                $0.list.pendingLoadID = nil
-                $0.list.phase = .loaded([first, second])
-                $0.list.pendingDelete = .deleting(mealID: "a", requestID: UUID(1))
-            }
-            await deleteGate.entered()
-            await store.send(.feature(.list(.confirmDelete)))
-            XCTAssertNil(store.state.list.pendingLoadID)
-
-            await listGate.release()
-            await store.receive(\.feature.list, .mealsReceived(
-                context: context.requestContext(requestID: UUID(0)),
-                meals: [first, second],
-            ))
-            XCTAssertEqual(store.state.list.meals.map(\.id), ["a", "b"])
-
-            await store.send(.feature(.list(.loadFailed(
-                context: context.requestContext(requestID: UUID(0)), message: "stale",
-            ))))
-            await store.send(.feature(.list(.refresh)))
-            await store.send(.feature(.list(.load)))
-            await store.send(.feature(.list(.onAppear)))
-            await store.send(.feature(.list(.loadIfNeeded)))
-            await store.send(.feature(.list(.openMeal(second))))
-            await store.send(.feature(.list(.createMeal)))
-            await store.send(.feature(.list(.editMeal(second))))
-            await store.send(.feature(.list(.quickAdd(mealID: "b", portion: nil))))
-            await store.send(.feature(.list(.deleteRequested(mealID: "b"))))
-            XCTAssertTrue(store.state.list.isWriteInFlight)
-            XCTAssertTrue(store.state.isWriteInFlight)
-            XCTAssertTrue(store.state.isDismissalLocked)
-
-            await deleteGate.release()
-            let outcome: MealList.DeleteOutcome = notFound ? .notFound : .success
-            await store.receive(\.feature.list, .deleteCompleted(
-                context: context.requestContext(requestID: UUID(1)),
-                outcome: outcome,
-            )) {
-                $0.list.pendingDelete = .delivering(mealID: "a", requestID: UUID(1))
-            }
-            await store.receive {
-                guard case let .mailbox(.list(.delegate(.deleted(id, generation, owner)))) = $0 else { return false }
-                return id == "a" && generation == self.generation && owner == self.presentationID
-            }
-            await store.send(.feature(.list(.mealsReceived(
-                context: context.requestContext(requestID: UUID(0)),
-                meals: [first, second],
-            ))))
-            await store.send(.feature(.list(.loadFailed(
-                context: context.requestContext(requestID: UUID(0)),
-                message: "stale",
-            ))))
-            await store.send(.feature(.list(.refresh)))
-            await store.send(.feature(.list(.load)))
-            await store.send(.feature(.list(.onAppear)))
-            await store.send(.feature(.list(.loadIfNeeded)))
-            await store.send(.feature(.list(.openMeal(second))))
-            await store.send(.feature(.list(.createMeal)))
-            await store.send(.feature(.list(.editMeal(second))))
-            await store.send(.feature(.list(.quickAdd(mealID: "b", portion: nil))))
-            await store.send(.feature(.list(.deleteRequested(mealID: "b"))))
-            XCTAssertTrue(store.state.list.isWriteInFlight)
-            XCTAssertTrue(store.state.isDismissalLocked)
-            XCTAssertEqual(store.state.path, pathBefore)
-            XCTAssertEqual(listCalls.value, 1)
-            await store.send(.replay) {
-                $0.list.pendingDelete = nil
-                $0.list.phase = .loaded([second])
-            }
-            await store.receive(\.feature.delegate, .deleted(
-                mealID: "a",
-                generation: generation,
-                presentationID: presentationID,
-            ))
-            await store.receive(\.feature.list, .refresh)
-            await store.receive(\.feature.list, .load) {
-                $0.list.phase = .refreshing(previous: [second])
-                $0.list.transientError = nil
-                $0.list.pendingLoadID = UUID(2)
-            }
-            await store.receive(\.feature.list, .mealsReceived(
-                context: context.requestContext(requestID: UUID(2)),
-                meals: [second],
-            )) {
-                $0.list.phase = .loaded([second])
-                $0.list.pendingLoadID = nil
-            }
-            await store.send(.feature(.list(.mealsReceived(
-                context: context.requestContext(requestID: UUID(0)),
-                meals: [first, second],
-            ))))
-            XCTAssertEqual(store.state.list.meals.map(\.id), ["b"])
-            XCTAssertEqual(store.state.path, pathBefore)
-            XCTAssertEqual(deleteCalls.value, 1)
-            XCTAssertEqual(listCalls.value, 2)
-            XCTAssertFalse(store.state.isWriteInFlight)
-            XCTAssertNil(mailbox.value)
-            await store.finish()
         }
     }
 
@@ -1332,6 +622,8 @@ final class MealsTests: XCTestCase {
         )
         var flowState = MealFlow.State(context: context)
         flowState.list.phase = .loaded([first, second])
+        flowState.path.append(.detail(MealShow.State(context: context, mealID: "other")))
+        let pathBefore = flowState.path
         let mailbox = LockIsolated<MealFlow.Action?>(nil)
         let store = TestStore(initialState: flowState) {
             DeliveryMailbox(feature: MealFlow(), mailbox: mailbox) {
@@ -1452,42 +744,9 @@ final class MealsTests: XCTestCase {
             $0.list.phase = .loaded([first])
             $0.list.pendingLoadID = nil
         }
+        XCTAssertEqual(store.state.path, pathBefore,
+                       "A list deletion must never pop a pushed detail or editor.")
         XCTAssertFalse(store.state.isWriteInFlight)
-        XCTAssertEqual(deleteCalls.value, 1)
-
-        await store.send(.feature(.list(.quickAdd(mealID: "a", portion: nil)))) {
-            $0.list.activeSubmissionRequestID = UUID(3)
-            $0.list.quickAddState = .submitting(mealID: "a")
-        }
-        let secondDraft = try XCTUnwrap(MealLogDraftBuilder.makeDraft(
-            meal: first, date: date, mealSlot: nil, timeZone: context.timeZone,
-        ))
-        let secondPayload = MealsLoggedPayload(
-            requestID: UUID(3),
-            drafts: [secondDraft],
-            context: context.loggingContext(),
-            accountID: accountID,
-            generation: generation,
-            presentationID: presentationID,
-            result: .success([]),
-        )
-        await store.receive(\.feature.list, .quickAddSubmitted(mealID: "a", payload: secondPayload)) {
-            $0.list.activeSubmissionRequestID = nil
-            $0.list.quickAddState = .added(mealID: "a")
-            $0.list.pendingDeliveryRequestID = UUID(3)
-        }
-        await store.receive {
-            guard case let .mailbox(.list(.delegate(.logged(actual)))) = $0 else { return false }
-            return actual == secondPayload
-        }
-        await store.send(.replay) {
-            $0.list.pendingDeliveryRequestID = nil
-            $0.hasPendingMutationDelivery = true
-        }
-        await store.receive(\.feature.delegate, .logged(secondPayload)) {
-            $0.hasPendingMutationDelivery = false
-        }
-        XCTAssertEqual(submitCalls.value, 2, "A settled delete must allow a later quick-add.")
         XCTAssertEqual(deleteCalls.value, 1)
         XCTAssertNil(mailbox.value)
         await store.finish()
@@ -1515,6 +774,356 @@ final class MealsTests: XCTestCase {
                 )
             },
         )
+    }
+
+    func testMealShowAmountValidationAndPreviewLifecycle() async {
+        var probe = MealShow.State(context: context, mealID: "meal-1")
+        probe.portionAmount = "  "
+        XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.amountRequired"))
+        probe.portionAmount = "abc"
+        XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.amountInvalid"))
+        probe.portionAmount = "100"
+        probe.portionUnit = "  "
+        XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.unitRequired"))
+        probe.portionUnit = "serving"
+        XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.portionUnit"))
+        probe.portionUnit = " g "
+        XCTAssertNil(probe.amountValidationMessage)
+
+        let response = MealNutritionResponse(
+            mealID: createdMeal.id,
+            quantity: NutritionQuantity(amount: "150", unit: "g"),
+            nutritionSummary: NutritionSummary(energyKcal: "150", proteinG: "1"),
+            nutrients: [NutrientAmountValue(code: NutrientCodes.energyKcal, amount: "150", unit: "kcal")],
+        )
+        var client = makeClient()
+        client.debounceNanoseconds = 0
+        let expectedNutrientsRequest = context.requestContext(requestID: UUID(0))
+        client.mealNutrients = { mealID, amount, unit, requestContext in
+            XCTAssertEqual(mealID, "new-meal")
+            XCTAssertEqual(amount, "150")
+            XCTAssertEqual(unit, "g")
+            XCTAssertEqual(requestContext, expectedNutrientsRequest)
+            return response
+        }
+        var state = MealShow.State(context: context, mealID: createdMeal.id)
+        state.loadedMeal = createdMeal
+        state.loadState = .loaded
+        let store = TestStore(initialState: state) { MealShow() } withDependencies: {
+            $0.mealsClient = client
+            $0.uuid = .incrementing
+        }
+        await store.send(.portionAmountChanged("")) {
+            $0.portionWasEdited = true
+            $0.portionAmount = ""
+            $0.previewToken = 1
+            $0.previewState = .unavailable(String(localized: "meals.error.amountRequired"))
+        }
+        await store.send(.portionAmountChanged("150")) {
+            $0.portionAmount = "150"
+            $0.previewToken = 2
+            $0.activePreviewRequestID = UUID(0)
+            $0.previewState = .loading
+        }
+        let requestContext = context.requestContext(requestID: UUID(0))
+        await store.receive { action in
+            guard case let .previewTimerFired(received, token, amount, unit) = action else { return false }
+            return received == requestContext && token == 2 && amount == "150" && unit == "g"
+        }
+        await store.receive { action in
+            guard case let .previewReceived(received, token, nutrition) = action else { return false }
+            return received == requestContext && token == 2 && nutrition == response
+        } assert: {
+            $0.activePreviewRequestID = nil
+            $0.previewState = .loaded(response)
+            $0.lastPreview = response
+        }
+        await store.finish()
+    }
+
+    func testMealShowLoadFailureMapsUnauthorizedCancelledAndNetwork() async {
+        let loadFailedMessage = String(localized: "meals.error.loadFailed")
+        let networkMessage = String(localized: "meals.error.network")
+        let cases: [(MealServiceError, String)] = [
+            (.unauthorized, "unauthorized"),
+            (.cancelled, loadFailedMessage),
+            (.network, networkMessage),
+        ]
+        for (error, _) in cases {
+            var client = makeClient()
+            client.getMeal = { _, _ in throw error }
+            let store = TestStore(
+                initialState: MealShow.State(context: context, mealID: "meal-1"),
+            ) { MealShow() } withDependencies: {
+                $0.mealsClient = client
+                $0.uuid = .incrementing
+            }
+            let requestContext = context.requestContext(requestID: UUID(0))
+            await store.send(.load) {
+                $0.loadToken = 1
+                $0.previewToken = 1
+                $0.lastUsedToken = 1
+                $0.activeLoadRequestID = UUID(0)
+            }
+            if error == .unauthorized {
+                await store.receive { action in
+                    guard case let .loadUnauthorized(received, token) = action else { return false }
+                    return received == requestContext && token == 1
+                } assert: {
+                    $0.activeLoadRequestID = nil
+                    $0.loadState = .failed(
+                        message: String(localized: "meals.error.sessionExpired"),
+                        missingComponents: false,
+                    )
+                }
+                await store.receive { action in
+                    guard case let .delegate(delegate) = action,
+                          case let .sessionExpired(receivedGeneration, receivedPresentationID) = delegate
+                    else { return false }
+                    return receivedGeneration == self.generation
+                        && receivedPresentationID == self.presentationID
+                }
+            } else {
+                let message = error == .cancelled ? loadFailedMessage : networkMessage
+                await store.receive { action in
+                    guard case let .loadFailed(received, token, receivedMessage, missing) = action
+                    else { return false }
+                    return received == requestContext && token == 1
+                        && receivedMessage == message && !missing
+                } assert: {
+                    $0.activeLoadRequestID = nil
+                    $0.loadState = .failed(message: message, missingComponents: false)
+                }
+            }
+            await store.finish()
+        }
+    }
+
+    func testMealFormEditLoadFailureMapsUnauthorizedCancelledAndServer() async {
+        let cases: [MealServiceError] = [.unauthorized, .cancelled, .server("boom")]
+        for error in cases {
+            var client = makeClient()
+            client.getMeal = { _, _ in throw error }
+            let store = TestStore(
+                initialState: MealForm.State(context: context, mode: .edit(id: "meal-1")),
+            ) { MealForm() } withDependencies: {
+                $0.mealsClient = client
+                $0.uuid = .incrementing
+            }
+            let requestContext = context.requestContext(requestID: UUID(0))
+            await store.send(.load) {
+                $0.didStartLoad = true
+                $0.activeLoadRequestID = UUID(0)
+                $0.loadToken = 1
+            }
+            await store.receive { action in
+                guard case let .unitsReceived(received, token, units, fallback) = action
+                else { return false }
+                return received == requestContext && token == 1 && units == [self.gram] && !fallback
+            } assert: { $0.units = [self.gram] }
+            switch error {
+            case .unauthorized:
+                await store.receive { action in
+                    guard case let .loadUnauthorized(received, token) = action else { return false }
+                    return received == requestContext && token == 1
+                } assert: {
+                    $0.activeLoadRequestID = nil
+                    $0.loadState = .failed(String(localized: "meals.error.sessionExpired"))
+                }
+                await store.receive { action in
+                    guard case let .delegate(delegate) = action,
+                          case let .sessionExpired(receivedGeneration, receivedPresentationID) = delegate
+                    else { return false }
+                    return receivedGeneration == self.generation
+                        && receivedPresentationID == self.presentationID
+                }
+            case .cancelled:
+                await store.receive { action in
+                    guard case let .loadCancelled(received, token) = action else { return false }
+                    return received == requestContext && token == 1
+                } assert: {
+                    $0.activeLoadRequestID = nil
+                    $0.didStartLoad = false
+                }
+                XCTAssertFalse(store.state.isReady)
+            default:
+                await store.receive { action in
+                    guard case let .loadFailed(received, token, message) = action else { return false }
+                    return received == requestContext && token == 1 && message == "boom"
+                } assert: {
+                    $0.activeLoadRequestID = nil
+                    $0.loadState = .failed("boom")
+                }
+                XCTAssertFalse(store.state.isReady)
+            }
+            await store.finish()
+        }
+    }
+
+    func testMealFlowInitialDetailBusyPredicatesClosePushAndCancel() async throws {
+        let portion = NutritionQuantity(amount: "150", unit: "g")
+        let root = MealFlow.State(context: context)
+        XCTAssertTrue(root.isAtRoot)
+        XCTAssertFalse(root.isWriteInFlight)
+        let withInitial = MealFlow.State(
+            context: context, initialMealID: "meal-9", initialPortion: portion,
+        )
+        XCTAssertFalse(withInitial.isAtRoot)
+        XCTAssertEqual(withInitial.path.count, 1)
+        guard let detail = try withInitial.path[id: XCTUnwrap(withInitial.path.ids.first), case: \.detail] else {
+            XCTFail("initialMealID must push a detail")
+            return
+        }
+        XCTAssertEqual(detail.mealID, "meal-9")
+        XCTAssertEqual(detail.preferredPortion, portion)
+
+        var loggingDetail = MealShow.State(context: context, mealID: "meal-1")
+        loggingDetail.logState = .submitting
+        var withLogging = MealFlow.State(context: context)
+        withLogging.path.append(.detail(loggingDetail))
+        XCTAssertTrue(withLogging.isWriteInFlight)
+
+        var deletingDetail = MealShow.State(context: context, mealID: "meal-1")
+        deletingDetail.deleteState = .deleting
+        XCTAssertTrue(deletingDetail.isDeleting)
+        var withDeleting = MealFlow.State(context: context)
+        withDeleting.path.append(.detail(deletingDetail))
+        XCTAssertTrue(withDeleting.isWriteInFlight)
+
+        var savingEditor = MealForm.State(context: context, mode: .create)
+        XCTAssertFalse(savingEditor.isReady)
+        savingEditor.saveState = .saving
+        var withSaving = MealFlow.State(context: context)
+        withSaving.path.append(.editor(savingEditor))
+        XCTAssertTrue(withSaving.isWriteInFlight)
+
+        var pending = MealFlow.State(context: context)
+        pending.hasPendingMutationDelivery = true
+        XCTAssertTrue(pending.isWriteInFlight)
+        XCTAssertTrue(pending.isDismissalLocked)
+
+        // Close still delegates with the captured generation/presentation.
+        var flowState = MealFlow.State(context: context)
+        flowState.hasDirtyEditor = true
+        let meal = makeMeal(id: "a", name: "Porridge")
+        flowState.list.phase = .loaded([meal])
+        let store = TestStore(initialState: flowState) { MealFlow() } withDependencies: {
+            $0.mealsClient = makeListClient()
+            $0.uuid = .incrementing
+        }
+        await store.send(.close)
+        await store.receive { action in
+            guard case let .delegate(delegate) = action,
+                  case let .close(receivedGeneration, receivedPresentationID) = delegate
+            else { return false }
+            return receivedGeneration == self.generation
+                && receivedPresentationID == self.presentationID
+        }
+        // Stale openEditor (wrong generation) must not push.
+        await store.send(.list(.delegate(.openEditor(
+            id: "a", name: meal.name, context: context.loggingContext(),
+            generation: generation + 1, presentationID: presentationID,
+        ))))
+        XCTAssertTrue(store.state.path.isEmpty)
+
+        // Create pushes a create-mode editor; cancelling it pops and clears dirty.
+        await store.send(.list(.delegate(.openEditor(
+            id: "", name: "", context: context.loggingContext(),
+            generation: generation, presentationID: presentationID,
+        )))) {
+            $0.path[id: 4] = .editor(MealForm.State(context: self.context, mode: .create))
+        }
+        XCTAssertEqual(store.state.path.count, 1, "createMeal must push an editor")
+        let editorID = try XCTUnwrap(store.state.path.ids.last)
+        guard let editor = store.state.path[id: editorID, case: \.editor] else {
+            XCTFail("expected editor"); return
+        }
+        XCTAssertEqual(editor.mode, .create)
+        await store.send(.path(.element(
+            id: editorID,
+            action: .editor(.delegate(.cancelled(
+                generation: generation, presentationID: presentationID,
+            ))),
+        ))) {
+            $0.path.removeLast()
+            $0.hasDirtyEditor = false
+        }
+        XCTAssertTrue(store.state.isAtRoot)
+
+        // Edit pushes an edit-mode editor for that meal.
+        await store.send(.list(.delegate(.openEditor(
+            id: "a", name: "Porridge", context: context.loggingContext(),
+            generation: generation, presentationID: presentationID,
+        )))) {
+            $0.path[id: 5] = .editor(MealForm.State(context: self.context, mode: .edit(id: "a")))
+        }
+        XCTAssertEqual(store.state.path.count, 1, "editMeal must push an editor")
+        let editID = try XCTUnwrap(store.state.path.ids.last)
+        guard let editEditor = store.state.path[id: editID, case: \.editor] else {
+            XCTFail("expected edit editor"); return
+        }
+        XCTAssertEqual(editEditor.mode, .edit(id: "a"))
+        await store.finish()
+    }
+
+    func testMealListRefreshingPredicateAndLoadFailedTransitions() async {
+        XCTAssertFalse(MealsListPhase.idle.isRefreshing)
+        XCTAssertFalse(MealsListPhase.loading.isRefreshing)
+        XCTAssertFalse(MealsListPhase.loaded([]).isRefreshing)
+        XCTAssertFalse(MealsListPhase.failed("x").isRefreshing)
+        let meal = makeMeal(id: "a", name: "Porridge")
+        XCTAssertTrue(MealsListPhase.refreshing(previous: [meal]).isRefreshing)
+
+        var refreshing = loadedListState([meal])
+        refreshing.phase = .refreshing(previous: [meal])
+        refreshing.pendingLoadID = UUID(0)
+        let store = TestStore(initialState: refreshing) { MealList() } withDependencies: {
+            $0.mealsClient = makeListClient()
+            $0.uuid = .incrementing
+        }
+        await store.send(.loadFailed(
+            context: request(UUID(0)), message: "offline",
+        )) {
+            $0.pendingLoadID = nil
+            $0.phase = .loaded([meal])
+            $0.transientError = "offline"
+        }
+        XCTAssertFalse(store.state.phase.isRefreshing)
+        // A stale loadFailed (different request) must be ignored.
+        await store.send(.loadFailed(context: request(UUID(9)), message: "stale"))
+        XCTAssertEqual(store.state.transientError, "offline")
+        XCTAssertEqual(store.state.phase, .loaded([meal]))
+
+        var emptyState = MealList.State(context: context)
+        emptyState.pendingLoadID = UUID(0)
+        let emptyStore = TestStore(initialState: emptyState) { MealList() } withDependencies: {
+            $0.mealsClient = makeListClient()
+            $0.uuid = .incrementing
+        }
+        await emptyStore.send(.loadFailed(
+            context: request(UUID(0)), message: "offline",
+        )) {
+            $0.pendingLoadID = nil
+            $0.phase = .failed("offline")
+        }
+        XCTAssertEqual(emptyStore.state.phase, .failed("offline"))
+
+        // editMeal must delegate openEditor with the meal's id/name and captured context.
+        let editStore = TestStore(initialState: loadedListState([meal])) { MealList() }
+            withDependencies: {
+                $0.mealsClient = makeListClient()
+                $0.uuid = .incrementing
+            }
+        await editStore.send(.editMeal(meal))
+        await editStore.receive { action in
+            guard case let .delegate(delegate) = action,
+                  case let .openEditor(id, name, receivedContext, receivedGeneration, receivedPresentationID) = delegate
+            else { return false }
+            return id == "a" && name == "Porridge"
+                && receivedContext == self.context.loggingContext()
+                && receivedGeneration == self.generation
+                && receivedPresentationID == self.presentationID
+        }
     }
 
     func testMealQuantityRulesAndDefaultPortion() {

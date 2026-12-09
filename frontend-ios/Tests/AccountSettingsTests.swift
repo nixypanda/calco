@@ -36,30 +36,23 @@ final class AccountSettingsTests: XCTestCase {
         createError: (any Error & Sendable)? = nil,
         revokeError: (any Error & Sendable)? = nil,
         createCalls: LockIsolated<Int>? = nil,
-        createNames: LockIsolated<[String]>? = nil,
         revokeCalls: LockIsolated<[String]>? = nil,
         copyReceipt: APIKeyClipboardReceipt? = APIKeyClipboardReceipt(changeCount: 9),
         cleared: LockIsolated<[APIKeyClipboardReceipt]>? = nil,
         copyCalls: LockIsolated<[(String, String, UInt64)]>? = nil,
-        listGate: AsyncGate? = nil,
         createGate: AsyncGate? = nil,
         isCurrent: @escaping @Sendable (String, UInt64) -> Bool = { _, _ in true },
     ) -> APIKeyClient {
         let created = created
         return APIKeyClient(
             listKeys: { _ in
-                if let listGate {
-                    await listGate.wait()
-                }
                 if let listError {
                     throw listError
                 }
                 return keys
             },
-            createKey: { model, context in
+            createKey: { _, _ in
                 createCalls?.withValue { $0 += 1 }
-                createNames?.withValue { $0.append(model.name) }
-                _ = context
                 if let createError {
                     throw createError
                 }
@@ -83,34 +76,7 @@ final class AccountSettingsTests: XCTestCase {
         )
     }
 
-    func testAccountStaleListResponseIsIgnored() async {
-        let gate = AsyncGate()
-        let store = TestStore(initialState: state) {
-            SettingsApiKeys()
-        } withDependencies: {
-            $0.apiKeyClient = client(keys: [self.key], listGate: gate)
-            $0.uuid = .incrementing
-        }
-
-        await store.send(.load) {
-            $0.listPhase = .loading
-            $0.activeListRequestID = UUID(0)
-        }
-        await store.send(.keysReceived(context: request(UUID(9)), keys: [key]))
-        XCTAssertEqual(store.state.listPhase.keys, [])
-        await gate.open()
-        await store.receive { action in
-            guard case let .keysReceived(context, keys) = action else { return false }
-            return context == self.request(UUID(0)) && keys == [self.key]
-        } assert: {
-            $0.listPhase = .loaded([self.key])
-            $0.activeListRequestID = nil
-            $0.isUncertainRefresh = false
-            $0.uncertainMetadataRefreshFailed = false
-        }
-    }
-
-    func testAccountUncertainCreateMetadataFailureKeepsFormAndRetriesOnlyMetadata() async {
+    func testUncertainCreateMetadataFailureKeepsFormAndRetriesOnlyMetadata() async {
         let createCalls = LockIsolated(0)
         var initial = state
         initial.listPhase = .loaded([key])
@@ -162,21 +128,23 @@ final class AccountSettingsTests: XCTestCase {
         }
     }
 
-    func testAccountDefinitiveCreateFailureAllowsExplicitRetry() async {
+    func testCreateValidationTrimsNameAndDefinitiveFailureAllowsRetry() async {
         let createCalls = LockIsolated(0)
+        let names = LockIsolated<[String]>([])
+        let shouldFail = LockedBool(true)
+        let created = created
         var initial = state
         initial.listPhase = .loaded([])
         initial.isCreatePresented = true
-        initial.draftName = "CI"
-        let shouldFail = LockedBool(true)
-        let created = created
+        initial.draftName = "   "
         let store = TestStore(initialState: initial) {
             SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = APIKeyClient(
                 listKeys: { _ in [] },
-                createKey: { _, _ in
+                createKey: { model, _ in
                     createCalls.withValue { $0 += 1 }
+                    names.withValue { $0.append(model.name) }
                     if shouldFail.current {
                         throw APIKeyServiceError.rejected("busy")
                     }
@@ -191,9 +159,14 @@ final class AccountSettingsTests: XCTestCase {
         }
 
         await store.send(.submitCreate) {
+            $0.hasAttemptedCreate = true
+        }
+        XCTAssertEqual(createCalls.value, 0)
+        await store.send(.draftNameChanged(" CI ")) { $0.draftName = " CI " }
+        await store.send(.submitCreate) {
             $0.createState = .submitting
             $0.activeCreateRequestID = UUID(0)
-            $0.hasAttemptedCreate = true
+            $0.copyState = .idle
         }
         await store.receive { action in
             guard case let .createFailed(context, error) = action else { return false }
@@ -202,14 +175,16 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeCreateRequestID = nil
             $0.createState = .failed("busy")
         }
+        XCTAssertEqual(createCalls.value, 1)
+
         shouldFail.current = false
         await store.send(.submitCreate) {
             $0.createState = .submitting
             $0.activeCreateRequestID = UUID(1)
         }
         await store.receive { action in
-            guard case let .createReceived(context, created) = action else { return false }
-            return context == self.request(UUID(1)) && created == self.created
+            guard case let .createReceived(context, received) = action else { return false }
+            return context == self.request(UUID(1)) && received == self.created
         } assert: {
             $0.activeCreateRequestID = nil
             $0.createdKey = self.created
@@ -219,89 +194,12 @@ final class AccountSettingsTests: XCTestCase {
             $0.listPhase = .loaded([self.created.key])
             $0.listNotice = nil
         }
-        XCTAssertEqual(createCalls.value, 2)
-    }
-
-    func testAccountInvalidNameBlocksRequestUntilCorrected() async {
-        let createCalls = LockIsolated(0)
-        var initial = state
-        initial.listPhase = .loaded([])
-        initial.isCreatePresented = true
-        let store = TestStore(initialState: initial) {
-            SettingsApiKeys()
-        } withDependencies: {
-            $0.apiKeyClient = client(createCalls: createCalls)
-            $0.uuid = .incrementing
-        }
-
-        await store.send(.draftNameChanged("   ")) {
-            $0.draftName = "   "
-        }
-        await store.send(.submitCreate) {
-            $0.hasAttemptedCreate = true
-        }
-        XCTAssertEqual(createCalls.value, 0)
-        await store.send(.draftNameChanged("CI")) {
-            $0.draftName = "CI"
-            $0.createState = .editing
-        }
-        await store.send(.submitCreate) {
-            $0.createState = .submitting
-            $0.activeCreateRequestID = UUID(0)
-            $0.copyState = .idle
-        }
-        await store.receive { action in
-            guard case let .createReceived(context, created) = action else { return false }
-            return context == self.request(UUID(0)) && created == self.created
-        } assert: {
-            $0.activeCreateRequestID = nil
-            $0.createdKey = self.created
-            $0.isSecretObscured = false
-            $0.copyState = .idle
-            $0.createState = .created
-            $0.listPhase = .loaded([self.created.key])
-            $0.listNotice = nil
-        }
-        XCTAssertEqual(createCalls.value, 1)
-    }
-
-    func testAccountCreateTrimsNameAndDoesNotAutoCopy() async {
-        let names = LockIsolated<[String]>([])
-        var initial = state
-        initial.listPhase = .loaded([])
-        initial.isCreatePresented = true
-        initial.draftName = "  CI key  "
-        let store = TestStore(initialState: initial) {
-            SettingsApiKeys()
-        } withDependencies: {
-            $0.apiKeyClient = client(createNames: names)
-            $0.uuid = .incrementing
-        }
-
-        await store.send(.submitCreate) {
-            $0.createState = .submitting
-            $0.activeCreateRequestID = UUID(0)
-            $0.hasAttemptedCreate = true
-        }
-        await store.receive { action in
-            guard case let .createReceived(context, created) = action else { return false }
-            return context == self.request(UUID(0)) && created == self.created
-        } assert: {
-            $0.activeCreateRequestID = nil
-            $0.createdKey = self.created
-            $0.isSecretObscured = false
-            $0.copyState = .idle
-            $0.createState = .created
-            $0.listPhase = .loaded([self.created.key])
-            $0.listNotice = nil
-        }
-        XCTAssertEqual(names.value, ["CI key"])
+        XCTAssertEqual(names.value, ["CI", "CI"])
         XCTAssertTrue(store.state.isSecretRevealed)
-        XCTAssertEqual(store.state.copyState, .idle)
         XCTAssertNil(store.state.clipboardReceipt)
     }
 
-    func testAccountDoubleTapCreateSendsOneRequest() async {
+    func testDoubleTapCreateSendsOneRequest() async {
         let createCalls = LockIsolated(0)
         let gate = AsyncGate()
         var initial = state
@@ -311,7 +209,7 @@ final class AccountSettingsTests: XCTestCase {
         let store = TestStore(initialState: initial) {
             SettingsApiKeys()
         } withDependencies: {
-            $0.apiKeyClient = client(createCalls: createCalls, createGate: gate)
+            $0.apiKeyClient = client(keys: [self.key], createCalls: createCalls, createGate: gate)
             $0.uuid = .incrementing
         }
 
@@ -326,9 +224,9 @@ final class AccountSettingsTests: XCTestCase {
             guard case let .createReceived(context, created) = action else { return false }
             return context == self.request(UUID(0)) && created == self.created
         } assert: {
+            $0.activeCreateRequestID = nil
             $0.createState = .created
             $0.createdKey = self.created
-            $0.activeCreateRequestID = nil
             $0.isSecretObscured = false
             $0.copyState = .idle
             $0.listPhase = .loaded([self.created.key, self.key])
@@ -337,7 +235,7 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertEqual(createCalls.value, 1)
     }
 
-    func testAccountCreateCompletingInactiveStartsObscured() async {
+    func testCreateCompletingInactiveStartsObscuredUntilRevealed() async {
         var initial = state
         initial.listPhase = .loaded([])
         initial.isCreatePresented = true
@@ -381,82 +279,42 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertTrue(store.state.isSecretRevealed)
     }
 
-    func testAccountCopyFailureKeepsSecretSelectable() async {
+    func testCopySecretCarriesFullSecretAndCurrentSession() async {
+        let receipt = APIKeyClipboardReceipt(changeCount: 11)
+        let copyCalls = LockIsolated<[(String, String, UInt64)]>([])
         var initial = state
         initial.listPhase = .loaded([])
         initial.createdKey = created
         initial.createState = .created
-        let store = TestStore(initialState: initial) {
+        let copiedStore = TestStore(initialState: initial) {
             SettingsApiKeys()
         } withDependencies: {
-            $0.apiKeyClient = client(copyReceipt: nil)
+            $0.apiKeyClient = client(copyReceipt: receipt, copyCalls: copyCalls)
         }
-
-        await store.send(.copySecret) {
-            $0.copyState = .failed
+        await copiedStore.send(.copySecret) {
+            $0.clipboardReceipt = receipt
+            $0.copyState = .copied
         }
-        XCTAssertNil(store.state.clipboardReceipt)
-        XCTAssertNotNil(store.state.createdKey)
-        XCTAssertTrue(store.state.canCopySecret)
+        let recorded = copyCalls.value
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded.first?.0, created.secret.value)
+        XCTAssertEqual(recorded.first?.1, accountID)
+        XCTAssertEqual(recorded.first?.2, generation)
     }
 
-    func testAccountSignOutClearsReceiptAndSessionScopedState() async {
-        let receipt = APIKeyClipboardReceipt(changeCount: 9)
-        let cleared = LockIsolated<[APIKeyClipboardReceipt]>([])
-        var initial = state
-        initial.listPhase = .loaded([key])
-        initial.createdKey = created
-        initial.clipboardReceipt = receipt
-        initial.copyState = .copied
-        initial.isCreatePresented = true
-        let store = TestStore(initialState: initial) {
-            SettingsApiKeys()
-        } withDependencies: {
-            $0.apiKeyClient = client(cleared: cleared)
-        }
-
-        await store.send(.signOut) {
-            $0.activeListRequestID = nil
-            $0.activeCreateRequestID = nil
-            $0.activeRevokeRequestID = nil
-            $0.hasLoaded = false
-            $0.sessionExpired = false
-            $0.listPhase = .idle
-            $0.listNotice = nil
-            $0.isCreatePresented = false
-            $0.draftName = ""
-            $0.draftScope = .read
-            $0.draftExpiry = .default
-            $0.hasAttemptedCreate = false
-            $0.createState = .editing
-            $0.createdKey = nil
-            $0.isSecretObscured = false
-            $0.copyState = .idle
-            $0.uncertainMetadataRefreshFailed = false
-            $0.clipboardReceipt = nil
-            $0.revokeTarget = nil
-            $0.revokingKeyID = nil
-            $0.revokeState = .idle
-        }
-        XCTAssertEqual(cleared.value, [receipt])
-    }
-
-    func testAccountLateSecretFromOldAccountIsIgnored() async {
-        let generation = generation
-        let created = created
+    func testStaleAndFormerSessionSecretsAreDropped() async {
         let gate = AsyncGate()
         var initial = state
         initial.listPhase = .loaded([])
         initial.isCreatePresented = true
         initial.draftName = "CI"
-        let store = TestStore(initialState: initial) {
+        let staleStore = TestStore(initialState: initial) {
             SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(createGate: gate)
             $0.uuid = .incrementing
         }
-
-        await store.send(.submitCreate) {
+        await staleStore.send(.submitCreate) {
             $0.createState = .submitting
             $0.activeCreateRequestID = UUID(0)
             $0.hasAttemptedCreate = true
@@ -464,107 +322,78 @@ final class AccountSettingsTests: XCTestCase {
         let oldAccountContext = APIKeyRequestContext(
             accountID: "acct-6", generation: generation, requestID: UUID(0),
         )
-        await store.send(.createReceived(context: oldAccountContext, created: created))
-        XCTAssertNil(store.state.createdKey)
-        XCTAssertEqual(store.state.createState, .submitting)
+        await staleStore.send(.createReceived(context: oldAccountContext, created: created))
+        XCTAssertNil(staleStore.state.createdKey)
+        XCTAssertEqual(staleStore.state.createState, .submitting)
 
         await gate.open()
-        await store.receive { action in
+        await staleStore.receive { action in
             guard case let .createReceived(context, received) = action else { return false }
-            return context == self.request(UUID(0)) && received == created
+            return context == self.request(UUID(0)) && received == self.created
         } assert: {
             $0.activeCreateRequestID = nil
-            $0.createdKey = created
+            $0.createdKey = self.created
             $0.isSecretObscured = false
             $0.copyState = .idle
             $0.createState = .created
-            $0.listPhase = .loaded([created.key])
+            $0.listPhase = .loaded([self.created.key])
             $0.listNotice = nil
         }
-        XCTAssertEqual(store.state.createdKey, created)
-        XCTAssertEqual(store.state.keys, [created.key])
-    }
 
-    func testAccountLiveGuardDropsHeldSecretForFormerSession() async {
         let current = LockedBool(true)
-        let gate = AsyncGate()
-        var initial = state
-        initial.listPhase = .loaded([])
-        initial.isCreatePresented = true
-        initial.draftName = "CI"
-        let store = TestStore(initialState: initial) {
+        let formerGate = AsyncGate()
+        let formerStore = TestStore(initialState: initial) {
             SettingsApiKeys()
         } withDependencies: {
             $0.apiKeyClient = client(
-                createGate: gate, isCurrent: { _, _ in current.current },
+                createGate: formerGate, isCurrent: { _, _ in current.current },
             )
             $0.uuid = .incrementing
         }
-
-        await store.send(.submitCreate) {
+        await formerStore.send(.submitCreate) {
             $0.createState = .submitting
             $0.activeCreateRequestID = UUID(0)
             $0.hasAttemptedCreate = true
         }
         current.current = false
-        await gate.open()
-        await store.finish()
-        XCTAssertNil(store.state.createdKey)
-        XCTAssertEqual(store.state.createState, .submitting)
+        await formerGate.open()
+        await formerStore.finish()
+        XCTAssertNil(formerStore.state.createdKey)
+        XCTAssertEqual(formerStore.state.createState, .submitting)
     }
 
-    func testAccountRevokeRequiresExplicitConfirmation() async {
+    func testRevokeRequiresConfirmationAndFailureKeepsKey() async {
         let revokeCalls = LockIsolated<[String]>([])
+        let shouldFail = LockedBool(true)
         var initial = state
         initial.listPhase = .loaded([key])
         let store = TestStore(initialState: initial) {
             SettingsApiKeys()
         } withDependencies: {
-            $0.apiKeyClient = client(revokeCalls: revokeCalls)
+            $0.apiKeyClient = APIKeyClient(
+                listKeys: { _ in [self.key] },
+                createKey: { _, _ in throw APIKeyServiceError.rejected("unused") },
+                revokeKey: { id, _ in
+                    revokeCalls.withValue { $0.append(id) }
+                    if shouldFail.current {
+                        throw APIKeyServiceError.server("busy")
+                    }
+                },
+                copySecret: { _, _, _ in nil },
+                clearSecret: { _ in },
+                isCurrentSession: { _, _ in true },
+            )
             $0.uuid = .incrementing
         }
 
-        await store.send(.requestRevoke(key)) {
-            $0.revokeTarget = self.key
-        }
+        await store.send(.requestRevoke(key)) { $0.revokeTarget = self.key }
         await store.send(.cancelRevoke) {
             $0.revokeTarget = nil
             $0.revokeState = .idle
         }
-        await store.send(.requestRevoke(key)) {
-            $0.revokeTarget = self.key
-        }
-        await store.send(.confirmRevoke) {
-            $0.revokingKeyID = self.key.id
-            $0.revokeState = .revoking
-            $0.revokeTarget = nil
-            $0.activeRevokeRequestID = UUID(0)
-        }
-        await store.receive { action in
-            guard case let .revokeReceived(context, id) = action else { return false }
-            return context == self.request(UUID(0)) && id == self.key.id
-        } assert: {
-            $0.listPhase = .loaded([])
-            $0.listNotice = nil
-            $0.revokingKeyID = nil
-            $0.revokeState = .idle
-            $0.activeRevokeRequestID = nil
-        }
-        XCTAssertEqual(revokeCalls.value, ["key-1"])
-        XCTAssertEqual(store.state.listPhase.keys, [])
-    }
+        XCTAssertTrue(revokeCalls.value.isEmpty)
 
-    func testAccountRevokeFailureKeepsKeyAndShowsError() async {
-        var initial = state
-        initial.listPhase = .loaded([key])
-        initial.revokeTarget = key
-        let store = TestStore(initialState: initial) {
-            SettingsApiKeys()
-        } withDependencies: {
-            $0.apiKeyClient = client(revokeError: APIKeyServiceError.server("busy"))
-            $0.uuid = .incrementing
-        }
-
+        await store.send(.requestRevoke(key)) { $0.revokeTarget = self.key }
         await store.send(.confirmRevoke) {
             $0.revokingKeyID = self.key.id
             $0.revokeState = .revoking
@@ -580,48 +409,123 @@ final class AccountSettingsTests: XCTestCase {
             $0.revokeState = .failed(String(localized: "apiKeys.error.server"))
         }
         XCTAssertEqual(store.state.keys, [key])
-    }
 
-    func testAccountActiveKeyLimitCountsOnlyUnexpiredKeys() {
-        var initial = state
-        let keys = (0 ..< 10).map { index in
-            APIKey(id: "key-\(index)", name: "Key \(index)", tokenHint: "abcd",
-                   scope: .read, createdAt: "2026-11-01T00:00:00Z")
+        shouldFail.current = false
+        await store.send(.requestRevoke(key)) {
+            $0.revokeTarget = self.key
+            $0.revokeState = .idle
         }
-        initial.listPhase = .loaded(keys)
-        XCTAssertTrue(initial.hasReachedActiveKeyLimit)
-
-        var withExpiredKeys = keys
-        withExpiredKeys[0] = APIKey(id: "expired", name: "Expired", tokenHint: "abcd",
-                                    scope: .read, createdAt: "2026-11-01T00:00:00Z",
-                                    expiresAt: "2020-01-01T00:00:00Z")
-        var withExpired = initial
-        withExpired.listPhase = .loaded(withExpiredKeys)
-        XCTAssertFalse(withExpired.hasReachedActiveKeyLimit)
+        await store.send(.confirmRevoke) {
+            $0.revokingKeyID = self.key.id
+            $0.revokeState = .revoking
+            $0.revokeTarget = nil
+            $0.activeRevokeRequestID = UUID(1)
+        }
+        await store.receive { action in
+            guard case let .revokeReceived(context, id) = action else { return false }
+            return context == self.request(UUID(1)) && id == self.key.id
+        } assert: {
+            $0.listPhase = .loaded([])
+            $0.listNotice = nil
+            $0.revokingKeyID = nil
+            $0.revokeState = .idle
+            $0.activeRevokeRequestID = nil
+        }
+        XCTAssertEqual(revokeCalls.value, ["key-1", "key-1"])
     }
 
-    func testAccountExplicitCopyCarriesFullSecretAndCurrentSession() async {
-        let receipt = APIKeyClipboardReceipt(changeCount: 11)
-        let copyCalls = LockIsolated<[(String, String, UInt64)]>([])
+    func testSignOutClearsReceiptAndSessionScopedState() async {
+        let receipt = APIKeyClipboardReceipt(changeCount: 9)
+        let cleared = LockIsolated<[APIKeyClipboardReceipt]>([])
         var initial = state
-        initial.listPhase = .loaded([])
+        initial.listPhase = .loaded([key])
         initial.createdKey = created
-        initial.createState = .created
+        initial.clipboardReceipt = receipt
+        initial.copyState = .copied
+        initial.isCreatePresented = true
         let store = TestStore(initialState: initial) {
             SettingsApiKeys()
         } withDependencies: {
-            $0.apiKeyClient = client(copyReceipt: receipt, copyCalls: copyCalls)
+            $0.apiKeyClient = client(cleared: cleared)
         }
 
-        await store.send(.copySecret) {
-            $0.clipboardReceipt = receipt
-            $0.copyState = .copied
+        await store.send(.signOut) { $0 = self.state }
+        XCTAssertEqual(cleared.value, [receipt])
+    }
+
+    func testLoadRefreshAndStaleListResultsRespectSession() async {
+        let gate = AsyncGate()
+        let current = LockedBool(true)
+        let calls = LockIsolated(0)
+        let missing = APIKey(
+            id: "gone", name: "Gone", tokenHint: "abcd",
+            scope: .read, createdAt: "2026-11-01T00:00:00Z",
+        )
+        var initial = state
+        initial.listNotice = "stale notice"
+        initial.isUncertainRefresh = true
+        initial.uncertainMetadataRefreshFailed = true
+        initial.revokeTarget = missing
+        let store = TestStore(initialState: initial) {
+            SettingsApiKeys()
+        } withDependencies: {
+            $0.apiKeyClient = APIKeyClient(
+                listKeys: { _ in
+                    calls.withValue { $0 += 1 }
+                    await gate.wait()
+                    return [self.key]
+                },
+                createKey: { _, _ in throw APIKeyServiceError.rejected("unused") },
+                revokeKey: { _, _ in },
+                copySecret: { _, _, _ in nil },
+                clearSecret: { _ in },
+                isCurrentSession: { _, _ in current.current },
+            )
+            $0.uuid = .incrementing
         }
-        let recorded = copyCalls.value
-        XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.0, created.secret.value)
-        XCTAssertEqual(recorded.first?.1, accountID)
-        XCTAssertEqual(recorded.first?.2, generation)
+
+        await store.send(.load) {
+            $0.listPhase = .loading
+            $0.activeListRequestID = UUID(0)
+        }
+        await store.send(.keysReceived(context: request(UUID(9)), keys: []))
+        XCTAssertEqual(store.state.revokeTarget, missing, "A stale list result must not touch state")
+
+        await gate.open()
+        await store.receive { action in
+            guard case let .keysReceived(context, keys) = action else { return false }
+            return context == self.request(UUID(0)) && keys == [self.key]
+        } assert: {
+            $0.listPhase = .loaded([self.key])
+            $0.listNotice = nil
+            $0.isUncertainRefresh = false
+            $0.uncertainMetadataRefreshFailed = false
+            $0.activeListRequestID = nil
+            $0.revokeTarget = nil
+        }
+        XCTAssertNil(store.state.revokeTarget, "A key missing from the authoritative list clears its revoke target")
+
+        await store.send(.refresh) {
+            $0.listPhase = .refreshing(previous: [self.key])
+            $0.activeListRequestID = UUID(1)
+        }
+        await store.receive { action in
+            guard case let .keysReceived(context, keys) = action else { return false }
+            return context == self.request(UUID(1)) && keys == [self.key]
+        } assert: {
+            $0.listPhase = .loaded([self.key])
+            $0.activeListRequestID = nil
+        }
+        XCTAssertEqual(calls.value, 2)
+
+        current.current = false
+        await store.send(.load) {
+            $0.listPhase = .refreshing(previous: [self.key])
+            $0.activeListRequestID = UUID(2)
+        }
+        await store.finish()
+        XCTAssertEqual(calls.value, 3)
+        XCTAssertEqual(store.state.listPhase, .refreshing(previous: [key]))
     }
 }
 

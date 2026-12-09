@@ -2,7 +2,7 @@
 import XCTest
 
 final class LoginServerStoreTests: XCTestCase {
-    func testReleaseWithoutDefaultBackendWaitsForUserServer() {
+    func testInitialBaseURLUsesValidRememberedServerAndNeverBlocksOnInvalidDrafts() {
         XCTAssertNil(CalCoRuntimeConfiguration.initialBaseURL(
             environmentOverride: nil,
             configured: "",
@@ -18,21 +18,7 @@ final class LoginServerStoreTests: XCTestCase {
             from: "http://my-server.example.org",
             environment: .release,
         ))
-    }
 
-    func testPreferenceSurvivesStoreRecreationIncludingEmptyAndUnfinishedInput() throws {
-        let suite = "LoginServerStoreTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertNil(LoginServerStore(defaults: defaults).load())
-        for entered in ["  example.org/path/ ", "", "https://"] {
-            LoginServerStore(defaults: defaults).save(entered)
-            let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
-            XCTAssertEqual(LoginServerStore(defaults: reopened).load(), entered)
-        }
-    }
-
-    func testStartupPrefersRememberedServerWithoutFallingBackForInvalidDrafts() {
         let saved = "https://old.example.org"
         for entered in ["", "https://"] {
             XCTAssertNil(CalCoRuntimeConfiguration.initialBaseURL(
@@ -41,7 +27,7 @@ final class LoginServerStoreTests: XCTestCase {
                 environmentOverride: nil,
                 configured: saved,
                 environment: .test,
-            ))
+            ), "An unfinished remembered server must not fall back to the saved one")
         }
         XCTAssertEqual(CalCoRuntimeConfiguration.initialBaseURL(
             savedServer: saved,
@@ -57,5 +43,17 @@ final class LoginServerStoreTests: XCTestCase {
             configured: saved,
             environment: .test,
         )?.absoluteString, "http://127.0.0.1:3002")
+    }
+
+    func testPreferenceSurvivesStoreRecreationIncludingEmptyAndUnfinishedInput() throws {
+        let suite = "LoginServerStoreTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertNil(LoginServerStore(defaults: defaults).load())
+        for entered in ["  example.org/path/ ", "", "https://"] {
+            LoginServerStore(defaults: defaults).save(entered)
+            let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
+            XCTAssertEqual(LoginServerStore(defaults: reopened).load(), entered)
+        }
     }
 }

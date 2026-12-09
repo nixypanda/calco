@@ -69,7 +69,8 @@ final class BarcodeScanTests: XCTestCase {
         await store.finish()
     }
 
-    func testScanStopsOnCancelDisappearanceAndBackgroundWithoutLookingUp() async {
+    func testScanStopsAndMalformedInputNeverLooksUp() async {
+        let code = code
         for action: BarcodeScan.Action in [.cancelScan, .disappeared, .backgrounded, .contextChanged] {
             let store = TestStore(initialState: BarcodeScan.State(barcodeInput: code, sessionGeneration: 7)) {
                 BarcodeScan()
@@ -77,7 +78,6 @@ final class BarcodeScanTests: XCTestCase {
                 $0.uuid = .incrementing
                 $0.barcodeCameraClient = BarcodeCameraClient { .ready }
             }
-            let code = code
             await store.send(.scanTapped) {
                 $0 = .init(barcodeInput: code, camera: .preparing(sessionID: UUID(0)), sessionGeneration: 7)
             }
@@ -87,6 +87,21 @@ final class BarcodeScanTests: XCTestCase {
             await store.send(action) { $0 = .init(barcodeInput: code, sessionGeneration: 7) }
             await store.send(.detected(code, sessionID: UUID(0)))
             await store.send(.cameraFailed(.couldNotStart, sessionID: UUID(0)))
+        }
+
+        let malformed = TestStore(initialState: BarcodeScan.State(
+            barcodeInput: code, camera: .active(sessionID: UUID(0)), sessionGeneration: 7,
+        )) {
+            BarcodeScan()
+        }
+        await malformed.send(.detected("012x345", sessionID: UUID(0))) {
+            $0 = .init(barcodeInput: code, lookup: .invalid(.invalidCharacters), sessionGeneration: 7)
+        }
+        await malformed.send(.barcodeChanged("a٠012")) {
+            $0 = .init(barcodeInput: "012", sessionGeneration: 7)
+        }
+        await malformed.send(.lookupSubmitted) {
+            $0 = .init(barcodeInput: "012", lookup: .invalid(.invalidLength), sessionGeneration: 7)
         }
     }
 
@@ -128,24 +143,6 @@ final class BarcodeScanTests: XCTestCase {
         }
         await store.receive(\.delegate, .sessionExpired(reason: .expired, generation: 7))
         XCTAssertEqual(calls.value, 2)
-    }
-
-    func testMalformedDetectionDoesNotSanitizeIntoALookup() async {
-        let store = TestStore(initialState: BarcodeScan.State(
-            barcodeInput: code, camera: .active(sessionID: UUID(0)), sessionGeneration: 7,
-        )) {
-            BarcodeScan()
-        }
-        let code = code
-        await store.send(.detected("012x345", sessionID: UUID(0))) {
-            $0 = .init(barcodeInput: code, lookup: .invalid(.invalidCharacters), sessionGeneration: 7)
-        }
-        await store.send(.barcodeChanged("a٠012")) {
-            $0 = .init(barcodeInput: "012", sessionGeneration: 7)
-        }
-        await store.send(.lookupSubmitted) {
-            $0 = .init(barcodeInput: "012", lookup: .invalid(.invalidLength), sessionGeneration: 7)
-        }
     }
 }
 

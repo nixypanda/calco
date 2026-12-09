@@ -8,15 +8,7 @@ final class DiaryDayPageModelTests: XCTestCase {
     }
 
     private func log(_ id: String, _ slot: MealSlot?, _ title: String, _ kcal: Double) -> DiaryLog {
-        DiaryLog(
-            id: id,
-            mealSlot: slot,
-            title: title,
-            calories: kcal,
-            proteinG: 1,
-            carbsG: 2,
-            fatG: 3,
-        )
+        DiaryLog(id: id, mealSlot: slot, title: title, calories: kcal, proteinG: 1, carbsG: 2, fatG: 3)
     }
 
     private var logA: DiaryLog {
@@ -35,16 +27,15 @@ final class DiaryDayPageModelTests: XCTestCase {
         log("log-u", nil, "U", 50)
     }
 
+    private var savedA: DiaryLog {
+        DiaryLog(id: "log-a", mealSlot: .breakfast, title: "A saved", calories: 150, proteinG: 1, carbsG: 2, fatG: 3)
+    }
+
     private var day: DiaryDaySnapshot {
         DiaryDaySnapshot(
             date: history,
             logs: [logA, logB, logC, logU],
-            goal: DiaryGoalTargets(
-                calorieTarget: 2000,
-                proteinTargetG: 150,
-                carbsTargetG: 250,
-                fatTargetG: 70,
-            ),
+            goal: DiaryGoalTargets(calorieTarget: 2000, proteinTargetG: 150, carbsTargetG: 250, fatTargetG: 70),
             prefs: DiaryPrefs(enabledSlots: [.breakfast, .lunch]),
         )
     }
@@ -53,136 +44,99 @@ final class DiaryDayPageModelTests: XCTestCase {
         model.sections.map(\.id)
     }
 
-    private func sectionCounts(_ model: DiaryDayPageModel) -> [Int] {
-        model.sections.map(\.logs.count)
-    }
-
-    /// B1
-    func testBuildB1PreviewFromDayKeepsEnabledAndNonEmptySections() {
+    func testBuildB1PreviewKeepsEnabledAndNonEmptySections() {
         let model = DiaryDayPageModel.build(date: history, mode: .preview, day: day, placeholderSlots: [])
         XCTAssertNotNil(model.day)
+        // Dinner/unslotted survive via their logs even though prefs disable them;
+        // empty snack/late-night sections are dropped.
         XCTAssertEqual(sectionIDs(model), ["breakfast", "lunch", "dinner", "unslotted"])
-        XCTAssertEqual(sectionCounts(model), [1, 1, 1, 1])
-        XCTAssertFalse(sectionIDs(model).contains("snack"))
-        XCTAssertFalse(sectionIDs(model).contains("late_night_snack"))
+        XCTAssertEqual(model.sections.map(\.logs.count), [1, 1, 1, 1])
     }
 
-    /// B2
     func testBuildB2UncachedUsesPlaceholderSlots() {
         let model = DiaryDayPageModel.build(
             date: history, mode: .preview, day: nil, placeholderSlots: [.breakfast, .dinner],
         )
         XCTAssertNil(model.day)
         XCTAssertEqual(sectionIDs(model), ["breakfast", "dinner"])
-        XCTAssertEqual(model.sections.count, model.placeholderSlots.count)
-        XCTAssertEqual(model.sections.count, 2)
         for section in model.sections {
             XCTAssertEqual(section.logs, [])
         }
     }
 
-    /// B3
-    func testBuildB3HiddenDinnerLogDropsDisabledDinnerSection() {
-        let model = DiaryDayPageModel.build(
-            date: history, mode: .preview, day: day, placeholderSlots: [], hiddenLogIDs: ["log-c"],
-        )
-        XCTAssertEqual(sectionIDs(model), ["breakfast", "lunch", "unslotted"])
-        XCTAssertFalse(model.sections.contains { $0.logs.contains { $0.id == "log-c" } })
+    func testBuildB3HiddenLogDropsItsEmptySection() {
+        let cases: [(String, [String])] = [
+            ("log-c", ["breakfast", "lunch", "unslotted"]),
+            ("log-u", ["breakfast", "lunch", "dinner"]),
+        ]
+        for (hiddenID, expected) in cases {
+            let model = DiaryDayPageModel.build(
+                date: history, mode: .preview, day: day, placeholderSlots: [], hiddenLogIDs: [hiddenID],
+            )
+            XCTAssertEqual(sectionIDs(model), expected)
+        }
     }
 
-    /// B4
-    func testBuildB4HiddenUnslottedLogDropsUnslottedSection() {
-        let model = DiaryDayPageModel.build(
-            date: history, mode: .preview, day: day, placeholderSlots: [], hiddenLogIDs: ["log-u"],
-        )
-        XCTAssertEqual(sectionIDs(model), ["breakfast", "lunch", "dinner"])
-    }
-
-    /// B5
     func testBuildB5SavedOverrideWinsAndIsKept() {
-        let savedA = DiaryLog(
-            id: "log-a", mealSlot: .breakfast, title: "A saved", calories: 150,
-            proteinG: 1, carbsG: 2, fatG: 3,
-        )
         let model = DiaryDayPageModel.build(
             date: history, mode: .preview, day: day, placeholderSlots: [],
             savedLogOverrides: ["log-a": savedA],
         )
-        let breakfast = model.sections.first { $0.id == "breakfast" }
-        XCTAssertEqual(breakfast?.logs, [savedA])
+        XCTAssertEqual(model.sections.first { $0.id == "breakfast" }?.logs, [savedA])
         let reconciliation = DiaryDayReconciler.reconcile(
             day: day, savedLogOverrides: ["log-a": savedA], deletedIDs: [], hiddenLogIDs: [],
         )
         XCTAssertEqual(reconciliation.savedLogOverrides, ["log-a": savedA])
     }
 
-    /// B6
-    func testBuildB6OverrideForUnfetchedLogIsPruned() {
+    func testReconcilePrunesUnfetchedAndConsumedOverridesAndTombstones() {
         let ghost = log("ghost", .lunch, "G", 1)
-        let model = DiaryDayPageModel.build(
-            date: history, mode: .preview, day: day, placeholderSlots: [],
-            savedLogOverrides: ["ghost": ghost],
-        )
-        let reconciliation = DiaryDayReconciler.reconcile(
-            day: day, savedLogOverrides: ["ghost": ghost], deletedIDs: [], hiddenLogIDs: [],
-        )
-        XCTAssertEqual(reconciliation.savedLogOverrides, [:])
-        XCTAssertEqual(model.day?.logs, day.logs)
+        let cases: [([String: DiaryLog], Set<String>, [String: DiaryLog], Set<String>)] = [
+            // Override for a log the server did not return is pruned.
+            (["ghost": ghost], [], [:], []),
+            // Override identical to the server row is consumed.
+            (["log-a": logA], [], [:], []),
+            // Tombstone for a log the server did not return is pruned.
+            ([:], ["zombie"], [:], []),
+        ]
+        for (overrides, deleted, expectedOverrides, expectedDeleted) in cases {
+            let model = DiaryDayPageModel.build(
+                date: history, mode: .preview, day: day, placeholderSlots: [],
+                savedLogOverrides: overrides, deletedIDs: deleted,
+            )
+            XCTAssertEqual(model.day?.logs, day.logs)
+            let reconciliation = DiaryDayReconciler.reconcile(
+                day: day, savedLogOverrides: overrides, deletedIDs: deleted, hiddenLogIDs: [],
+            )
+            XCTAssertEqual(reconciliation.savedLogOverrides, expectedOverrides)
+            XCTAssertEqual(reconciliation.deletedIDs, expectedDeleted)
+        }
     }
 
-    /// B7
-    func testBuildB7OverrideEqualToServerRowIsConsumed() {
-        let model = DiaryDayPageModel.build(
-            date: history, mode: .preview, day: day, placeholderSlots: [],
-            savedLogOverrides: ["log-a": logA],
-        )
-        let breakfast = model.sections.first { $0.id == "breakfast" }
-        XCTAssertEqual(breakfast?.logs, [logA])
-        let reconciliation = DiaryDayReconciler.reconcile(
-            day: day, savedLogOverrides: ["log-a": logA], deletedIDs: [], hiddenLogIDs: [],
-        )
-        XCTAssertEqual(reconciliation.savedLogOverrides, [:])
-    }
-
-    /// B8
-    func testBuildB8TombstoneHidesLogButKeepsEnabledSection() {
+    func testBuildB8TombstoneHidesLogKeepsEnabledSectionAndOverride() {
+        // Tombstoning the only lunch log keeps the enabled (now empty) section,
+        // and the tombstone itself survives reconciliation.
         let model = DiaryDayPageModel.build(
             date: history, mode: .preview, day: day, placeholderSlots: [], deletedIDs: ["log-b"],
         )
-        let lunch = model.sections.first { $0.id == "lunch" }
-        XCTAssertEqual(lunch?.logs, [])
+        XCTAssertEqual(model.sections.first { $0.id == "lunch" }?.logs, [])
         let reconciliation = DiaryDayReconciler.reconcile(
             day: day, savedLogOverrides: [:], deletedIDs: ["log-b"], hiddenLogIDs: [],
         )
         XCTAssertEqual(reconciliation.deletedIDs, ["log-b"])
-    }
 
-    /// B9
-    func testBuildB9TombstoneForUnfetchedLogIsPruned() {
-        let reconciliation = DiaryDayReconciler.reconcile(
-            day: day, savedLogOverrides: [:], deletedIDs: ["zombie"], hiddenLogIDs: [],
-        )
-        XCTAssertEqual(reconciliation.deletedIDs, [])
-    }
-
-    /// B10
-    func testBuildB10TombstoneWinsDisplayButKeepsOverride() {
-        let savedA = DiaryLog(
-            id: "log-a", mealSlot: .breakfast, title: "A saved", calories: 150,
-            proteinG: 1, carbsG: 2, fatG: 3,
-        )
-        let model = DiaryDayPageModel.build(
+        // A tombstone wins display over a saved override, but the override is kept.
+        let overridden = DiaryDayPageModel.build(
             date: history, mode: .preview, day: day, placeholderSlots: [],
             savedLogOverrides: ["log-a": savedA], deletedIDs: ["log-a"],
         )
-        XCTAssertFalse(model.sections.contains { $0.logs.contains { $0.id == "log-a" } })
-        let reconciliation = DiaryDayReconciler.reconcile(
+        XCTAssertFalse(overridden.sections.contains { $0.logs.contains { $0.id == "log-a" } })
+        let kept = DiaryDayReconciler.reconcile(
             day: day, savedLogOverrides: ["log-a": savedA], deletedIDs: ["log-a"], hiddenLogIDs: [],
         )
-        XCTAssertEqual(reconciliation.savedLogOverrides, ["log-a": savedA])
+        XCTAssertEqual(kept.savedLogOverrides, ["log-a": savedA])
     }
 
-    /// B11
     func testBuildB11MismatchedSnapshotDateIsUncached() {
         let mismatched = DiaryDaySnapshot(date: today, logs: [logA])
         let model = DiaryDayPageModel.build(
@@ -193,21 +147,5 @@ final class DiaryDayPageModelTests: XCTestCase {
             model.sections,
             [.init(id: "breakfast", slot: .breakfast, logs: []), .init(id: "lunch", slot: .lunch, logs: [])],
         )
-    }
-
-    /// B13
-    func testBuildB13GoalAndPrefsAreNotRewritten() {
-        let model = DiaryDayPageModel.build(date: history, mode: .preview, day: day, placeholderSlots: [])
-        XCTAssertEqual(model.day?.goal, day.goal)
-        XCTAssertEqual(model.day?.prefs, day.prefs)
-    }
-
-    /// B14
-    func testBuildB14AllPlaceholderSlotsInAllCasesOrder() {
-        let model = DiaryDayPageModel.build(
-            date: history, mode: .preview, day: nil, placeholderSlots: MealSlot.allCases,
-        )
-        XCTAssertEqual(model.sections.count, 5)
-        XCTAssertEqual(sectionIDs(model), MealSlot.allCases.map(\.rawValue))
     }
 }

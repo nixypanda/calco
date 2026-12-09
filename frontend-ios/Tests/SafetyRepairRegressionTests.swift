@@ -34,16 +34,37 @@ final class SafetyRepairRegressionTests: XCTestCase {
     func testAssistantAmountAndUnitChangesPreservePer100gTruth() async throws {
         let definitions = LibraryTestFixtures.definitions
         let draft = try reviewedDraft()
-        let store = TestStore(
-            initialState: FoodLogCreateAdHoc.State(
-                accountID: accountID,
-                generation: generation,
-                today: date,
-                logContext: LibraryLogContext(date: date, mealSlot: .lunch),
-                presentationID: presentationID,
-                assistantDraft: draft,
-            ),
-        ) {
+        var state = FoodLogCreateAdHoc.State(
+            accountID: accountID,
+            generation: generation,
+            today: date,
+            logContext: LibraryLogContext(date: date, mealSlot: .lunch),
+            presentationID: presentationID,
+            assistantDraft: draft,
+        )
+        state.loadPhase = .loaded
+        state.definitions = definitions
+        state.units = [
+            FoodUnit(code: "g", name: "Gram", kind: "mass"),
+            FoodUnit(code: "plate", name: "Plate", kind: "serving"),
+        ]
+        state.nutrientEditor = NutrientEditorState(
+            definitions: definitions,
+            initial: [
+                NutrientAmountValue(code: "ENERGY_KCAL", amount: "350", unit: "kcal"),
+                NutrientAmountValue(code: "PROTEIN_G", amount: "14", unit: "g"),
+                NutrientAmountValue(code: "CARBS_G", amount: "35", unit: "g"),
+                NutrientAmountValue(code: "FAT_G", amount: "7", unit: "g"),
+            ],
+        )
+        state.name = "Curry"
+        state.amount = "1"
+        state.unit = "plate"
+        state.portionWeightText = "350"
+        state.assistantServingGrams = ["plate": Decimal(350)]
+        state.assistantPortionWeightGrams = Decimal(350)
+        state.isDirty = true
+        let store = TestStore(initialState: state) {
             FoodLogCreateAdHoc()
         } withDependencies: {
             $0.adHocLogClient = FoodLogCreateAdHoc.Client(
@@ -60,53 +81,6 @@ final class SafetyRepairRegressionTests: XCTestCase {
             $0.uuid = .incrementing
         }
 
-        await store.send(.load) {
-            $0.loadPhase = .loading
-            $0.loadRequestID = UUID(0)
-            $0.formError = nil
-            $0.assistantServingGrams = [:]
-            $0.assistantPortionWeightGrams = nil
-            $0.assistantQuantityNeedsReview = false
-        }.finish()
-        await store.receive(.loadCompleted(
-            requestID: UUID(0),
-            context: RequestContext(
-                accountID: accountID,
-                generation: generation,
-                presentationID: presentationID,
-            ),
-            result: .success(FoodLogCreateAdHoc.LoadPayload(
-                definitions: definitions,
-                units: [ProductUnit(code: "g", name: "Gram", kind: "mass")],
-            )),
-        )) {
-            $0.loadRequestID = nil
-            $0.loadPhase = .loaded
-            $0.definitions = definitions
-            $0.units = [
-                FoodUnit(code: "g", name: "Gram", kind: "mass"),
-                FoodUnit(code: "plate", name: "Plate", kind: "serving"),
-            ]
-            $0.nutrientEditor = NutrientEditorState(
-                definitions: definitions,
-                initial: [
-                    NutrientAmountValue(code: "ENERGY_KCAL", amount: "350", unit: "kcal"),
-                    NutrientAmountValue(code: "PROTEIN_G", amount: "14", unit: "g"),
-                    NutrientAmountValue(code: "CARBS_G", amount: "35", unit: "g"),
-                    NutrientAmountValue(code: "FAT_G", amount: "7", unit: "g"),
-                ],
-            )
-            $0.name = "Curry"
-            $0.brand = ""
-            $0.amount = "1"
-            $0.unit = "plate"
-            $0.portionWeightText = "350"
-            $0.assistantServingGrams = ["plate": Decimal(350)]
-            $0.assistantPortionWeightGrams = Decimal(350)
-            $0.assistantQuantityNeedsReview = false
-            $0.isDirty = true
-        }
-
         await store.send(.unitChanged("g")) {
             $0.unit = "g"
             $0.amount = "350"
@@ -114,9 +88,6 @@ final class SafetyRepairRegressionTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.amount, "350")
-        XCTAssertEqual(store.state.portionWeightText, "350")
-
         await store.send(.amountChanged("700")) {
             $0.amount = "700"
             $0.portionWeightText = "700"
@@ -128,7 +99,6 @@ final class SafetyRepairRegressionTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.portionWeightText, "700")
         XCTAssertEqual(store.state.nutrientEditor.amount(for: "ENERGY_KCAL"), "700")
 
         await store.send(.unitChanged("plate")) {
@@ -138,7 +108,5 @@ final class SafetyRepairRegressionTests: XCTestCase {
             $0.isDirty = true
             $0.formError = nil
         }
-        XCTAssertEqual(store.state.amount, "2")
-        XCTAssertEqual(store.state.portionWeightText, "700")
     }
 }

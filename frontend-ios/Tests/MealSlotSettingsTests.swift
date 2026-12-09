@@ -4,12 +4,9 @@ import XCTest
 
 @MainActor
 final class MealSlotSettingsTests: XCTestCase {
-    private let today = LocalDiaryDate(year: 2026, month: 11, day: 24)
-    private let nextDay = LocalDiaryDate(year: 2026, month: 11, day: 25)
     private let generation = UInt64(42)
     private let accountID = "user-1"
     private let settingsID = UUID(uuidString: "33333333-3333-3333-3333-333333333333")!
-    private let locale = Locale(identifier: "en_US_POSIX")
 
     private var context: DiarySettings.RequestContext {
         DiarySettings.RequestContext(
@@ -35,16 +32,6 @@ final class MealSlotSettingsTests: XCTestCase {
 
     private func makeStore(
         state: MealSlotSettings.State,
-        fetchGoal: @escaping @Sendable (DiarySettings.RequestContext, LocalDiaryDate) async throws
-            -> GoalSnapshot = { _, _ in
-                XCTFail("unexpected fetchGoal")
-                throw DiarySettingsServiceError.unknown
-            },
-        saveGoal: @escaping @Sendable (DiarySettings.RequestContext, SaveGoalRequest) async throws
-            -> GoalSnapshot = { _, _ in
-                XCTFail("unexpected saveGoal")
-                throw DiarySettingsServiceError.unknown
-            },
         fetchPreferences: @escaping @Sendable (DiarySettings.RequestContext) async throws -> DiaryPreferences = { _ in
             XCTFail("unexpected fetchPreferences")
             throw DiarySettingsServiceError.unknown
@@ -59,40 +46,75 @@ final class MealSlotSettingsTests: XCTestCase {
             MealSlotSettings()
         } withDependencies: {
             $0.diarySettingsClient = DiarySettings.Client(
-                fetchGoal: fetchGoal,
-                saveGoal: saveGoal,
+                fetchGoal: { _, _ in
+                    XCTFail("unexpected fetchGoal")
+                    throw DiarySettingsServiceError.unknown
+                },
+                saveGoal: { _, _ in
+                    XCTFail("unexpected saveGoal")
+                    throw DiarySettingsServiceError.unknown
+                },
                 fetchPreferences: fetchPreferences,
                 updatePreferences: updatePreferences,
             )
         }
     }
 
-    func testTaskLoadsOnlyPreferencesOnce() async {
+    func testTaskLoadsOnceAndIgnoresStaleLoadAndSaveContexts() async {
         let prefs = DiaryPreferences(enabledSlots: allSlots())
-        let calls = LockIsolated(0)
+        let selected = allSlots().subtracting([.snack])
+        let authoritative = DiaryPreferences(enabledSlots: selected)
+        let loadCalls = LockIsolated(0)
+        let loadGate = Gate()
+        let saveGate = Gate()
         let store = makeStore(state: initialState(), fetchPreferences: { _ in
-            calls.withValue { $0 += 1 }
+            loadCalls.withValue { $0 += 1 }
+            await loadGate.wait()
             return prefs
+        }, updatePreferences: { _, _ in
+            await saveGate.wait()
+            return authoritative
         })
+
         await store.send(.task)
         await store.receive(.load) {
             $0.prefsLoadToken = 2
             $0.prefsPhase = .loading
         }
+        await store.send(.task)
+        XCTAssertEqual(loadCalls.value, 1)
+
+        let stale = [
+            DiarySettings.RequestContext(accountID: "foreign", generation: generation, settingsID: settingsID),
+            DiarySettings.RequestContext(accountID: accountID, generation: generation + 1, settingsID: settingsID),
+            DiarySettings.RequestContext(accountID: accountID, generation: generation, settingsID: UUID(99)),
+        ]
+        for foreign in stale {
+            await store.send(.prefsReceived(context: foreign, token: 2, result: .failure(.unauthorized)))
+            await store.send(.prefsReceived(context: foreign, token: 2, result: .success(authoritative)))
+        }
+        await store.send(.prefsReceived(context: context, token: 1, result: .success(authoritative)))
+        await loadGate.release()
         await store.receive(.prefsReceived(context: context, token: 2, result: .success(prefs))) {
             $0.prefsPhase = .loaded(prefs)
-            $0.selectedSlots = self.allSlots()
+            $0.selectedSlots = prefs.enabledSlots
         }
-        await store.send(.task)
-        XCTAssertEqual(calls.value, 1)
-        await store.send(.load) {
-            $0.prefsLoadToken = 3
-            $0.prefsPhase = .loading
+
+        await store.send(.toggleSlot(.snack, false)) { $0.selectedSlots = selected }
+        await store.send(.savePreferences) { $0.prefsSave = .saving }
+        for foreign in stale {
+            await store.send(.prefsSaveReceived(context: foreign, token: 2, result: .failure(.unauthorized)))
+            await store.send(.prefsSaveReceived(context: foreign, token: 2, result: .success(prefs)))
         }
-        await store.receive(.prefsReceived(context: context, token: 3, result: .success(prefs))) {
-            $0.prefsPhase = .loaded(prefs)
+        await store.send(.prefsSaveReceived(context: context, token: 1, result: .failure(.unauthorized)))
+        await saveGate.release()
+        await store.receive(.prefsSaveReceived(context: context, token: 2, result: .success(authoritative))) {
+            $0.prefsPhase = .loaded(authoritative)
+            $0.prefsSave = .savedPendingDelivery
         }
-        XCTAssertEqual(calls.value, 2)
+        await store.receive(.delegate(.preferencesSaved(
+            settingsID: settingsID, generation: generation, prefs: CalCoStoreMapping.diaryPrefs(from: authoritative),
+        )))
     }
 
     func testUnauthorizedSaveExpiresOnlySlotsOnce() async {
@@ -116,57 +138,11 @@ final class MealSlotSettingsTests: XCTestCase {
         await store.send(.prefsSaveReceived(context: context, token: 1, result: .failure(.unauthorized)))
     }
 
-    func testStaleLoadAndSaveContextsCannotReplaceCurrentSlots() async {
-        let prefs = DiaryPreferences(enabledSlots: allSlots())
-        let selected = prefs.enabledSlots.subtracting([.snack])
-        let authoritative = DiaryPreferences(enabledSlots: selected)
-        let loadGate = Gate()
-        let saveGate = Gate()
-        let store = makeStore(state: initialState(), fetchPreferences: { _ in
-            await loadGate.wait()
-            return prefs
-        }, updatePreferences: { _, _ in
-            await saveGate.wait()
-            return authoritative
-        })
-        await store.send(.task)
-        await store.receive(.load) {
-            $0.prefsLoadToken = 2
-            $0.prefsPhase = .loading
-        }
-        let stale = [
-            DiarySettings.RequestContext(accountID: "foreign", generation: generation, settingsID: settingsID),
-            DiarySettings.RequestContext(accountID: accountID, generation: generation + 1, settingsID: settingsID),
-            DiarySettings.RequestContext(accountID: accountID, generation: generation, settingsID: UUID(99)),
-        ]
-        for foreign in stale {
-            await store.send(.prefsReceived(context: foreign, token: 2, result: .failure(.unauthorized)))
-            await store.send(.prefsReceived(context: foreign, token: 2, result: .success(authoritative)))
-        }
-        await store.send(.prefsReceived(context: context, token: 1, result: .success(authoritative)))
-        await loadGate.release()
-        await store.receive(.prefsReceived(context: context, token: 2, result: .success(prefs))) {
-            $0.prefsPhase = .loaded(prefs)
-            $0.selectedSlots = prefs.enabledSlots
-        }
-        await store.send(.toggleSlot(.snack, false)) { $0.selectedSlots = selected }
-        await store.send(.savePreferences) { $0.prefsSave = .saving }
-        for foreign in stale {
-            await store.send(.prefsSaveReceived(context: foreign, token: 2, result: .failure(.unauthorized)))
-            await store.send(.prefsSaveReceived(context: foreign, token: 2, result: .success(prefs)))
-        }
-        await store.send(.prefsSaveReceived(context: context, token: 1, result: .failure(.unauthorized)))
-        await saveGate.release()
-        await store.receive(.prefsSaveReceived(context: context, token: 2, result: .success(authoritative))) {
-            $0.prefsPhase = .loaded(authoritative)
-            $0.prefsSave = .savedPendingDelivery
-        }
-        await store.receive(.delegate(.preferencesSaved(
-            settingsID: settingsID, generation: generation, prefs: CalCoStoreMapping.diaryPrefs(from: authoritative),
-        )))
-    }
+    func testSaveValidatesSelectionAndDelegatesAuthoritativePrefs() async {
+        let closeStore = makeStore(state: initialState())
+        await closeStore.send(.closeTapped)
+        await closeStore.receive(.delegate(.close(settingsID: settingsID)))
 
-    func testPreferencesSaveDelegatesAuthoritativePrefs() async {
         let original = DiaryPreferences(enabledSlots: allSlots())
         let selected = allSlots().subtracting([.snack])
         let authoritative = DiaryPreferences(enabledSlots: selected)
@@ -184,9 +160,7 @@ final class MealSlotSettingsTests: XCTestCase {
         )
         XCTAssertTrue(store.state.canSavePreferences)
 
-        await store.send(.savePreferences) {
-            $0.prefsSave = .saving
-        }
+        await store.send(.savePreferences) { $0.prefsSave = .saving }
         await captured.wait()
         let savedPrefs = await captured.snapshot()
         XCTAssertEqual(savedPrefs, DiaryPreferences(enabledSlots: selected))
@@ -209,61 +183,57 @@ final class MealSlotSettingsTests: XCTestCase {
         await store.send(.load)
         await store.send(.retryPreferences)
         await store.send(.toggleSlot(.breakfast, false))
-    }
 
-    func testEmptySlotSelectionCannotBeSaved() async {
-        let original = DiaryPreferences(enabledSlots: allSlots())
-        var state = initialState()
-        state.prefsPhase = .loaded(original)
-        state.selectedSlots = []
-        let store = makeStore(state: state)
-
-        await store.send(.savePreferences) {
+        var empty = initialState()
+        empty.prefsPhase = .loaded(original)
+        empty.selectedSlots = []
+        let emptyStore = makeStore(state: empty)
+        await emptyStore.send(.savePreferences) {
             $0.prefsSave = .failed(String(localized: "settings.slots.error.empty"))
         }
         XCTAssertEqual(
-            store.state.prefsSave.errorMessage,
+            emptyStore.state.prefsSave.errorMessage,
             String(localized: "settings.slots.error.empty"),
         )
     }
 
-    func testStaleOwnerContextCannotApplyPreferencesSave() async throws {
+    func testAmbiguousSaveReconcileMismatchKeepsDraftAndReportsReconciled() async {
         let original = DiaryPreferences(enabledSlots: allSlots())
         let selected = allSlots().subtracting([.snack])
-        let authoritative = DiaryPreferences(enabledSlots: selected)
-        let foreign = try DiarySettings.RequestContext(
-            accountID: accountID,
-            generation: generation,
-            settingsID: XCTUnwrap(UUID(uuidString: "66666666-6666-6666-6666-666666666666")),
+        let requested = DiaryPreferences(enabledSlots: selected)
+        let conflicting = DiaryPreferences(enabledSlots: [.breakfast, .lunch])
+        var initial = initialState()
+        initial.prefsPhase = .loaded(original)
+        initial.selectedSlots = selected
+        let pending = MealSlotSettings.PreferencesReconciliation(
+            context: context,
+            requested: requested,
+            previous: original,
         )
-        let foreignPrefs = DiaryPreferences(enabledSlots: [.breakfast])
-        var state = initialState()
-        state.prefsPhase = .loaded(original)
-        state.selectedSlots = selected
-
-        let gate = Gate()
-        let store = makeStore(state: state, updatePreferences: { _, _ in
-            await gate.wait()
-            return authoritative
-        })
-        await store.send(.savePreferences) {
-            $0.prefsSave = .saving
+        let outcomes: [(DiaryPreferences, String)] = [
+            (original, String(localized: "settings.slots.error.reconciled")),
+            (conflicting, String(localized: "settings.slots.error.reconciledChanged")),
+        ]
+        for (canonical, message) in outcomes {
+            let store = makeStore(
+                state: initial,
+                fetchPreferences: { _ in canonical },
+                updatePreferences: { _, _ in throw DiarySettingsServiceError.server("timeout") },
+            )
+            await store.send(.savePreferences) { $0.prefsSave = .saving }
+            await store.receive(.prefsSaveReceived(
+                context: context, token: 1, result: .failure(.ambiguous("timeout")),
+            )) {
+                $0.prefsSave = .reconciling("timeout", pending)
+            }
+            await store.receive(.prefsReconcileReceived(
+                context: context, token: 1, result: .success(canonical),
+            )) {
+                $0.prefsPhase = .loaded(canonical)
+                $0.prefsSave = .failed(message)
+            }
+            XCTAssertEqual(store.state.selectedSlots, selected, "A loser reconcile must not overwrite the draft")
         }
-        await store.send(.prefsSaveReceived(context: foreign, token: 1, result: .success(foreignPrefs)))
-        XCTAssertEqual(store.state.prefsSave, .saving)
-        XCTAssertEqual(store.state.selectedSlots, selected)
-
-        await gate.release()
-        await store.receive(.prefsSaveReceived(context: context, token: 1, result: .success(authoritative))) {
-            $0.prefsPhase = .loaded(authoritative)
-            $0.selectedSlots = selected
-            $0.prefsSave = .savedPendingDelivery
-        }
-        await store.receive(.delegate(.preferencesSaved(
-            settingsID: settingsID,
-            generation: generation,
-            prefs: CalCoStoreMapping.diaryPrefs(from: authoritative),
-        )))
     }
 
     private actor Gate {

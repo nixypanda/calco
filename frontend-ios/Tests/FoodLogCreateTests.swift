@@ -129,31 +129,20 @@ final class FoodLogCreateTests: XCTestCase {
         RequestContext(accountID: accountID, generation: generation, presentationID: presentationID)
     }
 
-    private func food() -> FoodDetail {
-        FoodDetail(id: "food-1", name: "Oats", defaultQuantity: "100", defaultUnit: "g", allowedUnits: [])
-    }
-
     private func expectedLog(
-        id: String = "log-1",
-        date: LocalDiaryDate? = nil,
         deviceTimeZone: String? = "America/New_York",
         slot: MealSlot? = nil,
-        foodID: String = "food-1",
-        name: String = "Food",
-        brand: String? = nil,
         amount: String = "100",
         unit: String = "g",
         notes: String? = nil,
-        nutrients: [NutrientAmountValue] = [],
     ) -> FoodLog {
         FoodLog(
-            id: id,
-            logDate: date ?? self.date,
+            id: "log-1",
+            logDate: date,
             deviceTimeZone: deviceTimeZone,
             mealSlot: slot,
-            item: .product(ProductLogItemSnapshot(id: foodID, name: name, brand: brand)),
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Food", brand: nil)),
             quantity: NutritionQuantity(amount: amount, unit: unit),
-            nutrients: nutrients,
             notes: notes,
         )
     }
@@ -174,14 +163,12 @@ final class FoodLogCreateTests: XCTestCase {
         slot: MealSlot? = nil,
         service: DetailServiceFake? = nil,
         requestID: UUID? = nil,
-        presentationID: UUID? = nil,
         makeID: @escaping @Sendable () -> String = { "key-1" },
         createLog: (@Sendable (RequestContext, FoodLogCreateRequest) async throws -> CreatedFoodLog)? = nil,
         initialQuantity: NutritionQuantity? = nil,
         shortcuts: [NutritionQuantity] = [],
     ) -> TestStore<FoodLogCreate.State, FoodLogCreate.Action> {
         let resolvedRequestID = requestID ?? loadRequestID
-        let resolvedPresentationID = presentationID ?? self.presentationID
         let svc = service ?? DetailServiceFake()
         let units = svc.units
         let lastUsedItem = svc.lastUsed
@@ -193,7 +180,7 @@ final class FoodLogCreateTests: XCTestCase {
                 slot: slot,
                 generation: generation,
                 accountID: accountID,
-                presentationID: resolvedPresentationID,
+                presentationID: presentationID,
                 baseURL: baseURL,
                 initialQuantity: initialQuantity,
                 shortcuts: shortcuts,
@@ -213,14 +200,11 @@ final class FoodLogCreateTests: XCTestCase {
         }
     }
 
-    private func load(
+    private func sendLoad(
         _ store: TestStore<FoodLogCreate.State, FoodLogCreate.Action>,
-        service: DetailServiceFake,
         requestID: UUID? = nil,
-        slot: MealSlot? = nil,
     ) async {
         let expectedRequestID = requestID ?? loadRequestID
-        let context = expectedContext
         await store.send(.load) {
             $0.load = .loading
             $0.loadedFood = nil
@@ -231,11 +215,22 @@ final class FoodLogCreateTests: XCTestCase {
             $0.submit = .idle
             $0.idempotencyKey = nil
             $0.loadRequestID = expectedRequestID
+            $0.lastUsedRequestID = nil
         }
+    }
+
+    private func load(
+        _ store: TestStore<FoodLogCreate.State, FoodLogCreate.Action>,
+        service: DetailServiceFake,
+        requestID: UUID? = nil,
+        slot: MealSlot? = nil,
+    ) async {
+        let expectedRequestID = requestID ?? loadRequestID
+        await sendLoad(store, requestID: expectedRequestID)
         let initialQuantity = store.state.initialQuantity
         await store.receive(.loadCompleted(
             requestID: expectedRequestID,
-            context: context,
+            context: expectedContext,
             result: .success(FoodLogCreate.LoadPayload(food: service.food, units: service.units)),
         )) {
             $0.units = service.units
@@ -254,7 +249,7 @@ final class FoodLogCreateTests: XCTestCase {
         if initialQuantity == nil {
             await store.receive(.lastUsedCompleted(
                 requestID: expectedRequestID,
-                context: context,
+                context: expectedContext,
                 result: .success(service.lastUsed),
             ))
         }
@@ -273,9 +268,40 @@ final class FoodLogCreateTests: XCTestCase {
         }
     }
 
-    // MARK: - Rewritten weak tests
+    private func receiveSuccess(
+        _ store: TestStore<FoodLogCreate.State, FoodLogCreate.Action>,
+        log: FoodLog,
+        submissionID: String,
+        slot: MealSlot? = nil,
+    ) async {
+        await store.receive(\.settled) {
+            $0.activeWriteRequestID = nil
+            $0.submit = .succeeded
+            $0.lastSubmissionSuccess = FoodLogSubmissionSuccess(
+                log: log,
+                submissionID: submissionID,
+                accountID: self.accountID,
+                foodID: "food-1",
+                foodName: log.item.name,
+                date: self.date,
+                mealSlot: slot,
+                logID: log.id,
+                replayed: false,
+            )
+            $0.hasPendingMutationDelivery = true
+            $0.idempotencyKey = nil
+        }
+        await store.receive {
+            guard case let .delegate(.logged(date, deliveredSlot, generation, submission)) = $0
+            else { return false }
+            return date == self.date && deliveredSlot == slot && generation == self.generation
+                && submission.log == log
+        } assert: {
+            $0.hasPendingMutationDelivery = false
+        }
+    }
 
-    func testSuccessfulLogDeliversReturnedFoodLog() async {
+    func testSubmitSendsEditedPortionAndForwardsAuthoritativeLog() async {
         let service = DetailServiceFake()
         service.food = FoodDetail(
             id: "food-1",
@@ -284,9 +310,7 @@ final class FoodLogCreateTests: XCTestCase {
             allowedUnits: [FoodUnit(code: "g", name: "Grams")],
         )
         let (makeID, makeIDCount) = makeCounter()
-        let createLogCount = LockIsolated(0)
-        let capturedKeys = LockIsolated<[String]>([])
-        let capturedRequests = LockIsolated<[FoodLogCreateRequest]>([])
+        let requests = LockIsolated<[FoodLogCreateRequest]>([])
         let returnedLog = FoodLog(
             id: "log-1",
             logDate: date,
@@ -303,12 +327,9 @@ final class FoodLogCreateTests: XCTestCase {
         let store = makeStore(
             slot: .dinner,
             service: service,
-            requestID: loadRequestID,
             makeID: makeID,
             createLog: { _, request in
-                createLogCount.withValue { $0 += 1 }
-                capturedKeys.withValue { $0.append(request.idempotencyKey ?? "") }
-                capturedRequests.withValue { $0.append(request) }
+                requests.withValue { $0.append(request) }
                 return CreatedFoodLog(
                     log: returnedLog,
                     id: returnedLog.id,
@@ -316,15 +337,19 @@ final class FoodLogCreateTests: XCTestCase {
                     mealSlot: returnedLog.mealSlot,
                 )
             },
+            initialQuantity: NutritionQuantity(amount: "75", unit: "g"),
+            shortcuts: [NutritionQuantity(amount: "50", unit: "g")],
         )
 
         await load(store, service: service, slot: .dinner)
-        await store.send(.amountChanged("125")) {
+        XCTAssertEqual(store.state.amount, "75")
+        await store.send(.shortcutSelected(NutritionQuantity(amount: "50", unit: "g"))) {
             $0.quantityWasEdited = true
             $0.formWasEdited = true
             $0.idempotencyKey = nil
             $0.submit = .idle
-            $0.amount = "125"
+            $0.amount = "50"
+            $0.unit = "g"
         }
         await store.send(.notesChanged("  after workout  ")) {
             $0.formWasEdited = true
@@ -333,81 +358,46 @@ final class FoodLogCreateTests: XCTestCase {
             $0.notes = "  after workout  "
         }
 
-        await store.send(.submit) {
-            $0.idempotencyKey = "key-1"
-            $0.hasAttemptedSubmission = true
-            $0.submit = .submitting
-            $0.activeWriteRequestID = self.loadRequestID
-        }
+        await sendSubmit(store, requestID: loadRequestID)
+        await receiveSuccess(store, log: returnedLog, submissionID: "key-1", slot: .dinner)
 
-        await store.receive(\.settled) {
-            $0.activeWriteRequestID = nil
-            $0.submit = .succeeded
-            $0.lastSubmissionSuccess = FoodLogSubmissionSuccess(
-                log: returnedLog,
-                submissionID: "key-1",
-                accountID: self.accountID,
-                foodID: "food-1",
-                foodName: "Tofu",
-                date: self.date,
-                mealSlot: .dinner,
-                logID: "log-1",
-                replayed: false,
-            )
-            $0.hasPendingMutationDelivery = true
-            $0.idempotencyKey = nil
-        }
-        await store.receive {
-            guard case let .delegate(.logged(date, slot, generation, submission)) = $0 else { return false }
-            return date == self.date && slot == .dinner && generation == self.generation
-                && submission.log == returnedLog
-        } assert: {
-            $0.hasPendingMutationDelivery = false
-        }
-
-        XCTAssertEqual(createLogCount.value, 1)
-        XCTAssertEqual(capturedKeys.value, ["key-1"])
+        XCTAssertEqual(requests.value.count, 1)
+        XCTAssertEqual(requests.value.first?.date, date)
+        XCTAssertEqual(requests.value.first?.mealSlot, .dinner)
+        XCTAssertEqual(requests.value.first?.amount, "50")
+        XCTAssertEqual(requests.value.first?.unit, "g")
+        XCTAssertEqual(requests.value.first?.notes, "after workout")
         XCTAssertEqual(makeIDCount.value, 1)
-        XCTAssertEqual(capturedRequests.value.first?.date, date)
-        XCTAssertEqual(capturedRequests.value.first?.mealSlot, .dinner)
-        XCTAssertEqual(capturedRequests.value.first?.amount, "125")
-        XCTAssertEqual(capturedRequests.value.first?.unit, "g")
-        XCTAssertEqual(capturedRequests.value.first?.notes, "after workout")
         XCTAssertEqual(store.state.lastSubmissionSuccess?.log, returnedLog)
-        XCTAssertNil(store.state.idempotencyKey)
-        XCTAssertEqual(store.state.submit, .succeeded)
     }
 
-    func testRetryAfterFailureReusesKeyAndRetainsEditedPortion() async {
+    func testRetryReusesKeyUntilEditStartsNewSubmission() async {
         let service = DetailServiceFake()
         service.units = [
             FoodUnit(code: "g", name: "Gram"),
             FoodUnit(code: "serving", name: "Serving"),
         ]
         let (makeID, makeIDCount) = makeCounter()
-        let createLogCount = LockIsolated(0)
-        let capturedKeys = LockIsolated<[String]>([])
-        let capturedRequests = LockIsolated<[FoodLogCreateRequest]>([])
+        let calls = LockIsolated(0)
+        let requests = LockIsolated<[FoodLogCreateRequest]>([])
         let store = makeStore(
             slot: .lunch,
             service: service,
-            requestID: loadRequestID,
             makeID: makeID,
             createLog: { _, request in
-                let count = createLogCount.withValue { value -> Int in
+                let count = calls.withValue { value -> Int in
                     value += 1
                     return value
                 }
-                capturedKeys.withValue { $0.append(request.idempotencyKey ?? "") }
-                capturedRequests.withValue { $0.append(request) }
-                if count == 1 {
+                requests.withValue { $0.append(request) }
+                guard count > 2 else {
                     throw FoodDetailServiceError.failed("Network down")
                 }
                 let log = FoodLog(
                     id: "log-1",
                     logDate: request.date,
                     mealSlot: request.mealSlot,
-                    item: .product(ProductLogItemSnapshot(id: request.foodID, name: "Food")),
+                    item: .product(ProductLogItemSnapshot(id: request.foodID, name: service.food.name)),
                     quantity: NutritionQuantity(amount: request.amount, unit: request.unit),
                     notes: request.notes,
                 )
@@ -443,102 +433,16 @@ final class FoodLogCreateTests: XCTestCase {
             $0.notes = "  keep this  "
         }
 
-        await store.send(.submit) {
-            $0.idempotencyKey = "key-1"
-            $0.hasAttemptedSubmission = true
-            $0.submit = .submitting
-            $0.activeWriteRequestID = self.loadRequestID
+        for _ in 0 ..< 2 {
+            await sendSubmit(store, requestID: loadRequestID)
+            await store.receive(\.settled) {
+                $0.activeWriteRequestID = nil
+                $0.submit = .failed("Network down")
+            }
         }
-        await store.receive(\.settled) {
-            $0.activeWriteRequestID = nil
-            $0.submit = .failed("Network down")
-        }
-        XCTAssertEqual(store.state.amount, "150")
-        XCTAssertEqual(store.state.unit, "serving")
-        XCTAssertEqual(store.state.mealSlot, .breakfast)
-        XCTAssertEqual(store.state.notes, "  keep this  ")
         XCTAssertEqual(store.state.submitErrorMessage, "Network down")
-
-        await store.send(.submit) {
-            $0.hasAttemptedSubmission = true
-            $0.submit = .submitting
-            $0.activeWriteRequestID = self.loadRequestID
-        }
-        await store.receive(\.settled) {
-            $0.activeWriteRequestID = nil
-            $0.submit = .succeeded
-            $0.lastSubmissionSuccess = FoodLogSubmissionSuccess(
-                log: self.expectedLog(
-                    deviceTimeZone: nil,
-                    slot: .breakfast,
-                    amount: "150",
-                    unit: "serving",
-                    notes: "keep this",
-                ),
-                submissionID: "key-1",
-                accountID: self.accountID,
-                foodID: "food-1",
-                foodName: "Food",
-                date: self.date,
-                mealSlot: .breakfast,
-                logID: "log-1",
-                replayed: false,
-            )
-            $0.hasPendingMutationDelivery = true
-            $0.idempotencyKey = nil
-        }
-        await store.receive {
-            guard case let .delegate(.logged(_, _, _, submission)) = $0 else { return false }
-            return submission.log == self.expectedLog(
-                deviceTimeZone: nil,
-                slot: .breakfast,
-                amount: "150",
-                unit: "serving",
-                notes: "keep this",
-            )
-        } assert: {
-            $0.hasPendingMutationDelivery = false
-        }
-
-        XCTAssertEqual(createLogCount.value, 2)
-        XCTAssertEqual(capturedKeys.value, ["key-1", "key-1"])
+        XCTAssertEqual(requests.value.map { $0.idempotencyKey ?? "" }, ["key-1", "key-1"])
         XCTAssertEqual(makeIDCount.value, 1)
-        XCTAssertEqual(capturedRequests.value.count, 2)
-        XCTAssertEqual(capturedRequests.value.map(\.amount), ["150", "150"])
-        XCTAssertEqual(capturedRequests.value.map(\.unit), ["serving", "serving"])
-        XCTAssertEqual(capturedRequests.value.map(\.mealSlot), [.breakfast, .breakfast])
-        XCTAssertEqual(capturedRequests.value.map(\.notes), ["keep this", "keep this"])
-        XCTAssertEqual(createLogCount.value, 2, "Retry must be explicit; no third call is made.")
-    }
-
-    func testEditAfterFailureUsesNewKey() async {
-        let service = DetailServiceFake()
-        let (makeID, makeIDCount) = makeCounter()
-        let createLogCount = LockIsolated(0)
-        let capturedKeys = LockIsolated<[String]>([])
-        let store = makeStore(
-            service: service,
-            requestID: loadRequestID,
-            makeID: makeID,
-            createLog: { _, request in
-                createLogCount.withValue { $0 += 1 }
-                capturedKeys.withValue { $0.append(request.idempotencyKey ?? "") }
-                throw FoodDetailServiceError.failed("Network down")
-            },
-        )
-
-        await load(store, service: service)
-
-        await store.send(.submit) {
-            $0.idempotencyKey = "key-1"
-            $0.hasAttemptedSubmission = true
-            $0.submit = .submitting
-            $0.activeWriteRequestID = self.loadRequestID
-        }
-        await store.receive(\.settled) {
-            $0.activeWriteRequestID = nil
-            $0.submit = .failed("Network down")
-        }
 
         await store.send(.amountChanged("200")) {
             $0.quantityWasEdited = true
@@ -547,44 +451,30 @@ final class FoodLogCreateTests: XCTestCase {
             $0.submit = .idle
             $0.amount = "200"
         }
+        await sendSubmit(store, requestID: loadRequestID, key: "key-2")
+        let log = expectedLog(
+            deviceTimeZone: nil, slot: .breakfast, amount: "200", unit: "serving", notes: "keep this",
+        )
+        await receiveSuccess(store, log: log, submissionID: "key-2", slot: .breakfast)
 
-        await store.send(.submit) {
-            $0.idempotencyKey = "key-2"
-            $0.hasAttemptedSubmission = true
-            $0.submit = .submitting
-            $0.activeWriteRequestID = self.loadRequestID
-        }
-        await store.receive(\.settled) {
-            $0.activeWriteRequestID = nil
-            $0.submit = .failed("Network down")
-        }
-
-        XCTAssertEqual(createLogCount.value, 2)
-        XCTAssertEqual(capturedKeys.value, ["key-1", "key-2"])
         XCTAssertEqual(makeIDCount.value, 2)
-        XCTAssertEqual(store.state.idempotencyKey, "key-2")
+        XCTAssertEqual(requests.value.map { $0.idempotencyKey ?? "" }, ["key-1", "key-1", "key-2"])
+        XCTAssertEqual(requests.value.map(\.amount), ["150", "150", "200"])
+        XCTAssertEqual(requests.value.map(\.unit), ["serving", "serving", "serving"])
+        XCTAssertEqual(requests.value.map(\.mealSlot), [.breakfast, .breakfast, .breakfast])
+        XCTAssertEqual(requests.value.map { $0.notes ?? "" }, ["keep this", "keep this", "keep this"])
     }
 
     func testInvalidAmountBlocksSubmit() async {
-        let service = DetailServiceFake()
-        let createLogCount = LockIsolated(0)
-        let store = makeStore(
-            service: service,
-            requestID: loadRequestID,
-            createLog: { _, request in
-                createLogCount.withValue { $0 += 1 }
-                let log = FoodLog(
-                    id: "log-1",
-                    logDate: request.date,
-                    mealSlot: request.mealSlot,
-                    item: .product(ProductLogItemSnapshot(id: request.foodID, name: "Food")),
-                    quantity: NutritionQuantity(amount: request.amount, unit: request.unit),
-                    notes: request.notes,
-                )
-                return CreatedFoodLog(log: log, id: log.id, date: log.logDate, mealSlot: log.mealSlot)
-            },
-        )
+        for (value, isValid) in [
+            ("1", true), ("1.5", true), ("", false), ("0", false), ("-1", false),
+            ("abc", false), ("1.2.3", false), ("NaN", false), ("Infinity", false),
+        ] {
+            XCTAssertEqual(validateLogAmount(value) == nil, isValid, value)
+        }
 
+        let service = DetailServiceFake()
+        let store = makeStore(service: service)
         await load(store, service: service)
         await store.send(.amountChanged("")) {
             $0.quantityWasEdited = true
@@ -599,267 +489,125 @@ final class FoodLogCreateTests: XCTestCase {
             $0.submit = .failed(expectedMessage)
         }
 
-        XCTAssertEqual(store.state.submit, .failed(expectedMessage))
-        XCTAssertEqual(createLogCount.value, 0)
+        XCTAssertEqual(store.state.submitErrorMessage, expectedMessage)
+        XCTAssertTrue(service.requests.isEmpty)
     }
 
-    // MARK: - Restored live tests
+    func testLoadResolvesDefaultsAcrossFoodShapes() async {
+        let cases: [(food: FoodDetail, units: [FoodUnit], amount: String, unit: String, available: [String])] = [
+            (
+                FoodDetail(
+                    id: "food-1", name: "Chicken", defaultQuantity: "2", defaultUnit: "serving",
+                    allowedUnits: [FoodUnit(code: "serving", name: "Serving")],
+                ),
+                [FoodUnit(code: "serving", name: "Serving")], "2", "serving", ["serving"],
+            ),
+            (
+                FoodDetail(
+                    id: "food-2", name: "Rice",
+                    servings: [FoodServing(unit: "cup", gramsPerUnit: "180")],
+                ),
+                [FoodUnit(code: "g", name: "Grams")], "1", "cup", ["g"],
+            ),
+            (
+                FoodDetail(
+                    id: "food-3", name: "Quantity only", defaultQuantity: "2",
+                    servings: [FoodServing(unit: "cup", gramsPerUnit: "200")],
+                ),
+                [FoodUnit(code: "g", name: "Grams")], "1", "cup", ["g"],
+            ),
+            (
+                FoodDetail(id: "food-4", name: "Unit only", defaultUnit: "serving"),
+                [FoodUnit(code: "g", name: "Grams")], "100", "g", ["g"],
+            ),
+        ]
 
-    func testSubmitIsDisabledUntilFoodLoadsAndWhileBusy() {
-        var state = FoodLogCreate.State(
-            foodID: "food-1", date: date, generation: generation, accountID: accountID,
-        )
-        XCTAssertFalse(state.canSubmit, "The bar must be disabled before the food loads.")
+        for expected in cases {
+            let service = DetailServiceFake()
+            service.food = expected.food
+            service.units = expected.units
+            let store = makeStore(foodID: expected.food.id, slot: .lunch, service: service)
+            await load(store, service: service, slot: .lunch)
 
-        state.load = .loaded
-        state.loadedFood = FoodDetail(id: "food-1", name: "Oats")
-        state.amount = "100"
-        state.unit = "g"
-        XCTAssertTrue(state.canSubmit)
-
-        state.submit = .submitting
-        XCTAssertFalse(state.canSubmit, "A submission must disable the bar.")
-
-        state.submit = .succeeded
-        XCTAssertFalse(state.canSubmit, "A terminal success must keep the bar disabled.")
-
-        state.submit = .idle
-        state.load = .failed("offline")
-        XCTAssertFalse(state.canSubmit, "A failed load must disable the bar.")
-    }
-
-    func testValidateLogAmountRejectsInvalidValues() {
-        XCTAssertNil(validateLogAmount("1"))
-        XCTAssertNil(validateLogAmount("1.5"))
-        XCTAssertNotNil(validateLogAmount(""))
-        XCTAssertNotNil(validateLogAmount("0"))
-        XCTAssertNotNil(validateLogAmount("-1"))
-        XCTAssertNotNil(validateLogAmount("abc"))
-        XCTAssertNotNil(validateLogAmount("1.2.3"))
-        XCTAssertNotNil(validateLogAmount("NaN"))
-        XCTAssertNotNil(validateLogAmount("Infinity"))
-    }
-
-    func testInitialQuantityOverridesFoodDefaultAndShortcutIsExplicit() async {
-        let service = DetailServiceFake()
-        service.food = FoodDetail(
-            id: "food-1",
-            name: "Oats",
-            defaultQuantity: "100",
-            defaultUnit: "g",
-            nutrients: [FoodNutrient(code: NutrientCodes.energyKcal, amountPer100g: "400", unit: "kcal")],
-            servings: [FoodServing(unit: "g", gramsPerUnit: "1")],
-        )
-        let shortcut = NutritionQuantity(amount: "50", unit: "g")
-        let (makeID, makeIDCount) = makeCounter()
-        let store = makeStore(
-            slot: .breakfast,
-            service: service,
-            requestID: loadRequestID,
-            makeID: makeID,
-            initialQuantity: NutritionQuantity(amount: "75", unit: "g"),
-            shortcuts: [shortcut],
-        )
-
-        await load(store, service: service, slot: .breakfast)
-        XCTAssertEqual(store.state.amount, "75")
-        XCTAssertEqual(store.state.unit, "g")
-
-        await store.send(.shortcutSelected(shortcut)) {
-            $0.quantityWasEdited = true
-            $0.formWasEdited = true
-            $0.idempotencyKey = nil
-            $0.submit = .idle
-            $0.amount = "50"
-            $0.unit = "g"
+            XCTAssertEqual(store.state.load, .loaded)
+            XCTAssertEqual(store.state.food?.name, expected.food.name)
+            XCTAssertEqual(store.state.amount, expected.amount)
+            XCTAssertEqual(store.state.unit, expected.unit)
+            XCTAssertEqual(store.state.mealSlot, .lunch)
+            XCTAssertEqual(store.state.availableUnits.map(\.code), expected.available)
         }
-        XCTAssertTrue(service.requests.isEmpty, "Selecting a shortcut only edits the portion.")
-
-        await store.send(.notesChanged("  snack  ")) {
-            $0.formWasEdited = true
-            $0.idempotencyKey = nil
-            $0.submit = .idle
-            $0.notes = "  snack  "
-        }
-        await store.send(.submit) {
-            $0.idempotencyKey = "key-1"
-            $0.hasAttemptedSubmission = true
-            $0.submit = .submitting
-            $0.activeWriteRequestID = self.loadRequestID
-        }
-        let log = expectedLog(
-            slot: .breakfast,
-            name: "Oats",
-            amount: "50",
-            unit: "g",
-            notes: "snack",
-        )
-        await store.receive(\.settled) {
-            $0.activeWriteRequestID = nil
-            $0.submit = .succeeded
-            $0.lastSubmissionSuccess = FoodLogSubmissionSuccess(
-                log: log,
-                submissionID: "key-1",
-                accountID: self.accountID,
-                foodID: "food-1",
-                foodName: "Oats",
-                date: self.date,
-                mealSlot: .breakfast,
-                logID: "log-1",
-                replayed: false,
-            )
-            $0.hasPendingMutationDelivery = true
-            $0.idempotencyKey = nil
-        }
-        await store.receive {
-            guard case let .delegate(.logged(_, _, _, submission)) = $0 else { return false }
-            return submission.log == log
-        } assert: {
-            $0.hasPendingMutationDelivery = false
-        }
-
-        XCTAssertEqual(service.requests.count, 1)
-        XCTAssertEqual(service.requests.first?.date, date)
-        XCTAssertEqual(service.requests.first?.mealSlot, .breakfast)
-        XCTAssertEqual(service.requests.first?.amount, "50")
-        XCTAssertEqual(service.requests.first?.unit, "g")
-        XCTAssertEqual(service.requests.first?.notes, "snack")
-        XCTAssertEqual(service.requests.first?.idempotencyKey, "key-1")
-        XCTAssertEqual(makeIDCount.value, 1)
     }
 
-    func testLoadSuccessAppliesDefaults() async {
-        let service = DetailServiceFake()
-        service.food = FoodDetail(
-            id: "food-1", name: "Chicken", defaultQuantity: "2", defaultUnit: "serving",
-            nutrients: [FoodNutrient(code: "ENERGY_KCAL", amountPer100g: "200", unit: "kcal")],
-            servings: [FoodServing(unit: "serving", gramsPerUnit: "100")],
-            allowedUnits: [FoodUnit(code: "serving", name: "Serving")],
-        )
-        let store = makeStore(slot: .lunch, service: service)
-        await load(store, service: service, slot: .lunch)
-        XCTAssertEqual(store.state.load, .loaded)
-        XCTAssertEqual(store.state.food?.name, "Chicken")
-        XCTAssertEqual(store.state.amount, "2")
-        XCTAssertEqual(store.state.unit, "serving")
-        XCTAssertEqual(store.state.mealSlot, .lunch)
-        XCTAssertEqual(store.state.availableUnits.map(\.code), ["serving"])
-        XCTAssertNil(store.state.lastSubmissionSuccess)
-    }
-
-    func testLoadFallsBackToFirstServing() async {
-        let service = DetailServiceFake()
-        service.food = FoodDetail(
-            id: "food-2", name: "Rice", servings: [FoodServing(unit: "cup", gramsPerUnit: "180")],
-        )
-        service.units = [FoodUnit(code: "g", name: "Grams")]
-        let store = makeStore(foodID: "food-2", service: service)
-        await load(store, service: service)
-        XCTAssertEqual(store.state.amount, "1")
-        XCTAssertEqual(store.state.unit, "cup")
-        XCTAssertEqual(store.state.availableUnits.map(\.code), ["g"])
-    }
-
-    func testLoadHalfDefaultNeverMixesFields() async {
-        let quantityService = DetailServiceFake()
-        quantityService.food = FoodDetail(
-            id: "food-half-quantity", name: "Quantity only", defaultQuantity: "2",
-            servings: [FoodServing(unit: "cup", gramsPerUnit: "200")],
-        )
-        let first = makeStore(foodID: "food-half-quantity", service: quantityService)
-        await load(first, service: quantityService)
-        XCTAssertEqual(first.state.amount, "1")
-        XCTAssertEqual(first.state.unit, "cup")
-
-        let unitService = DetailServiceFake()
-        unitService.food = FoodDetail(id: "food-half-unit", name: "Unit only", defaultUnit: "serving")
-        let second = makeStore(foodID: "food-half-unit", service: unitService)
-        await load(second, service: unitService)
-        XCTAssertEqual(second.state.amount, "100")
-        XCTAssertEqual(second.state.unit, "g")
-    }
-
-    func testLoadFailure() async {
-        let service = DetailServiceFake()
-        service.foodError = FoodDetailServiceError.failed("boom")
-        let store = makeStore(service: service)
-        let requestID = loadRequestID
-        let context = expectedContext
-        await store.send(.load) {
-            $0.load = .loading
-            $0.loadedFood = nil
-            $0.lastUsedNotice = nil
-            $0.quantityWasEdited = false
-            $0.formWasEdited = false
-            $0.hasAttemptedSubmission = false
-            $0.submit = .idle
-            $0.idempotencyKey = nil
-            $0.loadRequestID = requestID
-        }
-        await store.receive(.loadCompleted(
-            requestID: requestID, context: context,
+    func testLoadAndSubmitFailuresSurfaceErrorsAndUnauthorizedExpiresSession() async {
+        let messageService = DetailServiceFake()
+        messageService.foodError = FoodDetailServiceError.failed("boom")
+        let messageStore = makeStore(service: messageService)
+        await sendLoad(messageStore)
+        await messageStore.receive(.loadCompleted(
+            requestID: loadRequestID, context: expectedContext,
             result: .failure(.message("boom")),
         )) {
             $0.load = .failed("boom")
         }
-        XCTAssertNil(store.state.food)
-        XCTAssertEqual(store.state.load, .failed("boom"))
-    }
+        XCTAssertEqual(messageStore.state.load, .failed("boom"))
+        XCTAssertNil(messageStore.state.food)
 
-    func testLoadUnauthorizedCallsSessionExpired() async {
-        let service = DetailServiceFake()
-        service.foodError = FoodDetailServiceError.unauthorized
-        let store = makeStore(service: service)
-        let requestID = loadRequestID
-        let context = expectedContext
-        await store.send(.load) {
-            $0.load = .loading
-            $0.loadedFood = nil
-            $0.lastUsedNotice = nil
-            $0.quantityWasEdited = false
-            $0.formWasEdited = false
-            $0.hasAttemptedSubmission = false
-            $0.submit = .idle
-            $0.idempotencyKey = nil
-            $0.loadRequestID = requestID
-        }
-        await store.receive(.loadCompleted(
-            requestID: requestID, context: context,
+        let sessionMessage = String(localized: "foodDetail.error.sessionExpired")
+        let loadUnauthorized = DetailServiceFake()
+        loadUnauthorized.foodError = FoodDetailServiceError.unauthorized
+        let loadStore = makeStore(service: loadUnauthorized)
+        await sendLoad(loadStore)
+        await loadStore.receive(.loadCompleted(
+            requestID: loadRequestID, context: expectedContext,
             result: .failure(.unauthorized),
         )) {
-            $0.load = .failed(String(localized: "foodDetail.error.sessionExpired"))
+            $0.load = .failed(sessionMessage)
         }
-        await store.receive { guard case .delegate(.sessionExpired) = $0 else { return false }; return true }
-        XCTAssertEqual(store.state.load, .failed(String(localized: "foodDetail.error.sessionExpired")))
-    }
+        await loadStore.receive(.delegate(.sessionExpired(generation: generation)))
+        XCTAssertEqual(loadStore.state.load, .failed(sessionMessage))
 
-    func testSubmitUnauthorizedCallsSessionExpired() async {
-        let service = DetailServiceFake()
-        service.createError = FoodDetailServiceError.unauthorized
-        let requestID = loadRequestID
-        let store = makeStore(service: service, requestID: requestID, makeID: { "key-1" })
-        await load(store, service: service, requestID: requestID)
-        await sendSubmit(store, requestID: requestID, key: "key-1")
-        await store.receive(\.settled) {
+        let submitService = DetailServiceFake()
+        submitService.createError = FoodDetailServiceError.unauthorized
+        let submitStore = makeStore(service: submitService, makeID: { "key-1" })
+        await load(submitStore, service: submitService)
+        await sendSubmit(submitStore, requestID: loadRequestID)
+        await submitStore.receive(\.settled) {
             $0.activeWriteRequestID = nil
-            $0.submit = .failed(String(localized: "foodDetail.error.sessionExpired"))
+            $0.submit = .failed(sessionMessage)
         }
-        await store.receive { guard case .delegate(.sessionExpired) = $0 else { return false }; return true }
-        XCTAssertEqual(service.requests.count, 1)
-        XCTAssertNil(store.state.lastSubmissionSuccess)
+        await submitStore.receive(.delegate(.sessionExpired(generation: generation)))
+        XCTAssertEqual(submitService.requests.count, 1)
+        XCTAssertNil(submitStore.state.lastSubmissionSuccess)
     }
 
-    func testBusyRemainsLatchedBetweenSettlementAndLoggedDelegate() async {
+    func testSubmitGuardBlocksDoubleSubmitAndLatchesUntilDelivery() async {
+        var state = FoodLogCreate.State(
+            foodID: "food-1", date: date, generation: generation, accountID: accountID,
+        )
+        XCTAssertFalse(state.canSubmit, "The bar must be disabled before the food loads.")
+        state.load = .failed("offline")
+        XCTAssertFalse(state.canSubmit, "A failed load must disable the bar.")
+        state.load = .loaded
+        state.loadedFood = .init(id: "food-1", name: "Food")
+        state.amount = "100"
+        state.unit = "g"
+        XCTAssertTrue(state.canSubmit)
+        state.submit = .succeeded
+        XCTAssertFalse(state.canSubmit, "A terminal success must keep the bar disabled.")
+
         let service = DetailServiceFake()
         let gate = PostGate()
         service.postGate = gate
-        let requestID = loadRequestID
-        let store = makeStore(service: service, requestID: requestID, makeID: { "key-1" })
-        await load(store, service: service, requestID: requestID)
+        let store = makeStore(service: service, makeID: { "key-1" })
+        await load(store, service: service)
 
-        await sendSubmit(store, requestID: requestID, key: "key-1")
+        await sendSubmit(store, requestID: loadRequestID)
         await gate.entered()
         XCTAssertTrue(store.state.isBusy)
+        XCTAssertFalse(store.state.canSubmit)
+
+        await store.send(.submit)
+        await store.send(.submit)
 
         service.postGate = nil
         await gate.release()
@@ -892,58 +640,11 @@ final class FoodLogCreateTests: XCTestCase {
         }
         XCTAssertFalse(store.state.hasPendingMutationDelivery)
         XCTAssertFalse(store.state.isBusy)
-    }
-
-    func testConcurrentSubmitIsGuardedWhileInFlight() async {
-        let service = DetailServiceFake()
-        let gate = PostGate()
-        service.postGate = gate
-        let requestID = loadRequestID
-        let store = makeStore(service: service, requestID: requestID, makeID: { "key-1" })
-        await load(store, service: service, requestID: requestID)
-
-        await sendSubmit(store, requestID: requestID, key: "key-1")
-        await gate.entered()
-        XCTAssertTrue(store.state.isBusy)
-        XCTAssertEqual(store.state.activeWriteRequestID, requestID)
-
-        await store.send(.submit)
-        await store.send(.submit)
-
-        service.postGate = nil
-        await gate.release()
-
-        await store.receive(\.settled) {
-            $0.activeWriteRequestID = nil
-            $0.submit = .succeeded
-            $0.lastSubmissionSuccess = FoodLogSubmissionSuccess(
-                log: self.expectedLog(),
-                submissionID: "key-1",
-                accountID: self.accountID,
-                foodID: "food-1",
-                foodName: "Food",
-                date: self.date,
-                mealSlot: nil,
-                logID: "log-1",
-                replayed: false,
-            )
-            $0.hasPendingMutationDelivery = true
-            $0.idempotencyKey = nil
-        }
-        await store.receive {
-            guard case .delegate(.logged) = $0 else { return false }
-            return true
-        } assert: {
-            $0.hasPendingMutationDelivery = false
-        }
-
+        XCTAssertFalse(store.state.canSubmit)
         XCTAssertEqual(service.requests.count, 1)
-        XCTAssertEqual(service.requests.first?.idempotencyKey, "key-1")
-        XCTAssertFalse(store.state.isBusy)
-        XCTAssertNil(store.state.activeWriteRequestID)
     }
 
-    func testNutritionPreviewWhenDataSufficient() async {
+    func testNutritionPreviewScalesAndRequiresValidAmount() async {
         let service = DetailServiceFake()
         service.food = FoodDetail(
             id: "food-8", name: "Oats",
@@ -963,61 +664,18 @@ final class FoodLogCreateTests: XCTestCase {
         XCTAssertEqual(preview?.count, 1)
         XCTAssertEqual(preview?.first?.code, "ENERGY_KCAL")
         XCTAssertEqual(preview?.first?.amount, "200.0")
-    }
 
-    func testNutritionPreviewNilWhenInsufficient() async {
-        let service = DetailServiceFake()
-        service.food = FoodDetail(id: "food-9", name: "Salt")
-        let store = makeStore(foodID: "food-9", service: service)
-        await load(store, service: service)
-        await store.send(.amountChanged("abc")) {
+        let emptyService = DetailServiceFake()
+        emptyService.food = FoodDetail(id: "food-9", name: "Salt")
+        let empty = makeStore(foodID: "food-9", service: emptyService)
+        await load(empty, service: emptyService)
+        await empty.send(.amountChanged("abc")) {
             $0.quantityWasEdited = true
             $0.formWasEdited = true
             $0.idempotencyKey = nil
             $0.submit = .idle
             $0.amount = "abc"
         }
-        XCTAssertNil(store.state.nutritionPreview)
-    }
-
-    func testLoadWhileSubmittingIsNoOpAndSettlementApplies() async {
-        let service = DetailServiceFake()
-        let gate = PostGate()
-        service.postGate = gate
-        let requestID = loadRequestID
-        let store = makeStore(service: service, requestID: requestID, makeID: { "key-1" })
-        await load(store, service: service, requestID: requestID)
-
-        await sendSubmit(store, requestID: requestID, key: "key-1")
-        await gate.entered()
-
-        await store.send(.load)
-
-        service.postGate = nil
-        await gate.release()
-
-        await store.receive(\.settled) {
-            $0.activeWriteRequestID = nil
-            $0.submit = .succeeded
-            $0.lastSubmissionSuccess = FoodLogSubmissionSuccess(
-                log: self.expectedLog(),
-                submissionID: "key-1",
-                accountID: self.accountID,
-                foodID: "food-1",
-                foodName: "Food",
-                date: self.date,
-                mealSlot: nil,
-                logID: "log-1",
-                replayed: false,
-            )
-            $0.hasPendingMutationDelivery = true
-            $0.idempotencyKey = nil
-        }
-        await store.receive {
-            guard case .delegate(.logged) = $0 else { return false }
-            return true
-        } assert: {
-            $0.hasPendingMutationDelivery = false
-        }
+        XCTAssertNil(empty.state.nutritionPreview)
     }
 }

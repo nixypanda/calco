@@ -24,40 +24,23 @@ final class LogCreateRequestBuilderTests: XCTestCase {
         )
     }
 
-    func testNFDAndNFCNotesProduceByteIdenticalBodies() throws {
+    func testPrepareEncodesCanonicalBodyWithMatchingKey() throws {
         let nfd = try prepare(notes: "Cafe\u{301}")
         let nfc = try prepare(notes: "Café")
-
         XCTAssertEqual(nfd.draft, nfc.draft)
         XCTAssertEqual(nfd.body, nfc.body, "Retries must send identical UTF-8 bytes")
-    }
 
-    func testBodyEmbedsTheSameKeyAndRequestCarriesExactBytes() throws {
-        let prepared = try prepare(notes: "note")
         let object = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: prepared.body) as? [String: Any],
+            JSONSerialization.jsonObject(with: nfc.body) as? [String: Any],
         )
-
         XCTAssertEqual(object["idempotency_key"] as? String, key)
-        XCTAssertEqual(prepared.request.idempotencyKey, key)
-        XCTAssertEqual(prepared.request.encodedBody, prepared.body)
-        XCTAssertEqual(
-            prepared.request.baseURLString,
-            "https://calco.example.com",
-        )
-    }
-
-    func testEncodingIsDeterministic() throws {
-        let first = try prepare(notes: "café")
-        let second = try prepare(notes: "café")
-
-        XCTAssertEqual(first.body, second.body)
-        XCTAssertEqual(first.request, second.request)
+        XCTAssertEqual(nfc.request.idempotencyKey, key)
+        XCTAssertEqual(nfc.request.encodedBody, nfc.body)
+        XCTAssertEqual(nfc.request.baseURLString, "https://calco.example.com")
     }
 
     func testEmptyNotesBecomeNil() throws {
         let prepared = try prepare(notes: "   ")
-
         XCTAssertNil(prepared.draft.notes)
     }
 

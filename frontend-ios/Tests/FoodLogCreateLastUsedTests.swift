@@ -104,7 +104,7 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
         )
     }
 
-    private func makeService(allowedUnits _: [FoodUnit]) -> LastUsedServiceFake {
+    private func makeService() -> LastUsedServiceFake {
         let service = LastUsedServiceFake()
         service.result = .success(nil)
         return service
@@ -182,6 +182,7 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
         allowedUnits: [FoodUnit],
         requestID: UUID,
         slot: MealSlot? = nil,
+        initialQuantity: NutritionQuantity? = nil,
     ) async throws {
         let food = FoodDetail(
             id: "food-1", name: "Oats",
@@ -195,14 +196,16 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
         )) {
             $0.units = allowedUnits
             let defaults = food.defaultLogQuantity
-            $0.amount = defaults.amount
-            $0.unit = defaults.unit
+            $0.amount = initialQuantity?.amount ?? defaults.amount
+            $0.unit = initialQuantity?.unit ?? defaults.unit
             if $0.mealSlot == nil {
                 $0.mealSlot = slot
             }
             $0.loadedFood = food
             $0.load = .loaded
-            $0.lastUsedRequestID = requestID
+            if initialQuantity == nil {
+                $0.lastUsedRequestID = requestID
+            }
         }
     }
 
@@ -223,9 +226,9 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
         }
     }
 
-    func testLastUsedPrefillsAmountAndUnitAfterFoodLoads() async throws {
+    func testLastUsedPrefillsAfterFoodLoadsUnlessInitialQuantity() async throws {
         let units = [unit("g"), unit("serving")]
-        let service = makeService(allowedUnits: units)
+        let service = makeService()
         service.result = .success(recent(amount: "250", unit: "g"))
         let requestID = UUID()
         let store = makeStore(service: service, allowedUnits: units, slot: .lunch, requestID: requestID)
@@ -244,96 +247,85 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
         XCTAssertEqual(service.calls.map(\.item), [.product(id: "food-1")])
         XCTAssertEqual(service.calls.map(\.date), [date])
         XCTAssertEqual(service.calls.map(\.mealSlot), [.lunch])
-    }
 
-    func testInitialQuantitySkipsLastUsedFetch() async {
-        let units = [unit("g"), unit("serving")]
-        let service = makeService(allowedUnits: units)
-        service.result = .success(recent(amount: "250", unit: "g"))
+        let skippedService = makeService()
+        skippedService.result = .success(recent(amount: "250", unit: "g"))
         let initialQuantity = NutritionQuantity(amount: "2", unit: "serving")
-        let requestID = UUID()
-        let store = makeStore(
-            service: service,
+        let skippedRequestID = UUID()
+        let skipped = makeStore(
+            service: skippedService,
             allowedUnits: units,
             slot: .lunch,
-            requestID: requestID,
+            requestID: skippedRequestID,
             initialQuantity: initialQuantity,
         )
-
-        await sendLoad(store, requestID: requestID)
-        let food = FoodDetail(
-            id: "food-1",
-            name: "Oats",
-            defaultQuantity: "100",
-            defaultUnit: "g",
-            allowedUnits: units,
+        await sendLoad(skipped, requestID: skippedRequestID)
+        try await receiveLoad(
+            skipped, allowedUnits: units, requestID: skippedRequestID,
+            slot: .lunch, initialQuantity: initialQuantity,
         )
-        await store.receive(.loadCompleted(
-            requestID: requestID,
-            context: expectedContext,
-            result: .success(FoodLogCreate.LoadPayload(food: food, units: units)),
-        )) {
-            $0.units = units
-            $0.amount = "2"
-            $0.unit = "serving"
-            if $0.mealSlot == nil {
-                $0.mealSlot = .lunch
+        XCTAssertEqual(skipped.state.amount, "2")
+        XCTAssertEqual(skipped.state.unit, "serving")
+        XCTAssertTrue(skippedService.calls.isEmpty)
+        await skipped.finish()
+    }
+
+    func testLastUsedSideEffectFailuresNeverBlockDetailOrDefaults() async throws {
+        let unavailable = recent(amount: "2", unit: "cup")
+        let network = URLError(.notConnectedToInternet)
+        let cases: [(
+            name: String,
+            serviceResult: Result<RecentLogItem?, Error>,
+            completion: Result<RecentLogItem?, FoodDetailLoadFailure>,
+            notice: String?,
+            expires: Bool,
+        )] = [
+            (
+                "unavailable unit", .success(unavailable), .success(unavailable),
+                String(localized: "foodDetail.lastUsed.unavailableUnit"), false,
+            ),
+            (
+                "network failure", .failure(network), .failure(.message(network.localizedDescription)),
+                nil, false,
+            ),
+            (
+                "unauthorized", .failure(FoodDetailServiceError.unauthorized), .failure(.unauthorized),
+                nil, true,
+            ),
+        ]
+
+        for expected in cases {
+            let units = [unit("g")]
+            let service = makeService()
+            service.result = expected.serviceResult
+            let requestID = UUID()
+            let store = makeStore(service: service, allowedUnits: units, requestID: requestID)
+
+            await sendLoad(store, requestID: requestID)
+            try await receiveLoad(store, allowedUnits: units, requestID: requestID)
+            if let notice = expected.notice {
+                await receiveLastUsed(store, result: expected.completion, requestID: requestID) { state in
+                    state.lastUsedNotice = notice
+                }
+            } else {
+                await receiveLastUsed(store, result: expected.completion, requestID: requestID)
             }
-            $0.loadedFood = food
-            $0.load = .loaded
+            if expected.expires {
+                await store.receive(.delegate(.sessionExpired(generation: generation)))
+            }
+
+            XCTAssertEqual(store.state.load, .loaded, expected.name)
+            XCTAssertEqual(store.state.amount, "100", expected.name)
+            XCTAssertEqual(store.state.unit, "g", expected.name)
+            XCTAssertEqual(store.state.lastUsedNotice, expected.notice, expected.name)
+            XCTAssertEqual(service.calls.count, 1, expected.name)
         }
-
-        XCTAssertEqual(store.state.amount, "2")
-        XCTAssertEqual(store.state.unit, "serving")
-        XCTAssertTrue(service.calls.isEmpty)
-        await store.finish()
     }
 
-    func testUnavailableLastUsedUnitFallsBackToVisibleDefault() async throws {
-        let units = [unit("g")]
-        let service = makeService(allowedUnits: units)
-        service.result = .success(recent(amount: "2", unit: "cup"))
-        let requestID = UUID()
-        let store = makeStore(service: service, allowedUnits: units, requestID: requestID)
-
-        await sendLoad(store, requestID: requestID)
-        try await receiveLoad(store, allowedUnits: units, requestID: requestID)
-        await receiveLastUsed(store, result: .success(recent(amount: "2", unit: "cup")), requestID: requestID) {
-            $0.lastUsedNotice = String(localized: "foodDetail.lastUsed.unavailableUnit")
-        }
-
-        XCTAssertEqual(store.state.amount, "100")
-        XCTAssertEqual(store.state.unit, "g")
-        XCTAssertEqual(
-            store.state.lastUsedNotice,
-            String(localized: "foodDetail.lastUsed.unavailableUnit"),
-        )
-    }
-
-    func testLastUsedFailureDoesNotBlockDetailOrChangeDefaults() async throws {
-        let units = [unit("g"), unit("serving")]
-        let service = makeService(allowedUnits: units)
-        service.result = .failure(URLError(.notConnectedToInternet))
-        let requestID = UUID()
-        let store = makeStore(service: service, allowedUnits: units, requestID: requestID)
-
-        await sendLoad(store, requestID: requestID)
-        try await receiveLoad(store, allowedUnits: units, requestID: requestID)
-        await receiveLastUsed(
-            store, result: .failure(.message(service.result.failureDescription)), requestID: requestID,
-        )
-
-        XCTAssertEqual(store.state.load, .loaded)
-        XCTAssertEqual(store.state.amount, "100")
-        XCTAssertEqual(store.state.unit, "g")
-        XCTAssertNil(store.state.lastUsedNotice)
-        XCTAssertEqual(service.calls.count, 1)
-    }
-
-    func testHeldLastUsedResponseDoesNotOverwriteUserEdit() async throws {
+    func testHeldLastUsedResponseDoesNotOverwriteAnyUserEdit() async throws {
         let units = [unit("g"), unit("serving")]
         let gate = LastUsedGate()
-        let service = makeService(allowedUnits: units)
+        let service = makeService()
         service.gate = gate
         service.result = .success(recent(amount: "250", unit: "g"))
         let requestID = UUID()
@@ -356,42 +348,6 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
             $0.submit = .idle
             $0.unit = "serving"
         }
-        await gate.release()
-        await receiveLastUsed(store, result: .success(recent(amount: "250", unit: "g")), requestID: requestID)
-
-        XCTAssertEqual(store.state.amount, "175")
-        XCTAssertEqual(store.state.unit, "serving")
-        XCTAssertNil(store.state.lastUsedNotice)
-    }
-
-    func testLastUsedUnauthorizedExpiresTheSessionWithoutBlockingDetail() async throws {
-        let units = [unit("g")]
-        let service = makeService(allowedUnits: units)
-        service.result = .failure(FoodDetailServiceError.unauthorized)
-        let requestID = UUID()
-        let store = makeStore(service: service, allowedUnits: units, requestID: requestID)
-
-        await sendLoad(store, requestID: requestID)
-        try await receiveLoad(store, allowedUnits: units, requestID: requestID)
-        await receiveLastUsed(store, result: .failure(.unauthorized), requestID: requestID)
-        await store.receive(.delegate(.sessionExpired(generation: generation)))
-
-        XCTAssertEqual(store.state.load, .loaded)
-        XCTAssertEqual(store.state.amount, "100")
-    }
-
-    func testHeldLastUsedDoesNotOverwriteSlotOrNotesEdits() async throws {
-        let units = [unit("g")]
-        let gate = LastUsedGate()
-        let service = makeService(allowedUnits: units)
-        service.gate = gate
-        service.result = .success(recent(amount: "250", unit: "g"))
-        let requestID = UUID()
-        let store = makeStore(service: service, allowedUnits: units, requestID: requestID)
-
-        await sendLoad(store, requestID: requestID)
-        try await receiveLoad(store, allowedUnits: units, requestID: requestID)
-        await gate.entered()
         await store.send(.mealSlotChanged(.dinner)) {
             $0.formWasEdited = true
             $0.submit = .idle
@@ -405,18 +361,10 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
         await gate.release()
         await receiveLastUsed(store, result: .success(recent(amount: "250", unit: "g")), requestID: requestID)
 
-        XCTAssertEqual(store.state.amount, "100")
-        XCTAssertEqual(store.state.unit, "g")
+        XCTAssertEqual(store.state.amount, "175")
+        XCTAssertEqual(store.state.unit, "serving")
         XCTAssertEqual(store.state.mealSlot, .dinner)
         XCTAssertEqual(store.state.notes, "extra sauce")
-    }
-}
-
-private extension Result where Failure == Error {
-    var failureDescription: String {
-        switch self {
-        case let .failure(error): error.localizedDescription
-        case .success: ""
-        }
+        XCTAssertNil(store.state.lastUsedNotice)
     }
 }

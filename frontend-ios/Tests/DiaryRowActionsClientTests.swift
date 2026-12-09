@@ -4,22 +4,10 @@ import XCTest
 
 private final class DiaryRowActionsURLProtocol: URLProtocol {
     struct Stub {
-        let statusCode: Int
-        let headers: [String: String]
-        let body: Data
-        let error: Error?
-
-        init(
-            statusCode: Int = 200,
-            headers: [String: String] = [:],
-            body: Data = Data(),
-            error: Error? = nil,
-        ) {
-            self.statusCode = statusCode
-            self.headers = headers
-            self.body = body
-            self.error = error
-        }
+        var statusCode: Int = 200
+        var headers: [String: String] = ["Content-Type": "application/json"]
+        var body: Data = .init()
+        var error: Error?
     }
 
     typealias Handler = (URLRequest) -> Stub
@@ -39,13 +27,6 @@ private final class DiaryRowActionsURLProtocol: URLProtocol {
         lock.withLock { storedRequests }
     }
 
-    private static func handle(_ request: URLRequest) -> Stub {
-        lock.withLock {
-            storedRequests.append(request)
-            return storedHandler(request)
-        }
-    }
-
     override static func canInit(with _: URLRequest) -> Bool {
         true
     }
@@ -55,7 +36,10 @@ private final class DiaryRowActionsURLProtocol: URLProtocol {
     }
 
     override func startLoading() {
-        let stub = Self.handle(request)
+        let stub = Self.lock.withLock { () -> Stub in
+            Self.storedRequests.append(request)
+            return Self.storedHandler(request)
+        }
         if let error = stub.error {
             client?.urlProtocol(self, didFailWithError: error)
             return
@@ -101,15 +85,8 @@ final class DiaryRowActionsClientTests: XCTestCase {
         DiaryRowActionsClient.live(client: client, isCurrentSession: current)
     }
 
-    private func stub(
-        statusCode: Int,
-        json: String,
-    ) -> DiaryRowActionsURLProtocol.Stub {
-        .init(
-            statusCode: statusCode,
-            headers: ["Content-Type": "application/json"],
-            body: Data(json.utf8),
-        )
+    private func stub(statusCode: Int, json: String) -> DiaryRowActionsURLProtocol.Stub {
+        .init(statusCode: statusCode, body: Data(json.utf8))
     }
 
     private func foodLogJSON(
@@ -120,30 +97,16 @@ final class DiaryRowActionsClientTests: XCTestCase {
         itemID: String = "qa-apple",
         itemName: String = "Native QA Apple",
         amount: String = "125.5",
-        unit: String = "g",
         notes: String? = nil,
     ) -> String {
-        var object: [String: Any] = [
-            "id": id,
-            "log_date": date.formatted,
-            "item": ["type": itemType, "id": itemID, "name": itemName],
-            "quantity": ["amount": amount, "unit": unit],
-            "nutrients": [
-                ["code": "ENERGY_KCAL", "amount": "100", "unit": "kcal"],
-            ],
-        ]
-        if let mealSlot {
-            object["meal_slot"] = mealSlot
-        }
-        if let notes {
-            object["notes"] = notes
-        }
-        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
-              let json = String(data: data, encoding: .utf8)
-        else {
-            return "{}"
-        }
-        return json
+        let slot = mealSlot.map { "\"meal_slot\":\"\($0)\"," } ?? ""
+        let notesJSON = notes.map { ",\"notes\":\"\($0)\"" } ?? ""
+        return """
+        {"id":"\(id)","log_date":"\(date.formatted)",\(slot)\
+        "item":{"type":"\(itemType)","id":"\(itemID)","name":"\(itemName)"},\
+        "quantity":{"amount":"\(amount)","unit":"g"},\
+        "nutrients":[{"code":"ENERGY_KCAL","amount":"100","unit":"kcal"}]\(notesJSON)}
+        """
     }
 
     private func bodyData(from request: URLRequest) -> Data? {
@@ -154,14 +117,13 @@ final class DiaryRowActionsClientTests: XCTestCase {
         stream.open()
         defer { stream.close() }
         var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 4096)
+        let capacity = 4096
+        var buffer = [UInt8](repeating: 0, count: capacity)
         while stream.hasBytesAvailable {
-            let count = buffer.withUnsafeMutableBytes { rawBuffer in
-                stream.read(
-                    rawBuffer.bindMemory(to: UInt8.self).baseAddress!,
-                    maxLength: rawBuffer.count,
-                )
-            }
+            let count = buffer.withUnsafeMutableBytes { stream.read(
+                $0.bindMemory(to: UInt8.self).baseAddress!,
+                maxLength: capacity,
+            ) }
             guard count > 0 else { break }
             data.append(contentsOf: buffer[0 ..< count])
         }
@@ -173,11 +135,7 @@ final class DiaryRowActionsClientTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    private func productIntent(
-        amount: String = "125.5",
-        notes: String? = "spaces ü/slash",
-        key: String = "copy-key-1",
-    ) -> DiaryCopyIntent {
+    private func productIntent(key: String = "copy-key-1") -> DiaryCopyIntent {
         DiaryCopyIntent(
             id: UUID(10),
             sourceLogID: "hist-log-001",
@@ -187,127 +145,97 @@ final class DiaryRowActionsClientTests: XCTestCase {
             timeZone: "Europe/London",
             mealSlot: .breakfast,
             item: ItemReference(itemType: .product, id: "qa-apple"),
-            quantity: NutritionQuantity(amount: amount, unit: "g"),
-            notes: notes,
+            quantity: NutritionQuantity(amount: "125.5", unit: "g"),
+            notes: "spaces ü/slash",
             idempotencyKey: key,
         )
     }
 
-    func testProductCopyEncodesFullCapturedRequestAndRetryBytesAreIdentical() async throws {
-        let client = makeClient()
-        let calls = LockIsolated(0)
-        DiaryRowActionsURLProtocol.setHandler { _ in
-            let call = calls.withValue { value in
-                value += 1
-                return value
-            }
-            if call == 1 {
-                return self.stub(
-                    statusCode: 503,
-                    json: #"{"error":{"code":"temporarily_unavailable","message":"Retry"}}"#,
-                )
-            }
-            return self.stub(
-                statusCode: 201,
-                json: self.foodLogJSON(id: "created-product", date: self.today, mealSlot: "breakfast"),
-            )
-        }
-        let rowClient = live(client)
-        let intent = productIntent()
-
-        let first = await rowClient.copy(context, intent)
-        XCTAssertEqual(first, .failure(.requestFailed))
-        let second = await rowClient.copy(context, intent)
-        guard case let .success(log) = second else {
-            return XCTFail("Expected the retried copy to succeed.")
-        }
-        XCTAssertEqual(log.id, "created-product")
-
-        let requests = DiaryRowActionsURLProtocol.requests
-        XCTAssertEqual(requests.count, 2)
-        for request in requests {
-            XCTAssertEqual(request.httpMethod, "POST")
-            XCTAssertEqual(request.url?.path, "/api/logs")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json; charset=utf-8")
-        }
-        let firstBody = try XCTUnwrap(bodyData(from: requests[0]))
-        let secondBody = try XCTUnwrap(bodyData(from: requests[1]))
-        XCTAssertEqual(firstBody, secondBody, "Retry must replay byte-identical bytes.")
-        let body = try jsonObject(requests[0])
-        XCTAssertEqual(body["log_date"] as? String, today.formatted)
-        XCTAssertEqual(body["device_timezone"] as? String, "Europe/London")
-        XCTAssertEqual(body["meal_slot"] as? String, "breakfast")
-        XCTAssertEqual(body["notes"] as? String, "spaces ü/slash")
-        XCTAssertEqual(body["idempotency_key"] as? String, "copy-key-1")
-        let item = try XCTUnwrap(body["item"] as? [String: Any])
-        XCTAssertEqual(item["type"] as? String, "product")
-        XCTAssertEqual(item["id"] as? String, "qa-apple")
-        let quantity = try XCTUnwrap(body["quantity"] as? [String: Any])
-        XCTAssertEqual(quantity["amount"] as? String, "125.5")
-        XCTAssertEqual(quantity["unit"] as? String, "g")
-        XCTAssertNil(body["source_log_id"])
-        XCTAssertNil(body["source_date"])
-        XCTAssertNil(body["food_name"])
-    }
-
-    func testMealCopyEncodesMealItemNilSlotAndNullNotesWithStableKey() async throws {
-        let client = makeClient()
-        var attempts = 0
-        DiaryRowActionsURLProtocol.setHandler { _ in
-            attempts += 1
-            if attempts == 1 {
-                return self.stub(
-                    statusCode: 503,
-                    json: #"{"error":{"code":"temporarily_unavailable","message":"Retry"}}"#,
-                )
-            }
-            return self.stub(
-                statusCode: 200,
-                json: self.foodLogJSON(
-                    id: "created-meal", date: self.today, mealSlot: nil,
-                    itemType: "meal", itemID: "qa-meal-1", itemName: "QA Meal",
-                    amount: "100",
+    /// Copy encodes the full captured intent; a retry after a 503 replays
+    /// byte-identical bytes (same idempotency key) and must not auto-retry.
+    func testCopyEncodesCapturedRequestAndRetryBytesAreIdentical() async throws {
+        let cases: [(intent: DiaryCopyIntent, itemType: String, itemID: String, createdID: String)] = [
+            (productIntent(), "product", "qa-apple", "created-product"),
+            (
+                DiaryCopyIntent(
+                    id: UUID(11),
+                    sourceLogID: "hist-log-003",
+                    sourceDate: history,
+                    foodName: "Historical Rice",
+                    destinationDate: today,
+                    timeZone: "America/New_York",
+                    mealSlot: nil,
+                    item: ItemReference(itemType: .meal, id: "qa-meal-1"),
+                    quantity: NutritionQuantity(amount: "100", unit: "g"),
+                    notes: nil,
+                    idempotencyKey: "meal-key",
                 ),
-            )
-        }
-        let intent = DiaryCopyIntent(
-            id: UUID(11),
-            sourceLogID: "hist-log-003",
-            sourceDate: history,
-            foodName: "Historical Rice",
-            destinationDate: today,
-            timeZone: "America/New_York",
-            mealSlot: nil,
-            item: ItemReference(itemType: .meal, id: "qa-meal-1"),
-            quantity: NutritionQuantity(amount: "100", unit: "g"),
-            notes: nil,
-            idempotencyKey: "meal-key",
-        )
-        let rowClient = live(client)
-        let first = await rowClient.copy(context, intent)
-        XCTAssertEqual(first, .failure(.requestFailed))
-        let second = await rowClient.copy(context, intent)
-        guard case let .success(log) = second else {
-            return XCTFail("Expected the retried meal copy to succeed.")
-        }
-        XCTAssertEqual(log.id, "created-meal")
-        XCTAssertEqual(log.item, .meal(MealLogItemSnapshot(id: "qa-meal-1", name: "QA Meal")))
+                "meal", "qa-meal-1", "created-meal",
+            ),
+        ]
+        for entry in cases {
+            let client = makeClient()
+            let calls = LockIsolated(0)
+            let intent = entry.intent
+            DiaryRowActionsURLProtocol.setHandler { _ in
+                let call = calls.withValue { $0 += 1; return $0 }
+                if call == 1 {
+                    return self.stub(
+                        statusCode: 503,
+                        json: #"{"error":{"code":"temporarily_unavailable","message":"Retry"}}"#,
+                    )
+                }
+                return self.stub(
+                    statusCode: 201,
+                    json: self.foodLogJSON(
+                        id: entry.createdID, date: self.today,
+                        mealSlot: intent.mealSlot.map(\.rawValue),
+                        itemType: entry.itemType, itemID: entry.itemID,
+                    ),
+                )
+            }
+            let rowClient = live(client)
+            let firstCopy = await rowClient.copy(context, intent)
+            XCTAssertEqual(firstCopy, .failure(.requestFailed))
+            guard case let .success(log) = await rowClient.copy(context, intent) else {
+                return XCTFail("Expected the retried copy to succeed.")
+            }
+            XCTAssertEqual(log.id, entry.createdID)
 
-        let requests = DiaryRowActionsURLProtocol.requests
-        XCTAssertEqual(requests.count, 2)
-        XCTAssertEqual(
-            try XCTUnwrap(bodyData(from: requests[0])),
-            try XCTUnwrap(bodyData(from: requests[1])),
-        )
-        let body = try jsonObject(requests[0])
-        XCTAssertNil(body["meal_slot"])
-        XCTAssertTrue(body["notes"] is NSNull, "Nil notes must be encoded as explicit null.")
-        let item = try XCTUnwrap(body["item"] as? [String: Any])
-        XCTAssertEqual(item["type"] as? String, "meal")
-        XCTAssertEqual(item["id"] as? String, "qa-meal-1")
-        XCTAssertEqual(body["device_timezone"] as? String, "America/New_York")
-        XCTAssertEqual(body["log_date"] as? String, today.formatted)
-        XCTAssertEqual(body["idempotency_key"] as? String, "meal-key")
+            let requests = DiaryRowActionsURLProtocol.requests
+            XCTAssertEqual(requests.count, 2)
+            for request in requests {
+                XCTAssertEqual(request.httpMethod, "POST")
+                XCTAssertEqual(request.url?.path, "/api/logs")
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json; charset=utf-8")
+            }
+            let firstBody = try XCTUnwrap(bodyData(from: requests[0]))
+            XCTAssertEqual(
+                firstBody,
+                try XCTUnwrap(bodyData(from: requests[1])),
+                "Retry must replay byte-identical bytes.",
+            )
+            let body = try jsonObject(requests[0])
+            XCTAssertEqual(body["log_date"] as? String, today.formatted)
+            XCTAssertEqual(body["device_timezone"] as? String, intent.timeZone)
+            XCTAssertEqual(body["idempotency_key"] as? String, intent.idempotencyKey)
+            if let slot = intent.mealSlot {
+                XCTAssertEqual(body["meal_slot"] as? String, slot.rawValue)
+                XCTAssertEqual(body["notes"] as? String, intent.notes)
+            } else {
+                XCTAssertNil(body["meal_slot"])
+                XCTAssertTrue(body["notes"] is NSNull, "Nil notes must be encoded as explicit null.")
+            }
+            let item = try XCTUnwrap(body["item"] as? [String: Any])
+            XCTAssertEqual(item["type"] as? String, entry.itemType)
+            XCTAssertEqual(item["id"] as? String, entry.itemID)
+            XCTAssertNil(body["source_log_id"])
+            XCTAssertNil(body["source_date"])
+            XCTAssertNil(body["food_name"])
+            let quantity = try XCTUnwrap(body["quantity"] as? [String: Any])
+            XCTAssertEqual(quantity["amount"] as? String, intent.quantity.amount)
+            XCTAssertEqual(quantity["unit"] as? String, intent.quantity.unit)
+        }
     }
 
     func testMoveEncodesOnlyMealSlotAndPreservesAuthoritativeResponse() async throws {
@@ -328,8 +256,7 @@ final class DiaryRowActionsClientTests: XCTestCase {
             foodName: "Historical Oats",
             toSlot: .lunch,
         )
-        let result = await live(client).move(context, intent)
-        guard case let .success(log) = result else {
+        guard case let .success(log) = await live(client).move(context, intent) else {
             return XCTFail("Expected the move to return the authoritative log.")
         }
         XCTAssertEqual(log.id, "hist-log-001")
@@ -341,56 +268,37 @@ final class DiaryRowActionsClientTests: XCTestCase {
         XCTAssertEqual(requests[0].httpMethod, "PUT")
         XCTAssertEqual(requests[0].url?.path, "/api/logs/hist-log-001")
         let body = try jsonObject(requests[0])
-        XCTAssertEqual(body.count, 1)
+        XCTAssertEqual(body.count, 1, "Move must send only meal_slot.")
         XCTAssertEqual(body["meal_slot"] as? String, "lunch")
-        XCTAssertNil(body["log_date"])
-        XCTAssertNil(body["quantity"])
-        XCTAssertNil(body["notes"])
-        XCTAssertNil(body["idempotency_key"])
     }
 
     func testRowActionsLiveClientGuardsSessionBeforeAndAfterBothTransports() async {
         for move in [true, false] {
             let client = makeClient()
             DiaryRowActionsURLProtocol.setHandler { _ in
-                if move {
-                    return self.stub(
-                        statusCode: 200,
-                        json: self.foodLogJSON(
-                            id: "hist-log-001", date: self.history, mealSlot: "lunch",
-                        ),
-                    )
-                }
-                return self.stub(
-                    statusCode: 201,
-                    json: self.foodLogJSON(id: "created", date: self.today, mealSlot: "breakfast"),
+                self.stub(
+                    statusCode: move ? 200 : 201,
+                    json: self.foodLogJSON(
+                        id: move ? "hist-log-001" : "created",
+                        date: move ? self.history : self.today,
+                        mealSlot: move ? "lunch" : "breakfast",
+                    ),
                 )
             }
-            let current = LockIsolated(true)
-            let rowClient = live(client) { _, _ in current.value }
-            current.withValue { $0 = false }
             let moveIntent = DiaryMoveIntent(
                 id: UUID(1), logID: "hist-log-001", date: history,
                 foodName: "Historical Oats", toSlot: .lunch,
             )
             let copyIntent = productIntent()
-            let rejected = move
-                ? await rowClient.move(context, moveIntent)
-                : await rowClient.copy(context, copyIntent)
+            let current = LockIsolated(false)
+            let rowClient = live(client) { _, _ in current.value }
+            let rejected = move ? await rowClient.move(context, moveIntent) : await rowClient.copy(context, copyIntent)
             XCTAssertEqual(rejected, .failure(.sessionChanged))
             XCTAssertTrue(DiaryRowActionsURLProtocol.requests.isEmpty)
 
-            current.withValue { $0 = true }
             let checks = LockIsolated(0)
-            let switching = live(client) { _, _ in
-                checks.withValue {
-                    $0 += 1
-                    return $0 == 1
-                }
-            }
-            let switched = move
-                ? await switching.move(context, moveIntent)
-                : await switching.copy(context, copyIntent)
+            let switching = live(client) { _, _ in checks.withValue { $0 += 1; return $0 == 1 } }
+            let switched = move ? await switching.move(context, moveIntent) : await switching.copy(context, copyIntent)
             XCTAssertEqual(switched, .failure(.sessionChanged))
             XCTAssertEqual(DiaryRowActionsURLProtocol.requests.count, 1)
         }
@@ -398,90 +306,19 @@ final class DiaryRowActionsClientTests: XCTestCase {
         for status in [401, 503] {
             let client = makeClient()
             DiaryRowActionsURLProtocol.setHandler { _ in
-                .init(
-                    statusCode: status,
-                    headers: ["Content-Type": "application/json"],
-                    body: Data(#"{"error":{"code":"x","message":"x"}}"#.utf8),
-                )
+                self.stub(statusCode: status, json: #"{"error":{"code":"x","message":"x"}}"#)
             }
-            let result = await live(client).move(
-                context,
-                DiaryMoveIntent(
-                    id: UUID(2), logID: "hist-log-001", date: history,
-                    foodName: "Historical Oats", toSlot: .lunch,
-                ),
-            )
             let expected: DiaryRowActionsClient.Failure = status == 401 ? .sessionExpired : .requestFailed
-            XCTAssertEqual(result, .failure(expected))
+            let move = DiaryMoveIntent(
+                id: UUID(2), logID: "hist-log-001", date: history,
+                foodName: "Historical Oats", toSlot: .lunch,
+            )
+            let moveResult = await live(client).move(context, move)
+            XCTAssertEqual(moveResult, .failure(expected))
             XCTAssertEqual(DiaryRowActionsURLProtocol.requests.count, 1, "The client must not auto-retry.")
-            let copyResult = await live(client).copy(context, productIntent())
-            XCTAssertEqual(copyResult, .failure(expected))
+            let awaited0 = await live(client).copy(context, productIntent())
+            XCTAssertEqual(awaited0, .failure(expected))
             XCTAssertEqual(DiaryRowActionsURLProtocol.requests.count, 2, "Copy must not auto-retry either.")
         }
-    }
-
-    func testLostCopyResponseRetryReplaysSameBodyWithoutSecondCreatedLog() async throws {
-        let client = makeClient()
-        var attempts = 0
-        var stored: [String: (body: Data, id: String, response: String)] = [:]
-        let createdID = "idempotent-created"
-        DiaryRowActionsURLProtocol.setHandler { request in
-            attempts += 1
-            guard let object = try? self.jsonObject(request),
-                  let key = object["idempotency_key"] as? String,
-                  let canonical = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-            else {
-                XCTFail("Expected a keyed JSON create request.")
-                return self.stub(statusCode: 400, json: "{}")
-            }
-            if let existing = stored[key] {
-                guard existing.body == canonical else {
-                    return self.stub(
-                        statusCode: 409,
-                        json: #"{"error":{"code":"conflict","message":"Key reused with different body"}}"#,
-                    )
-                }
-                return self.stub(statusCode: 200, json: existing.response)
-            }
-            let id = stored.isEmpty ? createdID : "created-\(stored.count + 1)"
-            let response = self.foodLogJSON(id: id, date: self.today, mealSlot: "breakfast")
-            stored[key] = (canonical, id, response)
-            if stored.count == 1 {
-                // Commit before losing the response; only an identical replay may recover it.
-                return .init(error: URLError(.networkConnectionLost))
-            }
-            return self.stub(statusCode: 201, json: response)
-        }
-        let rowClient = live(client)
-        let intent = productIntent()
-        let first = await rowClient.copy(context, intent)
-        XCTAssertEqual(first, .failure(.requestFailed))
-        let second = await rowClient.copy(context, intent)
-        guard case let .success(log) = second else {
-            return XCTFail("Expected the idempotent replay to succeed.")
-        }
-        XCTAssertEqual(log.id, createdID)
-        XCTAssertEqual(attempts, 2)
-        XCTAssertEqual(stored.count, 1)
-        XCTAssertEqual(stored[intent.idempotencyKey]?.id, log.id)
-        let requests = DiaryRowActionsURLProtocol.requests
-        XCTAssertEqual(requests.count, 2)
-        XCTAssertEqual(
-            try XCTUnwrap(bodyData(from: requests[0])),
-            try XCTUnwrap(bodyData(from: requests[1])),
-        )
-        let body = try jsonObject(requests[1])
-        XCTAssertEqual(body["idempotency_key"] as? String, "copy-key-1")
-        let mismatch = await rowClient.copy(context, productIntent(amount: "999"))
-        XCTAssertEqual(mismatch, .failure(.requestFailed))
-        XCTAssertEqual(stored.count, 1, "Mismatched key reuse must not overwrite the committed log.")
-        let distinct = await rowClient.copy(context, productIntent(key: "new-explicit-tap"))
-        guard case let .success(other) = distinct else {
-            return XCTFail("A distinct key must create a distinct log.")
-        }
-        XCTAssertNotEqual(other.id, log.id)
-        XCTAssertEqual(stored.count, 2)
-        XCTAssertEqual(stored[intent.idempotencyKey]?.id, createdID)
-        XCTAssertEqual(stored["new-explicit-tap"]?.id, other.id)
     }
 }

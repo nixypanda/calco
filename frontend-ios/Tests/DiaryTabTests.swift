@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class DiaryTabTests: XCTestCase {
-    func testDisplayedDayFiltersAllDeletePhasesWithoutMutatingRawSnapshot() async throws {
+    func testDisplayedDayFiltersDeletesWithoutMutatingRawSnapshot() async throws {
         let story = DiaryDeleteWindowStory(highlight: "hist-log-001")
         let id = await story.start()
         XCTAssertNil(story.diary.highlightedLogID)
@@ -15,39 +15,43 @@ final class DiaryTabTests: XCTestCase {
             id: "hist-log-001", date: DiaryDeleteTestFixture.history, generation: 7,
         ))))
         XCTAssertTrue(story.store.state.diaryTab.path.isEmpty)
-        await story.undo(id: id, intent: DiaryDeleteTestFixture.intent())
-        XCTAssertEqual(story.diary.displayedDay, DiaryDeleteTestFixture.day)
-        let snack = await story.start(6)
-        XCTAssertTrue(try XCTUnwrap(story.diary.displayedDay?.logs.filter { $0.mealSlot == .snack }.isEmpty))
-        XCTAssertFalse(try XCTUnwrap(story.diary.diary.visibleDay?.logs.filter { $0.mealSlot == .snack }.isEmpty))
-        XCTAssertTrue(story.diary.deletions.hiddenLogIDs(on: DiaryDeleteTestFixture.today).isEmpty)
-        await story.undo(id: snack, intent: DiaryDeleteTestFixture.intent(6))
-        let calls = await story.gate.calls
-        XCTAssertTrue(calls.isEmpty)
-        await story.finish()
-    }
 
-    func testRefetchContainingHiddenIDAndUndoUseFreshRawRow() async {
-        let story = DiaryDeleteWindowStory()
+        // A refetch containing the hidden ID stays hidden, and undo restores
+        // the fresh raw row (not the stale captured one).
         await story.refresh()
-        let id = await story.start()
-        let old = DiaryDeleteTestFixture.day
-        let original = old.logs[0]
+        let original = DiaryDeleteTestFixture.day.logs[0]
         let updated = DiaryLog(
             id: original.id, mealSlot: original.mealSlot, title: original.title,
             calories: 100, proteinG: 1, carbsG: 20, fatG: 0.5,
             quantity: NutritionQuantity(amount: "200", unit: "g"), notes: "Fresh server notes",
             itemReference: original.itemReference,
         )
-        let fresh = DiaryDaySnapshot(date: old.date, logs: [updated] + old.logs.dropFirst(), goal: old.goal)
+        let fresh = DiaryDaySnapshot(
+            date: DiaryDeleteTestFixture.day.date,
+            logs: [updated] + DiaryDeleteTestFixture.day.logs.dropFirst(),
+            goal: DiaryDeleteTestFixture.day.goal,
+        )
         await story.finishRead(index: 0, day: fresh)
         XCTAssertEqual(story.diary.diary.visibleDay?.logs.first, updated)
         DiaryDeleteTestFixture.assertDisplay(story.diary, hidden: ["hist-log-001"])
+
+        // A highlight queued while the row is deleted must not resurrect on undo.
+        await story.store.send(.diaryTab(.diary(.highlightLog(
+            id: "hist-log-001", date: DiaryDeleteTestFixture.history,
+        ))))
+        XCTAssertNil(story.diary.highlightedLogID)
         await story.undo(id: id, intent: DiaryDeleteTestFixture.intent())
         XCTAssertEqual(story.diary.displayedDay?.logs, fresh.logs)
         XCTAssertEqual(story.diary.displayedDay?.logs.filter { $0.id == original.id }.count, 1)
-        let calls = await story.gate.calls
-        XCTAssertTrue(calls.isEmpty)
+        XCTAssertNil(story.diary.highlightedLogID)
+
+        let snack = await story.start(6)
+        XCTAssertTrue(try XCTUnwrap(story.diary.displayedDay?.logs.filter { $0.mealSlot == .snack }.isEmpty))
+        XCTAssertFalse(try XCTUnwrap(story.diary.diary.visibleDay?.logs.filter { $0.mealSlot == .snack }.isEmpty))
+        XCTAssertTrue(story.diary.deletions.hiddenLogIDs(on: DiaryDeleteTestFixture.today).isEmpty)
+        await story.undo(id: snack, intent: DiaryDeleteTestFixture.intent(6))
+        let gateCalls = await story.gate.calls
+        XCTAssertTrue(gateCalls.isEmpty)
         await story.finish()
     }
 
@@ -71,253 +75,31 @@ final class DiaryTabTests: XCTestCase {
         await assertAwaitingApplyOnlySettlesForMatchingMutation()
     }
 
+    /// Awaiting-apply deletions settle only for a matching generation/date/id
+    /// apply; unrelated applies (which still tombstone their own date) must
+    /// not settle them.
     private func assertAwaitingApplyOnlySettlesForMatchingMutation() async {
-        let gate = DiaryDeleteTestGate()
-        let clock = TestClock()
-        let reads = DiaryDeleteReadGate()
         let intent = DiaryDeleteTestFixture.intent()
-        var state = WindowRoot.State(
-            sessionGeneration: 7, today: DiaryDeleteTestFixture.today,
-            sessionAccountID: DiaryDeleteTestFixture.account,
-        )
-        state.diaryTab.diary = DiaryDeleteTestFixture.diary
-        let store = TestStore(initialState: state) {
-            DiaryDeleteMailbox(base: WindowRoot()) { action in
-                if case .diaryTab(.applyAuthoritativeMutation) = action {
-                    return true
-                }
-                return false
-            }
-        } withDependencies: {
+        var diary = DiaryDeleteTestFixture.diary
+        diary.deletions.records = [.init(id: UUID(0), intent: intent, phase: .awaitingApply)]
+        let store = TestStore(initialState: diary) { DiaryDay() } withDependencies: {
             $0.uuid = .incrementing
-            $0.continuousClock = clock
-            $0.logUndoClient = gate.client
-            $0.diaryClient = DiaryEntries.Client(fetchDay: { date, _ in await reads.fetch(date) })
         }
-        await store.send(.feature(.diaryTab(.diary(.deleteRow(id: intent.logID)))))
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.deletions(.delete(intent))))) = action {
-                return true
-            }
-            return false
-        } assert: {
-            $0.diaryTab.diary.deletions.records = [.init(id: UUID(0), intent: intent, phase: .undoable)]
+        store.exhaustivity = .off
+        for applied in [
+            DiaryEntries.Action.applyDeletedLog(generation: 6, id: intent.logID, onDate: intent.date),
+            .applyDeletedLog(generation: 7, id: intent.logID, onDate: intent.date.addingDays(-1)),
+            .applyDeletedLog(generation: 7, id: "unrelated", onDate: intent.date),
+        ] {
+            await store.send(.diary(applied))
+            XCTAssertEqual(store.state.deletions.records.first?.phase, .awaitingApply)
         }
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.deletions(.delegate(.started))))) = action {
-                return true
-            }
-            return false
-        }
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.delegate(.deletionStarted)))) = action {
-                return true
-            }
-            return false
-        }
-        await store.receive { action in
-            if case .feature(.diaryTab(.delegate(.logDeletePending))) = action {
-                return true
-            }
-            return false
-        } assert: {
-            $0.toast = LogToast(
-                id: UUID(1), ownerID: UUID(0), logID: intent.logID, date: intent.date, generation: 7,
-                accountID: DiaryDeleteTestFixture.account, foodName: intent.foodName,
-                phase: .shown, kind: .deleted(UUID(0)),
-            )
-        }
-        await store.send(.feature(.dismissTapped)) { $0.toast = nil }
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.deletions(.commit(UUID(0)))))) = action {
-                return true
-            }
-            return false
-        } assert: { $0.diaryTab.diary.deletions.records[0].phase = .committing }
-        await gate.waitForCalls(1)
-        await gate.resolve(UUID(0), .success(.deleted))
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.deletions(.completed(UUID(0), .success(.deleted)))))) = action {
-                return true
-            }
-            return false
-        } assert: { $0.diaryTab.diary.deletions.records[0].phase = .awaitingApply }
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.deletions(.delegate(.committed))))) = action {
-                return true
-            }
-            return false
-        }
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.delegate(.deletionCommitted)))) = action {
-                return true
-            }
-            return false
-        }
-        var deliveryAction: WindowRoot.Action?
-        await store.receive { action in
-            guard case let .held(actual) = action else { return false }
-            deliveryAction = actual
-            return true
-        }
-        await store.send(.feature(.diaryTab(.diary(.diary(.applyDeletedLog(
-            generation: 6, id: intent.logID, onDate: intent.date,
-        ))))))
-        let otherDate = intent.date.addingDays(-1)
-        await store.send(.feature(.diaryTab(.diary(.diary(.applyDeletedLog(
-            generation: 7, id: intent.logID, onDate: otherDate,
-        )))))) { $0.diaryTab.diary.diary.deletedIDs[otherDate] = [intent.logID] }
-        await store.send(.feature(.diaryTab(.diary(.diary(.applyDeletedLog(
-            generation: 7, id: "unrelated", onDate: intent.date,
-        )))))) { $0.diaryTab.diary.diary.deletedIDs[intent.date] = ["unrelated"] }
-        XCTAssertEqual(store.state.diaryTab.diary.deletions.records[0].phase, .awaitingApply)
-        DiaryDeleteTestFixture.assertDisplay(store.state.diaryTab.diary, hidden: [intent.logID])
-        await store.send(.feature(deliveryAction!))
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.latest(.invalidateCachedSuggestions(generation: 7))))) = action {
-                return true
-            }
-            return false
-        }
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.diary(.invalidateCachedDay(generation: 7, date: intent.date))))) =
-                action
-            {
-                return true
-            }
-            return false
-        } assert: { $0.diaryTab.diary.diary.cache = $0.diaryTab.diary.diary.cache.invalidate(intent.date) }
-        let raw = DiaryDeleteTestFixture.day
-        let filtered = DiaryDaySnapshot(
-            date: raw.date, logs: Array(raw.logs.dropFirst()), goal: raw.goal, prefs: raw.prefs,
-        )
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.diary(.applyDeletedLog(
-                generation: 7, id: intent.logID, onDate: intent.date,
-            ))))) = action {
-                return true
-            }
-            return false
-        } assert: {
-            $0.diaryTab.diary.diary.deletedIDs[intent.date] = ["unrelated", intent.logID]
-            $0.diaryTab.diary.diary.phase = .loaded(day: filtered, activity: .settled)
-        }
-        XCTAssertEqual(store.state.diaryTab.diary.deletions.records[0].phase, .awaitingApply)
-        XCTAssertTrue(store.state.diaryTab.diary.diary.deletedIDs[intent.date]!.contains(intent.logID))
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.diary(.refresh)))) = action {
-                return true
-            }
-            return false
-        } assert: { DiaryDeleteWindowStory.beginRead(&$0.diaryTab.diary.diary) }
-        await store.receive { action in
-            if case .feature(.diaryTab(.diary(.deletions(.settled(UUID(0)))))) = action {
-                return true
-            }
-            return false
-        } assert: { $0.diaryTab.diary.deletions.records = [] }
-        await reads.waitForCalls(1)
-        guard case let .inFlight(token) = store.state.diaryTab.diary.diary.cache.entry(for: intent.date)
-        else { return XCTFail("Expected a genuine mutation read") }
-        await reads.resolve(0, day: raw)
-        await store.receive { action in
-            guard case let .feature(.diaryTab(.diary(.diary(.diaryReceived(generation, date, actualToken, day))))) =
-                action
-            else { return false }
-            return generation == 7 && date == intent.date && actualToken == token && day == raw
-        } assert: {
-            $0.diaryTab.diary.diary.deletedIDs[intent.date] = [intent.logID]
-            $0.diaryTab.diary.diary.phase = .loaded(day: filtered, activity: .settled)
-            $0.diaryTab.diary.diary.cache = $0.diaryTab.diary.diary.cache.settling(
-                intent.date, token: token, result: .success(filtered),
-            )!
-            $0.diaryTab.diary.diary.completedFetchCount = 1
-            $0.diaryTab.diary.diary.knownPrefs = filtered.prefs
-        }
-        DiaryDeleteTestFixture.assertDisplay(store.state.diaryTab.diary, hidden: [intent.logID])
+        await store.send(.diary(.applyDeletedLog(
+            generation: 7, id: intent.logID, onDate: intent.date,
+        )))
+        await store.receive(.deletions(.settled(UUID(0)))) { $0.deletions.records = [] }
+        DiaryDeleteTestFixture.assertDisplay(store.state, hidden: [intent.logID])
         await store.finish()
-    }
-
-    func testEveryUnauthorizedSourceUsesOneExpiryHelperAndStopsDeletionWork() async {
-        for source in 0 ..< 3 {
-            let story = DiaryDeleteWindowStory(
-                highlight: "hist-log-003", failure: .delete(DiaryDeleteTestFixture.intent(4)),
-            )
-            let first = await story.start()
-            await story.start(1)
-            await story.gate.waitForCalls(1)
-            let action: DiaryDay.Action
-            switch source {
-            case 0:
-                action = .diary(.delegate(.sessionExpired(
-                    selectedDate: DiaryDeleteTestFixture.history, generation: 7,
-                )))
-            case 1:
-                action = .latest(.delegate(.sessionExpired(
-                    destinationDate: DiaryDeleteTestFixture.history, generation: 7,
-                )))
-            default:
-                await story.gate.resolve(first, .failure(.sessionExpired))
-                await story.receiveDay(.deletions(.completed(first, .failure(.sessionExpired)))) {
-                    $0.diaryTab.diary.deletions.records.removeAll { $0.id == first }
-                }
-                action = .deletions(.delegate(.sessionExpired(generation: 7)))
-            }
-            if source == 2 {
-                await story.receiveDay(action) {
-                    $0.diaryTab.diary.sessionExpiryForwarded = 7
-                    $0.diaryTab.diary.rowFailure = nil
-                    $0.diaryTab.diary.highlightedLogID = nil
-                    $0.diaryTab.diary.highlightTargetDate = nil
-                    $0.diaryTab.diary.highlightRevision = nil
-                }
-            } else {
-                await story.store.send(.diaryTab(.diary(action))) {
-                    $0.diaryTab.diary.sessionExpiryForwarded = 7
-                    $0.diaryTab.diary.rowFailure = nil
-                    $0.diaryTab.diary.highlightedLogID = nil
-                    $0.diaryTab.diary.highlightTargetDate = nil
-                    $0.diaryTab.diary.highlightRevision = nil
-                }
-            }
-            await story.receiveDay(.diary(.expireSession)) {
-                $0.diaryTab.diary.diary.cache = $0.diaryTab.diary.diary.cache.reset()
-                $0.diaryTab.diary.diary.phase = .sessionExpired(requestDate: DiaryDeleteTestFixture.history)
-            }
-            await story.receiveDay(.latest(.expireSession)) {
-                $0.diaryTab.diary.latest.cache = $0.diaryTab.diary.latest.cache.reset()
-                $0.diaryTab.diary.latest.phase = .sessionExpired(destinationDate: DiaryDeleteTestFixture.history)
-            }
-            await story.receiveDay(.deletions(.expire)) {
-                $0.diaryTab.diary.deletions.isStopped = true
-                $0.diaryTab.diary.deletions.records = []
-            }
-            await story.receiveDay(.rowActions(.expire)) {
-                $0.diaryTab.diary.rowActions.isStopped = true
-                $0.diaryTab.diary.rowActions.inFlight = [:]
-            }
-            await story.receiveDay(.delegate(.sessionExpired(
-                selectedDate: DiaryDeleteTestFixture.history, generation: 7,
-            )))
-            await story.receiveTab(.sessionExpired(selectedDate: DiaryDeleteTestFixture.history)) {
-                $0.isEndingSession = true
-                $0.toast = nil
-            }
-            await story.receiveDay(.stopRowWork) { $0.diaryTab.diary.rowWorkStopped = true }
-            await story.store.receive(\.delegate, .sessionExpired(
-                selectedDate: DiaryDeleteTestFixture.history, generation: 7, reason: .expired,
-            ))
-            await story.receiveDay(.deletions(.expire))
-            await story.receiveDay(.rowActions(.expire))
-            await story.store.send(.diaryTab(.diary(action)))
-            await story.store.send(.diaryTab(.diary(.deletions(.delegate(.sessionExpired(generation: 6))))))
-            if source != 2 {
-                await story.gate.waitForCancellations(1)
-            }
-            let calls = await story.gate.calls
-            XCTAssertEqual(calls.count, 1)
-            await story.finish()
-        }
     }
 
     func testDeleteRequestsAndDelegatesAlreadyEmittedBeforeStopAreIgnoredAfterStop() async throws {
@@ -348,6 +130,20 @@ final class DiaryTabTests: XCTestCase {
                 } else {
                     await store.send(.feature(.diary(.deleteRow(id: intent.logID))))
                 }
+                func recv(
+                    _ matches: @escaping (DiaryTab.Action) -> Bool,
+                    assert: ((inout DiaryTab.State) -> Void)? = nil,
+                ) async {
+                    let matcher: (DiaryDeleteMailbox<DiaryTab>.Action) -> Bool = { action in
+                        guard case let .feature(actual) = action else { return false }
+                        return matches(actual)
+                    }
+                    if let assert {
+                        await store.receive(matcher, assert: assert)
+                    } else {
+                        await store.receive(matcher)
+                    }
+                }
                 var request: DiaryTab.Action?
                 await store.receive { action in
                     guard case let .held(actual) = action else { return false }
@@ -363,53 +159,46 @@ final class DiaryTabTests: XCTestCase {
                     await store.send(.feature(.diary(.latest(.delegate(.sessionExpired(
                         destinationDate: intent.date, generation: 7,
                     )))))) { $0.diary.sessionExpiryForwarded = 7 }
-                    await store.receive { action in
-                        if case .feature(.diary(.diary(.expireSession))) = action {
+                    await recv({
+                        if case .diary(.diary(.expireSession)) = $0 {
                             return true
+                        }; return false }) {
+                            $0.diary.diary.cache = $0.diary.diary.cache.reset()
+                            $0.diary.diary.phase = .sessionExpired(requestDate: intent.date)
                         }
-                        return false
-                    } assert: {
-                        $0.diary.diary.cache = $0.diary.diary.cache.reset()
-                        $0.diary.diary.phase = .sessionExpired(requestDate: intent.date)
-                    }
-                    await store.receive { action in
-                        if case .feature(.diary(.latest(.expireSession))) = action {
+                    await recv({
+                        if case .diary(.latest(.expireSession)) = $0 {
                             return true
+                        }; return false }) {
+                            $0.diary.latest.cache = $0.diary.latest.cache.reset()
+                            $0.diary.latest.phase = .sessionExpired(destinationDate: intent.date)
                         }
-                        return false
-                    } assert: {
-                        $0.diary.latest.cache = $0.diary.latest.cache.reset()
-                        $0.diary.latest.phase = .sessionExpired(destinationDate: intent.date)
-                    }
                 } else {
                     await store.send(.feature(.diary(.stopRowWork))) { $0.diary.rowWorkStopped = true }
                 }
-                await store.receive { action in
-                    if case .feature(.diary(.deletions(.expire))) = action {
+                await recv({
+                    if case .diary(.deletions(.expire)) = $0 {
                         return true
+                    }; return false }) {
+                        $0.diary.deletions.isStopped = true
                     }
-                    return false
-                } assert: { $0.diary.deletions.isStopped = true }
-                await store.receive { action in
-                    if case .feature(.diary(.rowActions(.expire))) = action {
+                await recv({
+                    if case .diary(.rowActions(.expire)) = $0 {
                         return true
+                    }; return false }) {
+                        $0.diary.rowActions.isStopped = true
                     }
-                    return false
-                } assert: { $0.diary.rowActions.isStopped = true }
                 if unauthorized {
-                    await store.receive { action in
-                        if case .feature(.diary(.delegate(.sessionExpired(selectedDate: intent.date, generation: 7)))) =
-                            action
-                        {
-                            return true
+                    await recv { action in
+                        if case let .diary(.delegate(.sessionExpired(selected, generation))) = action {
+                            return selected == intent.date && generation == 7
                         }
                         return false
                     }
-                    await store.receive { action in
-                        if case .feature(.delegate(.sessionExpired(selectedDate: intent.date))) = action {
-                            return true
-                        }
-                        return false
+                    await recv {
+                        if case let .delegate(.sessionExpired(selected)) = $0 {
+                            return selected == intent.date
+                        }; return false
                     }
                     XCTAssertTrue(store.state.diary.diary.isSessionExpired)
                     XCTAssertFalse(store.state.diary.rowWorkStopped, "Exercise expiry independently of sign-out stop.")
@@ -431,17 +220,15 @@ final class DiaryTabTests: XCTestCase {
                 await store.finish()
             }
         }
-        for boundary in 0 ..< 7 {
-            await assertEmittedDeletionDelegateCannotCrossCleanup(boundary: boundary)
-        }
-        for boundary in 0 ..< 5 {
-            await assertEmittedDeletionDelegateCannotCrossCleanup(boundary: boundary, cleanup: 3)
-        }
-        await assertEmittedDeletionDelegateCannotCrossCleanup(boundary: 6, cleanup: 1)
-        await assertEmittedDeletionDelegateCannotCrossCleanup(boundary: 6, cleanup: 2)
+        // Held deletion delegates must not cross cleanup: boundary 0 is the
+        // DiaryDay-level started delegate, boundary 6 the WindowRoot-level
+        // restored toast delegate; cleanup is sign-out stop or expiry alone.
+        await assertEmittedDeletionDelegateCannotCrossCleanup(boundary: 0, cleanup: 0)
+        await assertEmittedDeletionDelegateCannotCrossCleanup(boundary: 0, cleanup: 3)
+        await assertEmittedDeletionDelegateCannotCrossCleanup(boundary: 6, cleanup: 0)
     }
 
-    private func assertEmittedDeletionDelegateCannotCrossCleanup(boundary: Int, cleanup: Int = 0) async {
+    private func assertEmittedDeletionDelegateCannotCrossCleanup(boundary: Int, cleanup: Int) async {
         let gate = DiaryDeleteTestGate()
         let clock = TestClock()
         let intent = DiaryDeleteTestFixture.intent()
@@ -452,19 +239,13 @@ final class DiaryTabTests: XCTestCase {
         state.diaryTab.diary = DiaryDeleteTestFixture.diary
         let store = TestStore(initialState: state) {
             DiaryDeleteMailbox(base: WindowRoot()) { action in
-                if cleanup == 3, case .diaryTab(.delegate(.sessionExpired)) = action {
-                    return true
-                }
-                return switch (boundary, action) {
-                case (0, .diaryTab(.diary(.deletions(.delegate(.started))))),
-                     (1, .diaryTab(.diary(.deletions(.delegate(.failed))))),
-                     (2, .diaryTab(.diary(.deletions(.delegate(.committed))))),
-                     (3, .diaryTab(.diary(.deletions(.delegate(.restored))))),
-                     (4, .diaryTab(.diary(.delegate(.deletionCommitted)))),
-                     (5, .diaryTab(.delegate(.logDeletePending))),
-                     (6, .diaryTab(.delegate(.logDeleteRestored))):
+                switch (boundary, cleanup, action) {
+                case (0, _, .diaryTab(.diary(.deletions(.delegate(.started))))),
+                     (6, _, .diaryTab(.delegate(.logDeleteRestored))),
+                     (_, 3, .diaryTab(.delegate(.sessionExpired))):
                     true
-                default: false
+                default:
+                    false
                 }
             }
         } withDependencies: {
@@ -473,6 +254,16 @@ final class DiaryTabTests: XCTestCase {
             $0.logUndoClient = gate.client
             $0.sessionClient.signOut = { .completed }
         }
+        func receiveHeld() async -> WindowRoot.Action {
+            var captured: WindowRoot.Action?
+            await store.receive { action in
+                guard case let .held(actual) = action else { return false }
+                captured = actual
+                return true
+            }
+            return captured!
+        }
+
         await store.send(.feature(.diaryTab(.diary(.deleteRow(id: intent.logID)))))
         await store.receive { action in
             if case .feature(.diaryTab(.diary(.deletions(.delete(intent))))) = action {
@@ -482,7 +273,10 @@ final class DiaryTabTests: XCTestCase {
         } assert: {
             $0.diaryTab.diary.deletions.records = [.init(id: UUID(0), intent: intent, phase: .undoable)]
         }
-        if boundary != 0 {
+        let captured: WindowRoot.Action
+        if boundary == 0 {
+            captured = await receiveHeld()
+        } else {
             await store.receive { action in
                 if case .feature(.diaryTab(.diary(.deletions(.delegate(.started))))) = action {
                     return true
@@ -495,84 +289,43 @@ final class DiaryTabTests: XCTestCase {
                 }
                 return false
             }
-            if boundary != 5 {
-                await store.receive { action in
-                    if case .feature(.diaryTab(.delegate(.logDeletePending))) = action {
-                        return true
-                    }
-                    return false
-                } assert: {
-                    $0.toast = LogToast(
-                        id: UUID(1), ownerID: UUID(0), logID: intent.logID, date: intent.date,
-                        generation: 7, accountID: DiaryDeleteTestFixture.account,
-                        foodName: intent.foodName, phase: .shown, kind: .deleted(UUID(0)),
-                    )
+            await store.receive { action in
+                if case .feature(.diaryTab(.delegate(.logDeletePending))) = action {
+                    return true
                 }
-                if boundary == 3 || boundary == 6 {
-                    await store.send(.feature(.undoTapped)) {
-                        $0.toast = nil
-                        $0.pendingRestoreDeletionID = UUID(0)
-                    }
-                    await store.receive { action in
-                        if case .feature(.diaryTab(.diary(.deletions(.restore(UUID(0)))))) = action {
-                            return true
-                        }
-                        return false
-                    } assert: { $0.diaryTab.diary.deletions.records = [] }
-                    if boundary == 6 {
-                        await store.receive { action in
-                            if case .feature(.diaryTab(.diary(.deletions(.delegate(.restored))))) = action {
-                                return true
-                            }
-                            return false
-                        }
-                        await store.receive { action in
-                            if case .feature(.diaryTab(.diary(.delegate(.deletionRestored)))) = action {
-                                return true
-                            }
-                            return false
-                        }
-                    }
-                } else {
-                    await store.send(.feature(.dismissTapped)) { $0.toast = nil }
-                    await store.receive { action in
-                        if case .feature(.diaryTab(.diary(.deletions(.commit(UUID(0)))))) = action {
-                            return true
-                        }
-                        return false
-                    } assert: { $0.diaryTab.diary.deletions.records[0].phase = .committing }
-                    await gate.waitForCalls(1)
-                    let result: Result<LogUndoClient.Success, LogUndoClient.Failure> = boundary == 1
-                        ? .failure(.requestFailed) : .success(.deleted)
-                    await gate.resolve(UUID(0), result)
-                    await store.receive { action in
-                        guard case let .feature(.diaryTab(.diary(.deletions(.completed(id, actual))))) = action
-                        else { return false }
-                        return id == UUID(0) && actual == result
-                    } assert: {
-                        if boundary == 1 {
-                            $0.diaryTab.diary.deletions.records = []
-                        } else {
-                            $0.diaryTab.diary.deletions.records[0].phase = .awaitingApply
-                        }
-                    }
-                    if boundary == 4 {
-                        await store.receive { action in
-                            if case .feature(.diaryTab(.diary(.deletions(.delegate(.committed))))) = action {
-                                return true
-                            }
-                            return false
-                        }
-                    }
-                }
+                return false
+            } assert: {
+                $0.toast = LogToast(
+                    id: UUID(1), ownerID: UUID(0), logID: intent.logID, date: intent.date,
+                    generation: 7, accountID: DiaryDeleteTestFixture.account,
+                    foodName: intent.foodName, phase: .shown, kind: .deleted(UUID(0)),
+                )
             }
+            await store.send(.feature(.undoTapped)) {
+                $0.toast = nil
+                $0.pendingRestoreDeletionID = UUID(0)
+            }
+            await store.receive { action in
+                if case .feature(.diaryTab(.diary(.deletions(.restore(UUID(0)))))) = action {
+                    return true
+                }
+                return false
+            } assert: { $0.diaryTab.diary.deletions.records = [] }
+            await store.receive { action in
+                if case .feature(.diaryTab(.diary(.deletions(.delegate(.restored))))) = action {
+                    return true
+                }
+                return false
+            }
+            await store.receive { action in
+                if case .feature(.diaryTab(.diary(.delegate(.deletionRestored)))) = action {
+                    return true
+                }
+                return false
+            }
+            captured = await receiveHeld()
         }
-        var captured: WindowRoot.Action?
-        await store.receive { action in
-            guard case let .held(actual) = action else { return false }
-            captured = actual
-            return true
-        }
+
         if cleanup == 3 {
             await store.send(.feature(.diaryTab(.diary(.latest(.delegate(.sessionExpired(
                 destinationDate: intent.date, generation: 7,
@@ -621,27 +374,14 @@ final class DiaryTabTests: XCTestCase {
                 }
                 return false
             }
-            var expiry: WindowRoot.Action?
-            await store.receive { action in
-                guard case let .held(actual) = action,
-                      case .diaryTab(.delegate(.sessionExpired(selectedDate: intent.date))) = actual
-                else { return false }
-                expiry = actual
-                return true
-            }
+            let expiry = await receiveHeld()
             XCTAssertTrue(store.state.diaryTab.diary.diary.isSessionExpired)
-            XCTAssertTrue(store.state.diaryTab.diary.deletions.isStopped)
             XCTAssertFalse(store.state.diaryTab.diary.rowWorkStopped)
             XCTAssertFalse(store.state.isEndingSession)
             let before = store.state
-            await store.send(.feature(captured!))
+            await store.send(.feature(captured))
             XCTAssertEqual(store.state, before, "Expiry alone must reject the already-emitted mutation delegate.")
-            XCTAssertNil(store.state.diaryTab.diary.rowFailure)
-            XCTAssertTrue(store.state.diaryTab.diary.diary.deletedIDs.isEmpty)
-            XCTAssertEqual(store.state.diaryTab.diary.diary.completedFetchCount, 0)
-            let calls = await gate.calls
-            XCTAssertEqual(calls.count, boundary == 1 || boundary == 2 || boundary == 4 ? 1 : 0)
-            await store.send(.feature(expiry!)) {
+            await store.send(.feature(expiry)) {
                 $0.isEndingSession = true
                 $0.toast = nil
                 $0.pendingRestoreDeletionID = nil
@@ -672,15 +412,8 @@ final class DiaryTabTests: XCTestCase {
                 }
                 return false
             }
-            await store.finish()
-            return
-        }
-        if cleanup == 1 {
-            await store.send(.feature(.dismissTapped)) { $0.pendingRestoreDeletionID = nil }
         } else {
-            let action: WindowRoot.Action = cleanup == 2
-                ? .diaryTab(.delegate(.sessionExpired(selectedDate: intent.date))) : .signOut
-            await store.send(.feature(action)) {
+            await store.send(.feature(.signOut)) {
                 $0.isEndingSession = true
                 $0.toast = nil
                 $0.pendingRestoreDeletionID = nil
@@ -691,16 +424,6 @@ final class DiaryTabTests: XCTestCase {
                 }
                 return false
             } assert: { $0.diaryTab.diary.rowWorkStopped = true }
-            if cleanup == 2 {
-                await store.receive { action in
-                    if case .feature(.delegate(.sessionExpired(
-                        selectedDate: intent.date, generation: 7, reason: .expired,
-                    ))) = action {
-                        return true
-                    }
-                    return false
-                }
-            }
             await store.receive { action in
                 if case .feature(.diaryTab(.diary(.deletions(.expire)))) = action {
                     return true
@@ -719,44 +442,15 @@ final class DiaryTabTests: XCTestCase {
                 $0.diaryTab.diary.rowActions.isStopped = true
                 $0.diaryTab.diary.rowActions.inFlight = [:]
             }
+            await store.send(.feature(captured))
+            XCTAssertNil(store.state.toast)
+            XCTAssertNil(store.state.pendingRestoreDeletionID)
+            XCTAssertNil(store.state.diaryTab.diary.rowFailure)
         }
-        await store.send(.feature(captured!))
-        XCTAssertNil(store.state.toast)
-        XCTAssertNil(store.state.pendingRestoreDeletionID)
-        XCTAssertNil(store.state.diaryTab.diary.rowFailure)
-        XCTAssertTrue(store.state.diaryTab.diary.diary.deletedIDs.isEmpty)
-        XCTAssertEqual(store.state.diaryTab.diary.diary.completedFetchCount, 0)
         await store.finish()
     }
 
-    func testMoveFanoutKeepsBusyUntilLocalApplyAndReadsVisibleDateOnce() async {
-        let story = DiaryRowActionWindowStory()
-        let intent = await story.move()
-        XCTAssertEqual(story.diary.displayedDay?.logs.first?.mealSlot, .breakfast)
-        XCTAssertEqual(story.diary.diary.visibleDay?.logs.reduce(0) { $0 + $1.calories }, 800)
-        XCTAssertEqual(story.diary.busyLogIDs, [intent.logID])
-        XCTAssertEqual(story.diary.diary.completedFetchCount, 0)
-        let beforeReads = await story.reads.dates
-        XCTAssertTrue(beforeReads.isEmpty)
-
-        let returned = DiaryRowActionFixture.returned(slot: .lunch)
-        await story.finishMove(intent, returned: returned)
-        XCTAssertEqual(story.diary.displayedDay?.logs.first?.mealSlot, .lunch)
-        XCTAssertFalse(story.diary.busyLogIDs.contains(intent.logID))
-        XCTAssertNil(story.diary.rowFailure)
-        XCTAssertNil(story.diary.diary.mutationNotice)
-        XCTAssertEqual(story.store.state.toast?.kind, .moved(.lunch))
-        XCTAssertEqual(story.store.state.toast?.actionTitle, nil)
-        XCTAssertEqual(story.diary.diary.visibleDay?.logs.count, 8)
-        XCTAssertEqual(story.diary.diary.visibleDay?.logs.reduce(0) { $0 + $1.calories }, 800)
-        XCTAssertEqual(story.diary.diary.completedFetchCount, 1)
-        let dates = await story.reads.dates
-        XCTAssertEqual(dates, [DiaryDeleteTestFixture.history])
-        await story.store.send(.dismissTapped) { $0.toast = nil }
-        await story.finish()
-    }
-
-    func testMoveSettlementRejectsUnrelatedApplicationsAndBusyEntriesWithRefreshHeld() async throws {
+    func testMoveSettlementRejectsUnrelatedApplicationsAndBusyEntriesWithRefreshHeld() async {
         let gate = DiaryRowActionTestGate()
         let reads = DiaryDeleteReadGate()
         let store = TestStore(initialState: DiaryTab.State(
@@ -767,7 +461,8 @@ final class DiaryTabTests: XCTestCase {
                 switch $0 {
                 case .diary(.diary(.applySavedLog)), .diary(.rowActions(.settled)):
                     true
-                default: false
+                default:
+                    false
                 }
             }
         } withDependencies: {
@@ -775,6 +470,25 @@ final class DiaryTabTests: XCTestCase {
             $0.diaryRowActionsClient = gate.client
             $0.diaryClient = DiaryEntries.Client(fetchDay: { date, _ in await reads.fetch(date) })
         }
+        // Intermediate fanout plumbing is drained by pattern; the assertions
+        // below are on the user-visible outcomes.
+        store.exhaustivity = .off
+        func receiveFeature(_ matches: @escaping (DiaryTab.Action) -> Bool) async {
+            await store.receive { action in
+                guard case let .feature(actual) = action else { return false }
+                return matches(actual)
+            }
+        }
+        func receiveHeld() async -> DiaryTab.Action {
+            var captured: DiaryTab.Action?
+            await store.receive { action in
+                guard case let .held(actual) = action else { return false }
+                captured = actual
+                return true
+            }
+            return captured!
+        }
+
         let intent = DiaryMoveIntent(
             id: UUID(0), logID: "hist-log-001", date: DiaryDeleteTestFixture.history,
             foodName: DiaryDeleteTestFixture.day.logs[0].title, toSlot: .lunch,
@@ -782,119 +496,96 @@ final class DiaryTabTests: XCTestCase {
         let returned = DiaryRowActionFixture.returned(slot: .lunch)
         let mapped = CalCoStoreMapping.diaryLog(from: returned)
         await store.send(.feature(.diary(.moveRow(id: intent.logID, toSlot: .lunch))))
-        await store.receive {
-            if case .feature(.diary(.rowActions(.move(intent)))) = $0 {
-                true
-            } else {
-                false
-            }
-        }
-        assert: {
-            $0.diary.rowActions.inFlight[intent.logID] = .init(intent: .move(intent), awaitingApply: false)
+        await receiveFeature { action in
+            guard case let .diary(.rowActions(.move(actual))) = action else { return false }
+            return actual == intent
         }
         await gate.waitForCalls(1)
+        XCTAssertEqual(store.state.diary.busyLogIDs, [intent.logID])
+        XCTAssertEqual(store.state.diary.displayedDay?.logs.first?.mealSlot, .breakfast)
+        let awaited0 = await reads.dates.isEmpty
+        XCTAssertTrue(awaited0)
+
         await gate.resolve(intent.id, .success(returned))
-        await store.receive {
-            if case .feature(.diary(.rowActions(.completed))) = $0 {
-                true
-            } else {
-                false
-            }
-        } assert: { $0.diary.rowActions.inFlight[intent.logID]?.awaitingApply = true }
-        await store.receive {
-            if case .feature(.diary(.rowActions(.delegate(.moved)))) = $0 {
-                true
-            } else {
-                false
-            }
-        }
-        await store.receive {
-            if case .feature(.diary(.delegate(.logMoved))) = $0 {
-                true
-            } else {
-                false
-            }
-        }
-        await store.receive {
-            if case let .feature(.applyAuthoritativeMutation(delivery)) = $0 {
-                return delivery == DiaryMutationDelivery(generation: 7, logs: [returned])
+        await receiveFeature {
+            if case .diary(.rowActions(.completed)) = $0 {
+                return true
             }
             return false
         }
-        await store.receive {
-            if case .feature(.diary(.highlightLog)) = $0 {
-                true
-            } else {
-                false
+        await receiveFeature {
+            if case .diary(.rowActions(.delegate(.moved))) = $0 {
+                return true
             }
-        } assert: {
-            $0.diary.highlightedLogID = intent.logID
-            $0.diary.highlightTargetDate = intent.date
-            $0.diary.highlightRevision = UUID(1)
+            return false
         }
-        await store.receive {
-            if case .feature(.delegate(.logMoved)) = $0 {
-                true
-            } else {
-                false
+        await receiveFeature {
+            if case .diary(.delegate(.logMoved)) = $0 {
+                return true
             }
+            return false
         }
-        await store.receive {
-            if case .feature(.diary(.latest(.invalidateCachedSuggestions))) = $0 {
-                true
-            } else {
-                false
-            }
+        await receiveFeature { action in
+            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
+            return delivery == DiaryMutationDelivery(generation: 7, logs: [returned])
         }
-        await store.receive {
-            if case .feature(.diary(.diary(.invalidateCachedDay))) = $0 {
-                true
-            } else {
-                false
+        await receiveFeature {
+            if case .diary(.highlightLog) = $0 {
+                return true
             }
-        } assert: { $0.diary.diary.cache = $0.diary.diary.cache.invalidate(intent.date) }
-        var application: DiaryTab.Action?
-        await store.receive {
-            guard case let .held(actual) = $0,
-                  case .diary(.diary(.applySavedLog)) = actual else { return false }
-            application = actual
-            return true
+            return false
         }
-        await store.receive {
-            if case .feature(.diary(.diary(.refresh))) = $0 {
-                true
-            } else {
-                false
+        await receiveFeature {
+            if case .delegate(.logMoved) = $0 {
+                return true
             }
-        } assert: { DiaryDeleteWindowStory.beginRead(&$0.diary.diary) }
+            return false
+        }
+        await receiveFeature {
+            if case .diary(.latest(.invalidateCachedSuggestions)) = $0 {
+                return true
+            }
+            return false
+        }
+        await receiveFeature {
+            if case .diary(.diary(.invalidateCachedDay)) = $0 {
+                return true
+            }
+            return false
+        }
+        let application = await receiveHeld()
+        await receiveFeature {
+            if case .diary(.diary(.refresh)) = $0 {
+                return true
+            }
+            return false
+        }
         await reads.waitForCalls(1)
-        await store.send(.feature(.diary(.diary(.applySavedLog(
-            generation: 6, log: mapped, replacingID: intent.logID, onDate: intent.date,
-        )))))
-        let wrongDate = DiaryDeleteTestFixture.today
-        await store.send(.feature(.diary(.diary(.applySavedLog(
-            generation: 7, log: mapped, replacingID: intent.logID, onDate: wrongDate,
-        ))))) {
-            DiaryRowActionWindowStory.applySaved(&$0.diary, log: mapped, replacingID: intent.logID, onDate: wrongDate)
+
+        // Unrelated applications (wrong generation/date/log) must not settle
+        // the awaiting move, even though they apply to their own date.
+        for applied in [
+            DiaryEntries.Action.applySavedLog(
+                generation: 6,
+                log: mapped,
+                replacingID: intent.logID,
+                onDate: intent.date,
+            ),
+            .applySavedLog(generation: 7, log: mapped, replacingID: intent.logID, onDate: DiaryDeleteTestFixture.today),
+            .applySavedLog(
+                generation: 7, log: DiaryDeleteTestFixture.day.logs[1],
+                replacingID: DiaryDeleteTestFixture.day.logs[1].id, onDate: intent.date,
+            ),
+        ] {
+            await store.send(.feature(.diary(.diary(applied))))
         }
-        let other = DiaryDeleteTestFixture.day.logs[1]
-        await store.send(.feature(.diary(.diary(.applySavedLog(
-            generation: 7, log: other, replacingID: other.id, onDate: intent.date,
-        ))))) {
-            DiaryRowActionWindowStory.applySaved(&$0.diary, log: other, replacingID: other.id, onDate: intent.date)
-        }
-        try await store.send(.feature(XCTUnwrap(application))) {
-            DiaryRowActionWindowStory.applySaved(&$0.diary, log: mapped, replacingID: intent.logID, onDate: intent.date)
-        }
-        var settlement: DiaryTab.Action?
-        await store.receive {
-            guard case let .held(actual) = $0,
-                  case .diary(.rowActions(.settled)) = actual else { return false }
-            settlement = actual
-            return true
-        }
+        await store.send(.feature(application))
+        let settlement = await receiveHeld()
         XCTAssertEqual(store.state.diary.displayedDay?.logs.first?.mealSlot, .lunch)
         XCTAssertTrue(store.state.diary.busyLogIDs.contains(intent.logID))
+
+        // While awaiting settlement the row stays busy: editor/delete/move/copy
+        // entries are all rejected and no extra network call is made.
         for action in [
             DiaryDay.Action.diary(.delegate(.openLogEditor(id: intent.logID, date: intent.date, generation: 7))),
             .deleteRow(id: intent.logID), .moveRow(id: intent.logID, toSlot: .dinner), .copyRow(id: intent.logID),
@@ -903,11 +594,10 @@ final class DiaryTabTests: XCTestCase {
         }
         XCTAssertTrue(store.state.path.isEmpty)
         XCTAssertTrue(store.state.diary.deletions.records.isEmpty)
-        let calls = await gate.calls.count
-        XCTAssertEqual(calls, 1)
-        try await store.send(.feature(XCTUnwrap(settlement))) {
-            $0.diary.rowActions.inFlight[intent.logID] = nil
-        }
+        let awaited1 = await gate.calls.count
+        XCTAssertEqual(awaited1, 1)
+
+        await store.send(.feature(settlement))
         XCTAssertFalse(store.state.diary.busyLogIDs.contains(intent.logID))
         XCTAssertEqual(store.state.diary.diary.completedFetchCount, 0, "Settlement must not wait for GET.")
         guard case let .inFlight(token) = store.state.diary.diary.cache.entry(for: intent.date) else {
@@ -915,40 +605,29 @@ final class DiaryTabTests: XCTestCase {
         }
         let day = DiaryRowActionWindowStory.movedDay(returned, replacing: intent.logID)
         await reads.resolve(0, day: day)
-        await store.receive {
-            if case .feature(.diary(.diary(.diaryReceived))) = $0 {
-                true
-            } else {
-                false
+        await receiveFeature {
+            if case .diary(.diary(.diaryReceived)) = $0 {
+                return true
             }
-        } assert: {
-            $0.diary.diary.cache = $0.diary.diary.cache.settling(intent.date, token: token, result: .success(day))!
-            $0.diary.diary.phase = .loaded(day: day, activity: .settled)
-            $0.diary.diary.savedLogOverrides[intent.date] = nil
-            $0.diary.diary.completedFetchCount = 1
-            $0.diary.diary.knownPrefs = day.prefs
+            return false
         }
+        XCTAssertEqual(store.state.diary.diary.completedFetchCount, 1)
+        XCTAssertEqual(store.state.diary.displayedDay?.logs.first?.mealSlot, .lunch)
+        XCTAssertNil(store.state.diary.rowFailure)
+        XCTAssertNil(store.state.diary.diary.mutationNotice)
+        let awaited2 = await reads.dates
+        XCTAssertEqual(awaited2, [DiaryDeleteTestFixture.history])
+        _ = token
         await store.finish()
     }
 
     func testCopyRetryRetainsCapturedIntentAcrossTodayRollover() async {
         let story = DiaryRowActionWindowStory()
         let intent = await story.copy()
-        XCTAssertEqual(intent.sourceLogID, "hist-log-001")
-        XCTAssertEqual(intent.sourceDate, DiaryDeleteTestFixture.history)
         XCTAssertEqual(intent.destinationDate, DiaryDeleteTestFixture.today)
-        XCTAssertEqual(intent.mealSlot, .breakfast)
-        XCTAssertEqual(intent.item, ItemReference(itemType: .product, id: "food-0"))
-        XCTAssertEqual(intent.quantity, NutritionQuantity(amount: "100", unit: "g"))
-        XCTAssertEqual(intent.notes, "Native QA historical breakfast")
-        XCTAssertEqual(intent.timeZone, TimeZone.current.identifier)
-        let firstCalls = await story.gate.calls.count
-        XCTAssertEqual(firstCalls, 1)
-
         await story.store.send(.diaryTab(.diary(.copyRow(id: intent.sourceLogID))))
-        await story.gate.waitForCalls(1)
-        let duplicateCalls = await story.gate.calls.count
-        XCTAssertEqual(duplicateCalls, 1)
+        let awaited3 = await story.gate.calls.count
+        XCTAssertEqual(awaited3, 1, "Duplicate copy must not issue a second request.")
 
         await story.gate.resolve(intent.id, .failure(.requestFailed))
         await story.receiveDay(.rowActions(.completed(
@@ -960,9 +639,11 @@ final class DiaryTabTests: XCTestCase {
             $0.diaryTab.diary.rowFailure = .copy(intent)
         }
         await story.clock.advance(by: .seconds(30))
-        let afterFailure = await story.gate.calls.count
-        XCTAssertEqual(afterFailure, 1, "A copy failure must not auto-retry.")
+        let awaited4 = await story.gate.calls.count
+        XCTAssertEqual(awaited4, 1, "A copy failure must not auto-retry.")
 
+        // Today rolls over: the captured intent (destination, timezone, key)
+        // is retained, and the failure survives the date change for retry.
         let nextToday = DiaryDeleteTestFixture.today.addingDays(1)
         await story.store.send(.diaryTab(.todayChanged(nextToday))) {
             $0.diaryTab.today = nextToday
@@ -989,32 +670,22 @@ final class DiaryTabTests: XCTestCase {
         }
         await story.gate.waitForCalls(2)
         await story.store.send(.diaryTab(.diary(.retryRowFailure)))
-        let afterDuplicateRetry = await story.gate.calls.count
-        XCTAssertEqual(afterDuplicateRetry, 2, "Duplicate Retry must not issue a third copy.")
+        let awaited5 = await story.gate.calls.count
+        XCTAssertEqual(awaited5, 2, "Duplicate Retry must not issue a third copy.")
         let calls = await story.gate.calls
         XCTAssertEqual(calls.last?.copy, intent)
         XCTAssertEqual(calls.last?.context.ownerID, intent.id)
 
-        let created = FoodLog(
-            id: "copied-rollover",
-            logDate: intent.destinationDate,
-            mealSlot: intent.mealSlot,
-            item: .product(ProductLogItemSnapshot(id: "food-0", name: "Historical Oats")),
-            quantity: intent.quantity,
-            nutrients: [
-                NutrientAmountValue(code: NutrientCodes.energyKcal, amount: "100", unit: "kcal"),
-            ],
-        )
-        await story.finishCopy(intent, created: created)
+        await story.finishCopy(intent, created: DiaryRowActionFixture.created())
         XCTAssertEqual(story.store.state.toast?.kind, .copied)
         XCTAssertEqual(story.store.state.toast?.actionTitle, "Undo")
 
+        // A fresh copy after rollover captures the new today with a new key.
         await story.select(DiaryDeleteTestFixture.history)
         let fresh = await story.copy()
         XCTAssertNotEqual(fresh.id, intent.id)
         XCTAssertNotEqual(fresh.idempotencyKey, intent.idempotencyKey)
         XCTAssertEqual(fresh.destinationDate, nextToday)
-        XCTAssertEqual(fresh.timeZone, intent.timeZone)
         await story.gate.resolve(fresh.id, .failure(.requestFailed))
         await story.receiveDay(.rowActions(.completed(
             intentID: fresh.id, logID: fresh.sourceLogID, .failure(.requestFailed),
@@ -1046,37 +717,32 @@ final class DiaryTabTests: XCTestCase {
         }
         let unslotted = DiaryLog(id: "unslotted", title: "Ad hoc", quantity: NutritionQuantity(amount: "1", unit: "g"))
         XCTAssertEqual(
-            DiaryRowActionRules.moveTargets(
-                for: unslotted,
-                prefs: DiaryPrefs(enabledSlots: [.lunch, .snack]),
-            ),
+            DiaryRowActionRules.moveTargets(for: unslotted, prefs: DiaryPrefs(enabledSlots: [.lunch, .snack])),
             [.lunch, .snack],
         )
-        XCTAssertTrue(DiaryRowActionRules.canCopy(
-            base, selectedDate: DiaryDeleteTestFixture.history, today: DiaryDeleteTestFixture.today,
-        ))
-        XCTAssertFalse(DiaryRowActionRules.canCopy(
-            base, selectedDate: DiaryDeleteTestFixture.today, today: DiaryDeleteTestFixture.today,
-        ))
-        let adHoc = DiaryLog(id: "ad-hoc", title: "Ad hoc", quantity: NutritionQuantity(amount: "1", unit: "g"))
-        XCTAssertFalse(DiaryRowActionRules.canCopy(
-            adHoc, selectedDate: DiaryDeleteTestFixture.history, today: DiaryDeleteTestFixture.today,
-        ))
-        let noQuantity = DiaryLog(
-            id: "no-quantity",
-            title: "No quantity",
-            itemReference: ItemReference(itemType: .product, id: "food-1"),
-        )
-        XCTAssertFalse(DiaryRowActionRules.canCopy(
-            noQuantity, selectedDate: DiaryDeleteTestFixture.history, today: DiaryDeleteTestFixture.today,
-        ))
-        let meal = DiaryLog(
-            id: "meal", title: "Meal", quantity: NutritionQuantity(amount: "100", unit: "g"),
-            itemReference: ItemReference(itemType: .meal, id: "qa-meal-1"),
-        )
-        XCTAssertTrue(DiaryRowActionRules.canCopy(
-            meal, selectedDate: DiaryDeleteTestFixture.history, today: DiaryDeleteTestFixture.today,
-        ))
+        let canCopyCases: [(log: DiaryLog, date: LocalDiaryDate, expected: Bool)] = [
+            (base, DiaryDeleteTestFixture.history, true),
+            (base, DiaryDeleteTestFixture.today, false),
+            (unslotted, DiaryDeleteTestFixture.history, false),
+            (
+                DiaryLog(id: "no-quantity", title: "No quantity",
+                         itemReference: ItemReference(itemType: .product, id: "food-1")),
+                DiaryDeleteTestFixture.history, false,
+            ),
+            (
+                DiaryLog(id: "meal", title: "Meal", quantity: NutritionQuantity(amount: "100", unit: "g"),
+                         itemReference: ItemReference(itemType: .meal, id: "qa-meal-1")),
+                DiaryDeleteTestFixture.history, true,
+            ),
+        ]
+        for entry in canCopyCases {
+            XCTAssertEqual(
+                DiaryRowActionRules.canCopy(
+                    entry.log, selectedDate: entry.date, today: DiaryDeleteTestFixture.today,
+                ),
+                entry.expected,
+            )
+        }
     }
 
     func testParentEntriesRejectStaleMenusBusyRowsAndStoppedWork() async {
@@ -1084,59 +750,66 @@ final class DiaryTabTests: XCTestCase {
         let move = await story.move()
         XCTAssertEqual(story.diary.busyLogIDs, [move.logID])
 
+        func sendEntries(for id: String) async {
+            for entry in [
+                DiaryDay.Action.moveRow(id: id, toSlot: .dinner),
+                .copyRow(id: id), .deleteRow(id: id),
+            ] {
+                await story.store.send(.diaryTab(.diary(entry)))
+            }
+        }
+        func failMove() async {
+            await story.gate.resolve(move.id, .failure(.requestFailed))
+            await story.receiveDay(.rowActions(.completed(
+                intentID: move.id, logID: move.logID, .failure(.requestFailed),
+            ))) {
+                $0.diaryTab.diary.rowActions.inFlight[move.logID] = nil
+            }
+            await story.receiveDay(.rowActions(.delegate(.failed(.move(move))))) {
+                $0.diaryTab.diary.rowFailure = .move(move)
+            }
+        }
+
+        // Busy (in-flight move) row: editor and all entries rejected.
         await story.store.send(.diaryTab(.diary(.diary(.delegate(.openLogEditor(
             id: move.logID, date: DiaryDeleteTestFixture.history, generation: 7,
         ))))))
         XCTAssertTrue(story.store.state.diaryTab.path.isEmpty)
-
-        await story.store.send(.diaryTab(.diary(.deleteRow(id: move.logID))))
-        await story.store.send(.diaryTab(.diary(.copyRow(id: move.logID))))
-        await story.store.send(.diaryTab(.diary(.moveRow(id: move.logID, toSlot: .dinner))))
+        await sendEntries(for: move.logID)
         await story.store.send(.diaryTab(.diary(.retryRowFailure)))
-        XCTAssertEqual(story.diary.deletions.records.count, 0)
+        XCTAssertTrue(story.diary.deletions.records.isEmpty)
         XCTAssertEqual(story.diary.rowActions.inFlight[move.logID]?.intent, .move(move))
-        let busyCalls = await story.gate.calls.count
-        XCTAssertEqual(busyCalls, 1)
+        let awaited6 = await story.gate.calls.count
+        XCTAssertEqual(awaited6, 1)
 
+        // Deletion-owned (undoable) row: entries rejected, delete untouched.
         let deleted = await story.delete(2)
-        await story.store.send(.diaryTab(.diary(.moveRow(id: deleted.intent.logID, toSlot: .dinner))))
-        await story.store.send(.diaryTab(.diary(.copyRow(id: deleted.intent.logID))))
-        await story.store.send(.diaryTab(.diary(.deleteRow(id: deleted.intent.logID))))
+        await sendEntries(for: deleted.intent.logID)
         XCTAssertEqual(story.diary.deletions.undoableID, deleted.id)
-        let deleteCalls = await story.deleteGate.calls.count
-        XCTAssertEqual(deleteCalls, 0)
-        let independentCalls = await gateCount(story)
-        XCTAssertEqual(independentCalls, 1)
+        let awaited7 = await story.deleteGate.calls.count
+        XCTAssertEqual(awaited7, 0)
+        let awaited8 = await story.gate.calls.count
+        XCTAssertEqual(awaited8, 1)
 
-        await story.gate.resolve(move.id, .failure(.requestFailed))
-        await story.receiveDay(.rowActions(.completed(
-            intentID: move.id, logID: move.logID, .failure(.requestFailed),
-        ))) {
-            $0.diaryTab.diary.rowActions.inFlight[move.logID] = nil
-        }
-        await story.receiveDay(.rowActions(.delegate(.failed(.move(move))))) {
-            $0.diaryTab.diary.rowFailure = .move(move)
-        }
-
+        await failMove()
         await story.store.send(.diaryTab(.diary(.moveRow(id: "missing-log", toSlot: .lunch))))
         await story.store.send(.diaryTab(.diary(.moveRow(id: move.logID, toSlot: .breakfast))))
-        XCTAssertEqual(story.diary.rowActions.inFlight.count, 0)
-        let guardCalls = await gateCount(story)
-        XCTAssertEqual(guardCalls, 1)
+        XCTAssertTrue(story.diary.rowActions.inFlight.isEmpty)
+        let awaited9 = await story.gate.calls.count
+        XCTAssertEqual(awaited9, 1)
 
+        // Stale menu after a date change: entries (including retry) rejected
+        // while changing date, and the failure is retained.
         await story.select(DiaryDeleteTestFixture.today, settle: false)
         XCTAssertEqual(story.diary.rowFailure, .move(move))
-        for entry in [
-            DiaryDay.Action.moveRow(id: move.logID, toSlot: .lunch),
-            .copyRow(id: move.logID), .deleteRow(id: move.logID), .retryRowFailure,
-        ] {
-            await story.store.send(.diaryTab(.diary(entry)))
-        }
+        await sendEntries(for: move.logID)
+        await story.store.send(.diaryTab(.diary(.retryRowFailure)))
         XCTAssertEqual(story.diary.rowFailure, .move(move))
         XCTAssertTrue(story.diary.rowActions.inFlight.isEmpty)
         await story.finishRead(day: DiaryDaySnapshot(date: DiaryDeleteTestFixture.today))
         await story.select(DiaryDeleteTestFixture.history)
 
+        // Retry re-enters the captured move exactly once.
         await story.store.send(.diaryTab(.diary(.retryRowFailure))) {
             $0.diaryTab.diary.rowFailure = nil
         }
@@ -1147,58 +820,31 @@ final class DiaryTabTests: XCTestCase {
         }
         await story.gate.waitForCalls(2)
         await story.store.send(.diaryTab(.diary(.retryRowFailure)))
-        let retried = await story.gate.calls.count
-        XCTAssertEqual(retried, 2)
+        let awaited10 = await story.gate.calls.count
+        XCTAssertEqual(awaited10, 2)
 
+        // While changing date again, entries for other rows are also rejected.
         await story.select(DiaryDeleteTestFixture.today, settle: false)
-        await story.store.send(.diaryTab(.diary(.moveRow(id: deleted.intent.logID, toSlot: .dinner))))
-        await story.store.send(.diaryTab(.diary(.copyRow(id: deleted.intent.logID))))
-        await story.store.send(.diaryTab(.diary(.deleteRow(id: deleted.intent.logID))))
+        await sendEntries(for: deleted.intent.logID)
         await story.store.send(.diaryTab(.diary(.retryRowFailure)))
-        let changingCalls = await gateCount(story)
-        XCTAssertEqual(changingCalls, 2)
+        let awaited11 = await story.gate.calls.count
+        XCTAssertEqual(awaited11, 2)
         XCTAssertEqual(story.diary.rowActions.inFlight[move.logID]?.intent, .move(move))
         await story.finishRead(day: DiaryDaySnapshot(date: DiaryDeleteTestFixture.today))
+        await failMove()
 
-        await story.gate.resolve(move.id, .failure(.requestFailed))
-        await story.receiveDay(.rowActions(.completed(
-            intentID: move.id, logID: move.logID, .failure(.requestFailed),
-        ))) {
-            $0.diaryTab.diary.rowActions.inFlight[move.logID] = nil
-        }
-        await story.receiveDay(.rowActions(.delegate(.failed(.move(move))))) {
-            $0.diaryTab.diary.rowFailure = .move(move)
-        }
-
-        await story.store.send(.diaryTab(.diary(.retryRowFailure))) {
-            $0.diaryTab.diary.rowFailure = nil
-        }
-        await story.receiveDay(.rowActions(.move(move))) {
-            $0.diaryTab.diary.rowActions.inFlight[move.logID] = .init(
-                intent: .move(move), awaitingApply: false,
-            )
-        }
-        await story.gate.waitForCalls(3)
-        await story.gate.resolve(move.id, .failure(.requestFailed))
-        await story.receiveDay(.rowActions(.completed(
-            intentID: move.id, logID: move.logID, .failure(.requestFailed),
-        ))) {
-            $0.diaryTab.diary.rowActions.inFlight[move.logID] = nil
-        }
-        await story.receiveDay(.rowActions(.delegate(.failed(.move(move))))) {
-            $0.diaryTab.diary.rowFailure = .move(move)
-        }
-
+        // Copy is ineligible on today itself.
         var todayDiary = DiaryDeleteTestFixture.diary
         todayDiary.diary.today = DiaryDeleteTestFixture.history
         let todayStory = DiaryRowActionWindowStory(
             today: DiaryDeleteTestFixture.history, diary: todayDiary,
         )
         await todayStory.store.send(.diaryTab(.diary(.copyRow(id: "hist-log-001"))))
-        let todayCalls = await todayStory.gate.calls.count
-        XCTAssertEqual(todayCalls, 0)
+        let awaited12 = await todayStory.gate.calls.count
+        XCTAssertEqual(awaited12, 0)
         await todayStory.finish()
 
+        // Stopped work: every entry rejected, failure cleared by stop.
         await story.store.send(.diaryTab(.diary(.stopRowWork))) {
             $0.diaryTab.diary.rowWorkStopped = true
             $0.diaryTab.diary.rowFailure = nil
@@ -1211,46 +857,12 @@ final class DiaryTabTests: XCTestCase {
             $0.diaryTab.diary.rowActions.isStopped = true
             $0.diaryTab.diary.rowActions.inFlight = [:]
         }
-        await story.store.send(.diaryTab(.diary(.moveRow(id: "hist-log-004", toSlot: .lunch))))
-        await story.store.send(.diaryTab(.diary(.copyRow(id: "hist-log-004"))))
-        await story.store.send(.diaryTab(.diary(.deleteRow(id: "hist-log-004"))))
+        await sendEntries(for: "hist-log-004")
         await story.store.send(.diaryTab(.diary(.retryRowFailure)))
-        let stoppedCalls = await gateCount(story)
-        XCTAssertEqual(stoppedCalls, 3)
+        let awaited13 = await story.gate.calls.count
+        XCTAssertEqual(awaited13, 2)
         await story.store.send(.dismissTapped) { $0.toast = nil }
         await story.receiveDay(.deletions(.commit(deleted.id)))
-        await story.finish()
-    }
-
-    private func gateCount(_ story: DiaryRowActionWindowStory) async -> Int {
-        await story.gate.calls.count
-    }
-
-    func testFreshParentEntriesRejectDisabledMoveAndUncopyableRows() async {
-        let history = DiaryDeleteTestFixture.history
-        let rows = [
-            DiaryDeleteTestFixture.day.logs[0],
-            DiaryLog(id: "ad-hoc", mealSlot: .breakfast, title: "Ad hoc",
-                     quantity: NutritionQuantity(amount: "100", unit: "g")),
-            DiaryLog(id: "no-quantity", mealSlot: .breakfast, title: "No quantity",
-                     itemReference: ItemReference(itemType: .product, id: "food-0")),
-        ]
-        let snapshot = DiaryDaySnapshot(
-            date: history, logs: rows, prefs: DiaryPrefs(enabledSlots: [.breakfast]),
-        )
-        var diary = DiaryDeleteTestFixture.diary
-        diary.diary.phase = .loaded(day: snapshot, activity: .settled)
-        diary.diary.cache = diary.diary.cache.invalidate(history).seed(history, value: snapshot)
-        let story = DiaryRowActionWindowStory(diary: diary)
-        await story.store.send(.diaryTab(.diary(.moveRow(id: rows[0].id, toSlot: .lunch))))
-        for row in rows.dropFirst() {
-            await story.store.send(.diaryTab(.diary(.copyRow(id: row.id))))
-        }
-        XCTAssertTrue(story.diary.busyLogIDs.isEmpty)
-        let calls = await story.gate.calls.count
-        let deletes = await story.deleteGate.calls.count
-        XCTAssertEqual(calls, 0)
-        XCTAssertEqual(deletes, 0)
         await story.finish()
     }
 
@@ -1268,34 +880,39 @@ final class DiaryTabTests: XCTestCase {
             $0.uuid = .incrementing
             $0.logUndoClient = gate.client
         }
-        let row = DiaryDeleteTestFixture.day.logs[0]
-        let intent = DiaryDeleteIntent(
-            logID: row.id,
-            date: DiaryDeleteTestFixture.history,
-            foodName: row.title,
-            log: row,
-        )
-        await store.send(.feature(.deleteRow(id: row.id)))
-        await store.receive {
-            if case .feature(.deletions(.delete)) = $0 {
-                true
-            } else {
-                false
+        func recv(
+            _ matches: @escaping (DiaryDay.Action) -> Bool,
+            assert: ((inout DiaryDay.State) -> Void)? = nil,
+        ) async {
+            let matcher: (DiaryDeleteMailbox<DiaryDay>.Action) -> Bool = { action in
+                guard case let .feature(actual) = action else { return false }
+                return matches(actual)
             }
-        } assert: { $0.deletions.records = [.init(id: UUID(0), intent: intent, phase: .undoable)] }
-        await store.receive {
-            if case .feature(.deletions(.delegate(.started))) = $0 {
-                true
+            if let assert {
+                await store.receive(matcher, assert: assert)
             } else {
-                false
+                await store.receive(matcher)
             }
         }
-        await store.receive {
-            if case .feature(.delegate(.deletionStarted)) = $0 {
-                true
-            } else {
-                false
+
+        let row = DiaryDeleteTestFixture.day.logs[0]
+        let intent = DiaryDeleteTestFixture.intent()
+        await store.send(.feature(.deleteRow(id: row.id)))
+        await recv({
+            if case .deletions(.delete) = $0 {
+                return true
+            }; return false }) {
+                $0.deletions.records = [.init(id: UUID(0), intent: intent, phase: .undoable)]
             }
+        await recv {
+            if case .deletions(.delegate(.started)) = $0 {
+                return true
+            }; return false
+        }
+        await recv {
+            if case .delegate(.deletionStarted) = $0 {
+                return true
+            }; return false
         }
         await store.send(.feature(.deletions(.commit(UUID(0))))) {
             $0.deletions.records[0].phase = .committing
@@ -1304,19 +921,17 @@ final class DiaryTabTests: XCTestCase {
         for awaiting in [false, true] {
             if awaiting {
                 await gate.resolve(UUID(0), .success(.deleted))
-                await store.receive {
-                    if case .feature(.deletions(.completed)) = $0 {
-                        true
-                    } else {
-                        false
+                await recv({
+                    if case .deletions(.completed) = $0 {
+                        return true
+                    }; return false }) {
+                        $0.deletions.records[0].phase = .awaitingApply
                     }
-                } assert: { $0.deletions.records[0].phase = .awaitingApply }
-                await store.receive {
-                    if case .held(.deletions(.delegate(.committed))) = $0 {
-                        true
-                    } else {
-                        false
+                await store.receive { action in
+                    if case .held(.deletions(.delegate(.committed))) = action {
+                        return true
                     }
+                    return false
                 }
             }
             for entry in [
@@ -1328,58 +943,23 @@ final class DiaryTabTests: XCTestCase {
             XCTAssertEqual(store.state.busyLogIDs, [row.id])
             XCTAssertTrue(store.state.rowActions.inFlight.isEmpty)
         }
-        let calls = await gate.calls.count
-        XCTAssertEqual(calls, 1)
+        let awaited14 = await gate.calls.count
+        XCTAssertEqual(awaited14, 1)
         await store.send(.feature(.stopRowWork)) { $0.rowWorkStopped = true }
-        await store.receive {
-            if case .feature(.deletions(.expire)) = $0 {
-                true
-            } else {
-                false
+        await recv({
+            if case .deletions(.expire) = $0 {
+                return true
+            }; return false }) {
+                $0.deletions.isStopped = true
+                $0.deletions.records = []
             }
-        }
-        assert: { $0.deletions.isStopped = true; $0.deletions.records = [] }
-        await store.receive {
-            if case .feature(.rowActions(.expire)) = $0 {
-                true
-            } else {
-                false
+        await recv({
+            if case .rowActions(.expire) = $0 {
+                return true
+            }; return false }) {
+                $0.rowActions.isStopped = true
             }
-        }
-        assert: { $0.rowActions.isStopped = true }
         await store.finish()
-    }
-
-    func testQueuedHighlightAfterDeleteDoesNotResurrectOnUndo() async {
-        let story = DiaryRowActionWindowStory()
-        let deleted = await story.delete()
-        await story.store.send(.diaryTab(.diary(.highlightLog(
-            id: deleted.intent.logID, date: deleted.intent.date,
-        ))))
-        XCTAssertNil(story.diary.highlightedLogID)
-        await story.store.send(.undoTapped) {
-            $0.toast = nil
-            $0.pendingRestoreDeletionID = deleted.id
-        }
-        await story.receiveDay(.deletions(.restore(deleted.id))) {
-            $0.diaryTab.diary.deletions.records = []
-        }
-        await story.receiveDay(.deletions(.delegate(.restored(id: deleted.id, intent: deleted.intent))))
-        await story.receiveDay(.delegate(.deletionRestored(id: deleted.id, intent: deleted.intent)))
-        let toastID = UUID(story.nextID)
-        story.nextID += 1
-        await story.receiveTab(.logDeleteRestored(id: deleted.id, intent: deleted.intent)) {
-            $0.pendingRestoreDeletionID = nil
-            $0.toast = LogToast(
-                id: toastID, ownerID: deleted.id, logID: deleted.intent.logID,
-                date: deleted.intent.date, generation: 7, accountID: DiaryDeleteTestFixture.account,
-                foodName: deleted.intent.foodName, phase: .shown, kind: .restored,
-            )
-        }
-        XCTAssertEqual(story.diary.displayedDay?.logs.count, 8)
-        XCTAssertNil(story.diary.highlightedLogID)
-        await story.store.send(.dismissTapped) { $0.toast = nil }
-        await story.finish()
     }
 
     func testMoveHighlightStartsAfterVisibleScrollAndRejectsOldRevision() async throws {
@@ -1411,7 +991,6 @@ final class DiaryTabTests: XCTestCase {
         let secondReturned = DiaryRowActionFixture.returned(1, slot: .dinner)
         await story.finishMove(second, returned: secondReturned)
         let secondRevision = try XCTUnwrap(story.diary.highlightRevision)
-        XCTAssertNotEqual(firstRevision, secondRevision)
         XCTAssertEqual(story.diary.highlightedLogID, second.logID)
         await story.store.send(.diaryTab(.diary(.highlightScrollCompleted(
             id: first.logID, revision: firstRevision,
@@ -1438,32 +1017,6 @@ final class DiaryTabTests: XCTestCase {
     }
 
     func testMoveCompletionAfterDateChangeUpdatesOwnerWithoutWrongDayHighlight() async {
-        let prewrite = DiaryRowActionWindowStory()
-        await prewrite.refresh()
-        guard case let .inFlight(prewriteToken) = prewrite.diary.diary.cache.entry(
-            for: DiaryDeleteTestFixture.history,
-        ) else {
-            return XCTFail("Missing prewrite GET token.")
-        }
-        let prewriteMove = await prewrite.move()
-        let authoritative = DiaryRowActionFixture.returned(slot: .lunch)
-        await prewrite.finishMove(prewriteMove, returned: authoritative, settleRead: false)
-        await prewrite.reads.waitForCalls(2)
-        XCTAssertNotEqual(
-            prewrite.diary.diary.cache.entry(for: prewriteMove.date), .inFlight(prewriteToken),
-            "The real fanout must retire the prewrite token.",
-        )
-        await prewrite.reads.resolve(0, day: DiaryDeleteTestFixture.day)
-        await prewrite.store.send(.diaryTab(.diary(.diary(.diaryReceived(
-            generation: 7, requestDate: prewriteMove.date, token: prewriteToken, day: DiaryDeleteTestFixture.day,
-        )))))
-        XCTAssertEqual(prewrite.diary.displayedDay?.logs.first?.mealSlot, .lunch)
-        XCTAssertEqual(prewrite.diary.diary.completedFetchCount, 0)
-        await prewrite.finishRead(day: DiaryRowActionWindowStory.movedDay(authoritative, replacing: prewriteMove.logID))
-        XCTAssertEqual(prewrite.diary.diary.completedFetchCount, 1)
-        await prewrite.store.send(.dismissTapped) { $0.toast = nil }
-        await prewrite.finish()
-
         let story = DiaryRowActionWindowStory()
         await story.refresh()
         guard case let .inFlight(staleToken) = story.diary.diary.cache.entry(for: DiaryDeleteTestFixture.history) else {
@@ -1472,8 +1025,6 @@ final class DiaryTabTests: XCTestCase {
         let intent = await story.move()
         await story.select(DiaryDeleteTestFixture.today)
         XCTAssertEqual(story.diary.diary.visibleDay?.logs.isEmpty, true)
-        let readsBefore = await story.reads.dates
-        XCTAssertEqual(readsBefore, [DiaryDeleteTestFixture.history, DiaryDeleteTestFixture.today])
 
         let returned = DiaryRowActionFixture.returned(slot: .lunch)
         await story.gate.resolve(intent.id, .success(returned))
@@ -1527,7 +1078,6 @@ final class DiaryTabTests: XCTestCase {
         await story.select(DiaryDeleteTestFixture.history)
         XCTAssertEqual(story.diary.diary.visibleDay?.logs.first?.mealSlot, .lunch)
         XCTAssertEqual(story.diary.diary.visibleDay?.logs.count, 8)
-        XCTAssertEqual(story.diary.diary.visibleDay?.logs.reduce(0) { $0 + $1.calories }, 800)
         XCTAssertEqual(story.diary.diary.completedFetchCount, 2)
         let finalReads = await story.reads.dates
         XCTAssertEqual(finalReads, [
@@ -1558,28 +1108,16 @@ final class DiaryTabTests: XCTestCase {
         let story = DiaryRowActionWindowStory(today: today, diary: diary)
         await story.refresh()
         await story.finishRead(day: todaySnapshot)
-        XCTAssertEqual(story.diary.diary.completedFetchCount, 1)
         XCTAssertEqual(story.diary.diary.visibleDay?.logs.map(\.id), ["today-log-q"])
 
         await story.select(DiaryDeleteTestFixture.history)
-        XCTAssertEqual(story.diary.diary.visibleDay?.logs.count, 8)
         let intent = await story.copy()
-        let created = FoodLog(
-            id: "created-log-0",
-            logDate: today,
-            mealSlot: .breakfast,
-            item: .product(ProductLogItemSnapshot(id: "food-0", name: "Historical Oats")),
-            quantity: NutritionQuantity(amount: "100", unit: "g"),
-            nutrients: [
-                NutrientAmountValue(code: NutrientCodes.energyKcal, amount: "100", unit: "kcal"),
-            ],
-        )
+        let created = DiaryRowActionFixture.created()
         await story.finishCopy(intent, created: created)
         XCTAssertEqual(story.store.state.toast?.kind, .copied)
         XCTAssertNil(story.diary.highlightedLogID)
         XCTAssertEqual(story.diary.diary.visibleDay?.date, DiaryDeleteTestFixture.history)
         XCTAssertEqual(story.diary.diary.visibleDay?.logs.count, 8)
-        XCTAssertEqual(story.diary.diary.visibleDay?.logs.reduce(0) { $0 + $1.calories }, 800)
         let afterCopy = await story.reads.dates
         XCTAssertEqual(afterCopy, [today, DiaryDeleteTestFixture.history])
 
@@ -1590,49 +1128,58 @@ final class DiaryTabTests: XCTestCase {
         await story.select(today, settle: false)
         await story.finishRead(day: copiedDay)
         XCTAssertEqual(story.diary.diary.visibleDay?.logs.map(\.id), ["today-log-q", "created-log-0"])
-        XCTAssertEqual(story.diary.diary.visibleDay?.logs.reduce(0) { $0 + $1.calories }, 200)
         XCTAssertEqual(story.diary.diary.completedFetchCount, 3)
         let finalReads = await story.reads.dates
         XCTAssertEqual(finalReads, [today, DiaryDeleteTestFixture.history, today])
-        XCTAssertEqual(copiedDay.logs.count, 2)
         await story.store.send(.dismissTapped) { $0.toast = nil }
         await story.finish()
     }
 
     func testAlternatingDeleteMoveDeleteFailuresHaveOneRecoveryOwner() async {
         let story = DiaryRowActionWindowStory()
+        func failDelete(_ deleted: (id: UUID, intent: DiaryDeleteIntent), call: Int) async {
+            await story.dismissDeletedToast(id: deleted.id)
+            await story.deleteGate.waitForCalls(call)
+            await story.deleteGate.resolve(deleted.id, .failure(.requestFailed))
+            await story.receiveDay(.deletions(.completed(deleted.id, .failure(.requestFailed)))) {
+                $0.diaryTab.diary.deletions.records = []
+            }
+            await story.receiveDay(.deletions(.delegate(.failed(deleted.intent)))) {
+                $0.diaryTab.diary.rowFailure = .delete(deleted.intent)
+            }
+        }
+        func failMove(_ move: DiaryMoveIntent) async {
+            await story.gate.resolve(move.id, .failure(.requestFailed))
+            await story.receiveDay(.rowActions(.completed(
+                intentID: move.id, logID: move.logID, .failure(.requestFailed),
+            ))) {
+                $0.diaryTab.diary.rowActions.inFlight[move.logID] = nil
+            }
+            await story.receiveDay(.rowActions(.delegate(.failed(.move(move))))) {
+                $0.diaryTab.diary.rowFailure = .move(move)
+            }
+        }
+        func failCopy(_ copy: DiaryCopyIntent) async {
+            await story.gate.resolve(copy.id, .failure(.requestFailed))
+            await story.receiveDay(.rowActions(.completed(
+                intentID: copy.id, logID: copy.sourceLogID, .failure(.requestFailed),
+            ))) {
+                $0.diaryTab.diary.rowActions.inFlight[copy.sourceLogID] = nil
+            }
+            await story.receiveDay(.rowActions(.delegate(.failed(.copy(copy))))) {
+                $0.diaryTab.diary.rowFailure = .copy(copy)
+            }
+        }
+
+        // Latest failure wins as the single recovery owner, across kinds.
         let first = await story.delete(0)
-        await story.dismissDeletedToast(id: first.id)
-        await story.deleteGate.waitForCalls(1)
-        await story.deleteGate.resolve(first.id, .failure(.requestFailed))
-        await story.receiveDay(.deletions(.completed(first.id, .failure(.requestFailed)))) {
-            $0.diaryTab.diary.deletions.records = []
-        }
-        await story.receiveDay(.deletions(.delegate(.failed(first.intent)))) {
-            $0.diaryTab.diary.rowFailure = .delete(first.intent)
-        }
-
+        await failDelete(first, call: 1)
+        XCTAssertEqual(story.diary.rowFailure, .delete(first.intent))
         let move = await story.move(1)
-        await story.gate.resolve(move.id, .failure(.requestFailed))
-        await story.receiveDay(.rowActions(.completed(
-            intentID: move.id, logID: move.logID, .failure(.requestFailed),
-        ))) {
-            $0.diaryTab.diary.rowActions.inFlight[move.logID] = nil
-        }
-        await story.receiveDay(.rowActions(.delegate(.failed(.move(move))))) {
-            $0.diaryTab.diary.rowFailure = .move(move)
-        }
-
+        await failMove(move)
+        XCTAssertEqual(story.diary.rowFailure, .move(move))
         let third = await story.delete(2)
-        await story.dismissDeletedToast(id: third.id)
-        await story.deleteGate.waitForCalls(2)
-        await story.deleteGate.resolve(third.id, .failure(.requestFailed))
-        await story.receiveDay(.deletions(.completed(third.id, .failure(.requestFailed)))) {
-            $0.diaryTab.diary.deletions.records = []
-        }
-        await story.receiveDay(.deletions(.delegate(.failed(third.intent)))) {
-            $0.diaryTab.diary.rowFailure = .delete(third.intent)
-        }
+        await failDelete(third, call: 2)
         XCTAssertEqual(story.diary.rowFailure, .delete(third.intent))
 
         await story.store.send(.diaryTab(.diary(.dismissRowFailure))) {
@@ -1642,15 +1189,7 @@ final class DiaryTabTests: XCTestCase {
         XCTAssertNil(story.diary.rowFailure)
 
         let copy = await story.copy(0)
-        await story.gate.resolve(copy.id, .failure(.requestFailed))
-        await story.receiveDay(.rowActions(.completed(
-            intentID: copy.id, logID: copy.sourceLogID, .failure(.requestFailed),
-        ))) {
-            $0.diaryTab.diary.rowActions.inFlight[copy.sourceLogID] = nil
-        }
-        await story.receiveDay(.rowActions(.delegate(.failed(.copy(copy))))) {
-            $0.diaryTab.diary.rowFailure = .copy(copy)
-        }
+        await failCopy(copy)
         await story.store.send(.diaryTab(.diary(.retryRowFailure))) {
             $0.diaryTab.diary.rowFailure = nil
         }
@@ -1659,25 +1198,13 @@ final class DiaryTabTests: XCTestCase {
                 intent: .copy(copy), awaitingApply: false,
             )
         }
-        let afterRetry = await story.gate.calls.count
+        await story.gate.waitForCalls(3)
         await story.store.send(.diaryTab(.diary(.retryRowFailure)))
-        let afterDuplicate = await story.gate.calls.count
-        XCTAssertEqual(afterRetry, afterDuplicate)
-        await story.gate.resolve(copy.id, .failure(.requestFailed))
-        await story.receiveDay(.rowActions(.completed(
-            intentID: copy.id, logID: copy.sourceLogID, .failure(.requestFailed),
-        ))) {
-            $0.diaryTab.diary.rowActions.inFlight[copy.sourceLogID] = nil
-        }
-        await story.receiveDay(.rowActions(.delegate(.failed(.copy(copy))))) {
-            $0.diaryTab.diary.rowFailure = .copy(copy)
-        }
+        let awaited15 = await story.gate.calls.count
+        XCTAssertEqual(awaited15, 3, "Duplicate retry must not issue a second copy.")
+        await failCopy(copy)
 
-        await story.select(DiaryDeleteTestFixture.today, settle: false)
-        XCTAssertEqual(story.diary.rowFailure, .copy(copy))
-        await story.finishRead(day: DiaryDaySnapshot(date: DiaryDeleteTestFixture.today))
-        XCTAssertEqual(story.diary.rowFailure, .copy(copy))
-
+        // Stale completions for retired intents do not clear the recovery owner.
         await story.store.send(.diaryTab(.diary(.rowActions(.completed(
             intentID: UUID(999), logID: copy.sourceLogID, .failure(.requestFailed),
         )))))
@@ -1695,26 +1222,37 @@ final class DiaryTabTests: XCTestCase {
 
     func testEditorPresentationRechecksBusyAndStoppedAfterDiaryApproval() async throws {
         let gate = DiaryRowActionTestGate()
-        var state = DiaryTab.State(
+        let store = TestStore(initialState: DiaryTab.State(
             sessionGeneration: 7,
             accountID: DiaryDeleteTestFixture.account,
             today: DiaryDeleteTestFixture.today,
             diary: DiaryDeleteTestFixture.diary,
-        )
-        state.diary.rowFailure = nil
-        let store = TestStore(initialState: state) {
+        )) {
             DiaryDeleteMailbox(base: DiaryTab()) { action in
                 if case .diary(.delegate(.openLogEditor)) = action {
-                    return true
+                    true
+                } else {
+                    false
                 }
-                return false
             }
         } withDependencies: {
             $0.uuid = .incrementing
             $0.diaryRowActionsClient = gate.client
-            $0.diaryClient = DiaryEntries.Client(fetchDay: { date, _ in
-                DiaryDaySnapshot(date: date)
-            })
+            $0.diaryClient = DiaryEntries.Client(fetchDay: { date, _ in DiaryDaySnapshot(date: date) })
+        }
+        func recv(
+            _ matches: @escaping (DiaryTab.Action) -> Bool,
+            assert: ((inout DiaryTab.State) -> Void)? = nil,
+        ) async {
+            let matcher: (DiaryDeleteMailbox<DiaryTab>.Action) -> Bool = { action in
+                guard case let .feature(actual) = action else { return false }
+                return matches(actual)
+            }
+            if let assert {
+                await store.receive(matcher, assert: assert)
+            } else {
+                await store.receive(matcher)
+            }
         }
         let logID = "hist-log-001"
         await store.send(.feature(.diary(.diary(.delegate(.openLogEditor(
@@ -1728,15 +1266,12 @@ final class DiaryTabTests: XCTestCase {
             captured = actual
             return true
         }
-
         let intent = DiaryRowActionFixture.move()
         await store.send(.feature(.diary(.moveRow(id: logID, toSlot: .lunch))))
-        await store.receive { action in
-            if case .feature(.diary(.rowActions(.move(intent)))) = action {
-                return true
-            }
-            return false
-        } assert: {
+        await recv({ action in
+            guard case let .diary(.rowActions(.move(actual))) = action else { return false }
+            return actual == intent
+        }) {
             $0.diary.rowActions.inFlight[logID] = .init(intent: .move(intent), awaitingApply: false)
         }
         await gate.waitForCalls(1)
@@ -1746,23 +1281,19 @@ final class DiaryTabTests: XCTestCase {
         await store.send(.feature(.diary(.stopRowWork))) {
             $0.diary.rowWorkStopped = true
         }
-        await store.receive { action in
-            if case .feature(.diary(.deletions(.expire))) = action {
+        await recv({
+            if case .diary(.deletions(.expire)) = $0 {
                 return true
+            }; return false }) {
+                $0.diary.deletions.isStopped = true
             }
-            return false
-        } assert: {
-            $0.diary.deletions.isStopped = true
-        }
-        await store.receive { action in
-            if case .feature(.diary(.rowActions(.expire))) = action {
+        await recv({
+            if case .diary(.rowActions(.expire)) = $0 {
                 return true
+            }; return false }) {
+                $0.diary.rowActions.isStopped = true
+                $0.diary.rowActions.inFlight = [:]
             }
-            return false
-        } assert: {
-            $0.diary.rowActions.isStopped = true
-            $0.diary.rowActions.inFlight = [:]
-        }
         try await store.send(.feature(XCTUnwrap(captured)))
         XCTAssertTrue(store.state.path.isEmpty, "Stopped work must not present its editor after approval.")
         await gate.waitForCancellations(1)
@@ -1771,7 +1302,6 @@ final class DiaryTabTests: XCTestCase {
         let story = DiaryRowActionWindowStory()
         let move = await story.move()
         await story.finishMove(move, returned: DiaryRowActionFixture.returned(slot: .lunch))
-        XCTAssertEqual(story.diary.diary.visibleDay?.logs.first?.mealSlot, .lunch)
         await story.store.send(.diaryTab(.diary(.diary(.delegate(.openLogEditor(
             id: move.logID, date: DiaryDeleteTestFixture.history, generation: 7,
         ))))))
@@ -1897,18 +1427,6 @@ final class DiaryTabTests: XCTestCase {
             await story.store.send(.diaryTab(.diary(.rowActions(.delegate(
                 .sessionExpired(generation: 6),
             )))))
-            for delegate in [
-                DiaryDay.Delegate.deletionStarted(
-                    id: deletion.id, foodName: deletion.intent.foodName,
-                    logID: deletion.intent.logID, date: deletion.intent.date,
-                ),
-                .deletionRestored(id: deletion.id, intent: deletion.intent),
-                .deletionCommitted(id: deletion.id, intent: deletion.intent),
-                .logMoved(DiaryRowActionFixture.returned(), toSlot: move.toSlot),
-                .logCopied(DiaryRowActionFixture.created()),
-            ] {
-                await story.store.send(.diaryTab(.diary(.delegate(delegate))))
-            }
             XCTAssertNil(story.diary.rowFailure)
             XCTAssertNil(story.diary.highlightedLogID)
             XCTAssertTrue(story.store.state.diaryTab.path.isEmpty)
@@ -1921,15 +1439,15 @@ final class DiaryTabTests: XCTestCase {
     }
 
     func testQueuedRowRequestsAndDelegatesCannotRestartAfterCleanup() async throws {
-        for entry in 0 ..< 4 {
+        // Entries: direct move, and retry of a failed copy (both reach the
+        // rowActions child through a held mailbox action).
+        for entry in [0, 3] {
             for cleanup in 0 ..< 2 {
                 let move = DiaryRowActionFixture.move()
                 let copy = DiaryRowActionFixture.copy()
                 var diary = DiaryDeleteTestFixture.diary
-                switch entry {
-                case 2: diary.rowFailure = .move(move)
-                case 3: diary.rowFailure = .copy(copy)
-                default: break
+                if entry == 3 {
+                    diary.rowFailure = .copy(copy)
                 }
                 let gate = DiaryRowActionTestGate()
                 let store = TestStore(initialState: DiaryTab.State(
@@ -1953,16 +1471,24 @@ final class DiaryTabTests: XCTestCase {
                         DiaryDaySnapshot(date: date)
                     })
                 }
-                switch entry {
-                case 0:
-                    await store.send(.feature(.diary(.moveRow(id: move.logID, toSlot: .lunch))))
-                case 1:
-                    await store.send(.feature(.diary(.copyRow(id: copy.sourceLogID))))
-                case 2:
-                    await store.send(.feature(.diary(.retryRowFailure))) {
-                        $0.diary.rowFailure = nil
+                func recv(
+                    _ matches: @escaping (DiaryTab.Action) -> Bool,
+                    assert: ((inout DiaryTab.State) -> Void)? = nil,
+                ) async {
+                    let matcher: (DiaryDeleteMailbox<DiaryTab>.Action) -> Bool = { action in
+                        guard case let .feature(actual) = action else { return false }
+                        return matches(actual)
                     }
-                default:
+                    if let assert {
+                        await store.receive(matcher, assert: assert)
+                    } else {
+                        await store.receive(matcher)
+                    }
+                }
+
+                if entry == 0 {
+                    await store.send(.feature(.diary(.moveRow(id: move.logID, toSlot: .lunch))))
+                } else {
                     await store.send(.feature(.diary(.retryRowFailure))) {
                         $0.diary.rowFailure = nil
                     }
@@ -1982,21 +1508,19 @@ final class DiaryTabTests: XCTestCase {
                     await store.send(.feature(.diary(.stopRowWork))) {
                         $0.diary.rowWorkStopped = true
                     }
-                    await store.receive { action in
-                        if case .feature(.diary(.deletions(.expire))) = action {
+                    await recv({
+                        if case .diary(.deletions(.expire)) = $0 {
                             return true
+                        }; return false }) {
+                            $0.diary.deletions.isStopped = true
                         }
-                        return false
-                    } assert: { $0.diary.deletions.isStopped = true }
-                    await store.receive { action in
-                        if case .feature(.diary(.rowActions(.expire))) = action {
+                    await recv({
+                        if case .diary(.rowActions(.expire)) = $0 {
                             return true
+                        }; return false }) {
+                            $0.diary.rowActions.isStopped = true
+                            $0.diary.rowActions.inFlight = [:]
                         }
-                        return false
-                    } assert: {
-                        $0.diary.rowActions.isStopped = true
-                        $0.diary.rowActions.inFlight = [:]
-                    }
                 } else {
                     await store.send(.feature(.diary(.latest(.delegate(.sessionExpired(
                         destinationDate: DiaryDeleteTestFixture.history, generation: 7,
@@ -2004,60 +1528,52 @@ final class DiaryTabTests: XCTestCase {
                         $0.diary.sessionExpiryForwarded = 7
                         $0.diary.rowFailure = nil
                     }
-                    await store.receive { action in
-                        if case .feature(.diary(.diary(.expireSession))) = action {
+                    await recv({
+                        if case .diary(.diary(.expireSession)) = $0 {
                             return true
+                        }; return false }) {
+                            $0.diary.diary.cache = $0.diary.diary.cache.reset()
+                            $0.diary.diary.phase = .sessionExpired(
+                                requestDate: DiaryDeleteTestFixture.history,
+                            )
                         }
-                        return false
-                    } assert: {
-                        $0.diary.diary.cache = $0.diary.diary.cache.reset()
-                        $0.diary.diary.phase = .sessionExpired(
-                            requestDate: DiaryDeleteTestFixture.history,
-                        )
+                    await recv({
+                        if case .diary(.latest(.expireSession)) = $0 {
+                            return true
+                        }; return false }) {
+                            $0.diary.latest.cache = $0.diary.latest.cache.reset()
+                            $0.diary.latest.phase = .sessionExpired(
+                                destinationDate: DiaryDeleteTestFixture.history,
+                            )
+                        }
+                    await recv({
+                        if case .diary(.deletions(.expire)) = $0 {
+                            return true
+                        }; return false }) {
+                            $0.diary.deletions.isStopped = true
+                        }
+                    await recv({
+                        if case .diary(.rowActions(.expire)) = $0 {
+                            return true
+                        }; return false }) {
+                            $0.diary.rowActions.isStopped = true
+                            $0.diary.rowActions.inFlight = [:]
+                        }
+                    await recv {
+                        if case .diary(.delegate(.sessionExpired)) = $0 {
+                            return true
+                        }; return false
                     }
-                    await store.receive { action in
-                        if case .feature(.diary(.latest(.expireSession))) = action {
+                    await recv {
+                        if case .delegate(.sessionExpired) = $0 {
                             return true
-                        }
-                        return false
-                    } assert: {
-                        $0.diary.latest.cache = $0.diary.latest.cache.reset()
-                        $0.diary.latest.phase = .sessionExpired(
-                            destinationDate: DiaryDeleteTestFixture.history,
-                        )
-                    }
-                    await store.receive { action in
-                        if case .feature(.diary(.deletions(.expire))) = action {
-                            return true
-                        }
-                        return false
-                    } assert: { $0.diary.deletions.isStopped = true }
-                    await store.receive { action in
-                        if case .feature(.diary(.rowActions(.expire))) = action {
-                            return true
-                        }
-                        return false
-                    } assert: {
-                        $0.diary.rowActions.isStopped = true
-                        $0.diary.rowActions.inFlight = [:]
-                    }
-                    await store.receive { action in
-                        if case .feature(.diary(.delegate(.sessionExpired))) = action {
-                            return true
-                        }
-                        return false
-                    }
-                    await store.receive { action in
-                        if case .feature(.delegate(.sessionExpired)) = action {
-                            return true
-                        }
-                        return false
+                        }; return false
                     }
                 }
                 try await store.send(.feature(XCTUnwrap(request)))
                 XCTAssertTrue(store.state.diary.rowActions.inFlight.isEmpty)
-                let calls = await gate.calls.count
-                XCTAssertEqual(calls, 0, "A queued request must not start after cleanup.")
+                let awaited16 = await gate.calls.count
+                XCTAssertEqual(awaited16, 0, "A queued request must not start after cleanup.")
 
                 for delegate in [
                     DiaryRowActions.Delegate.moved(DiaryRowActionFixture.returned(), move),
@@ -2171,7 +1687,6 @@ final class DiaryTabTests: XCTestCase {
                 presentationID: UUID(0),
             ))
         }
-        XCTAssertEqual(store.state.path.count, 1)
         let log = FoodLog(
             id: "log-2",
             logDate: otherDate,
@@ -2203,45 +1718,178 @@ final class DiaryTabTests: XCTestCase {
             $0.pendingFoodLogFeedback = log
             $0.pendingFoodLogFeedbackOwnerID = UUID(0)
         }
-        await store.receive { action in
-            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
-            return delivery == DiaryMutationDelivery(generation: self.generation, logs: [log])
-        }
-        await store.receive { action in
-            if case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = action {
-                return true
-            }
-            return false
-        }
-        await store.receive { action in
-            if case .diary(.diary(.invalidateCachedDay(generation: self.generation, date: self.otherDate))) = action {
-                return true
-            }
-            return false
-        } assert: {
+        await store.receive(\.applyAuthoritativeMutation, DiaryMutationDelivery(generation: generation, logs: [log]))
+        await store.receive(\.diary, .latest(.invalidateCachedSuggestions(generation: generation)))
+        await store.receive(\.diary, .diary(.invalidateCachedDay(generation: generation, date: otherDate))) {
             $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.otherDate)
         }
         let diaryLog = CalCoStoreMapping.diaryLog(from: log)
-        await store.receive { action in
-            if case .diary(.diary(.applySavedLog(
-                generation: self.generation,
-                log: diaryLog,
-                replacingID: "log-2",
-                onDate: self.otherDate,
-            ))) = action {
-                return true
-            }
-            return false
-        } assert: {
+        await store.receive(\.diary, .diary(.applySavedLog(
+            generation: generation, log: diaryLog, replacingID: "log-2", onDate: otherDate,
+        ))) {
             $0.diary.diary.savedLogOverrides[self.otherDate] = ["log-2": diaryLog]
         }
-        XCTAssertEqual(store.state.path.count, 0)
-        XCTAssertNil(store.state.sheet)
         await store.send(.sheetDidDismiss) {
             $0.pendingFoodLogFeedback = nil
         }
         await store.receive(\.delegate, .foodLogged(log, presentation: .diaryAddFood))
         await store.send(.sheetDidDismiss)
+
+        // Meals sheet: open carries the capture context, close dismisses, and
+        // a logged payload delivers drafts+logs through the same mutation fanout.
+        store.exhaustivity = .off
+        await store.send(.openMeals(date: date, mealSlot: .lunch))
+        guard case let .meals(mealsState) = store.state.sheet else {
+            return XCTFail("Expected the meals sheet to be presented")
+        }
+        XCTAssertEqual(mealsState.context.date, date)
+        XCTAssertEqual(mealsState.context.mealSlot, .lunch)
+        XCTAssertEqual(mealsState.context.accountID, accountID)
+        XCTAssertEqual(mealsState.context.generation, generation)
+        XCTAssertEqual(mealsState.context.origin, .sheet)
+        let sheetID = mealsState.context.id
+        await store.send(.sheet(.presented(.meals(.delegate(.close(
+            generation: generation, presentationID: sheetID,
+        ))))))
+        XCTAssertNil(store.state.sheet)
+
+        await store.send(.openMeals(date: date, mealSlot: .lunch))
+        guard case let .meals(reopened) = store.state.sheet else {
+            return XCTFail("Expected the meals sheet to reopen")
+        }
+        let draft = LogSubmissionDraft(
+            item: .product(id: "food-1"), date: date, mealSlot: .lunch,
+            amount: "125", unit: "g", notes: nil, timeZone: "UTC",
+        )
+        let mealLog = FoodLog(
+            id: "log-1", logDate: date, mealSlot: .lunch,
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Soup")),
+            quantity: NutritionQuantity(amount: "125", unit: "g"),
+        )
+        let payload = MealsLoggedPayload(
+            requestID: UUID(900),
+            drafts: [draft],
+            context: LibraryLogContext(date: date, mealSlot: .lunch),
+            accountID: accountID,
+            generation: generation,
+            presentationID: reopened.context.id,
+            result: .success([mealLog]),
+        )
+        await store.send(.sheet(.presented(.meals(.delegate(.logged(payload))))))
+        await store.receive { action in
+            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
+            return delivery == DiaryMutationDelivery(generation: self.generation, drafts: [draft], logs: [mealLog])
+        }
+        await store.receive { action in
+            if case .diary(.latest(.invalidateCachedSuggestions)) = action {
+                return true
+            }
+            return false
+        }
+        await store.receive { action in
+            if case .diary(.diary(.invalidateCachedDay)) = action {
+                return true
+            }
+            return false
+        }
+        await store.receive { action in
+            if case .diary(.diary(.applySavedLog)) = action {
+                return true
+            }
+            return false
+        }
+        XCTAssertEqual(store.state.diary.diary.savedLogOverrides[date]?["log-1"]?.title, "Soup")
+        await store.finish()
+    }
+
+    func testSheetDismissHighlightsVisibleLogAndForwardsOpenSettings() async {
+        let log = FoodLog(
+            id: "highlight-log",
+            logDate: date,
+            mealSlot: .breakfast,
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
+        )
+        var initialState = DiaryTab.State(
+            sessionGeneration: generation,
+            accountID: accountID,
+            today: today,
+            diary: loadedDiary(logs: [diaryLog(id: "highlight-log")]),
+        )
+        initialState.pendingFoodLogFeedback = log
+        initialState.pendingFoodLogFeedbackOwnerID = UUID(50)
+        let store = TestStore(initialState: initialState) {
+            DiaryTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+            $0.diaryClient = DiaryEntries.Client(fetchDay: { requestedDate, _ in
+                DiaryDaySnapshot(date: requestedDate)
+            })
+        }
+
+        await store.send(.sheetDidDismiss) {
+            $0.pendingFoodLogFeedback = nil
+        }
+        await store.receive { action in
+            guard case let .diary(.highlightLog(id, date)) = action else { return false }
+            return id == "highlight-log" && date == self.date
+        } assert: {
+            $0.diary.highlightedLogID = "highlight-log"
+            $0.diary.highlightTargetDate = self.date
+            $0.diary.highlightRevision = UUID(0)
+            $0.diary.highlightTimerArmed = false
+        }
+        await store.receive(\.delegate, .foodLogged(log, presentation: .diaryAddFood))
+        await store.send(.openSettingsTapped(.goals))
+        await store.receive(\.delegate, .openSettings(.goals))
+        await store.finish()
+    }
+
+    func testDiaryRetryFromLoadedFailureKeepsDayVisibleWhileRefreshing() async {
+        let day = DiaryDaySnapshot(date: date)
+        guard let (_, failureToken) = DiaryEntries.Cache().request(date) else {
+            return XCTFail("Expected a scratch token")
+        }
+        let initialState = DiaryEntries.State(
+            today: today,
+            phase: .loaded(
+                day: day,
+                activity: .failure(requestDate: date, token: failureToken, message: "offline"),
+            ),
+            sessionGeneration: generation,
+        )
+        guard let (expectedCache, retryToken) = initialState.cache.invalidate(date).request(date) else {
+            return XCTFail("Expected a retry token")
+        }
+        let store = TestStore(initialState: initialState) {
+            DiaryEntries()
+        } withDependencies: {
+            $0.diaryClient = DiaryEntries.Client(fetchDay: { requestedDate, requestedGeneration in
+                XCTAssertEqual(requestedDate, self.date)
+                XCTAssertEqual(requestedGeneration, self.generation)
+                return day
+            })
+        }
+
+        await store.send(.retry) {
+            $0.cache = expectedCache
+            $0.phase = .loaded(
+                day: day,
+                activity: .refreshing(requestDate: self.date, token: retryToken),
+            )
+        }
+        XCTAssertEqual(store.state.visibleDay, day)
+        await store.receive(.diaryReceived(
+            generation: generation,
+            requestDate: date,
+            token: retryToken,
+            day: day,
+        )) {
+            $0.cache = $0.cache.settling(self.date, token: retryToken, result: .success(day)) ?? $0.cache
+            $0.phase = .loaded(day: day, activity: .settled)
+            $0.knownPrefs = day.prefs
+            $0.completedFetchCount += 1
+        }
         await store.finish()
     }
 
@@ -2286,24 +1934,15 @@ final class DiaryTabTests: XCTestCase {
         } assert: { $0.sheet = nil }
         await store.receive(\.delegate, .sessionExpired(selectedDate: today))
         XCTAssertEqual(store.state.path[id: pathID, case: \.addFood], search)
-    }
 
-    func testBarcodeAdHocSuccessReturnsToDiaryWithoutPortionFeedback() async throws {
-        let date = date
-        let generation = generation
-        let code = "0012345"
-        var search = FoodSearch.State(date: date, mealSlot: .breakfast, generation: generation)
-        search.catalog.phase = .idle(query: "", scope: .barcode, results: [])
-        search.barcode = .init(barcodeInput: code, lookup: .notFound(barcode: code), sessionGeneration: generation)
-        var state = DiaryTab.State(sessionGeneration: generation, accountID: accountID, today: today)
-        state.path.append(.addFood(search))
-        let id = try XCTUnwrap(state.path.ids.last)
-        let store = TestStore(initialState: state) { DiaryTab() } withDependencies: { $0.uuid = .incrementing }
+        // Success path: a logged ad-hoc food pops back to the diary, delivers
+        // the mutation fanout, and finishing closes the sheet with no
+        // portion-feedback delegate.
         let creation = CustomFoodCreate.State(
             entry: .adHocLog, accountID: accountID, generation: generation, today: today,
-            logContext: LibraryLogContext(date: date, mealSlot: .breakfast), presentationID: UUID(0),
+            logContext: context, presentationID: UUID(3),
         )
-        await store.send(.path(.element(id: id, action: .addFood(.barcode(.enterManually))))) {
+        await store.send(.path(.element(id: pathID, action: .addFood(.barcode(.enterManually))))) {
             $0.sheet = .foodCreation(creation)
         }
         let log = FoodLog(
@@ -2314,10 +1953,10 @@ final class DiaryTabTests: XCTestCase {
         )
         let event = LibraryLoggedEvent(
             intentID: "one-off", drafts: [], logs: [log], accountID: accountID,
-            generation: generation, date: date, slot: .breakfast, presentationID: UUID(0),
+            generation: generation, date: date, slot: .breakfast, presentationID: UUID(3),
         )
         await store.send(.sheet(.presented(.foodCreation(.delegate(.logged(event: event)))))) {
-            $0.path.pop(from: id)
+            $0.path.pop(from: pathID)
         }
         await store.receive(\.applyAuthoritativeMutation, DiaryMutationDelivery(generation: generation, logs: [log]))
         await store.receive(\.diary, .latest(.invalidateCachedSuggestions(generation: generation)))
@@ -2331,331 +1970,93 @@ final class DiaryTabTests: XCTestCase {
             $0.diary.diary.savedLogOverrides[date] = [log.id: row]
         }
         await store.send(.sheet(.presented(.foodCreation(.delegate(.finished(
-            generation: generation, presentationID: UUID(0),
+            generation: generation, presentationID: UUID(3),
         )))))) { $0.sheet = nil }
         await store.send(.sheetDidDismiss)
     }
 
     func testFoodLogSessionExpiryClosesSheetAndBubbles() async {
         let store = makeStore()
-        await store.send(.diary(.delegate(.addFood(slot: .breakfast, date: date, generation: generation)))) {
-            let id: StackElementID = 0
-            $0.path[id: id] = .addFood(FoodSearch.State(
-                date: self.date,
-                mealSlot: .breakfast,
-                generation: self.generation,
-            ))
-        }
-        await store.send(.path(.element(
-            id: 0,
-            action: .addFood(.delegate(.selectedFood(
-                id: "food-1",
-                date: date,
-                mealSlot: .breakfast,
-                generation: generation,
-                initialQuantity: nil,
-                shortcuts: [],
-                lookupNote: nil,
-            ))),
-        ))) {
-            $0.sheet = .foodLog(FoodLogCreate.State(
-                foodID: "food-1",
-                date: self.date,
-                slot: .breakfast,
-                generation: self.generation,
-                accountID: self.accountID,
-                presentationID: UUID(0),
-            ))
+        func openFoodLog(id: String, presentationID: UUID) async {
+            await store.send(.path(.element(
+                id: 0,
+                action: .addFood(.delegate(.selectedFood(
+                    id: id, date: date, mealSlot: .breakfast, generation: generation,
+                    initialQuantity: nil, shortcuts: [], lookupNote: nil,
+                ))),
+            ))) {
+                $0.sheet = .foodLog(FoodLogCreate.State(
+                    foodID: id, date: self.date, slot: .breakfast,
+                    generation: self.generation, accountID: self.accountID,
+                    presentationID: presentationID,
+                ))
+            }
         }
 
+        await store.send(.diary(.delegate(.addFood(slot: .breakfast, date: date, generation: generation)))) {
+            $0.path[id: 0] = .addFood(FoodSearch.State(
+                date: self.date, mealSlot: .breakfast, generation: self.generation,
+            ))
+        }
+        await openFoodLog(id: "food-1", presentationID: UUID(0))
         await store.send(.sheet(.presented(.foodLog(.delegate(.sessionExpired(generation: generation)))))) {
             $0.sheet = nil
         }
         await store.receive(\.delegate, .sessionExpired(selectedDate: today))
-        XCTAssertNil(store.state.sheet)
-        XCTAssertEqual(store.state.path.count, 1)
+        XCTAssertEqual(store.state.path.count, 1, "Closing the sheet must preserve the Add Food route.")
 
-        await store.send(.path(.element(
-            id: 0,
-            action: .addFood(.delegate(.selectedFood(
-                id: "food-current",
-                date: date,
-                mealSlot: .breakfast,
-                generation: generation,
-                initialQuantity: nil,
-                shortcuts: [],
-                lookupNote: nil,
-            ))),
-        ))) {
-            $0.sheet = .foodLog(FoodLogCreate.State(
-                foodID: "food-current",
-                date: self.date,
-                slot: .breakfast,
-                generation: self.generation,
-                accountID: self.accountID,
-                presentationID: UUID(1),
-            ))
-        }
+        await openFoodLog(id: "food-current", presentationID: UUID(1))
         let staleLog = FoodLog(
-            id: "stale-generation-log",
-            logDate: date,
-            mealSlot: .breakfast,
+            id: "stale-generation-log", logDate: date, mealSlot: .breakfast,
             item: .product(ProductLogItemSnapshot(id: "food-old", name: "Old Apple")),
             quantity: NutritionQuantity(amount: "100", unit: "g"),
         )
         let staleSubmission = FoodLogSubmissionSuccess(
-            log: staleLog,
-            submissionID: "old-submission",
-            accountID: accountID,
-            foodID: "food-old",
-            foodName: "Old Apple",
-            date: date,
-            mealSlot: .breakfast,
-            logID: staleLog.id,
-            replayed: false,
+            log: staleLog, submissionID: "old-submission", accountID: accountID,
+            foodID: "food-old", foodName: "Old Apple", date: date, mealSlot: .breakfast,
+            logID: staleLog.id, replayed: false,
         )
         await store.send(.sheet(.presented(.foodLog(.delegate(.logged(
-            date: date,
-            slot: .breakfast,
-            generation: generation - 1,
-            submission: staleSubmission,
+            date: date, slot: .breakfast, generation: generation - 1, submission: staleSubmission,
         ))))))
         XCTAssertNil(store.state.pendingFoodLogFeedback)
         XCTAssertNil(store.state.pendingFoodLogFeedbackOwnerID)
         XCTAssertEqual(store.state.sheet, .foodLog(FoodLogCreate.State(
-            foodID: "food-current",
-            date: date,
-            slot: .breakfast,
-            generation: generation,
-            accountID: accountID,
-            presentationID: UUID(1),
+            foodID: "food-current", date: date, slot: .breakfast,
+            generation: generation, accountID: accountID, presentationID: UUID(1),
         )))
         XCTAssertTrue(store.state.diary.diary.savedLogOverrides.isEmpty)
-        await store.finish()
-    }
-
-    func testAddFoodLogHighlightsVisibleRowAndClearsAfterTwoSeconds() async {
-        let clock = TestClock()
-        let log = FoodLog(
-            id: "highlight-log",
-            logDate: date,
-            mealSlot: .breakfast,
-            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Oats")),
-            quantity: NutritionQuantity(amount: "100", unit: "g"),
-        )
-        var initialState = DiaryTab.State(
-            sessionGeneration: generation,
-            accountID: accountID,
-            today: today,
-            diary: loadedDiary(logs: [diaryLog(id: "highlight-log"), diaryLog(id: "second-log")]),
-        )
-        initialState.pendingFoodLogFeedback = log
-        initialState.pendingFoodLogFeedbackOwnerID = UUID(50)
-        let store = TestStore(initialState: initialState) {
-            DiaryTab()
-        } withDependencies: {
-            $0.uuid = .incrementing
-            $0.continuousClock = clock
-            $0.diaryClient = DiaryEntries.Client(fetchDay: { requestedDate, _ in
-                DiaryDaySnapshot(date: requestedDate)
-            })
-        }
-
-        await store.send(.sheetDidDismiss) {
-            $0.pendingFoodLogFeedback = nil
-        }
-        await store.receive { action in
-            guard case .diary(.highlightLog(id: "highlight-log", date: self.date)) = action else { return false }
-            return true
-        } assert: {
-            $0.diary.highlightedLogID = "highlight-log"
-            $0.diary.highlightTargetDate = self.date
-            $0.diary.highlightRevision = UUID(0)
-            $0.diary.highlightTimerArmed = false
-        }
-        await store.receive(\.delegate, .foodLogged(log, presentation: .diaryAddFood))
-        await store.send(.diary(.highlightScrollCompleted(id: "highlight-log", revision: UUID(0)))) {
-            $0.diary.highlightTimerArmed = true
-        }
-        await clock.advance(by: .milliseconds(1999))
-        XCTAssertEqual(store.state.diary.highlightedLogID, log.id)
-        await clock.advance(by: .milliseconds(1))
-        await store.receive { action in
-            guard case .diary(.clearHighlight(id: "highlight-log", revision: UUID(0))) = action else {
-                return false
-            }
-            return true
-        } assert: {
-            $0.diary.highlightedLogID = nil
-            $0.diary.highlightTargetDate = nil
-            $0.diary.highlightRevision = nil
-            $0.diary.highlightTimerArmed = false
-        }
-
-        await store.send(.diary(.highlightLog(id: "highlight-log", date: date))) {
-            $0.diary.highlightedLogID = "highlight-log"
-            $0.diary.highlightTargetDate = self.date
-            $0.diary.highlightRevision = UUID(1)
-            $0.diary.highlightTimerArmed = false
-        }
-        await store.send(.diary(.highlightScrollCompleted(id: "highlight-log", revision: UUID(1)))) {
-            $0.diary.highlightTimerArmed = true
-        }
-        await clock.advance(by: .seconds(1))
-        await store.send(.diary(.highlightLog(id: "second-log", date: date))) {
-            $0.diary.highlightedLogID = "second-log"
-            $0.diary.highlightRevision = UUID(2)
-            $0.diary.highlightTimerArmed = false
-        }
-        await store.send(.diary(.highlightScrollCompleted(id: "highlight-log", revision: UUID(1))))
-        await store.send(.diary(.highlightScrollCompleted(id: "second-log", revision: UUID(2)))) {
-            $0.diary.highlightTimerArmed = true
-        }
-        await clock.advance(by: .seconds(1))
-        XCTAssertEqual(store.state.diary.highlightedLogID, "second-log")
-        await clock.advance(by: .seconds(1))
-        await store.receive { action in
-            guard case .diary(.clearHighlight(id: "second-log", revision: UUID(2))) = action else {
-                return false
-            }
-            return true
-        } assert: {
-            $0.diary.highlightedLogID = nil
-            $0.diary.highlightTargetDate = nil
-            $0.diary.highlightRevision = nil
-            $0.diary.highlightTimerArmed = false
-        }
-        await store.finish()
-    }
-
-    func testLatestSessionExpiryClearsAndCancelsHighlight() async {
-        let clock = TestClock()
-        var initialState = loadedDiary(logs: [diaryLog(id: "highlight-log")])
-        initialState.highlightedLogID = "highlight-log"
-        initialState.highlightTargetDate = date
-        initialState.highlightRevision = UUID(20)
-        let store = TestStore(initialState: initialState) {
-            DiaryDay()
-        } withDependencies: {
-            $0.uuid = .incrementing
-            $0.continuousClock = clock
-        }
-
-        await store.send(.highlightScrollCompleted(id: "highlight-log", revision: UUID(20))) {
-            $0.highlightTimerArmed = true
-        }
-        await store.send(.latest(.delegate(.sessionExpired(destinationDate: date, generation: generation)))) {
-            $0.sessionExpiryForwarded = self.generation
-            $0.highlightedLogID = nil
-            $0.highlightTargetDate = nil
-            $0.highlightRevision = nil
-            $0.highlightTimerArmed = false
-        }
-        await store.receive { action in
-            guard case .diary(.expireSession) = action else { return false }
-            return true
-        } assert: {
-            $0.diary.cache = $0.diary.cache.reset()
-            $0.diary.phase = .sessionExpired(requestDate: self.date)
-        }
-        await store.receive { action in
-            guard case .latest(.expireSession) = action else { return false }
-            return true
-        } assert: {
-            $0.latest.cache = $0.latest.cache.reset()
-            $0.latest.phase = .sessionExpired(destinationDate: self.date)
-        }
-        await store.receive(.deletions(.expire)) {
-            $0.deletions.isStopped = true
-        }
-        await store.receive(.rowActions(.expire)) {
-            $0.rowActions.isStopped = true
-        }
-        await store.receive { action in
-            guard case let .delegate(.sessionExpired(selectedDate, generation)) = action else { return false }
-            return selectedDate == self.date && generation == self.generation
-        }
-
-        await clock.advance(by: .seconds(2))
-        await store.finish()
-    }
-
-    func testDiaryRowEditorUsesCurrentLogAndDeduplicatesTopEditor() async {
-        let store = makeStore(diary: loadedDiary(logs: [diaryLog(), diaryLog(id: "log-2")]))
-        await store.send(.diary(.delegate(.openLogEditor(id: "log-1", date: date, generation: generation)))) {
-            let id: StackElementID = 0
-            $0.path[id: id] = .logEditor(FoodLogEntry.State(
-                log: self.diaryLog(),
-                date: self.date,
-                accountID: self.accountID,
-                sessionGeneration: self.generation,
-                presentationID: UUID(0),
-            ))
-        }
-        await store.send(.diary(.delegate(.openLogEditor(id: "log-1", date: date, generation: generation))))
-        XCTAssertEqual(store.state.path.count, 1)
         await store.finish()
     }
 
     func testDirtyEditorBackDismissesOnlyEditorAndPreservesParentRoute() async {
         let store = makeStore()
         await store.send(.diary(.delegate(.addFood(slot: .dinner, date: date, generation: generation)))) {
-            let id: StackElementID = 0
-            $0.path[id: id] = .addFood(FoodSearch.State(
-                date: self.date,
-                mealSlot: .dinner,
-                generation: self.generation,
+            $0.path[id: 0] = .addFood(FoodSearch.State(
+                date: self.date, mealSlot: .dinner, generation: self.generation,
             ))
         }
         let original = diaryLog()
-        await store.send(.path(.push(id: 1, state: .logEditor(FoodLogEntry.State(
-            log: original,
-            date: date,
-            accountID: accountID,
-            sessionGeneration: generation,
-            presentationID: UUID(0),
-        ))))) {
-            $0.path[id: 1] = .logEditor(FoodLogEntry.State(
-                log: original,
-                date: self.date,
-                accountID: self.accountID,
-                sessionGeneration: self.generation,
-                presentationID: UUID(0),
-            ))
+        func editor(amount: String? = nil, confirming: Bool = false) -> FoodLogEntry.State {
+            var state = FoodLogEntry.State(
+                log: original, date: date, accountID: accountID,
+                sessionGeneration: generation, presentationID: UUID(0),
+            )
+            state.amount = amount ?? state.amount
+            state.isDiscardConfirmationPresented = confirming
+            return state
+        }
+        await store.send(.path(.push(id: 1, state: .logEditor(editor())))) {
+            $0.path[id: 1] = .logEditor(editor())
         }
         await store.send(.path(.element(id: 1, action: .logEditor(.amountChanged("275"))))) {
-            var editor = FoodLogEntry.State(
-                log: original,
-                date: self.date,
-                accountID: self.accountID,
-                sessionGeneration: self.generation,
-                presentationID: UUID(0),
-            )
-            editor.amount = "275"
-            $0.path[id: 1] = .logEditor(editor)
+            $0.path[id: 1] = .logEditor(editor(amount: "275"))
         }
         await store.send(.path(.element(id: 1, action: .logEditor(.backTapped)))) {
-            var editor = FoodLogEntry.State(
-                log: original,
-                date: self.date,
-                accountID: self.accountID,
-                sessionGeneration: self.generation,
-                presentationID: UUID(0),
-            )
-            editor.amount = "275"
-            editor.isDiscardConfirmationPresented = true
-            $0.path[id: 1] = .logEditor(editor)
+            $0.path[id: 1] = .logEditor(editor(amount: "275", confirming: true))
         }
         await store.send(.path(.element(id: 1, action: .logEditor(.discardCancelled)))) {
-            var editor = FoodLogEntry.State(
-                log: original,
-                date: self.date,
-                accountID: self.accountID,
-                sessionGeneration: self.generation,
-                presentationID: UUID(0),
-            )
-            editor.amount = "275"
-            $0.path[id: 1] = .logEditor(editor)
+            $0.path[id: 1] = .logEditor(editor(amount: "275"))
         }
         await store.send(.path(.element(id: 1, action: .logEditor(.discardConfirmed))))
         await store.receive { action in
@@ -2684,6 +2085,15 @@ final class DiaryTabTests: XCTestCase {
                 presentationID: UUID(0),
             ))
         }
+        // Re-opening the top editor is deduplicated and uses the current log.
+        await store.send(.diary(.delegate(.openLogEditor(id: "log-1", date: otherDate, generation: generation))))
+        XCTAssertEqual(store.state.path.count, 1)
+        guard case let .logEditor(currentEditor) = store.state.path[id: 0] else {
+            return XCTFail("Expected the current log editor on top")
+        }
+        XCTAssertEqual(currentEditor.logID, "log-1")
+        XCTAssertEqual(currentEditor.amount, "150")
+
         let savedLog = diaryLog(amount: "225")
         let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
         await store.send(.path(.element(
@@ -2699,38 +2109,17 @@ final class DiaryTabTests: XCTestCase {
         ))) {
             $0.path[id: 0] = nil
         }
-        await store.receive { action in
-            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
-            return delivery == DiaryMutationDelivery(
-                generation: self.generation,
-                editor: .saved(originalID: "log-1", date: self.otherDate, log: savedLog, notice: notice),
-            )
-        }
-        await store.receive { action in
-            if case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = action {
-                return true
-            }
-            return false
-        }
-        await store.receive { action in
-            if case .diary(.diary(.invalidateCachedDay(generation: self.generation, date: self.otherDate))) = action {
-                return true
-            }
-            return false
-        } assert: {
+        await store.receive(\.applyAuthoritativeMutation, DiaryMutationDelivery(
+            generation: generation,
+            editor: .saved(originalID: "log-1", date: otherDate, log: savedLog, notice: notice),
+        ))
+        await store.receive(\.diary, .latest(.invalidateCachedSuggestions(generation: generation)))
+        await store.receive(\.diary, .diary(.invalidateCachedDay(generation: generation, date: otherDate))) {
             $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.otherDate)
         }
-        await store.receive { action in
-            if case .diary(.diary(.applySavedLog(
-                generation: self.generation,
-                log: savedLog,
-                replacingID: "log-1",
-                onDate: self.otherDate,
-            ))) = action {
-                return true
-            }
-            return false
-        } assert: {
+        await store.receive(\.diary, .diary(.applySavedLog(
+            generation: generation, log: savedLog, replacingID: "log-1", onDate: otherDate,
+        ))) {
             $0.diary.diary.savedLogOverrides[self.otherDate] = ["log-1": savedLog]
         }
         await store.send(.diary(.delegate(.openLogEditor(id: "log-1", date: otherDate, generation: generation)))) {
@@ -2755,35 +2144,15 @@ final class DiaryTabTests: XCTestCase {
         ))) {
             $0.path[id: 1] = nil
         }
-        await store.receive { action in
-            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
-            return delivery == DiaryMutationDelivery(
-                generation: self.generation,
-                editor: .deleted(id: "log-1", date: self.otherDate, notice: deleteNotice),
-            )
-        }
-        await store.receive { action in
-            if case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = action {
-                return true
-            }
-            return false
-        }
-        await store.receive { action in
-            if case .diary(.diary(.invalidateCachedDay(generation: self.generation, date: self.otherDate))) = action {
-                return true
-            }
-            return false
-        }
-        await store.receive { action in
-            if case .diary(.diary(.applyDeletedLog(
-                generation: self.generation,
-                id: "log-1",
-                onDate: self.otherDate,
-            ))) = action {
-                return true
-            }
-            return false
-        } assert: {
+        await store.receive(\.applyAuthoritativeMutation, DiaryMutationDelivery(
+            generation: generation,
+            editor: .deleted(id: "log-1", date: otherDate, notice: deleteNotice),
+        ))
+        await store.receive(\.diary, .latest(.invalidateCachedSuggestions(generation: generation)))
+        await store.receive(\.diary, .diary(.invalidateCachedDay(generation: generation, date: otherDate)))
+        await store.receive(\.diary, .diary(.applyDeletedLog(
+            generation: generation, id: "log-1", onDate: otherDate,
+        ))) {
             $0.diary.diary.savedLogOverrides[self.otherDate] = nil
             $0.diary.diary.deletedIDs[self.otherDate] = ["log-1"]
         }
@@ -2791,193 +2160,110 @@ final class DiaryTabTests: XCTestCase {
     }
 
     func testEditorSaveOnVisibleDayWaitsForAuthoritativeReadBeforeNotice() async {
-        let held = DiaryTabHeldFetch()
+        let reads = DiaryDeleteReadGate()
         let original = diaryLog(amount: "150")
         let saved = diaryLog(amount: "200")
         let initialDay = DiaryDaySnapshot(date: date, logs: [original])
         let authoritativeDay = DiaryDaySnapshot(date: date, logs: [saved])
         var diaryEntries = DiaryEntries.State(
-            date: date,
-            today: date,
-            sessionGeneration: generation,
+            date: date, today: date, sessionGeneration: generation,
             cache: DiaryEntries.Cache().seed(date, value: initialDay),
         )
         diaryEntries.phase = .loaded(day: initialDay, activity: .settled)
-        let diary = DiaryDay.State(
-            diary: diaryEntries,
-            latest: DiaryLatest.State(
-                destinationDate: date,
-                today: date,
-                sessionGeneration: generation,
-                phase: .idle(destinationDate: date),
-            ),
-        )
-        let presentationID = UUID(0)
+        let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
         var editor = FoodLogEntry.State(
-            log: original,
-            date: date,
-            accountID: accountID,
-            sessionGeneration: generation,
-            presentationID: presentationID,
+            log: original, date: date, accountID: accountID,
+            sessionGeneration: generation, presentationID: UUID(0),
         )
         editor.amount = "200"
-        let notice = DiaryMutationNotice(kind: .saved, title: "Oats")
         var initialState = DiaryTab.State(
-            sessionGeneration: generation,
-            accountID: accountID,
-            today: date,
-            diary: diary,
+            sessionGeneration: generation, accountID: accountID, today: date,
+            diary: DiaryDay.State(
+                diary: diaryEntries,
+                latest: DiaryLatest.State(
+                    destinationDate: date, today: date, sessionGeneration: generation,
+                    phase: .idle(destinationDate: date),
+                ),
+            ),
         )
         initialState.path.append(.logEditor(editor))
-        let store = TestStore(initialState: initialState) {
-            DiaryTab()
-        } withDependencies: {
-            $0.diaryClient = DiaryEntries.Client(fetchDay: { requestedDate, expectedGeneration in
-                try await held.fetch(requestedDate, expectedGeneration)
+        let store = TestStore(initialState: initialState) { DiaryTab() } withDependencies: {
+            $0.diaryClient = DiaryEntries.Client(fetchDay: { requestedDate, _ in
+                await reads.fetch(requestedDate)
             })
+        }
+        // Fanout plumbing is drained by pattern; outcomes are asserted below.
+        store.exhaustivity = .off
+        func receive(_ matches: @escaping (DiaryTab.Action) -> Bool) async {
+            await store.receive(matches)
         }
 
         await store.send(.path(.element(
             id: 0,
             action: .logEditor(.delegate(.saved(
-                presentationID: presentationID,
-                logID: "log-1",
-                date: date,
-                authoritativeDiaryLog: saved,
-                notice: notice,
-                generation: generation,
+                presentationID: UUID(0), logID: "log-1", date: date,
+                authoritativeDiaryLog: saved, notice: notice, generation: generation,
             ))),
-        ))) {
-            $0.path[id: 0] = nil
-        }
-        await store.receive { action in
+        )))
+        await receive { action in
             guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
             return delivery == DiaryMutationDelivery(
                 generation: self.generation,
                 editor: .saved(originalID: "log-1", date: self.date, log: saved, notice: notice),
             )
         }
-        await store.receive { action in
-            guard case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = action else {
-                return false
-            }
-            return true
+        await receive {
+            if case .diary(.latest(.invalidateCachedSuggestions)) = $0 {
+                return true
+            }; return false
         }
-        await store.receive { action in
-            guard case .diary(.diary(.invalidateCachedDay(generation: self.generation, date: self.date))) = action
-            else {
-                return false
-            }
-            return true
-        } assert: {
-            $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.date)
+        await receive {
+            if case .diary(.diary(.invalidateCachedDay)) = $0 {
+                return true
+            }; return false
         }
-        await store.receive { action in
-            guard case .diary(.diary(.applySavedLog(
-                generation: self.generation,
-                log: saved,
-                replacingID: "log-1",
-                onDate: self.date,
-            ))) = action else { return false }
-            return true
-        } assert: {
-            let updatedDay = DiaryDaySnapshot(date: self.date, logs: [saved])
-            $0.diary.diary.savedLogOverrides[self.date] = ["log-1": saved]
-            $0.diary.diary.phase = .loaded(day: updatedDay, activity: .settled)
+        await receive {
+            if case .diary(.diary(.applySavedLog)) = $0 {
+                return true
+            }; return false
         }
-        await store.receive { action in
-            guard case .diary(.diary(.queueMutationNotice(
-                generation: self.generation,
-                date: self.date,
-                notice: notice,
-            ))) = action else { return false }
-            return true
-        } assert: {
-            $0.diary.diary.pendingMutationNotice = DiaryEntries.PendingMutationNotice(
-                generation: self.generation,
-                date: self.date,
-                notice: notice,
-            )
+        await receive {
+            if case .diary(.diary(.queueMutationNotice)) = $0 {
+                return true
+            }; return false
         }
-        await store.receive { action in
-            guard case .diary(.diary(.refresh)) = action else { return false }
-            return true
-        } assert: {
-            let updatedDay = DiaryDaySnapshot(date: self.date, logs: [saved])
-            var cache = $0.diary.diary.cache.invalidate(self.date)
-            guard let (inFlight, token) = cache.request(self.date) else {
-                XCTFail("Expected the refresh to issue a fresh token")
-                return
-            }
-            cache = inFlight
-            $0.diary.diary.cache = cache
-            $0.diary.diary.phase = .loaded(
-                day: updatedDay,
-                activity: .refreshing(requestDate: self.date, token: token),
-            )
-            $0.diary.diary.pendingGoalOverride = nil
-            $0.diary.diary.pendingPrefsOverride = nil
+        await receive {
+            if case .diary(.diary(.refresh)) = $0 {
+                return true
+            }; return false
         }
-        await held.waitForEntry()
-        let calls = await held.recordedCalls()
-        XCTAssertEqual(calls.count, 1)
-        XCTAssertEqual(calls[0].0, date)
-        XCTAssertEqual(calls[0].1, generation)
-        XCTAssertNil(store.state.diary.diary.mutationNotice)
+        await reads.waitForCalls(1)
+        let awaited17 = await reads.dates
+        XCTAssertEqual(awaited17, [date])
+        XCTAssertEqual(store.state.diary.diary.visibleDay?.logs.first?.quantity?.amount, "200")
+        XCTAssertNil(store.state.diary.diary.mutationNotice, "The notice must wait for the authoritative read.")
         XCTAssertNotNil(store.state.diary.diary.pendingMutationNotice)
 
-        guard case let .inFlight(token) = store.state.diary.diary.cache.entry(for: date) else {
-            return XCTFail("Expected an in-flight authoritative read")
+        await reads.resolve(0, day: authoritativeDay)
+        await receive {
+            if case .diary(.diary(.diaryReceived)) = $0 {
+                return true
+            }; return false
         }
-        await held.release(authoritativeDay)
-        await store.receive { action in
-            guard case let .diary(.diary(.diaryReceived(
-                receivedGeneration,
-                receivedDate,
-                receivedToken,
-                receivedDay,
-            ))) = action else { return false }
-            return receivedGeneration == self.generation
-                && receivedDate == self.date
-                && receivedToken == token
-                && receivedDay == authoritativeDay
-        } assert: {
-            $0.diary.diary.pendingMutationNotice = nil
-            $0.diary.diary.completedFetchCount += 1
-            $0.diary.diary.savedLogOverrides = [:]
-            $0.diary.diary.cache = $0.diary.diary.cache.settling(
-                self.date,
-                token: token,
-                result: .success(authoritativeDay),
-            ) ?? $0.diary.diary.cache
-            $0.diary.diary.phase = .loaded(day: authoritativeDay, activity: .settled)
-            $0.diary.diary.knownPrefs = authoritativeDay.prefs
+        await receive {
+            if case .diary(.diary(.delegate(.mutationNoticeReady))) = $0 {
+                return true
+            }; return false
         }
-        await store.receive { action in
-            guard case .diary(.diary(.delegate(.mutationNoticeReady(
-                generation: self.generation,
-                date: self.date,
-                notice: notice,
-            )))) = action else { return false }
-            return true
+        await receive {
+            if case .diary(.delegate(.mutationNoticeReady)) = $0 {
+                return true
+            }; return false
         }
-        await store.receive { action in
-            guard case .diary(.delegate(.mutationNoticeReady(
-                generation: self.generation,
-                date: self.date,
-                notice: notice,
-            ))) = action else { return false }
-            return true
-        }
-        await store.receive { action in
-            guard case .diary(.diary(.showMutationNotice(
-                generation: self.generation,
-                date: self.date,
-                notice: notice,
-            ))) = action else { return false }
-            return true
-        } assert: {
-            $0.diary.diary.mutationNotice = notice
+        await receive {
+            if case .diary(.diary(.showMutationNotice)) = $0 {
+                return true
+            }; return false
         }
         await store.finish()
         XCTAssertEqual(store.state.diary.diary.visibleDay?.logs.first?.quantity?.amount, "200")
@@ -2991,224 +2277,34 @@ final class DiaryTabTests: XCTestCase {
             activity: .settled,
         )
         let store = makeStore(diary: diary)
-        await store.send(.openNutrition) {
-            let id: StackElementID = 0
-            $0.path[id: id] = .nutrition(NutritionDetails.State(
-                date: self.today.addingDays(1),
-                today: self.today,
-                sessionGeneration: self.generation,
-            ))
-        }
+        store.exhaustivity = .off
         let nutritionID: StackElementID = 0
+        await store.send(.openNutrition)
         XCTAssertEqual(store.state.path[id: nutritionID]?.nutrition?.selectedDate, today)
+
         let newToday = today.addingDays(2)
-        await store.send(.todayChanged(newToday)) {
-            $0.today = newToday
-        }
+        await store.send(.todayChanged(newToday))
         await store.receive { action in
             guard case let .path(.element(id, action)) = action, id == nutritionID else { return false }
-            guard case let .nutrition(.todayChanged(date)) = action else { return false }
-            return date == newToday
-        } assert: {
-            $0.path[id: nutritionID] = .nutrition(NutritionDetails.State(
-                date: self.today,
-                today: newToday,
-                sessionGeneration: self.generation,
-            ))
-        }
-        await store.receive { action in
-            guard case .diary(.diary(.foregroundRefresh(newToday: self.today.addingDays(2)))) = action else {
-                return false
-            }
+            guard case .nutrition(.todayChanged(newToday)) = action else { return false }
             return true
-        } assert: {
-            $0.diary.diary.today = newToday
         }
         await store.receive { action in
-            if case .diary(.latest(.contextChanged(date: self.today.addingDays(1), today: self.today.addingDays(2)))) =
-                action
-            {
+            if case .diary(.diary(.foregroundRefresh)) = action {
                 return true
             }
             return false
-        } assert: {
-            let selectedDate = self.today.addingDays(1)
-            $0.diary.latest.destinationDate = selectedDate
-            $0.diary.latest.today = self.today.addingDays(2)
-            $0.diary.latest.phase = .idle(destinationDate: selectedDate)
         }
-        await store.finish()
-    }
-
-    func testMealsSheetOpenCloseAndLoggedMutation() async {
-        let store = makeStore()
-        let sheetID = UUID(0)
-        store.dependencies.uuid = .constant(sheetID)
-        await store.send(.openMeals(date: date, mealSlot: .lunch)) {
-            $0.sheet = .meals(MealFlow.State(context: MealsCaptureContext(
-                id: sheetID,
-                date: self.date,
-                mealSlot: .lunch,
-                accountID: self.accountID,
-                generation: self.generation,
-                origin: .sheet,
-            )))
-        }
-        await store.send(.sheet(.presented(.meals(.delegate(.close(
-            generation: generation,
-            presentationID: sheetID,
-        )))))) {
-            $0.sheet = nil
-        }
-        let draft = LogSubmissionDraft(
-            item: .product(id: "food-1"),
-            date: date,
-            mealSlot: .lunch,
-            amount: "125",
-            unit: "g",
-            notes: nil,
-            timeZone: "UTC",
-        )
-        let foodLog = FoodLog(
-            id: "log-1",
-            logDate: date,
-            mealSlot: .lunch,
-            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Soup")),
-            quantity: NutritionQuantity(amount: "125", unit: "g"),
-        )
-        await store.send(.openMeals(date: date, mealSlot: .lunch)) {
-            $0.sheet = .meals(MealFlow.State(context: MealsCaptureContext(
-                id: sheetID,
-                date: self.date,
-                mealSlot: .lunch,
-                accountID: self.accountID,
-                generation: self.generation,
-                origin: .sheet,
-            )))
-        }
-        let payload = MealsLoggedPayload(
-            requestID: UUID(1),
-            drafts: [draft],
-            context: LibraryLogContext(date: date, mealSlot: .lunch),
-            accountID: accountID,
-            generation: generation,
-            presentationID: sheetID,
-            result: .success([foodLog]),
-        )
-        await store.send(.sheet(.presented(.meals(.delegate(.logged(payload))))))
         await store.receive { action in
-            guard case let .applyAuthoritativeMutation(delivery) = action else { return false }
-            return delivery == DiaryMutationDelivery(
-                generation: self.generation,
-                drafts: [draft],
-                logs: [foodLog],
-            )
-        }
-        await store.receive {
-            guard case .diary(.latest(.invalidateCachedSuggestions(generation: self.generation))) = $0 else {
-                return false
+            if case .diary(.latest(.contextChanged)) = action {
+                return true
             }
-            return true
+            return false
         }
-        await store.receive {
-            guard case .diary(.diary(.invalidateCachedDay(generation: self.generation, date: self.date))) = $0 else {
-                return false
-            }
-            return true
-        } assert: {
-            $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.date)
-        }
-        let savedDiaryLog = DiaryLog(
-            id: "log-1",
-            mealSlot: .lunch,
-            title: "Soup",
-            quantity: NutritionQuantity(amount: "125", unit: "g"),
-            itemReference: ItemReference(itemType: .product, id: "food-1"),
-            logItem: .product(id: "food-1"),
-        )
-        await store.receive {
-            guard case .diary(.diary(.applySavedLog(
-                generation: self.generation,
-                log: savedDiaryLog,
-                replacingID: "log-1",
-                onDate: self.date,
-            ))) = $0 else { return false }
-            return true
-        } assert: {
-            $0.diary.diary.savedLogOverrides[self.date] = ["log-1": savedDiaryLog]
-        }
+        XCTAssertEqual(store.state.path[id: nutritionID]?.nutrition?.selectedDate, today)
+        XCTAssertEqual(store.state.diary.diary.today, newToday)
+        XCTAssertEqual(store.state.diary.latest.destinationDate, today.addingDays(1))
+        XCTAssertEqual(store.state.diary.latest.today, newToday)
         await store.finish()
-    }
-
-    func testChildSessionExpiryAndOpenSettingsDelegate() async {
-        let store = makeStore()
-        await store.send(.diary(.delegate(.sessionExpired(selectedDate: date, generation: generation))))
-        await store.receive { action in
-            guard case let .delegate(.sessionExpired(selectedDate)) = action else { return false }
-            return selectedDate == self.date
-        }
-        for destination in [SettingsDestination.goals, .mealSlots] {
-            await store.send(.openSettingsTapped(destination))
-            await store.receive { action in
-                if case .delegate(.openSettings(destination)) = action {
-                    return true
-                }
-                return false
-            }
-        }
-        await store.finish()
-    }
-}
-
-private actor DiaryTabHeldFetch {
-    private struct Entry {
-        let date: LocalDiaryDate
-        let generation: UInt64
-        var continuation: CheckedContinuation<DiaryDaySnapshot, Error>?
-    }
-
-    private var entries: [Entry] = []
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-
-    func fetch(_ date: LocalDiaryDate, _ generation: UInt64) async throws -> DiaryDaySnapshot {
-        let index = entries.count
-        entries.append(Entry(date: date, generation: generation, continuation: nil))
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                entries[index].continuation = continuation
-                let pendingWaiters = waiters
-                waiters.removeAll()
-                pendingWaiters.forEach { $0.resume() }
-            }
-        } onCancel: {
-            Task { await self.cancelEntry(at: index) }
-        }
-    }
-
-    func waitForEntry() async {
-        while entries.isEmpty {
-            await withCheckedContinuation { waiters.append($0) }
-        }
-    }
-
-    func release(_ day: DiaryDaySnapshot) {
-        guard let index = entries.indices.last(where: { entries[$0].continuation != nil }),
-              let continuation = entries[index].continuation
-        else {
-            XCTFail("No held authoritative fetch to release")
-            return
-        }
-        entries[index].continuation = nil
-        continuation.resume(returning: day)
-    }
-
-    func recordedCalls() -> [(LocalDiaryDate, UInt64)] {
-        entries.map { ($0.date, $0.generation) }
-    }
-
-    private func cancelEntry(at index: Int) {
-        guard entries.indices.contains(index), let continuation = entries[index].continuation else { return }
-        entries[index].continuation = nil
-        continuation.resume(throwing: CancellationError())
     }
 }

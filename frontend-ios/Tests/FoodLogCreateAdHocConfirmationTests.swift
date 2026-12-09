@@ -13,14 +13,6 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
     private let presentationID = UUID(701)
     private let reviewID = "confirm-review-1"
 
-    private var context: RequestContext {
-        RequestContext(
-            accountID: accountID,
-            generation: generation,
-            presentationID: presentationID,
-        )
-    }
-
     private func review() -> AdHocReview {
         let draft = LogSubmissionDraft(
             item: .adHoc(name: "Curry", brand: nil),
@@ -48,9 +40,14 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
     private func makeStore(
         submitCalls: LockIsolated<Int>,
         gate: ConfirmationGate? = nil,
+        submitResult: LogSubmissionServiceResult = .success([]),
     ) -> TestStore<FoodLogCreateAdHoc.State, FoodLogCreateAdHoc.Action> {
         let review = review()
-        let context = context
+        let context = RequestContext(
+            accountID: accountID,
+            generation: generation,
+            presentationID: presentationID,
+        )
         var state = FoodLogCreateAdHoc.State(
             accountID: accountID,
             generation: generation,
@@ -83,7 +80,7 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
                         if let gate {
                             Task { await gate.wait(); completion(.success([])) }
                         } else {
-                            completion(.success([]))
+                            completion(submitResult)
                         }
                     },
                     isCurrentOwner: { _, _ in true },
@@ -95,33 +92,36 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
         }
     }
 
-    func testBindingClearedBeforeConfirmStillSubmitsExactlyOnce() async {
-        let submitCalls = LockIsolated(0)
-        let store = makeStore(submitCalls: submitCalls)
-        let review = review()
-        let context = context
-
-        await store.send(.reviewBindingCleared) {
-            $0.isReviewAlertPresented = false
-        }
-        XCTAssertNotNil(store.state.pendingReview, "Hiding the alert must not revoke the review")
-
+    private func sendConfirmation(
+        _ store: TestStore<FoodLogCreateAdHoc.State, FoodLogCreateAdHoc.Action>,
+        review: AdHocReview,
+        context: RequestContext,
+        requestID: UUID = UUID(0),
+    ) async {
         await store.send(.reviewConfirmed(review: review, context: context)) {
             $0.pendingReview = nil
             $0.isReviewAlertPresented = false
             $0.formError = nil
             $0.confirmedReviewID = review.id
-            $0.activeWriteRequestID = UUID(0)
+            $0.activeWriteRequestID = requestID
             $0.activeWriteGeneration = self.generation
             $0.activeWriteAccountID = self.accountID
             $0.submissionState = .submitting
         }
+    }
+
+    private func receiveCompletion(
+        _ store: TestStore<FoodLogCreateAdHoc.State, FoodLogCreateAdHoc.Action>,
+        review: AdHocReview,
+        context: RequestContext,
+        requestID: UUID = UUID(0),
+    ) async {
         await store.receive { action in
             guard case let .adHocCompleted(
-                requestID, receivedContext, receivedGeneration, intentID,
+                receivedRequestID, receivedContext, receivedGeneration, intentID,
                 completedDate, slot, drafts, result,
             ) = action else { return false }
-            return requestID == UUID(0)
+            return receivedRequestID == requestID
                 && receivedContext == context
                 && receivedGeneration == self.generation
                 && intentID == review.id
@@ -141,46 +141,75 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
                 && event.generation == self.generation
                 && event.presentationID == self.presentationID
         }
-        XCTAssertEqual(submitCalls.value, 1)
     }
 
-    func testConfirmBeforeBindingClearIsSingleUse() async {
-        let submitCalls = LockIsolated(0)
-        let gate = ConfirmationGate()
-        let store = makeStore(submitCalls: submitCalls, gate: gate)
+    func testConfirmSubmitsOnceRegardlessOfAlertBindingOrder() async {
         let review = review()
-        let context = context
+        let context = RequestContext(
+            accountID: accountID,
+            generation: generation,
+            presentationID: presentationID,
+        )
 
-        await store.send(.reviewConfirmed(review: review, context: context)) {
-            $0.pendingReview = nil
+        let clearedFirst = LockIsolated(0)
+        let clearedStore = makeStore(submitCalls: clearedFirst)
+        await clearedStore.send(.reviewBindingCleared) {
             $0.isReviewAlertPresented = false
-            $0.formError = nil
-            $0.confirmedReviewID = review.id
-            $0.activeWriteRequestID = UUID(0)
-            $0.activeWriteGeneration = self.generation
-            $0.activeWriteAccountID = self.accountID
-            $0.submissionState = .submitting
         }
+        XCTAssertNotNil(clearedStore.state.pendingReview, "Hiding the alert must not revoke the review")
+        await sendConfirmation(clearedStore, review: review, context: context)
+        await receiveCompletion(clearedStore, review: review, context: context)
+        XCTAssertEqual(clearedFirst.value, 1)
 
         // Neither a duplicate in flight nor a late duplicate after settlement
         // may create a second write. The gate keeps the first write pending so
         // the in-flight duplicate can be delivered deterministically.
-        await store.send(.reviewConfirmed(review: review, context: context))
-        await store.send(.reviewBindingCleared)
+        let confirmedFirst = LockIsolated(0)
+        let gate = ConfirmationGate()
+        let confirmedStore = makeStore(submitCalls: confirmedFirst, gate: gate)
+        await sendConfirmation(confirmedStore, review: review, context: context)
+        await confirmedStore.send(.reviewConfirmed(review: review, context: context))
+        await confirmedStore.send(.reviewBindingCleared)
         await gate.open()
+        await receiveCompletion(confirmedStore, review: review, context: context)
+        await confirmedStore.send(.reviewConfirmed(review: review, context: context))
+        XCTAssertEqual(confirmedFirst.value, 1)
+    }
+
+    func testUnauthorizedCompletionExpiresSessionAndLocksDelivery() async {
+        let submitCalls = LockIsolated(0)
+        let store = makeStore(submitCalls: submitCalls, submitResult: .failure(.unauthorized))
+        let review = review()
+        let context = RequestContext(
+            accountID: accountID,
+            generation: generation,
+            presentationID: presentationID,
+        )
+
+        await sendConfirmation(store, review: review, context: context)
         await store.receive { action in
-            guard case .adHocCompleted = action else { return false }
-            return true
+            guard case let .adHocCompleted(
+                receivedRequestID, receivedContext, receivedGeneration, intentID,
+                completedDate, slot, drafts, result,
+            ) = action else { return false }
+            return receivedRequestID == UUID(0)
+                && receivedContext == context
+                && receivedGeneration == generation
+                && intentID == review.id
+                && completedDate == date
+                && slot == .lunch
+                && drafts == [review.draft]
+                && result == .failure(.unauthorized)
         } assert: {
             $0.activeWriteRequestID = nil
-            $0.isDirty = false
-            $0.submissionState = .completed(logID: nil)
+            $0.submissionState = .failed(message: String(localized: "foodDetail.error.sessionExpired"))
+            $0.isAwaitingSessionExpiryDelivery = true
         }
-        await store.receive { action in
-            guard case .delegate(.logged) = action else { return false }
-            return true
-        }
-        await store.send(.reviewConfirmed(review: review, context: context))
+        await store.receive(.delegate(.sessionExpired(generation: generation)))
+        XCTAssertTrue(store.state.isAwaitingSessionExpiryDelivery)
+        let locked = store.state
+        await store.send(.discardTapped)
+        XCTAssertEqual(store.state, locked, "Awaiting session-expiry delivery must lock discard.")
         XCTAssertEqual(submitCalls.value, 1)
     }
 
@@ -188,7 +217,11 @@ final class FoodLogCreateAdHocConfirmationTests: XCTestCase {
         let submitCalls = LockIsolated(0)
         let store = makeStore(submitCalls: submitCalls)
         let review = review()
-        let context = context
+        let context = RequestContext(
+            accountID: accountID,
+            generation: generation,
+            presentationID: presentationID,
+        )
 
         // SwiftUI may clear the binding before the Cancel action; revocation
         // must still apply to the captured review.
