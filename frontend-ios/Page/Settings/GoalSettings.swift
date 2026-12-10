@@ -890,16 +890,18 @@ public extension GoalSettings {
             field: GoalSettings.GoalField,
             identifier: String,
         ) -> some View {
-            VStack(alignment: .leading, spacing: 4) {
+            // Match the app's other labelled fields (e.g. FoodLogForm Amount):
+            // a secondary caption over a plain, borderless value, not a box.
+            VStack(alignment: .leading, spacing: 6) {
                 Text(title)
-                    .font(.subheadline)
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 TextField(title, text: goalBinding(field))
                     .multilineTextAlignment(.leading)
-                    .textFieldStyle(.roundedBorder)
                     .focused($focusedField, equals: focusField(field))
                     .disabled(!store.canEditGoalFields)
+                    .labelsHidden()
                     .accessibilityLabel(title)
                     .accessibilityIdentifier(identifier)
                     .frame(maxWidth: .infinity, alignment: .leading)
