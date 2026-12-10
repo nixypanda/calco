@@ -3827,7 +3827,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func backToSettingsRoot() throws {
         // On iPad the root list stays beside a single open setting, which has no Back.
         let root = app.descendants(matching: .any)[Identifier.settingsRoot].firstMatch
-        if root.exists, root.isHittable { return }
+        if root.exists, root.isHittable {
+            return
+        }
         try tapSemanticBack(labels: ["Settings", "Back"])
         XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsRoot]
             .waitForExistence(timeout: Timeout.normal))
@@ -7181,7 +7183,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }, "Rotating to portrait did not keep the typed 50 amount in the sheet.\n\(app.debugDescription)")
         XCTAssertEqual(amount.value as? String, "50", "The portrait sheet lost the typed amount.")
 
-        XCTAssertTrue(rotateIPad(to: .landscapeLeft) { $0 >= 1060 },
+        XCTAssertTrue(rotateIPad(to: .landscapeRight) { $0 >= 1060 },
                       "The iPad did not rotate back to landscape. frame=\(app.frame)")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             form.exists && amount.exists && amount.isHittable && amount.value as? String == "50"
@@ -7196,8 +7198,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             $0.logPostAttempts == baseline.logPostAttempts + 1
                 && $0.logCount == baseline.logCount + 1
         }, "The beside-results Log did not settle at exactly one more POST and row.")
-        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts + 1,
+        let afterLog = try fixtureState()
+        XCTAssertEqual(afterLog.logPostAttempts, baseline.logPostAttempts + 1,
                        "Logging beside the results did not grow log POSTs by exactly 1.")
+        // The replacement form (edited to 50) was submitted, not the default 100 of the apple form.
+        let knownIDs = Set(baseline.logs.map(\.id))
+        let newLogs = afterLog.logs.filter { !knownIDs.contains($0.id) }
+        XCTAssertEqual(newLogs.map(\.amount), ["50"],
+                       "The logged row is not the replacement form's 50 amount: \(newLogs)")
 
         // Selection is not stuck: the apple form opens again.
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { apple.exists && apple.isHittable },
@@ -7372,7 +7380,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     private func rotateToTwoPaneLandscape() throws {
         try XCTSkipUnless(app.frame.width >= 700, "Two panes require an iPad.")
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .landscapeLeft
+        XCUIDevice.shared.orientation = .landscapeRight
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { self.app.frame.width >= 1060 },
                       "The iPad did not rotate to landscape. frame=\(app.frame)")
     }
@@ -7560,7 +7568,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "In portrait the editor covers the day instead of sitting beside it.",
         )
 
-        XCTAssertTrue(rotateIPad(to: .landscapeLeft) { $0 >= 1060 },
+        XCTAssertTrue(rotateIPad(to: .landscapeRight) { $0 >= 1060 },
                       "The iPad did not rotate back to landscape. frame=\(app.frame)")
         if !calendar.isHittable {
             XCTAssertTrue(

@@ -67,13 +67,7 @@ public struct SearchTab {
             lookupNote,
         ))):
             guard generation == state.sessionGeneration else { return .none }
-            // Beside the results, another food replaces the open form. While a write is
-            // running or being delivered it must stay.
-            switch state.sheet {
-            case nil: break
-            case let .foodLog(current)? where !current.isBusy: break
-            default: return .none
-            }
+            guard Self.canReplaceSheet(state.sheet) else { return .none }
             state.sheet = .foodLog(FoodLogCreate.State(
                 foodID: foodID,
                 date: date,
@@ -88,7 +82,7 @@ public struct SearchTab {
             return Self.stopBarcodeWork(&state)
 
         case let .search(.delegate(.selectedMeal(mealID, date, slot, quantity, _))):
-            guard state.sheet == nil else { return .none }
+            guard Self.canReplaceSheet(state.sheet) else { return .none }
             state.sheet = .meals(makeMealsState(
                 state: state,
                 date: date,
@@ -114,7 +108,7 @@ public struct SearchTab {
             return .send(.delegate(.sessionExpired))
 
         case .openMeals:
-            guard state.sheet == nil else { return .none }
+            guard Self.canReplaceSheet(state.sheet) else { return .none }
             state.sheet = .meals(makeMealsState(
                 state: state,
                 date: state.search.originDate,
@@ -193,6 +187,17 @@ public struct SearchTab {
         }
     }
 
+    /// Beside the results, another entry replaces an idle log form (dropping its
+    /// typed amount/note like Cancel). While a write is running or being
+    /// delivered the form must stay, so a busy form blocks every replacement.
+    private static func canReplaceSheet(_ sheet: WindowSheet.State?) -> Bool {
+        switch sheet {
+        case nil: true
+        case let .foodLog(current)? where !current.isBusy: true
+        default: false
+        }
+    }
+
     static func stopBarcodeWork(_ state: inout State) -> Effect<Action> {
         FoodSearch.stopBarcodeWork(&state.search).map { .search($0) }
     }
@@ -205,7 +210,7 @@ public struct SearchTab {
         state: inout State,
     ) -> Effect<Action> {
         guard generation == state.sessionGeneration,
-              state.sheet == nil else { return .none }
+              Self.canReplaceSheet(state.sheet) else { return .none }
         state.sheet = .foodCreation(CustomFoodCreate.State(
             entry: entry,
             accountID: state.accountID,

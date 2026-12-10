@@ -348,6 +348,195 @@ final class SearchTabTests: XCTestCase {
         await store.finish()
     }
 
+    func testOpenMealsReplacesNonBusyLogForm() async {
+        let store = makeStore()
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-1",
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
+            lookupNote: nil,
+        )))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(0),
+            ))
+        }
+        await store.send(.openMeals) {
+            $0.sheet = .meals(MealFlow.State(
+                context: MealsCaptureContext(
+                    id: UUID(1),
+                    date: self.date,
+                    mealSlot: .dinner,
+                    accountID: "acct-1",
+                    generation: 7,
+                    origin: .sheet,
+                ),
+            ))
+        }
+        await store.send(.sheet(.presented(.meals(.delegate(.close(
+            generation: 7,
+            presentationID: UUID(1),
+        )))))) {
+            $0.sheet = nil
+        }
+        await store.finish()
+    }
+
+    func testSelectedMealReplacesNonBusyLogForm() async {
+        let store = makeStore()
+        let portion = NutritionQuantity(amount: "2", unit: "serving")
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-1",
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
+            lookupNote: nil,
+        )))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(0),
+            ))
+        }
+        await store.send(.search(.delegate(.selectedMeal(
+            id: "meal-1",
+            date: date,
+            mealSlot: .lunch,
+            quantity: portion,
+            generation: 7,
+        )))) {
+            $0.sheet = .meals(MealFlow.State(
+                context: MealsCaptureContext(
+                    id: UUID(1),
+                    date: self.date,
+                    mealSlot: .lunch,
+                    accountID: "acct-1",
+                    generation: 7,
+                    origin: .sheet,
+                ),
+                initialMealID: "meal-1",
+                initialPortion: portion,
+            ))
+        }
+        await store.send(.sheet(.presented(.meals(.delegate(.close(
+            generation: 7,
+            presentationID: UUID(1),
+        )))))) {
+            $0.sheet = nil
+        }
+        await store.finish()
+    }
+
+    func testOpenMealsDoesNothingWhileLogFormIsBusy() async {
+        var busyLog = FoodLogCreate.State(
+            foodID: "food-1",
+            date: date,
+            slot: .dinner,
+            generation: 7,
+            accountID: "acct-1",
+            presentationID: UUID(0),
+        )
+        busyLog.submit = .submitting
+        var state = SearchTab.State(
+            sessionGeneration: 7,
+            accountID: "acct-1",
+            today: today,
+            search: FoodSearch.State(date: date, mealSlot: .dinner, generation: 7),
+        )
+        state.sheet = .foodLog(busyLog)
+        let store = TestStore(initialState: state) {
+            SearchTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.openMeals)
+        XCTAssertEqual(store.state.sheet, .foodLog(busyLog))
+        await store.finish()
+    }
+
+    func testEnterAdHocManuallyReplacesNonBusyLogForm() async {
+        let store = makeStore()
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-1",
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
+            lookupNote: nil,
+        )))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(0),
+            ))
+        }
+        await store.send(.search(.delegate(.enterAdHocManually(
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+        )))) {
+            $0.sheet = .foodCreation(CustomFoodCreate.State(
+                entry: .adHocLog,
+                accountID: "acct-1",
+                generation: 7,
+                today: self.today,
+                logContext: LibraryLogContext(date: self.date, mealSlot: .dinner),
+                presentationID: UUID(1),
+            ))
+        }
+        await store.send(.sheet(.dismiss)) { $0.sheet = nil }
+        await store.finish()
+    }
+
+    func testEnterAdHocManuallyDoesNothingWhileLogFormIsBusy() async {
+        var busyLog = FoodLogCreate.State(
+            foodID: "food-1",
+            date: date,
+            slot: .dinner,
+            generation: 7,
+            accountID: "acct-1",
+            presentationID: UUID(0),
+        )
+        busyLog.submit = .submitting
+        var state = SearchTab.State(
+            sessionGeneration: 7,
+            accountID: "acct-1",
+            today: today,
+            search: FoodSearch.State(date: date, mealSlot: .dinner, generation: 7),
+        )
+        state.sheet = .foodLog(busyLog)
+        let store = TestStore(initialState: state) {
+            SearchTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.search(.delegate(.enterAdHocManually(
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+        ))))
+        XCTAssertEqual(store.state.sheet, .foodLog(busyLog))
+        await store.finish()
+    }
+
     func testSelectionOpensImmediatelyAfterLogged() async {
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
         // A custom scope keeps this focused on reselection, not the recents refresh.

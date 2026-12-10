@@ -16,7 +16,9 @@ private struct AdaptiveContentWidth: ViewModifier {
     /// `nil` keeps the system's default card inset. An explicit zero would
     /// remove it and push cards against the pane edges.
     private var extra: CGFloat? {
-        let value = (pane.width - maxWidth) / 2
+        // Centre within the visible width: a split detail's leading safe area
+        // is added back separately below, so it must not count as free space.
+        let value = (pane.width - pane.leading - pane.trailing - maxWidth) / 2
         return value > 20 ? value : nil
     }
 
