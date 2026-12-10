@@ -255,35 +255,39 @@ final class DiaryTabTests: XCTestCase {
                     await store.send(.feature(.diary(.latest(.delegate(.sessionExpired(
                         destinationDate: intent.date, generation: 7,
                     )))))) { $0.diary.sessionExpiryForwarded = 7 }
-                    await recv({
+                    await recv {
                         if case .diary(.diary(.expireSession)) = $0 {
                             return true
-                        }; return false }) {
-                            $0.diary.diary.cache = $0.diary.diary.cache.reset()
-                            $0.diary.diary.phase = .sessionExpired(requestDate: intent.date)
-                        }
-                    await recv({
+                        }; return false
+                    } assert: {
+                        $0.diary.diary.cache = $0.diary.diary.cache.reset()
+                        $0.diary.diary.phase = .sessionExpired(requestDate: intent.date)
+                    }
+                    await recv {
                         if case .diary(.latest(.expireSession)) = $0 {
                             return true
-                        }; return false }) {
-                            $0.diary.latest.cache = $0.diary.latest.cache.reset()
-                            $0.diary.latest.phase = .sessionExpired(destinationDate: intent.date)
-                        }
+                        }; return false
+                    } assert: {
+                        $0.diary.latest.cache = $0.diary.latest.cache.reset()
+                        $0.diary.latest.phase = .sessionExpired(destinationDate: intent.date)
+                    }
                 } else {
                     await store.send(.feature(.diary(.stopRowWork))) { $0.diary.rowWorkStopped = true }
                 }
-                await recv({
+                await recv {
                     if case .diary(.deletions(.expire)) = $0 {
                         return true
-                    }; return false }) {
-                        $0.diary.deletions.isStopped = true
-                    }
-                await recv({
+                    }; return false
+                } assert: {
+                    $0.diary.deletions.isStopped = true
+                }
+                await recv {
                     if case .diary(.rowActions(.expire)) = $0 {
                         return true
-                    }; return false }) {
-                        $0.diary.rowActions.isStopped = true
-                    }
+                    }; return false
+                } assert: {
+                    $0.diary.rowActions.isStopped = true
+                }
                 if unauthorized {
                     await recv { action in
                         if case let .diary(.delegate(.sessionExpired(selected, generation))) = action {
@@ -926,22 +930,24 @@ final class DiaryTabTests: XCTestCase {
         let row = DiaryDeleteTestFixture.day.logs[0]
         let intent = DiaryDeleteTestFixture.intent()
         await store.send(.feature(.deleteRow(id: row.id)))
-        await recv({
+        await recv {
             if case .deletions(.deleteNow) = $0 {
                 return true
-            }; return false }) {
-                $0.deletions.records = [.init(id: UUID(0), intent: intent, phase: .committing)]
-            }
+            }; return false
+        } assert: {
+            $0.deletions.records = [.init(id: UUID(0), intent: intent, phase: .committing)]
+        }
         await gate.waitForCalls(1)
         for awaiting in [false, true] {
             if awaiting {
                 await gate.resolve(UUID(0), .success(.deleted))
-                await recv({
+                await recv {
                     if case .deletions(.completed) = $0 {
                         return true
-                    }; return false }) {
-                        $0.deletions.records[0].phase = .awaitingApply
-                    }
+                    }; return false
+                } assert: {
+                    $0.deletions.records[0].phase = .awaitingApply
+                }
                 await store.receive { action in
                     if case .held(.deletions(.delegate(.committed))) = action {
                         return true
@@ -961,19 +967,21 @@ final class DiaryTabTests: XCTestCase {
         let awaited14 = await gate.calls.count
         XCTAssertEqual(awaited14, 1)
         await store.send(.feature(.stopRowWork)) { $0.rowWorkStopped = true }
-        await recv({
+        await recv {
             if case .deletions(.expire) = $0 {
                 return true
-            }; return false }) {
-                $0.deletions.isStopped = true
-                $0.deletions.records = []
-            }
-        await recv({
+            }; return false
+        } assert: {
+            $0.deletions.isStopped = true
+            $0.deletions.records = []
+        }
+        await recv {
             if case .rowActions(.expire) = $0 {
                 return true
-            }; return false }) {
-                $0.rowActions.isStopped = true
-            }
+            }; return false
+        } assert: {
+            $0.rowActions.isStopped = true
+        }
         await store.finish()
     }
 
@@ -1293,10 +1301,10 @@ final class DiaryTabTests: XCTestCase {
         }
         let intent = DiaryRowActionFixture.move()
         await store.send(.feature(.diary(.moveRow(id: logID, toSlot: .lunch))))
-        await recv({ action in
+        await recv { action in
             guard case let .diary(.rowActions(.move(actual))) = action else { return false }
             return actual == intent
-        }) {
+        } assert: {
             $0.diary.rowActions.inFlight[logID] = .init(intent: .move(intent), awaitingApply: false)
         }
         await gate.waitForCalls(1)
@@ -1306,19 +1314,21 @@ final class DiaryTabTests: XCTestCase {
         await store.send(.feature(.diary(.stopRowWork))) {
             $0.diary.rowWorkStopped = true
         }
-        await recv({
+        await recv {
             if case .diary(.deletions(.expire)) = $0 {
                 return true
-            }; return false }) {
-                $0.diary.deletions.isStopped = true
-            }
-        await recv({
+            }; return false
+        } assert: {
+            $0.diary.deletions.isStopped = true
+        }
+        await recv {
             if case .diary(.rowActions(.expire)) = $0 {
                 return true
-            }; return false }) {
-                $0.diary.rowActions.isStopped = true
-                $0.diary.rowActions.inFlight = [:]
-            }
+            }; return false
+        } assert: {
+            $0.diary.rowActions.isStopped = true
+            $0.diary.rowActions.inFlight = [:]
+        }
         try await store.send(.feature(XCTUnwrap(captured)))
         XCTAssertTrue(store.state.path.isEmpty, "Stopped work must not present its editor after approval.")
         await gate.waitForCancellations(1)
@@ -1529,19 +1539,21 @@ final class DiaryTabTests: XCTestCase {
                     await store.send(.feature(.diary(.stopRowWork))) {
                         $0.diary.rowWorkStopped = true
                     }
-                    await recv({
+                    await recv {
                         if case .diary(.deletions(.expire)) = $0 {
                             return true
-                        }; return false }) {
-                            $0.diary.deletions.isStopped = true
-                        }
-                    await recv({
+                        }; return false
+                    } assert: {
+                        $0.diary.deletions.isStopped = true
+                    }
+                    await recv {
                         if case .diary(.rowActions(.expire)) = $0 {
                             return true
-                        }; return false }) {
-                            $0.diary.rowActions.isStopped = true
-                            $0.diary.rowActions.inFlight = [:]
-                        }
+                        }; return false
+                    } assert: {
+                        $0.diary.rowActions.isStopped = true
+                        $0.diary.rowActions.inFlight = [:]
+                    }
                 } else {
                     await store.send(.feature(.diary(.latest(.delegate(.sessionExpired(
                         destinationDate: DiaryDeleteTestFixture.history, generation: 7,
@@ -1549,37 +1561,41 @@ final class DiaryTabTests: XCTestCase {
                         $0.diary.sessionExpiryForwarded = 7
                         $0.diary.rowFailure = nil
                     }
-                    await recv({
+                    await recv {
                         if case .diary(.diary(.expireSession)) = $0 {
                             return true
-                        }; return false }) {
-                            $0.diary.diary.cache = $0.diary.diary.cache.reset()
-                            $0.diary.diary.phase = .sessionExpired(
-                                requestDate: DiaryDeleteTestFixture.history,
-                            )
-                        }
-                    await recv({
+                        }; return false
+                    } assert: {
+                        $0.diary.diary.cache = $0.diary.diary.cache.reset()
+                        $0.diary.diary.phase = .sessionExpired(
+                            requestDate: DiaryDeleteTestFixture.history,
+                        )
+                    }
+                    await recv {
                         if case .diary(.latest(.expireSession)) = $0 {
                             return true
-                        }; return false }) {
-                            $0.diary.latest.cache = $0.diary.latest.cache.reset()
-                            $0.diary.latest.phase = .sessionExpired(
-                                destinationDate: DiaryDeleteTestFixture.history,
-                            )
-                        }
-                    await recv({
+                        }; return false
+                    } assert: {
+                        $0.diary.latest.cache = $0.diary.latest.cache.reset()
+                        $0.diary.latest.phase = .sessionExpired(
+                            destinationDate: DiaryDeleteTestFixture.history,
+                        )
+                    }
+                    await recv {
                         if case .diary(.deletions(.expire)) = $0 {
                             return true
-                        }; return false }) {
-                            $0.diary.deletions.isStopped = true
-                        }
-                    await recv({
+                        }; return false
+                    } assert: {
+                        $0.diary.deletions.isStopped = true
+                    }
+                    await recv {
                         if case .diary(.rowActions(.expire)) = $0 {
                             return true
-                        }; return false }) {
-                            $0.diary.rowActions.isStopped = true
-                            $0.diary.rowActions.inFlight = [:]
-                        }
+                        }; return false
+                    } assert: {
+                        $0.diary.rowActions.isStopped = true
+                        $0.diary.rowActions.inFlight = [:]
+                    }
                     await recv {
                         if case .diary(.delegate(.sessionExpired)) = $0 {
                             return true

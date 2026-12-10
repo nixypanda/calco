@@ -413,24 +413,22 @@ final class CalCoVisualCaptureUITests: XCTestCase {
     // MARK: - iPad refinement tour (soft navigation, either orientation)
 
     private func snapSoft(_ name: String, markers: [String], timeout: TimeInterval = 8) {
-        for markerID in markers {
-            if app.descendants(matching: .any)[markerID].firstMatch
-                .waitForExistence(timeout: timeout)
-            {
-                do {
-                    try require(captures.insert(name).inserted, "Duplicate screenshot \(name)")
-                    let attachment = XCTAttachment(screenshot: app.screenshot())
-                    attachment.name = name
-                    attachment.lifetime = .keepAlways
-                    add(attachment)
-                } catch {
-                    let note = XCTAttachment(string: "snapSoft \(name) failed: \(error)")
-                    note.name = "snapsoft-failed-\(name)"
-                    note.lifetime = .keepAlways
-                    add(note)
-                }
-                return
+        for markerID in markers where app.descendants(matching: .any)[markerID].firstMatch
+            .waitForExistence(timeout: timeout)
+        {
+            do {
+                try require(captures.insert(name).inserted, "Duplicate screenshot \(name)")
+                let attachment = XCTAttachment(screenshot: app.screenshot())
+                attachment.name = name
+                attachment.lifetime = .keepAlways
+                add(attachment)
+            } catch {
+                let note = XCTAttachment(string: "snapSoft \(name) failed: \(error)")
+                note.name = "snapsoft-failed-\(name)"
+                note.lifetime = .keepAlways
+                add(note)
             }
+            return
         }
         let note = XCTAttachment(string: "snapSoft \(name): none of \(markers) appeared")
         note.name = "snapsoft-missing-\(name)"
@@ -442,13 +440,13 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         add(actual)
     }
 
-    private func softTap(_ id: String, up: Bool = true) {
+    private func softTap(_ id: String, scrollsUp: Bool = true) {
         let toolbar = app.navigationBars.buttons[id].firstMatch
         if toolbar.exists, toolbar.isHittable {
             toolbar.tap()
             return
         }
-        if let element = try? reveal(id, up: up) {
+        if let element = try? reveal(id, up: scrollsUp) {
             element.tap()
         }
     }
@@ -556,10 +554,10 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         softBack()
 
         // Nutrition details from the Diary summary.
-        softTap("diary.nutrition", up: false)
+        softTap("diary.nutrition", scrollsUp: false)
         snapSoft("nutrition-details", markers: ["nutrition.details", "nutrition.overview"])
         softBack()
-        softTap("diary.datePicker.cancel", up: false)
+        softTap("diary.datePicker.cancel", scrollsUp: false)
 
         // Library: cold foods, Meals segment both ways, detail, rotation.
         softTab("Library")
