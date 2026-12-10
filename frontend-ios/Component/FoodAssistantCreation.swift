@@ -4,7 +4,7 @@ import Foundation
 @Reducer
 public struct FoodAssistantCreation {
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public var assistant: FoodAssistant.State
 
         public init(assistant: FoodAssistant.State) {

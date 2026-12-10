@@ -50,7 +50,7 @@ public struct FoodEditor {
     }
 
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public let mode: CustomFoodEditorMode
         public let accountID: String
         public let sessionGeneration: UInt64

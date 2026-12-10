@@ -19,7 +19,7 @@ public struct CustomFoodShow {
     }
 
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public let foodID: String
         public let accountID: String
         public let sessionGeneration: UInt64

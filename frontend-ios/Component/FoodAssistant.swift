@@ -36,7 +36,7 @@ public struct FoodAssistant {
     }
 
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public let purpose: AssistantDraftPurpose
         public let sessionGeneration: UInt64
 

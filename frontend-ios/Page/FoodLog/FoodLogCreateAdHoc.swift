@@ -11,7 +11,7 @@ public struct FoodLogCreateAdHoc {
     }
 
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public let accountID: String
         public let sessionGeneration: UInt64
         public let today: LocalDiaryDate

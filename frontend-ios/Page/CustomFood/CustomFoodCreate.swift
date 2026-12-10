@@ -11,7 +11,7 @@ public enum FoodCreationEntry: Equatable, Sendable {
 @Reducer
 public struct CustomFoodCreate {
     @ObservableState
-    public struct State: Equatable {
+    public struct State: Equatable, Sendable {
         public let entry: FoodCreationEntry
         public let accountID: String
         public let sessionGeneration: UInt64

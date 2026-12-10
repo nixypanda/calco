@@ -99,6 +99,7 @@ public enum LibraryPath {
 }
 
 extension LibraryPath.State: Equatable {}
+extension LibraryPath.State: Sendable {}
 extension LibraryPath.Action: Equatable {}
 extension LibraryPath.Action: Sendable {}
 
