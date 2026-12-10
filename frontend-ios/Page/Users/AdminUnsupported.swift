@@ -34,6 +34,6 @@ struct AdminUnsupported: View {
             .accessibilityIdentifier("auth.admin.unsupported.ok")
         }
         .padding()
-        .adaptiveContentWidth(480, background: Color(uiColor: .systemBackground))
+        .centeredContentWidth(480)
     }
 }

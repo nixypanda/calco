@@ -321,7 +321,7 @@ public extension MealFlow {
                     NavigationStack(path: $store.scope(\.path, action: \.path)) {
                         mealList(showsSegmentPicker: store.isAtRoot)
                     } destination: { pathStore in
-                        destinationView(pathStore, contentWidth: nil)
+                        destinationView(pathStore)
                     }
                 }
             }
@@ -335,24 +335,34 @@ public extension MealFlow {
         /// Library split: list column beside a detail stack bound to the same
         /// path, so the detail column shows path top (detail, then editor).
         private var split: some View {
-            NavigationSplitView {
+            SidebarSplit {
                 NavigationStack {
                     mealList(showsSegmentPicker: true)
                 }
             } detail: {
                 NavigationStack(path: $store.scope(\.path, action: \.path)) {
                     ContentState(kind: .empty(
-                        title: String(localized: "meals.list.title"),
-                        message: nil,
+                        title: String(localized: "meals.detail.empty.title"),
+                        message: String(localized: "meals.detail.empty.message"),
                         systemImage: "fork.knife",
                         action: nil,
                     ))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityIdentifier("library.meals.detail.empty")
-                    .background(Color(uiColor: .systemBackground))
+                    .background(Color(uiColor: .systemGroupedBackground))
                 } destination: { pathStore in
                     destinationView(pathStore, contentWidth: 560, hidesBackForSoleDetail: true)
                 }
+            }
+        }
+
+        /// The meal whose detail or editor is the first path element, for
+        /// the sidebar highlight.
+        private var selectedMealID: String? {
+            guard let first = store.path.first else { return nil }
+            switch first {
+            case let .detail(detail): return detail.mealID
+            case let .editor(editor): return editor.mode.mealID
             }
         }
 
@@ -361,6 +371,8 @@ public extension MealFlow {
                 store: store.scope(state: \.list, action: \.list),
                 showsAddButton: isSplitPresentation || store.isAtRoot,
                 dismissalLocked: store.isDismissalLocked,
+                isSidebar: isSplitPresentation,
+                selectedID: selectedMealID,
             )
             .toolbar {
                 if showsSegmentPicker {
@@ -387,7 +399,7 @@ public extension MealFlow {
         @ViewBuilder
         private func destinationView(
             _ pathStore: StoreOf<MealsPath>,
-            contentWidth: CGFloat?,
+            contentWidth: CGFloat = 560,
             hidesBackForSoleDetail: Bool = false,
         ) -> some View {
             switch pathStore.case {

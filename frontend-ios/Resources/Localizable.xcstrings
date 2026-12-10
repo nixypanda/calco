@@ -2171,6 +2171,26 @@
         }
       }
     },
+    "settings.detail.empty.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goals, meal slots and API keys open here."
+          }
+        }
+      }
+    },
+    "settings.detail.empty.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a Setting"
+          }
+        }
+      }
+    },
     "settings.error.generic" : {
       "localizations" : {
         "en" : {
@@ -4241,6 +4261,26 @@
         }
       }
     },
+    "meals.detail.empty.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a meal to see its components, or add one with the plus button."
+          }
+        }
+      }
+    },
+    "meals.detail.empty.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a Meal"
+          }
+        }
+      }
+    },
     "meals.detail.error.missingComponents" : {
       "localizations" : {
         "en" : {
@@ -5419,6 +5459,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Create with AI"
+          }
+        }
+      }
+    },
+    "library.detail.empty.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a food to see its nutrition, or add one with the plus button."
+          }
+        }
+      }
+    },
+    "library.detail.empty.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a Food"
           }
         }
       }

@@ -263,7 +263,6 @@ public extension NutritionDetails {
                 VStack(alignment: .leading, spacing: 16) {
                     stateContent
                 }
-                .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal)
                 .padding(.vertical, 12)

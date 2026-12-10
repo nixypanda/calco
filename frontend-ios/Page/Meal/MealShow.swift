@@ -840,6 +840,7 @@ public extension MealShow {
                         .scrollDismissesKeyboard(.interactively)
                 }
             }
+            .navigationTitle(store.meal?.name ?? String(localized: "meals.title"))
             .toolbar {
                 if let meal = store.meal {
                     ToolbarItem(placement: .primaryAction) {
@@ -934,18 +935,13 @@ public extension MealShow {
             Form {
                 if let meal = store.meal {
                     Section {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(meal.name)
-                                .font(.title3.weight(.semibold))
+                        if let notes = meal.trimmedNotes {
+                            Text(notes)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
-                            if let notes = meal.trimmedNotes {
-                                Text(notes)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
 
                         if let total = MealNutrientDisplay.quantity(meal.totalQuantity) {
                             LabeledContent(

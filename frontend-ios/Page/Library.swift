@@ -568,6 +568,8 @@ public extension Library {
         /// Split presentation owns detail/editor in its detail column, so the
         /// list hosts no pushed destinations there.
         public var hidesNavigationDestinations = false
+        public var isSidebar = false
+        public var selectedID: String?
 
         private var searchFieldPlacement: SearchFieldPlacement {
             .navigationBarDrawer(displayMode: .always)
@@ -625,10 +627,12 @@ public extension Library {
                                     }
                                 }
                                 Spacer(minLength: 8)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                                    .accessibilityHidden(true)
+                                if !isSidebar {
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .accessibilityHidden(true)
+                                }
                             }
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
@@ -646,10 +650,12 @@ public extension Library {
                             }
                             .accessibilityIdentifier("library.row.\(food.id).delete")
                         }
+                        .sidebarSelection(isSidebar && selectedID == food.id)
                     }
                 }
             }
             .accessibilityIdentifier("library.list")
+            .sidebarListStyle(isSidebar)
             .searchable(
                 text: Binding(
                     get: { store.searchText },
@@ -681,6 +687,7 @@ public extension Library {
                 Text(String(localized: "library.detail.delete.confirmMessage"))
             }
             .navigationTitle(String(localized: "library.title"))
+            .navigationBarTitleDisplayMode(isSidebar ? .inline : .automatic)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {

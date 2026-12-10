@@ -706,6 +706,8 @@ public extension FoodSearch {
             }
             .padding(.horizontal)
             .padding(.bottom, 8)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
             .background(.bar)
         }
 

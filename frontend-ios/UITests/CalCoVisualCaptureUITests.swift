@@ -535,6 +535,9 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         _ = CalCoE2E.waitForLoadedDiary(in: app, timeout: 40)
         try prompts()
         snapSoft("diary", markers: ["diary.calendar", "diary.summary.calories"])
+        app.swipeUp(velocity: .slow)
+        snapSoft("diary-scrolled", markers: ["diary.list"])
+        app.swipeDown()
 
         // Diary Add Food context, then the log sheet and its food preview.
         softTap("diary.addFood.breakfast")
@@ -578,6 +581,9 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         snapSoft("library-foods-again", markers: ["library.row.\(oatsID)", "library.list"])
         softTap("library.row.\(oatsID)")
         snapSoft("library-detail", markers: ["library.detail", "library.detail.empty"])
+        app.swipeUp(velocity: .slow)
+        snapSoft("library-detail-scrolled", markers: ["library.detail"])
+        app.swipeDown()
         let wasLandscape = app.frame.width > app.frame.height
         XCUIDevice.shared.orientation = wasLandscape ? .portrait : .landscapeRight
         _ = CalCoE2E.waitUntil(timeout: 8) { self.app.frame.width != self.app.frame.height || true }

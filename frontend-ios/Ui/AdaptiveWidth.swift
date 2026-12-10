@@ -1,31 +1,58 @@
 import SwiftUI
 
-/// Centers system content at a maximum width on regular-width traits only.
-/// The matching system background fills the whole pane behind the capped
-/// content so margins never show the window color around grouped or plain
-/// surfaces. Compact-width layouts (iPhone, narrow Slide Over) are untouched.
-struct AdaptiveContentWidth: ViewModifier {
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    let maxWidth: CGFloat?
+/// Limits scrolling content to a readable width while the scroll view itself
+/// still fills the pane, so the scrollbar and top blur reach the pane edges.
+private struct AdaptiveContentWidth: ViewModifier {
+    private struct Pane: Equatable {
+        var width: CGFloat = 0
+        var leading: CGFloat = 0
+        var trailing: CGFloat = 0
+    }
+
+    @State private var pane = Pane()
+    let maxWidth: CGFloat
     let background: Color
 
+    /// `nil` keeps the system's default card inset. An explicit zero would
+    /// remove it and push cards against the pane edges.
+    private var extra: CGFloat? {
+        let value = (pane.width - maxWidth) / 2
+        return value > 20 ? value : nil
+    }
+
     func body(content: Content) -> some View {
-        if let maxWidth, horizontalSizeClass == .regular {
-            content
-                .frame(maxWidth: maxWidth, alignment: .center)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .background(background)
-        } else {
-            content
-        }
+        content
+            // Content margins replace the safe area rather than adding to
+            // it, and a split detail extends under the floating sidebar.
+            .contentMargins(.leading, extra.map { $0 + pane.leading }, for: .scrollContent)
+            .contentMargins(.trailing, extra.map { $0 + pane.trailing }, for: .scrollContent)
+            .background(background)
+            .onGeometryChange(for: Pane.self) { geometry in
+                Pane(
+                    width: geometry.size.width,
+                    leading: geometry.safeAreaInsets.leading,
+                    trailing: geometry.safeAreaInsets.trailing,
+                )
+            } action: { pane = $0 }
     }
 }
 
 extension View {
+    /// For `List`, `Form` and `ScrollView` screens.
     func adaptiveContentWidth(
-        _ maxWidth: CGFloat?,
+        _ maxWidth: CGFloat,
         background: Color = Color(uiColor: .systemGroupedBackground),
     ) -> some View {
         modifier(AdaptiveContentWidth(maxWidth: maxWidth, background: background))
+    }
+
+    /// For fixed, non-scrolling content such as a status message.
+    func centeredContentWidth(
+        _ maxWidth: CGFloat,
+        background: Color = Color(uiColor: .systemBackground),
+    ) -> some View {
+        frame(maxWidth: maxWidth)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(background)
     }
 }

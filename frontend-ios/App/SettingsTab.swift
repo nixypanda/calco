@@ -349,21 +349,21 @@ public extension SettingsTab {
         /// detail stack shares the compact path state, so its top is the
         /// current destination and rotation restores it as a push.
         private var split: some View {
-            NavigationSplitView {
+            SidebarSplit {
                 NavigationStack {
                     rootView(usesSelectionOpen: true)
                 }
             } detail: {
                 NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
                     ContentState(kind: .empty(
-                        title: String(localized: "tab.settings"),
-                        message: nil,
+                        title: String(localized: "settings.detail.empty.title"),
+                        message: String(localized: "settings.detail.empty.message"),
                         systemImage: "gearshape",
                         action: nil,
                     ))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityIdentifier("settings.detail.empty")
-                    .background(Color(uiColor: .systemBackground))
+                    .background(Color(uiColor: .systemGroupedBackground))
                 } destination: { pathStore in
                     destinationView(pathStore, cappedWidth: 560)
                 }
@@ -371,7 +371,7 @@ public extension SettingsTab {
         }
 
         @ViewBuilder
-        private func destinationView(_ pathStore: StoreOf<Path>, cappedWidth: CGFloat? = nil) -> some View {
+        private func destinationView(_ pathStore: StoreOf<Path>, cappedWidth: CGFloat = 560) -> some View {
             switch pathStore.case {
             case let .goals(child):
                 GoalSettings.Content(store: child)
@@ -387,6 +387,27 @@ public extension SettingsTab {
             }
         }
 
+        private var lastPathIsGoals: Bool {
+            if case .goals? = store.path.last {
+                return true
+            }
+            return false
+        }
+
+        private var lastPathIsMealSlots: Bool {
+            if case .mealSlots? = store.path.last {
+                return true
+            }
+            return false
+        }
+
+        private var lastPathIsAccountSettings: Bool {
+            if case .accountSettings? = store.path.last {
+                return true
+            }
+            return false
+        }
+
         private func rootView(usesSelectionOpen: Bool) -> some View {
             List {
                 if store.savedNotice != nil {
@@ -397,19 +418,25 @@ public extension SettingsTab {
                     // Split rows reuse the guarded open() selection (an
                     // already-open dirty editor is kept, not duplicated).
                     row(String(localized: "settings.goals.title"), icon: "target",
-                        identifier: "settings.row.goals")
+                        identifier: "settings.row.goals",
+                        isSelected: usesSelectionOpen && lastPathIsGoals,
+                        showsChevron: !usesSelectionOpen)
                     {
                         store.send(usesSelectionOpen ? .open(.goals) : .openGoals)
                     }
                     row(String(localized: "settings.slots.title"), icon: "list.bullet",
-                        identifier: "settings.row.slots")
+                        identifier: "settings.row.slots",
+                        isSelected: usesSelectionOpen && lastPathIsMealSlots,
+                        showsChevron: !usesSelectionOpen)
                     {
                         store.send(usesSelectionOpen ? .open(.mealSlots) : .openMealSlots)
                     }
                 }
                 Section {
                     row(String(localized: "apiKeys.title"), icon: "key",
-                        identifier: "settings.apiKeys.entry") { store.send(.openAPIKeys) }
+                        identifier: "settings.apiKeys.entry",
+                        isSelected: usesSelectionOpen && lastPathIsAccountSettings,
+                        showsChevron: !usesSelectionOpen) { store.send(.openAPIKeys) }
                     if let connectedServer {
                         LabeledContent(String(localized: "settings.server.connected"),
                                        value: connectedServer.absoluteString)
@@ -442,24 +469,31 @@ public extension SettingsTab {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .sidebarListStyle(usesSelectionOpen)
             .accessibilityIdentifier("settings.root")
             .navigationTitle(String(localized: "tab.settings"))
             .navigationBarTitleDisplayMode(.inline)
         }
 
-        private func row(_ title: String, icon: String, identifier: String, action: @escaping () -> Void) -> some View {
+        private func row(
+            _ title: String, icon: String, identifier: String,
+            isSelected: Bool = false, showsChevron: Bool = true,
+            action: @escaping () -> Void,
+        ) -> some View {
             Button(action: action) {
                 HStack {
                     Label(title, systemImage: icon)
                     Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+                    if showsChevron {
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier(identifier)
+            .sidebarSelection(isSelected)
         }
     }
 }

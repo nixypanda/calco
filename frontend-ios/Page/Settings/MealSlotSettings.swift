@@ -518,9 +518,11 @@ public extension MealSlotSettings {
                         validationText(message, identifier: "settings.slots.saveError")
                     }
 
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) { preferencesSaveControls }
-                        VStack(alignment: .leading, spacing: 8) { preferencesSaveControls }
+                    if store.prefsSave.isReconciliation {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12) { preferencesSaveControls }
+                            VStack(alignment: .leading, spacing: 8) { preferencesSaveControls }
+                        }
                     }
                 }
             } header: {

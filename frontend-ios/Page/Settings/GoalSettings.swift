@@ -840,10 +840,21 @@ public extension GoalSettings {
                 validationText(message, identifier: "settings.goals.error")
             }
 
-            VStack(alignment: .leading, spacing: 10) {
-                goalSaveControls
+            if showsGoalSaveControls {
+                VStack(alignment: .leading, spacing: 10) {
+                    goalSaveControls
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+
+        /// Outside day-review/reconciliation the controls render nothing, so
+        /// including their container would leave a blank form row.
+        private var showsGoalSaveControls: Bool {
+            if case .required = store.goalDayReview {
+                return true
+            }
+            return store.goalSave.isReconciliation
         }
 
         @ViewBuilder

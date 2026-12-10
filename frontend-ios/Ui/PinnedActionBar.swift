@@ -15,6 +15,7 @@ struct PinnedActionBar<Content: View>: View {
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
+        .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
         .background(.bar)
     }

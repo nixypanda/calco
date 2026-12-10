@@ -29,7 +29,8 @@ UI_TYPES_BY_FILE = {
     "NutritionSummaryRow": ["NutritionSummaryRow"],
     "MacroSummary": ["MacroSummary"],
     "MacroBar": ["MacroBarStyle"],
-    "AdaptiveWidth": ["adaptiveContentWidth"],
+    "AdaptiveWidth": ["adaptiveContentWidth", "centeredContentWidth"],
+    "Sidebar": ["SidebarSplit", "sidebarListStyle", "sidebarSelection"],
 }
 
 SINGLE_HOST_EXCEPTIONS = {}
@@ -918,7 +919,7 @@ class DesignSystemRegressionTests(unittest.TestCase):
         host_sources = [(path, source_code(path)) for path in hosts()]
         for stem, type_names in UI_TYPES_BY_FILE.items():
             for name in type_names:
-                suffix = r"\s*(?:\(|\{)" if name == "PinnedActionBar" else r"\s*\("
+                suffix = r"\s*(?:\(|\{)" if name in {"PinnedActionBar", "SidebarSplit"} else r"\s*\("
                 pattern = re.compile(rf"\b{re.escape(name)}{suffix}")
                 host_files: set[str] = set()
                 call_sites = 0

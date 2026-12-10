@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// White cards on the grouped page, matching Diary's section cards. The
-/// automatic GroupBox fill (secondarySystemGroupedBackground) nearly
-/// matches a grouped page, so the report sections need the explicit
-/// system-background card fill to read as cards at all.
-struct WhiteCardGroupBoxStyle: GroupBoxStyle {
+/// Grouped cards matching Diary's section cards:
+/// secondarySystemGroupedBackground is white on grey in light mode and
+/// raised on black in dark mode, whereas systemBackground is black on
+/// black in dark mode.
+struct GroupedCardGroupBoxStyle: GroupBoxStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             configuration.label
@@ -13,7 +13,7 @@ struct WhiteCardGroupBoxStyle: GroupBoxStyle {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(
-            Color(uiColor: .systemBackground),
+            Color(uiColor: .secondarySystemGroupedBackground),
             in: RoundedRectangle(cornerRadius: 12),
         )
     }
@@ -49,7 +49,7 @@ struct NutritionDetailsReportContent: View {
             }
             referenceSection(report.reference)
         }
-        .groupBoxStyle(WhiteCardGroupBoxStyle())
+        .groupBoxStyle(GroupedCardGroupBoxStyle())
     }
 
     private func coverageBanner(_ notice: NutritionDetailsCoverageNotice) -> some View {

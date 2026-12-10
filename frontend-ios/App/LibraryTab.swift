@@ -200,11 +200,13 @@ public extension LibraryTab {
         }
 
         private var foodsSplit: some View {
-            NavigationSplitView {
+            SidebarSplit {
                 NavigationStack {
                     Library.Content(
                         store: store.scope(state: \.library, action: \.library),
                         hidesNavigationDestinations: true,
+                        isSidebar: true,
+                        selectedID: store.library.detail?.foodID,
                     )
                     .toolbar {
                         ToolbarItem(placement: .principal) {
@@ -234,14 +236,14 @@ public extension LibraryTab {
                     .adaptiveContentWidth(560)
             } else {
                 ContentState(kind: .empty(
-                    title: String(localized: "library.title"),
-                    message: nil,
+                    title: String(localized: "library.detail.empty.title"),
+                    message: String(localized: "library.detail.empty.message"),
                     systemImage: "books.vertical",
                     action: nil,
                 ))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityIdentifier("library.detail.empty")
-                .background(Color(uiColor: .systemBackground))
+                .background(Color(uiColor: .systemGroupedBackground))
             }
         }
 

@@ -50,7 +50,7 @@ struct SessionStatus: View {
                 .accessibilityIdentifier("auth.session.unavailable")
             }
         }
-        .adaptiveContentWidth(480, background: Color(uiColor: .systemBackground))
+        .centeredContentWidth(480)
     }
 
     private func message(for reason: SessionUnavailableReason) -> String {

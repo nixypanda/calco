@@ -565,15 +565,21 @@ public extension MealList {
         @Bindable private var store: StoreOf<MealList>
         private let showsAddButton: Bool
         private let dismissalLocked: Bool
+        private let isSidebar: Bool
+        private let selectedID: String?
 
         public init(
             store: StoreOf<MealList>,
             showsAddButton: Bool = true,
             dismissalLocked: Bool = false,
+            isSidebar: Bool = false,
+            selectedID: String? = nil,
         ) {
             self.store = store
             self.showsAddButton = showsAddButton
             self.dismissalLocked = dismissalLocked
+            self.isSidebar = isSidebar
+            self.selectedID = selectedID
         }
 
         private var isQuickAddInFlight: Bool {
@@ -611,7 +617,7 @@ public extension MealList {
                 }
             }
             .navigationTitle(String(localized: "meals.list.title"))
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(isSidebar ? .inline : .large)
             .searchable(
                 text: Binding(
                     get: { store.searchText },
@@ -781,7 +787,7 @@ public extension MealList {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .sidebarListStyle(isSidebar)
             .refreshable { store.send(.refresh) }
             .overlay(alignment: .top) {
                 if store.phase.isRefreshing {
@@ -822,10 +828,12 @@ public extension MealList {
                             }
                         }
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
+                        if !isSidebar {
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                                .accessibilityHidden(true)
+                        }
                     }
                     .contentShape(Rectangle())
                 }
@@ -882,6 +890,7 @@ public extension MealList {
                 }
                 .accessibilityIdentifier("meals.list.row.\(meal.id).edit")
             }
+            .sidebarSelection(isSidebar && selectedID == meal.id)
         }
 
         private func rowDetails(_ meal: Meal) -> String? {
