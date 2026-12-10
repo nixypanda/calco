@@ -653,7 +653,7 @@ public extension FoodSearch {
             }
             .onDisappear { stopBarcode(.disappeared) }
             .toolbar {
-                if let onOpenMeals {
+                if let onOpenMeals, !keepsScopesVisible {
                     ToolbarItem(placement: .automatic) {
                         Button {
                             onOpenMeals()
@@ -689,18 +689,31 @@ public extension FoodSearch {
         /// leaving its scope bar, field and keyboard over Diary. Keep it inside this page.
         private var inlineSearch: some View {
             VStack(spacing: 8) {
-                InlineSearchBar(
-                    text: searchText,
-                    isFocused: $inlineSearchIsFocused,
-                    placeholder: String(localized: catalog.scope == .barcode ? "barcode.field" : "search.prompt"),
-                    keyboardType: catalog.scope == .barcode ? .asciiCapableNumberPad : .default,
-                    lookupAccessory: catalog.scope == .barcode,
-                    canLookup: !barcodeLookupDisabled,
-                    onBeginEditing: { showsInlineScopes = true },
-                    onSubmit: { store.send(.searchSubmitted) },
-                    onLookup: { submitBarcodeLookup() },
-                )
-                .frame(height: 44)
+                HStack(spacing: 8) {
+                    InlineSearchBar(
+                        text: searchText,
+                        isFocused: $inlineSearchIsFocused,
+                        placeholder: String(localized: catalog.scope == .barcode ? "barcode.field" : "search.prompt"),
+                        keyboardType: catalog.scope == .barcode ? .asciiCapableNumberPad : .default,
+                        lookupAccessory: catalog.scope == .barcode,
+                        canLookup: !barcodeLookupDisabled,
+                        onBeginEditing: { showsInlineScopes = true },
+                        onSubmit: { store.send(.searchSubmitted) },
+                        onLookup: { submitBarcodeLookup() },
+                    )
+                    .frame(height: 44)
+                    if keepsScopesVisible, let onOpenMeals {
+                        // The top bar sits under the tab menu on iPad, so the entry lives here.
+                        Button {
+                            onOpenMeals()
+                        } label: {
+                            Image(systemName: "square.stack.3d.up")
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel(String(localized: "meals.title"))
+                        .accessibilityIdentifier("search.openMeals")
+                    }
+                }
                 if showsInlineScopes {
                     Picker(selection: scopeBinding) {
                         scopeOptions

@@ -551,34 +551,22 @@ public extension DiaryTab {
         /// the identical pushed context. TwoPane keeps opaque grouped
         /// colours that a sidebar split would grey out.
         private var split: some View {
-            TwoPane(leadingWidth: 480) {
+            // The day uses the whole screen until a context (Add Food, an
+            // editor, Nutrition) is opened.
+            TwoPane(leadingWidth: 480, showsTrailing: !store.path.isEmpty) {
                 NavigationStack {
                     diaryRoot(selectedLogID: editedLogID)
                         .adaptiveContentWidth(720)
                 }
             } trailing: {
                 NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
-                    contextRoot
+                    Color.clear
                 } destination: { pathStore in
                     destinationView(pathStore, contentWidth: 560, presentation: .pane)
                 }
             }
             .onAppear { store.send(.contextPaneVisibilityChanged(true)) }
             .onDisappear { store.send(.contextPaneVisibilityChanged(false)) }
-        }
-
-        /// The trailing pane starts empty: nutrition is opened on request, so
-        /// the day is not covered by a report nobody asked for.
-        private var contextRoot: some View {
-            ContentState(kind: .empty(
-                title: String(localized: "diary.detail.empty.title"),
-                message: String(localized: "diary.detail.empty.message"),
-                systemImage: "tray",
-                action: nil,
-            ))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityIdentifier("diary.detail.empty")
-            .background(Color(uiColor: .systemGroupedBackground))
         }
 
         @ViewBuilder

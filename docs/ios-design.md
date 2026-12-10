@@ -84,9 +84,10 @@ Selection controls (`Picker`, chips) are not buttons.
   Library navigation path — pushed on iPhone, in the detail pane on iPad —
   and saving a custom food (create or edit) opens its detail. Choosing
   another food or creation entry over unsaved work asks before replacing it.
-- In Diary two-pane layout the day sits beside a context pane: idle, it is
-  empty; Nutrition (the toolbar button), Add Food and the log editor open in
-  the right pane on request. Changing day closes day-specific context (Add Food and a clean log
+- In Diary two-pane layout the day sits beside a context pane only when one
+  is open: idle, the day fills the screen at its maximum width, and
+  Nutrition (the toolbar button), Add Food and the log editor open in a right
+  pane. Changing day closes day-specific context (Add Food and a clean log
   editor); a dirty or saving editor is kept.
 - Search uses an inline search field with its scopes always visible. The
   system search field would hide the tab menu while focused and shift the

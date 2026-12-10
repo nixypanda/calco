@@ -7413,14 +7413,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
         try rotateToTwoPaneLandscape()
 
-        // Idle landscape: the day sits beside an empty pane; Nutrition is
-        // opened on request, not shown all the time.
+        // Idle landscape: the day fills the screen; Nutrition is
+        // opened on request, not shown all the time. Idle, the day uses the full width.
         let calendar = app.descendants(matching: .any)[Identifier.calendar].firstMatch
         let nutritionDetails = app.descendants(matching: .any)["nutrition.details"].firstMatch
-        let emptyPane = app.descendants(matching: .any)["diary.detail.empty"].firstMatch
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            calendar.exists && calendar.isHittable && emptyPane.exists
-        }, "Landscape idle did not show the day beside the empty pane.\n\(app.debugDescription)")
+            calendar.exists && calendar.isHittable && calendar.frame.midX > 450
+        }, "Landscape idle did not give the day the full width.\n\(app.debugDescription)")
         XCTAssertFalse(nutritionDetails.exists, "Nutrition must not be open until it is asked for.")
         XCTAssertTrue(tap(Identifier.nutrition), "diary.nutrition is not reachable in the two-pane layout.")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
@@ -7466,8 +7465,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             !self.app.descendants(matching: .any)["search.loggingContext"].firstMatch.exists
-                && self.app.descendants(matching: .any)["diary.detail.empty"].firstMatch.exists
-        }, "Changing day did not close Add Food and empty the pane.")
+                && self.app.descendants(matching: .any)[Identifier.calendar].firstMatch.frame.midX > 450
+        }, "Changing day did not close Add Food and return the day to full width.")
 
         // A seeded historical row opens the editor in the right pane. A
         // pane has nothing behind it, so Cancel is its only exit.
@@ -7539,8 +7538,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             !self.app.descendants(matching: .textField)["diary.editor.amount"].firstMatch.exists
-                && self.app.descendants(matching: .any)["diary.detail.empty"].firstMatch.exists
-        }, "Saving did not return the right pane to its empty state.")
+                && self.app.descendants(matching: .any)[Identifier.calendar].firstMatch.frame.midX > 450
+        }, "Saving did not return the day to full width.")
         XCTAssertTrue(
             waitForFixtureState(timeout: Timeout.long) {
                 $0.logPutAttempts == putBaseline + 1
