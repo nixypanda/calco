@@ -7,6 +7,7 @@ public enum LibrarySegment: String, CaseIterable, Equatable, Sendable {
 
 struct LibrarySegmentPicker: View {
     @Binding var selection: LibrarySegment
+    @Environment(\.paneLayout) private var paneLayout
 
     var body: some View {
         Picker(String(localized: "library.title"), selection: $selection) {
@@ -14,6 +15,9 @@ struct LibrarySegmentPicker: View {
             Text(String(localized: "meals.title")).tag(LibrarySegment.meals)
         }
         .pickerStyle(.segmented)
+        // Roomy segments in the full-width bar; the sidebar's toolbar slot is
+        // shared with the Add and sidebar buttons, so it gets what fits.
+        .frame(minWidth: paneLayout == .stack ? 240 : 190, maxWidth: paneLayout == .stack ? 320 : 190)
         .accessibilityIdentifier("library.segment")
         .padding(.top, 8)
     }

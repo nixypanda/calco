@@ -572,7 +572,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         softTap("meals.detail.edit")
         snapSoft("meal-editor", markers: ["meals.editor.name", "meals.editor"])
         softBack()
-        let foodsSegment = app.segmentedControls["library.segment"].buttons["My Foods"].firstMatch
+        let foodsSegment = app.segmentedControls["library.segment"].buttons["Foods"].firstMatch
         if foodsSegment.exists, foodsSegment.isHittable {
             foodsSegment.turnSafeTap()
         }
