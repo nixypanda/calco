@@ -214,7 +214,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             },
             "The Nutrition report coverage banner was not in view for \(name).",
         )
-        captureVisual(name)
+        captureVisual("\(name)-top")
+        // Scroll into the nutrient sections so progress bars are in frame.
+        app.swipeUp(velocity: .slow)
+        _ = CalCoE2E.waitUntil(timeout: Timeout.short) {
+            self.app.descendants(matching: .any)["nutrition.progress.FIBER_G"].exists
+        }
+        captureVisual("\(name)-progress")
     }
 
     private enum ScrollDirection {
@@ -1682,18 +1688,30 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             return true
         }
         guard revealFieldAboveKeyboard(field) else { return false }
-        field.press(forDuration: 0.6)
         let predicate = NSPredicate(format: "label ==[c] %@", "Select All")
-        let matches = app.menuItems.matching(predicate).allElementsBoundByIndex
-            + app.buttons.matching(predicate).allElementsBoundByIndex
-        var seenFrames: Set<String> = []
-        let items = matches.filter { element in
-            guard element.exists, element.isHittable else { return false }
-            let frame = element.frame
-            guard frame.width > 0, frame.height > 0 else { return false }
-            let key = "\(Int(frame.origin.x)),\(Int(frame.origin.y)),"
-                + "\(Int(frame.width)),\(Int(frame.height))"
-            return seenFrames.insert(key).inserted
+        func hittableSelectAllItems() -> [XCUIElement] {
+            let matches = app.menuItems.matching(predicate).allElementsBoundByIndex
+                + app.buttons.matching(predicate).allElementsBoundByIndex
+            var seenFrames: Set<String> = []
+            return matches.filter { element in
+                guard element.exists, element.isHittable else { return false }
+                let frame = element.frame
+                guard frame.width > 0, frame.height > 0 else { return false }
+                let key = "\(Int(frame.origin.x)),\(Int(frame.origin.y)),"
+                    + "\(Int(frame.width)),\(Int(frame.height))"
+                return seenFrames.insert(key).inserted
+            }
+        }
+        // Menu presentation is not synchronous (notably iPad landscape):
+        // press, then poll briefly; retry the press a bounded number of times.
+        var items: [XCUIElement] = []
+        for _ in 0 ..< 3 {
+            field.press(forDuration: 0.6)
+            _ = CalCoE2E.waitUntil(timeout: 3) { hittableSelectAllItems().count == 1 }
+            items = hittableSelectAllItems()
+            if items.count == 1 {
+                break
+            }
         }
         guard items.count == 1, let selectAll = items.first else {
             XCTFail("Expected exactly one hittable Select All edit-menu item for "
@@ -4749,6 +4767,22 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
                     !self.app.keyboards.firstMatch.exists
                 }, "The manual Library editor keyboard did not dismiss.\n\(app.debugDescription)")
+            } else {
+                // An undocked (floating) iPad keyboard has no accessory bar;
+                // its own system Done pill sits at the screen's bottom-right
+                // corner outside the app's button hierarchy, so tap it by
+                // normalized coordinate when symbol queries miss it.
+                let floatingDone = app.buttons["Done"].firstMatch
+                if floatingDone.waitForExistence(timeout: Timeout.short), floatingDone.isHittable {
+                    floatingDone.tap()
+                } else {
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.935, dy: 0.965)).tap()
+                }
+                // The floating keyboard's element lingers while its Done pill
+                // shows; dismissal means the keypad keys are gone.
+                XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+                    !self.app.keyboards.firstMatch.buttons["5"].firstMatch.isHittable
+                }, "The manual Library editor keyboard did not dismiss.\n\(app.debugDescription)")
             }
         } else {
             // iPadOS with hardware/external input has no software keyboard and
@@ -6583,6 +6617,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             waitForHittableButton(app.buttons.matching(identifier: Identifier.nutrition)),
             "The historical Nutrition toolbar control is unreachable before the report.\n\(app.debugDescription)",
         )
+        captureDiarySummaryVisual("diary-summary-before-nutrition")
         XCTAssertTrue(tap(Identifier.nutrition), "diary.nutrition is not reachable.")
         XCTAssertTrue(
             app.descendants(matching: .any)["nutrition.details"]
@@ -6892,7 +6927,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let note = app.descendants(matching: .any)["foodLog.lookupNote"]
         XCTAssertTrue(note.waitForExistence(timeout: Timeout.normal))
         XCTAssertEqual(note.label, "Imported from Open Food Facts")
-        XCTAssertTrue(app.navigationBars["Native QA Apple"].exists)
+        XCTAssertTrue(app.navigationBars["Log food"].exists)
+        let sheetName = app.descendants(matching: .any)["foodDetail.name"].firstMatch
+        XCTAssertTrue(sheetName.waitForExistence(timeout: Timeout.normal)
+            && sheetName.label.localizedCaseInsensitiveContains("Native QA Apple"),
+            "The log sheet must show the full food name once, wrapping in its header.")
         let amount = app.textFields["foodDetail.amount.field"]
         XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long))
         XCTAssertEqual(amount.value as? String, "100")
@@ -6990,6 +7029,233 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: Timeout.normal))
         XCTAssertTrue(alert.staticTexts["Your changes haven't been saved. Discard them?"].exists)
         alert.buttons[confirm ? "Discard changes" : "Cancel"].tap()
+    }
+
+    // MARK: - iPad split variants (regular width only)
+
+    func testSearchCatalogTapOpensLogSheetDirectlyOnIPad() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        try XCTSkipUnless(app.frame.width >= 700, "Requires regular width.")
+        let baseline = try fixtureState()
+        XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log write.")
+        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+
+        // Recents keep the direct sheet quick-log.
+        let created = try logRecentAppleUsing50gShortcut()
+        XCTAssertEqual(created.amount, "50", "The 50 g recent shortcut was not submitted.")
+        let afterRecent = try fixtureState()
+        XCTAssertEqual(afterRecent.logPostAttempts, baseline.logPostAttempts + 1)
+
+        // Catalog taps open the log sheet directly from the capped Search
+        // column; there is no split detail browse.
+        let field = try focusSearchField()
+        field.typeText("apple")
+        let result = app.buttons["search.result.qa-apple"]
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { result.exists && result.isHittable },
+                      "The debounced Native QA Apple catalog result is not reachable.")
+        result.tap()
+
+        let sheet = app.descendants(matching: .any)["foodLog.sheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long),
+                      "Tapping the catalog result did not open the log sheet directly.\n\(app.debugDescription)")
+        XCTAssertFalse(app.buttons["search.detail.log"].exists,
+                       "Search must not browse catalog results in a split detail.")
+        let amount = app.textFields["foodDetail.amount.field"]
+        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long),
+                      "The portion sheet did not load.\n\(app.debugDescription)")
+        captureVisual("search-catalog-log-sheet")
+        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts + 1,
+                       "Opening the portion sheet wrote before Log.")
+        try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field").tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists },
+                      "The catalog Log submission did not close the sheet.")
+        XCTAssertTrue(waitForFixtureState {
+            $0.logPostAttempts == self.baselineLogAttempts(afterRecent) + 1
+        }, "The catalog Log action did not settle at exactly one more POST.")
+    }
+
+    private func baselineLogAttempts(_ state: FixtureState) -> Int {
+        state.logPostAttempts
+    }
+
+    func testLibrarySplitFoodEditCancelDiscardAndSaveReturnsToDetail() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        try XCTSkipUnless(app.frame.width >= 700, "Library split requires regular width.")
+        let beforeCounters = try fanoutLibraryCounters()
+        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
+        selectLibrarySegment(0)
+
+        // Create through the unchanged sheet flow, then drive the split detail.
+        try tapFanoutButton("library.add")
+        XCTAssertTrue(tap("library.add.custom"), "Manual create is not reachable.")
+        let name = app.textFields["library.editor.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long),
+                      "The manual Library editor did not open.")
+        name.tap()
+        name.typeText("CRUD QA Food")
+        try dismissFanoutLibraryKeyboard()
+        for (code, value) in [("ENERGY_KCAL", "175"), ("PROTEIN_G", "10"),
+                              ("CARBS_G", "20"), ("FAT_G", "5")]
+        {
+            let field = try revealFanoutControl("library.nutrient.\(code).field",
+                                                marker: "library.editor.name")
+            XCTAssertTrue(replaceFieldText(field, with: value),
+                          "The required \(code) amount was not replaced.")
+            try dismissFanoutLibraryKeyboard()
+        }
+        try tapFoodEditorToolbarSave()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            let rows = self.libraryFoodRows()
+            return rows.count == 1 && (rows.first?.label.contains("CRUD QA Food") ?? false)
+        }, "Exactly one named saved food row did not return to Library.\n\(app.debugDescription)")
+        let row = try XCTUnwrap(libraryFoodRows().first, "The saved food row is missing.")
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["library.detail"]
+            .waitForExistence(timeout: Timeout.long), "The food detail did not open.")
+
+        // Edit swaps the detail column to the editor with exactly one exit:
+        // the split Cancel (no custom dirty Back alongside it).
+        try tapFanoutButton("library.detail.edit")
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long), "The edit editor did not open.")
+        let cancel = app.buttons["library.editor.cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: Timeout.normal) && cancel.isHittable,
+                      "The split editor must offer its Cancel action.")
+        XCTAssertFalse(app.buttons["library.editor.back"].exists,
+                       "The split editor must not duplicate Cancel with a custom Back.")
+
+        // Clean Cancel returns to Show without writing.
+        cancel.tap()
+        XCTAssertTrue(app.buttons["library.detail.edit"].waitForExistence(timeout: Timeout.normal),
+                      "Clean Cancel did not return to the food detail.")
+        XCTAssertEqual(try fanoutLibraryCounters().updates, beforeCounters.updates)
+
+        // Dirty Cancel preserves the discard confirmation, then returns to Show.
+        try tapFanoutButton("library.detail.edit")
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(replaceFieldText(name, with: "Discarded split edit"))
+        XCTAssertFalse(app.buttons["library.editor.back"].exists,
+                       "Dirty split editor must keep exactly one exit affordance (Cancel).")
+        try tapFanoutButton("library.editor.cancel")
+        try settleFoodEditorDiscard(confirm: false)
+        XCTAssertEqual(name.value as? String, "Discarded split edit",
+                       "Cancelling the discard lost the dirty edit.")
+        try tapFanoutButton("library.editor.cancel")
+        try settleFoodEditorDiscard(confirm: true)
+        XCTAssertTrue(app.buttons["library.detail.edit"].waitForExistence(timeout: Timeout.normal),
+                      "Confirmed discard did not return to the food detail.")
+        XCTAssertEqual(try fanoutLibraryCounters().updates, beforeCounters.updates)
+
+        // Save swaps back to a refreshed Show beside the updated sidebar row.
+        try tapFanoutButton("library.detail.edit")
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(clearFieldText(name), "The food name could not be cleared before editing.")
+        name.typeText("CRUD QA Food Edited")
+        try dismissFanoutLibraryKeyboard()
+        try tapFoodEditorToolbarSave()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            self.app.buttons["library.detail.edit"].exists && self.app.buttons["library.detail.edit"].isHittable
+        }, "Save did not return to the food detail in the split.\n\(app.debugDescription)")
+        assertVisibleLibraryDetailName("CRUD QA Food Edited")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            self.libraryFoodRows().contains { $0.label.localizedCaseInsensitiveContains("CRUD QA Food Edited") }
+        }, "The renamed row did not appear in the split sidebar.")
+        XCTAssertEqual(try fanoutLibraryCounters().updates, beforeCounters.updates + 1,
+                       "Edit did not issue exactly one food PUT.")
+    }
+
+    // MARK: - Fix-round diagnostics
+
+    /// Keyboard-only amount edit (no long-press edit menu): settles whether
+    /// the landscape diary-editor failure is harness menu presentation or
+    /// an app defect. Runs in any orientation; intended for landscape.
+    func testDiaryEditorKeyboardAmountEditSavesOnce() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
+        let seed = try fixtureState()
+        XCTAssertEqual(seed.logCount, 8, "Unexpected fixture log baseline.")
+        XCTAssertEqual(seed.logPostAttempts, 0, "The fixture already saw a log write.")
+
+        let created = try logRecentHistoricalBreakfastApple(baseline: seed)
+        XCTAssertTrue(created.id.contains("new-log-"),
+                      "The recent portion-sheet path did not create a fresh row.")
+        guard scrollToElement(
+            "diary.log.\(created.id)",
+            marker: Identifier.calories,
+            direction: .upward,
+        ) != nil else {
+            XCTFail("The fresh recent portion-sheet row is not visible on the diary.")
+            return
+        }
+        app.descendants(matching: .any)["diary.log.\(created.id)"].tap()
+
+        let amount = app.descendants(matching: .textField)["diary.editor.amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long),
+                      "The legacy editor amount field did not open.")
+        XCTAssertTrue(amount.label.localizedCaseInsensitiveContains("Amount"),
+                      "The amount field lost its AX label.")
+        let initial = amount.value as? String ?? ""
+        XCTAssertFalse(initial.isEmpty,
+                       "The amount field started empty; cannot keyboard-clear it.")
+        amount.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: Timeout.normal),
+                      "The amount field did not focus (frame=\(amount.frame)).")
+        // Place the cursor at the end without the long-press edit menu, then
+        // clear by backspace and type the new amount.
+        amount.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        for _ in 0 ..< initial.count {
+            amount.typeText(XCUIKeyboardKey.delete.rawValue)
+        }
+        amount.typeText("200")
+        XCTAssertEqual(amount.value as? String, "200",
+                       "Keyboard-only amount edit failed. field=\(amount.frame) "
+                           + "value=\(String(describing: amount.value)) initial=\(initial)")
+
+        try tapFanoutButton("diary.editor.save")
+        XCTAssertTrue(waitForSummary(logged: 1000, remaining: 1000, goal: 2000),
+                      "The saved row did not reconcile to 1000 / 1000 / 2000.")
+        let after = try fixtureState()
+        XCTAssertEqual(after.logPostAttempts, seed.logPostAttempts + 1,
+                       "Editing must not add a POST.")
+        XCTAssertEqual(after.logCount, seed.logCount + 1, "Editing must not add a row.")
+        guard let savedRow = after.logs.first(where: { $0.id == created.id }) else {
+            XCTFail("The edited row lost its original server ID.")
+            return
+        }
+        XCTAssertEqual(savedRow.amount, "200", "The PUT did not persist the new amount.")
+        XCTAssertEqual(savedRow.date, created.date, "The PUT changed the captured date.")
+    }
+
+    func testMealsSheetDirtyDiscardLeavesCloseEnabled() throws {
+        _ = try prepareHistoricalFanout()
+        try openHistoricalFanoutSearch()
+        try tapFanoutButton("search.openMeals")
+        try tapFanoutButton("meals.list.row.qa-meal-1")
+        try tapFanoutButton("meals.detail.edit")
+
+        let name = app.textFields["meals.editor.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long),
+                      "The meal editor did not open.\n\(app.debugDescription)")
+        XCTAssertTrue(replaceFieldText(name, with: "Dirty QA Meal"),
+                      "Could not dirty the meal name.\n\(app.debugDescription)")
+
+        try tapFanoutButton("meals.editor.back")
+        let alert = app.alerts["Discard changes?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: Timeout.normal),
+                      "The dirty meal editor did not present its discard guard.")
+        alert.buttons["Discard"].tap()
+
+        // Return to the sheet root, where Close lives. The popped editor's
+        // late dirty recompute must not relock dismissal there.
+        try tapSemanticBack(labels: ["My Meals", "Back"])
+        let close = app.buttons["meals.close"]
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            close.exists && close.isHittable && close.isEnabled
+        }, "Meals sheet Close stayed disabled after discard.\n\(app.debugDescription)")
+        close.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !close.exists },
+                      "Meals sheet Close did not dismiss the sheet.")
     }
 
     func testSettingsRootDrillDownsAndSignOutConfirmation() throws {

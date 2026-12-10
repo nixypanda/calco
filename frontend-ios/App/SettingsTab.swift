@@ -222,12 +222,22 @@ public struct SettingsTab {
 
         case .openAPIKeys:
             state.savedNotice = nil
-            guard !state.path.contains(where: { element in
-                if case .accountSettings = element {
+            // Guarded selection like goals/slots: re-tapping while buried
+            // under another destination brings it forward instead of a
+            // silent dead tap; already-on-top stays a no-op.
+            if let existingID = state.path.ids.first(where: { id in
+                if case .accountSettings = state.path[id: id] {
                     return true
                 }
                 return false
-            }) else { return .none }
+            }) {
+                guard existingID != state.path.ids.last,
+                      let child = state.path[id: existingID]
+                else { return .none }
+                state.path[id: existingID] = nil
+                state.path.append(child)
+                return .none
+            }
             state.path.append(.accountSettings(SettingsApiKeys.State(
                 accountID: state.accountID,
                 generation: state.sessionGeneration,
@@ -310,6 +320,8 @@ public extension SettingsTab {
         private let onSignOut: () -> Void
         private let connectedServer: URL?
         @SwiftUI.State private var isSignOutPresented = false
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
         public init(
             store: StoreOf<SettingsTab>,
@@ -322,29 +334,78 @@ public extension SettingsTab {
         }
 
         public var body: some View {
-            NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
-                root
-            } destination: { pathStore in
-                switch pathStore.case {
-                case let .goals(child): GoalSettings.Content(store: child)
-                case let .mealSlots(child): MealSlotSettings.Content(store: child)
-                case let .accountSettings(accountStore):
-                    SettingsApiKeys.Content(store: accountStore)
+            if horizontalSizeClass == .regular, !dynamicTypeSize.isAccessibilitySize {
+                split
+            } else {
+                NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
+                    rootView(usesSelectionOpen: false)
+                } destination: { pathStore in
+                    destinationView(pathStore)
                 }
             }
         }
 
-        private var root: some View {
+        /// Regular width: root list beside the selected destination. The
+        /// detail stack shares the compact path state, so its top is the
+        /// current destination and rotation restores it as a push.
+        private var split: some View {
+            NavigationSplitView {
+                NavigationStack {
+                    rootView(usesSelectionOpen: true)
+                }
+            } detail: {
+                NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
+                    ContentState(kind: .empty(
+                        title: String(localized: "tab.settings"),
+                        message: nil,
+                        systemImage: "gearshape",
+                        action: nil,
+                    ))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("settings.detail.empty")
+                    .background(Color(uiColor: .systemBackground))
+                } destination: { pathStore in
+                    destinationView(pathStore, cappedWidth: 560)
+                }
+            }
+        }
+
+        @ViewBuilder
+        private func destinationView(_ pathStore: StoreOf<Path>, cappedWidth: CGFloat? = nil) -> some View {
+            switch pathStore.case {
+            case let .goals(child):
+                GoalSettings.Content(store: child)
+                    .adaptiveContentWidth(cappedWidth)
+            case let .mealSlots(child):
+                MealSlotSettings.Content(store: child)
+                    .adaptiveContentWidth(cappedWidth)
+            case let .accountSettings(accountStore):
+                // The keys list uses the automatic inset-grouped style, so
+                // its margins must be the grouped background, not plain.
+                SettingsApiKeys.Content(store: accountStore)
+                    .adaptiveContentWidth(cappedWidth)
+            }
+        }
+
+        private func rootView(usesSelectionOpen: Bool) -> some View {
             List {
                 if store.savedNotice != nil {
                     Notice(message: String(localized: "settings.saved"), tone: .success,
                            messageIdentifier: "settings.saved")
                 }
                 Section(String(localized: "tab.diary")) {
+                    // Split rows reuse the guarded open() selection (an
+                    // already-open dirty editor is kept, not duplicated).
                     row(String(localized: "settings.goals.title"), icon: "target",
-                        identifier: "settings.row.goals") { store.send(.openGoals) }
+                        identifier: "settings.row.goals")
+                    {
+                        store.send(usesSelectionOpen ? .open(.goals) : .openGoals)
+                    }
                     row(String(localized: "settings.slots.title"), icon: "list.bullet",
-                        identifier: "settings.row.slots") { store.send(.openMealSlots) }
+                        identifier: "settings.row.slots")
+                    {
+                        store.send(usesSelectionOpen ? .open(.mealSlots) : .openMealSlots)
+                    }
                 }
                 Section {
                     row(String(localized: "apiKeys.title"), icon: "key",
@@ -367,8 +428,14 @@ public extension SettingsTab {
                     .confirmationDialog(String(localized: "settings.signOut.confirmTitle"),
                                         isPresented: $isSignOutPresented, titleVisibility: .visible)
                     {
-                        Button(String(localized: "auth.signOut"), role: .destructive, action: onSignOut)
-                            .accessibilityIdentifier("settings.signOut.confirm")
+                        Button(String(localized: "auth.signOut"), role: .destructive) {
+                            // The split sidebar can reach Sign Out while an
+                            // API-key secret is revealed in the detail column;
+                            // clear owned clipboards in the action path itself.
+                            store.send(.clearAPIKeyClipboard)
+                            onSignOut()
+                        }
+                        .accessibilityIdentifier("settings.signOut.confirm")
                         Button(String(localized: "diary.common.cancel"), role: .cancel) {}
                     } message: {
                         Text(String(localized: "settings.signOut.confirmMessage"))

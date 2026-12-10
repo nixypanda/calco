@@ -467,7 +467,8 @@ final class FoodLogCreateTests: XCTestCase {
 
     func testInvalidAmountBlocksSubmit() async {
         for (value, isValid) in [
-            ("1", true), ("1.5", true), ("", false), ("0", false), ("-1", false),
+            ("1", true), ("1.5", true), ("1.23", true), ("1.234", false), ("33.3333333", false),
+            ("1.500", true), ("", false), ("0", false), ("-1", false),
             ("abc", false), ("1.2.3", false), ("NaN", false), ("Infinity", false),
         ] {
             XCTAssertEqual(validateLogAmount(value) == nil, isValid, value)
@@ -491,6 +492,18 @@ final class FoodLogCreateTests: XCTestCase {
 
         XCTAssertEqual(store.state.submitErrorMessage, expectedMessage)
         XCTAssertTrue(service.requests.isEmpty)
+    }
+
+    func testLogAmountPrefillFormattingCapsTwoFractionDigits() {
+        XCTAssertEqual(normalizedLogAmountText("33.3333333"), "33.33")
+        XCTAssertEqual(normalizedLogAmountText("2.50"), "2.5")
+        XCTAssertEqual(normalizedLogAmountText("100"), "100")
+        XCTAssertEqual(normalizedLogAmountText("0.005"), "0.01")
+        XCTAssertEqual(normalizedLogAmountText("abc"), "abc")
+        XCTAssertTrue(hasMoreThanTwoFractionDigits("1.234"))
+        XCTAssertFalse(hasMoreThanTwoFractionDigits("1.23"))
+        XCTAssertFalse(hasMoreThanTwoFractionDigits("1.500"))
+        XCTAssertEqual(DisplayNumberFormat.decimal("33.3333333"), "33.33")
     }
 
     func testLoadResolvesDefaultsAcrossFoodShapes() async {

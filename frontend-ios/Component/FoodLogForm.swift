@@ -13,11 +13,33 @@ enum LogFormValidationError: Equatable, Sendable {
 func parsePositiveLogAmount(_ raw: String) -> Decimal? {
     guard let value = CatalogDecimal.parseNonNegative(raw),
           value > 0,
-          value <= Decimal(1_000_000)
+          value <= Decimal(1_000_000),
+          !hasMoreThanTwoFractionDigits(value)
     else {
         return nil
     }
     return value
+}
+
+/// Log amounts carry at most two fraction digits; longer inputs are shown
+/// rounded to two places, never submitted at full precision.
+func hasMoreThanTwoFractionDigits(_ value: Decimal) -> Bool {
+    var scaled = value * 100
+    var integral = Decimal()
+    NSDecimalRound(&integral, &scaled, 0, .plain)
+    return scaled != integral
+}
+
+func hasMoreThanTwoFractionDigits(_ raw: String) -> Bool {
+    guard let value = CatalogDecimal.parseNonNegative(raw) else { return false }
+    return hasMoreThanTwoFractionDigits(value)
+}
+
+/// Rounds a positive, parseable amount to at most two fraction digits for
+/// prefill/display; unparseable text passes through so validation can flag it.
+func normalizedLogAmountText(_ raw: String) -> String {
+    guard let value = CatalogDecimal.parseNonNegative(raw), value > 0 else { return raw }
+    return DisplayNumberFormat.decimal(value)
 }
 
 extension LogFormValidationError {

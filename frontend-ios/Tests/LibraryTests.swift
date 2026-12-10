@@ -239,6 +239,42 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(unauthorizedStore.state.loadRequestID, UUID(0))
     }
 
+    func testReloadAfterLoadedEmptyDoesNotEnterLoadingPhase() async {
+        let food = LibraryTestFixtures.food(id: "a", name: "Almonds")
+        let attempts = LockIsolated(0)
+        let store = makeStore(client: .init(
+            list: { _ in
+                let attempt = attempts.withValue { $0 += 1; return $0 }
+                return attempt == 1 ? [] : [food]
+            },
+            customFood: { _, id in LibraryTestFixtures.food(id: id) },
+            delete: { _, _ in },
+        ))
+
+        await load(store)
+        await receiveLoad(store, requestID: UUID(0), foods: [])
+        XCTAssertEqual(store.state.phase, .loaded)
+        XCTAssertTrue(store.state.foods.isEmpty)
+
+        // Reappearance reload of a loaded-but-empty list is a silent
+        // refresh: the phase (and therefore the empty state, not the
+        // spinner row) is preserved while the round trip runs.
+        await store.send(.load) {
+            $0.loadRequestID = UUID(1)
+            $0.refreshError = nil
+        }
+        XCTAssertEqual(store.state.phase, .loaded)
+        await store.receive(.loadCompleted(
+            requestID: UUID(1), context: requestContext, result: .success([food]),
+        )) {
+            $0.foods = [food]
+            $0.phase = .loaded
+            $0.loadRequestID = UUID(1)
+        }
+        XCTAssertEqual(store.state.phase, .loaded)
+        XCTAssertEqual(store.state.foods.map(\.id), ["a"])
+    }
+
     func testEditorSaveRefreshesRootAndDiscardDoesNotWrite() async throws {
         let food = LibraryTestFixtures.food(id: "food-1")
         let renamed = LibraryTestFixtures.food(id: "food-1", name: "Renamed")
@@ -779,6 +815,110 @@ final class LibraryTests: XCTestCase {
 
         XCTAssertEqual(listCalls.value, 1)
         XCTAssertNil(store.state.detail)
+    }
+
+    func testEditorSaveReturnsToDetailWhenSplitFlagEnabled() async throws {
+        let food = LibraryTestFixtures.food(id: "food-1")
+        let renamed = LibraryTestFixtures.food(id: "food-1", name: "Renamed")
+        let refreshes = LockIsolated(0)
+        let store = makeStore(client: .init(
+            list: { _ in
+                let call = refreshes.withValue { $0 += 1; return $0 }
+                return call == 1 ? [food] : [renamed]
+            },
+            customFood: { _, _ in food }, delete: { _, _ in XCTFail("No delete") },
+        ))
+        store.dependencies.customFoodEditorClient = .init(
+            definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
+            create: { _, _ in XCTFail("No create"); return "wrong" },
+            update: { _, id, _ in id },
+        )
+        await load(store)
+        await receiveLoad(store, requestID: UUID(0), foods: [food])
+        await store.send(.editorSaveReturnsToDetailChanged(true)) {
+            $0.editorSaveReturnsToDetail = true
+        }
+        try await openEditor(store, food: food, base: 1)
+        await store.send(.editor(.nameChanged("Renamed"))) {
+            $0.editor?.name = "Renamed"
+            $0.editor?.isDirty = true
+        }
+        await store.send(.editor(.submit)) {
+            $0.editor?.isSaving = true
+            $0.editor?.hasAttemptedSubmit = true
+            $0.editor?.saveRequestID = UUID(5)
+        }
+        try await store.receive(.editor(.saveCompleted(
+            requestID: UUID(5), context: XCTUnwrap(store.state.editor?.requestContext),
+            generation: generation, result: .success(food.id),
+        ))) {
+            $0.editor?.isSaving = false
+            $0.editor?.saveRequestID = nil
+            $0.editor?.savedFoodID = food.id
+            $0.editor?.isDirty = false
+        }
+        await store.receive(.editor(.delegate(.saved(
+            id: food.id, generation: generation, presentationID: UUID(3),
+        )))) {
+            $0.editor = nil
+            $0.detail = CustomFoodShow.State(
+                foodID: food.id, accountID: self.accountID, generation: self.generation,
+                presentationID: UUID(6),
+            )
+        }
+        await store.receive(.refresh) { $0.loadRequestID = UUID(7) }
+        await receiveLoad(store, requestID: UUID(7), foods: [renamed])
+        XCTAssertEqual(store.state.detail?.foodID, food.id)
+        XCTAssertNil(store.state.editor)
+        XCTAssertEqual(refreshes.value, 2)
+    }
+
+    func testOpenDetailBlockedWhileEditorLeaveGuarded() async throws {
+        let food = LibraryTestFixtures.food(id: "food-1")
+        let store = makeStore(client: .init(
+            list: { _ in [food] }, customFood: { _, _ in food }, delete: { _, _ in },
+        ))
+        store.dependencies.customFoodEditorClient = .init(
+            definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
+            create: { _, _ in XCTFail("No create"); return "wrong" },
+            update: { _, _, _ in XCTFail("No update"); return "wrong" },
+        )
+        await load(store)
+        await receiveLoad(store, requestID: UUID(0), foods: [food])
+        try await openEditor(store, food: food, base: 1)
+        await store.send(.editor(.nameChanged("Unsaved edit"))) {
+            $0.editor?.name = "Unsaved edit"
+            $0.editor?.isDirty = true
+        }
+
+        // A leave-guarded editor is never orphaned behind a reselection.
+        await store.send(.openDetail(id: "food-2"))
+        XCTAssertEqual(store.state.detail?.foodID, food.id)
+        XCTAssertNotNil(store.state.editor)
+    }
+
+    func testCleanEditorReselectionClearsEditorAndReplacesDetail() async throws {
+        let food = LibraryTestFixtures.food(id: "food-1")
+        let store = makeStore(client: .init(
+            list: { _ in [food] }, customFood: { _, _ in food }, delete: { _, _ in },
+        ))
+        store.dependencies.customFoodEditorClient = .init(
+            definitions: { _ in LibraryTestFixtures.definitions }, customFood: { _, _ in food },
+            create: { _, _ in XCTFail("No create"); return "wrong" },
+            update: { _, _, _ in XCTFail("No update"); return "wrong" },
+        )
+        await load(store)
+        await receiveLoad(store, requestID: UUID(0), foods: [food])
+        try await openEditor(store, food: food, base: 1)
+
+        await store.send(.openDetail(id: "food-2")) {
+            $0.editor = nil
+            $0.detail = CustomFoodShow.State(
+                foodID: "food-2", accountID: self.accountID, generation: self.generation,
+                presentationID: UUID(5),
+            )
+        }
+        XCTAssertNil(store.state.editor)
     }
 }
 

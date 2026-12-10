@@ -29,6 +29,7 @@ UI_TYPES_BY_FILE = {
     "NutritionSummaryRow": ["NutritionSummaryRow"],
     "MacroSummary": ["MacroSummary"],
     "MacroBar": ["MacroBarStyle"],
+    "AdaptiveWidth": ["adaptiveContentWidth"],
 }
 
 SINGLE_HOST_EXCEPTIONS = {}
@@ -402,20 +403,33 @@ def diary_move_submenu_failures(sources: list[SwiftSource]) -> list[str]:
 
 
 def settings_root_failures(source: SwiftSource) -> list[str]:
-    roots = source.closures("NavigationStack")
-    if len(roots) != 1:
-        return [f"{source.path}:1: settings.root: expected one NavigationStack root closure"]
-    _, start, end = roots[0]
-    reachable = source.reachable(start, end)
-    if not any(index in reachable for index in source.identifiers("settings.root")):
-        return [f"{source.path}:1: settings.root: missing root marker"]
+    # Adaptive layouts host the root list in exactly two NavigationStacks
+    # (compact stack and split sidebar); every host must stay Save-free,
+    # and the root marker itself must appear exactly once.
+    root_indexes = source.identifiers("settings.root")
+    if len(root_indexes) != 1:
+        return [
+            f"{source.path}:1: settings.root: expected one root marker, "
+            f"found {len(root_indexes)}"
+        ]
+    hosts = []
+    for _, start, end in source.closures("NavigationStack"):
+        reachable = source.reachable(start, end)
+        if any(index in reachable for index in root_indexes):
+            hosts.append(reachable)
+    if len(hosts) != 2:
+        return [
+            f"{source.path}:1: settings.root: expected two NavigationStack root hosts, "
+            f"found {len(hosts)}"
+        ]
     failures = []
-    for index in sorted(reachable):
-        token = source.tokens[index]
-        if re.fullmatch(r"save(?:[A-Z_]\w*)?|submit", token) or (
-            token.startswith('"') and (token.strip('"') == "Save" or token.strip('"').endswith(".save"))
-        ):
-            failures.append(source.diagnostic(index, f"settings.root: Save action {token}"))
+    for reachable in hosts:
+        for index in sorted(reachable):
+            token = source.tokens[index]
+            if re.fullmatch(r"save(?:[A-Z_]\w*)?|submit", token) or (
+                token.startswith('"') and (token.strip('"') == "Save" or token.strip('"').endswith(".save"))
+            ):
+                failures.append(source.diagnostic(index, f"settings.root: Save action {token}"))
     return failures
 
 
@@ -745,27 +759,102 @@ class DesignSystemRegressionTests(unittest.TestCase):
             ["<snippet>:3: nested Move menu in context menu"],
         )
 
-    def test_settings_root_scanner_rejects_save_in_root_helper(self):
+    def test_settings_root_scanner_accepts_two_hosts_and_destination_save(self):
         valid = '''
             var body: some View {
-                NavigationStack { root } destination: { child in
-                    Button("Save") { store.send(.saveGoals) }
-                        .accessibilityIdentifier("settings.goals.save")
+                Group {
+                    NavigationStack { rootView() } destination: { child in
+                        Button("Save") { store.send(.saveGoals) }
+                            .accessibilityIdentifier("settings.goals.save")
+                    }
+                    NavigationSplitView {
+                        NavigationStack { rootView() }
+                    } detail: {
+                        NavigationStack { Text("Empty") } destination: { child in
+                            Text("Detail")
+                        }
+                    }
                 }
             }
-            var root: some View {
+            func rootView() -> some View {
+                List { Text("Daily Goals") }.accessibilityIdentifier("settings.root")
+            }
+        '''
+        self.assertEqual(settings_root_failures(SwiftSource(valid)), [])
+
+    def test_settings_root_scanner_rejects_save_reachable_from_second_host(self):
+        valid = '''
+            var body: some View {
+                Group {
+                    NavigationStack { rootView() }
+                    NavigationStack { rootView() }
+                }
+            }
+            func rootView() -> some View {
                 List { rows }.accessibilityIdentifier("settings.root")
             }
             var rows: some View { Text("Daily Goals") }
         '''
-        self.assertEqual(settings_root_failures(SwiftSource(valid)), [])
-        for variant in (
-            valid.replace('Text("Daily Goals")', 'Button("Save") { store.send(.saveGoals) }'),
-            valid.replace('"settings.root"', '"wrong.root"'),
-            "",
-        ):
+        dirty = valid.replace(
+            'Text("Daily Goals")', 'Button("Save") { store.send(.saveGoals) }',
+        )
+        failures = settings_root_failures(SwiftSource(dirty))
+        self.assertTrue(any("Save action" in failure for failure in failures))
+
+    def test_settings_root_scanner_rejects_single_host_and_bad_marker(self):
+        single = '''
+            var body: some View {
+                NavigationStack { root }
+            }
+            var root: some View {
+                List { Text("Daily Goals") }.accessibilityIdentifier("settings.root")
+            }
+        '''
+        failures = settings_root_failures(SwiftSource(single))
+        self.assertEqual(len(failures), 1)
+        self.assertIn("expected two NavigationStack root hosts, found 1", failures[0])
+        two_hosts_bad_marker = single.replace(
+            "NavigationStack { root }",
+            "NavigationStack { root }\n                NavigationStack { root }",
+        ).replace('"settings.root"', '"wrong.root"')
+        for variant in (two_hosts_bad_marker, ""):
             with self.subTest(source=variant):
                 self.assertTrue(settings_root_failures(SwiftSource(variant)))
+
+    def test_settings_root_scanner_rejects_duplicate_marker_and_three_hosts(self):
+        duplicate_marker = '''
+            var body: some View {
+                Group {
+                    NavigationStack { rootView() }
+                    NavigationStack { rootView() }
+                }
+            }
+            func rootView() -> some View {
+                List {
+                    Text("Daily Goals").accessibilityIdentifier("settings.root")
+                    Text("Meal Slots").accessibilityIdentifier("settings.root")
+                }
+            }
+        '''
+        failures = settings_root_failures(SwiftSource(duplicate_marker))
+        self.assertEqual(len(failures), 1)
+        self.assertIn("expected one root marker, found 2", failures[0])
+
+        three_hosts = '''
+            var body: some View {
+                Group {
+                    NavigationStack { rootView() }
+                    NavigationStack { rootView() }
+                    NavigationStack { rootView() }
+                }
+            }
+            func rootView() -> some View {
+                List { Text("Daily Goals") }.accessibilityIdentifier("settings.root")
+            }
+        '''
+        failures = settings_root_failures(SwiftSource(three_hosts))
+        self.assertEqual(len(failures), 1)
+        self.assertIn("expected two NavigationStack root hosts, found 3", failures[0])
 
     def test_empty_states_use_content_state(self):
         pattern = re.compile(r"\bContentUnavailableView\b")

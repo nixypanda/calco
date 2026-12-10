@@ -109,7 +109,9 @@ public struct MealFlow {
                 )))
 
             case let .list(.delegate(.openDetail(mealID, _, generation, presentationID))):
-                guard Self.isAuthorized(state, generation: generation, presentationID: presentationID) else {
+                guard Self.isAuthorized(state, generation: generation, presentationID: presentationID),
+                      !Self.hasLeaveGuardedEditor(state)
+                else {
                     return .none
                 }
                 state.path.append(.detail(MealShow.State(
@@ -119,7 +121,9 @@ public struct MealFlow {
                 return .none
 
             case let .list(.delegate(.openEditor(id, _, _, generation, presentationID))):
-                guard Self.isAuthorized(state, generation: generation, presentationID: presentationID) else {
+                guard Self.isAuthorized(state, generation: generation, presentationID: presentationID),
+                      !Self.hasLeaveGuardedEditor(state)
+                else {
                     return .none
                 }
                 let mode: MealEditorMode = id.isEmpty ? .create : .edit(id: id)
@@ -241,7 +245,11 @@ public struct MealFlow {
                 state.hasDirtyEditor = false
                 return .none
 
-            case let .path(.element(id: _, action: .editor(.delegate(.dirtyChanged(dirty))))):
+            case let .path(.element(id: elementID, action: .editor(.delegate(.dirtyChanged(dirty))))):
+                // Ignore stale updates for editors already popped (e.g. the
+                // onDisappear recompute after a discard): resurrecting the
+                // dirty flag would relock sheet dismissal forever.
+                guard state.path[id: elementID, case: \.editor] != nil else { return .none }
                 state.hasDirtyEditor = dirty
                 return .send(.delegate(.dirtyChanged(
                     dirty,
@@ -270,6 +278,17 @@ public struct MealFlow {
         .forEach(\.path, action: \.path)
     }
 
+    /// A dirty or saving editor anywhere in the path must not be buried by a
+    /// new detail/editor from the split sidebar (mirrors Library/Diary).
+    /// Derived from path elements, not the ephemeral dirty flag, so a merely
+    /// covered editor still counts and a stale flag cannot block pushes.
+    private static func hasLeaveGuardedEditor(_ state: State) -> Bool {
+        state.path.contains { element in
+            guard case let .editor(editor) = element else { return false }
+            return editor.hasUnsavedChanges || editor.isSaving
+        }
+    }
+
     private static func isAuthorized(_ state: State, generation: UInt64, presentationID: UUID) -> Bool {
         generation == state.context.generation && presentationID == state.context.id
     }
@@ -280,58 +299,30 @@ public extension MealFlow {
         @Bindable private var store: StoreOf<MealFlow>
         private let showsClose: Bool
         private let librarySegment: Binding<LibrarySegment>?
+        private let isSplitPresentation: Bool
 
         public init(
             store: StoreOf<MealFlow>,
             showsClose: Bool = false,
             librarySegment: Binding<LibrarySegment>? = nil,
+            isSplitPresentation: Bool = false,
         ) {
             self.store = store
             self.showsClose = showsClose
             self.librarySegment = librarySegment
+            self.isSplitPresentation = isSplitPresentation
         }
 
         public var body: some View {
-            NavigationStack(path: $store.scope(\.path, action: \.path)) {
-                MealList.Content(
-                    store: store.scope(state: \.list, action: \.list),
-                    showsAddButton: store.isAtRoot,
-                    dismissalLocked: store.isDismissalLocked,
-                )
-                .toolbar {
-                    if store.isAtRoot {
-                        if let librarySegment {
-                            ToolbarItem(placement: .principal) {
-                                LibrarySegmentPicker(selection: librarySegment)
-                            }
-                        }
-                        if showsClose {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button {
-                                    store.send(.close)
-                                } label: {
-                                    Label(String(localized: "meals.common.close"), systemImage: "xmark")
-                                }
-                                .disabled(store.isDismissalLocked)
-                                .accessibilityIdentifier("meals.close")
-                            }
-                        }
+            Group {
+                if isSplitPresentation {
+                    split
+                } else {
+                    NavigationStack(path: $store.scope(\.path, action: \.path)) {
+                        mealList(showsSegmentPicker: store.isAtRoot)
+                    } destination: { pathStore in
+                        destinationView(pathStore, contentWidth: nil)
                     }
-                }
-            } destination: { store in
-                switch store.case {
-                case let .detail(detailStore):
-                    MealShow.Content(store: detailStore)
-                        .navigationBarBackButtonHidden(detailStore.isWriteInFlight)
-                case let .editor(editorStore):
-                    // MealForm.Content already hides the system Back and shows
-                    // its own custom Back for `hasUnsavedChanges || isSaving` (its
-                    // full busy set). Applying an outer
-                    // `.navigationBarBackButtonHidden(isWriteInFlight)` here
-                    // OVERRODE that when dirty-but-not-saving, so BOTH the system
-                    // chevron and the editor's custom chevron appeared. Leave the
-                    // editor's own guard as the single authority.
-                    MealForm.Content(store: editorStore)
                 }
             }
             // One root-level dismissal lock for the whole host. The editor's
@@ -339,6 +330,88 @@ public extension MealFlow {
             // cannot control the sheet, so the dirty editor is folded in here
             // while its discard confirmation stays the editor's single authority.
             .interactiveDismissDisabled(store.isDismissalLocked)
+        }
+
+        /// Library split: list column beside a detail stack bound to the same
+        /// path, so the detail column shows path top (detail, then editor).
+        private var split: some View {
+            NavigationSplitView {
+                NavigationStack {
+                    mealList(showsSegmentPicker: true)
+                }
+            } detail: {
+                NavigationStack(path: $store.scope(\.path, action: \.path)) {
+                    ContentState(kind: .empty(
+                        title: String(localized: "meals.list.title"),
+                        message: nil,
+                        systemImage: "fork.knife",
+                        action: nil,
+                    ))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("library.meals.detail.empty")
+                    .background(Color(uiColor: .systemBackground))
+                } destination: { pathStore in
+                    destinationView(pathStore, contentWidth: 560, hidesBackForSoleDetail: true)
+                }
+            }
+        }
+
+        private func mealList(showsSegmentPicker: Bool) -> some View {
+            MealList.Content(
+                store: store.scope(state: \.list, action: \.list),
+                showsAddButton: isSplitPresentation || store.isAtRoot,
+                dismissalLocked: store.isDismissalLocked,
+            )
+            .toolbar {
+                if showsSegmentPicker {
+                    if let librarySegment {
+                        ToolbarItem(placement: .principal) {
+                            LibrarySegmentPicker(selection: librarySegment)
+                        }
+                    }
+                    if showsClose {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button {
+                                store.send(.close)
+                            } label: {
+                                Label(String(localized: "meals.common.close"), systemImage: "xmark")
+                            }
+                            .disabled(store.isDismissalLocked)
+                            .accessibilityIdentifier("meals.close")
+                        }
+                    }
+                }
+            }
+        }
+
+        @ViewBuilder
+        private func destinationView(
+            _ pathStore: StoreOf<MealsPath>,
+            contentWidth: CGFloat?,
+            hidesBackForSoleDetail: Bool = false,
+        ) -> some View {
+            switch pathStore.case {
+            case let .detail(detailStore):
+                // In the split, a sole detail element sits directly on the
+                // placeholder root; a back chevron to that placeholder is
+                // redundant. Pushed detail (editor above it) keeps Back.
+                MealShow.Content(store: detailStore)
+                    .adaptiveContentWidth(contentWidth)
+                    .navigationBarBackButtonHidden(
+                        detailStore.isWriteInFlight
+                            || (hidesBackForSoleDetail && store.path.count == 1),
+                    )
+            case let .editor(editorStore):
+                // MealForm.Content already hides the system Back and shows
+                // its own custom Back for `hasUnsavedChanges || isSaving` (its
+                // full busy set). Applying an outer
+                // `.navigationBarBackButtonHidden(isWriteInFlight)` here
+                // OVERRODE that when dirty-but-not-saving, so BOTH the system
+                // chevron and the editor's custom chevron appeared. Leave the
+                // editor's own guard as the single authority.
+                MealForm.Content(store: editorStore)
+                    .adaptiveContentWidth(contentWidth)
+            }
         }
     }
 }

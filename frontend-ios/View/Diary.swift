@@ -8,6 +8,17 @@ func macroColor(_ kind: DiaryMacroKind) -> Color {
     }
 }
 
+/// Maps a nutrient code to its Diary macro identity, when it is one of the
+/// three macros whose colors Diary already uses for progress bars.
+func macroKind(forNutrientCode code: String) -> DiaryMacroKind? {
+    switch code.uppercased() {
+    case NutrientCodes.proteinG: .protein
+    case NutrientCodes.carbsG: .carbs
+    case NutrientCodes.fatG: .fat
+    default: nil
+    }
+}
+
 /// Measures a single child at its one-line intrinsic width for `ViewThatFits`,
 /// then places it at the full proposed width so flexible spacers still expand.
 /// Callers therefore do not have to pin individual labels with `fixedSize`.

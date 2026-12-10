@@ -125,7 +125,9 @@ public struct MealShow {
             if trimmedAmount.isEmpty {
                 return String(localized: "meals.error.amountRequired")
             }
-            guard MealQuantityRules.normalizedPositiveDecimal(trimmedAmount) != nil else {
+            guard MealQuantityRules.normalizedPositiveDecimal(trimmedAmount) != nil,
+                  !hasMoreThanTwoFractionDigits(trimmedAmount)
+            else {
                 return String(localized: "meals.error.amountInvalid")
             }
             let trimmedUnit = portionUnit.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -640,7 +642,7 @@ public struct MealShow {
     }
 
     private static func setPortion(_ state: inout State, _ portion: NutritionQuantity) {
-        state.portionAmount = portion.amount
+        state.portionAmount = normalizedLogAmountText(portion.amount)
         state.portionUnit = portion.unit
     }
 
@@ -838,8 +840,6 @@ public extension MealShow {
                         .scrollDismissesKeyboard(.interactively)
                 }
             }
-            .navigationTitle(store.displayName)
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let meal = store.meal {
                     ToolbarItem(placement: .primaryAction) {

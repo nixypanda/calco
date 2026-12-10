@@ -141,6 +141,8 @@ public struct LibraryTab {
 public extension LibraryTab {
     struct Content: View {
         @Bindable private var store: StoreOf<LibraryTab>
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
         private var segmentBinding: Binding<LibrarySegment> {
             Binding(
@@ -155,26 +157,102 @@ public extension LibraryTab {
 
         public var body: some View {
             Group {
-                switch store.segment {
-                case .foods:
-                    NavigationStack {
-                        Library.Content(store: store.scope(state: \.library, action: \.library))
-                            .toolbar {
-                                ToolbarItem(placement: .principal) {
-                                    LibrarySegmentPicker(selection: segmentBinding)
-                                }
-                            }
-                    }
-                case .meals:
-                    MealFlow.Content(
-                        store: store.scope(state: \.meals, action: \.meals),
-                        librarySegment: segmentBinding,
-                    )
+                if horizontalSizeClass == .regular, !dynamicTypeSize.isAccessibilitySize {
+                    split
+                } else {
+                    compact
+                        .onAppear { store.send(.library(.editorSaveReturnsToDetailChanged(false))) }
                 }
             }
             .sheet(item: $store.scope(state: \.sheet, action: \.sheet)) {
                 WindowSheet.Content(store: $0)
             }
+        }
+
+        @ViewBuilder
+        private var compact: some View {
+            switch store.segment {
+            case .foods:
+                NavigationStack {
+                    Library.Content(store: store.scope(state: \.library, action: \.library))
+                        .toolbar {
+                            ToolbarItem(placement: .principal) {
+                                LibrarySegmentPicker(selection: segmentBinding)
+                            }
+                        }
+                }
+            case .meals:
+                MealFlow.Content(
+                    store: store.scope(state: \.meals, action: \.meals),
+                    librarySegment: segmentBinding,
+                )
+            }
+        }
+
+        @ViewBuilder
+        private var split: some View {
+            switch store.segment {
+            case .foods:
+                foodsSplit
+            case .meals:
+                mealsSplit
+            }
+        }
+
+        private var foodsSplit: some View {
+            NavigationSplitView {
+                NavigationStack {
+                    Library.Content(
+                        store: store.scope(state: \.library, action: \.library),
+                        hidesNavigationDestinations: true,
+                    )
+                    .toolbar {
+                        ToolbarItem(placement: .principal) {
+                            LibrarySegmentPicker(selection: segmentBinding)
+                        }
+                    }
+                }
+            } detail: {
+                NavigationStack {
+                    foodsDetail
+                }
+                .onAppear { store.send(.library(.editorSaveReturnsToDetailChanged(true))) }
+            }
+        }
+
+        @ViewBuilder
+        private var foodsDetail: some View {
+            if let editorStore = store.scope(state: \.library, action: \.library)
+                .scope(state: \.editor, action: \.editor)
+            {
+                FoodEditor.Content(store: editorStore, showsSplitCancel: true)
+                    .adaptiveContentWidth(560)
+            } else if let detailStore = store.scope(state: \.library, action: \.library)
+                .scope(state: \.detail, action: \.detail)
+            {
+                CustomFoodShow.Content(store: detailStore)
+                    .adaptiveContentWidth(560)
+            } else {
+                ContentState(kind: .empty(
+                    title: String(localized: "library.title"),
+                    message: nil,
+                    systemImage: "books.vertical",
+                    action: nil,
+                ))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("library.detail.empty")
+                .background(Color(uiColor: .systemBackground))
+            }
+        }
+
+        private var mealsSplit: some View {
+            // The flow owns its path binding, so the split lives in
+            // MealFlow.Content where the detail stack can share it.
+            MealFlow.Content(
+                store: store.scope(state: \.meals, action: \.meals),
+                librarySegment: segmentBinding,
+                isSplitPresentation: true,
+            )
         }
     }
 }

@@ -71,9 +71,19 @@ public struct DiaryTab {
         Scope(state: \.diary, action: \.diary) {
             DiaryDay()
         }
-        Reduce(core)
-            .forEach(\.path, action: \.path)
-            .ifLet(\.$sheet, action: \.sheet)
+        Reduce { state, action in
+            let effect = core(state: &state, action: action)
+            // Keep DiaryDay row mutations blocked exactly while a
+            // leave-guarded log editor exists anywhere in the path, so the
+            // editor can never save over a log deleted/moved/copied beneath it.
+            let blocked = Self.hasLeaveGuardedLogEditor(state)
+            if blocked != state.diary.rowMutationsBlocked {
+                state.diary.rowMutationsBlocked = blocked
+            }
+            return effect
+        }
+        .forEach(\.path, action: \.path)
+        .ifLet(\.$sheet, action: \.sheet)
     }
 
     private func core(state: inout State, action: Action) -> Effect<Action> {
@@ -108,7 +118,7 @@ public struct DiaryTab {
             )))
 
         case let .diary(.delegate(.addFood(slot, date, _))):
-            guard !expired else { return .none }
+            guard !expired, !Self.hasLeaveGuardedLogEditor(state) else { return .none }
             state.path.append(.addFood(FoodSearch.State(
                 date: date,
                 mealSlot: slot,
@@ -117,7 +127,9 @@ public struct DiaryTab {
             return .none
 
         case let .diary(.delegate(.openLogEditor(id, date, _))):
-            guard !expired, !state.diary.rowWorkStopped, !state.diary.busyLogIDs.contains(id) else { return .none }
+            guard !expired, !state.diary.rowWorkStopped, !state.diary.busyLogIDs.contains(id),
+                  !Self.hasLeaveGuardedLogEditor(state)
+            else { return .none }
             if let last = state.path.last,
                case let .logEditor(editor) = last,
                editor.logID == id
@@ -163,6 +175,7 @@ public struct DiaryTab {
             return .send(.delegate(.sessionExpired(selectedDate: selectedDate)))
 
         case .openNutrition:
+            guard !Self.hasLeaveGuardedLogEditor(state) else { return .none }
             state.path.append(.nutrition(NutritionDetails.State(
                 date: selected,
                 today: state.today,
@@ -369,6 +382,15 @@ public struct DiaryTab {
         }
     }
 
+    /// A dirty or busy log editor anywhere in the path must not be buried by
+    /// a new context in the landscape split (unreachable while pushed compact).
+    static func hasLeaveGuardedLogEditor(_ state: State) -> Bool {
+        state.path.contains { element in
+            guard case let .logEditor(editor) = element else { return false }
+            return editor.hasUnsavedChanges || editor.isBusy
+        }
+    }
+
     static func stopBarcodeWork(_ state: inout State, matching workID: UUID? = nil) -> Effect<Action> {
         var effects: [Effect<Action>] = []
         for id in state.path.ids {
@@ -410,36 +432,33 @@ extension DiaryTab.Path.Action: Sendable {}
 public extension DiaryTab {
     struct Content: View {
         @Bindable private var store: StoreOf<DiaryTab>
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+        @Environment(\.verticalSizeClass) private var verticalSizeClass
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
         public init(store: StoreOf<DiaryTab>) {
             self.store = store
         }
 
+        /// Landscape regular width only: portrait keeps the capped stack.
+        private var isLandscapeSplit: Bool {
+            // Accessibility sizes take the stacked layout by design: the
+            // split column cannot be relied on to stay reachable there.
+            horizontalSizeClass == .regular && verticalSizeClass == .compact
+                && !dynamicTypeSize.isAccessibilitySize
+        }
+
         public var body: some View {
-            NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
-                DiaryDay.Content(
-                    store: store.scope(state: \.diary, action: \.diary),
-                    onOpenSettings: { store.send(.openSettingsTapped($0)) },
-                    onOpenNutrition: { store.send(.openNutrition) },
-                )
-            } destination: { pathStore in
-                switch pathStore.case {
-                case let .addFood(searchStore):
-                    FoodSearch.Content(
-                        store: searchStore,
-                        isAddFoodPage: true,
-                        onOpenMeals: {
-                            store.send(.openMeals(
-                                date: searchStore.originDate,
-                                mealSlot: searchStore.originMealSlot,
-                            ))
-                        },
-                        onStopBarcode: { store.send(.stopAddFoodBarcode(workID: $0)) },
-                    )
-                case let .logEditor(editorStore):
-                    FoodLogEntry.Content(store: editorStore)
-                case let .nutrition(nutritionStore):
-                    NutritionDetails.Content(store: nutritionStore)
+            Group {
+                if isLandscapeSplit {
+                    split
+                } else {
+                    NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
+                        diaryRoot
+                            .adaptiveContentWidth(720)
+                    } destination: { pathStore in
+                        destinationView(pathStore, contentWidth: 720, showsSplitCancel: false)
+                    }
                 }
             }
             .sheet(
@@ -447,6 +466,74 @@ public extension DiaryTab {
                 onDismiss: { store.send(.sheetDidDismiss) },
                 content: { WindowSheet.Content(store: $0) },
             )
+        }
+
+        private var diaryRoot: some View {
+            DiaryDay.Content(
+                store: store.scope(state: \.diary, action: \.diary),
+                onOpenSettings: { store.send(.openSettingsTapped($0)) },
+                onOpenNutrition: { store.send(.openNutrition) },
+            )
+        }
+
+        /// Landscape: Diary column beside a context column. The detail stack
+        /// is bound to the same path state, so its top is `path.last` and
+        /// rotation into portrait restores the identical pushed context.
+        private var split: some View {
+            NavigationSplitView {
+                NavigationStack {
+                    diaryRoot
+                        .adaptiveContentWidth(720)
+                }
+            } detail: {
+                NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
+                    ContentState(kind: .empty(
+                        title: String(localized: "tab.diary"),
+                        message: nil,
+                        systemImage: "book.closed",
+                        action: nil,
+                    ))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("diary.detail.empty")
+                    .background(Color(uiColor: .systemBackground))
+                } destination: { pathStore in
+                    destinationView(pathStore, contentWidth: 560, showsSplitCancel: true)
+                }
+            }
+        }
+
+        @ViewBuilder
+        private func destinationView(
+            _ pathStore: StoreOf<Path>,
+            contentWidth: CGFloat,
+            showsSplitCancel: Bool,
+        ) -> some View {
+            switch pathStore.case {
+            case let .addFood(searchStore):
+                FoodSearch.Content(
+                    store: searchStore,
+                    isAddFoodPage: true,
+                    onOpenMeals: {
+                        store.send(.openMeals(
+                            date: searchStore.originDate,
+                            mealSlot: searchStore.originMealSlot,
+                        ))
+                    },
+                    onStopBarcode: { store.send(.stopAddFoodBarcode(workID: $0)) },
+                )
+                .adaptiveContentWidth(contentWidth, background: Color(uiColor: .systemBackground))
+            case let .logEditor(editorStore):
+                FoodLogEntry.Content(
+                    store: editorStore,
+                    showsSplitCancel: showsSplitCancel,
+                )
+                .adaptiveContentWidth(contentWidth)
+            case let .nutrition(nutritionStore):
+                // Grouped page + white GroupBox cards, matching Diary's
+                // grouped page with white section cards.
+                NutritionDetails.Content(store: nutritionStore)
+                    .adaptiveContentWidth(contentWidth)
+            }
         }
     }
 }

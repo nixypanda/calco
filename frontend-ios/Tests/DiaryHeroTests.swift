@@ -25,6 +25,14 @@ final class DiaryHeroTests: XCTestCase {
         String(format: String(localized: "diary.section.macros.percent"), protein, carbs, fat)
     }
 
+    func testMacroKindMapsNutrientCodesToDiaryIdentity() {
+        XCTAssertEqual(macroKind(forNutrientCode: "PROTEIN_G"), .protein)
+        XCTAssertEqual(macroKind(forNutrientCode: "carbs_g"), .carbs)
+        XCTAssertEqual(macroKind(forNutrientCode: "FAT_G"), .fat)
+        XCTAssertNil(macroKind(forNutrientCode: "FIBER_G"))
+        XCTAssertNil(macroKind(forNutrientCode: "ENERGY_KCAL"))
+    }
+
     func testMacroLineSumsThenRoundsWholeGrams() {
         // 0.4 g + 0.4 g must sum before rounding (per-row rounding would give 0 g).
         let halves = [log(protein: 0.4, carbs: 0.4, fat: 0.4), log(protein: 0.4, carbs: 0.4, fat: 0.4)]

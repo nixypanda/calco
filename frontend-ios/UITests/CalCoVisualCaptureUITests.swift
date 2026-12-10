@@ -14,6 +14,20 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         let message: String
     }
 
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        if let requested = ProcessInfo.processInfo.environment["CALCO_VISUAL_ORIENTATION"] {
+            switch requested {
+            case "portrait":
+                XCUIDevice.shared.orientation = .portrait
+            case "landscape":
+                XCUIDevice.shared.orientation = .landscapeRight
+            default:
+                throw HarnessError(message: "Unsupported CALCO_VISUAL_ORIENTATION '\(requested)'")
+            }
+        }
+    }
+
     private func require(_ condition: Bool, _ message: String) throws {
         guard condition else { throw HarnessError(message: message) }
     }
@@ -394,5 +408,214 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         trace.name = "tour-scroll-count"
         trace.lifetime = .keepAlways
         add(trace)
+    }
+
+    // MARK: - iPad refinement tour (soft navigation, either orientation)
+
+    private func snapSoft(_ name: String, markers: [String], timeout: TimeInterval = 8) {
+        for markerID in markers {
+            if app.descendants(matching: .any)[markerID].firstMatch
+                .waitForExistence(timeout: timeout)
+            {
+                do {
+                    try require(captures.insert(name).inserted, "Duplicate screenshot \(name)")
+                    let attachment = XCTAttachment(screenshot: app.screenshot())
+                    attachment.name = name
+                    attachment.lifetime = .keepAlways
+                    add(attachment)
+                } catch {
+                    let note = XCTAttachment(string: "snapSoft \(name) failed: \(error)")
+                    note.name = "snapsoft-failed-\(name)"
+                    note.lifetime = .keepAlways
+                    add(note)
+                }
+                return
+            }
+        }
+        let note = XCTAttachment(string: "snapSoft \(name): none of \(markers) appeared")
+        note.name = "snapsoft-missing-\(name)"
+        note.lifetime = .keepAlways
+        add(note)
+        let actual = XCTAttachment(screenshot: app.screenshot())
+        actual.name = "\(name)-actual"
+        actual.lifetime = .keepAlways
+        add(actual)
+    }
+
+    private func softTap(_ id: String, up: Bool = true) {
+        let toolbar = app.navigationBars.buttons[id].firstMatch
+        if toolbar.exists, toolbar.isHittable {
+            toolbar.tap()
+            return
+        }
+        if let element = try? reveal(id, up: up) {
+            element.tap()
+        }
+    }
+
+    private func softBack() {
+        let candidates = app.navigationBars.buttons.allElementsBoundByIndex
+            .filter { $0.exists && $0.isHittable && $0.identifier != "foodLog.cancel" }
+        if let back = candidates.first(where: {
+            $0.identifier == "BackButton" || $0.label == "Back" || $0.label == "Diary"
+                || $0.label.localizedCaseInsensitiveContains("Apple")
+        }) {
+            back.tap()
+        }
+    }
+
+    private func dismissLogSheetIfPresented() {
+        for _ in 0 ..< 6 {
+            let sheet = app.descendants(matching: .any)["foodLog.sheet"].firstMatch
+            guard sheet.waitForExistence(timeout: 3) else { return }
+            let cancel = app.navigationBars.buttons["foodLog.cancel"].firstMatch
+            if cancel.exists, cancel.isHittable {
+                cancel.tap()
+            } else {
+                softTap("foodLog.cancel")
+            }
+            _ = CalCoE2E.waitUntil(timeout: 3) { !sheet.exists }
+            if !sheet.exists {
+                return
+            }
+        }
+    }
+
+    private func softTab(_ label: String) {
+        let identifier = [
+            "Diary": "app.tab.diary",
+            "Search": "app.tab.search",
+            "Library": "app.tab.library",
+            "Settings": "app.tab.settings",
+        ][label]
+        let queries = [
+            identifier.map { app.descendants(matching: .any)[$0].firstMatch },
+            app.tabBars.buttons[label].firstMatch,
+            app.buttons[label].firstMatch,
+        ].compactMap(\.self)
+        for query in queries where query.waitForExistence(timeout: 6) && query.isHittable {
+            query.tap()
+            return
+        }
+    }
+
+    func testIpadRefinementTour() async throws {
+        guard ProcessInfo.processInfo.environment["CALCO_VISUAL_QA"] == "1" else {
+            throw XCTSkip("Opt-in evidence capture")
+        }
+        continueAfterFailure = false
+        let port = try XCTUnwrap(Int(ProcessInfo.processInfo.environment["CALCO_FIXTURE_PORT"] ?? ""))
+        try require((1024 ... 65535).contains(port), "Invalid fixture port")
+        baseURL = "http://127.0.0.1:\(port)"
+        fixtureDay = day()
+        try await health()
+        let oatsID = try await seed()
+        app = XCUIApplication(bundleIdentifier: "dev.calco.CalCo.Test")
+        app.launchEnvironment["CALCO_API_BASE_URL"] = baseURL
+        app.launchEnvironment["CALCO_E2E_FRESH_SESSION"] = "1"
+        app.launchEnvironment["CALCO_DIARY_PREFETCH"] = "0"
+        app.launch()
+        snapSoft("login", markers: ["auth.login.username"])
+        try prompts()
+        let username = app.textFields["auth.login.username"]
+        let password = app.secureTextFields["auth.login.password"]
+        username.tap()
+        try prompts()
+        username.typeText("native-qa")
+        try dismissKeyboardIntroductions()
+        password.tap()
+        password.typeText("native-qa")
+        try dismissKeyboardIntroductions()
+        let keyboardSubmit = app.buttons["auth.login.keyboard.submit"].firstMatch
+        if keyboardSubmit.exists, keyboardSubmit.isHittable {
+            keyboardSubmit.tap()
+        } else {
+            softTap("auth.login.submit")
+        }
+        _ = CalCoE2E.waitForLoadedDiary(in: app, timeout: 40)
+        try prompts()
+        snapSoft("diary", markers: ["diary.calendar", "diary.summary.calories"])
+
+        // Diary Add Food context, then the log sheet and its food preview.
+        softTap("diary.addFood.breakfast")
+        snapSoft("diary-addfood", markers: ["search.loggingContext", "search.recents"])
+        if let search = app.searchFields.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+            search.tap()
+            search.typeText("apple")
+        }
+        snapSoft("addfood-results", markers: ["search.result.qa-apple"])
+        softTap("search.result.qa-apple")
+        snapSoft("log-sheet", markers: ["foodLog.sheet"])
+        softTap("foodLog.details")
+        snapSoft("food-preview", markers: ["foodDetail.name", "foodDetail.header"])
+        softBack()
+        dismissLogSheetIfPresented()
+        softBack()
+
+        // Nutrition details from the Diary summary.
+        softTap("diary.nutrition", up: false)
+        snapSoft("nutrition-details", markers: ["nutrition.details", "nutrition.overview"])
+        softBack()
+        softTap("diary.datePicker.cancel", up: false)
+
+        // Library: cold foods, Meals segment both ways, detail, rotation.
+        softTab("Library")
+        snapSoft("library-foods", markers: ["library.row.\(oatsID)", "library.list", "library.loading"])
+        let mealsSegment = app.segmentedControls["library.segment"].buttons["Meals"].firstMatch
+        if mealsSegment.exists, mealsSegment.isHittable {
+            mealsSegment.tap()
+        }
+        snapSoft("library-meals", markers: ["meals.list.row.qa-meal-1", "meals.list"])
+        softTap("meals.list.row.qa-meal-1")
+        snapSoft("library-meal-detail", markers: ["meals.detail"])
+        softTap("meals.detail.edit")
+        snapSoft("meal-editor", markers: ["meals.editor.name", "meals.editor"])
+        softBack()
+        let foodsSegment = app.segmentedControls["library.segment"].buttons["My Foods"].firstMatch
+        if foodsSegment.exists, foodsSegment.isHittable {
+            foodsSegment.turnSafeTap()
+        }
+        snapSoft("library-foods-again", markers: ["library.row.\(oatsID)", "library.list"])
+        softTap("library.row.\(oatsID)")
+        snapSoft("library-detail", markers: ["library.detail", "library.detail.empty"])
+        let wasLandscape = app.frame.width > app.frame.height
+        XCUIDevice.shared.orientation = wasLandscape ? .portrait : .landscapeRight
+        _ = CalCoE2E.waitUntil(timeout: 8) { self.app.frame.width != self.app.frame.height || true }
+        snapSoft("library-rotated", markers: ["library.detail", "library.list", "library.row.\(oatsID)"],
+                 timeout: 12)
+        XCUIDevice.shared.orientation = wasLandscape ? .landscapeRight : .portrait
+        snapSoft("library-rotated-back", markers: ["library.detail", "library.list"])
+        if mealsSegment.exists, mealsSegment.isHittable {
+            mealsSegment.tap()
+        }
+        snapSoft("library-meals-after-rotation", markers: ["meals.list.row.qa-meal-1", "meals.list"])
+
+        // Settings root and one drill-down.
+        softTab("Settings")
+        snapSoft("settings-root", markers: ["settings.root"])
+        softTap("settings.row.goals")
+        snapSoft("settings-goals", markers: ["settings.goals", "settings.goals.calories"])
+        softBack()
+        softTap("settings.apiKeys.entry")
+        snapSoft("api-keys", markers: ["settings.apiKeys", "settings.apiKeys.empty"])
+        // Search tab: catalog tap outcome (detail browse vs direct sheet).
+        softTab("Search")
+        snapSoft("search-tab", markers: ["search.recents", "search.loggingContext"])
+        if let search = app.searchFields.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+            search.tap()
+            search.typeText("apple")
+        }
+        snapSoft("search-results", markers: ["search.result.qa-apple"])
+        softTap("search.result.qa-apple")
+        snapSoft("search-after-tap", markers: ["search.detail.log", "foodLog.sheet"])
+        dismissLogSheetIfPresented()
+    }
+}
+
+private extension XCUIElement {
+    func turnSafeTap() {
+        if isHittable {
+            tap()
+        }
     }
 }

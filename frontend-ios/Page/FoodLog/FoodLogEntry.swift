@@ -90,7 +90,7 @@ public struct FoodLogEntry {
             presentationID: UUID = UUID(),
             units: [FoodUnit] = [],
         ) {
-            let initialAmount = log.quantity?.amount ?? "100"
+            let initialAmount = normalizedLogAmountText(log.quantity?.amount ?? "100")
             let initialUnit = log.quantity?.unit ?? "g"
             logID = log.id
             self.date = date
@@ -465,9 +465,11 @@ public extension FoodLogEntry {
     struct Content: View {
         @Bindable private var store: StoreOf<FoodLogEntry>
         @FocusState private var focusedField: LogFormField?
+        private let showsSplitCancel: Bool
 
-        public init(store: StoreOf<FoodLogEntry>) {
+        public init(store: StoreOf<FoodLogEntry>, showsSplitCancel: Bool = false) {
             self.store = store
+            self.showsSplitCancel = showsSplitCancel
         }
 
         public var body: some View {
@@ -497,7 +499,18 @@ public extension FoodLogEntry {
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(store.isBusy || store.hasUnsavedChanges)
             .toolbar {
-                if store.hasUnsavedChanges, !store.isBusy {
+                // Split-detail presentation has no system Back at its root;
+                // Cancel sends the same backTapped flow (dirty confirms first).
+                if showsSplitCancel {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "diary.common.cancel")) {
+                            store.send(.backTapped)
+                        }
+                        .disabled(store.isBusy)
+                        .accessibilityIdentifier("diary.editor.cancel")
+                    }
+                }
+                if store.hasUnsavedChanges, !store.isBusy, !showsSplitCancel {
                     ToolbarItem(placement: .navigationBarLeading) {
                         Button {
                             store.send(.backTapped)

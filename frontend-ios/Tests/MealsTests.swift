@@ -782,6 +782,8 @@ final class MealsTests: XCTestCase {
         XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.amountRequired"))
         probe.portionAmount = "abc"
         XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.amountInvalid"))
+        probe.portionAmount = "1.234"
+        XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.amountInvalid"))
         probe.portionAmount = "100"
         probe.portionUnit = "  "
         XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.unitRequired"))
@@ -1126,7 +1128,107 @@ final class MealsTests: XCTestCase {
         }
     }
 
+    func testMealListLoadedEmptyReloadRefreshesSilentlyAndCancelledLoadsResolve() async {
+        // Loaded-empty re-load refreshes behind the empty state, never
+        // entering the full-screen loading phase.
+        let reloadStore = TestStore(
+            initialState: loadedListState([]),
+        ) { MealList() } withDependencies: {
+            $0.mealsClient = makeListClient()
+            $0.uuid = .incrementing
+        }
+        await reloadStore.send(.load) {
+            $0.phase = .refreshing(previous: [])
+            $0.pendingLoadID = UUID(0)
+            $0.transientError = nil
+        }
+        await reloadStore.receive { action in
+            guard case let .mealsReceived(request, meals) = action else { return false }
+            return request == self.request(UUID(0)) && meals.isEmpty
+        } assert: {
+            $0.pendingLoadID = nil
+            $0.phase = .loaded([])
+        }
+
+        let meal = makeMeal(id: "a", name: "Porridge")
+
+        // Cancelled refresh lands back on its previous content.
+        var refreshing = loadedListState([meal])
+        refreshing.phase = .refreshing(previous: [meal])
+        refreshing.pendingLoadID = UUID(0)
+        let cancelStore = TestStore(initialState: refreshing) { MealList() } withDependencies: {
+            $0.mealsClient = makeListClient()
+            $0.uuid = .incrementing
+        }
+        await cancelStore.send(.loadCancelled(context: request(UUID(0)))) {
+            $0.pendingLoadID = nil
+            $0.phase = .loaded([meal])
+        }
+
+        // Cancelled cold load returns to idle (retryable), not stuck loading.
+        var cold = MealList.State(context: context)
+        cold.phase = .loading
+        cold.pendingLoadID = UUID(0)
+        let coldStore = TestStore(initialState: cold) { MealList() } withDependencies: {
+            $0.mealsClient = makeListClient()
+            $0.uuid = .incrementing
+        }
+        await coldStore.send(.loadCancelled(context: request(UUID(0)))) {
+            $0.pendingLoadID = nil
+            $0.phase = .idle
+        }
+
+        // A success dropped as stale still resolves the pending load.
+        var staleClient = makeListClient()
+        staleClient.isCurrentSession = { _, _ in false }
+        let staleStore = TestStore(
+            initialState: MealList.State(context: context),
+        ) { MealList() } withDependencies: {
+            $0.mealsClient = staleClient
+            $0.uuid = .incrementing
+        }
+        await staleStore.send(.load) {
+            $0.phase = .loading
+            $0.pendingLoadID = UUID(0)
+            $0.transientError = nil
+        }
+        await staleStore.receive { action in
+            guard case let .loadCancelled(request) = action else { return false }
+            return request == self.request(UUID(0))
+        } assert: {
+            $0.pendingLoadID = nil
+            $0.phase = .idle
+        }
+    }
+
+    func testMealFormRejectsAmountsOverTwoFractionDigits() {
+        var state = readyState()
+        state.components[0].amount = "1.2345"
+        XCTAssertTrue(state.validationErrors.contains(.quantityInvalid))
+        XCTAssertNil(state.makeRequest())
+
+        state.components[0].amount = "1.5"
+        XCTAssertFalse(state.validationErrors.contains(.quantityInvalid))
+        XCTAssertNotNil(state.makeRequest())
+
+        state.totalAmount = "1.2345"
+        state.totalUnit = "g"
+        XCTAssertTrue(state.validationErrors.contains(.totalQuantityInvalid))
+        XCTAssertNotNil(state.totalQuantityHelperText)
+        XCTAssertNil(state.makeRequest())
+
+        state.totalAmount = "1.50"
+        XCTAssertFalse(state.validationErrors.contains(.totalQuantityInvalid))
+        XCTAssertNotNil(state.makeRequest())
+    }
+
     func testMealQuantityRulesAndDefaultPortion() {
+        XCTAssertTrue(MealQuantityRules.isValidTwoDecimalAmount("1.5"))
+        XCTAssertTrue(MealQuantityRules.isValidTwoDecimalAmount("1.50"))
+        XCTAssertTrue(MealQuantityRules.isValidTwoDecimalAmount("100"))
+        XCTAssertFalse(MealQuantityRules.isValidTwoDecimalAmount("1.2345"))
+        XCTAssertFalse(MealQuantityRules.isValidTwoDecimalAmount("0.001"))
+        XCTAssertFalse(MealQuantityRules.isValidTwoDecimalAmount("abc"))
         XCTAssertEqual(MealQuantityRules.normalizedPositiveDecimal(" 2.50 "), "2.50")
         XCTAssertEqual(MealQuantityRules.normalizedPositiveDecimal(".5"), "0.5")
         XCTAssertNil(MealQuantityRules.normalizedPositiveDecimal("0"))
@@ -1163,5 +1265,56 @@ final class MealsTests: XCTestCase {
                 timeZone: "UTC",
             ),
         )
+    }
+
+    func testMealFlowStaleDirtyChangedAfterEditorPopDoesNotRelockDismissal() async throws {
+        let meal = makeMeal(id: "a", name: "Porridge")
+        var flowState = MealFlow.State(context: context)
+        flowState.list.phase = .loaded([meal])
+        let store = TestStore(initialState: flowState) {
+            MealFlow()
+        } withDependencies: {
+            $0.mealsClient = makeListClient()
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off
+
+        await store.send(.list(.delegate(.openEditor(
+            id: "a", name: meal.name, context: context.loggingContext(),
+            generation: generation, presentationID: presentationID,
+        ))))
+        let editorID = try XCTUnwrap(store.state.path.ids.first)
+        XCTAssertEqual(store.state.path.count, 1)
+
+        await store.send(.path(.element(
+            id: editorID,
+            action: .editor(.delegate(.dirtyChanged(true))),
+        )))
+        XCTAssertTrue(store.state.hasDirtyEditor)
+        XCTAssertTrue(store.state.isDismissalLocked)
+
+        await store.send(.path(.element(
+            id: editorID,
+            action: .editor(.delegate(.cancelled(
+                generation: generation, presentationID: presentationID,
+            ))),
+        )))
+        XCTAssertEqual(store.state.path.count, 0)
+        XCTAssertFalse(store.state.hasDirtyEditor)
+        XCTAssertFalse(store.state.isDismissalLocked)
+
+        // The popped editor's onDisappear recompute arrives late; it must
+        // not resurrect the dirty flag and trap the sheet. (Reporting the
+        // missing-element issue is expected here, as in TCA's own tests.)
+        XCTExpectFailure {
+            $0.compactDescription.contains("received an action for a missing element")
+        }
+        await store.send(.path(.element(
+            id: editorID,
+            action: .editor(.delegate(.dirtyChanged(true))),
+        )))
+        XCTAssertFalse(store.state.hasDirtyEditor)
+        XCTAssertFalse(store.state.isDismissalLocked)
+        await store.finish()
     }
 }

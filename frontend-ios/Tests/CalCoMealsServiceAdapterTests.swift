@@ -41,7 +41,9 @@ final class CalCoMealsServiceAdapterTests: XCTestCase {
             "product 2c1f0e6a-7b3d-4f8e-9a12-5d6e7f8a0b1c extra not found",
         ]
 
-        for (message, isLegacy) in [(legacy, true)] + unrelated.map { ($0, false) } {
+        let cases: [(message: String, isLegacy: Bool)] = [(legacy, true)]
+            + unrelated.map { (message: $0, isLegacy: false) }
+        for (message, isLegacy) in cases {
             let error = CalCoAPIError.badStatus(
                 statusCode: 404,
                 payload: payload(code: "not_found", message: message),

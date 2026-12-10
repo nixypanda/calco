@@ -813,7 +813,7 @@ public struct FoodLogCreateAdHoc {
         }
         state.name = draft.name
         state.brand = draft.brand ?? ""
-        state.amount = quantity.amount
+        state.amount = normalizedLogAmountText(quantity.amount)
         state.unit = quantity.unit
         state.portionWeightText = draft.suggestedLog?.totalWeightGrams ?? ""
         state.nutrientEditor = NutrientEditorState(
@@ -862,7 +862,7 @@ public struct FoodLogCreateAdHoc {
             state.formError = String(localized: "library.adHoc.error.unitConversion")
             return
         }
-        state.amount = CatalogDecimal.canonical(newAmount)
+        state.amount = normalizedLogAmountText(CatalogDecimal.canonical(newAmount))
         state.portionWeightText = CatalogDecimal.canonical(weight)
         state.assistantQuantityNeedsReview = false
     }
@@ -887,7 +887,7 @@ public struct FoodLogCreateAdHoc {
             state.formError = String(localized: "library.adHoc.error.unitConversion")
             return
         }
-        state.amount = CatalogDecimal.canonical(newAmount)
+        state.amount = normalizedLogAmountText(CatalogDecimal.canonical(newAmount))
         state.assistantQuantityNeedsReview = false
     }
 

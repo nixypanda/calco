@@ -264,6 +264,7 @@ public extension SearchTab {
                     store: store.scope(state: \.search, action: \.search),
                     onOpenMeals: { store.send(.openMeals) },
                 )
+                .adaptiveContentWidth(720, background: Color(uiColor: .systemBackground))
             }
             .sheet(
                 item: $store.scope(state: \.sheet, action: \.sheet),

@@ -49,7 +49,11 @@
         "testDiaryDaySwipeDuringChangingDateFetchesOncePerCommit": null,
         "testDiaryDaySwipeFromScrolledListStartsIncomingAtTop": null,
         "testDiaryDaySwipeFromLogRowAfterRoundTripKeepsDay": null,
-        "testDiaryDaySwipeStartingOnButtonsPagesWithoutActivatingThem": null
+        "testDiaryDaySwipeStartingOnButtonsPagesWithoutActivatingThem": null,
+        "testLibrarySplitFoodEditCancelDiscardAndSaveReturnsToDetail": 110.0,
+        "testDiaryEditorKeyboardAmountEditSavesOnce": 45.0,
+        "testMealsSheetDirtyDiscardLeavesCloseEnabled": 60.0,
+        "testSearchCatalogTapOpensLogSheetDirectlyOnIPad": 75.0
       }
     },
     "ipados": {
@@ -93,7 +97,11 @@
         "testDiaryDaySwipeDuringChangingDateFetchesOncePerCommit": null,
         "testDiaryDaySwipeFromScrolledListStartsIncomingAtTop": null,
         "testDiaryDaySwipeFromLogRowAfterRoundTripKeepsDay": null,
-        "testDiaryDaySwipeStartingOnButtonsPagesWithoutActivatingThem": null
+        "testDiaryDaySwipeStartingOnButtonsPagesWithoutActivatingThem": null,
+        "testLibrarySplitFoodEditCancelDiscardAndSaveReturnsToDetail": 110.0,
+        "testDiaryEditorKeyboardAmountEditSavesOnce": 45.0,
+        "testMealsSheetDirtyDiscardLeavesCloseEnabled": 60.0,
+        "testSearchCatalogTapOpensLogSheetDirectlyOnIPad": 75.0
       }
     }
   }

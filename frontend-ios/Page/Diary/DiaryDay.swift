@@ -51,6 +51,9 @@ public struct DiaryDay {
             }
         }
 
+        /// Set by DiaryTab while a leave-guarded log editor is open in the
+        /// landscape split: row mutations must not start underneath it.
+        public var rowMutationsBlocked = false
         public var sessionExpiryForwarded: UInt64?
         public var copiedRequestIDs: Set<UUID>
         public var highlightedLogID: String?
@@ -434,7 +437,7 @@ public struct DiaryDay {
     }
 
     private func canStartRowWork(_ state: State) -> Bool {
-        guard !state.rowWorkStopped, !state.diary.isSessionExpired else { return false }
+        guard !state.rowWorkStopped, !state.rowMutationsBlocked, !state.diary.isSessionExpired else { return false }
         if case .loaded(_, .changingDate) = state.diary.phase {
             return false
         }
@@ -2018,7 +2021,7 @@ public extension DiaryDay {
 
         private func canActOnRow(_ page: PageContext, _ log: DiaryLog) -> Bool {
             !diary.isSessionExpired && !page.isChangingDate && !store.rowWorkStopped
-                && !store.busyLogIDs.contains(log.id)
+                && !store.rowMutationsBlocked && !store.busyLogIDs.contains(log.id)
         }
 
         private func emptySlotRow(_ page: PageContext, _ section: DiarySection) -> some View {

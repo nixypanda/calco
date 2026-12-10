@@ -10,44 +10,47 @@ struct SessionStatus: View {
     var onRetry: (() -> Void)?
 
     var body: some View {
-        switch status {
-        case .restoring:
-            VStack(spacing: 16) {
-                ProgressView()
-                Text(
-                    String(localized: "auth.session.restoring",
-                           comment: "Shown while a stored session is being restored"),
-                )
-                .foregroundStyle(.secondary)
-            }
-            .accessibilityIdentifier("auth.session.restoring")
-
-        case let .unavailable(reason):
-            VStack(spacing: 16) {
-                Text(
-                    String(localized: "auth.session.unavailable.title",
-                           comment: "Title shown when there is no usable session"),
-                )
-                .font(.title2)
-                .fontWeight(.semibold)
-                .multilineTextAlignment(.center)
-
-                Text(message(for: reason))
+        Group {
+            switch status {
+            case .restoring:
+                VStack(spacing: 16) {
+                    ProgressView()
+                    Text(
+                        String(localized: "auth.session.restoring",
+                               comment: "Shown while a stored session is being restored"),
+                    )
                     .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("auth.session.restoring")
+
+            case let .unavailable(reason):
+                VStack(spacing: 16) {
+                    Text(
+                        String(localized: "auth.session.unavailable.title",
+                               comment: "Title shown when there is no usable session"),
+                    )
+                    .font(.title2)
+                    .fontWeight(.semibold)
                     .multilineTextAlignment(.center)
 
-                if let onRetry {
-                    Button(
-                        String(localized: "auth.session.signInAgain",
-                               comment: "Button that returns the user to the login screen"),
-                        action: onRetry,
-                    )
-                    .buttonStyle(.borderedProminent)
+                    Text(message(for: reason))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+
+                    if let onRetry {
+                        Button(
+                            String(localized: "auth.session.signInAgain",
+                                   comment: "Button that returns the user to the login screen"),
+                            action: onRetry,
+                        )
+                        .buttonStyle(.borderedProminent)
+                    }
                 }
+                .padding()
+                .accessibilityIdentifier("auth.session.unavailable")
             }
-            .padding()
-            .accessibilityIdentifier("auth.session.unavailable")
         }
+        .adaptiveContentWidth(480, background: Color(uiColor: .systemBackground))
     }
 
     private func message(for reason: SessionUnavailableReason) -> String {

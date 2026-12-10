@@ -34,7 +34,7 @@ struct FoodShow: View {
                     ForEach(Array(food.servings.enumerated()), id: \.offset) { _, serving in
                         LabeledContent(
                             serving.unit,
-                            value: "\(serving.gramsPerUnit) g",
+                            value: "\(DisplayNumberFormat.decimal(serving.gramsPerUnit)) g",
                         )
                     }
                 } header: {
@@ -65,7 +65,5 @@ struct FoodShow: View {
                 .accessibilityIdentifier("foodDetail.nutritionPreview")
             }
         }
-        .navigationTitle(food.name)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

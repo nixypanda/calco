@@ -271,6 +271,15 @@ enum MealQuantityRules {
         return normalized
     }
 
+    /// Input-side validity for amounts a user types or submits: a positive
+    /// decimal with at most two fraction digits, matching the log form's
+    /// cap (`parsePositiveLogAmount`). Server amounts keep flowing through
+    /// `normalizedPositiveDecimal` and are rounded at prefill instead.
+    static func isValidTwoDecimalAmount(_ raw: String) -> Bool {
+        normalizedPositiveDecimal(raw) != nil
+            && !hasMoreThanTwoFractionDigits(raw)
+    }
+
     static func massUnits(from units: [ProductUnit]) -> [ProductUnit] {
         let mass = units.filter { $0.kind == "mass" || isMassUnit($0.code) }
         return mass.isEmpty ? [ProductUnit(code: "g", name: "Gram", kind: "mass")] : mass

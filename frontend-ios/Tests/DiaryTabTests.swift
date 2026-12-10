@@ -2071,12 +2071,15 @@ final class DiaryTabTests: XCTestCase {
         }
         await store.send(.path(.element(id: 1, action: .logEditor(.amountChanged("275"))))) {
             $0.path[id: 1] = .logEditor(editor(amount: "275"))
+            $0.diary.rowMutationsBlocked = true
         }
         await store.send(.path(.element(id: 1, action: .logEditor(.backTapped)))) {
             $0.path[id: 1] = .logEditor(editor(amount: "275", confirming: true))
+            $0.diary.rowMutationsBlocked = true
         }
         await store.send(.path(.element(id: 1, action: .logEditor(.discardCancelled)))) {
             $0.path[id: 1] = .logEditor(editor(amount: "275"))
+            $0.diary.rowMutationsBlocked = true
         }
         await store.send(.path(.element(id: 1, action: .logEditor(.discardConfirmed))))
         await store.receive { action in
@@ -2086,6 +2089,7 @@ final class DiaryTabTests: XCTestCase {
             return false
         } assert: {
             $0.path[id: 1] = nil
+            $0.diary.rowMutationsBlocked = false
         }
         XCTAssertEqual(store.state.path.count, 1)
         guard case .addFood? = store.state.path[id: 0] else {
@@ -2307,5 +2311,209 @@ final class DiaryTabTests: XCTestCase {
         XCTAssertEqual(store.state.diary.latest.destinationDate, today.addingDays(1))
         XCTAssertEqual(store.state.diary.latest.today, newToday)
         await store.finish()
+    }
+
+    func testDirtyLogEditorBlocksNewSplitContext() async {
+        let log = DiaryLog(
+            id: "log-1",
+            mealSlot: .dinner,
+            title: "Oats",
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
+        )
+        var editor = FoodLogEntry.State(
+            log: log,
+            date: DiaryDeleteTestFixture.history,
+            accountID: DiaryDeleteTestFixture.account,
+            sessionGeneration: DiaryDeleteTestFixture.generation,
+            presentationID: UUID(1),
+        )
+        editor.amount = "250"
+        var state = DiaryTab.State(
+            sessionGeneration: DiaryDeleteTestFixture.generation,
+            accountID: DiaryDeleteTestFixture.account,
+            today: DiaryDeleteTestFixture.today,
+        )
+        state.path.append(.logEditor(editor))
+        let store = TestStore(initialState: state) {
+            DiaryTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+
+        // A leave-guarded editor in the path is never buried by new context;
+        // both actions are no-ops and the path is preserved verbatim. The
+        // first send also syncs DiaryDay's row-mutation block.
+        await store.send(.openNutrition) {
+            $0.diary.rowMutationsBlocked = true
+        }
+        await store.send(.diary(.delegate(.addFood(
+            slot: .lunch,
+            date: DiaryDeleteTestFixture.history,
+            generation: DiaryDeleteTestFixture.generation,
+        ))))
+        await store.send(.diary(.delegate(.openLogEditor(
+            id: "log-2",
+            date: DiaryDeleteTestFixture.history,
+            generation: DiaryDeleteTestFixture.generation,
+        ))))
+        XCTAssertEqual(store.state.path.count, 1)
+        XCTAssertTrue(store.state.diary.rowMutationsBlocked)
+    }
+
+    func testCleanLogEditorAllowsNewContext() async {
+        let log = DiaryLog(
+            id: "log-1",
+            mealSlot: .dinner,
+            title: "Oats",
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
+        )
+        let editor = FoodLogEntry.State(
+            log: log,
+            date: DiaryDeleteTestFixture.history,
+            accountID: DiaryDeleteTestFixture.account,
+            sessionGeneration: DiaryDeleteTestFixture.generation,
+            presentationID: UUID(1),
+        )
+        var state = DiaryTab.State(
+            sessionGeneration: DiaryDeleteTestFixture.generation,
+            accountID: DiaryDeleteTestFixture.account,
+            today: DiaryDeleteTestFixture.today,
+        )
+        state.path.append(.logEditor(editor))
+        let store = TestStore(initialState: state) {
+            DiaryTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+
+        // Positive control: a clean editor blocks nothing.
+        store.exhaustivity = .off
+        await store.send(.openNutrition)
+        XCTAssertEqual(store.state.path.count, 2)
+        guard case .nutrition? = store.state.path.last else {
+            XCTFail("openNutrition must append atop a clean editor")
+            return
+        }
+        await store.send(.diary(.delegate(.addFood(
+            slot: .lunch,
+            date: DiaryDeleteTestFixture.history,
+            generation: DiaryDeleteTestFixture.generation,
+        ))))
+        XCTAssertEqual(store.state.path.count, 3)
+        XCTAssertFalse(store.state.diary.rowMutationsBlocked)
+    }
+
+    func testBusyLogEditorBlocksNewContext() async {
+        let log = DiaryLog(
+            id: "log-1",
+            mealSlot: .dinner,
+            title: "Oats",
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
+        )
+        var editor = FoodLogEntry.State(
+            log: log,
+            date: DiaryDeleteTestFixture.history,
+            accountID: DiaryDeleteTestFixture.account,
+            sessionGeneration: DiaryDeleteTestFixture.generation,
+            presentationID: UUID(1),
+        )
+        editor.phase = .saving(requestID: UUID(9))
+        var state = DiaryTab.State(
+            sessionGeneration: DiaryDeleteTestFixture.generation,
+            accountID: DiaryDeleteTestFixture.account,
+            today: DiaryDeleteTestFixture.today,
+        )
+        state.path.append(.logEditor(editor))
+        let store = TestStore(initialState: state) {
+            DiaryTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.openNutrition) {
+            $0.diary.rowMutationsBlocked = true
+        }
+        XCTAssertEqual(store.state.path.count, 1)
+        XCTAssertTrue(store.state.diary.rowMutationsBlocked)
+    }
+
+    func testCleanLogEditorAllowsOpenLogEditor() async {
+        let first = DiaryLog(id: "log-1", mealSlot: .dinner, title: "Oats",
+                             quantity: NutritionQuantity(amount: "100", unit: "g"))
+        let second = DiaryLog(id: "log-2", mealSlot: .lunch, title: "Rice",
+                              quantity: NutritionQuantity(amount: "150", unit: "g"))
+        let editor = FoodLogEntry.State(
+            log: first,
+            date: DiaryDeleteTestFixture.history,
+            accountID: DiaryDeleteTestFixture.account,
+            sessionGeneration: DiaryDeleteTestFixture.generation,
+            presentationID: UUID(1),
+        )
+        var state = DiaryTab.State(
+            sessionGeneration: DiaryDeleteTestFixture.generation,
+            accountID: DiaryDeleteTestFixture.account,
+            today: DiaryDeleteTestFixture.today,
+            diary: loadedDiary(logs: [first, second]),
+        )
+        state.path.append(.logEditor(editor))
+        let store = TestStore(initialState: state) {
+            DiaryTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off
+
+        // Positive control: a clean editor does not block opening another.
+        await store.send(.diary(.delegate(.openLogEditor(
+            id: "log-2",
+            date: DiaryDeleteTestFixture.history,
+            generation: DiaryDeleteTestFixture.generation,
+        ))))
+        XCTAssertEqual(store.state.path.count, 2)
+        guard case let .logEditor(top)? = store.state.path.last else {
+            XCTFail("openLogEditor must append atop a clean editor")
+            return
+        }
+        XCTAssertEqual(top.logID, "log-2")
+        XCTAssertFalse(store.state.diary.rowMutationsBlocked)
+    }
+
+    func testBusyLogEditorBlocksAddFoodAndOpenLogEditor() async {
+        let log = DiaryLog(id: "log-1", mealSlot: .dinner, title: "Oats",
+                           quantity: NutritionQuantity(amount: "100", unit: "g"))
+        var editor = FoodLogEntry.State(
+            log: log,
+            date: DiaryDeleteTestFixture.history,
+            accountID: DiaryDeleteTestFixture.account,
+            sessionGeneration: DiaryDeleteTestFixture.generation,
+            presentationID: UUID(1),
+        )
+        editor.phase = .saving(requestID: UUID(9))
+        var state = DiaryTab.State(
+            sessionGeneration: DiaryDeleteTestFixture.generation,
+            accountID: DiaryDeleteTestFixture.account,
+            today: DiaryDeleteTestFixture.today,
+            diary: loadedDiary(logs: [log]),
+        )
+        state.path.append(.logEditor(editor))
+        let store = TestStore(initialState: state) {
+            DiaryTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off
+
+        await store.send(.diary(.delegate(.addFood(
+            slot: .lunch,
+            date: DiaryDeleteTestFixture.history,
+            generation: DiaryDeleteTestFixture.generation,
+        ))))
+        await store.send(.diary(.delegate(.openLogEditor(
+            id: "log-1",
+            date: DiaryDeleteTestFixture.history,
+            generation: DiaryDeleteTestFixture.generation,
+        ))))
+        XCTAssertEqual(store.state.path.count, 1)
+        XCTAssertTrue(store.state.diary.rowMutationsBlocked)
     }
 }

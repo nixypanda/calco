@@ -98,7 +98,7 @@ public struct MealForm {
             guard !totalAmount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return nil
             }
-            guard MealQuantityRules.normalizedPositiveDecimal(totalAmount) != nil else {
+            guard MealQuantityRules.isValidTwoDecimalAmount(totalAmount) else {
                 return String(localized: "meals.editor.error.totalInvalid")
             }
             if !MealQuantityRules.isMassUnit(totalUnit) {
@@ -124,7 +124,7 @@ public struct MealForm {
                 errors.append(.componentMissing)
             }
             if selected.contains(where: {
-                MealQuantityRules.normalizedPositiveDecimal($0.amount) == nil
+                !MealQuantityRules.isValidTwoDecimalAmount($0.amount)
             }) {
                 errors.append(.quantityInvalid)
             }
@@ -135,7 +135,7 @@ public struct MealForm {
             }
             let trimmedTotal = totalAmount.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmedTotal.isEmpty,
-               MealQuantityRules.normalizedPositiveDecimal(trimmedTotal) == nil
+               !MealQuantityRules.isValidTwoDecimalAmount(trimmedTotal)
             {
                 errors.append(.totalQuantityInvalid)
             }
@@ -204,7 +204,9 @@ public struct MealForm {
         func makeRequest() -> MealWriteRequest? {
             var writeComponents: [MealComponentWriteRequest] = []
             for row in components where row.hasSelection {
-                guard let amount = MealQuantityRules.normalizedPositiveDecimal(row.amount) else {
+                guard MealQuantityRules.isValidTwoDecimalAmount(row.amount),
+                      let amount = MealQuantityRules.normalizedPositiveDecimal(row.amount)
+                else {
                     return nil
                 }
                 let unit = row.unit.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -221,7 +223,9 @@ public struct MealForm {
             let trimmedTotal = totalAmount.trimmingCharacters(in: .whitespacesAndNewlines)
             var total: NutritionQuantity?
             if !trimmedTotal.isEmpty {
-                guard let amount = MealQuantityRules.normalizedPositiveDecimal(trimmedTotal) else {
+                guard MealQuantityRules.isValidTwoDecimalAmount(trimmedTotal),
+                      let amount = MealQuantityRules.normalizedPositiveDecimal(trimmedTotal)
+                else {
                     return nil
                 }
                 let unit = totalUnit.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -846,7 +850,7 @@ public struct MealForm {
         if let total = meal.totalQuantity,
            !total.amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
-            state.totalAmount = total.amount
+            state.totalAmount = normalizedLogAmountText(total.amount)
             state.totalUnit = total.unit.isEmpty ? state.defaultUnitCode : total.unit
         } else {
             state.totalAmount = ""
@@ -869,7 +873,7 @@ public struct MealForm {
                 id: state.nextRowID,
                 productID: productID,
                 query: "",
-                amount: component.quantity.amount,
+                amount: normalizedLogAmountText(component.quantity.amount),
                 unit: unit,
                 isMissing: missing,
                 isResolvingName: !productID.isEmpty,
@@ -1058,8 +1062,10 @@ public extension MealForm {
                 store.send(.dirtyChanged(dirty))
             }
             .onDisappear {
+                // Recompute instead of clearing: disappearing only means
+                // covered (pushed-over) in a stack, not removed or saved.
                 if selectingIngredient == nil {
-                    store.send(.dirtyChanged(false))
+                    store.send(.dirtyChanged(store.hasUnsavedChanges))
                 }
             }
             .alert(

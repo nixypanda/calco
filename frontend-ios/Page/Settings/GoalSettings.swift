@@ -792,8 +792,6 @@ public extension GoalSettings {
                 case .loaded:
                     goalFields
                 }
-            } header: {
-                Text(String(localized: "settings.goals.title"))
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     if let status = store.goalStatusMessage {

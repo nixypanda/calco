@@ -120,6 +120,9 @@ public struct Library {
         public var loadRequestID: UUID?
         public var detail: CustomFoodShow.State?
         public var editor: FoodEditor.State?
+        /// Split presentation only: after an edit save, recreate the detail
+        /// instead of clearing it (compact Save returns to the list).
+        public var editorSaveReturnsToDetail = false
         public var listDelete: ListDelete?
         public var deleteError: String?
 
@@ -191,6 +194,7 @@ public struct Library {
         )
         case clearListDeleteError
         case openDetail(id: String)
+        case editorSaveReturnsToDetailChanged(Bool)
         case detailDismissed
         case detail(CustomFoodShow.Action)
         case editor(FoodEditor.Action)
@@ -255,7 +259,11 @@ public struct Library {
                 guard state.listDelete == nil else { return .none }
                 let requestID = uuid()
                 state.loadRequestID = requestID
-                if state.foods.isEmpty {
+                // Re-loads after a successful load (even an empty one) are
+                // silent refreshes: keep showing the loaded/empty state
+                // instead of flashing the full-screen spinner on every
+                // reappearance. Only cold loads and failure retries spin.
+                if state.foods.isEmpty, case .failed = state.phase {
                     state.phase = .loading
                 }
                 state.refreshError = nil
@@ -369,8 +377,16 @@ public struct Library {
                 state.deleteError = nil
                 return .none
 
+            case let .editorSaveReturnsToDetailChanged(enabled):
+                state.editorSaveReturnsToDetail = enabled
+                return .none
+
             case let .openDetail(id):
-                guard state.listDelete == nil else { return .none }
+                guard state.listDelete == nil, state.detail?.isDeleting != true else { return .none }
+                // Split sidebar stays visible while an editor is presented;
+                // never orphan a leave-guarded editor behind a new detail.
+                guard state.editor?.isLeaveGuarded != true else { return .none }
+                state.editor = nil
                 let presentationID = uuid()
                 state.detail = CustomFoodShow.State(
                     foodID: id,
@@ -430,7 +446,12 @@ public struct Library {
                 case let .delegate(.deleted(id, generation)):
                     guard generation == state.sessionGeneration else { return .none }
                     state.foods.removeAll { $0.id == id }
-                    state.detail = nil
+                    if state.detail?.foodID == id {
+                        state.detail = nil
+                        if state.editor?.foodID == id {
+                            state.editor = nil
+                        }
+                    }
                     return .send(.delegate(.deleted(id: id, generation: generation)))
                 case let .delegate(.edit(id, generation)):
                     guard generation == state.sessionGeneration,
@@ -462,6 +483,17 @@ public struct Library {
                       generation == state.sessionGeneration,
                       presentationID == editor.presentationID else { return .none }
                 state.editor = nil
+                if state.editorSaveReturnsToDetail, state.detail?.foodID == id {
+                    // Split: swap back to a freshly loaded Show for the saved
+                    // food. Compact keeps foodSaved's clear-detail semantics.
+                    state.detail = CustomFoodShow.State(
+                        foodID: id,
+                        accountID: state.accountID,
+                        generation: generation,
+                        presentationID: uuid(),
+                    )
+                    return .send(.refresh)
+                }
                 return .send(.foodSaved(id: id))
 
             case .editor(.delegate(.discarded)):
@@ -484,6 +516,12 @@ public struct Library {
                           generation == state.sessionGeneration else { return .none }
                     state.listDelete = nil
                     state.foods.removeAll { $0.id == id }
+                    if state.detail?.foodID == id {
+                        state.detail = nil
+                        if state.editor?.foodID == id {
+                            state.editor = nil
+                        }
+                    }
                 }
                 return .none
             }
@@ -527,6 +565,9 @@ private enum LibraryLogClientKey: DependencyKey {
 public extension Library {
     struct Content: View {
         @Bindable public var store: StoreOf<Library>
+        /// Split presentation owns detail/editor in its detail column, so the
+        /// list hosts no pushed destinations there.
+        public var hidesNavigationDestinations = false
 
         private var searchFieldPlacement: SearchFieldPlacement {
             .navigationBarDrawer(displayMode: .always)
@@ -665,9 +706,9 @@ public extension Library {
             .onAppear { store.send(.load) }
             .navigationDestination(
                 isPresented: Binding(
-                    get: { store.detail != nil },
+                    get: { store.detail != nil && !hidesNavigationDestinations },
                     set: {
-                        if !$0 {
+                        if !$0, !hidesNavigationDestinations {
                             store.send(.detailDismissed)
                         }
                     },
@@ -677,9 +718,9 @@ public extension Library {
                     CustomFoodShow.Content(store: detailStore)
                         .navigationDestination(
                             isPresented: Binding(
-                                get: { store.editor != nil },
+                                get: { store.editor != nil && !hidesNavigationDestinations },
                                 set: {
-                                    if !$0 {
+                                    if !$0, !hidesNavigationDestinations {
                                         store.send(.editorDismissed)
                                     }
                                 },

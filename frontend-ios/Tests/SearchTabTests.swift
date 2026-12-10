@@ -73,6 +73,7 @@ final class SearchTabTests: XCTestCase {
             SearchTab()
         } withDependencies: {
             $0.uuid = .incrementing
+            $0.continuousClock = TestClock()
             $0.searchHistoryClient = SearchHistoryClient(
                 recentItems: { from, endDate, mealSlot in
                     recentRequests.withValue {
@@ -514,5 +515,97 @@ final class SearchTabTests: XCTestCase {
             $0.sheet = nil
         }
         XCTAssertEqual(lookups.value, [code])
+    }
+
+    func testCatalogSelectionPresentsLogSheetWithCapturedContext() async {
+        let result = FoodSearchResult(id: "food-1", name: "Oats")
+        var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
+        search.catalog.phase = .loaded(
+            requestID: UUID(4),
+            query: "oats",
+            scope: .all,
+            results: [result],
+        )
+        let store = TestStore(
+            initialState: SearchTab.State(
+                sessionGeneration: 7,
+                accountID: "acct-1",
+                today: today,
+                search: search,
+            ),
+        ) {
+            SearchTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off
+
+        await store.send(.search(.selectCatalogResult(id: "food-1")))
+        await store.receive { action in
+            guard case let .search(.delegate(.selectedFood(
+                id,
+                capturedDate,
+                mealSlot,
+                generation,
+                _,
+                _,
+                _,
+            ))) = action
+            else {
+                return false
+            }
+            return id == "food-1"
+                && capturedDate == self.date
+                && mealSlot == .dinner
+                && generation == 7
+        }
+        guard case let .foodLog(foodLog)? = store.state.sheet else {
+            XCTFail("Catalog selection must present the log sheet directly: \(store.state.sheet as Any)")
+            return
+        }
+        XCTAssertEqual(foodLog.foodID, "food-1")
+        XCTAssertEqual(foodLog.originDate, date)
+        XCTAssertEqual(foodLog.originMealSlot, .dinner)
+        XCTAssertEqual(foodLog.sessionGeneration, 7)
+        XCTAssertEqual(foodLog.accountID, "acct-1")
+    }
+
+    func testRecentSelectionPresentsLogSheetWithCapturedQuantity() async {
+        let store = makeStore()
+        store.exhaustivity = .off
+
+        let quantity = NutritionQuantity(amount: "75", unit: "g")
+        let recent = recentProduct(topQuantities: [])
+        await store.send(.search(.selectRecent(item: recent)))
+        await store.receive { action in
+            guard case let .search(.delegate(.selectedFood(
+                id,
+                capturedDate,
+                mealSlot,
+                generation,
+                initialQuantity,
+                shortcuts,
+                lookupNote,
+            ))) = action
+            else {
+                return false
+            }
+            return id == "food-1"
+                && capturedDate == self.date
+                && mealSlot == .dinner
+                && generation == 7
+                && initialQuantity == quantity
+                && shortcuts == [quantity]
+                && lookupNote == nil
+        }
+        guard case let .foodLog(foodLog)? = store.state.sheet else {
+            XCTFail("Recent selection must present the log sheet directly: \(store.state.sheet as Any)")
+            return
+        }
+        XCTAssertEqual(foodLog.foodID, "food-1")
+        XCTAssertEqual(foodLog.originDate, date)
+        XCTAssertEqual(foodLog.originMealSlot, .dinner)
+        XCTAssertEqual(foodLog.initialQuantity, quantity)
+        XCTAssertEqual(foodLog.shortcuts, [quantity])
     }
 }

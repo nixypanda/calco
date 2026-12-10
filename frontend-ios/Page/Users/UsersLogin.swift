@@ -276,11 +276,6 @@ extension UsersLogin {
                         )
                         .textContentType(.password)
                         .accessibilityIdentifier("auth.login.password")
-                    } header: {
-                        Text(
-                            String(localized: "auth.login.title",
-                                   comment: "Login screen title / section header"),
-                        )
                     } footer: {
                         if let message = failureMessage {
                             Notice(
@@ -328,6 +323,7 @@ extension UsersLogin {
                     String(localized: "auth.login.title",
                            comment: "Login screen title / section header"),
                 )
+                .adaptiveContentWidth(480)
             }
             .task {
                 store.send(.task)

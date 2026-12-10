@@ -203,8 +203,19 @@ public struct MealList {
 
             case .load:
                 guard state.pendingDelete == nil else { return .none }
-                let hadContent = !state.meals.isEmpty
-                state.phase = hadContent ? .refreshing(previous: state.meals) : .loading
+                // A re-load of an already-loaded list (even an empty one)
+                // refreshes silently behind the current content/empty
+                // state; only a never-loaded list takes the spinner.
+                let wasLoaded = if case .loaded = state.phase {
+                    true
+                } else if case .refreshing = state.phase {
+                    true
+                } else {
+                    false
+                }
+                state.phase = wasLoaded || !state.meals.isEmpty
+                    ? .refreshing(previous: state.meals)
+                    : .loading
                 state.transientError = nil
                 let requestID = uuid()
                 state.pendingLoadID = requestID
@@ -212,7 +223,12 @@ public struct MealList {
                 return .run { send in
                     do {
                         let meals = try await client.listMeals(request)
-                        guard await Self.isCurrent(request, client: client) else { return }
+                        // A stale success must still resolve the pending
+                        // load below, never strand the phase in loading.
+                        guard await Self.isCurrent(request, client: client) else {
+                            await send(.loadCancelled(context: request))
+                            return
+                        }
                         await send(.mealsReceived(context: request, meals: meals))
                     } catch {
                         await Self.handleLoadError(error, request: request, send: send, client: client)
@@ -260,8 +276,16 @@ public struct MealList {
                 guard Self.isAuthorized(state, request: request),
                       state.pendingLoadID == request.requestID else { return .none }
                 state.pendingLoadID = nil
-                if state.meals.isEmpty {
-                    state.phase = .idle
+                // Never strand the list in loading/refreshing: a cancelled
+                // refresh lands back on its previous content, a cancelled
+                // cold load returns to idle so onAppear can retry.
+                switch state.phase {
+                case let .refreshing(previous):
+                    state.phase = .loaded(previous)
+                case .loading:
+                    state.phase = state.meals.isEmpty ? .idle : .loaded(state.meals)
+                case .idle, .loaded, .failed:
+                    break
                 }
                 return .none
 
@@ -515,7 +539,11 @@ public struct MealList {
         send: Send<Action>,
         client: MealsClient,
     ) async {
-        guard await isCurrent(request, client: client) else { return }
+        // Stale errors resolve the pending load as cancelled (see above).
+        guard await isCurrent(request, client: client) else {
+            await send(.loadCancelled(context: request))
+            return
+        }
         if isUnauthorizedMealError(error) {
             await send(.loadUnauthorized(context: request))
         } else if let mealError = error as? MealServiceError,

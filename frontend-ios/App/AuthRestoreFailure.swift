@@ -41,6 +41,7 @@ struct AuthRestoreFailure: View {
             .accessibilityIdentifier("auth.session.changeServer")
         }
         .padding()
+        .adaptiveContentWidth(480, background: Color(uiColor: .systemBackground))
         .accessibilityIdentifier("auth.session.restoreFailed")
     }
 

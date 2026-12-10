@@ -309,7 +309,7 @@ public struct FoodLogCreate {
                         amount: defaults.amount,
                         unit: defaults.unit,
                     )
-                    state.amount = quantity.amount
+                    state.amount = normalizedLogAmountText(quantity.amount)
                     state.unit = quantity.unit
                     if state.mealSlot == nil {
                         state.mealSlot = state.originMealSlot
@@ -393,7 +393,7 @@ public struct FoodLogCreate {
                 guard state.isFormEditable else { return .none }
                 state.quantityWasEdited = true
                 formDidChange(&state)
-                state.amount = quantity.amount
+                state.amount = normalizedLogAmountText(quantity.amount)
                 state.unit = quantity.unit
                 return .none
 
@@ -547,7 +547,7 @@ public struct FoodLogCreate {
             state.lastUsedNotice = String(localized: "foodDetail.lastUsed.unavailableUnit")
             return
         }
-        state.amount = quantity.amount
+        state.amount = normalizedLogAmountText(quantity.amount)
         state.unit = quantity.unit
     }
 
@@ -658,7 +658,7 @@ public extension FoodLogCreate {
                     }
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .navigationTitle(store.displayName)
+                .navigationTitle(String(localized: "foodDetail.log.section"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -716,6 +716,13 @@ public extension FoodLogCreate {
         private var loadedContent: some View {
             if let food = store.food {
                 Section {
+                    // The single, wrapping full-name display (the nav title
+                    // is the generic log-food title so long names never
+                    // truncate beside the toolbar buttons).
+                    Text(food.name)
+                        .font(.title3.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("foodDetail.name")
                     if let brand = food.brand, !brand.isEmpty {
                         Text(brand)
                             .foregroundStyle(.secondary)

@@ -1,5 +1,24 @@
 import SwiftUI
 
+/// White cards on the grouped page, matching Diary's section cards. The
+/// automatic GroupBox fill (secondarySystemGroupedBackground) nearly
+/// matches a grouped page, so the report sections need the explicit
+/// system-background card fill to read as cards at all.
+struct WhiteCardGroupBoxStyle: GroupBoxStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            configuration.label
+            configuration.content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(
+            Color(uiColor: .systemBackground),
+            in: RoundedRectangle(cornerRadius: 12),
+        )
+    }
+}
+
 struct NutritionDetailsReportContent: View {
     let report: NutritionDetailsReport
     let expandedCodes: Set<String>
@@ -30,6 +49,7 @@ struct NutritionDetailsReportContent: View {
             }
             referenceSection(report.reference)
         }
+        .groupBoxStyle(WhiteCardGroupBoxStyle())
     }
 
     private func coverageBanner(_ notice: NutritionDetailsCoverageNotice) -> some View {
@@ -287,8 +307,14 @@ struct NutritionDetailsReportContent: View {
     }
 
     private func progressColor(_ nutrient: NutritionDetailsNutrient) -> Color {
+        // Dangerous stays red so an over-limit bar remains distinguishable
+        // from every macro identity color; macro nutrients themselves use
+        // the Diary identity colors exactly as the Diary summary bars do.
         if nutrient.isDangerous {
             return .red
+        }
+        if let kind = macroKind(forNutrientCode: nutrient.code) {
+            return macroColor(kind)
         }
         if nutrient.coverage == .complete,
            nutrient.status == .metReference || nutrient.status == .withinLimit
@@ -298,6 +324,8 @@ struct NutritionDetailsReportContent: View {
         return .accentColor
     }
 
+    /// Guidance text keeps status semantics (red/green/secondary): it reports
+    /// adequacy or limit state, unlike the bar which identifies the nutrient.
     private func guidanceColor(_ nutrient: NutritionDetailsNutrient) -> Color {
         if nutrient.isDangerous {
             return .red
