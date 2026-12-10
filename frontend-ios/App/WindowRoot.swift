@@ -214,47 +214,56 @@ public struct WindowRoot {
 public extension WindowRoot {
     struct Content: View {
         @Bindable private var store: StoreOf<WindowRoot>
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
         public init(store: StoreOf<WindowRoot>) {
             self.store = store
         }
 
         public var body: some View {
-            TabView(selection: Binding(
-                get: { store.selectedTab },
-                set: { store.send(.selectTab($0)) },
-            )) {
-                DiaryTab.Content(store: store.scope(state: \.diaryTab, action: \.diaryTab))
-                    .tabItem {
-                        Label(WindowTab.diary.title, systemImage: WindowTab.diary.systemImage)
-                            .accessibilityIdentifier("app.tab.diary")
-                    }
-                    .tag(WindowTab.diary)
+            GeometryReader { geometry in
+                TabView(selection: Binding(
+                    get: { store.selectedTab },
+                    set: { store.send(.selectTab($0)) },
+                )) {
+                    DiaryTab.Content(store: store.scope(state: \.diaryTab, action: \.diaryTab))
+                        .tabItem {
+                            Label(WindowTab.diary.title, systemImage: WindowTab.diary.systemImage)
+                                .accessibilityIdentifier("app.tab.diary")
+                        }
+                        .tag(WindowTab.diary)
 
-                SearchTab.Content(store: store.scope(state: \.searchTab, action: \.searchTab))
-                    .tabItem {
-                        Label(WindowTab.search.title, systemImage: WindowTab.search.systemImage)
-                            .accessibilityIdentifier("app.tab.search")
-                    }
-                    .tag(WindowTab.search)
+                    SearchTab.Content(store: store.scope(state: \.searchTab, action: \.searchTab))
+                        .tabItem {
+                            Label(WindowTab.search.title, systemImage: WindowTab.search.systemImage)
+                                .accessibilityIdentifier("app.tab.search")
+                        }
+                        .tag(WindowTab.search)
 
-                LibraryTab.Content(store: store.scope(state: \.libraryTab, action: \.libraryTab))
-                    .tabItem {
-                        Label(WindowTab.library.title, systemImage: WindowTab.library.systemImage)
-                            .accessibilityIdentifier("app.tab.library")
-                    }
-                    .tag(WindowTab.library)
+                    LibraryTab.Content(store: store.scope(state: \.libraryTab, action: \.libraryTab))
+                        .tabItem {
+                            Label(WindowTab.library.title, systemImage: WindowTab.library.systemImage)
+                                .accessibilityIdentifier("app.tab.library")
+                        }
+                        .tag(WindowTab.library)
 
-                SettingsTab.Content(
-                    store: store.scope(state: \.settingsTab, action: \.settingsTab),
-                    onSignOut: { store.send(.signOut) },
-                    connectedServer: store.serverURL,
-                )
-                .tabItem {
-                    Label(WindowTab.account.title, systemImage: WindowTab.account.systemImage)
-                        .accessibilityIdentifier("app.tab.settings")
+                    SettingsTab.Content(
+                        store: store.scope(state: \.settingsTab, action: \.settingsTab),
+                        onSignOut: { store.send(.signOut) },
+                        connectedServer: store.serverURL,
+                    )
+                    .tabItem {
+                        Label(WindowTab.account.title, systemImage: WindowTab.account.systemImage)
+                            .accessibilityIdentifier("app.tab.settings")
+                    }
+                    .tag(WindowTab.account)
                 }
-                .tag(WindowTab.account)
+                .environment(\.paneLayout, .resolve(
+                    width: geometry.size.width,
+                    isRegular: horizontalSizeClass == .regular,
+                    isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                ))
             }
         }
     }

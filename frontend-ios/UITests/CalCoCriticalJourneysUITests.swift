@@ -7262,6 +7262,232 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "Saving the accepted draft did not open its detail.\n\(app.debugDescription)")
     }
 
+    /// Rotation requests are occasionally dropped while a field is focused, so
+    /// the request is repeated until the window reaches the wanted width.
+    private func rotateIPad(to orientation: UIDeviceOrientation, widthMatches: @escaping (CGFloat) -> Bool) -> Bool {
+        CalCoE2E.waitUntil(timeout: Timeout.long) {
+            if widthMatches(self.app.frame.width) {
+                return true
+            }
+            XCUIDevice.shared.orientation = orientation
+            return false
+        }
+    }
+
+    private func rotateToTwoPaneLandscape() throws {
+        try XCTSkipUnless(app.frame.width >= 700, "Two panes require an iPad.")
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { self.app.frame.width >= 1060 },
+                      "The iPad did not rotate to landscape. frame=\(app.frame)")
+    }
+
+    func testDiaryLandscapeShowsContextBesideDayOnIPad() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
+        try rotateToTwoPaneLandscape()
+
+        // Idle landscape: the day sits beside Nutrition details, so the
+        // Diary toolbar needs no separate Nutrition button.
+        let calendar = app.descendants(matching: .any)[Identifier.calendar].firstMatch
+        let nutritionDetails = app.descendants(matching: .any)["nutrition.details"].firstMatch
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            calendar.exists && calendar.isHittable
+                && nutritionDetails.exists && nutritionDetails.isHittable
+        }, "Landscape idle did not show the day beside Nutrition details.\n"
+            + "\(app.debugDescription)")
+        XCTAssertFalse(
+            app.buttons[Identifier.nutrition].firstMatch.exists,
+            "diary.nutrition must not be shown in the two-pane layout.",
+        )
+
+        // Add Food opens Search in the right pane while the day stays put.
+        guard let addFood = scrollToElement(
+            Identifier.addFoodBreakfast,
+            marker: Identifier.calories,
+            direction: .upward,
+        ) else {
+            XCTFail("The Breakfast Add Food control is not reachable in landscape.")
+            return
+        }
+        addFood.tap()
+        let searchContext = app.descendants(matching: .any)["search.loggingContext"].firstMatch
+        XCTAssertTrue(
+            searchContext.waitForExistence(timeout: Timeout.long),
+            "Add Food did not open Search in the right pane.",
+        )
+        if !calendar.isHittable {
+            // Scrolling only the left pane back to its top cannot disturb
+            // the Search pane beside it.
+            XCTAssertTrue(
+                revealDiaryTopControl(Identifier.calendar),
+                "The day header is not reachable beside Search.",
+            )
+        }
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            calendar.exists && calendar.isHittable
+        }, "The day did not stay on screen while Search was open beside it.")
+
+        // Changing day closes Add Food and shows that day's Nutrition.
+        let preNavigationState = try fixtureState()
+        XCTAssertTrue(tap(Identifier.previousDay), "Previous Day is not reachable.")
+        XCTAssertTrue(
+            try waitForSummaryAndCommit(
+                logged: 800, remaining: 1200, goal: 2000,
+                baselineCommits: XCTUnwrap(preNavigationState.logsGetCommits),
+            ),
+            "The historical day did not settle at 800 / 1200 / 2000.",
+        )
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            !self.app.descendants(matching: .any)["search.loggingContext"].firstMatch.exists
+                && self.app.descendants(matching: .any)["nutrition.details"].firstMatch.exists
+                && self.app.descendants(matching: .any)["nutrition.details"].firstMatch.isHittable
+        }, "Changing day did not close Add Food and restore Nutrition details.")
+
+        // A seeded historical row opens the editor in the right pane. A
+        // pane has nothing behind it, so Cancel is its only exit.
+        let rowID = "diary.log.hist-log-001"
+        guard scrollToElement(
+            rowID, marker: Identifier.calories, direction: .upward,
+        ) != nil else {
+            XCTFail("The historical row hist-log-001 is not reachable in landscape.")
+            return
+        }
+        app.descendants(matching: .any)[rowID].firstMatch.tap()
+
+        let amount = app.descendants(matching: .textField)["diary.editor.amount"].firstMatch
+        XCTAssertTrue(
+            amount.waitForExistence(timeout: Timeout.long),
+            "The log editor did not open in the right pane.",
+        )
+        if !calendar.isHittable {
+            XCTAssertTrue(
+                revealDiaryTopControl(Identifier.calendar),
+                "The day header is not reachable beside the editor.",
+            )
+        }
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            calendar.exists && calendar.isHittable && amount.exists && amount.isHittable
+        }, "The editor amount is not beside the day calendar.")
+        let cancel = app.buttons["diary.editor.cancel"].firstMatch
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            cancel.exists && cancel.isHittable
+        }, "The pane editor must offer its Cancel action.")
+        XCTAssertFalse(
+            app.buttons["diary.editor.back"].firstMatch.exists,
+            "The pane editor must not also offer a Back button.",
+        )
+        XCTAssertFalse(
+            app.navigationBars.buttons["BackButton"].firstMatch.exists,
+            "The pane editor must not offer the system Back button.",
+        )
+
+        // Keyboard-edit the amount (no long-press edit menu) and save.
+        let preSaveState = try fixtureState()
+        let putBaseline = try XCTUnwrap(preSaveState.logPutAttempts)
+        XCTAssertEqual(preSaveState.logCount, 8, "Unexpected fixture log baseline.")
+        let initialAmount = amount.value as? String ?? ""
+        XCTAssertEqual(
+            initialAmount, "100",
+            "The seeded row amount was not 100 before editing.",
+        )
+        amount.tap()
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: Timeout.normal),
+            "The amount field did not focus in the pane editor.",
+        )
+        // Place the cursor at the end, then clear by backspace and retype.
+        amount.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        for _ in 0 ..< initialAmount.count {
+            amount.typeText(XCUIKeyboardKey.delete.rawValue)
+        }
+        amount.typeText("200")
+        XCTAssertEqual(
+            amount.value as? String, "200",
+            "Keyboard-only amount edit failed. field=\(amount.frame) "
+                + "value=\(String(describing: amount.value)) initial=\(initialAmount)",
+        )
+        try tapFanoutButton("diary.editor.save")
+        XCTAssertTrue(
+            waitForSummary(logged: 900, remaining: 1100, goal: 2000),
+            "The saved row did not reconcile to 900 / 1100 / 2000.",
+        )
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            !self.app.descendants(matching: .textField)["diary.editor.amount"].firstMatch.exists
+                && self.app.descendants(matching: .any)["nutrition.details"].firstMatch.exists
+                && self.app.descendants(matching: .any)["nutrition.details"].firstMatch.isHittable
+        }, "Saving did not return to Nutrition details in the right pane.")
+        XCTAssertTrue(
+            waitForFixtureState(timeout: Timeout.long) {
+                $0.logPutAttempts == putBaseline + 1
+            },
+            "Saving the edited row did not issue exactly one log PUT.",
+        )
+        let afterSaveState = try fixtureState()
+        XCTAssertEqual(try XCTUnwrap(afterSaveState.logPutAttempts), putBaseline + 1)
+        guard let savedRow = afterSaveState.logs.first(where: { $0.id == "hist-log-001" }) else {
+            XCTFail("The edited row lost its original server ID.")
+            return
+        }
+        XCTAssertEqual(savedRow.amount, "200", "The PUT did not persist the new amount.")
+
+        // Reopen the editor, then rotate: portrait keeps it open as a
+        // full-width page with a Back button, landscape puts it back
+        // beside the day with Cancel instead.
+        guard scrollToElement(
+            rowID, marker: Identifier.calories, direction: .upward,
+        ) != nil else {
+            XCTFail("The edited row hist-log-001 is not reachable in landscape.")
+            return
+        }
+        app.descendants(matching: .any)[rowID].firstMatch.tap()
+        XCTAssertTrue(
+            amount.waitForExistence(timeout: Timeout.long),
+            "Reopening the edited row did not open the editor.",
+        )
+        XCTAssertEqual(
+            amount.value as? String, "200",
+            "The reopened editor lost the saved amount.",
+        )
+
+        XCTAssertTrue(rotateIPad(to: .portrait) { $0 < 1060 },
+                      "The iPad did not rotate to portrait. frame=\(app.frame)")
+        let systemBack = app.navigationBars.buttons["BackButton"].firstMatch
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            amount.exists && amount.isHittable && systemBack.exists && systemBack.isHittable
+        }, "In portrait the open editor must stay open with a Back button.")
+        XCTAssertFalse(
+            app.buttons["diary.editor.cancel"].firstMatch.exists,
+            "The portrait page editor must not offer the pane Cancel.",
+        )
+        XCTAssertFalse(
+            calendar.isHittable,
+            "In portrait the editor covers the day instead of sitting beside it.",
+        )
+
+        XCTAssertTrue(rotateIPad(to: .landscapeLeft) { $0 >= 1060 },
+                      "The iPad did not rotate back to landscape. frame=\(app.frame)")
+        if !calendar.isHittable {
+            XCTAssertTrue(
+                revealDiaryTopControl(Identifier.calendar),
+                "The day header is not reachable after rotating back.",
+            )
+        }
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            calendar.exists && calendar.isHittable
+                && amount.exists && amount.isHittable
+                && cancel.exists && cancel.isHittable
+        }, "Rotating back did not put the editor beside the day again.")
+        XCTAssertFalse(
+            app.buttons["diary.editor.back"].firstMatch.exists,
+            "The pane editor must not offer a Back button after rotating back.",
+        )
+        XCTAssertFalse(
+            systemBack.exists,
+            "The pane editor must not offer the system Back button after rotating back.",
+        )
+    }
+
     // MARK: - Fix-round diagnostics
 
     /// Keyboard-only amount edit (no long-press edit menu): settles whether

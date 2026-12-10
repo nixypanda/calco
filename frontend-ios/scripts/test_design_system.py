@@ -31,9 +31,11 @@ UI_TYPES_BY_FILE = {
     "MacroBar": ["MacroBarStyle"],
     "AdaptiveWidth": ["adaptiveContentWidth", "centeredContentWidth"],
     "Sidebar": ["SidebarSplit", "sidebarListStyle", "sidebarSelection"],
+    "TwoPane": ["TwoPane"],
 }
 
-SINGLE_HOST_EXCEPTIONS = {}
+# Temporary until Search adds the second TwoPane call site (Phase 4).
+SINGLE_HOST_EXCEPTIONS = {"TwoPane"}
 
 
 def swift_files(directory: str) -> list[str]:

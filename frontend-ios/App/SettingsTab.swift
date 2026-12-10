@@ -320,8 +320,7 @@ public extension SettingsTab {
         private let onSignOut: () -> Void
         private let connectedServer: URL?
         @SwiftUI.State private var isSignOutPresented = false
-        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+        @Environment(\.paneLayout) private var paneLayout
 
         public init(
             store: StoreOf<SettingsTab>,
@@ -334,7 +333,7 @@ public extension SettingsTab {
         }
 
         public var body: some View {
-            if horizontalSizeClass == .regular, !dynamicTypeSize.isAccessibilitySize {
+            if paneLayout != .stack {
                 split
             } else {
                 NavigationStack(path: $store.scope(state: \.path, action: \.path)) {

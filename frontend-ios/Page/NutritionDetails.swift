@@ -35,6 +35,9 @@ public struct NutritionDetails {
         public var phase: Phase
         public let sessionGeneration: UInt64
         public var expandedNutrientCodes: Set<String> = []
+        /// Last loaded report, kept across refreshes of the same day so the
+        /// screen does not flicker back to a spinner while reloading.
+        public var lastReport: NutritionDetailsReport?
 
         public var selectedDate: LocalDiaryDate {
             phase.requestDate
@@ -146,6 +149,9 @@ public struct NutritionDetails {
                     }
                 }
 
+                // A retained report belongs to the previous day; keeping it
+                // would show stale totals under the new date.
+                state.lastReport = nil
                 state.phase = .idle(requestDate: clamped)
                 state.expandedNutrientCodes = []
                 return .send(.load)
@@ -185,6 +191,7 @@ public struct NutritionDetails {
                 }
                 state.expandedNutrientCodes = []
                 state.phase = .loaded(report: report, requestDate: requestDate)
+                state.lastReport = report
                 return .none
 
             case let .reportFailed(requestDate, requestID, failure):
@@ -233,6 +240,7 @@ public struct NutritionDetails {
         // because reportFailed only handles a .loading phase, so a second
         // expiry cannot reach this helper.
         state.expandedNutrientCodes = []
+        state.lastReport = nil
         state.phase = .sessionExpired(requestDate: requestDate)
         return .send(.delegate(.sessionExpired(selectedDate: requestDate, generation: state.sessionGeneration)))
     }
@@ -278,7 +286,17 @@ public extension NutritionDetails {
         private var stateContent: some View {
             switch store.phase {
             case .idle, .loading:
-                loadingView
+                // Keep the previous report on screen during a same-day
+                // refresh instead of flashing the spinner.
+                if let lastReport = store.lastReport, lastReport.date == store.selectedDate {
+                    NutritionDetailsReportContent(
+                        report: lastReport,
+                        expandedCodes: store.expandedNutrientCodes,
+                        onToggle: { store.send(.toggleGuidance($0)) },
+                    )
+                } else {
+                    loadingView
+                }
             case let .loaded(report, _):
                 NutritionDetailsReportContent(
                     report: report,

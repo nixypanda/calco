@@ -544,6 +544,8 @@ public extension DiaryDay {
 
         private let onOpenSettings: (SettingsDestination) -> Void
         private let onOpenNutrition: (() -> Void)?
+        /// The row open beside the day in the two-pane layout, if any.
+        private let selectedLogID: String?
 
         private var valueTransition: Animation? {
             reduceMotion ? nil : .easeInOut(duration: 0.18)
@@ -590,10 +592,12 @@ public extension DiaryDay {
             store: StoreOf<DiaryDay>,
             onOpenSettings: @escaping (SettingsDestination) -> Void = { _ in },
             onOpenNutrition: (() -> Void)? = nil,
+            selectedLogID: String? = nil,
         ) {
             self.store = store
             self.onOpenSettings = onOpenSettings
             self.onOpenNutrition = onOpenNutrition
+            self.selectedLogID = selectedLogID
         }
 
         private var diary: DiaryEntries.State {
@@ -1915,6 +1919,9 @@ public extension DiaryDay {
             isHighlighted: Bool,
         ) -> some View {
             let isBusy = store.busyLogIDs.contains(log.id)
+            // Only the live page can be beside the open editor; previews
+            // must not show a selection for a day they are not showing.
+            let isSelected = page.mode == .live && selectedLogID == log.id
             return Button {
                 store.send(.diary(.openLogEditor(log.id)))
             } label: {
@@ -1940,6 +1947,13 @@ public extension DiaryDay {
                         .opacity(isHighlighted ? 0.2 : 0)
                         .padding(.horizontal, -6)
                 }
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color.accentColor.opacity(0.12))
+                            .padding(.horizontal, -6)
+                    }
+                }
                 .overlay {
                     if isHighlighted, differentiateWithoutColor {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -1960,6 +1974,7 @@ public extension DiaryDay {
             .accessibilityValue(
                 isHighlighted ? String(localized: "diary.log.justLogged") : "",
             )
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
 
         @ViewBuilder

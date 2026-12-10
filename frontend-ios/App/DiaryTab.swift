@@ -19,6 +19,14 @@ public struct DiaryTab {
         public var diary: DiaryDay.State
         public var path = StackState<Path.State>()
         @Presents public var sheet: WindowSheet.State?
+        /// The trailing pane is on screen. Set by the view; false in single-column layouts.
+        public var isContextPaneVisible = false
+        /// Nutrition for the selected day, shown when no other context is open.
+        public var contextNutrition: NutritionDetails.State?
+        /// The day the open context belongs to, to notice day changes.
+        var contextPaneDate: LocalDiaryDate?
+        /// The Diary read that `contextNutrition` reflects.
+        var contextFetchCount: Int?
         var pendingFoodLogFeedback: FoodLog?
 
         public init(
@@ -57,6 +65,8 @@ public struct DiaryTab {
         case applySavedGoal(targets: DiaryGoalTargets, effectiveDate: LocalDiaryDate)
         case applySavedPreferences(DiaryPrefs)
         case openSettingsTapped(SettingsDestination)
+        case contextPaneVisibilityChanged(Bool)
+        case contextNutrition(NutritionDetails.Action)
         case delegate(Delegate)
     }
 
@@ -80,10 +90,11 @@ public struct DiaryTab {
             if blocked != state.diary.rowMutationsBlocked {
                 state.diary.rowMutationsBlocked = blocked
             }
-            return effect
+            return .merge(effect, Self.syncContextPane(&state))
         }
         .forEach(\.path, action: \.path)
         .ifLet(\.$sheet, action: \.sheet)
+        .ifLet(\.contextNutrition, action: \.contextNutrition) { NutritionDetails() }
     }
 
     private func core(state: inout State, action: Action) -> Effect<Action> {
@@ -119,6 +130,11 @@ public struct DiaryTab {
 
         case let .diary(.delegate(.addFood(slot, date, _))):
             guard !expired, !Self.hasLeaveGuardedLogEditor(state) else { return .none }
+            // Beside the day there is one context slot, so a new context
+            // replaces the open one instead of stacking behind it.
+            if state.isContextPaneVisible {
+                state.path.removeAll()
+            }
             state.path.append(.addFood(FoodSearch.State(
                 date: date,
                 mealSlot: slot,
@@ -138,6 +154,11 @@ public struct DiaryTab {
             }
             guard let log = state.diary.diary.visibleDay?.logs.first(where: { $0.id == id }) else {
                 return .none
+            }
+            // Beside the day there is one context slot, so a new context
+            // replaces the open one instead of stacking behind it.
+            if state.isContextPaneVisible {
+                state.path.removeAll()
             }
             state.path.append(.logEditor(FoodLogEntry.State(
                 log: log,
@@ -176,6 +197,11 @@ public struct DiaryTab {
 
         case .openNutrition:
             guard !Self.hasLeaveGuardedLogEditor(state) else { return .none }
+            // Beside the day there is one context slot, so a new context
+            // replaces the open one instead of stacking behind it.
+            if state.isContextPaneVisible {
+                state.path.removeAll()
+            }
             state.path.append(.nutrition(NutritionDetails.State(
                 date: selected,
                 today: state.today,
@@ -377,8 +403,82 @@ public struct DiaryTab {
         case let .openSettingsTapped(destination):
             return .send(.delegate(.openSettings(destination)))
 
+        case let .contextPaneVisibilityChanged(visible):
+            state.isContextPaneVisible = visible
+            if !visible {
+                // Rotation keeps `path`; only the idle nutrition is dropped,
+                // so showing the pane again starts from the current day.
+                state.contextNutrition = nil
+                state.contextPaneDate = nil
+                state.contextFetchCount = nil
+            }
+            return .none
+
+        case .contextNutrition(.delegate(.sessionExpired)):
+            return .send(.delegate(.sessionExpired(selectedDate: selected)))
+
+        case .contextNutrition:
+            return .none
+
+        case let .diary(.deleteRow(id: rowID)):
+            Self.clearCleanLogEditor(forRowID: rowID, in: &state)
+            return .none
+
+        case let .diary(.moveRow(id: rowID, toSlot: _)):
+            Self.clearCleanLogEditor(forRowID: rowID, in: &state)
+            return .none
+
         case .diary, .path, .sheet, .delegate:
             return .none
+        }
+    }
+
+    /// Keeps the context pane's nutrition in step with the visible Diary day.
+    /// Runs after every action; while the pane is hidden it never creates or
+    /// refreshes nutrition state, so single-column behaviour is unchanged.
+    private static func syncContextPane(_ state: inout State) -> Effect<Action> {
+        guard state.isContextPaneVisible, !state.diary.diary.isSessionExpired else { return .none }
+        let selected = state.diary.selectedDate
+
+        if state.contextPaneDate != selected {
+            let isDayChange = state.contextPaneDate != nil
+            state.contextPaneDate = selected
+            // Add Food and a clean editor captured the previous day. Beside another
+            // day they would log to a date the user is no longer looking at.
+            if isDayChange, state.sheet == nil, !hasLeaveGuardedLogEditor(state) {
+                state.path.removeAll()
+            }
+        }
+
+        guard state.diary.canOpenNutrition else { return .none }
+        let date = min(selected, state.today)
+        let fetchCount = state.diary.diary.completedFetchCount
+
+        guard var nutrition = state.contextNutrition else {
+            state.contextNutrition = NutritionDetails.State(
+                date: date, today: state.today, sessionGeneration: state.sessionGeneration,
+            )
+            state.contextFetchCount = fetchCount
+            return .send(.contextNutrition(.load))
+        }
+        let isNewDate = nutrition.selectedDate != date
+        guard isNewDate || state.contextFetchCount != fetchCount else { return .none }
+        nutrition.today = state.today
+        state.contextNutrition = nutrition
+        state.contextFetchCount = fetchCount
+        return .send(.contextNutrition(isNewDate ? .selectDate(date) : .refresh))
+    }
+
+    /// Deleting or moving the row under a clean editor would leave the pane
+    /// editing a row that is gone or in another slot; a guarded editor stays.
+    private static func clearCleanLogEditor(forRowID rowID: String, in state: inout State) {
+        guard state.isContextPaneVisible else { return }
+        let editingRow = state.path.contains { element in
+            guard case let .logEditor(editor) = element else { return false }
+            return editor.logID == rowID && !editor.hasUnsavedChanges && !editor.isBusy
+        }
+        if editingRow {
+            state.path.removeAll()
         }
     }
 
@@ -432,29 +532,19 @@ extension DiaryTab.Path.Action: Sendable {}
 public extension DiaryTab {
     struct Content: View {
         @Bindable private var store: StoreOf<DiaryTab>
-        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-        @Environment(\.verticalSizeClass) private var verticalSizeClass
-        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+        @Environment(\.paneLayout) private var paneLayout
 
         public init(store: StoreOf<DiaryTab>) {
             self.store = store
         }
 
-        /// Landscape regular width only: portrait keeps the capped stack.
-        private var isLandscapeSplit: Bool {
-            // Accessibility sizes take the stacked layout by design: the
-            // split column cannot be relied on to stay reachable there.
-            horizontalSizeClass == .regular && verticalSizeClass == .compact
-                && !dynamicTypeSize.isAccessibilitySize
-        }
-
         public var body: some View {
             Group {
-                if isLandscapeSplit {
+                if paneLayout == .twoPane {
                     split
                 } else {
                     NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
-                        diaryRoot
+                        diaryRoot(opensNutrition: true, selectedLogID: nil)
                             .adaptiveContentWidth(720)
                     } destination: { pathStore in
                         destinationView(pathStore, contentWidth: 720, presentation: .page)
@@ -468,37 +558,58 @@ public extension DiaryTab {
             )
         }
 
-        private var diaryRoot: some View {
+        private func diaryRoot(opensNutrition: Bool, selectedLogID: String?) -> some View {
             DiaryDay.Content(
                 store: store.scope(state: \.diary, action: \.diary),
                 onOpenSettings: { store.send(.openSettingsTapped($0)) },
-                onOpenNutrition: { store.send(.openNutrition) },
+                // In the two-pane layout the trailing pane already shows
+                // nutrition, so the leading column needs no toolbar button.
+                onOpenNutrition: opensNutrition ? { store.send(.openNutrition) } : nil,
+                selectedLogID: selectedLogID,
             )
         }
 
-        /// Landscape: Diary column beside a context column. The detail stack
-        /// is bound to the same path state, so its top is `path.last` and
-        /// rotation into portrait restores the identical pushed context.
+        /// The row open in the log editor on top of the context stack.
+        private var editedLogID: String? {
+            guard let last = store.path.last,
+                  case let .logEditor(editor) = last
+            else { return nil }
+            return editor.logID
+        }
+
+        /// Landscape: Diary column beside a context column. Only the
+        /// trailing stack is path-bound, so rotation into portrait restores
+        /// the identical pushed context. TwoPane keeps opaque grouped
+        /// colours that a sidebar split would grey out.
         private var split: some View {
-            NavigationSplitView {
+            TwoPane(leadingWidth: 480) {
                 NavigationStack {
-                    diaryRoot
+                    diaryRoot(opensNutrition: false, selectedLogID: editedLogID)
                         .adaptiveContentWidth(720)
                 }
-            } detail: {
+            } trailing: {
                 NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
-                    ContentState(kind: .empty(
-                        title: String(localized: "tab.diary"),
-                        message: nil,
-                        systemImage: "book.closed",
-                        action: nil,
-                    ))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityIdentifier("diary.detail.empty")
-                    .background(Color(uiColor: .systemBackground))
+                    contextRoot
                 } destination: { pathStore in
                     destinationView(pathStore, contentWidth: 560, presentation: .pane)
                 }
+            }
+            .onAppear { store.send(.contextPaneVisibilityChanged(true)) }
+            .onDisappear { store.send(.contextPaneVisibilityChanged(false)) }
+        }
+
+        @ViewBuilder
+        private var contextRoot: some View {
+            if let nutritionStore = store.scope(state: \.contextNutrition, action: \.contextNutrition) {
+                NutritionDetails.Content(store: nutritionStore)
+                    .adaptiveContentWidth(560)
+            } else {
+                // No context is open yet and the idle nutrition has not been
+                // created, so show a loading placeholder filling the pane.
+                ContentState(kind: .loading(message: nil))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("diary.detail.empty")
+                    .background(Color(uiColor: .systemGroupedBackground))
             }
         }
 

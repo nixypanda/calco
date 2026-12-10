@@ -54,7 +54,8 @@
         "testDiaryEditorKeyboardAmountEditSavesOnce": 45.0,
         "testMealsSheetDirtyDiscardLeavesCloseEnabled": 60.0,
         "testSearchCatalogTapOpensLogSheetDirectlyOnIPad": 75.0,
-        "testLibraryAssistantDraftSurvivesLeavingOnIPad": null
+        "testLibraryAssistantDraftSurvivesLeavingOnIPad": null,
+        "testDiaryLandscapeShowsContextBesideDayOnIPad": null
       }
     },
     "ipados": {
@@ -103,7 +104,8 @@
         "testDiaryEditorKeyboardAmountEditSavesOnce": 45.0,
         "testMealsSheetDirtyDiscardLeavesCloseEnabled": 60.0,
         "testSearchCatalogTapOpensLogSheetDirectlyOnIPad": 75.0,
-        "testLibraryAssistantDraftSurvivesLeavingOnIPad": null
+        "testLibraryAssistantDraftSurvivesLeavingOnIPad": null,
+        "testDiaryLandscapeShowsContextBesideDayOnIPad": null
       }
     }
   }

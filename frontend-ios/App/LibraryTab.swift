@@ -96,8 +96,7 @@ public struct LibraryTab {
 public extension LibraryTab {
     struct Content: View {
         @Bindable private var store: StoreOf<LibraryTab>
-        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+        @Environment(\.paneLayout) private var paneLayout
 
         private var segmentBinding: Binding<LibrarySegment> {
             Binding(
@@ -111,7 +110,7 @@ public extension LibraryTab {
         }
 
         public var body: some View {
-            if horizontalSizeClass == .regular, !dynamicTypeSize.isAccessibilitySize {
+            if paneLayout != .stack {
                 split
             } else {
                 compact
