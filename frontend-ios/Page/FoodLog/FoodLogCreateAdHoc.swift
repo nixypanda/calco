@@ -936,11 +936,11 @@ public extension FoodLogCreateAdHoc {
         @Bindable public var store: StoreOf<FoodLogCreateAdHoc>
         @Environment(\.dismiss) private var dismiss
         @SwiftUI.State private var isDiscardPresented = false
-        private let isSheetRoot: Bool
+        private let presentation: EditorPresentation
 
-        public init(store: StoreOf<FoodLogCreateAdHoc>, isSheetRoot: Bool = false) {
+        public init(store: StoreOf<FoodLogCreateAdHoc>, presentation: EditorPresentation = .page) {
             self.store = store
-            self.isSheetRoot = isSheetRoot
+            self.presentation = presentation
         }
 
         public var body: some View {
@@ -1024,7 +1024,8 @@ public extension FoodLogCreateAdHoc {
                     }
                     .accessibilityIdentifier("library.adHoc.keyboard.done")
                 }
-                if isSheetRoot {
+                // Only a sheet root dismisses directly; pages discard via the store.
+                if presentation == .sheet {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(String(localized: "diary.common.cancel")) {
                             guard !store.isWriteDeliveryLocked else { return }
@@ -1051,7 +1052,7 @@ public extension FoodLogCreateAdHoc {
             .alert(String(localized: "diary.editor.discard.title"), isPresented: $isDiscardPresented) {
                 Button(String(localized: "diary.editor.discard.action"), role: .destructive) {
                     if !store.isWriteDeliveryLocked {
-                        if isSheetRoot {
+                        if presentation == .sheet {
                             dismiss()
                         } else {
                             store.send(.discardTapped)

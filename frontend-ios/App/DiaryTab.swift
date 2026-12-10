@@ -457,7 +457,7 @@ public extension DiaryTab {
                         diaryRoot
                             .adaptiveContentWidth(720)
                     } destination: { pathStore in
-                        destinationView(pathStore, contentWidth: 720, showsSplitCancel: false)
+                        destinationView(pathStore, contentWidth: 720, presentation: .page)
                     }
                 }
             }
@@ -497,7 +497,7 @@ public extension DiaryTab {
                     .accessibilityIdentifier("diary.detail.empty")
                     .background(Color(uiColor: .systemBackground))
                 } destination: { pathStore in
-                    destinationView(pathStore, contentWidth: 560, showsSplitCancel: true)
+                    destinationView(pathStore, contentWidth: 560, presentation: .pane)
                 }
             }
         }
@@ -506,7 +506,7 @@ public extension DiaryTab {
         private func destinationView(
             _ pathStore: StoreOf<Path>,
             contentWidth: CGFloat,
-            showsSplitCancel: Bool,
+            presentation: EditorPresentation,
         ) -> some View {
             switch pathStore.case {
             case let .addFood(searchStore):
@@ -525,7 +525,7 @@ public extension DiaryTab {
             case let .logEditor(editorStore):
                 FoodLogEntry.Content(
                     store: editorStore,
-                    showsSplitCancel: showsSplitCancel,
+                    presentation: presentation,
                 )
                 .adaptiveContentWidth(contentWidth)
             case let .nutrition(nutritionStore):

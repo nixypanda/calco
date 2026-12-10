@@ -966,6 +966,7 @@ private enum MealEditorViewField: Hashable {
 public extension MealForm {
     struct Content: View {
         @Bindable private var store: StoreOf<MealForm>
+        private let presentation: EditorPresentation
         @FocusState private var focusedField: MealEditorViewField?
         @SwiftUI.State private var confirmDiscard = false
         @SwiftUI.State private var selectingIngredient: Int?
@@ -987,8 +988,9 @@ public extension MealForm {
             .topBarLeading
         }
 
-        public init(store: StoreOf<MealForm>) {
+        public init(store: StoreOf<MealForm>, presentation: EditorPresentation = .page) {
             self.store = store
+            self.presentation = presentation
         }
 
         public var body: some View {
@@ -1008,7 +1010,8 @@ public extension MealForm {
             .navigationTitle(store.editorTitle)
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(
-                selectingIngredient == nil && (store.hasUnsavedChanges || store.isSaving),
+                selectingIngredient == nil
+                    && (presentation.usesCancel || store.hasUnsavedChanges || store.isSaving),
             )
             .navigationDestination(isPresented: ingredientPickerPresented) {
                 if let rowID = selectingIngredient {
@@ -1024,7 +1027,22 @@ public extension MealForm {
                         keyboardDoneButton
                     }
                 }
-                if selectingIngredient == nil, store.hasUnsavedChanges || store.isSaving {
+                // A pane has no parent to go back to, so Cancel reuses the
+                // guarded Back's identifier and close flow, always visible.
+                if selectingIngredient == nil, presentation.usesCancel {
+                    ToolbarItem(placement: backPlacement) {
+                        Button {
+                            requestClose()
+                        } label: {
+                            Text(String(localized: "meals.editor.cancel"))
+                        }
+                        .disabled(store.isSaving)
+                        .accessibilityIdentifier("meals.editor.back")
+                    }
+                }
+                if selectingIngredient == nil, !presentation.usesCancel,
+                   store.hasUnsavedChanges || store.isSaving
+                {
                     ToolbarItem(placement: backPlacement) {
                         Button {
                             requestClose()

@@ -742,4 +742,43 @@ final class CustomFoodCreateTests: XCTestCase {
         )))
         XCTAssertEqual(writes.value, 1)
     }
+
+    func testHasUnsavedWorkTracksAssistantAndDirtyReviewEditor() throws {
+        var state = try initialState(entry: .assistant(purpose: .customFood))
+        XCTAssertFalse(state.hasUnsavedWork, "A fresh assistant has nothing to lose.")
+
+        state.assistant?.assistant.composerText = "any brand?"
+        XCTAssertTrue(state.hasUnsavedWork, "Typed composer text is unsaved work.")
+
+        state.assistant?.assistant.composerText = ""
+        let conversation = try AssistantConversation(turns: [.init(role: .user, text: "any brand?")])
+        state.assistant?.assistant.request = .sending(
+            requestID: UUID(), conversation: conversation,
+            pendingUserMessageID: 0, pendingComposerText: "any brand?",
+        )
+        XCTAssertTrue(state.hasUnsavedWork, "A sending request is unsaved work.")
+
+        state.assistant?.assistant.request = .idle
+        let reviewed = try draft()
+        state.editor = FoodEditor.State(
+            mode: .create, accountID: accountID, generation: generation,
+            presentationID: state.presentationID, assistantDraft: reviewed,
+            isAssistantReview: true,
+        )
+        state.editor?.isDirty = true
+        XCTAssertTrue(state.hasUnsavedWork, "A dirty review editor is unsaved work.")
+    }
+
+    func testIsLeaveLockedWhileReviewEditorIsSaving() throws {
+        var state = try initialState(entry: .assistant(purpose: .customFood))
+        let reviewed = try draft()
+        state.editor = FoodEditor.State(
+            mode: .create, accountID: accountID, generation: generation,
+            presentationID: state.presentationID, assistantDraft: reviewed,
+            isAssistantReview: true,
+        )
+        XCTAssertFalse(state.isLeaveLocked)
+        state.editor?.isSaving = true
+        XCTAssertTrue(state.isLeaveLocked, "Never leave while a save is running.")
+    }
 }

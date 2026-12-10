@@ -465,11 +465,11 @@ public extension FoodLogEntry {
     struct Content: View {
         @Bindable private var store: StoreOf<FoodLogEntry>
         @FocusState private var focusedField: LogFormField?
-        private let showsSplitCancel: Bool
+        private let presentation: EditorPresentation
 
-        public init(store: StoreOf<FoodLogEntry>, showsSplitCancel: Bool = false) {
+        public init(store: StoreOf<FoodLogEntry>, presentation: EditorPresentation = .page) {
             self.store = store
-            self.showsSplitCancel = showsSplitCancel
+            self.presentation = presentation
         }
 
         public var body: some View {
@@ -497,11 +497,13 @@ public extension FoodLogEntry {
             }
             .navigationTitle(String(localized: "diary.editor.title"))
             .navigationBarTitleDisplayMode(.inline)
-            .navigationBarBackButtonHidden(store.isBusy || store.hasUnsavedChanges)
+            .navigationBarBackButtonHidden(
+                presentation.usesCancel || store.isBusy || store.hasUnsavedChanges,
+            )
             .toolbar {
-                // Split-detail presentation has no system Back at its root;
-                // Cancel sends the same backTapped flow (dirty confirms first).
-                if showsSplitCancel {
+                // Sheets and panes have no parent to go back to, so Cancel
+                // sends the same backTapped flow (dirty confirms first).
+                if presentation.usesCancel {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(String(localized: "diary.common.cancel")) {
                             store.send(.backTapped)
@@ -510,7 +512,7 @@ public extension FoodLogEntry {
                         .accessibilityIdentifier("diary.editor.cancel")
                     }
                 }
-                if store.hasUnsavedChanges, !store.isBusy, !showsSplitCancel {
+                if store.hasUnsavedChanges, !store.isBusy, !presentation.usesCancel {
                     ToolbarItem(placement: .navigationBarLeading) {
                         Button {
                             store.send(.backTapped)

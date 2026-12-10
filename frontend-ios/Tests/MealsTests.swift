@@ -1317,4 +1317,114 @@ final class MealsTests: XCTestCase {
         XCTAssertFalse(store.state.isDismissalLocked)
         await store.finish()
     }
+
+    func testSelectingSecondMealLeavesOnePathElement() async throws {
+        let first = makeMeal(id: "a", name: "Porridge")
+        let second = makeMeal(id: "b", name: "Soup")
+        var flowState = MealFlow.State(context: context)
+        flowState.list.phase = .loaded([first, second])
+        let store = TestStore(initialState: flowState) { MealFlow() } withDependencies: {
+            $0.mealsClient = makeListClient()
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off
+
+        await store.send(.list(.delegate(.openDetail(
+            mealID: "a", context: context.loggingContext(),
+            generation: generation, presentationID: presentationID,
+        ))))
+        XCTAssertEqual(store.state.path.count, 1)
+        let firstID = try XCTUnwrap(store.state.path.ids.first)
+
+        await store.send(.list(.delegate(.openDetail(
+            mealID: "b", context: context.loggingContext(),
+            generation: generation, presentationID: presentationID,
+        ))))
+        XCTAssertEqual(store.state.path.count, 1)
+        let secondID = try XCTUnwrap(store.state.path.ids.first)
+        XCTAssertNotEqual(secondID, firstID)
+        guard let detail = store.state.path[id: secondID, case: \.detail] else {
+            XCTFail("expected detail for second meal")
+            return
+        }
+        XCTAssertEqual(detail.mealID, "b")
+
+        // Reselecting the open meal is ignored and keeps the same element.
+        await store.send(.list(.delegate(.openDetail(
+            mealID: "b", context: context.loggingContext(),
+            generation: generation, presentationID: presentationID,
+        ))))
+        XCTAssertEqual(store.state.path.count, 1)
+        XCTAssertEqual(store.state.path.ids.first, secondID)
+        await store.finish()
+    }
+
+    func testMealEditSaveReplacesDetailBeneathWithNewElement() async throws {
+        let meal = makeMeal(id: "a", name: "Porridge")
+        let saved = makeMeal(id: "a", name: "Porridge Edited")
+        var flowState = MealFlow.State(context: context)
+        flowState.list.phase = .loaded([meal])
+        flowState.path.append(.detail(MealShow.State(context: context, mealID: "a")))
+        flowState.path.append(.editor(MealForm.State(context: context, mode: .edit(id: "a"))))
+        let detailIDBefore = try XCTUnwrap(flowState.path.ids.first)
+        let editorIDBefore = try XCTUnwrap(flowState.path.ids.last)
+        let store = TestStore(initialState: flowState) { MealFlow() } withDependencies: {
+            $0.mealsClient = makeListClient(list: { _ in [saved] })
+            $0.uuid = .incrementing
+        }
+        store.exhaustivity = .off
+
+        await store.send(.path(.element(
+            id: editorIDBefore,
+            action: .editor(.delegate(.saved(
+                saved, generation: generation, presentationID: presentationID,
+            ))),
+        )))
+        XCTAssertEqual(store.state.path.count, 1)
+        let newID = try XCTUnwrap(store.state.path.ids.first)
+        XCTAssertNotEqual(newID, detailIDBefore)
+        XCTAssertNotEqual(newID, editorIDBefore)
+        guard let detail = store.state.path[id: newID, case: \.detail] else {
+            XCTFail("expected a replacement detail after edit save")
+            return
+        }
+        XCTAssertEqual(detail.mealID, "a")
+        XCTAssertFalse(store.state.hasDirtyEditor)
+        await store.finish()
+    }
+
+    func testDeletingDetailBlocksReplacement() async throws {
+        let first = makeMeal(id: "a", name: "Porridge")
+        let second = makeMeal(id: "b", name: "Soup")
+        var deleting = MealShow.State(context: context, mealID: "a")
+        deleting.deleteState = .deleting
+        var flowState = MealFlow.State(context: context)
+        flowState.list.phase = .loaded([first, second])
+        flowState.path.append(.detail(deleting))
+        let detailID = try XCTUnwrap(flowState.path.ids.first)
+        let store = TestStore(initialState: flowState) { MealFlow() } withDependencies: {
+            $0.mealsClient = makeListClient()
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.list(.delegate(.openDetail(
+            mealID: "b", context: context.loggingContext(),
+            generation: generation, presentationID: presentationID,
+        ))))
+        XCTAssertEqual(store.state.path.count, 1)
+        XCTAssertEqual(store.state.path.ids.first, detailID)
+        guard let detail = store.state.path[id: detailID, case: \.detail] else {
+            XCTFail("expected the deleting detail to remain")
+            return
+        }
+        XCTAssertEqual(detail.mealID, "a")
+
+        await store.send(.list(.delegate(.openEditor(
+            id: "b", name: second.name, context: context.loggingContext(),
+            generation: generation, presentationID: presentationID,
+        ))))
+        XCTAssertEqual(store.state.path.count, 1)
+        XCTAssertEqual(store.state.path.ids.first, detailID)
+        await store.finish()
+    }
 }

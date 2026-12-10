@@ -110,10 +110,15 @@ public struct MealFlow {
 
             case let .list(.delegate(.openDetail(mealID, _, generation, presentationID))):
                 guard Self.isAuthorized(state, generation: generation, presentationID: presentationID),
-                      !Self.hasLeaveGuardedEditor(state)
+                      !Self.hasLeaveGuardedEditor(state),
+                      !Self.hasWriteInFlightInPath(state),
+                      !Self.isExactlyDetail(state, mealID: mealID)
                 else {
                     return .none
                 }
+                // Clearing first keeps one element in the split instead of
+                // building a hidden stack behind each tap (F14).
+                state.path.removeAll()
                 state.path.append(.detail(MealShow.State(
                     context: state.context,
                     mealID: mealID,
@@ -122,11 +127,13 @@ public struct MealFlow {
 
             case let .list(.delegate(.openEditor(id, _, _, generation, presentationID))):
                 guard Self.isAuthorized(state, generation: generation, presentationID: presentationID),
-                      !Self.hasLeaveGuardedEditor(state)
+                      !Self.hasLeaveGuardedEditor(state),
+                      !Self.hasWriteInFlightInPath(state)
                 else {
                     return .none
                 }
                 let mode: MealEditorMode = id.isEmpty ? .create : .edit(id: id)
+                state.path.removeAll()
                 state.path.append(.editor(MealForm.State(
                     context: state.context,
                     mode: mode,
@@ -227,6 +234,20 @@ public struct MealFlow {
                 }
                 state.hasDirtyEditor = false
                 if wasEditing {
+                    // A new element, not an assignment into the old detail,
+                    // is what makes it reload with the saved values (F13).
+                    if let last = state.path.last {
+                        switch last {
+                        case .detail:
+                            state.path.removeLast()
+                            state.path.append(.detail(MealShow.State(
+                                context: state.context,
+                                mealID: meal.id,
+                            )))
+                        case .editor:
+                            break
+                        }
+                    }
                     return .send(.list(.refresh))
                 }
                 state.path.append(.detail(MealShow.State(
@@ -287,6 +308,24 @@ public struct MealFlow {
             guard case let .editor(editor) = element else { return false }
             return editor.hasUnsavedChanges || editor.isSaving
         }
+    }
+
+    /// `hasLeaveGuardedEditor` does not cover a deleting/logging detail, so
+    /// path writes must block replacement separately.
+    private static func hasWriteInFlightInPath(_ state: State) -> Bool {
+        state.path.contains { element in
+            switch element {
+            case let .detail(detail): detail.isWriteInFlight
+            case let .editor(editor): editor.isWriteInFlight
+            }
+        }
+    }
+
+    private static func isExactlyDetail(_ state: State, mealID: String) -> Bool {
+        guard state.path.count == 1, let first = state.path.first,
+              case let .detail(detail) = first
+        else { return false }
+        return detail.mealID == mealID
     }
 
     private static func isAuthorized(_ state: State, generation: UInt64, presentationID: UUID) -> Bool {
@@ -351,7 +390,7 @@ public extension MealFlow {
                     .accessibilityIdentifier("library.meals.detail.empty")
                     .background(Color(uiColor: .systemGroupedBackground))
                 } destination: { pathStore in
-                    destinationView(pathStore, contentWidth: 560, hidesBackForSoleDetail: true)
+                    destinationView(pathStore, contentWidth: 560, isPane: true)
                 }
             }
         }
@@ -400,18 +439,16 @@ public extension MealFlow {
         private func destinationView(
             _ pathStore: StoreOf<MealsPath>,
             contentWidth: CGFloat = 560,
-            hidesBackForSoleDetail: Bool = false,
+            isPane: Bool = false,
         ) -> some View {
             switch pathStore.case {
             case let .detail(detailStore):
-                // In the split, a sole detail element sits directly on the
-                // placeholder root; a back chevron to that placeholder is
-                // redundant. Pushed detail (editor above it) keeps Back.
+                // In a pane there is nothing meaningful to go back to, so
+                // Back is hidden for any detail there.
                 MealShow.Content(store: detailStore)
                     .adaptiveContentWidth(contentWidth)
                     .navigationBarBackButtonHidden(
-                        detailStore.isWriteInFlight
-                            || (hidesBackForSoleDetail && store.path.count == 1),
+                        detailStore.isWriteInFlight || isPane,
                     )
             case let .editor(editorStore):
                 // MealForm.Content already hides the system Back and shows
@@ -421,7 +458,7 @@ public extension MealFlow {
                 // OVERRODE that when dirty-but-not-saving, so BOTH the system
                 // chevron and the editor's custom chevron appeared. Leave the
                 // editor's own guard as the single authority.
-                MealForm.Content(store: editorStore)
+                MealForm.Content(store: editorStore, presentation: isPane ? .pane : .page)
                     .adaptiveContentWidth(contentWidth)
             }
         }

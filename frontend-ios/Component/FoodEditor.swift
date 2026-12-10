@@ -515,13 +515,11 @@ public extension FoodEditor {
     struct Content: View {
         @Bindable public var store: StoreOf<FoodEditor>
         @SwiftUI.State private var isDiscardPresented = false
-        private let isSheetRoot: Bool
-        private let showsSplitCancel: Bool
+        private let presentation: EditorPresentation
 
-        public init(store: StoreOf<FoodEditor>, isSheetRoot: Bool = false, showsSplitCancel: Bool = false) {
+        public init(store: StoreOf<FoodEditor>, presentation: EditorPresentation = .page) {
             self.store = store
-            self.isSheetRoot = isSheetRoot
-            self.showsSplitCancel = showsSplitCancel
+            self.presentation = presentation
         }
 
         public var body: some View {
@@ -541,24 +539,18 @@ public extension FoodEditor {
             }
             .navigationTitle(Text(LocalizedStringKey(store.titleKey)))
             .navigationBarTitleDisplayMode(.inline)
-            .navigationBarBackButtonHidden(store.isLeaveGuarded)
+            .navigationBarBackButtonHidden(presentation.usesCancel || store.isLeaveGuarded)
             .toolbar {
-                // Split-detail presentation has no system Back at its root;
-                // Cancel reuses the same dirty-discard flow as Back.
-                if showsSplitCancel, !isSheetRoot {
+                // Sheets and panes have no parent to go back to, so Cancel
+                // reuses the same dirty-discard flow as the guarded Back.
+                if presentation.usesCancel {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(String(localized: "diary.common.cancel")) { requestClose() }
                             .disabled(store.isSaving || store.savedFoodID != nil)
                             .accessibilityIdentifier("library.editor.cancel")
                     }
                 }
-                if isSheetRoot {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "diary.common.cancel")) { requestClose() }
-                            .disabled(store.isSaving || store.savedFoodID != nil)
-                            .accessibilityIdentifier("library.editor.cancel")
-                    }
-                } else if store.isLeaveGuarded, !showsSplitCancel {
+                if !presentation.usesCancel, store.isLeaveGuarded {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { requestClose() } label: {
                             Label(String(localized: "library.common.back"), systemImage: "chevron.left")

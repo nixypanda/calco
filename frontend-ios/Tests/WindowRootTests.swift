@@ -479,6 +479,7 @@ final class WindowRootTests: XCTestCase {
             return true
         } assert: {
             $0.libraryTab.today = nextDay
+            $0.libraryTab.library.today = nextDay
         }
         await store.receive {
             guard case .diaryTab(.diary(.diary(.foregroundRefresh(newToday: nextDay)))) = $0 else {

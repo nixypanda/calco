@@ -33,6 +33,21 @@ public struct CustomFoodCreate {
             return adHoc.isWriteDeliveryLocked || (entry == .adHocLog && adHoc.hasUnsavedChanges)
         }
 
+        /// A write is running or its result is being delivered: never leave.
+        var isLeaveLocked: Bool {
+            editor?.isSaving == true || editor?.savedFoodID != nil
+                || adHoc?.isWriteDeliveryLocked == true
+        }
+
+        /// Leaving would lose typed or generated work.
+        var hasUnsavedWork: Bool {
+            if editor?.hasUnsavedChanges == true || adHoc?.hasUnsavedChanges == true {
+                return true
+            }
+            guard let assistant = assistant?.assistant else { return false }
+            return assistant.canStartOver || assistant.isSending
+        }
+
         public init(
             entry: FoodCreationEntry,
             accountID: String,
@@ -244,33 +259,48 @@ public struct CustomFoodCreate {
 public extension CustomFoodCreate {
     struct Content: View {
         @Bindable public var store: StoreOf<CustomFoodCreate>
+        public var presentation: EditorPresentation = .sheet
         public var body: some View {
             Group {
-                switch store.entry {
-                case .assistant:
-                    if let hostStore = store.scope(state: \.assistant, action: \.assistant) {
-                        AssistantCreationPage(
-                            store: hostStore.scope(state: \.assistant, action: \.assistant),
-                            onDiscard: { store.send(.delegate(.finished(
-                                generation: store.sessionGeneration,
-                                presentationID: store.presentationID,
-                            ))) },
-                        )
-                    }
-                case .adHocLog:
-                    if let adHocStore = store.scope(state: \.adHoc, action: \.adHoc) {
-                        FoodLogCreateAdHoc.Content(store: adHocStore, isSheetRoot: true)
-                    }
-                case .editor:
-                    if let editorStore = store.scope(state: \.editor, action: \.editor) {
-                        FoodEditor.Content(store: editorStore, isSheetRoot: true)
+                // Outside a sheet the review replaces the assistant in place: a
+                // pushed destination would be orphaned when `.finished`
+                // replaces this path element with the saved food's detail.
+                // Only sheets push it, because `.finished` dismisses the sheet.
+                if presentation != .sheet, store.isReviewPresented {
+                    reviewPage
+                } else {
+                    switch store.entry {
+                    case .assistant:
+                        if let hostStore = store.scope(state: \.assistant, action: \.assistant) {
+                            AssistantCreationPage(
+                                store: hostStore.scope(state: \.assistant, action: \.assistant),
+                                presentation: presentation,
+                                onDiscard: { store.send(.delegate(.finished(
+                                    generation: store.sessionGeneration,
+                                    presentationID: store.presentationID,
+                                ))) },
+                            )
+                        }
+                    case .adHocLog:
+                        if let adHocStore = store.scope(state: \.adHoc, action: \.adHoc) {
+                            FoodLogCreateAdHoc.Content(store: adHocStore, presentation: presentation)
+                        }
+                    case .editor:
+                        if let editorStore = store.scope(state: \.editor, action: \.editor) {
+                            FoodEditor.Content(store: editorStore, presentation: presentation)
+                                .adaptiveContentWidth(560)
+                        }
                     }
                 }
             }
             .navigationDestination(
                 isPresented: Binding(
-                    get: { store.isReviewPresented },
-                    set: { store.send(.reviewPresentedChanged($0)) },
+                    get: { presentation == .sheet && store.isReviewPresented },
+                    set: { presented in
+                        if presentation == .sheet {
+                            store.send(.reviewPresentedChanged(presented))
+                        }
+                    },
                 ),
             ) {
                 reviewPage
@@ -280,9 +310,11 @@ public extension CustomFoodCreate {
         @ViewBuilder
         private var reviewPage: some View {
             if let editorStore = store.scope(state: \.editor, action: \.editor) {
-                FoodEditor.Content(store: editorStore)
+                FoodEditor.Content(store: editorStore, presentation: .page)
+                    .adaptiveContentWidth(560)
             } else if let adHocStore = store.scope(state: \.adHoc, action: \.adHoc) {
-                FoodLogCreateAdHoc.Content(store: adHocStore)
+                FoodLogCreateAdHoc.Content(store: adHocStore, presentation: .page)
+                    .adaptiveContentWidth(560)
             }
         }
     }
@@ -290,16 +322,29 @@ public extension CustomFoodCreate {
 
 private struct AssistantCreationPage: View {
     let store: StoreOf<FoodAssistant>
+    let presentation: EditorPresentation
     let onDiscard: () -> Void
-    @Environment(\.dismiss) private var dismiss
     @State private var confirmingBack = false
 
     var body: some View {
         FoodAssistant.Content(store: store)
             .onAppear { store.send(.resumeDraftReview) }
-            .navigationBarBackButtonHidden(store.canStartOver || store.isSending)
+            .navigationBarBackButtonHidden(
+                presentation.usesCancel || store.canStartOver || store.isSending,
+            )
             .toolbar {
-                if store.canStartOver || store.isSending {
+                if presentation.usesCancel {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(String(localized: "diary.common.cancel")) {
+                            if store.canStartOver || store.isSending {
+                                confirmingBack = true
+                            } else {
+                                onDiscard()
+                            }
+                        }
+                        .accessibilityIdentifier("assistant.close")
+                    }
+                } else if store.canStartOver || store.isSending {
                     ToolbarItem(placement: .cancellationAction) {
                         Button {
                             confirmingBack = true
@@ -313,10 +358,10 @@ private struct AssistantCreationPage: View {
                     }
                 }
             }
+            // The host removes this screen on .finished; dismissing here too would pop twice.
             .alert(String(localized: "diary.editor.discard.title"), isPresented: $confirmingBack) {
                 Button(String(localized: "diary.editor.discard.action"), role: .destructive) {
                     onDiscard()
-                    dismiss()
                 }
                 Button(String(localized: "diary.common.cancel"), role: .cancel) {}
             } message: {

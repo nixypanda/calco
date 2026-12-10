@@ -11,7 +11,6 @@ public struct LibraryTab {
         public var segment: LibrarySegment = .foods
         public var library: Library.State
         public var meals: MealFlow.State
-        @Presents public var sheet: WindowSheet.State?
 
         public init(
             sessionGeneration: UInt64,
@@ -44,7 +43,6 @@ public struct LibraryTab {
     public enum Action: Sendable {
         case library(Library.Action)
         case meals(MealFlow.Action)
-        case sheet(PresentationAction<WindowSheet.Action>)
         case segmentChanged(LibrarySegment)
         case todayChanged(LocalDiaryDate)
         case delegate(Delegate)
@@ -63,35 +61,10 @@ public struct LibraryTab {
             MealFlow()
         }
         Reduce(core)
-            .ifLet(\.$sheet, action: \.sheet)
     }
 
     private func core(state: inout State, action: Action) -> Effect<Action> {
         switch action {
-        case let .library(.delegate(.openEditor(mode, date, slot, generation, presentationID))):
-            guard mode.isCreate, generation == state.sessionGeneration else { return .none }
-            state.sheet = .foodCreation(CustomFoodCreate.State(
-                entry: .editor,
-                accountID: state.accountID,
-                generation: generation,
-                today: state.today,
-                logContext: LibraryLogContext(date: date, mealSlot: slot),
-                presentationID: presentationID,
-                editorMode: mode,
-            ))
-            return .none
-
-        case let .library(.delegate(.openCreation(entry, date, slot, generation, presentationID))):
-            state.sheet = .foodCreation(CustomFoodCreate.State(
-                entry: entry,
-                accountID: state.accountID,
-                generation: generation,
-                today: state.today,
-                logContext: LibraryLogContext(date: date, mealSlot: slot),
-                presentationID: presentationID,
-            ))
-            return .none
-
         case .library(.delegate(.sessionExpired)):
             return .send(.delegate(.sessionExpired))
 
@@ -111,28 +84,10 @@ public struct LibraryTab {
 
         case let .todayChanged(today):
             state.today = today
+            state.library.today = today
             return .none
 
-        case let .sheet(.presented(.foodCreation(action))):
-            switch action {
-            case let .delegate(.foodSaved(id, _, _)):
-                return .send(.library(.foodSaved(id: id)))
-            case .delegate(.finished):
-                state.sheet = nil
-            case let .delegate(.logged(event)):
-                return .send(.delegate(.diaryMutated(DiaryMutationDelivery(
-                    generation: state.sessionGeneration,
-                    drafts: event.drafts,
-                    logs: event.logs,
-                ))))
-            case .delegate(.sessionExpired):
-                return .send(.delegate(.sessionExpired))
-            default:
-                break
-            }
-            return .none
-
-        case .sheet, .library, .meals, .delegate:
+        case .library, .meals, .delegate:
             return .none
         }
     }
@@ -156,16 +111,10 @@ public extension LibraryTab {
         }
 
         public var body: some View {
-            Group {
-                if horizontalSizeClass == .regular, !dynamicTypeSize.isAccessibilitySize {
-                    split
-                } else {
-                    compact
-                        .onAppear { store.send(.library(.editorSaveReturnsToDetailChanged(false))) }
-                }
-            }
-            .sheet(item: $store.scope(state: \.sheet, action: \.sheet)) {
-                WindowSheet.Content(store: $0)
+            if horizontalSizeClass == .regular, !dynamicTypeSize.isAccessibilitySize {
+                split
+            } else {
+                compact
             }
         }
 
@@ -173,13 +122,15 @@ public extension LibraryTab {
         private var compact: some View {
             switch store.segment {
             case .foods:
-                NavigationStack {
+                NavigationStack(path: $store.scope(state: \.library.path, action: \.library.path)) {
                     Library.Content(store: store.scope(state: \.library, action: \.library))
                         .toolbar {
                             ToolbarItem(placement: .principal) {
                                 LibrarySegmentPicker(selection: segmentBinding)
                             }
                         }
+                } destination: { pathStore in
+                    foodDestination(pathStore, isPane: false)
                 }
             case .meals:
                 MealFlow.Content(
@@ -204,9 +155,8 @@ public extension LibraryTab {
                 NavigationStack {
                     Library.Content(
                         store: store.scope(state: \.library, action: \.library),
-                        hidesNavigationDestinations: true,
                         isSidebar: true,
-                        selectedID: store.library.detail?.foodID,
+                        selectedID: store.library.selectedFoodID,
                     )
                     .toolbar {
                         ToolbarItem(placement: .principal) {
@@ -215,35 +165,38 @@ public extension LibraryTab {
                     }
                 }
             } detail: {
-                NavigationStack {
-                    foodsDetail
+                NavigationStack(path: $store.scope(state: \.library.path, action: \.library.path)) {
+                    ContentState(kind: .empty(
+                        title: String(localized: "library.detail.empty.title"),
+                        message: String(localized: "library.detail.empty.message"),
+                        systemImage: "books.vertical",
+                        action: nil,
+                    ))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("library.detail.empty")
+                    .background(Color(uiColor: .systemGroupedBackground))
+                } destination: { pathStore in
+                    foodDestination(pathStore, isPane: true)
                 }
-                .onAppear { store.send(.library(.editorSaveReturnsToDetailChanged(true))) }
             }
         }
 
         @ViewBuilder
-        private var foodsDetail: some View {
-            if let editorStore = store.scope(state: \.library, action: \.library)
-                .scope(state: \.editor, action: \.editor)
-            {
-                FoodEditor.Content(store: editorStore, showsSplitCancel: true)
+        private func foodDestination(
+            _ pathStore: StoreOf<LibraryPath>,
+            isPane: Bool,
+        ) -> some View {
+            switch pathStore.case {
+            case let .detail(child):
+                CustomFoodShow.Content(store: child)
                     .adaptiveContentWidth(560)
-            } else if let detailStore = store.scope(state: \.library, action: \.library)
-                .scope(state: \.detail, action: \.detail)
-            {
-                CustomFoodShow.Content(store: detailStore)
+                    // In a pane the only thing behind a lone detail is the empty state.
+                    .navigationBarBackButtonHidden(child.isDeleting || isPane)
+            case let .editor(child):
+                FoodEditor.Content(store: child, presentation: isPane ? .pane : .page)
                     .adaptiveContentWidth(560)
-            } else {
-                ContentState(kind: .empty(
-                    title: String(localized: "library.detail.empty.title"),
-                    message: String(localized: "library.detail.empty.message"),
-                    systemImage: "books.vertical",
-                    action: nil,
-                ))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityIdentifier("library.detail.empty")
-                .background(Color(uiColor: .systemGroupedBackground))
+            case let .creation(child):
+                CustomFoodCreate.Content(store: child, presentation: isPane ? .pane : .page)
             }
         }
 

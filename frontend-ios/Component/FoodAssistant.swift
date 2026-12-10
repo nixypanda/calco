@@ -145,7 +145,6 @@ public struct FoodAssistant {
         case requestStartOver
         case cancelStartOver
         case confirmStartOver
-        case shutdown
         case resetForSessionChange
         case delegate(Delegate)
     }
@@ -509,46 +508,6 @@ public struct FoodAssistant {
 
             return cancelRequest ? .cancel(id: CancelID.request) : .none
 
-        case .shutdown:
-            state.startOverConfirmation = nil
-
-            var cancelRequest = false
-            if case let .sending(
-                _,
-                _,
-                pendingUserMessageID,
-                pendingComposerText,
-            ) = state.request {
-                Self.restorePendingUserTurn(
-                    state: &state,
-                    pendingUserMessageID: pendingUserMessageID,
-                    pendingComposerText: pendingComposerText,
-                )
-                state.request = .idle
-                cancelRequest = true
-            }
-
-            var cancelStatus = false
-            if case .loading = state.status {
-                state.status = .idle
-                cancelStatus = true
-            }
-
-            var effects: [Effect<Action>] = []
-            if cancelRequest {
-                effects.append(.cancel(id: CancelID.request))
-            }
-            if cancelStatus {
-                effects.append(.cancel(id: CancelID.status))
-            }
-            if effects.isEmpty {
-                return .none
-            }
-            if effects.count == 1 {
-                return effects[0]
-            }
-            return .merge(effects[0], effects[1])
-
         case .resetForSessionChange:
             state.startOverConfirmation = nil
 
@@ -757,10 +716,11 @@ public extension FoodAssistant {
             }
             .navigationTitle(String(localized: "assistant.title"))
             .task {
+                // Returning to the page must not hide an open conversation.
+                if case .enabled = store.status {
+                    return
+                }
                 store.send(.loadStatus)
-            }
-            .onDisappear {
-                store.send(.shutdown)
             }
             .confirmationDialog(
                 String(localized: "assistant.startOver.confirm"),
