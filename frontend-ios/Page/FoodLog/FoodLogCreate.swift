@@ -628,9 +628,12 @@ public extension FoodLogCreate {
         @Bindable public var store: StoreOf<FoodLogCreate>
         @Environment(\.dismiss) private var dismiss
         @FocusState private var focusedField: LogFormField?
+        /// Set when hosted in a pane rather than a sheet, where `dismiss` is a no-op.
+        private let onCancel: (() -> Void)?
 
-        public init(store: StoreOf<FoodLogCreate>) {
+        public init(store: StoreOf<FoodLogCreate>, onCancel: (() -> Void)? = nil) {
             self.store = store
+            self.onCancel = onCancel
         }
 
         public var body: some View {
@@ -657,14 +660,21 @@ public extension FoodLogCreate {
                         loadedContent
                     }
                 }
+                .adaptiveContentWidth(560)
                 .scrollDismissesKeyboard(.interactively)
                 .navigationTitle(String(localized: "foodDetail.log.section"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "foodLog.cancel")) { dismiss() }
-                            .disabled(store.isBusy)
-                            .accessibilityIdentifier("foodLog.cancel")
+                        Button(String(localized: "foodLog.cancel")) {
+                            if let onCancel {
+                                onCancel()
+                            } else {
+                                dismiss()
+                            }
+                        }
+                        .disabled(store.isBusy)
+                        .accessibilityIdentifier("foodLog.cancel")
                     }
                     if focusedField != nil {
                         ToolbarItemGroup(placement: .keyboard) {

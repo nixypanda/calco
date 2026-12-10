@@ -55,7 +55,8 @@
         "testMealsSheetDirtyDiscardLeavesCloseEnabled": 60.0,
         "testSearchCatalogTapOpensLogSheetDirectlyOnIPad": 75.0,
         "testLibraryAssistantDraftSurvivesLeavingOnIPad": null,
-        "testDiaryLandscapeShowsContextBesideDayOnIPad": null
+        "testDiaryLandscapeShowsContextBesideDayOnIPad": null,
+        "testSearchLandscapeLogsBesideResultsOnIPad": null
       }
     },
     "ipados": {
@@ -105,7 +106,8 @@
         "testMealsSheetDirtyDiscardLeavesCloseEnabled": 60.0,
         "testSearchCatalogTapOpensLogSheetDirectlyOnIPad": 75.0,
         "testLibraryAssistantDraftSurvivesLeavingOnIPad": null,
-        "testDiaryLandscapeShowsContextBesideDayOnIPad": null
+        "testDiaryLandscapeShowsContextBesideDayOnIPad": null,
+        "testSearchLandscapeLogsBesideResultsOnIPad": null
       }
     }
   }

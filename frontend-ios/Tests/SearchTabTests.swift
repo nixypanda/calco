@@ -52,7 +52,7 @@ final class SearchTabTests: XCTestCase {
         )
     }
 
-    func testFoodLogSuccessClosesSheetPreservesSearchRefreshesRecentsAndClearsPendingFeedback() async {
+    func testFoodLogSuccessClosesSheetPreservesSearchRefreshesRecentsAndOpensNextSelectionImmediately() async {
         let result = FoodSearchResult(id: "food-1", name: "Oats")
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
         search.catalog.phase = .loaded(
@@ -122,7 +122,6 @@ final class SearchTabTests: XCTestCase {
             submission: submission,
         )))))) {
             $0.sheet = nil
-            $0.pendingFoodLogFeedback = log
         }
         await store.receive { action in
             guard case let .delegate(.diaryMutated(delivery)) = action else { return false }
@@ -161,11 +160,7 @@ final class SearchTabTests: XCTestCase {
         XCTAssertEqual(store.state.search.catalog.results, [result])
         XCTAssertNil(store.state.sheet)
 
-        await store.send(.sheetDidDismiss) {
-            $0.pendingFoodLogFeedback = nil
-        }
-
-        // The cleared pending feedback must not block the next sheet.
+        // A new selection opens immediately after the log, with no dismissal step.
         await store.send(.search(.delegate(.selectedFood(
             id: "food-1",
             date: date,
@@ -250,7 +245,6 @@ final class SearchTabTests: XCTestCase {
             generation: 6,
             submission: staleSubmission,
         ))))))
-        XCTAssertNil(store.state.pendingFoodLogFeedback)
         XCTAssertEqual(store.state.sheet, .foodLog(FoodLogCreate.State(
             foodID: "food-current",
             date: date,
@@ -259,6 +253,167 @@ final class SearchTabTests: XCTestCase {
             accountID: "acct-1",
             presentationID: UUID(1),
         )))
+        await store.finish()
+    }
+
+    func testSelectingSecondFoodReplacesOpenLogFormWithNewPresentationID() async {
+        let store = makeStore()
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-1",
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
+            lookupNote: nil,
+        )))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(0),
+            ))
+        }
+        await store.send(.sheet(.presented(.foodLog(.amountChanged("50"))))) {
+            var edited = FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(0),
+            )
+            edited.amount = "50"
+            edited.quantityWasEdited = true
+            edited.formWasEdited = true
+            $0.sheet = .foodLog(edited)
+        }
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-2",
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
+            lookupNote: nil,
+        )))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-2",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(1),
+            ))
+        }
+        await store.send(.sheet(.dismiss)) { $0.sheet = nil }
+        await store.finish()
+    }
+
+    func testSelectingFoodWhileLogFormIsBusyDoesNothing() async {
+        var busyLog = FoodLogCreate.State(
+            foodID: "food-1",
+            date: date,
+            slot: .dinner,
+            generation: 7,
+            accountID: "acct-1",
+            presentationID: UUID(0),
+        )
+        busyLog.submit = .submitting
+        var state = SearchTab.State(
+            sessionGeneration: 7,
+            accountID: "acct-1",
+            today: today,
+            search: FoodSearch.State(date: date, mealSlot: .dinner, generation: 7),
+        )
+        state.sheet = .foodLog(busyLog)
+        let store = TestStore(initialState: state) {
+            SearchTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-2",
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
+            lookupNote: nil,
+        ))))
+        XCTAssertEqual(store.state.sheet, .foodLog(busyLog))
+        await store.finish()
+    }
+
+    func testSelectionOpensImmediatelyAfterLogged() async {
+        var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
+        // A custom scope keeps this focused on reselection, not the recents refresh.
+        search.catalog.phase = .idle(query: "", scope: .custom, results: [])
+        let store = makeStore(search: search)
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-1",
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
+            lookupNote: nil,
+        )))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-1",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(0),
+            ))
+        }
+        let log = foodLog()
+        let submission = FoodLogSubmissionSuccess(
+            log: log,
+            submissionID: "submission-1",
+            accountID: "acct-1",
+            foodID: "food-1",
+            foodName: "Oats",
+            date: date,
+            mealSlot: .dinner,
+            logID: "log-1",
+            replayed: false,
+        )
+        await store.send(.sheet(.presented(.foodLog(.delegate(.logged(
+            date: date,
+            slot: .dinner,
+            generation: 7,
+            submission: submission,
+        )))))) {
+            $0.sheet = nil
+        }
+        await store.receive { action in
+            guard case let .delegate(.diaryMutated(delivery)) = action else { return false }
+            return delivery == DiaryMutationDelivery(generation: 7, logs: [log])
+        }
+        await store.send(.search(.delegate(.selectedFood(
+            id: "food-2",
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+            initialQuantity: nil,
+            shortcuts: [],
+            lookupNote: nil,
+        )))) {
+            $0.sheet = .foodLog(FoodLogCreate.State(
+                foodID: "food-2",
+                date: self.date,
+                slot: .dinner,
+                generation: 7,
+                accountID: "acct-1",
+                presentationID: UUID(1),
+            ))
+        }
+        await store.send(.sheet(.dismiss)) { $0.sheet = nil }
         await store.finish()
     }
 

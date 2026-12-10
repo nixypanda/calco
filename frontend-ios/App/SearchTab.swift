@@ -10,7 +10,6 @@ public struct SearchTab {
         public var today: LocalDiaryDate
         public var search: FoodSearch.State
         @Presents public var sheet: WindowSheet.State?
-        var pendingFoodLogFeedback: FoodLog?
 
         public init(
             sessionGeneration: UInt64,
@@ -28,7 +27,6 @@ public struct SearchTab {
     public enum Action: Sendable {
         case search(FoodSearch.Action)
         case sheet(PresentationAction<WindowSheet.Action>)
-        case sheetDidDismiss
         case openMeals
         case todayChanged(LocalDiaryDate)
         case delegate(Delegate)
@@ -68,11 +66,13 @@ public struct SearchTab {
             shortcuts,
             lookupNote,
         ))):
-            guard generation == state.sessionGeneration,
-                  state.sheet == nil,
-                  state.pendingFoodLogFeedback == nil
-            else {
-                return .none
+            guard generation == state.sessionGeneration else { return .none }
+            // Beside the results, another food replaces the open form. While a write is
+            // running or being delivered it must stay.
+            switch state.sheet {
+            case nil: break
+            case let .foodLog(current)? where !current.isBusy: break
+            default: return .none
             }
             state.sheet = .foodLog(FoodLogCreate.State(
                 foodID: foodID,
@@ -88,7 +88,7 @@ public struct SearchTab {
             return Self.stopBarcodeWork(&state)
 
         case let .search(.delegate(.selectedMeal(mealID, date, slot, quantity, _))):
-            guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
+            guard state.sheet == nil else { return .none }
             state.sheet = .meals(makeMealsState(
                 state: state,
                 date: date,
@@ -114,7 +114,7 @@ public struct SearchTab {
             return .send(.delegate(.sessionExpired))
 
         case .openMeals:
-            guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
+            guard state.sheet == nil else { return .none }
             state.sheet = .meals(makeMealsState(
                 state: state,
                 date: state.search.originDate,
@@ -137,7 +137,6 @@ public struct SearchTab {
                 }
                 state.sheet = nil
                 let log = submission.log
-                state.pendingFoodLogFeedback = log
                 let delivery = DiaryMutationDelivery(generation: generation, logs: [log])
                 var effects: [Effect<Action>] = [.send(.delegate(.diaryMutated(delivery)))]
                 if state.search.catalog.scope == .all || state.search.catalog.scope == .history {
@@ -150,7 +149,6 @@ public struct SearchTab {
                 else {
                     return .none
                 }
-                state.pendingFoodLogFeedback = nil
                 state.sheet = nil
                 return .send(.delegate(.sessionExpired))
             case let .meals(.delegate(.logged(payload))):
@@ -190,15 +188,6 @@ public struct SearchTab {
             }
             return .none
 
-        case .sheetDidDismiss:
-            guard state.sheet == nil,
-                  state.pendingFoodLogFeedback != nil
-            else {
-                return .none
-            }
-            state.pendingFoodLogFeedback = nil
-            return .none
-
         case .search, .sheet, .delegate:
             return .none
         }
@@ -216,7 +205,7 @@ public struct SearchTab {
         state: inout State,
     ) -> Effect<Action> {
         guard generation == state.sessionGeneration,
-              state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
+              state.sheet == nil else { return .none }
         state.sheet = .foodCreation(CustomFoodCreate.State(
             entry: entry,
             accountID: state.accountID,
@@ -250,27 +239,97 @@ public struct SearchTab {
     }
 }
 
+/// The current layout for closures that outlive the view value that made them.
+private final class PaneLayoutBox {
+    var isTwoPane = false
+}
+
 public extension SearchTab {
     struct Content: View {
         @Bindable private var store: StoreOf<SearchTab>
+        @Environment(\.paneLayout) private var paneLayout
+        @SwiftUI.State private var layoutBox = PaneLayoutBox()
 
         public init(store: StoreOf<SearchTab>) {
             self.store = store
         }
 
         public var body: some View {
-            NavigationStack {
-                FoodSearch.Content(
-                    store: store.scope(state: \.search, action: \.search),
-                    onOpenMeals: { store.send(.openMeals) },
-                )
-                .adaptiveContentWidth(720, background: Color(uiColor: .systemBackground))
+            Group {
+                if paneLayout == .twoPane {
+                    split
+                } else {
+                    NavigationStack { searchRoot }
+                }
             }
             .sheet(
-                item: $store.scope(state: \.sheet, action: \.sheet),
-                onDismiss: { store.send(.sheetDidDismiss) },
+                item: sheetItem,
                 content: { WindowSheet.Content(store: $0) },
             )
+        }
+
+        private var searchRoot: some View {
+            FoodSearch.Content(
+                store: store.scope(state: \.search, action: \.search),
+                onOpenMeals: { store.send(.openMeals) },
+            )
+            .adaptiveContentWidth(720, background: Color(uiColor: .systemBackground))
+        }
+
+        /// Landscape: results beside the log form, mirroring Diary's split.
+        private var split: some View {
+            TwoPane(leadingWidth: 480) {
+                NavigationStack { searchRoot }
+            } trailing: {
+                if let logStore = logFormStore {
+                    FoodLogCreate.Content(store: logStore, onCancel: { store.send(.sheet(.dismiss)) })
+                        // The form loads on appear, so each food needs its own identity.
+                        .id(logStore.presentationID)
+                } else {
+                    emptyPane
+                }
+            }
+        }
+
+        private var presentedSheet: Binding<StoreOf<WindowSheet>?> {
+            $store.scope(state: \.sheet, action: \.sheet)
+        }
+
+        private var logFormStore: StoreOf<FoodLogCreate>? {
+            guard let sheet = presentedSheet.wrappedValue,
+                  case let .foodLog(child) = sheet.case else { return nil }
+            return child
+        }
+
+        /// Everything except the log form, which the trailing pane shows. A
+        /// presentation keeps the binding it was created with, so this one is
+        /// used in every layout and reads the layout at call time: otherwise
+        /// the dismissal caused by moving the form into the pane would clear it.
+        private var sheetItem: Binding<StoreOf<WindowSheet>?> {
+            let layout = layoutBox
+            layout.isTwoPane = paneLayout == .twoPane
+            return Binding(
+                get: { layout.isTwoPane && logFormStore != nil ? nil : presentedSheet.wrappedValue },
+                set: { newValue in
+                    // Moving the form into the pane hides the sheet; that is not a cancel.
+                    if newValue == nil, layout.isTwoPane, logFormStore != nil {
+                        return
+                    }
+                    presentedSheet.wrappedValue = newValue
+                },
+            )
+        }
+
+        private var emptyPane: some View {
+            ContentState(kind: .empty(
+                title: String(localized: "search.detail.empty.title"),
+                message: String(localized: "search.detail.empty.message"),
+                systemImage: "magnifyingglass",
+                action: nil,
+            ))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("search.detail.empty")
+            .background(Color(uiColor: .systemGroupedBackground))
         }
     }
 }

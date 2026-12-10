@@ -34,8 +34,7 @@ UI_TYPES_BY_FILE = {
     "TwoPane": ["TwoPane"],
 }
 
-# Temporary until Search adds the second TwoPane call site (Phase 4).
-SINGLE_HOST_EXCEPTIONS = {"TwoPane"}
+SINGLE_HOST_EXCEPTIONS = set()
 
 
 def swift_files(directory: str) -> list[str]:

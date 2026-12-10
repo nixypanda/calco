@@ -2091,6 +2091,26 @@
         }
       }
     },
+    "search.detail.empty.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick a result or a recent food to log it here."
+          }
+        }
+      }
+    },
+    "search.detail.empty.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a Food"
+          }
+        }
+      }
+    },
     "search.empty.noResults" : {
       "localizations" : {
         "en" : {

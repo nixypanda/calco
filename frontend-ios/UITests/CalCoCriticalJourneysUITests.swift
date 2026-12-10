@@ -7086,8 +7086,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let afterRecent = try fixtureState()
         XCTAssertEqual(afterRecent.logPostAttempts, baseline.logPostAttempts + 1)
 
-        // Catalog taps open the log sheet directly from the capped Search
-        // column; there is no split detail browse.
+        // In portrait catalog taps open the log sheet directly from the
+        // single Search column; landscape shows two panes instead (covered
+        // by testSearchLandscapeLogsBesideResultsOnIPad).
         let field = try focusSearchField()
         field.typeText("apple")
         let result = app.buttons["search.result.qa-apple"]
@@ -7112,6 +7113,97 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(waitForFixtureState {
             $0.logPostAttempts == self.baselineLogAttempts(afterRecent) + 1
         }, "The catalog Log action did not settle at exactly one more POST.")
+    }
+
+    func testSearchLandscapeLogsBesideResultsOnIPad() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
+        try rotateToTwoPaneLandscape()
+        let baseline = try fixtureState()
+        XCTAssertEqual(baseline.logPostAttempts, 0, "The fixture already saw a log write.")
+        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+
+        // Landscape Search starts with results beside the empty detail pane.
+        let emptyPane = app.descendants(matching: .any)["search.detail.empty"].firstMatch
+        XCTAssertTrue(emptyPane.waitForExistence(timeout: Timeout.long),
+                      "Landscape Search did not show the empty detail pane.\n\(app.debugDescription)")
+
+        let field = try focusSearchField()
+        field.typeText("apple")
+        try submitNativeSearch()
+        let apple = app.buttons["search.result.qa-apple"].firstMatch
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { apple.exists && apple.isHittable },
+                      "The Native QA Apple catalog result is not reachable beside the detail pane.")
+        apple.tap()
+
+        let form = app.descendants(matching: .any)["foodLog.sheet"].firstMatch
+        let amount = app.textFields["foodDetail.amount.field"].firstMatch
+        // The section's identifier replaces the child's, so the first header text is the food name.
+        let name = app.staticTexts["foodDetail.header"].firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long),
+                      "Tapping the apple result did not open the log form in the detail pane.\n\(app.debugDescription)")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            name.exists && name.label.localizedCaseInsensitiveContains("Native QA Apple")
+        }, "The log form did not show the apple.\n\(app.debugDescription)")
+        XCTAssertTrue(form.exists, "The log form container foodLog.sheet is missing.\n\(app.debugDescription)")
+        XCTAssertTrue(apple.exists && apple.isHittable,
+                      "The apple result must stay reachable beside the form. "
+                          + "exists=\(apple.exists) hittable=\(apple.isHittable)\n\(app.debugDescription)")
+
+        // Selecting another result replaces the open form instead of writing.
+        let pear = app.buttons["search.result.qa-pear"].firstMatch
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { pear.exists && pear.isHittable },
+                      "The Native QA Pear catalog result is not reachable beside the open form.")
+        pear.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            name.exists && name.label.localizedCaseInsensitiveContains("Native QA Pear")
+                && amount.exists
+        }, "Tapping the pear result did not replace the form with the pear food.\n\(app.debugDescription)")
+        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts,
+                       "Replacing the open form with another result wrote a log.")
+        XCTAssertEqual(try fixtureState().logCount, baseline.logCount,
+                       "Replacing the open form created a log row.")
+
+        XCTAssertTrue(replaceFieldText(amount, with: "50"), "The 50 amount was not retained.")
+        try tapFanoutButton("logForm.keyboard.done")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
+            !self.app.keyboards.firstMatch.exists
+        }, "The amount keyboard did not dismiss before rotating.")
+
+        // Portrait keeps the same form, typed amount included, as a sheet.
+        XCTAssertTrue(rotateIPad(to: .portrait) { $0 < 1060 },
+                      "The iPad did not rotate to portrait. frame=\(app.frame)")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            form.exists && amount.exists && amount.value as? String == "50"
+        }, "Rotating to portrait did not keep the typed 50 amount in the sheet.\n\(app.debugDescription)")
+        XCTAssertEqual(amount.value as? String, "50", "The portrait sheet lost the typed amount.")
+
+        XCTAssertTrue(rotateIPad(to: .landscapeLeft) { $0 >= 1060 },
+                      "The iPad did not rotate back to landscape. frame=\(app.frame)")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            form.exists && amount.exists && amount.isHittable && amount.value as? String == "50"
+        }, "Rotating back did not return the 50-amount form to the detail pane.\n\(app.debugDescription)")
+
+        try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field").tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            emptyPane.exists && !form.exists
+        }, "Logging beside the results did not return to the empty detail pane.")
+        XCTAssertEqual(searchField().value as? String, "apple", "Logging changed the Search query.")
+        XCTAssertTrue(waitForFixtureState {
+            $0.logPostAttempts == baseline.logPostAttempts + 1
+                && $0.logCount == baseline.logCount + 1
+        }, "The beside-results Log did not settle at exactly one more POST and row.")
+        XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts + 1,
+                       "Logging beside the results did not grow log POSTs by exactly 1.")
+
+        // Selection is not stuck: the apple form opens again.
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { apple.exists && apple.isHittable },
+                      "The apple result is not reachable after logging.")
+        apple.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            form.exists && amount.exists && name.exists
+                && name.label.localizedCaseInsensitiveContains("Native QA Apple")
+        }, "Tapping the apple again did not reopen its log form.\n\(app.debugDescription)")
     }
 
     private func baselineLogAttempts(_ state: FixtureState) -> Int {
