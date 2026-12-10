@@ -542,9 +542,10 @@ public extension FoodSearch {
         @Environment(\.scenePhase) private var scenePhase
         @Environment(\.openURL) private var openURL
         @FocusState private var searchIsFocused: Bool
-        @SwiftUI.State private var showsInlineScopes = false
+        @SwiftUI.State private var showsInlineScopes: Bool
         @SwiftUI.State private var inlineSearchIsFocused = false
         private let isAddFoodPage: Bool
+        private let keepsScopesVisible: Bool
         private let onStopBarcode: ((UUID) -> Void)?
         private let onOpenMeals: (() -> Void)?
         private let scopes = SearchScopeOption.allCases
@@ -552,11 +553,14 @@ public extension FoodSearch {
         public init(
             store: StoreOf<FoodSearch>,
             isAddFoodPage: Bool = false,
+            keepsScopesVisible: Bool = false,
             onOpenMeals: (() -> Void)? = nil,
             onStopBarcode: ((UUID) -> Void)? = nil,
         ) {
             self.store = store
             self.isAddFoodPage = isAddFoodPage
+            self.keepsScopesVisible = keepsScopesVisible
+            _showsInlineScopes = SwiftUI.State(initialValue: keepsScopesVisible)
             self.onOpenMeals = onOpenMeals
             self.onStopBarcode = onStopBarcode
         }
@@ -612,8 +616,11 @@ public extension FoodSearch {
             return "\(date) · \(DiaryLabels.mealSlotName(slot))"
         }
 
+        /// The system search field takes over the top bar on iPad, hiding the tab
+        /// menu while focused, and its scope bar pushes the results down when it
+        /// appears. The inline field stays put.
         private var usesInlineSearch: Bool {
-            isAddFoodPage
+            isAddFoodPage || keepsScopesVisible
         }
 
         public var body: some View {
@@ -714,6 +721,11 @@ public extension FoodSearch {
         private func dismissSearchKeyboard() {
             searchIsFocused = false
             inlineSearchIsFocused = false
+            // The inline field resigns asynchronously, which loses the race with a
+            // sheet appearing and brings the keyboard back when the sheet closes.
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil,
+            )
         }
 
         private var barcodeLookupDisabled: Bool {

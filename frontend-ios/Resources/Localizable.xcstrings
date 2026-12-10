@@ -1211,6 +1211,26 @@
         }
       }
     },
+    "diary.detail.empty.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add food, open a log, or view the day’s nutrition to see it here."
+          }
+        }
+      }
+    },
+    "diary.detail.empty.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing Open"
+          }
+        }
+      }
+    },
     "diary.editGoals" : {
       "localizations" : {
         "en" : {

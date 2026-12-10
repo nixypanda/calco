@@ -276,6 +276,7 @@ public extension SearchTab {
         private var searchRoot: some View {
             FoodSearch.Content(
                 store: store.scope(state: \.search, action: \.search),
+                keepsScopesVisible: true,
                 onOpenMeals: { store.send(.openMeals) },
             )
             .adaptiveContentWidth(720, background: Color(uiColor: .systemBackground))

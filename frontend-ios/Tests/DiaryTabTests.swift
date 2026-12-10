@@ -2517,11 +2517,12 @@ final class DiaryTabTests: XCTestCase {
         XCTAssertTrue(store.state.diary.rowMutationsBlocked)
     }
 
-    // MARK: - Context pane (T3.2)
+    // MARK: - Context pane
 
     private func makeContextStore(
         diary: DiaryDay.State,
-        nutrition: NutritionRequestCounter,
+        deleteGate: DiaryDeleteTestGate? = nil,
+        rowActionGate: DiaryRowActionTestGate? = nil,
     ) -> TestStore<DiaryTab.State, DiaryTab.Action> {
         let store = TestStore(
             initialState: DiaryTab.State(
@@ -2537,37 +2538,21 @@ final class DiaryTabTests: XCTestCase {
             $0.diaryClient = DiaryEntries.Client(fetchDay: { requestedDate, _ in
                 DiaryDaySnapshot(date: requestedDate)
             })
-            $0.nutritionDetailsClient = NutritionDetails.Client { requestedDate in
-                try await nutrition.fetch(requestedDate)
+            if let deleteGate {
+                $0.logUndoClient = deleteGate.client
+            }
+            if let rowActionGate {
+                $0.diaryRowActionsClient = rowActionGate.client
             }
         }
         store.exhaustivity = .off
         return store
     }
 
-    private func assertNutritionDates(
-        _ counter: NutritionRequestCounter,
-        _ expected: [LocalDiaryDate],
-    ) async {
-        let recorded = await counter.dates
-        XCTAssertEqual(recorded, expected)
-    }
-
     private func showContextPane(
         _ store: TestStore<DiaryTab.State, DiaryTab.Action>,
     ) async {
         await store.send(.contextPaneVisibilityChanged(true))
-        await store.receive { action in
-            if case .contextNutrition(.load) = action {
-                return true
-            }
-            return false
-        }
-        await store.receive { action in
-            guard case let .contextNutrition(.reportReceived(requestDate, _, _)) = action
-            else { return false }
-            return requestDate == self.date
-        }
     }
 
     private func receiveDiaryReceived(
@@ -2581,114 +2566,9 @@ final class DiaryTabTests: XCTestCase {
         }
     }
 
-    private func receiveContextReport(
-        _ store: TestStore<DiaryTab.State, DiaryTab.Action>,
-        date expectedDate: LocalDiaryDate,
-    ) async {
-        await store.receive { action in
-            guard case let .contextNutrition(.reportReceived(requestDate, _, _)) = action
-            else { return false }
-            return requestDate == expectedDate
-        }
-    }
-
-    func testHiddenContextPaneSendsNoNutritionRequest() async {
-        let counter = NutritionRequestCounter()
-        let store = makeContextStore(diary: loadedDiary(logs: [diaryLog()]), nutrition: counter)
-        await store.send(.diary(.diary(.refresh)))
-        await receiveDiaryReceived(store)
-        await store.send(.diary(.delegate(.addFood(
-            slot: .breakfast, date: date, generation: generation,
-        ))))
-        await store.send(.openNutrition)
-        await store.send(.sheetDidDismiss)
-        XCTAssertNil(store.state.contextNutrition)
-        await assertNutritionDates(counter, [])
-        await store.finish()
-        await assertNutritionDates(counter, [])
-    }
-
-    func testShowingContextPaneOverLoadedDayLoadsNutritionOnce() async {
-        let counter = NutritionRequestCounter()
-        let store = makeContextStore(diary: loadedDiary(logs: [diaryLog()]), nutrition: counter)
-        await showContextPane(store)
-        await assertNutritionDates(counter, [date])
-        XCTAssertEqual(
-            store.state.contextNutrition?.lastReport,
-            NutritionRequestCounter.report(date: date),
-        )
-        XCTAssertEqual(store.state.contextNutrition?.selectedDate, date)
-        await store.finish()
-        await assertNutritionDates(counter, [date])
-    }
-
-    func testDayChangeWaitsForDiaryReadThenRequestsNewDateOnce() async {
-        let counter = NutritionRequestCounter()
-        let reads = DiaryDeleteReadGate()
-        let store = TestStore(
-            initialState: DiaryTab.State(
-                sessionGeneration: generation,
-                accountID: accountID,
-                today: today,
-                diary: loadedDiary(logs: [diaryLog()]),
-            ),
-        ) {
-            DiaryTab()
-        } withDependencies: {
-            $0.uuid = .incrementing
-            $0.diaryClient = DiaryEntries.Client(fetchDay: { requestedDate, _ in
-                await reads.fetch(requestedDate)
-            })
-            $0.nutritionDetailsClient = NutritionDetails.Client { requestedDate in
-                try await counter.fetch(requestedDate)
-            }
-        }
-        store.exhaustivity = .off
-        await showContextPane(store)
-        await assertNutritionDates(counter, [date])
-
-        await store.send(.diary(.diary(.selectDate(otherDate))))
-        await reads.waitForCalls(1)
-        XCTAssertFalse(store.state.diary.canOpenNutrition)
-        // Nutrition must wait for the Diary read.
-        await assertNutritionDates(counter, [date])
-
-        await reads.resolve(0, day: DiaryDaySnapshot(date: otherDate))
-        await receiveDiaryReceived(store)
-        await store.receive { action in
-            guard case let .contextNutrition(.selectDate(requested)) = action else { return false }
-            return requested == self.otherDate
-        }
-        await receiveContextReport(store, date: otherDate)
-        await assertNutritionDates(counter, [date, otherDate])
-        XCTAssertEqual(store.state.contextNutrition?.selectedDate, otherDate)
-        await store.finish()
-        await assertNutritionDates(counter, [date, otherDate])
-    }
-
-    func testSecondDiaryReadForSameDayRefreshesContextNutritionOnce() async {
-        let counter = NutritionRequestCounter()
-        let store = makeContextStore(diary: loadedDiary(logs: [diaryLog()]), nutrition: counter)
-        await showContextPane(store)
-        await store.send(.diary(.diary(.refresh)))
-        await receiveDiaryReceived(store)
-        await store.receive { action in
-            if case .contextNutrition(.refresh) = action {
-                return true
-            }
-            return false
-        }
-        await receiveContextReport(store, date: date)
-        await assertNutritionDates(counter, [date, date])
-        await store.finish()
-        await assertNutritionDates(counter, [date, date])
-    }
-
     func testDayChangeClearsAddFoodAndCleanEditorButKeepsDirtyEditor() async {
         // Add Food captured the previous day, so it closes on a day change.
-        let addFoodStore = makeContextStore(
-            diary: loadedDiary(logs: [diaryLog()]), nutrition: NutritionRequestCounter(),
-        )
+        let addFoodStore = makeContextStore(diary: loadedDiary(logs: [diaryLog()]))
         await showContextPane(addFoodStore)
         await addFoodStore.send(.diary(.delegate(.addFood(
             slot: .breakfast, date: date, generation: generation,
@@ -2697,13 +2577,10 @@ final class DiaryTabTests: XCTestCase {
         await addFoodStore.send(.diary(.diary(.selectDate(otherDate))))
         await receiveDiaryReceived(addFoodStore)
         XCTAssertTrue(addFoodStore.state.path.isEmpty)
-        await receiveContextReport(addFoodStore, date: otherDate)
         await addFoodStore.finish()
 
         // A clean editor likewise closes.
-        let cleanStore = makeContextStore(
-            diary: loadedDiary(logs: [diaryLog()]), nutrition: NutritionRequestCounter(),
-        )
+        let cleanStore = makeContextStore(diary: loadedDiary(logs: [diaryLog()]))
         await showContextPane(cleanStore)
         await cleanStore.send(.diary(.delegate(.openLogEditor(
             id: "log-1", date: date, generation: generation,
@@ -2712,13 +2589,10 @@ final class DiaryTabTests: XCTestCase {
         await cleanStore.send(.diary(.diary(.selectDate(otherDate))))
         await receiveDiaryReceived(cleanStore)
         XCTAssertTrue(cleanStore.state.path.isEmpty)
-        await receiveContextReport(cleanStore, date: otherDate)
         await cleanStore.finish()
 
         // A dirty editor is kept: its unsaved work must not be lost.
-        let dirtyStore = makeContextStore(
-            diary: loadedDiary(logs: [diaryLog()]), nutrition: NutritionRequestCounter(),
-        )
+        let dirtyStore = makeContextStore(diary: loadedDiary(logs: [diaryLog()]))
         await showContextPane(dirtyStore)
         await dirtyStore.send(.diary(.delegate(.openLogEditor(
             id: "log-1", date: date, generation: generation,
@@ -2732,18 +2606,15 @@ final class DiaryTabTests: XCTestCase {
         await dirtyStore.send(.diary(.diary(.selectDate(otherDate))))
         await receiveDiaryReceived(dirtyStore)
         XCTAssertEqual(dirtyStore.state.path.count, 1)
-        guard case .logEditor? = dirtyStore.state.path.last else {
+        guard case let .logEditor(editor)? = dirtyStore.state.path.last else {
             return XCTFail("A dirty editor must survive a day change")
         }
-        await receiveContextReport(dirtyStore, date: otherDate)
+        XCTAssertEqual(editor.amount, "275")
         await dirtyStore.finish()
     }
 
     func testOpeningContextReplacesPathWhileVisibleAndAppendsWhileHidden() async {
-        let visibleCounter = NutritionRequestCounter()
-        let visible = makeContextStore(
-            diary: loadedDiary(logs: [diaryLog()]), nutrition: visibleCounter,
-        )
+        let visible = makeContextStore(diary: loadedDiary(logs: [diaryLog()]))
         await showContextPane(visible)
         await visible.send(.diary(.delegate(.addFood(
             slot: .breakfast, date: date, generation: generation,
@@ -2766,10 +2637,7 @@ final class DiaryTabTests: XCTestCase {
         }
         await visible.finish()
 
-        let hiddenCounter = NutritionRequestCounter()
-        let hidden = makeContextStore(
-            diary: loadedDiary(logs: [diaryLog()]), nutrition: hiddenCounter,
-        )
+        let hidden = makeContextStore(diary: loadedDiary(logs: [diaryLog()]))
         await hidden.send(.diary(.delegate(.addFood(
             slot: .breakfast, date: date, generation: generation,
         ))))
@@ -2783,14 +2651,14 @@ final class DiaryTabTests: XCTestCase {
             slot: .lunch, date: date, generation: generation,
         ))))
         XCTAssertEqual(hidden.state.path.count, 3)
-        await assertNutritionDates(hiddenCounter, [])
         await hidden.finish()
     }
 
     func testDeleteOrMoveOfEditedRowClosesCleanEditor() async {
+        let deleteGate = DiaryDeleteTestGate()
         let deleteStore = makeContextStore(
             diary: loadedDiary(logs: [diaryLog(), diaryLog(id: "log-2")]),
-            nutrition: NutritionRequestCounter(),
+            deleteGate: deleteGate,
         )
         await showContextPane(deleteStore)
         await deleteStore.send(.diary(.delegate(.openLogEditor(
@@ -2799,11 +2667,16 @@ final class DiaryTabTests: XCTestCase {
         XCTAssertEqual(deleteStore.state.path.count, 1)
         await deleteStore.send(.diary(.deleteRow(id: "log-1")))
         XCTAssertTrue(deleteStore.state.path.isEmpty)
+        await deleteGate.waitForCalls(1)
+        let deleteCalls = await deleteGate.calls
+        XCTAssertEqual(deleteCalls.map(\.logID), ["log-1"])
+        await deleteGate.resolve(deleteCalls[0].context.ownerID, .failure(.requestFailed))
         await deleteStore.finish()
 
+        let moveGate = DiaryRowActionTestGate()
         let moveStore = makeContextStore(
             diary: loadedDiary(logs: [diaryLog(), diaryLog(id: "log-2")]),
-            nutrition: NutritionRequestCounter(),
+            rowActionGate: moveGate,
         )
         await showContextPane(moveStore)
         await moveStore.send(.diary(.delegate(.openLogEditor(
@@ -2812,14 +2685,16 @@ final class DiaryTabTests: XCTestCase {
         XCTAssertEqual(moveStore.state.path.count, 1)
         await moveStore.send(.diary(.moveRow(id: "log-1", toSlot: .lunch)))
         XCTAssertTrue(moveStore.state.path.isEmpty)
+        await moveGate.waitForCalls(1)
+        let moveCalls = await moveGate.calls
+        XCTAssertEqual(moveCalls.first?.move?.logID, "log-1")
+        XCTAssertEqual(moveCalls.first?.move?.toSlot, .lunch)
+        await moveGate.resolve(moveCalls[0].context.ownerID, .failure(.requestFailed))
         await moveStore.finish()
 
         // A dirty editor is leave-guarded, so the row actions are rejected
         // underneath it and the editor stays open.
-        let dirtyStore = makeContextStore(
-            diary: loadedDiary(logs: [diaryLog()]),
-            nutrition: NutritionRequestCounter(),
-        )
+        let dirtyStore = makeContextStore(diary: loadedDiary(logs: [diaryLog()]))
         await showContextPane(dirtyStore)
         await dirtyStore.send(.diary(.delegate(.openLogEditor(
             id: "log-1", date: date, generation: generation,
@@ -2836,65 +2711,54 @@ final class DiaryTabTests: XCTestCase {
         await dirtyStore.finish()
     }
 
-    func testHidingContextPaneKeepsPathAndDropsContextNutrition() async {
-        let counter = NutritionRequestCounter()
-        let store = makeContextStore(diary: loadedDiary(logs: [diaryLog()]), nutrition: counter)
+    func testHidingContextPaneKeepsPath() async {
+        let store = makeContextStore(diary: loadedDiary(logs: [diaryLog()]))
         await showContextPane(store)
         await store.send(.diary(.delegate(.addFood(
             slot: .breakfast, date: date, generation: generation,
         ))))
         XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertNotNil(store.state.contextNutrition)
 
         await store.send(.contextPaneVisibilityChanged(false))
         XCTAssertFalse(store.state.isContextPaneVisible)
-        XCTAssertNil(store.state.contextNutrition)
         XCTAssertNil(store.state.contextPaneDate)
-        XCTAssertNil(store.state.contextFetchCount)
         XCTAssertEqual(store.state.path.count, 1)
         guard case .addFood? = store.state.path.last else {
             return XCTFail("Hiding the pane must keep the open page")
         }
-
-        // Showing again starts nutrition from the current day while the
-        // open page is still there underneath.
-        await store.send(.contextPaneVisibilityChanged(true))
-        await store.receive { action in
-            if case .contextNutrition(.load) = action {
-                return true
-            }
-            return false
-        }
-        await receiveContextReport(store, date: date)
-        XCTAssertEqual(store.state.path.count, 1)
-        await assertNutritionDates(counter, [date, date])
         await store.finish()
     }
 
-    func testContextNutritionUnauthorizedForwardsOneSessionExpiredDelegate() async {
-        let counter = NutritionRequestCounter()
-        await counter.setFailsUnauthorized(true)
-        let store = makeContextStore(diary: loadedDiary(logs: [diaryLog()]), nutrition: counter)
-        await store.send(.contextPaneVisibilityChanged(true))
-        await store.receive { action in
-            if case .contextNutrition(.load) = action {
-                return true
-            }
-            return false
+    func testOpenNutritionWhilePaneVisibleKeepsSingleElementAndDayChangeClearsPath() async {
+        let store = makeContextStore(diary: loadedDiary(logs: [diaryLog()]))
+        await showContextPane(store)
+        func nutritionElements() -> Int {
+            store.state.path.filter { element in
+                if case .nutrition = element {
+                    return true
+                }
+                return false
+            }.count
         }
-        await store.receive { action in
-            guard case let .delegate(.sessionExpired(selected)) = action else { return false }
-            return selected == self.date
-        }
-        await assertNutritionDates(counter, [date])
-        XCTAssertTrue(store.state.contextNutrition?.isSessionExpired == true)
-        XCTAssertNil(store.state.contextNutrition?.lastReport)
 
-        // A further Diary read must not retry the expired nutrition fetch.
-        await store.send(.diary(.diary(.refresh)))
+        await store.send(.openNutrition)
+        XCTAssertEqual(store.state.path.count, 1)
+        XCTAssertEqual(nutritionElements(), 1)
+        guard case .nutrition? = store.state.path.last else {
+            return XCTFail("Expected nutrition as the visible context")
+        }
+
+        await store.send(.openNutrition)
+        XCTAssertEqual(store.state.path.count, 1)
+        XCTAssertEqual(nutritionElements(), 1)
+        guard case .nutrition? = store.state.path.last else {
+            return XCTFail("Expected a second openNutrition to replace, not stack, nutrition")
+        }
+
+        await store.send(.diary(.diary(.selectDate(otherDate))))
         await receiveDiaryReceived(store)
+        XCTAssertTrue(store.state.path.isEmpty)
         await store.finish()
-        await assertNutritionDates(counter, [date])
     }
 
     func testNutritionLastReportRetainedOnRefreshAndClearedOnDateChangeAndExpiry() async {

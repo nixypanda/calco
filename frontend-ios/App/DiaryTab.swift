@@ -21,12 +21,8 @@ public struct DiaryTab {
         @Presents public var sheet: WindowSheet.State?
         /// The trailing pane is on screen. Set by the view; false in single-column layouts.
         public var isContextPaneVisible = false
-        /// Nutrition for the selected day, shown when no other context is open.
-        public var contextNutrition: NutritionDetails.State?
         /// The day the open context belongs to, to notice day changes.
         var contextPaneDate: LocalDiaryDate?
-        /// The Diary read that `contextNutrition` reflects.
-        var contextFetchCount: Int?
         var pendingFoodLogFeedback: FoodLog?
 
         public init(
@@ -66,7 +62,6 @@ public struct DiaryTab {
         case applySavedPreferences(DiaryPrefs)
         case openSettingsTapped(SettingsDestination)
         case contextPaneVisibilityChanged(Bool)
-        case contextNutrition(NutritionDetails.Action)
         case delegate(Delegate)
     }
 
@@ -94,7 +89,6 @@ public struct DiaryTab {
         }
         .forEach(\.path, action: \.path)
         .ifLet(\.$sheet, action: \.sheet)
-        .ifLet(\.contextNutrition, action: \.contextNutrition) { NutritionDetails() }
     }
 
     private func core(state: inout State, action: Action) -> Effect<Action> {
@@ -405,19 +399,10 @@ public struct DiaryTab {
 
         case let .contextPaneVisibilityChanged(visible):
             state.isContextPaneVisible = visible
+            // Rotation keeps `path`; the day anchor restarts with the pane.
             if !visible {
-                // Rotation keeps `path`; only the idle nutrition is dropped,
-                // so showing the pane again starts from the current day.
-                state.contextNutrition = nil
                 state.contextPaneDate = nil
-                state.contextFetchCount = nil
             }
-            return .none
-
-        case .contextNutrition(.delegate(.sessionExpired)):
-            return .send(.delegate(.sessionExpired(selectedDate: selected)))
-
-        case .contextNutrition:
             return .none
 
         case let .diary(.deleteRow(id: rowID)):
@@ -450,23 +435,7 @@ public struct DiaryTab {
             }
         }
 
-        guard state.diary.canOpenNutrition else { return .none }
-        let date = min(selected, state.today)
-        let fetchCount = state.diary.diary.completedFetchCount
-
-        guard var nutrition = state.contextNutrition else {
-            state.contextNutrition = NutritionDetails.State(
-                date: date, today: state.today, sessionGeneration: state.sessionGeneration,
-            )
-            state.contextFetchCount = fetchCount
-            return .send(.contextNutrition(.load))
-        }
-        let isNewDate = nutrition.selectedDate != date
-        guard isNewDate || state.contextFetchCount != fetchCount else { return .none }
-        nutrition.today = state.today
-        state.contextNutrition = nutrition
-        state.contextFetchCount = fetchCount
-        return .send(.contextNutrition(isNewDate ? .selectDate(date) : .refresh))
+        return .none
     }
 
     /// Deleting or moving the row under a clean editor would leave the pane
@@ -544,7 +513,7 @@ public extension DiaryTab {
                     split
                 } else {
                     NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
-                        diaryRoot(opensNutrition: true, selectedLogID: nil)
+                        diaryRoot(selectedLogID: nil)
                             .adaptiveContentWidth(720)
                     } destination: { pathStore in
                         destinationView(pathStore, contentWidth: 720, presentation: .page)
@@ -558,13 +527,13 @@ public extension DiaryTab {
             )
         }
 
-        private func diaryRoot(opensNutrition: Bool, selectedLogID: String?) -> some View {
+        private func diaryRoot(selectedLogID: String?) -> some View {
             DiaryDay.Content(
                 store: store.scope(state: \.diary, action: \.diary),
                 onOpenSettings: { store.send(.openSettingsTapped($0)) },
                 // In the two-pane layout the trailing pane already shows
                 // nutrition, so the leading column needs no toolbar button.
-                onOpenNutrition: opensNutrition ? { store.send(.openNutrition) } : nil,
+                onOpenNutrition: { store.send(.openNutrition) },
                 selectedLogID: selectedLogID,
             )
         }
@@ -584,7 +553,7 @@ public extension DiaryTab {
         private var split: some View {
             TwoPane(leadingWidth: 480) {
                 NavigationStack {
-                    diaryRoot(opensNutrition: false, selectedLogID: editedLogID)
+                    diaryRoot(selectedLogID: editedLogID)
                         .adaptiveContentWidth(720)
                 }
             } trailing: {
@@ -598,19 +567,18 @@ public extension DiaryTab {
             .onDisappear { store.send(.contextPaneVisibilityChanged(false)) }
         }
 
-        @ViewBuilder
+        /// The trailing pane starts empty: nutrition is opened on request, so
+        /// the day is not covered by a report nobody asked for.
         private var contextRoot: some View {
-            if let nutritionStore = store.scope(state: \.contextNutrition, action: \.contextNutrition) {
-                NutritionDetails.Content(store: nutritionStore)
-                    .adaptiveContentWidth(560)
-            } else {
-                // No context is open yet and the idle nutrition has not been
-                // created, so show a loading placeholder filling the pane.
-                ContentState(kind: .loading(message: nil))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .accessibilityIdentifier("diary.detail.empty")
-                    .background(Color(uiColor: .systemGroupedBackground))
-            }
+            ContentState(kind: .empty(
+                title: String(localized: "diary.detail.empty.title"),
+                message: String(localized: "diary.detail.empty.message"),
+                systemImage: "tray",
+                action: nil,
+            ))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityIdentifier("diary.detail.empty")
+            .background(Color(uiColor: .systemGroupedBackground))
         }
 
         @ViewBuilder

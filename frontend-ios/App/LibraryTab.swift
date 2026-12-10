@@ -188,6 +188,8 @@ public extension LibraryTab {
             switch pathStore.case {
             case let .detail(child):
                 CustomFoodShow.Content(store: child)
+                    // The detail loads on appear; a replaced detail must be a new view.
+                    .id(child.presentationID)
                     .adaptiveContentWidth(560)
                     // In a pane the only thing behind a lone detail is the empty state.
                     .navigationBarBackButtonHidden(child.isDeleting || isPane)

@@ -6222,7 +6222,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// Creates one manual custom food through the visible Library editor and
     /// returns its row identifier suffix. Used by the swipe-delete journey so
     /// the fixture reset starts from its documented zero-custom-food baseline.
-    private func createLibraryFoodForSwipeJourney(named name: String) throws -> String {
+    private func createLibraryFoodForSwipeJourney(named name: String, existingRows: Int = 0) throws -> String {
         try tapFanoutButton("library.add")
         try tapFanoutButton("library.add.custom")
         let nameField = app.textFields["library.editor.name"]
@@ -6247,11 +6247,11 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try returnToLibraryListAfterSave()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             let rows = self.libraryFoodRows()
-            return rows.count == 1
-                && (rows.first?.label.contains(name) ?? false)
+            return rows.count == existingRows + 1
+                && rows.filter { $0.label.contains(name) }.count == 1
         }, "Exactly one named saved food row did not return to Library.\n\(app.debugDescription)")
-        let rows = libraryFoodRows()
-        let row = try XCTUnwrap(rows.count == 1 ? rows.first : nil)
+        let named = libraryFoodRows().filter { $0.label.contains(name) }
+        let row = try XCTUnwrap(named.count == 1 ? named.first : nil)
         let prefix = "library.row."
         guard row.identifier.hasPrefix(prefix) else {
             throw HarnessError(description: "The saved food row has no scoped identifier: \(row.identifier)")
@@ -7308,6 +7308,29 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Edit did not issue exactly one food PUT.")
     }
 
+    /// Choosing one food after another in the iPad Library must load the second
+    /// one; a replaced detail used to stay on its loading state.
+    func testLibraryChoosingFoodsOneAfterAnotherLoadsEachOnIPad() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        try XCTSkipUnless(app.frame.width >= 700, "The detail pane requires regular width.")
+        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
+        selectLibrarySegment(0)
+        let firstID = try createLibraryFoodForSwipeJourney(named: "Select Alpha")
+        let secondID = try createLibraryFoodForSwipeJourney(named: "Select Beta", existingRows: 1)
+
+        for (id, name) in [(firstID, "Select Alpha"), (secondID, "Select Beta"),
+                           (firstID, "Select Alpha"), (secondID, "Select Beta")]
+        {
+            let row = app.descendants(matching: .any)["library.row.\(id)"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: Timeout.long), "The \(name) row is missing.")
+            row.tap()
+            XCTAssertTrue(app.buttons["library.detail.edit"].firstMatch.waitForExistence(timeout: Timeout.long),
+                          "Choosing \(name) did not finish loading its detail.\n\(app.debugDescription)")
+            assertVisibleLibraryDetailName(name)
+        }
+    }
+
     func testLibraryAssistantDraftSurvivesLeavingOnIPad() throws {
         try resetFixture(assistantEnabled: true)
         XCTAssertTrue(try launchSignedIn())
@@ -7390,19 +7413,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
         try rotateToTwoPaneLandscape()
 
-        // Idle landscape: the day sits beside Nutrition details, so the
-        // Diary toolbar needs no separate Nutrition button.
+        // Idle landscape: the day sits beside an empty pane; Nutrition is
+        // opened on request, not shown all the time.
         let calendar = app.descendants(matching: .any)[Identifier.calendar].firstMatch
         let nutritionDetails = app.descendants(matching: .any)["nutrition.details"].firstMatch
+        let emptyPane = app.descendants(matching: .any)["diary.detail.empty"].firstMatch
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
-            calendar.exists && calendar.isHittable
-                && nutritionDetails.exists && nutritionDetails.isHittable
-        }, "Landscape idle did not show the day beside Nutrition details.\n"
-            + "\(app.debugDescription)")
-        XCTAssertFalse(
-            app.buttons[Identifier.nutrition].firstMatch.exists,
-            "diary.nutrition must not be shown in the two-pane layout.",
-        )
+            calendar.exists && calendar.isHittable && emptyPane.exists
+        }, "Landscape idle did not show the day beside the empty pane.\n\(app.debugDescription)")
+        XCTAssertFalse(nutritionDetails.exists, "Nutrition must not be open until it is asked for.")
+        XCTAssertTrue(tap(Identifier.nutrition), "diary.nutrition is not reachable in the two-pane layout.")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            nutritionDetails.exists && nutritionDetails.isHittable && calendar.isHittable
+        }, "Nutrition did not open beside the day.\n\(app.debugDescription)")
 
         // Add Food opens Search in the right pane while the day stays put.
         guard let addFood = scrollToElement(
@@ -7443,9 +7466,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             !self.app.descendants(matching: .any)["search.loggingContext"].firstMatch.exists
-                && self.app.descendants(matching: .any)["nutrition.details"].firstMatch.exists
-                && self.app.descendants(matching: .any)["nutrition.details"].firstMatch.isHittable
-        }, "Changing day did not close Add Food and restore Nutrition details.")
+                && self.app.descendants(matching: .any)["diary.detail.empty"].firstMatch.exists
+        }, "Changing day did not close Add Food and empty the pane.")
 
         // A seeded historical row opens the editor in the right pane. A
         // pane has nothing behind it, so Cancel is its only exit.
@@ -7517,9 +7539,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
             !self.app.descendants(matching: .textField)["diary.editor.amount"].firstMatch.exists
-                && self.app.descendants(matching: .any)["nutrition.details"].firstMatch.exists
-                && self.app.descendants(matching: .any)["nutrition.details"].firstMatch.isHittable
-        }, "Saving did not return to Nutrition details in the right pane.")
+                && self.app.descendants(matching: .any)["diary.detail.empty"].firstMatch.exists
+        }, "Saving did not return the right pane to its empty state.")
         XCTAssertTrue(
             waitForFixtureState(timeout: Timeout.long) {
                 $0.logPutAttempts == putBaseline + 1

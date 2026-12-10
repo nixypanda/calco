@@ -446,6 +446,8 @@ public extension MealFlow {
                 // In a pane there is nothing meaningful to go back to, so
                 // Back is hidden for any detail there.
                 MealShow.Content(store: detailStore)
+                    // The detail loads on appear; a replaced detail must be a new view.
+                    .id(ObjectIdentifier(detailStore))
                     .adaptiveContentWidth(contentWidth)
                     .navigationBarBackButtonHidden(
                         detailStore.isWriteInFlight || isPane,

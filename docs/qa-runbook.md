@@ -102,9 +102,12 @@ is unavailable. Never modify the seed admin or normal test user for this flow.
 
 ### Native iPad layout
 
-- Landscape Diary: check the day beside Nutrition details in the right pane.
-  Open Add Food and a log editor and confirm each appears in the right pane;
+- Landscape Diary: check the day beside an empty right pane (Nutrition is not
+  shown until its toolbar button is tapped). Open Nutrition, Add Food and a log editor and confirm each appears in the right pane;
   change day and confirm Add Food and a clean log editor close.
+- Library: choose one food, then another, and confirm each detail loads.
+- Search: focus the field and confirm the tab menu stays visible and the
+  scopes do not move.
 - Landscape Search: check results beside the log form. Select another food
   and confirm it replaces the open form.
 - Rotate with an editor open: in portrait it stays a page with Back; in

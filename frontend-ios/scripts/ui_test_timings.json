@@ -55,6 +55,7 @@
         "testMealsSheetDirtyDiscardLeavesCloseEnabled": 60.0,
         "testSearchCatalogTapOpensLogSheetDirectlyOnIPad": 75.0,
         "testLibraryAssistantDraftSurvivesLeavingOnIPad": null,
+        "testLibraryChoosingFoodsOneAfterAnotherLoadsEachOnIPad": null,
         "testDiaryLandscapeShowsContextBesideDayOnIPad": null,
         "testSearchLandscapeLogsBesideResultsOnIPad": null
       }
@@ -106,6 +107,7 @@
         "testMealsSheetDirtyDiscardLeavesCloseEnabled": 60.0,
         "testSearchCatalogTapOpensLogSheetDirectlyOnIPad": 75.0,
         "testLibraryAssistantDraftSurvivesLeavingOnIPad": null,
+        "testLibraryChoosingFoodsOneAfterAnotherLoadsEachOnIPad": null,
         "testDiaryLandscapeShowsContextBesideDayOnIPad": null,
         "testSearchLandscapeLogsBesideResultsOnIPad": null
       }
