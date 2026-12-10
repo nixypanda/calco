@@ -163,12 +163,12 @@ second `@main`; keep the app entry point in `App/CalCoApp.swift`.
 
 | Path | Contents |
 | :--- | :--- |
-| `App/` | App entry, session/navigation composition |
+| `App/` | App entry, session/navigation composition, including `PaneLayout` (`stack`/`sidebar`/`twoPane`) |
 | `Api/`, `Data/`, `Store/` | Network, models, service adapters |
 | `Page/` | SwiftUI screens, with their reducer in the same file when needed |
 | `Component/` | Stateful child reducers/forms |
 | `View/` | Shared domain presentation |
-| `Ui/` | Generic design primitives: `ContentState`, `Notice`, `PinnedActionBar`/`PinnedActionLabel`, `MacroBarStyle`, `MacroSummary`, `NutritionSummaryRow`, and the shared `UiAction` button model |
+| `Ui/` | Generic design primitives: `ContentState`, `Notice`, `PinnedActionBar`/`PinnedActionLabel`, `MacroBarStyle`, `MacroSummary`, `NutritionSummaryRow`, `Sidebar.swift` (`SidebarSplit`, `sidebarListStyle`/`sidebarSelection`), `TwoPane.swift` (`TwoPane`), `AdaptiveWidth.swift` (`adaptiveContentWidth` via content margins, `centeredContentWidth` for non-scrolling status content), and the shared `UiAction` button model |
 | `Lib/` | Formatting, coding, platform utilities |
 | `Resources/` | `Localizable.xcstrings`, `Assets.xcassets` |
 | `Tests/` | Unit tests (`CalCoTests`) |
@@ -184,8 +184,10 @@ Settings is a root list of Daily Goals, Meal Slots and API Keys drill-downs,
 server information and confirmed Sign out. Goals and slots load independently.
 Each editor has one toolbar Save and a guarded Back with discard confirmation.
 Library Foods and Meals are searchable and confirm swipe Delete; Meals also
-offers swipe Edit. Custom-food edit pushes from detail; manual create stays a
-sheet. The assistant custom-food review is titled "Review Custom Food", and its
+offers swipe Edit. Custom-food edit pushes from detail; manual creation and
+"Create with AI" are pages in Library (pushed on iPhone, in the detail pane on
+iPad). Ad-hoc logging from Diary/Search stays a sheet. The assistant
+custom-food review is titled "Review Custom Food", and its
 composer stays above the keyboard. Ad-hoc Review is pinned above the keyboard.
 
 ## Tests

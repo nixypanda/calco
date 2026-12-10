@@ -364,24 +364,27 @@ public extension SettingsTab {
                     .accessibilityIdentifier("settings.detail.empty")
                     .background(Color(uiColor: .systemGroupedBackground))
                 } destination: { pathStore in
-                    destinationView(pathStore, cappedWidth: 560)
+                    // Lone split detail: Back would only reach the empty pane.
+                    destinationView(pathStore, cappedWidth: 560, hidesBack: store.path.count == 1)
                 }
             }
         }
 
         @ViewBuilder
-        private func destinationView(_ pathStore: StoreOf<Path>, cappedWidth: CGFloat = 560) -> some View {
+        private func destinationView(
+            _ pathStore: StoreOf<Path>, cappedWidth: CGFloat = 560, hidesBack: Bool = false,
+        ) -> some View {
             switch pathStore.case {
             case let .goals(child):
-                GoalSettings.Content(store: child)
+                GoalSettings.Content(store: child, hidesBack: hidesBack)
                     .adaptiveContentWidth(cappedWidth)
             case let .mealSlots(child):
-                MealSlotSettings.Content(store: child)
+                MealSlotSettings.Content(store: child, hidesBack: hidesBack)
                     .adaptiveContentWidth(cappedWidth)
             case let .accountSettings(accountStore):
                 // The keys list uses the automatic inset-grouped style, so
                 // its margins must be the grouped background, not plain.
-                SettingsApiKeys.Content(store: accountStore)
+                SettingsApiKeys.Content(store: accountStore, hidesBack: hidesBack)
                     .adaptiveContentWidth(cappedWidth)
             }
         }

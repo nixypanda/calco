@@ -682,9 +682,13 @@ public extension SettingsApiKeys {
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @FocusState private var isNameFocused: Bool
         private let observedAccountID: String
-        public init(store: StoreOf<SettingsApiKeys>) {
+        // Split pane with a lone detail: system Back would only reach the
+        // empty pane, so hide it (busy guard below still applies).
+        private let hidesBack: Bool
+        public init(store: StoreOf<SettingsApiKeys>, hidesBack: Bool = false) {
             self.store = store
             observedAccountID = store.accountID
+            self.hidesBack = hidesBack
         }
 
         private var backPlacement: ToolbarItemPlacement {
@@ -745,7 +749,7 @@ public extension SettingsApiKeys {
                     )
                 }
                 .interactiveDismissDisabled(store.isCreatePresented || store.isRevoking)
-                .navigationBarBackButtonHidden(store.isBusy)
+                .navigationBarBackButtonHidden(store.isBusy || hidesBack)
                 .accessibilityIdentifier("settings.apiKeys")
                 .onDisappear { store.send(.clearOnDismiss) }
         }

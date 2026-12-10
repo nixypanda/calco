@@ -3825,6 +3825,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func backToSettingsRoot() throws {
+        // On iPad the root list stays beside a single open setting, which has no Back.
+        let root = app.descendants(matching: .any)[Identifier.settingsRoot].firstMatch
+        if root.exists, root.isHittable { return }
         try tapSemanticBack(labels: ["Settings", "Back"])
         XCTAssertTrue(app.descendants(matching: .any)[Identifier.settingsRoot]
             .waitForExistence(timeout: Timeout.normal))

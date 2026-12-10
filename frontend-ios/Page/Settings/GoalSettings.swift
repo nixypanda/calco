@@ -695,6 +695,9 @@ public struct GoalSettings {
 public extension GoalSettings {
     struct Content: View {
         @Bindable private var store: StoreOf<GoalSettings>
+        // Split pane with a lone detail: system Back would only reach the
+        // empty pane, so hide it; the guarded chevron below still discards.
+        private let hidesBack: Bool
         @SwiftUI.State private var isDiscardPresented = false
         @FocusState private var focusedField: SettingsField?
 
@@ -705,8 +708,9 @@ public extension GoalSettings {
             case fat
         }
 
-        public init(store: StoreOf<GoalSettings>) {
+        public init(store: StoreOf<GoalSettings>, hidesBack: Bool = false) {
             self.store = store
+            self.hidesBack = hidesBack
         }
 
         public var body: some View {
@@ -714,7 +718,7 @@ public extension GoalSettings {
                 .accessibilityIdentifier("settings.goals")
                 .navigationTitle(String(localized: "settings.goals.title"))
                 .navigationBarTitleDisplayMode(.inline)
-                .navigationBarBackButtonHidden(store.isLeaveGuarded)
+                .navigationBarBackButtonHidden(store.isLeaveGuarded || hidesBack)
                 .interactiveDismissDisabled(store.isLeaveGuarded)
                 .toolbar {
                     if store.isLeaveGuarded {

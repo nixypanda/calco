@@ -48,10 +48,12 @@ Selection controls (`Picker`, chips) are not buttons.
 - Settings is a root list of Daily Goals, Meal Slots and API Keys drill-downs,
   with server information and Sign out. The root has no Save. Sign out confirms.
 - Pushed custom-food, meal, goals and slots editors have one trailing toolbar
-  Save. Guard Back while dirty or saving; confirm before discarding changes.
-  Use a child page for meal ingredient search. Do not duplicate Save in the form.
+  Save. Guard the exit (Back or Cancel) while dirty or saving; confirm before
+  discarding changes. Use a child page for meal ingredient search. Do not
+  duplicate Save in the form.
 - Library Foods and Meals are searchable. List swipe Delete always confirms;
-  Meals also offers swipe Edit. Library Meals keeps normal stack navigation.
+  Meals also offers swipe Edit. Library Meals uses the sidebar layout below,
+  and stack navigation in single-column layout.
 - Use sheets for bounded tasks such as logging a food or meal portion, choosing
   a date, or reviewing a repeat. Provide a clear Cancel and one Log/Done action.
   A fixed primary action stays outside scrolling content and above the keyboard;
@@ -59,6 +61,38 @@ Selection controls (`Picker`, chips) are not buttons.
 - Place persistent deletion apart from Save (such as the final form section),
   require confirmation, and distinguish it from removing an unsaved row.
   Label icon-only controls for VoiceOver and give touch targets at least 44 × 44 pt.
+
+## iPad layout
+
+- `PaneLayout` decides the window layout once, so every tab agrees: `stack`
+  (one column), `sidebar`, or `twoPane`. Two panes need a regular horizontal
+  size class, a window at least 1060 pt wide, and a non-accessibility
+  Dynamic Type size; a narrower regular window uses `sidebar`. Accessibility
+  sizes always use `stack`.
+- Library Foods and Meals and Settings use `SidebarSplit`, a system
+  `NavigationSplitView` with the shared sidebar list style and a highlighted
+  selected row. Diary and Search use the custom `TwoPane` in two-pane width:
+  a system sidebar greys inset-grouped cards, while `TwoPane` keeps grouped
+  colours opaque in both panes.
+- Scroll views fill their pane; only their content is width-limited.
+  `adaptiveContentWidth` applies content margins so the top blur and
+  scrollbar reach the pane edges. Use `centeredContentWidth` for fixed,
+  non-scrolling status content.
+- `EditorPresentation` (`.sheet` / `.page` / `.pane`) decides the exit:
+  Cancel in sheets and panes, Back on pages.
+- Library manual custom-food creation and "Create with AI" are pages on one
+  Library navigation path — pushed on iPhone, in the detail pane on iPad —
+  and saving a custom food (create or edit) opens its detail. Choosing
+  another food or creation entry over unsaved work asks before replacing it.
+- In Diary two-pane layout the day sits beside a context pane: idle, it shows
+  the day's Nutrition details; Add Food and the log editor open in the right
+  pane. Changing day closes day-specific context (Add Food and a clean log
+  editor); a dirty or saving editor is kept.
+- In Search two-pane layout results sit beside the log form; choosing another
+  food replaces the open form unless a write is running or another sheet is
+  open. Outside two-pane width, Diary and Search stay single column, and
+  ad-hoc logging from Diary/Search remains a sheet.
+- A Library "Create with AI" draft survives tab and segment switches.
 
 ## Diary and fast logging
 

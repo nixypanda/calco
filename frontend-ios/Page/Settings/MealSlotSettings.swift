@@ -430,10 +430,14 @@ public struct MealSlotSettings {
 public extension MealSlotSettings {
     struct Content: View {
         @Bindable private var store: StoreOf<MealSlotSettings>
+        // Split pane with a lone detail: system Back would only reach the
+        // empty pane, so hide it; the guarded chevron below still discards.
+        private let hidesBack: Bool
         @SwiftUI.State private var isDiscardPresented = false
 
-        public init(store: StoreOf<MealSlotSettings>) {
+        public init(store: StoreOf<MealSlotSettings>, hidesBack: Bool = false) {
             self.store = store
+            self.hidesBack = hidesBack
         }
 
         public var body: some View {
@@ -441,7 +445,7 @@ public extension MealSlotSettings {
                 .accessibilityIdentifier("settings.slots")
                 .navigationTitle(String(localized: "settings.slots.title"))
                 .navigationBarTitleDisplayMode(.inline)
-                .navigationBarBackButtonHidden(store.isLeaveGuarded)
+                .navigationBarBackButtonHidden(store.isLeaveGuarded || hidesBack)
                 .interactiveDismissDisabled(store.isLeaveGuarded)
                 .toolbar {
                     if store.isLeaveGuarded {

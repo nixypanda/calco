@@ -100,6 +100,18 @@ is unavailable. Never modify the seed admin or normal test user for this flow.
   received it. No durable queue exists, so a foreground kill does not replay
   unfinished requests.
 
+### Native iPad layout
+
+- Landscape Diary: check the day beside Nutrition details in the right pane.
+  Open Add Food and a log editor and confirm each appears in the right pane;
+  change day and confirm Add Food and a clean log editor close.
+- Landscape Search: check results beside the log form. Select another food
+  and confirm it replaces the open form.
+- Rotate with an editor open: in portrait it stays a page with Back; in
+  landscape it shows in the pane with Cancel. Entered values remain.
+- Start a Library "Create with AI" draft on iPad, switch to another tab and
+  back, and confirm the draft remains.
+
 On both clients, verify menus, fields, loading/error/empty states, and
 confirmation actions stay readable and reachable at small and large sizes.
 Exercise keyboard/focus order, system text scaling, light/dark appearance, and
