@@ -43,6 +43,8 @@ pub struct TokenResponse {
 
 const CLIENT_METADATA_CACHE_MAX_ENTRIES: usize = 64;
 const CLIENT_METADATA_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+const IDEMPOTENT_RETRY_ATTEMPTS: u32 = 3;
+const IDEMPOTENT_RETRY_BACKOFF_BASE: std::time::Duration = std::time::Duration::from_millis(20);
 
 struct CachedClientMetadata {
     metadata: ClientMetadata,
@@ -65,6 +67,7 @@ pub struct OAuthService {
     identity_repo: Arc<dyn IdentityRepo>,
     metadata_cache: Arc<Mutex<ClientMetadataCacheState>>,
     metadata_cache_ttl: std::time::Duration,
+    retry_backoff_base: std::time::Duration,
 }
 
 impl OAuthService {
@@ -83,6 +86,7 @@ impl OAuthService {
             identity_repo,
             metadata_cache: Arc::new(Mutex::new(ClientMetadataCacheState::default())),
             metadata_cache_ttl: CLIENT_METADATA_CACHE_TTL,
+            retry_backoff_base: IDEMPOTENT_RETRY_BACKOFF_BASE,
         }
     }
 
@@ -97,6 +101,35 @@ impl OAuthService {
     pub fn with_cache_ttl(mut self, ttl: std::time::Duration) -> Self {
         self.metadata_cache_ttl = ttl;
         self
+    }
+
+    pub fn with_retry_backoff_base(mut self, backoff_base: std::time::Duration) -> Self {
+        self.retry_backoff_base = backoff_base;
+        self
+    }
+
+    /// Retries an idempotent operation up to `IDEMPOTENT_RETRY_ATTEMPTS`
+    /// times in total, sleeping `retry_backoff_base * attempt` between
+    /// attempts. Unit tests construct the service with a zero backoff.
+    async fn retry_idempotent<T, E, F, Fut>(&self, mut operation: F) -> Result<T, E>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Result<T, E>>,
+    {
+        let mut attempt = 1u32;
+        loop {
+            match operation().await {
+                Ok(value) => return Ok(value),
+                Err(error) if attempt >= IDEMPOTENT_RETRY_ATTEMPTS => return Err(error),
+                Err(_) => {
+                    let backoff = self.retry_backoff_base * attempt;
+                    if !backoff.is_zero() {
+                        tokio::time::sleep(backoff).await;
+                    }
+                    attempt += 1;
+                }
+            }
+        }
     }
 
     fn cached_client_metadata(&self, client_id: &str) -> Option<ClientMetadata> {
@@ -308,24 +341,31 @@ impl OAuthService {
     }
 
     async fn revoke_replayed_key(&self, identity_id: IdentityId, key_id: ApiKeyId) {
-        match self.identity_repo.find_by_id(identity_id).await {
-            Ok(Some(identity)) => {
-                if let Err(error) = self.api_keys.revoke(&identity, key_id).await {
-                    tracing::warn!(
-                        error = %error,
-                        "failed to revoke api key on oauth code replay"
-                    );
-                }
-            }
+        let identity = match self
+            .retry_idempotent(|| async { self.identity_repo.find_by_id(identity_id).await })
+            .await
+        {
+            Ok(Some(identity)) => identity,
             Ok(None) => {
                 tracing::warn!("oauth code replay referenced a missing identity");
+                return;
             }
             Err(error) => {
                 tracing::warn!(
                     error = %error,
                     "failed to load identity on oauth code replay"
                 );
+                return;
             }
+        };
+        if let Err(error) = self
+            .retry_idempotent(|| async { self.api_keys.revoke(&identity, key_id).await })
+            .await
+        {
+            tracing::warn!(
+                error = %error,
+                "failed to revoke api key on oauth code replay"
+            );
         }
     }
 
@@ -373,10 +413,15 @@ impl OAuthService {
                 // attached its key, mark_replayed returns it and we revoke
                 // it now; if it has not attached yet, the flag makes the
                 // winner's attach report the replay (below) and the winner
-                // revokes its just-minted key instead. Invariant: every
-                // ordering of consume/mint/attach/replay ends with no
-                // active key if a replay happened.
-                let replayed_key_id = match self.code_repo.mark_replayed(&hash, now).await {
+                // revokes its just-minted key instead. Invariant: for every
+                // interleaving of the requests; revoke and flag writes are
+                // retried, but if the database keeps failing the
+                // corresponding key may stay active until it is revoked in
+                // Settings.
+                let replayed_key_id = match self
+                    .retry_idempotent(|| async { self.code_repo.mark_replayed(&hash, now).await })
+                    .await
+                {
                     Ok(key_id) => key_id,
                     Err(error) => {
                         tracing::warn!(
@@ -439,8 +484,13 @@ impl OAuthService {
             .iter()
             .filter(|key| key.name.as_str() == name && key.is_usable_for(&identity, now))
         {
-            if let Err(error) = self.api_keys.revoke(&identity, key.id).await {
+            let key_id = key.id;
+            if let Err(error) = self
+                .retry_idempotent(|| async { self.api_keys.revoke(&identity, key_id).await })
+                .await
+            {
                 tracing::warn!(error = %error, "failed to revoke previous oauth api key");
+                return Err(OAuthTokenError::ServerError);
             }
         }
 
@@ -467,7 +517,10 @@ impl OAuthService {
             Ok(already_replayed) => already_replayed,
             Err(error) => {
                 tracing::error!(error = %error, "failed to attach api key to oauth authorization code");
-                if let Err(revoke_error) = self.api_keys.revoke(&identity, created.api_key.id).await
+                let key_id = created.api_key.id;
+                if let Err(revoke_error) = self
+                    .retry_idempotent(|| async { self.api_keys.revoke(&identity, key_id).await })
+                    .await
                 {
                     tracing::warn!(error = %revoke_error, "failed to revoke oauth api key after attach failure");
                 }
@@ -479,7 +532,11 @@ impl OAuthService {
             // A replay flagged this code while we were minting: revoke the
             // just-minted key and fail the exchange instead of returning a
             // live token (see the replay invariant above).
-            if let Err(revoke_error) = self.api_keys.revoke(&identity, created.api_key.id).await {
+            let key_id = created.api_key.id;
+            if let Err(revoke_error) = self
+                .retry_idempotent(|| async { self.api_keys.revoke(&identity, key_id).await })
+                .await
+            {
                 tracing::warn!(error = %revoke_error, "failed to revoke oauth api key after replay during mint");
             }
             return Err(OAuthTokenError::InvalidGrant);
@@ -597,6 +654,7 @@ mod tests {
         codes: Mutex<Vec<OAuthAuthorizationCode>>,
         fail_attach: Mutex<bool>,
         replay_on_attach: Mutex<bool>,
+        fail_mark_replayed_times: Mutex<usize>,
     }
 
     impl FakeOAuthCodeRepo {
@@ -620,6 +678,10 @@ mod tests {
 
         fn set_replay_on_attach(&self, replay: bool) {
             *self.replay_on_attach.lock().unwrap() = replay;
+        }
+
+        fn set_fail_mark_replayed_times(&self, times: usize) {
+            *self.fail_mark_replayed_times.lock().unwrap() = times;
         }
     }
 
@@ -677,6 +739,15 @@ mod tests {
             hash: &OAuthCodeHash,
             now: DateTime<Utc>,
         ) -> Result<Option<ApiKeyId>, AuthError> {
+            {
+                let mut remaining = self.fail_mark_replayed_times.lock().unwrap();
+                if *remaining > 0 {
+                    *remaining -= 1;
+                    return Err(AuthError::Internal(
+                        "injected mark_replayed failure".to_string(),
+                    ));
+                }
+            }
             let mut codes = self.codes.lock().unwrap();
             let Some(code) = codes.iter_mut().find(|code| code.code_hash == *hash) else {
                 return Ok(None);
@@ -801,9 +872,13 @@ mod tests {
     #[derive(Default)]
     struct MockApiKeyRepo {
         keys: Mutex<Vec<ApiKey>>,
+        fail_update_times: Mutex<usize>,
     }
 
     impl MockApiKeyRepo {
+        fn set_fail_update_times(&self, times: usize) {
+            *self.fail_update_times.lock().unwrap() = times;
+        }
         fn stored(&self, id: ApiKeyId) -> ApiKey {
             self.keys
                 .lock()
@@ -874,6 +949,13 @@ mod tests {
         }
 
         async fn update(&self, key: &ApiKey) -> Result<(), AuthError> {
+            {
+                let mut remaining = self.fail_update_times.lock().unwrap();
+                if *remaining > 0 {
+                    *remaining -= 1;
+                    return Err(AuthError::Internal("injected update failure".to_string()));
+                }
+            }
             let mut keys = self.keys.lock().unwrap();
             if let Some(stored) = keys.iter_mut().find(|stored| stored.id == key.id) {
                 *stored = key.clone();
@@ -1032,7 +1114,8 @@ mod tests {
             fetcher.clone(),
             api_keys,
             identity_repo.clone(),
-        );
+        )
+        .with_retry_backoff_base(std::time::Duration::ZERO);
         Harness {
             service,
             code_repo,
@@ -1886,6 +1969,261 @@ mod tests {
         let stored = harness.code_repo.stored(&OAuthCodeHash::of(&raw_code));
         assert_eq!(stored.api_key_id, Some(keys[0].id));
         assert!(stored.replayed_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn exchange_code_replay_revoke_fails_once_then_succeeds_key_revoked() {
+        let harness = harness();
+        let raw_code = issue(&harness, &validated()).await;
+        harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+            .unwrap();
+        let minted_id = harness.api_key_repo.keys_for(harness.identity.id)[0].id;
+
+        harness.api_key_repo.set_fail_update_times(1);
+        match harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+        {
+            Err(OAuthTokenError::InvalidGrant) => {}
+            other => panic!("expected InvalidGrant on replay, got {other:?}"),
+        }
+
+        assert!(harness.api_key_repo.stored(minted_id).revoked_at.is_some());
+        let stored = harness.code_repo.stored(&OAuthCodeHash::of(&raw_code));
+        assert_eq!(stored.replayed_at, Some(fixed_now()));
+    }
+
+    #[tokio::test]
+    async fn exchange_code_replay_revoke_fails_three_times_key_stays_active_and_result_unchanged() {
+        let harness = harness();
+        let raw_code = issue(&harness, &validated()).await;
+        harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+            .unwrap();
+        let minted_id = harness.api_key_repo.keys_for(harness.identity.id)[0].id;
+
+        harness.api_key_repo.set_fail_update_times(3);
+        match harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+        {
+            Err(OAuthTokenError::InvalidGrant) => {}
+            other => panic!("expected InvalidGrant on replay, got {other:?}"),
+        }
+
+        // Retries exhausted: the disclosed key may stay active until revoked
+        // in Settings; the replay flag itself landed.
+        assert!(harness.api_key_repo.stored(minted_id).revoked_at.is_none());
+        let stored = harness.code_repo.stored(&OAuthCodeHash::of(&raw_code));
+        assert_eq!(stored.replayed_at, Some(fixed_now()));
+    }
+
+    #[tokio::test]
+    async fn exchange_code_replay_mark_replayed_fails_once_then_succeeds_replay_detected() {
+        let harness = harness();
+        let raw_code = issue(&harness, &validated()).await;
+        harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+            .unwrap();
+        let minted_id = harness.api_key_repo.keys_for(harness.identity.id)[0].id;
+
+        harness.code_repo.set_fail_mark_replayed_times(1);
+        match harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+        {
+            Err(OAuthTokenError::InvalidGrant) => {}
+            other => panic!("expected InvalidGrant on replay, got {other:?}"),
+        }
+
+        assert!(harness.api_key_repo.stored(minted_id).revoked_at.is_some());
+        let stored = harness.code_repo.stored(&OAuthCodeHash::of(&raw_code));
+        assert_eq!(stored.replayed_at, Some(fixed_now()));
+        assert_eq!(stored.api_key_id, Some(minted_id));
+    }
+
+    #[tokio::test]
+    async fn exchange_code_replay_mark_replayed_fails_three_times_key_stays_active() {
+        let harness = harness();
+        let raw_code = issue(&harness, &validated()).await;
+        harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+            .unwrap();
+        let minted_id = harness.api_key_repo.keys_for(harness.identity.id)[0].id;
+
+        harness.code_repo.set_fail_mark_replayed_times(3);
+        match harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+        {
+            Err(OAuthTokenError::InvalidGrant) => {}
+            other => panic!("expected InvalidGrant on replay, got {other:?}"),
+        }
+
+        assert!(harness.api_key_repo.stored(minted_id).revoked_at.is_none());
+        let stored = harness.code_repo.stored(&OAuthCodeHash::of(&raw_code));
+        assert_eq!(stored.replayed_at, None);
+    }
+
+    #[tokio::test]
+    async fn exchange_code_replay_before_attach_revoke_fails_once_then_succeeds() {
+        let harness = harness();
+        harness.code_repo.set_replay_on_attach(true);
+        harness.api_key_repo.set_fail_update_times(1);
+        let raw_code = issue(&harness, &validated()).await;
+
+        match harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+        {
+            Err(OAuthTokenError::InvalidGrant) => {}
+            other => panic!("expected InvalidGrant when replayed before attach, got {other:?}"),
+        }
+
+        let keys = harness.api_key_repo.keys_for(harness.identity.id);
+        assert_eq!(keys.len(), 1);
+        assert!(keys[0].revoked_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn exchange_code_replay_before_attach_revoke_fails_three_times_key_stays_active() {
+        let harness = harness();
+        harness.code_repo.set_replay_on_attach(true);
+        harness.api_key_repo.set_fail_update_times(3);
+        let raw_code = issue(&harness, &validated()).await;
+
+        match harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+        {
+            Err(OAuthTokenError::InvalidGrant) => {}
+            other => panic!("expected InvalidGrant when replayed before attach, got {other:?}"),
+        }
+
+        // Token was not disclosed (error result); the orphan key stays active.
+        let keys = harness.api_key_repo.keys_for(harness.identity.id);
+        assert_eq!(keys.len(), 1);
+        assert!(keys[0].revoked_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn exchange_code_attach_failure_revoke_fails_once_then_succeeds() {
+        let harness = harness();
+        harness.code_repo.set_fail_attach(true);
+        harness.api_key_repo.set_fail_update_times(1);
+        let raw_code = issue(&harness, &validated()).await;
+
+        match harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+        {
+            Err(OAuthTokenError::ServerError) => {}
+            other => panic!("expected ServerError, got {other:?}"),
+        }
+
+        let keys = harness.api_key_repo.keys_for(harness.identity.id);
+        assert_eq!(keys.len(), 1);
+        assert!(keys[0].revoked_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn exchange_code_attach_failure_revoke_fails_three_times_key_stays_active() {
+        let harness = harness();
+        harness.code_repo.set_fail_attach(true);
+        harness.api_key_repo.set_fail_update_times(3);
+        let raw_code = issue(&harness, &validated()).await;
+
+        match harness
+            .service
+            .exchange_code(&token_request(&raw_code), fixed_now())
+            .await
+        {
+            Err(OAuthTokenError::ServerError) => {}
+            other => panic!("expected ServerError, got {other:?}"),
+        }
+
+        let keys = harness.api_key_repo.keys_for(harness.identity.id);
+        assert_eq!(keys.len(), 1);
+        assert!(keys[0].revoked_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn exchange_code_same_name_revoke_fails_once_then_succeeds_and_replacement_minted() {
+        let harness = harness();
+        let first_code = issue(&harness, &validated()).await;
+        harness
+            .service
+            .exchange_code(&token_request(&first_code), fixed_now())
+            .await
+            .unwrap();
+        let first_id = harness.api_key_repo.keys_for(harness.identity.id)[0].id;
+
+        harness.api_key_repo.set_fail_update_times(1);
+        let second_code = issue(&harness, &validated()).await;
+        let response = harness
+            .service
+            .exchange_code(&token_request(&second_code), fixed_now())
+            .await
+            .unwrap();
+        assert!(response.access_token.starts_with("calco_pat_"));
+
+        assert!(harness.api_key_repo.stored(first_id).revoked_at.is_some());
+        let keys = harness.api_key_repo.keys_for(harness.identity.id);
+        assert_eq!(keys.len(), 2);
+        let active_oauth: Vec<&ApiKey> = keys
+            .iter()
+            .filter(|key| {
+                key.name.as_str() == "OAuth: OpenCode"
+                    && key.is_usable_for(&harness.identity, fixed_now())
+            })
+            .collect();
+        assert_eq!(active_oauth.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn exchange_code_same_name_revoke_fails_three_times_is_server_error_and_mints_no_new_key()
+    {
+        let harness = harness();
+        let first_code = issue(&harness, &validated()).await;
+        harness
+            .service
+            .exchange_code(&token_request(&first_code), fixed_now())
+            .await
+            .unwrap();
+        let first_id = harness.api_key_repo.keys_for(harness.identity.id)[0].id;
+
+        harness.api_key_repo.set_fail_update_times(3);
+        let second_code = issue(&harness, &validated()).await;
+        match harness
+            .service
+            .exchange_code(&token_request(&second_code), fixed_now())
+            .await
+        {
+            Err(OAuthTokenError::ServerError) => {}
+            other => panic!("expected ServerError, got {other:?}"),
+        }
+
+        // Fail closed: no replacement was minted, the old key remains.
+        let keys = harness.api_key_repo.keys_for(harness.identity.id);
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].id, first_id);
+        assert!(harness.api_key_repo.stored(first_id).revoked_at.is_none());
     }
 
     #[tokio::test]

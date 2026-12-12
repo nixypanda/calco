@@ -1055,14 +1055,22 @@ fn oauth_client_metadata_name_char_is_forbidden(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
-            '\u{00AD}'
+            '\u{00A0}'
+                | '\u{00AD}'
+                | '\u{034F}'
                 | '\u{061C}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
                 | '\u{180E}'
-                | '\u{200B}'..='\u{200F}'
+                | '\u{2000}'..='\u{200F}'
                 | '\u{2028}'..='\u{202E}'
                 | '\u{2060}'..='\u{206F}'
+                | '\u{2800}'
+                | '\u{3000}'
+                | '\u{3164}'
                 | '\u{FE00}'..='\u{FE0F}'
                 | '\u{FEFF}'
+                | '\u{FFA0}'
                 | '\u{FFF9}'..='\u{FFFB}'
                 | '\u{E0000}'..='\u{E007F}'
         )
@@ -1877,9 +1885,18 @@ mod oauth_tests {
     fn parse_client_metadata_falls_back_for_invisible_format_and_bidi_name_chars() {
         // Both boundaries (and singletons) of every forbidden range.
         let forbidden: &[char] = &[
+            '\u{00A0}',
             '\u{00AD}',
+            '\u{034F}',
             '\u{061C}',
+            '\u{115F}',
+            '\u{1160}',
+            '\u{17B4}',
+            '\u{17B5}',
             '\u{180E}',
+            '\u{2000}',
+            '\u{2007}',
+            '\u{200A}',
             '\u{200B}',
             '\u{200C}',
             '\u{200D}',
@@ -1891,9 +1908,13 @@ mod oauth_tests {
             '\u{202E}',
             '\u{2060}',
             '\u{206F}',
+            '\u{2800}',
+            '\u{3000}',
+            '\u{3164}',
             '\u{FE00}',
             '\u{FE0F}',
             '\u{FEFF}',
+            '\u{FFA0}',
             '\u{FFF9}',
             '\u{FFFB}',
             '\u{E0000}',
@@ -1912,22 +1933,40 @@ mod oauth_tests {
         }
 
         // Just outside each range the character is ordinary name text.
+        // (U+009F, just below U+00A0, is a control character rather than
+        // accepted text, and U+200B..U+200F following U+2000..U+200A is
+        // already forbidden above, so no accepted neighbours exist there.)
         let accepted: &[char] = &[
+            '\u{00A1}',
             '\u{00AC}',
             '\u{00AE}',
+            '\u{034E}',
+            '\u{0350}',
             '\u{061B}',
             '\u{061D}',
+            '\u{115E}',
+            '\u{1161}',
+            '\u{17B3}',
+            '\u{17B6}',
             '\u{180D}',
             '\u{180F}',
-            '\u{200A}',
+            '\u{1FFF}',
             '\u{2010}',
             '\u{2027}',
             '\u{202F}',
             '\u{205F}',
             '\u{2070}',
+            '\u{27FF}',
+            '\u{2801}',
+            '\u{2FFF}',
+            '\u{3001}',
+            '\u{3163}',
+            '\u{3165}',
             '\u{FDFF}',
             '\u{FE10}',
             '\u{FEFE}',
+            '\u{FF9F}',
+            '\u{FFA1}',
             '\u{FFF8}',
             '\u{FFFC}',
             '\u{E0080}',
@@ -1946,8 +1985,17 @@ mod oauth_tests {
         }
 
         // A name that is only whitespace (including invisible whitespace
-        // characters) is unusable.
-        for name in ["\u{00A0}", " \t\u{2003} "] {
+        // characters such as U+00A0, U+3000 and U+2000..U+200A, which are
+        // trimmed away only at the ends) is unusable.
+        for name in [
+            "\u{00A0}",
+            "\u{3000}",
+            "\u{2000}",
+            "\u{2007}",
+            "\u{200A}",
+            " \t\u{2003} ",
+            " \u{00A0}\u{3000}\u{2000} ",
+        ] {
             let body = serde_json::json!({
                 "client_id": CLIENT_ID,
                 "client_name": name,
@@ -1956,6 +2004,25 @@ mod oauth_tests {
             .to_string();
             let metadata = parse_client_metadata(CLIENT_ID, body.as_bytes()).unwrap();
             assert_eq!(metadata.client_name, "opencode.ai", "name {name:?}");
+        }
+
+        // Invisible fillers fall back anywhere in the name, not only in
+        // the interior position exercised by the forbidden table above.
+        for c in ['\u{3164}', '\u{115F}', '\u{2800}'] {
+            for name in [format!("{c}OpenCode"), format!("OpenCode{c}")] {
+                let body = serde_json::json!({
+                    "client_id": CLIENT_ID,
+                    "client_name": name,
+                    "redirect_uris": ["http://127.0.0.1/callback"],
+                })
+                .to_string();
+                let metadata = parse_client_metadata(CLIENT_ID, body.as_bytes()).unwrap();
+                assert_eq!(
+                    metadata.client_name, "opencode.ai",
+                    "name {name:?} containing U+{:04X} anywhere must fall back",
+                    c as u32
+                );
+            }
         }
     }
 

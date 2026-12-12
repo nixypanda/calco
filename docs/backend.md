@@ -486,8 +486,10 @@ Validation and security properties actually implemented:
   deletes rows expired more than 1 day ago.
 - Replay detection is strict. A second presentation flags the code as
   replayed first; whichever side attaches the minted key then revokes it,
-  so any replay — including a concurrent one during minting — leaves no
-  active key from that code.
+  so for every interleaving of the requests, a replay — including a
+  concurrent one during minting — leaves no active key from that code;
+  revoke and flag writes are retried, but if the database keeps failing
+  the corresponding key may stay active until it is revoked in Settings.
 - `redirect_uri` matching: loopback URIs must use the same host kind on
   both sides (`127.0.0.1`, `localhost`, and `[::1]` are not interchangeable),
   the port on the requested side is ignored (but must be valid if present),
@@ -545,6 +547,10 @@ Known limitations / follow-ups:
   literally named `OAuth: <client>`.
 - Replay of a code after the 1-day row cleanup is no longer detected: the
   row is gone, so the exchange fails but nothing is revoked.
+- A crash between minting a key and attaching it to the code row can leave
+  an orphan key: it was minted but never attached or returned, counts
+  against the 10-key cap, and can be revoked in Settings; its token was
+  never disclosed.
 - Anyone who learns a consumed code can replay it to revoke its key before
   PKCE is checked — a denial of service forcing re-authorization, but they
   gain no token.
