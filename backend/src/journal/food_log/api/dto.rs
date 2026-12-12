@@ -6,6 +6,7 @@ use uuid::Uuid;
 use crate::catalog::api::shared::{
     NutrientSummaryDto, is_summary_nutrient_code, nutrient_summary_from_entries,
 };
+use crate::journal::error::JournalError;
 use crate::journal::food_log::app::{FoodLogDaySummary, LatestSlotLogs};
 use crate::journal::food_log::domain::{
     FoodLog, FoodLogItemSnapshot, FoodLogNutrientSnapshot, MealSlot, QuantityUsage,
@@ -249,5 +250,27 @@ fn food_log_day_summary_to_dto(summary: FoodLogDaySummary) -> LogDaySummaryRespo
         protein_g: summary.protein_g,
         carbs_g: summary.carbs_g,
         fat_g: summary.fat_g,
+    }
+}
+
+pub(crate) fn normalize_device_timezone(
+    tz: Option<String>,
+) -> Result<Option<String>, JournalError> {
+    match tz {
+        Some(value) => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            if trimmed.len() > 64
+                || !trimmed
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.' | '+'))
+            {
+                return Err(JournalError::Validation("invalid device_timezone".into()));
+            }
+            Ok(Some(trimmed.to_string()))
+        }
+        None => Ok(None),
     }
 }

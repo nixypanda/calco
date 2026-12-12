@@ -21,7 +21,7 @@ use crate::journal::error::JournalError;
 use crate::journal::food_log::api::dto::{
     BatchLogResponse, LatestSlotsResponse, QuantityDto, RecentItemsResponse,
     food_log_day_summaries_to_response, food_log_to_response, food_logs_to_list_response,
-    latest_slot_to_response, recent_item_to_response,
+    latest_slot_to_response, normalize_device_timezone, recent_item_to_response,
 };
 use crate::journal::food_log::app::*;
 use crate::journal::food_log::domain::*;
@@ -447,26 +447,6 @@ fn parse_recent_item_scope(
     let to_date = parse_log_date(to_date)?;
     let meal_slot = meal_slot.map(parse_meal_slot).transpose()?;
     Ok((from_date, to_date, meal_slot))
-}
-
-fn normalize_device_timezone(tz: Option<String>) -> Result<Option<String>, JournalError> {
-    match tz {
-        Some(value) => {
-            let trimmed = value.trim();
-            if trimmed.is_empty() {
-                return Ok(None);
-            }
-            if trimmed.len() > 64
-                || !trimmed
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '.' | '+'))
-            {
-                return Err(JournalError::Validation("invalid device_timezone".into()));
-            }
-            Ok(Some(trimmed.to_string()))
-        }
-        None => Ok(None),
-    }
 }
 
 fn parse_clearable_string(value: Value, field_name: &str) -> Result<Option<String>, JournalError> {
