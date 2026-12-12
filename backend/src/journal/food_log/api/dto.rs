@@ -1,5 +1,6 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -13,7 +14,7 @@ use crate::journal::food_log::domain::{
     RecentFoodLogItem,
 };
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct LogResponse {
     pub id: Uuid,
     pub log_date: NaiveDate,
@@ -27,7 +28,7 @@ pub struct LogResponse {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ItemDto {
     Product {
@@ -45,13 +46,13 @@ pub enum ItemDto {
     },
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 pub struct QuantityDto {
     pub amount: Decimal,
     pub unit: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MealSlotDto {
     Breakfast,
@@ -73,42 +74,42 @@ impl From<MealSlot> for MealSlotDto {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct NutrientSnapshotDto {
     pub code: String,
     pub amount: Decimal,
     pub unit: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct LogListResponse {
     pub log_date: NaiveDate,
     pub items: Vec<LogResponse>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct LatestSlotResponse {
     pub source_date: NaiveDate,
     pub meal_slot: MealSlotDto,
     pub items: Vec<LogResponse>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct LatestSlotsResponse {
     pub slots: Vec<LatestSlotResponse>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct RecentItemsResponse {
     pub items: Vec<RecentItemResponse>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct LogSummaryResponse {
     pub days: Vec<LogDaySummaryResponse>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct LogDaySummaryResponse {
     pub date: NaiveDate,
     pub energy_kcal: Decimal,
@@ -117,7 +118,7 @@ pub struct LogDaySummaryResponse {
     pub fat_g: Decimal,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct RecentItemResponse {
     pub item: ItemDto,
     pub last_used_date: NaiveDate,
@@ -127,13 +128,13 @@ pub struct RecentItemResponse {
     pub top_quantities: Vec<QuantityUsageDto>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct QuantityUsageDto {
     pub quantity: QuantityDto,
     pub log_count: u32,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct BatchLogResponse {
     pub items: Vec<LogResponse>,
 }

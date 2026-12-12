@@ -1,9 +1,9 @@
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::str::FromStr;
 
 use axum::http::HeaderValue;
 
-use super::super::{ConfigError, ServerConfig, SessionConfig};
+use super::super::{ConfigError, ServerConfig, SessionConfig, default_mcp_allowed_hosts};
 
 const DATABASE_URL: &str = "DATABASE_URL";
 const APP_HOST: &str = "APP_HOST";
@@ -12,6 +12,7 @@ const SESSION_COOKIE_NAME: &str = "SESSION_COOKIE_NAME";
 const SESSION_COOKIE_SECURE: &str = "SESSION_COOKIE_SECURE";
 const SESSION_TTL_SECONDS: &str = "SESSION_TTL_SECONDS";
 const CORS_ALLOWED_ORIGINS: &str = "CORS_ALLOWED_ORIGINS";
+const MCP_ALLOWED_HOSTS: &str = "MCP_ALLOWED_HOSTS";
 
 const DEFAULT_APP_HOST: &str = "0.0.0.0";
 const DEFAULT_APP_PORT: &str = "3001";
@@ -62,12 +63,17 @@ pub(in crate::config) fn load(
         .transpose()
         .map_err(|_| ConfigError::InvalidCorsAllowedOrigins)?
         .unwrap_or_default();
+    let mcp_allowed_hosts = match lookup(MCP_ALLOWED_HOSTS) {
+        Some(hosts) => parse_mcp_allowed_hosts(&hosts)?,
+        None => default_mcp_allowed_hosts(),
+    };
 
     Ok(EnvSourceConfig {
         database_url,
         server: ServerConfig {
             bind_addr: SocketAddr::new(host, port),
             cors_allowed_origins,
+            mcp_allowed_hosts,
         },
         session: SessionConfig {
             cookie_name: lookup(SESSION_COOKIE_NAME)
@@ -78,14 +84,106 @@ pub(in crate::config) fn load(
     })
 }
 
+fn parse_mcp_allowed_hosts(raw: &str) -> Result<Vec<String>, ConfigError> {
+    let mut hosts = Vec::new();
+
+    for entry in raw.split(',') {
+        let normalized =
+            normalize_mcp_allowed_host(entry.trim()).ok_or(ConfigError::InvalidMcpAllowedHosts)?;
+        if hosts.iter().any(|host| host == &normalized) {
+            return Err(ConfigError::InvalidMcpAllowedHosts);
+        }
+        hosts.push(normalized);
+    }
+
+    if hosts.is_empty() {
+        return Err(ConfigError::InvalidMcpAllowedHosts);
+    }
+
+    Ok(hosts)
+}
+
+fn normalize_mcp_allowed_host(entry: &str) -> Option<String> {
+    if entry.is_empty() || entry.contains('*') {
+        return None;
+    }
+
+    let (host, port) = if let Some(rest) = entry.strip_prefix('[') {
+        let (host, suffix) = rest.split_once(']')?;
+        if host.parse::<Ipv6Addr>().is_err() {
+            return None;
+        }
+        let port = if suffix.is_empty() {
+            None
+        } else {
+            Some(suffix.strip_prefix(':')?)
+        };
+        (host, port)
+    } else {
+        let (host, port) = match entry.split_once(':') {
+            Some((host, port)) => {
+                if host.contains(':') || port.contains(':') {
+                    return None;
+                }
+                (host, Some(port))
+            }
+            None => (entry, None),
+        };
+        (host, port)
+    };
+
+    let host = if let Ok(address) = host.parse::<Ipv6Addr>() {
+        format!("[{address}]")
+    } else if let Ok(address) = host.parse::<Ipv4Addr>() {
+        address.to_string()
+    } else if is_valid_mcp_hostname(host) {
+        host.to_ascii_lowercase()
+    } else {
+        return None;
+    };
+
+    match port {
+        Some(port) => {
+            let port: u16 = port.parse().ok()?;
+            if port == 0 {
+                return None;
+            }
+            Some(format!("{host}:{port}"))
+        }
+        None => Some(host),
+    }
+}
+
+fn is_valid_mcp_hostname(host: &str) -> bool {
+    if host.is_empty() || host.len() > 253 {
+        return false;
+    }
+
+    host.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && label
+                .as_bytes()
+                .first()
+                .is_some_and(|byte| byte.is_ascii_alphanumeric())
+            && label
+                .as_bytes()
+                .last()
+                .is_some_and(|byte| byte.is_ascii_alphanumeric())
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
 
     use super::super::super::ConfigError;
     use super::{
-        APP_HOST, APP_PORT, CORS_ALLOWED_ORIGINS, DATABASE_URL, SESSION_COOKIE_SECURE,
-        SESSION_TTL_SECONDS, load,
+        APP_HOST, APP_PORT, CORS_ALLOWED_ORIGINS, DATABASE_URL, MCP_ALLOWED_HOSTS,
+        SESSION_COOKIE_SECURE, SESSION_TTL_SECONDS, load,
     };
 
     #[test]
@@ -173,5 +271,58 @@ mod tests {
             .unwrap(),
             ConfigError::InvalidCorsAllowedOrigins
         );
+    }
+
+    #[test]
+    fn mcp_allowed_hosts_default_to_loopback_when_unset() {
+        assert_eq!(
+            loaded_mcp_allowed_hosts(None).unwrap(),
+            ["localhost", "127.0.0.1", "[::1]"]
+        );
+    }
+
+    #[test]
+    fn mcp_allowed_hosts_are_parsed_and_normalized() {
+        assert_eq!(
+            loaded_mcp_allowed_hosts(Some(
+                "mcp.example.test, MCP2.Example.Test:8443, 127.0.0.1:3001, [::1]:8443"
+            ))
+            .unwrap(),
+            [
+                "mcp.example.test",
+                "mcp2.example.test:8443",
+                "127.0.0.1:3001",
+                "[::1]:8443"
+            ]
+        );
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::wildcard("*")]
+    #[case::url("https://evil.example")]
+    #[case::space("bad host")]
+    #[case::path("host/path")]
+    #[case::duplicate("localhost,localhost")]
+    #[case::duplicate_after_normalization("LOCALHOST,localhost")]
+    #[case::port_zero("example.com:0")]
+    #[case::empty_port("example.com:")]
+    #[case::empty_entry("localhost,")]
+    #[case::unbracketed_ipv6("::1")]
+    fn invalid_mcp_allowed_hosts_are_rejected(#[case] hosts: &str) {
+        assert_eq!(
+            loaded_mcp_allowed_hosts(Some(hosts)).err().unwrap(),
+            ConfigError::InvalidMcpAllowedHosts,
+            "accepted unsafe MCP_ALLOWED_HOSTS={hosts:?}"
+        );
+    }
+
+    fn loaded_mcp_allowed_hosts(hosts: Option<&str>) -> Result<Vec<String>, ConfigError> {
+        load(|name| match name {
+            DATABASE_URL => Some("database".into()),
+            MCP_ALLOWED_HOSTS => hosts.map(str::to_owned),
+            _ => None,
+        })
+        .map(|config| config.server.mcp_allowed_hosts)
     }
 }

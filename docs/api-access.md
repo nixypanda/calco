@@ -126,6 +126,135 @@ export CALCO_BASE_URL="https://calco.example.com"
 export CALCO_API_KEY="calco_pat_<random secret>"
 ```
 
+## MCP Access
+
+CalCo also exposes a Streamable HTTP MCP endpoint at `POST /api/mcp` for
+trusted local tools and server-side clients. The transport is stateless with
+JSON responses: it issues no session ID, `tools/list` and `tools/call` work
+without `initialize`, and `GET`/`DELETE` requests return `405`.
+
+Send the bearer key on **every** MCP request, including initialization and
+tool discovery:
+
+```http
+POST /api/mcp HTTP/1.1
+Host: calco.example.com
+Authorization: Bearer calco_pat_<random secret>
+Content-Type: application/json
+Accept: application/json, text/event-stream
+```
+
+`Authorization: Bearer` is the only supported transport here. Browser session
+cookies never authenticate this endpoint; a cookie without a valid bearer key
+is rejected. Missing, malformed, invalid, expired, or revoked keys return
+`401 invalid_api_key` with a `WWW-Authenticate: Bearer` challenge. Do not put
+a key in browser JavaScript or a configuration file committed to source
+control.
+
+Available tools:
+
+| Tool | Arguments | Key scope | Result |
+| --- | --- | --- | --- |
+| `search_foods` | `query`, optional `scope` (`all`, `custom`, or `history`) | `read` or `read_write` | Search the shared food catalog using the same scope rules as `/api/foods/search`. |
+| `get_food` | `food_id` | `read` or `read_write` | Read a food's details, nutrients per 100 g, servings, and allowed units. |
+| `list_logs` | `log_date` (`YYYY-MM-DD`) | `read` or `read_write` | List the caller's food logs for one day, ordered like `GET /api/logs`. |
+| `get_daily_summary` | `from_date`, `to_date` (`YYYY-MM-DD`) | `read` or `read_write` | Read the caller's daily calorie and macro totals. |
+| `create_log` | `log_date`, optional `meal_slot`, optional `device_timezone`, `item`, `quantity`, optional `notes`, optional `idempotency_key` | `read_write` only | Create one food log and return the shared REST log shape. |
+| `delete_log` | `log_id` | `read_write` only | Permanently delete one of the caller's food logs; returns `{"deleted": true}`. |
+
+`create_log.item` is `{"type": "product", "id": "<uuid>"}` or
+`{"type": "meal", "id": "<uuid>"}`. `create_log.quantity` is
+`{"amount": 150, "unit": "g"}`. Ownership fields such as `user_id`,
+`profile_id`, or `owner_id` are not part of any tool schema and are ignored
+if sent; a created log always belongs to the key's owner.
+
+A `read` key discovers only the four read tools in `tools/list`; a
+`read_write` key discovers all six. A `read` key that calls `create_log` or
+`delete_log` receives an MCP tool error with `isError: true` and the text
+`read_write API key scope required`, not an HTTP `403`. Argument
+deserialization happens first, so malformed arguments surface a deserialize
+tool error instead of the scope text.
+
+### MCP Idempotency
+
+`create_log` follows the same `idempotency_key` semantics as
+`POST /api/logs` (see Single-Log Idempotency (Legacy) below). It accepts an
+optional key of 1 to 128 characters; empty or whitespace-only keys, and keys
+containing control characters, are rejected.
+The key is scoped to your profile and is never returned in responses.
+
+- Repeating the same key with the same request returns the existing log.
+- Reusing the same key with a different request is a tool error:
+  `idempotency_key was already used with a different request`. Nothing is
+  written.
+- Omitting the key creates a new log on every call.
+
+The MCP response has no `replayed` flag. REST signals a replay with `200 OK`
+versus `201 Created`; MCP returns the same log shape either way, so a retry
+is recognisable by the returned log `id`. Deleting the log frees its key: a
+delayed retry of the original create after a delete creates the log again.
+Use a new key for each intended write, and reuse the same key only when
+retrying that write.
+
+`delete_log` itself is not idempotent: a second delete returns a
+`resource not found` tool error.
+
+Tool failures are MCP tool errors (`isError: true`), not the REST error
+envelope. Missing or foreign resources return safe `food not found` /
+`resource not found` text, and unexpected internal failures return a generic
+`internal service error`. POST JSON to the exact `/api/mcp` path (subpaths
+return `404`) with `Content-Type: application/json` and an `Accept` header
+that includes both `application/json` and `text/event-stream`. Request
+bodies are limited to 64 KiB, `search_foods.query` to 256 characters, and
+the summary range to the same limit as the REST endpoint. The `Host` header
+is validated against `MCP_ALLOWED_HOSTS`; a browser `Origin` header is
+validated against `CORS_ALLOWED_ORIGINS` (see
+[deployment.md](deployment.md)). Requests without an `Origin` header, such
+as server-side MCP clients, do not need a CORS entry.
+
+For an MCP client that accepts an HTTP URL and request headers, configure
+the URL as `https://calco.example.com/api/mcp` and set its `Authorization`
+header to a bearer key using the client's environment-variable or secret
+substitution mechanism. The key must reach every HTTP request the client
+makes to that URL; some clients require explicit header configuration rather
+than inheriting a shell variable. Only connect trusted clients, with the
+minimum necessary scope.
+
+Only the six tools above are exposed over MCP. Log updates, ad-hoc and
+batch logging, meal and custom-food management, goal and diary-preference
+editing, resources, and prompts are not available over MCP.
+
+### MCP Write Example
+
+Create a lunch log with a `read_write` key. Use a stable key per intended
+write, and reuse it only for retries of that write:
+
+```bash
+curl -sS -X POST "$CALCO_BASE_URL/api/mcp" \
+  -H "Authorization: Bearer $CALCO_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "tools/call",
+    "params": {
+      "name": "create_log",
+      "arguments": {
+        "log_date": "2026-10-26",
+        "meal_slot": "lunch",
+        "item": { "type": "product", "id": "<product-id>" },
+        "quantity": { "amount": 150, "unit": "g" },
+        "idempotency_key": "diary-2026-10-26-lunch-1"
+      }
+    }
+  }'
+```
+
+`delete_log` takes `{"log_id": "<log-id>"}` and returns
+`{"deleted": true}`. It is destructive and cannot be undone; do not retry
+deletes automatically.
+
 ## Read Examples
 
 List the owner's logs for a date:

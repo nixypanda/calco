@@ -74,6 +74,19 @@ journal -> catalog, auth
 
 `auth` depends on nothing. `catalog` depends on nothing. `journal` depends on `catalog` and on `auth` only at the API edge (its HTTP handlers use the `ReadUser` and `WriteUser` extractors), never in domain or app. `import` depends on `catalog`. `assistant` depends on `catalog` for read-only vocabulary. Contexts integrate at the seams, not through shared domain logic — this is the invariant that keeps the top level clean.
 
+`mcp` is not a bounded context. `backend/src/mcp/` is transport only: the
+`McpServer` type and tool-list filtering, `McpConfig`, the bearer gate and
+`McpUser` scope helpers, the Streamable HTTP mount, and shared tool-error
+helpers. It owns no domain rules, repositories, or business state. The tools
+themselves live next to the REST adapters of each bounded context —
+`catalog/api/mcp.rs` and `journal/food_log/api/mcp.rs`, exactly like
+`api/http.rs` — and there is no `McpModule` and no separate MCP read/write
+port traits. Tool handlers reach the existing context modules through
+`FromRef<AppState>` (`CatalogModule`, `FoodLogModule`), the same way REST
+handlers do. Write safety therefore comes from per-tool scope checks
+(`write_user` in the MCP auth helpers), and `tools/list` visibility for
+`read` keys is derived from each tool's `read_only_hint` annotation.
+
 ### Auth
 
 Auth separates login identity from application user ownership:
@@ -259,7 +272,9 @@ All app routes are mounted under `/api`.
 Normal user-data routes accept either the browser session cookie or a personal
 API key through `Authorization: Bearer`. Key-management routes
 (`/auth/api-keys`), the assistant, and admin/import routes require a browser
-session cookie. Admin and import routes also require an admin session.
+session cookie. Admin and import routes also require an admin session. `/mcp`
+accepts only a personal API key on every request; it never falls back to a
+browser session cookie.
 
 Major route groups:
 
@@ -277,5 +292,6 @@ Major route groups:
 - `/imports`
 - `/ai/food-assistant/status`
 - `/ai/custom-food/draft`
+- `/mcp` (Streamable HTTP MCP; API-key bearer only, no session cookie)
 
 See [backend.md](backend.md) for route details.

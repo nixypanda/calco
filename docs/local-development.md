@@ -58,9 +58,13 @@ SESSION_COOKIE_NAME=calco_session
 SESSION_COOKIE_SECURE=false
 SESSION_TTL_SECONDS=604800
 CORS_ALLOWED_ORIGINS=http://localhost:1234
+MCP_ALLOWED_HOSTS=localhost,127.0.0.1,[::1]
 ```
 
-The backend parses these variables through `load_env` into `EnvSourceConfig`
+`MCP_ALLOWED_HOSTS` defaults to those loopback authorities; set it explicitly
+when connecting to `/api/mcp` through a non-loopback hostname or proxy. It
+accepts comma-separated `host` or `host:port` values, not URLs. The backend
+parses these variables through `load_env` into `EnvSourceConfig`
 (`backend/src/config/source/env.rs`).
 
 Barcode misses require outbound HTTPS access to
@@ -95,6 +99,22 @@ Test:
 
 ```bash
 just test-backend
+```
+
+MCP integration suites only (read + write; requires PostgreSQL, see above):
+
+```bash
+cargo test --manifest-path backend/Cargo.toml --test all mcp
+```
+
+Unauthenticated probe of the MCP endpoint against a running backend. With no
+bearer key this must return `401` with `WWW-Authenticate: Bearer`:
+
+```bash
+curl -i -X POST http://localhost:3001/api/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
 See [testing.md](testing.md) for integration tests and coverage.

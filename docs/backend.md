@@ -57,6 +57,7 @@ backend/src/
     api/
       mod.rs
       http.rs
+      mcp.rs              # MCP tools: search_foods, get_food
       shared.rs           # shared HTTP helpers
     module.rs            # CatalogModule composition root
     domain/
@@ -109,6 +110,7 @@ backend/src/
         mod.rs
         dto.rs
         http.rs
+        mcp.rs            # MCP tools: summary/list/create/delete log
     goals/
       domain.rs
       app.rs
@@ -136,9 +138,19 @@ backend/src/
       api/
         mod.rs
         http.rs
+  mcp/                     # MCP transport only (not a bounded context)
+    mod.rs                 # McpServer, McpConfig, tools/list filtering
+    auth.rs                # McpUser; read_user/write_user scope helpers
+    http.rs                # Streamable HTTP mount at /api/mcp + bearer gate
+    tool.rs                # shared tool-error and strict-date helpers
 
 All current contexts use the single-file shape. Catalog's shared HTTP glue
 lives at `catalog/api/shared.rs`; journal's HTTP glue lives at `journal/api/http.rs`.
+MCP tools live next to the REST adapters of each bounded context
+(`catalog/api/mcp.rs`, `journal/food_log/api/mcp.rs`, like `api/http.rs`);
+`backend/src/mcp/` is transport only. There is no `McpModule` and no MCP
+read/write port traits: tool handlers obtain the context modules through
+`FromRef<AppState>`, exactly like REST handlers.
 
 ### Repository Ports
 
@@ -330,6 +342,86 @@ truth.
 
 See [api-access.md](api-access.md) for the user-facing workflow and examples.
 
+### MCP Transport
+
+`/api/mcp` mounts the in-process `rmcp` Streamable HTTP service inside the
+existing `/api` router (`backend/src/mcp/http.rs`, merged in
+`build_router_from_state` in `lib.rs`). The transport is stateless: it uses
+`NeverSessionManager`, disables legacy session mode, and enables JSON
+responses, so no `Mcp-Session-Id` is issued and `tools/list`/`tools/call`
+work without `initialize`. Only the exact `/api/mcp` path is mounted;
+subpaths return `404` without MCP dispatch, and `GET`/`DELETE` return `405`.
+
+A bearer-auth middleware runs before MCP dispatch on every matched request.
+Exactly one `Authorization: Bearer <api key>` header is required; cookies
+never authenticate this endpoint, and missing, malformed, duplicate,
+invalid, expired, or revoked keys return `401 invalid_api_key` with
+`WWW-Authenticate: Bearer`. Internal authentication failures return `500`.
+Authentication goes through the same `ApiKeyService`, so the throttled
+`last_used_at` refresh applies. The resolved profile ID and key scope are
+passed to tool handlers as `McpUser` request extensions; a missing context
+is a tool error, never a default user. The MCP routes do not use the
+`ReadUser`/`WriteUser` extractors.
+
+Six tools are exposed. Catalog (`catalog/api/mcp.rs`): `search_foods`
+(`query` up to 256 characters, optional `scope` of `all`/`custom`/`history`)
+and `get_food` (`food_id`). Food logs
+(`journal/food_log/api/mcp.rs`): `get_daily_summary` (`from_date`, `to_date`),
+`list_logs` (`log_date`), `create_log`, and `delete_log` (`log_id`, returns
+`{"deleted": true}`). Tool output reuses the shared REST DTOs
+(`SearchListResponse`, `ProductDetailResponse`, `LogListResponse`,
+`LogSummaryResponse`, `LogResponse`), so MCP and REST shapes stay in sync.
+
+`tools/list` visibility is derived from each tool's `read_only_hint`
+annotation: a `read` key sees only the four read tools, a `read_write` key
+sees all six, and a tool without `read_only_hint = true` is hidden from
+`read` keys. Write safety is enforced per tool inside the handler body:
+`read_user` accepts either scope, while `write_user` (used by `create_log`
+and `delete_log`) returns the tool error `read_write API key scope required`
+for a `read` key. That is a tool error (`isError: true`) after dispatch, not
+HTTP `403`. Because argument deserialization happens before the handler
+body, malformed arguments surface a deserialize tool error instead of the
+scope text. No tool schema accepts ownership arguments; foreign
+`user_id`/`profile_id`/`owner_id` fields are ignored, and every operation
+acts on the key owner's profile.
+
+`create_log` maps its arguments to `LogFoodInput` and calls
+`FoodLogService::log_item_idempotent` — the same service path as REST
+`POST /logs`, including the stored request fingerprint. Repeating the same
+`idempotency_key` (1 to 128 characters) with the same request returns the
+existing log; reusing the key with a different request is a tool error
+(`idempotency_key was already used with a different request`) and writes
+nothing. The MCP response is the plain `LogResponse`: it has no `replayed`
+flag (REST signals replay via `200` versus `201`; MCP has no equivalent) and
+never returns the key. The tool-error mapping turns a duplicate-key
+repository error into `idempotency_key conflict; retry`. Deleting a log
+frees its key, as on REST.
+`create_log` is annotated `read_only_hint = false`,
+`destructive_hint = false`; `delete_log` is annotated
+`read_only_hint = false`, `destructive_hint = true`.
+
+Tool failures are MCP tool errors, not the REST error envelope or JSON-RPC
+errors: validation and conflict messages pass through, missing or foreign
+resources collapse to `food not found` (catalog) or `resource not found`
+(journal), and unexpected internal errors are logged server-side while the
+caller receives `internal service error`. Dates must be strict
+`YYYY-MM-DD`. Protocol errors (unknown method/tool, malformed envelopes)
+remain JSON-RPC errors from the transport.
+
+Clients must POST JSON with `Content-Type: application/json` and an `Accept`
+header containing both `application/json` and `text/event-stream`
+(`406` for other `Accept` values, `415` for other content types). The
+request body is capped at
+64 KiB (65,536 bytes). The outer CORS layer additionally allows the MCP
+request headers (`mcp-protocol-version`, `mcp-session-id`, `mcp-method`,
+`mcp-name`, `last-event-id`) alongside `Authorization`.
+
+Host and Origin validation are enforced by the MCP transport, separately
+from the CORS layer. Allowed `Host` authorities come from
+`MCP_ALLOWED_HOSTS` (see [deployment.md](deployment.md)); a present `Origin`
+must be listed in `CORS_ALLOWED_ORIGINS`, while a request without an
+`Origin` header passes. Disallowed hosts and origins return `403`.
+
 ### Token Model
 
 - Token format is `calco_pat_` followed by 32 random bytes encoded as
@@ -351,6 +443,7 @@ See [api-access.md](api-access.md) for the user-facing workflow and examples.
 | `WriteUser` | Bearer key or browser session | `read_write` for keys | Mutating user-data routes |
 | `AuthAdmin` | Admin session cookie only | Not applicable | Admin and import routes |
 | `RawSessionToken` | Session cookie only | Not applicable | Session and logout routes |
+| MCP bearer gate | Bearer key only | `read` or `read_write`; write tools require `read_write` per tool | All `/mcp` transport requests |
 
 `ReadUser` and `WriteUser` resolve authentication in this order:
 
@@ -395,6 +488,13 @@ Write routes use `WriteUser`:
 `POST /logs/last-used` is read-scoped even though it uses POST because it only
 returns prefill data. Assistant routes remain `SessionUser` in v1. Admin and
 import routes remain `AuthAdmin`, so no API key can use them.
+
+`/mcp` is a separate API-key-only boundary: every HTTP request, including
+`initialize` and `tools/list`, must carry a valid bearer key, and it does not
+use the `ReadUser`/`WriteUser` extractors, so a browser session cookie never
+authenticates it. Both scopes may call the read tools; `create_log` and
+`delete_log` additionally require `read_write`, enforced per tool (see
+[MCP Transport](#mcp-transport)).
 
 `GET /foods/barcode/{barcode}` can persist an Open Food Facts product on a cache
 miss. This existing read-path side effect is allowed for `read` keys.
@@ -804,6 +904,21 @@ accepted draft through `POST /api/foods/custom`. Per-user throttling and the
 global in-flight limit return `429` with `Retry-After`; disabled AI returns
 `503`, and provider failures are mapped to opaque `502` responses.
 
+### MCP
+
+```text
+POST /api/mcp
+```
+
+Stateless Streamable HTTP MCP endpoint (JSON responses, no sessions;
+`GET`/`DELETE` return `405`). Bearer API key only — cookies never
+authenticate — with `401 invalid_api_key` and `WWW-Authenticate: Bearer` on
+missing or invalid keys. Tools: `search_foods`, `get_food`,
+`get_daily_summary`, and `list_logs` for either key scope; `create_log` and
+`delete_log` additionally require `read_write` and are hidden from `read`
+keys in `tools/list`. See [MCP Transport](#mcp-transport) above and
+[api-access.md](api-access.md) for the user-facing contract.
+
 ## Database
 
 Migrations live in:
@@ -981,4 +1096,10 @@ just test-backend
 ```
 
 See [testing.md](testing.md) for the integration test harness, coverage
-workflow, and the keep/delete bar for unit tests.
+workflow, and the keep/delete bar for unit tests. The MCP suites
+(`mcp_lifecycle`, `mcp_write_lifecycle`, shared helpers in
+`tests/common/mcp.rs`) run with:
+
+```bash
+cd backend && cargo test --test all mcp
+```
