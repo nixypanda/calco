@@ -1,6 +1,10 @@
 #![allow(dead_code)]
 
 pub mod mcp;
+pub mod oauth;
+
+#[allow(unused_imports)]
+pub use oauth::{app_with_fake_oauth, app_with_oauth, app_with_oauth_config};
 
 use std::net::SocketAddr;
 
@@ -25,6 +29,8 @@ pub fn test_config() -> AppConfig {
             bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             cors_allowed_origins: Vec::new(),
             mcp_allowed_hosts: vec!["localhost".into(), "127.0.0.1".into(), "[::1]".into()],
+            public_base_url: None,
+            oauth_client_metadata_hosts: vec!["opencode.ai".into()],
         },
         session: SessionConfig {
             cookie_name: COOKIE_NAME.into(),
@@ -42,6 +48,16 @@ pub fn test_config_with_mcp(cors_origins: &[&str], allowed_hosts: &[&str]) -> Ap
         .map(|origin| origin.parse::<HeaderValue>().expect("valid CORS origin"))
         .collect();
     config.server.mcp_allowed_hosts = allowed_hosts
+        .iter()
+        .map(|host| (*host).to_owned())
+        .collect();
+    config
+}
+
+pub fn test_config_with_oauth(public_base_url: &str, client_metadata_hosts: &[&str]) -> AppConfig {
+    let mut config = test_config();
+    config.server.public_base_url = Some(public_base_url.to_string());
+    config.server.oauth_client_metadata_hosts = client_metadata_hosts
         .iter()
         .map(|host| (*host).to_owned())
         .collect();
