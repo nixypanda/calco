@@ -175,7 +175,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_success_returns_body_and_sends_expected_headers() {
+    async fn oauth_fetch_success_returns_body_and_sends_expected_headers() {
         let body = br#"{"client_id":"https://opencode.ai/client.json"}"#;
         let (url, captured) = spawn_server(json_response(body), Duration::ZERO).await;
 
@@ -200,7 +200,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_404_is_unexpected_status() {
+    async fn oauth_fetch_404_is_unexpected_status() {
         let (url, _) = spawn_server(
             http_response(
                 "404 Not Found",
@@ -221,7 +221,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_redirect_is_not_followed() {
+    async fn oauth_fetch_redirect_is_not_followed() {
         let (url, _) = spawn_server(
             http_response(
                 "302 Found",
@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_wrong_content_type_is_invalid_content_type() {
+    async fn oauth_fetch_wrong_content_type_is_invalid_content_type() {
         let (url, _) = spawn_server(
             http_response(
                 "200 OK",
@@ -261,7 +261,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_structured_json_suffix_content_type_is_invalid_content_type() {
+    async fn oauth_fetch_structured_json_suffix_content_type_is_invalid_content_type() {
         let (url, _) = spawn_server(
             http_response(
                 "200 OK",
@@ -282,7 +282,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_body_just_under_cap_succeeds() {
+    async fn oauth_fetch_body_just_under_cap_succeeds() {
         let body = vec![b'a'; CAP - 1];
         let (url, _) = spawn_server(json_response(&body), Duration::ZERO).await;
 
@@ -296,7 +296,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_body_over_cap_with_content_length_is_too_large_up_front() {
+    async fn oauth_fetch_body_over_cap_with_content_length_is_too_large_up_front() {
         let body = vec![b'a'; CAP + 1];
         let (url, _) = spawn_server(json_response(&body), Duration::ZERO).await;
 
@@ -307,7 +307,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_chunked_body_over_cap_is_too_large_while_reading() {
+    async fn oauth_fetch_chunked_body_over_cap_is_too_large_while_reading() {
         let chunk = vec![b'a'; 10_000];
         let mut body = Vec::new();
         body.extend_from_slice(format!("{:x}\r\n", chunk.len()).as_bytes());
@@ -338,7 +338,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_slow_server_times_out_as_transport_error() {
+    async fn oauth_fetch_slow_server_times_out_as_transport_error() {
         let (url, _) = spawn_server(json_response(br#"{}"#), Duration::from_millis(500)).await;
 
         match test_fetcher(Duration::from_millis(100)).fetch(&url).await {
@@ -348,7 +348,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn production_fetcher_refuses_non_https_url() {
+    async fn oauth_production_fetcher_refuses_non_https_url() {
         let url = url::Url::parse("http://127.0.0.1:9/client.json").unwrap();
         match HttpClientMetadataFetcher::new().fetch(&url).await {
             Err(ClientMetadataFetchError::Transport(_)) => {}

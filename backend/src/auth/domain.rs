@@ -2182,6 +2182,16 @@ mod oauth_tests {
         "http://127.0.0.1/callback",
         false
     )]
+    #[case::loopback_percent_in_listed_and_requested_path(
+        "http://127.0.0.1:8080/%63allback",
+        "http://127.0.0.1/%63allback",
+        false
+    )]
+    #[case::loopback_percent_slash_in_listed_and_requested_path(
+        "http://127.0.0.1:8080/callback%2f",
+        "http://127.0.0.1/callback%2f",
+        false
+    )]
     #[case::loopback_backslash_path(
         "http://127.0.0.1:19876\\callback",
         "http://127.0.0.1/callback",

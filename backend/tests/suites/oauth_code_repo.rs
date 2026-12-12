@@ -304,7 +304,25 @@ async fn raw_authorization_code_is_never_stored(pool: PgPool) {
             "api_key_id",
         ]
     );
-    assert!(!columns.iter().any(|column| column.contains(&raw_code)));
+    // The raw code must appear in NO column VALUE of the stored row. Serialize
+    // the whole row to JSON text (every value) and assert absence there; the
+    // stored hash is asserted present first so the row selected is proven
+    // non-vacuously the right one.
+    let row_json: String = sqlx::query_scalar(
+        "SELECT to_jsonb(t)::text FROM oauth_authorization_codes t WHERE code_hash = $1",
+    )
+    .bind(code.code_hash.0.as_str())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        row_json.contains(&code.code_hash.0),
+        "row JSON must contain the stored code_hash: {row_json}"
+    );
+    assert!(
+        !row_json.contains(&raw_code),
+        "raw authorization code must appear in no column value of the stored row: {row_json}"
+    );
 
     let stored_hash: String = sqlx::query_scalar(
         "SELECT code_hash FROM oauth_authorization_codes WHERE identity_id = $1",
@@ -334,15 +352,33 @@ async fn raw_authorization_code_is_never_stored(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    for stored_value in [
-        Some(client_id.as_str()),
-        Some(client_name.as_str()),
-        Some(redirect_uri.as_str()),
-        Some(code_challenge.as_str()),
-        Some(scope.as_str()),
+    // Exact-value pins first: this also proves `resource` is present
+    // (non-NULL) in this row, so the raw-code absence check below is
+    // non-vacuous for every column including `resource`.
+    assert_eq!(client_id, code.client_id);
+    assert_eq!(client_name, code.client_name);
+    assert_eq!(redirect_uri, code.redirect_uri);
+    assert_eq!(code_challenge, code.code_challenge);
+    assert_eq!(scope, code.scope.as_str());
+    assert_eq!(
         resource.as_deref(),
+        code.resource.as_deref(),
+        "resource must be stored non-NULL so its raw-code check is real"
+    );
+    for stored_value in [
+        client_id.as_str(),
+        client_name.as_str(),
+        redirect_uri.as_str(),
+        code_challenge.as_str(),
+        scope.as_str(),
+        resource
+            .as_deref()
+            .expect("resource present (asserted above)"),
     ] {
-        assert!(!stored_value.unwrap_or_default().contains(&raw_code));
+        assert!(
+            !stored_value.contains(&raw_code),
+            "raw code leaked into stored value {stored_value:?}"
+        );
     }
 }
 

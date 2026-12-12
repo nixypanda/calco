@@ -419,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn public_base_url_is_none_when_unset_or_empty() {
+    fn oauth_public_base_url_is_none_when_unset_or_empty() {
         assert_eq!(loaded_public_base_url(None).unwrap(), None);
         assert_eq!(loaded_public_base_url(Some("")).unwrap(), None);
         assert_eq!(loaded_public_base_url(Some("   ")).unwrap(), None);
@@ -435,7 +435,10 @@ mod tests {
     #[case::http_localhost("http://localhost:3001", "http://localhost:3001")]
     #[case::http_ipv4_loopback("http://127.0.0.1:3001", "http://127.0.0.1:3001")]
     #[case::http_ipv6_loopback("http://[::1]:3001", "http://[::1]:3001")]
-    fn public_base_urls_are_parsed_and_normalized(#[case] value: &str, #[case] expected: &str) {
+    fn oauth_public_base_urls_are_parsed_and_normalized(
+        #[case] value: &str,
+        #[case] expected: &str,
+    ) {
         assert_eq!(
             loaded_public_base_url(Some(value)).unwrap(),
             Some(expected.to_owned()),
@@ -453,7 +456,7 @@ mod tests {
     #[case::fragment("https://calco.example.com#f")]
     #[case::missing_host("https://")]
     #[case::port_zero("https://calco.example.com:0")]
-    fn invalid_public_base_urls_are_rejected(#[case] value: &str) {
+    fn oauth_invalid_public_base_urls_are_rejected(#[case] value: &str) {
         assert_eq!(
             loaded_public_base_url(Some(value)).err().unwrap(),
             ConfigError::InvalidPublicBaseUrl,

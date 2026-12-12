@@ -733,7 +733,7 @@ pub fn token_form_with_headers(
 /// Plan §B0 token fields for `code` with the default verifier. (The plan's
 /// sketched `Vec<(&'static str, &'static str)>` cannot hold a borrowed
 /// `code`; the lifetime parameter is the minimal adaptation.)
-pub fn token_fields<'a>(code: &'a str) -> Vec<(&'static str, &'a str)> {
+pub fn token_fields(code: &str) -> Vec<(&'static str, &str)> {
     vec![
         ("grant_type", "authorization_code"),
         ("code", code),
@@ -1108,19 +1108,22 @@ pub fn assert_token_cache_headers(headers: &HeaderMap) {
     assert_eq!(header_str(headers, "pragma"), "no-cache");
 }
 
-/// HTML error page: exact status, HTML content type, no `Location`,
-/// `no-store`, non-empty body.
+/// HTML error page: exact status, exact `text/html; charset=utf-8`
+/// content type, no `Location`, `no-store`, and the exact error page for
+/// `expected_message` (whole-body equality, which also proves no other
+/// text — e.g. a leaked fetcher marker — is embedded anywhere in the page).
 pub fn assert_html_error(
     status: StatusCode,
     headers: &HeaderMap,
     bytes: &Bytes,
     expected: StatusCode,
+    expected_message: &str,
 ) {
     assert_status(status, expected, bytes);
-    let content_type = header_str(headers, header::CONTENT_TYPE.as_str());
-    assert!(
-        content_type.starts_with("text/html"),
-        "expected HTML error, got content-type {content_type:?}: {}",
+    assert_eq!(
+        header_str(headers, header::CONTENT_TYPE.as_str()),
+        "text/html; charset=utf-8",
+        "HTML error content-type: {}",
         String::from_utf8_lossy(bytes)
     );
     assert!(
@@ -1128,7 +1131,17 @@ pub fn assert_html_error(
         "HTML error must never redirect: {headers:?}"
     );
     assert_no_store(headers);
-    assert!(!bytes.is_empty(), "HTML error body must be non-empty");
+    let expected_body = format!(
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <title>Sign-in problem</title>\n\
+         <style>body{{font-family:system-ui,sans-serif;margin:2rem auto;max-width:32rem;padding:0 1rem;line-height:1.5}}</style>\n\
+         </head>\n<body>\n<h1>Sign-in problem</h1>\n<p>{expected_message}</p>\n</body>\n</html>\n"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(bytes),
+        expected_body,
+        "HTML error body must be exactly the page for {expected_message:?}"
+    );
 }
 
 /// Error redirect after a trusted `redirect_uri`: base equals

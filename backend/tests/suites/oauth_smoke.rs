@@ -27,8 +27,6 @@ fn oauth_pkce_rfc7636_appendix_b_vector() {
         pkce_challenge(&"a".repeat(43)),
         "ZtNPunH49FD35FWYhT5Tv8I7vRKQJ8uxMaL0_9eHjNA"
     );
-    assert_eq!(OAUTH_WRONG_VERIFIER.len(), 43);
-    assert_ne!(pkce_challenge(OAUTH_WRONG_VERIFIER), OAUTH_CHALLENGE);
 }
 
 #[sqlx::test]
@@ -38,12 +36,6 @@ async fn oauth_smoke_full_happy_path(pool: PgPool) {
     let (_admin, user) = bootstrap_and_user(&router).await;
 
     let params = AuthorizeParams::default();
-    assert_eq!(params.response_type.as_deref(), Some("code"));
-    assert_eq!(params.client_id.as_deref(), Some(OAUTH_CLIENT_ID));
-    assert_eq!(params.redirect_uri.as_deref(), Some(OAUTH_REDIRECT_URI));
-    assert_eq!(params.code_challenge.as_deref(), Some(OAUTH_CHALLENGE));
-    assert_eq!(params.code_challenge_method.as_deref(), Some("S256"));
-    assert_eq!(params.state.as_deref(), Some(OAUTH_STATE));
     let query = params.to_query();
 
     // Unauthenticated GET: the session is resolved FIRST, before any
@@ -189,8 +181,6 @@ async fn oauth_smoke_full_happy_path(pool: PgPool) {
         .collect();
     keys.sort_unstable();
     assert_eq!(keys, ["access_token", "scope", "token_type"]);
-    assert!(body.get("refresh_token").is_none(), "body: {body}");
-    assert!(body.get("expires_in").is_none(), "body: {body}");
     assert_eq!(body["token_type"], "Bearer");
     assert_eq!(body["scope"], "read_write");
     let token = body["access_token"]

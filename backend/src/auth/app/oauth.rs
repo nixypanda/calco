@@ -1237,8 +1237,28 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn validate_authorization_scope_read_write_explicit_is_read_write() {
+        let harness = harness();
+        let fetcher = Arc::new(CountingFetcher::default());
+        let service = counting_service(
+            &harness,
+            fetcher.clone(),
+            std::time::Duration::from_secs(300),
+        );
+
+        let mut raw = valid_raw();
+        raw.scope = Some("read_write".to_string());
+        match service.validate_authorization(&raw).await {
+            Ok(Ok(validated)) => assert_eq!(validated.scope, ApiKeyScope::ReadWrite),
+            other => panic!("expected explicit read_write scope, got {other:?}"),
+        }
+        assert_eq!(fetcher.count(), 1, "validation must fetch metadata once");
+    }
+
     #[rstest]
     #[case::combined("read read_write")]
+    #[case::combined_read_write_read("read_write read")]
     #[case::empty("")]
     #[case::uppercase("READ")]
     #[case::duplicate("read read")]
@@ -1866,6 +1886,24 @@ mod tests {
     #[tokio::test]
     async fn exchange_code_same_name_key_is_replaced() {
         let harness = harness();
+        // A different OAuth-named active key must survive replacement (N23a):
+        // only the exact same-name key is revoked.
+        let (_, other_app_key) = create_api_key(
+            &harness.identity,
+            ApiKeyName::new("OAuth: OtherApp").unwrap(),
+            ApiKeyScope::ReadWrite,
+            None,
+            fixed_now(),
+        )
+        .unwrap();
+        let other_app_id = other_app_key.id;
+        harness
+            .api_key_repo
+            .keys
+            .lock()
+            .unwrap()
+            .push(other_app_key);
+
         let first_code = issue(&harness, &validated()).await;
         harness
             .service
@@ -1881,7 +1919,7 @@ mod tests {
             .unwrap();
 
         let keys = harness.api_key_repo.keys_for(harness.identity.id);
-        assert_eq!(keys.len(), 2);
+        assert_eq!(keys.len(), 3);
         let active_oauth: Vec<&ApiKey> = keys
             .iter()
             .filter(|key| {
@@ -1890,6 +1928,19 @@ mod tests {
             })
             .collect();
         assert_eq!(active_oauth.len(), 1);
+
+        let other_app = keys
+            .iter()
+            .find(|key| key.id == other_app_id)
+            .expect("seeded OtherApp key must still exist");
+        assert_eq!(
+            other_app.revoked_at, None,
+            "a different-name OAuth key must not be revoked by same-name replacement"
+        );
+        assert!(
+            other_app.is_usable_for(&harness.identity, fixed_now()),
+            "OAuth: OtherApp key must remain usable after OpenCode re-authorization"
+        );
     }
 
     #[tokio::test]

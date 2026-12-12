@@ -109,18 +109,12 @@ fn assert_html_error_with_text(
     bytes: &axum::body::Bytes,
     expected: StatusCode,
     text: &str,
-    label: &str,
+    _label: &str,
 ) {
-    assert_html_error(status, headers, bytes, expected);
-    let body = String::from_utf8_lossy(bytes);
-    assert!(
-        body.contains(text),
-        "{label}: expected {text:?} in body: {body}"
-    );
-    assert!(
-        !body.contains(FETCH_MARKER),
-        "{label}: fetcher marker leaked into body: {body}"
-    );
+    // Exact whole-body equality (in `assert_html_error`) pins `text` as the
+    // page's only message and thereby proves the fetcher marker cannot be
+    // embedded anywhere in the body.
+    assert_html_error(status, headers, bytes, expected, text);
 }
 
 // ─── O1: discovery ─────────────────────────────────────────────────────────
@@ -1245,6 +1239,11 @@ async fn authorize_trusted_redirect_errors_use_error_redirects_on_get_and_post(p
         (
             "scope uppercase READ (DG4 strict)",
             AuthorizeParams::default().scope("READ"),
+            "invalid_scope",
+        ),
+        (
+            "scope=read_write read (DG4 strict)",
+            AuthorizeParams::default().scope("read_write read"),
             "invalid_scope",
         ),
         (

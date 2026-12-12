@@ -91,11 +91,6 @@ fn assert_token_success_shape(
     );
     assert_eq!(body["token_type"], "Bearer", "{case}");
     assert_eq!(body["scope"], expected_scope, "{case}");
-    assert!(
-        body.get("refresh_token").is_none(),
-        "{case}: no refresh_token"
-    );
-    assert!(body.get("expires_in").is_none(), "{case}: no expires_in");
     let token = body["access_token"]
         .as_str()
         .unwrap_or_else(|| panic!("{case}: access_token must be a string: {body}"))
@@ -1126,6 +1121,60 @@ async fn token_read_scope_mints_read_only_key(pool: PgPool) {
     );
 }
 
+// ─── 8b. scope=read_write explicit mints a read-write key ────────────────────
+
+#[sqlx::test]
+async fn token_explicit_read_write_scope_mints_read_write_key(pool: PgPool) {
+    let fetcher = Arc::new(FakeClientMetadataFetcher::valid_opencode());
+    let (router, _handle) = app_with_fake_oauth(pool.clone(), fetcher).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let product = seed_product(&router, &user, "OAuth Explicit ReadWrite Food", 100).await;
+    let profile = profile_id(&router, &user).await;
+    assert_eq!(count_logs_for_user(&pool, &profile).await, 0);
+
+    let params = AuthorizeParams {
+        scope: Some("read_write".to_string()),
+        ..Default::default()
+    };
+    let code = approve_flow(&router, &user, &params).await;
+    let row = code_row_for_code(&pool, &code).await;
+    assert_eq!(
+        row.scope, "read_write",
+        "code row must store the explicit read_write scope"
+    );
+
+    let (status, headers, body) = exchange(&router, &code, OAUTH_VERIFIER).await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_token_cache_headers(&headers);
+    let token = assert_token_success_shape("explicit read_write scope", &body, "read_write", &code);
+
+    let items = list_api_keys_via_rest(&router, &user).await;
+    assert_eq!(items.len(), 1, "items: {items:?}");
+    assert_eq!(items[0]["name"], "OAuth: OpenCode");
+    assert_eq!(items[0]["scope"], "read_write");
+    let key_id = Uuid::parse_str(items[0]["id"].as_str().expect("listed key id"))
+        .expect("listed key id is a UUID");
+    let db_scope: String = sqlx::query_scalar("SELECT scope::text FROM api_keys WHERE id = $1")
+        .bind(key_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read minted key scope from DB");
+    assert_eq!(db_scope, "read_write", "DB api_keys.scope for minted key");
+
+    // Write proof: the minted key can actually write via MCP create_log.
+    let created = tool_call_ok(
+        &router,
+        &token,
+        3,
+        "create_log",
+        oauth_create_args(&product, "2026-11-01"),
+    )
+    .await;
+    let log_id = created["id"].as_str().expect("created log id").to_string();
+    Uuid::parse_str(&log_id).expect("created log id is a UUID");
+    assert_eq!(count_logs_for_user(&pool, &profile).await, 1);
+}
+
 // ─── 9. Replacement: 12 exchanges leave exactly one active OAuth key ─────────
 
 #[sqlx::test]
@@ -1233,6 +1282,89 @@ async fn token_replacement_leaves_manual_keys_but_replaces_same_named_manual_key
         key_revoked_at(&pool, manual_oauth_id).await.is_some(),
         "same-named manual key must show revoked_at set (documented behaviour)"
     );
+}
+
+// ─── 10b. Replacement revokes only the exact same-name OAuth key ─────────────
+
+#[sqlx::test]
+async fn token_replacement_revokes_only_exact_same_name_oauth_key(pool: PgPool) {
+    let fetcher = Arc::new(FakeClientMetadataFetcher::valid_opencode());
+    let (router, _handle) = app_with_fake_oauth(pool.clone(), fetcher).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let identity_id = identity_id_for_username(&pool, "tester").await;
+
+    // Seed active keys: the exact same-name key that replacement must revoke,
+    // differently-named OAuth keys that must survive (N23a), and a manual key.
+    let same_named =
+        create_mcp_api_key(&router, &user, "OAuth: OpenCode", Some("read_write")).await;
+    let other_app = create_mcp_api_key(&router, &user, "OAuth: OtherApp", Some("read_write")).await;
+    let opencode2 =
+        create_mcp_api_key(&router, &user, "OAuth: OpenCode2", Some("read_write")).await;
+    let manual = create_mcp_api_key(&router, &user, "My script", Some("read_write")).await;
+    let same_named_id = Uuid::parse_str(&same_named.id).expect("same-named key id");
+    let other_app_id = Uuid::parse_str(&other_app.id).expect("OtherApp key id");
+    let opencode2_id = Uuid::parse_str(&opencode2.id).expect("OpenCode2 key id");
+    let manual_id = Uuid::parse_str(&manual.id).expect("manual key id");
+    assert_eq!(api_key_counts(&pool, identity_id).await, (4, 4));
+
+    // Standard consent -> approve -> exchange flow (client_name `OpenCode`).
+    let code = fresh_oauth_code(&router, &user).await;
+    let token = exchange_ok(&router, &code).await;
+
+    // The exact same-name key is revoked; every differently-named key survives.
+    assert!(
+        key_revoked_at(&pool, same_named_id).await.is_some(),
+        "exact same-name OAuth: OpenCode key must be revoked by replacement"
+    );
+    for (case, key_id) in [
+        ("OAuth: OtherApp", other_app_id),
+        ("OAuth: OpenCode2", opencode2_id),
+        ("My script", manual_id),
+    ] {
+        assert_eq!(
+            key_revoked_at(&pool, key_id).await,
+            None,
+            "{case} key must survive same-name replacement (revoked_at IS NULL)"
+        );
+    }
+    assert_mcp_token_rejected(&router, &same_named.token, "replaced same-named key").await;
+
+    // REST list: exactly the four surviving names, with the new OAuth key active.
+    let items = list_api_keys_via_rest(&router, &user).await;
+    assert_eq!(
+        item_names_sorted(&items),
+        [
+            "My script",
+            "OAuth: OpenCode",
+            "OAuth: OpenCode2",
+            "OAuth: OtherApp"
+        ],
+        "listed names after replacement: {items:?}"
+    );
+    let mut active_oauth_names = active_oauth_key_names_for_username(&pool, "tester").await;
+    active_oauth_names.sort();
+    assert_eq!(
+        active_oauth_names,
+        ["OAuth: OpenCode", "OAuth: OpenCode2", "OAuth: OtherApp"],
+        "active OAuth-prefixed names after replacement"
+    );
+    // 4 seeded + 1 minted = 5 rows, exactly 4 active (same-named old revoked).
+    assert_eq!(api_key_counts(&pool, identity_id).await, (5, 4));
+
+    // The new OAuth: OpenCode key is the active one and its token works on MCP.
+    let new_key = items
+        .iter()
+        .find(|item| item["name"] == "OAuth: OpenCode")
+        .expect("listed OAuth: OpenCode key");
+    let new_key_id =
+        Uuid::parse_str(new_key["id"].as_str().expect("new key id")).expect("new key id is a UUID");
+    assert_ne!(new_key_id, same_named_id);
+    assert_eq!(key_revoked_at(&pool, new_key_id).await, None);
+    assert_eq!(list_tools(&router, &token, 7).await.len(), 6);
+
+    // The surviving differently-named OAuth keys still work on MCP too.
+    assert_eq!(list_tools(&router, &other_app.token, 8).await.len(), 6);
+    assert_eq!(list_tools(&router, &opencode2.token, 9).await.len(), 6);
 }
 
 // ─── 11. Capacity: 10 manual keys block exchange with 503 ────────────────────
