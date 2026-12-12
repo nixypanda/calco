@@ -14,17 +14,21 @@ backend/src/
     domain.rs
     app/
       api_key.rs
+      oauth.rs
       ...
     infra/
       mod.rs
       argon2_credentials.rs
+      client_metadata.rs   # CIMD fetcher (reqwest)
       pg/
         mod.rs
         api_key_repo.rs
+        oauth_code_repo.rs
         ...
     api/
       mod.rs
       http.rs
+      oauth.rs              # discovery, /oauth/authorize, /oauth/token
     module.rs
   import/
     domain.rs
@@ -269,8 +273,9 @@ These notes capture endpoint choices surfaced during feature mapping.
 
 - Add export job APIs when async exports are implemented: `POST /exports`,
   `GET /exports/{id}`, and `GET /exports/{id}/download`.
-- Use the username/password auth flow from this document; OAuth/OIDC/Tailscale
-  auth is out of scope.
+- Use the username/password auth flow from this document; OAuth/OIDC login
+  and Tailscale auth are out of scope. MCP OAuth sign-in (below) is not a
+  login mechanism: it delegates to personal API keys.
 
 ### Aggregate Roots
 
@@ -355,8 +360,11 @@ subpaths return `404` without MCP dispatch, and `GET`/`DELETE` return `405`.
 A bearer-auth middleware runs before MCP dispatch on every matched request.
 Exactly one `Authorization: Bearer <api key>` header is required; cookies
 never authenticate this endpoint, and missing, malformed, duplicate,
-invalid, expired, or revoked keys return `401 invalid_api_key` with
-`WWW-Authenticate: Bearer`. Internal authentication failures return `500`.
+invalid, expired, or revoked keys return `401 invalid_api_key`. The
+`WWW-Authenticate` challenge is plain `Bearer`, or
+`Bearer resource_metadata="..."` pointing at the protected-resource
+discovery document when MCP OAuth sign-in is enabled (see below). Internal
+authentication failures return `500`.
 Authentication goes through the same `ApiKeyService`, so the throttled
 `last_used_at` refresh applies. The resolved profile ID and key scope are
 passed to tool handlers as `McpUser` request extensions; a missing context
@@ -421,6 +429,119 @@ from the CORS layer. Allowed `Host` authorities come from
 `MCP_ALLOWED_HOSTS` (see [deployment.md](deployment.md)); a present `Origin`
 must be listed in `CORS_ALLOWED_ORIGINS`, while a request without an
 `Origin` header passes. Disallowed hosts and origins return `403`.
+
+### MCP OAuth Sign-In
+
+When `PUBLIC_BASE_URL` is set, an OAuth-capable MCP client can obtain an
+ordinary personal API key through a browser sign-in instead of manual key
+setup. The access token is a normal `calco_pat_...` key: no refresh tokens,
+no JWTs, and no separate token store. When `PUBLIC_BASE_URL` is unset or
+empty, OAuth is disabled: the discovery, authorize, and token routes return
+`404`, and the MCP `401` challenge stays plain `Bearer`.
+
+```text
+client -> POST /api/mcp (no key)
+  <- 401 WWW-Authenticate: Bearer resource_metadata="<discovery URL>"
+client -> GET /.well-known/oauth-protected-resource/api/mcp
+       -> GET /.well-known/oauth-authorization-server
+client -> browser GET /api/oauth/authorize?response_type=code&...
+  <- no session: 302 /login?return=<encoded authorize URL>
+  <- session first, then client metadata validation;
+     invalid client/redirect_uri: HTML 400, never a redirect
+  <- 200 consent page (client name/ID, redirect URI, grant)
+user   -> POST /api/oauth/authorize decision=approve|deny
+  <- 303 redirect_uri?code=...&state=...&iss=...   (approve)
+  <- 303 redirect_uri?error=access_denied&...     (deny)
+client -> POST /api/oauth/token (code + PKCE verifier)
+  <- 200 {"access_token": "calco_pat_...", "token_type": "Bearer",
+          "scope": "read_write"|"read"}
+```
+
+Module layout (all inside `auth`; no new bounded context):
+
+- `auth/domain.rs` (OAuth section from `// ---- OAuth ----`): code and
+  client-metadata types, the `OAuthCodeRepo` and `ClientMetadataFetcher`
+  ports, authorize/token error enums, and pure helpers
+  (`validate_client_id_url`, `parse_client_metadata`,
+  `redirect_uri_allowed`, PKCE checks).
+- `auth/app/oauth.rs`: `OAuthService` — `validate_authorization`,
+  `issue_code`, `exchange_code`, the validated-metadata cache, same-name
+  key replacement, and replay revocation.
+- `auth/infra/pg/oauth_code_repo.rs`: `PgOAuthCodeRepo`.
+  `auth/infra/client_metadata.rs`: `HttpClientMetadataFetcher`.
+- `auth/api/oauth.rs`: `oauth_routes` (`/oauth/authorize`, `/oauth/token`,
+  merged under `/api`) and `well_known_routes` (the two discovery documents,
+  merged at the router root, not under `/api`). `AuthModule` carries the
+  service as `auth.oauth`.
+
+Validation and security properties actually implemented:
+
+- PKCE is S256 only. The challenge must be the 43-character base64url form
+  and the verifier 43 to 128 characters; comparison is fixed-length
+  xor-accumulate, not string equality.
+- Authorization codes are 32 random bytes, stored only as their hex
+  SHA-256, single-use, with a 120-second TTL. Consuming is one atomic
+  update. Failures before the code lookup do not consume it; every failure
+  after the lookup does (single attempt). Issuing a code opportunistically
+  deletes rows expired more than 1 day ago.
+- Replay detection is strict. A second presentation flags the code as
+  replayed first; whichever side attaches the minted key then revokes it,
+  so any replay — including a concurrent one during minting — leaves no
+  active key from that code.
+- `redirect_uri` matching: loopback URIs must use the same host kind on
+  both sides (`127.0.0.1`, `localhost`, and `[::1]` are not interchangeable),
+  the port on the requested side is ignored (but must be valid if present),
+  raw paths must be byte-identical, a `%` in the requested path is rejected,
+  and the query must be empty. Non-loopback URIs must be exact-string
+  https matches. Userinfo, fragments, and `@`/`%` in the authority are
+  rejected on both sides.
+- Client metadata (CIMD): `client_id` must be an https URL on an
+  allowlisted host (`OAUTH_CLIENT_METADATA_HOSTS`), with a non-root path
+  and port 443 or none. The fetcher is HTTPS-only, follows no redirects,
+  times out after 3 seconds, caps the body at 16 KiB, requires HTTP 200
+  with an `application/json` content type, and does not retry. The document
+  must echo the exact `client_id`; `redirect_uris` holds 1 to 10 entries.
+- Validated metadata documents are cached by exact `client_id` for
+  5 minutes (at most 64 entries, errors are not cached), so the consent
+  GET and the approval POST see the same document. The `redirect_uri`
+  check still runs against the cached document on every request.
+- Scope is strict: absent or `read_write` mints `read_write`, `read` mints
+  `read`, anything else is an `invalid_scope` redirect error.
+- The consent page is server-rendered HTML with a restrictive CSP
+  (`default-src 'none'`, `frame-ancestors 'none'`), `X-Frame-Options:
+  DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
+  All dynamic text is escaped, and the page shows the client name, the
+  full client ID, and the full redirect URI — the heading is derived from
+  the client ID host, never from the document-controlled client name.
+- The approval POST requires a session first, then CSRF checks: a present
+  `Origin` must equal the issuer and a present `Sec-Fetch-Site` must be
+  `same-origin` (duplicates of either are rejected). The session cookie is
+  `SameSite=Lax`, so cross-site POSTs carry no cookie anyway. The POST
+  re-runs full validation; hidden form fields are never trusted.
+- GET authorize resolves the session before any metadata fetch, so
+  unauthenticated requests trigger no outbound fetch. Admin and
+  profile-less sessions get `403`, never a consent page.
+- Minting revokes any usable key with the exact new name
+  `OAuth: <client name>` before creating the replacement (no expiry), so
+  re-connecting a client does not consume the 10-key allowance. A full key
+  list maps to `temporarily_unavailable` (503) telling the user to revoke
+  an unused key in Settings.
+
+Known limitations / follow-ups:
+
+- No rate limiting on the authorize or token endpoints.
+- The client allowlist is by metadata-document host, not by exact client
+  URL: any document on an allowed host can present itself as a client.
+- No refresh tokens and no token expiry; OAuth keys never expire.
+- Revocation is only through Settings > API keys (plus the automatic
+  same-name replacement and replay revocation above).
+- The same-name replacement rule can also replace a manually created key
+  literally named `OAuth: <client>`.
+- Replay of a code after the 1-day row cleanup is no longer detected: the
+  row is gone, so the exchange fails but nothing is revoked.
+- Anyone who learns a consumed code can replay it to revoke its key before
+  PKCE is checked — a denial of service forcing re-authorization, but they
+  gain no token.
 
 ### Token Model
 
@@ -912,12 +1033,26 @@ POST /api/mcp
 
 Stateless Streamable HTTP MCP endpoint (JSON responses, no sessions;
 `GET`/`DELETE` return `405`). Bearer API key only — cookies never
-authenticate — with `401 invalid_api_key` and `WWW-Authenticate: Bearer` on
-missing or invalid keys. Tools: `search_foods`, `get_food`,
-`get_daily_summary`, and `list_logs` for either key scope; `create_log` and
-`delete_log` additionally require `read_write` and are hidden from `read`
-keys in `tools/list`. See [MCP Transport](#mcp-transport) above and
-[api-access.md](api-access.md) for the user-facing contract.
+authenticate — with `401 invalid_api_key` on missing or invalid keys. The
+`WWW-Authenticate` challenge is plain `Bearer`, or carries
+`resource_metadata` when MCP OAuth sign-in is enabled. Tools:
+`search_foods`, `get_food`, `get_daily_summary`, and `list_logs` for either
+key scope; `create_log` and `delete_log` additionally require `read_write`
+and are hidden from `read` keys in `tools/list`. See
+[MCP Transport](#mcp-transport) and [MCP OAuth Sign-In](#mcp-oauth-sign-in)
+above and [api-access.md](api-access.md) for the user-facing contract.
+
+When OAuth is enabled (`PUBLIC_BASE_URL` set), the following routes are
+also served; discovery is at the router root, the rest under `/api`:
+
+```text
+GET  /.well-known/oauth-protected-resource
+GET  /.well-known/oauth-protected-resource/api/mcp
+GET  /.well-known/oauth-authorization-server
+GET  /api/oauth/authorize
+POST /api/oauth/authorize
+POST /api/oauth/token
+```
 
 ## Database
 
@@ -943,7 +1078,7 @@ operation-journal schema for this service.
 Important tables:
 
 - Auth: `identities`, `user_profiles`, `sessions`, `api_keys`,
-  `auth_audit_events`
+  `oauth_authorization_codes`, `auth_audit_events`
 - Catalog: `products`, `product_nutrients`, `product_servings`, `nutrients`, `units`
 - Logs: `food_logs`, `food_log_nutrients`
 - Meals: `meals`, `meal_components`
@@ -1102,4 +1237,11 @@ workflow, and the keep/delete bar for unit tests. The MCP suites
 
 ```bash
 cd backend && cargo test --test all mcp
+```
+
+The OAuth suites (`oauth_code_repo`, `oauth_smoke`, `oauth_authorize`,
+`oauth_token`, shared helpers in `tests/common/oauth.rs`) run with:
+
+```bash
+cargo test --manifest-path backend/Cargo.toml --test all oauth
 ```

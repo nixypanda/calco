@@ -59,6 +59,8 @@ SESSION_COOKIE_SECURE=false
 SESSION_TTL_SECONDS=604800
 CORS_ALLOWED_ORIGINS=http://localhost:1234
 MCP_ALLOWED_HOSTS=localhost,127.0.0.1,[::1]
+PUBLIC_BASE_URL=http://localhost:3001
+OAUTH_CLIENT_METADATA_HOSTS=opencode.ai
 ```
 
 `MCP_ALLOWED_HOSTS` defaults to those loopback authorities; set it explicitly
@@ -66,6 +68,18 @@ when connecting to `/api/mcp` through a non-loopback hostname or proxy. It
 accepts comma-separated `host` or `host:port` values, not URLs. The backend
 parses these variables through `load_env` into `EnvSourceConfig`
 (`backend/src/config/source/env.rs`).
+
+`PUBLIC_BASE_URL` enables MCP OAuth sign-in (see
+[deployment.md](deployment.md) for the exact rules); unset or empty disables
+it. Locally, `http` is accepted only for loopback hosts, and the value must
+include the backend port users actually connect to, as in the example
+above. `OAUTH_CLIENT_METADATA_HOSTS` defaults to `opencode.ai` when unset
+or empty; only clients whose metadata document is on a listed host can sign
+in. Note that the Vite dev server proxies only `/api/*` to the backend, so
+the `/.well-known/...` discovery documents are served by the backend
+directly (for example `http://localhost:3001/.well-known/...`), not through
+`http://localhost:1234`. The normal `just migrate-backend` step applies the
+OAuth authorization-code migration.
 
 Barcode misses require outbound HTTPS access to
 `https://world.openfoodfacts.org`. The endpoint is currently fixed in the
@@ -106,6 +120,14 @@ MCP integration suites only (read + write; requires PostgreSQL, see above):
 ```bash
 cargo test --manifest-path backend/Cargo.toml --test all mcp
 ```
+
+OAuth integration suites only (requires PostgreSQL, see above):
+
+```bash
+cargo test --manifest-path backend/Cargo.toml --test all oauth
+```
+
+See [testing.md](testing.md) for the OAuth suites and harness.
 
 Unauthenticated probe of the MCP endpoint against a running backend. With no
 bearer key this must return `401` with `WWW-Authenticate: Bearer`:

@@ -112,6 +112,21 @@ Auth persistence includes the `api_keys` table. Each row carries the owning
 identity, a security-stamp snapshot, name, token hash and hint, scope, and
 creation, last-use, expiry, and revocation timestamps.
 
+MCP OAuth sign-in lives inside `auth` and adds no new context or aggregate.
+When `PUBLIC_BASE_URL` is set, an OAuth-capable MCP client discovers the
+authorization server, sends the user through a browser consent page, and
+exchanges a short-lived, hashed authorization code (`oauth_authorization_codes`,
+120-second TTL, single-use) for the access token. The token is an ordinary
+`ApiKey` row named `OAuth: <client name>` with no expiry, minted through the
+same `ApiKeyService` path as manual keys, so every existing scope and
+ownership rule applies unchanged. Client identity comes from a Client ID
+Metadata Document fetched over HTTPS from an allowlisted host behind the
+domain `ClientMetadataFetcher` port (`auth/infra/client_metadata.rs`); the
+transport (`backend/src/mcp/`) only advertises it via the `401`
+`resource_metadata` challenge. See [backend.md](backend.md) for the flow,
+validation rules, and the known limitations (host-level client trust, no
+rate limiting, no refresh tokens).
+
 ### Catalog And Journal
 
 Nutrition is one bounded context with five aggregate roots:
@@ -293,5 +308,11 @@ Major route groups:
 - `/ai/food-assistant/status`
 - `/ai/custom-food/draft`
 - `/mcp` (Streamable HTTP MCP; API-key bearer only, no session cookie)
+- `/oauth/authorize`, `/oauth/token` (MCP OAuth sign-in; only when
+  `PUBLIC_BASE_URL` is set)
+- `/.well-known/oauth-protected-resource`,
+  `/.well-known/oauth-protected-resource/api/mcp`, and
+  `/.well-known/oauth-authorization-server` (discovery documents at the
+  router root, not under `/api`; only when OAuth is enabled)
 
 See [backend.md](backend.md) for route details.

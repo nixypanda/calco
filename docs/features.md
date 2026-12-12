@@ -123,6 +123,11 @@ or trend platform.
       have up to 10 active keys; the limit is best-effort, so simultaneous
       creates can occasionally go over it. Keys never grant admin, import,
       assistant, or key-management access. See [API Access](api-access.md).
+- [x] As a user, I want an OAuth-capable MCP client (such as OpenCode) to
+      connect with a browser sign-in and consent page instead of a copied
+      API key, so that connecting a trusted client needs no secret handling.
+      Approval creates a revocable `OAuth: <client name>` API key with no
+      expiry; manual keys remain available. See [API Access](api-access.md).
 
 ## Next User Stories
 

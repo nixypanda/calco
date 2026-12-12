@@ -40,6 +40,20 @@ tests/suites/mcp_write_lifecycle.rs MCP write tools: scope-gated create/list/
                                     idempotency (same vs different request),
                                     nutrient snapshots, cross-user isolation,
                                     invalid input, safe errors, auth and CORS
+tests/suites/oauth_code_repo.rs     PG authorization-code repo: create/consume,
+                                    attach/replay markers, cleanup, concurrent
+                                    consume, raw code never stored
+tests/suites/oauth_smoke.rs         OAuth harness smoke: RFC 7636 PKCE vector,
+                                    full happy path, exact discovery documents,
+                                    disabled OAuth answers 404 everywhere
+tests/suites/oauth_authorize.rs     discovery documents, session-first login
+                                    redirect, consent page/headers/escaping,
+                                    CSRF POST table, CIMD failures, admin 403,
+                                    approve/deny redirects
+tests/suites/oauth_token.rs         token exchange: exact error bodies, PKCE/
+                                    client/redirect binding, consumption
+                                    rules, replay revocation, scope/name
+                                    fallback, key capacity, minted-key reuse
 ```
 
 ## What We Test
@@ -135,6 +149,12 @@ encoders get a property only when they have a real optional/omitted or
 purpose-encoded branch (create log, update log, API-key create, ad-hoc log,
 food-assistant conversation). Straight field-mapping encoders and response
 decoders have no direct test beyond the negative decoder exceptions.
+
+`Data.Route.loginReturnTarget` (the safe OAuth `return` target after login)
+is covered in `tests/Data/RouteTest.elm`: it accepts the encoded
+`/api/oauth/authorize?...` value and rejects an unsafe corpus (absolute and
+protocol-relative URLs, other paths, backslashes and control characters,
+case variants), so a crafted login link cannot become an open redirect.
 
 ### Definition of a user story
 
@@ -264,6 +284,13 @@ access. Run `just test-cli`; `just check-cli` adds format and clippy.
   create/revoke/expire helpers, and product/log/meal seeding. Custom
   host/origin configs go through `test_config_with_mcp` in
   `tests/common/mod.rs` with `app_with_config`.
+- OAuth suites additionally use `tests/common/oauth.rs`:
+  `FakeClientMetadataFetcher` (per-URL metadata documents or fetch errors,
+  plus a call log so tests can prove no fetch happened), `app_with_oauth`
+  (builds app state, swaps in the fake fetcher via
+  `with_client_metadata_fetcher`; note it omits the CORS layer, so do not
+  assert CORS headers on that router), authorize/token parameter builders,
+  consent-form parsing, and DB probes for code rows and minted keys.
 
 ## Required Environment
 
@@ -301,6 +328,31 @@ MCP suites (both `mcp_lifecycle` and `mcp_write_lifecycle`):
 ```bash
 cargo test --manifest-path backend/Cargo.toml --test all mcp
 ```
+
+OAuth suites (`oauth_code_repo`, `oauth_smoke`, `oauth_authorize`,
+`oauth_token`; requires PostgreSQL, see above):
+
+```bash
+cargo test --manifest-path backend/Cargo.toml --test all oauth
+```
+
+The OAuth mutation list applies one mutation at a time to the landed
+implementation (same protocol as the frontend sanity checks above: mutate,
+run, revert, verify clean) and expects a named unit or integration test to
+fail. At a high level it covers: skipping PKCE verification or accepting
+`plain`; dropping `client_id`/`redirect_uri`/`resource` binding at the
+token endpoint; not consuming codes, consuming on pre-lookup failures, and
+not revoking on replay; redirecting on an untrusted `redirect_uri`;
+skipping consent-page escaping or its security headers; skipping the
+`Origin`/`Sec-Fetch-Site` CSRF checks; session-resolution ordering; CIMD
+document equality, allowlist matching, fetch limits, and cache keying;
+scope strictness in both directions; discovery-document and MCP `401`
+exactness; token-response shape; same-name key replacement and the
+capacity-error mapping; storing raw codes or changing the 120-second TTL;
+loopback redirect matching; rejecting tampered hidden fields; disabled or
+admin identities minting keys; and concurrent exchanges of one code. The
+constant-time PKCE comparison cannot be killed black-box and is verified by
+inspection instead.
 
 Surface handler logs from a failing test:
 

@@ -186,6 +186,8 @@ Plaintext `KEY=VALUE` lines passed via systemd `EnvironmentFile`:
 ```text
 CORS_ALLOWED_ORIGINS=https://calco.example.com
 MCP_ALLOWED_HOSTS=calco.example.com
+PUBLIC_BASE_URL=https://calco.example.com
+OAUTH_CLIENT_METADATA_HOSTS=opencode.ai
 SESSION_COOKIE_NAME=calco_session
 SESSION_COOKIE_SECURE=true
 SESSION_TTL_SECONDS=604800
@@ -216,6 +218,92 @@ not use CORS as a substitute for key secrecy.
 > Any listed origin can use a signed-in user's session cookie to call the
 > API-key management route and read the raw token from the create response. List
 > only first-party origins you control.
+
+### MCP OAuth sign-in
+
+`PUBLIC_BASE_URL` is the feature switch for OAuth-capable MCP clients
+(browser sign-in, then an ordinary API key; see
+[api-access.md](api-access.md)). OAuth is enabled only when it is set to a
+non-empty value. Unset or empty disables it completely: the discovery,
+authorize, and token routes return `404`, the MCP endpoint keeps its plain
+`Bearer` challenge, and manual API keys are the only option.
+
+Exact semantics (`backend/src/config/source/env.rs`):
+
+- Accepted forms: `https` on any host, or `http` only for `localhost`,
+  `127.0.0.1`, and `[::1]`. No userinfo, no path other than `/`, no query,
+  no fragment, and no port `0`. Anything else fails startup.
+- Normalisation: the host is lowercased and a trailing slash is dropped,
+  so `https://calco.example.com/` becomes `https://calco.example.com`.
+- The value must be the exact URL users and clients actually use,
+  including a non-default port (for example
+  `https://calco.example.com:8443`), because discovery documents, the
+  `iss` parameter, and the consent-page `Origin` check are all built from
+  it. A wrong value fails closed but confusingly: clients are sent to
+  unreachable endpoints and consent approvals are rejected.
+
+`OAUTH_CLIENT_METADATA_HOSTS` is a comma-separated list of hostnames
+only — no scheme, port, path, wildcard, or `@` — lowercased, with
+duplicates rejected at startup. It defaults to `opencode.ai` when unset
+or empty (empty does **not** mean "allow none"). Only clients whose
+metadata document URL is on one of these hosts can sign in: the client ID
+is that document URL, and CalCo fetches and validates it before showing
+consent.
+
+Treat the list as a trust decision, not mere configuration: **any**
+document served from an allowed host, at any non-root path, can present
+itself as a client, choose its display name and loopback redirect URI, and
+ask users to approve it. Keep the list minimal and add only hosts whose
+published client documents you trust.
+
+Reverse proxy: the backend serves the discovery documents at the router
+root, so the proxy must forward them to the backend at the root path —
+a proxy rule covering only `/api*` is not enough, and these paths must
+not fall through to the SPA fallback:
+
+```text
+/.well-known/oauth-protected-resource
+/.well-known/oauth-protected-resource/api/mcp
+/.well-known/oauth-authorization-server
+```
+
+`/api/oauth/authorize` and `/api/oauth/token` are already under `/api`.
+Host/Origin handling for MCP itself is unchanged (see
+`MCP_ALLOWED_HOSTS` above). Example Caddy block, inside the existing
+virtual host before the SPA fallback:
+
+```caddy
+handle /.well-known/oauth-protected-resource* {
+  reverse_proxy 127.0.0.1:8080
+}
+
+handle /.well-known/oauth-authorization-server {
+  reverse_proxy 127.0.0.1:8080
+}
+```
+
+Generic equivalent (no URI part on `proxy_pass`, so the original
+`.well-known` path is preserved):
+
+```nginx
+location /.well-known/oauth-protected-resource {
+    proxy_pass http://127.0.0.1:8080;
+}
+location /.well-known/oauth-protected-resource/api/mcp {
+    proxy_pass http://127.0.0.1:8080;
+}
+location /.well-known/oauth-authorization-server {
+    proxy_pass http://127.0.0.1:8080;
+}
+```
+
+Set `SESSION_COOKIE_SECURE=true` when serving over https (it defaults to
+`false`): the session cookie is what approves OAuth grants.
+
+The OAuth authorization-code migration
+(`20261212000000_oauth_authorization_codes.sql`) is applied by the
+normal migrate step (`calco-migrate.service` here, `just migrate-backend`
+locally); no separate migration action is needed.
 
 The module reads only the environment variables in `backend/src/config/`; everything there
 has a sane default except `DATABASE_URL` (set by the module).

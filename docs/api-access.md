@@ -4,9 +4,12 @@ CalCo personal API keys let a signed-in user give scripts and tools access to
 their own CalCo data through the existing `/api` surface. A key replaces sharing
 an account password or copying a browser session cookie.
 
-Keys are personal credentials, not OAuth clients. Each key acts only as the user
-who created it, with a limited scope. Keys never grant administration, catalog
-imports, assistant access, or API-key management.
+Each key acts only as the user who owns it, with a limited scope. Keys never
+grant administration, catalog imports, assistant access, or API-key
+management. Most keys are created manually in Settings; an MCP client that
+supports OAuth can instead obtain an ordinary key after a browser sign-in
+(see [MCP Access](#mcp-access) below). The resulting key behaves exactly like
+a manually created one.
 
 ## Product Promise And Limitations
 
@@ -26,7 +29,9 @@ Personal API keys provide:
 
 Current limitations:
 
-- No OAuth, OIDC, delegated third-party access, or per-endpoint scopes.
+- No OIDC login, dynamic client registration, or per-endpoint scopes. OAuth
+  is supported only for MCP sign-in, as described below, and it mints an
+  ordinary personal API key; there are no refresh tokens.
 - No admin keys, IP allowlists, or key rotation endpoint. To rotate a key,
   create a new one and revoke the old one.
 - API keys are session-only for the AI assistant in v1. The assistant routes
@@ -151,6 +156,53 @@ is rejected. Missing, malformed, invalid, expired, or revoked keys return
 a key in browser JavaScript or a configuration file committed to source
 control.
 
+### Connecting an OAuth MCP client
+
+If your MCP client supports OAuth (for example OpenCode), you do not need to
+create a key or set an `Authorization` header for it. Configure only the
+server URL:
+
+```text
+https://calco.example.com/api/mcp
+```
+
+The client first calls the endpoint without a key. CalCo answers `401` with
+a `WWW-Authenticate: Bearer resource_metadata="..."` challenge pointing at
+two discovery documents:
+
+- `/.well-known/oauth-protected-resource/api/mcp` names the MCP resource
+  and its authorization server.
+- `/.well-known/oauth-authorization-server` names the authorize and token
+  endpoints.
+
+The client then opens your browser at the authorize endpoint:
+
+1. If you are not signed in to CalCo, the browser goes to the normal CalCo
+   login page and returns to the authorize page afterwards.
+2. CalCo fetches and checks the client's metadata document, then shows a
+   consent page naming the client (for example `OpenCode`), its full client
+   ID (the metadata document URL), the full redirect URI the code will be
+   sent to, and the access being granted.
+3. Choose **Approve** only if you just started this connection from that
+   application. **Deny** sends an `access_denied` result back instead and
+   creates nothing.
+
+On approval CalCo creates a personal API key named `OAuth: <client name>`
+(for example `OAuth: OpenCode`) with no expiry. The client exchanges the
+one-time authorization code for that key and uses it as its bearer token; you
+never see or copy the key. The scope is `read_write` by default, or `read`
+only if the client requests scope `read`.
+
+The key is ordinary in every other respect: find it in **Settings > API
+keys**, and revoke it there at any time; revocation takes effect immediately.
+Reconnecting the same client replaces its previous `OAuth: <client name>`
+key with a new one. Keys you created manually, manual bearer setup, and every
+existing scope rule are unchanged.
+
+OAuth sign-in is available only when the server operator has enabled it (see
+[deployment.md](deployment.md)). Otherwise the `401` challenge is a plain
+`Bearer` challenge and manual keys are the only option.
+
 Available tools:
 
 | Tool | Arguments | Key scope | Result |
@@ -212,9 +264,10 @@ validated against `CORS_ALLOWED_ORIGINS` (see
 [deployment.md](deployment.md)). Requests without an `Origin` header, such
 as server-side MCP clients, do not need a CORS entry.
 
-For an MCP client that accepts an HTTP URL and request headers, configure
-the URL as `https://calco.example.com/api/mcp` and set its `Authorization`
-header to a bearer key using the client's environment-variable or secret
+For an MCP client without OAuth that accepts an HTTP URL and request
+headers, configure the URL as `https://calco.example.com/api/mcp` and set its
+`Authorization` header to a bearer key using the client's
+environment-variable or secret
 substitution mechanism. The key must reach every HTTP request the client
 makes to that URL; some clients require explicit header configuration rather
 than inheriting a shell variable. Only connect trusted clients, with the
