@@ -54,6 +54,7 @@ pub fn error_response(code: &str, message: String) -> (StatusCode, Json<ErrorRes
     (
         match code {
             "not_found" => StatusCode::NOT_FOUND,
+            "missing_components" => StatusCode::NOT_FOUND,
             "forbidden" => StatusCode::FORBIDDEN,
             "validation" => StatusCode::BAD_REQUEST,
             _ => StatusCode::INTERNAL_SERVER_ERROR,

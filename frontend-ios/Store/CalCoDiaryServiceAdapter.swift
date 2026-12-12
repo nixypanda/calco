@@ -1,0 +1,92 @@
+import Foundation
+
+struct CalCoDiaryServiceAdapter: Sendable {
+    let client: CalCoAPIClient
+    private let onPreferencesFallback: @Sendable (String) -> Void
+
+    init(
+        client: CalCoAPIClient,
+        onPreferencesFallback: (@Sendable (String) -> Void)? = nil,
+    ) {
+        self.client = client
+        self.onPreferencesFallback = onPreferencesFallback ?? { message in
+            NSLog("%@", "[CalCo][DiaryServiceAdapter] \(message)")
+        }
+    }
+
+    func fetchDiary(for date: LocalDiaryDate) async throws -> DiaryDaySnapshot {
+        async let logsRequest = client.listLogs(on: date)
+        async let goalRequest = client.getGoal(on: date)
+
+        let prefs: DiaryPrefs
+        do {
+            let preferences = try await client.getDiaryPreferences()
+            prefs = CalCoStoreMapping.diaryPrefs(from: preferences)
+        } catch {
+            onPreferencesFallback(
+                "Diary preferences unavailable for \(date.formatted); "
+                    + "showing all meal slots. \(error.localizedDescription)",
+            )
+            prefs = DiaryPrefs()
+        }
+
+        do {
+            let (logs, goal) = try await (logsRequest, goalRequest)
+            return DiaryDaySnapshot(
+                date: date,
+                logs: logs.map(CalCoStoreMapping.diaryLog(from:)),
+                goal: CalCoStoreMapping.diaryGoal(from: goal),
+                prefs: prefs,
+            )
+        } catch {
+            throw CalCoStoreMapping.diaryError(from: error)
+        }
+    }
+
+    func fetchUnits() async throws -> [FoodUnit] {
+        do {
+            return try await client.listUnits().map(CalCoStoreMapping.foodUnit(from:))
+        } catch {
+            throw CalCoStoreMapping.diaryError(from: error)
+        }
+    }
+
+    func updateLog(id: String, request: UpdateLogRequest) async throws -> DiaryLog {
+        do {
+            return try await CalCoStoreMapping.diaryLog(
+                from: client.updateLog(id: id, body: request),
+            )
+        } catch {
+            throw CalCoStoreMapping.diaryError(from: error)
+        }
+    }
+
+    func deleteLog(id: String) async throws {
+        do {
+            try await client.deleteLog(id: id)
+        } catch {
+            throw CalCoStoreMapping.diaryError(from: error)
+        }
+    }
+
+    func latestSlots(
+        before date: LocalDiaryDate,
+        lookbackDays: Int,
+    ) async throws -> [DiaryLatestSlot] {
+        do {
+            let slots = try await client.latestSlots(
+                before: date,
+                lookbackDays: lookbackDays,
+            )
+            return slots.map { slot in
+                DiaryLatestSlot(
+                    sourceDate: slot.sourceDate,
+                    mealSlot: slot.mealSlot,
+                    logs: slot.items.map(CalCoStoreMapping.diaryLog(from:)),
+                )
+            }
+        } catch {
+            throw CalCoStoreMapping.diaryError(from: error)
+        }
+    }
+}

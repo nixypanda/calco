@@ -115,7 +115,11 @@ fn parse_draft(wire: WireDraft) -> Result<FoodDraft, AssistantError> {
         servings.push(DraftServing::new(value.unit, value.grams_per_unit).map_err(invalid_draft)?);
     }
     FoodDraftBuilder::new(wire.name)
-        .optional_brand(wire.brand.filter(|value| !value.trim().is_empty()).map(|value| value.trim().to_owned()))
+        .optional_brand(
+            wire.brand
+                .filter(|value| !value.trim().is_empty())
+                .map(|value| value.trim().to_owned()),
+        )
         .categories(wire.categories)
         .optional_default_quantity(wire.default_quantity, wire.default_unit)
         .nutrients(nutrients)

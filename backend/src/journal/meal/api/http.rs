@@ -137,9 +137,9 @@ async fn create_meal_handler(
     };
 
     match services.create_meal(auth.0.id, input).await {
-        Ok(meal) => match meal_to_response(&state.meal_services, auth.0.id, &meal).await {
+        Ok(meal) => match meal_to_response(&state.meal_services, auth.0.id, &meal, false).await {
             Ok(resp) => (StatusCode::CREATED, Json(resp)).into_response(),
-            Err(e) => internal_error(e).into_response(),
+            Err(e) => e.into_response(),
         },
         Err(e) => e.into_response(),
     }
@@ -151,9 +151,9 @@ async fn get_meal_handler(
     Path(id): Path<Uuid>,
 ) -> impl IntoResponse {
     match state.meal_services.get_meal(auth.0.id, MealId(id)).await {
-        Ok(meal) => match meal_to_response(&state.meal_services, auth.0.id, &meal).await {
+        Ok(meal) => match meal_to_response(&state.meal_services, auth.0.id, &meal, false).await {
             Ok(resp) => Json(resp).into_response(),
-            Err(e) => internal_error(e).into_response(),
+            Err(e) => e.into_response(),
         },
         Err(e) => e.into_response(),
     }
@@ -183,9 +183,9 @@ async fn update_meal_handler(
     };
 
     match services.update_meal(MealId(id), auth.0.id, input).await {
-        Ok(meal) => match meal_to_response(&state.meal_services, auth.0.id, &meal).await {
+        Ok(meal) => match meal_to_response(&state.meal_services, auth.0.id, &meal, false).await {
             Ok(resp) => Json(resp).into_response(),
-            Err(e) => internal_error(e).into_response(),
+            Err(e) => e.into_response(),
         },
         Err(e) => e.into_response(),
     }
@@ -296,7 +296,7 @@ async fn meals_to_list_response(
 ) -> Result<MealListResponse, JournalError> {
     let mut items = Vec::with_capacity(meals.len());
     for meal in &meals {
-        items.push(meal_to_response(services, actor_id, meal).await?);
+        items.push(meal_to_response(services, actor_id, meal, true).await?);
     }
     Ok(MealListResponse { items })
 }
@@ -305,8 +305,17 @@ async fn meal_to_response(
     services: &MealService,
     actor_id: Uuid,
     meal: &Meal,
+    allow_degraded: bool,
 ) -> Result<MealResponse, JournalError> {
-    let products = services.load_products(actor_id, meal).await?;
+    let products = if allow_degraded {
+        match services.load_products(actor_id, meal).await {
+            Ok(products) => products,
+            Err(JournalError::MissingComponents(_)) => Vec::new(),
+            Err(error) => return Err(error),
+        }
+    } else {
+        services.load_products(actor_id, meal).await?
+    };
     Ok(meal_to_response_with_products(
         meal,
         &products,

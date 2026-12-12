@@ -6,7 +6,7 @@ talks to PostgreSQL directly.
 
 This document is the user-facing behavior contract. The package lives in
 `frontend-cli/` and is named `calco-cli`; the installed binary is `calco`.
-`frontend-cli/IMPLEMENTATION.md` records module ownership and current status.
+See [`frontend-cli/AGENTS.md`](../frontend-cli/AGENTS.md) for module ownership.
 
 ## Scope
 

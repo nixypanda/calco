@@ -1,0 +1,90 @@
+import Foundation
+
+public enum BarcodeValidationError: Error, Equatable, Sendable {
+    case empty
+    case invalidCharacters
+    case invalidLength
+
+    public var message: String {
+        switch self {
+        case .empty:
+            String(localized: "barcode.invalid.empty")
+        case .invalidCharacters:
+            String(localized: "barcode.invalid.characters")
+        case .invalidLength:
+            String(localized: "barcode.invalid.length")
+        }
+    }
+}
+
+enum BarcodeValidation {
+    /// The server accepts 4...24 ASCII digits for external lookups. Local
+    /// products are matched before that check, but the manual flow uses the
+    /// same contract so a barcode can always fall through to Open Food Facts.
+    static let minimumLength = 4
+    static let maximumLength = 24
+
+    /// Keeps the digits a scanner or paste could provide. Leading zeros are
+    /// data, not padding, so they are never stripped or normalised away.
+    static func sanitizedInput(_ raw: String, limit: Int = maximumLength) -> String {
+        let digits = raw.filter { $0.isASCII && $0.isNumber }
+        return String(digits.prefix(max(0, limit)))
+    }
+
+    static func validated(_ raw: String) -> Result<String, BarcodeValidationError> {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return .failure(.empty) }
+        guard value.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+            return .failure(.invalidCharacters)
+        }
+        guard (minimumLength ... maximumLength).contains(value.count) else {
+            return .failure(.invalidLength)
+        }
+        return .success(value)
+    }
+}
+
+public enum BarcodeServiceError: Error, Equatable, Sendable {
+    case invalidBarcode(BarcodeValidationError)
+    case notFound(barcode: String)
+    case upstreamUnavailable
+    case upstreamInvalidResponse
+    case rateLimited(retryAfterSeconds: Int?)
+    case unauthorized
+    case networkUnavailable
+    case timedOut
+    case server(String)
+    case invalidResponse
+    case cancelled
+
+    public var message: String {
+        switch self {
+        case let .invalidBarcode(error):
+            return error.message
+        case .notFound:
+            return String(localized: "barcode.notFound.message")
+        case .upstreamUnavailable, .upstreamInvalidResponse:
+            return String(localized: "barcode.error.upstream")
+        case let .rateLimited(seconds):
+            if let seconds {
+                return String(
+                    format: String(localized: "barcode.error.rateLimited"),
+                    seconds,
+                )
+            }
+            return String(localized: "barcode.error.rateLimitedShort")
+        case .unauthorized:
+            return String(localized: "foodDetail.error.sessionExpired")
+        case .networkUnavailable:
+            return String(localized: "barcode.error.network")
+        case .timedOut:
+            return String(localized: "barcode.error.timeout")
+        case .server:
+            return String(localized: "barcode.error.server")
+        case .invalidResponse:
+            return String(localized: "barcode.error.server")
+        case .cancelled:
+            return ""
+        }
+    }
+}

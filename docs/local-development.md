@@ -137,6 +137,52 @@ just check-frontend-review
 just check-frontend-line-length
 ```
 
+### Native clients (iOS / iPadOS)
+
+The native SwiftUI client lives in `frontend-ios/`. From the repository root:
+
+```bash
+just dev-frontend-web              # web (Vite) on localhost:1234
+just dev-frontend                  # old name for the web dev server
+just dev                           # DB + backend + web frontend (unchanged)
+
+just dev-frontend-ios mini         # iPhone 13 mini (a booted device is reused)
+just dev-frontend-ipados air       # iPad Air 11-inch (M4)
+
+just build-frontend-ios-ipa        # signed Release .ipa (team CR2269QVDK)
+
+just format-frontend-ios           # SwiftFormat formatting and cleanup
+just check-frontend-ios-format     # read-only SwiftFormat lint
+just check-frontend-ios-lint       # read-only SwiftLint checks (separate gate)
+```
+
+`build-frontend-ios-ipa` writes `frontend-ios/build/ipa/CalCo.ipa` (and the
+matching `.xcarchive`). It always uses automatic signing with the Crocodile Pie
+personal team (`CR2269QVDK`); the Xcode account must be able to create or
+download the provisioning profile. See
+[frontend-ios/README.md](../frontend-ios/README.md#build-an-installable-ipa)
+for the export-method and dry-run details.
+
+SwiftFormat and SwiftLint are included in `nix develop`. SwiftFormat uses default
+style rules with a 120-character wrapping width matching SwiftLint. The root
+`.swiftformat` specifies the compiler version and excludes build products. Native
+formatting is also included in `just format` and `just check`. SwiftLint remains a
+separate check; `.swiftlint.yml` excludes build products and disables size/complexity
+limits plus the trailing-comma and opening-brace rules that conflict with SwiftFormat.
+
+Labels are exact; an unknown or unavailable label fails with a clear error
+instead of falling back to another model. Point `CALCO_XCODE_DEVELOPER_DIR` at
+another Xcode's `Contents/Developer` when a device needs a different runtime,
+and use `CALCO_IOS_SIM_UDID=<UDID>` to pin a device when names collide. Set
+`CALCO_DEV_IOS_DRY_RUN=1` to resolve and print the commands without changing
+simulator state. See [frontend-ios/README.md](../frontend-ios/README.md) for
+the full label list, simulator-safety details, and E2E/Test configuration.
+
+These native recipes do not start the database or backend. `Debug` builds use
+`http://localhost:3001`, so run `just dev-backend` first (and `just db-up` /
+`just migrate-backend` when needed). The separate E2E/Test build uses
+`http://127.0.0.1:3002` and is not launched by these recipes.
+
 ## README screenshots
 
 The feature screenshots in `docs/images/readme/` are generated from the local
@@ -226,6 +272,7 @@ just test
 just test-backend
 just test-frontend
 just build-frontend
+just test-ios-scripts   # native helper-script tests; no simulator/signing changes
 ```
 
 Frontend quality gates, in order, before committing frontend changes:

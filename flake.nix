@@ -77,6 +77,10 @@
               elmPackages.elm-review
               elmPackages.elm-test
 
+              # Native frontend formatting and linting
+              swiftformat
+              swiftlint
+
               # Tools
               just
               docker-compose

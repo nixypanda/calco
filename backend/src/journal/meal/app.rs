@@ -112,7 +112,10 @@ impl MealService {
         self.catalog
             .resolve_products(actor_id, &product_ids)
             .await
-            .map_err(JournalError::from)
+            .map_err(|error| match error {
+                CatalogError::NotFound(msg) => JournalError::MissingComponents(msg),
+                other => JournalError::from(other),
+            })
     }
 
     pub fn unit_converter(&self) -> &UnitConverter {
@@ -226,8 +229,11 @@ impl MealService {
             .collect();
         self.catalog
             .resolve_products(actor_id, &product_ids)
-            .await?;
-
+            .await
+            .map_err(|error| match error {
+                CatalogError::NotFound(msg) => JournalError::MissingComponents(msg),
+                other => JournalError::from(other),
+            })?;
         Ok(inputs
             .into_iter()
             .map(|input| MealComponent::new(input.item, input.quantity))
@@ -391,6 +397,7 @@ mod tests {
     enum ExpectedCreateMealError {
         Validation,
         NotFound,
+        MissingComponents,
     }
 
     #[track_caller]
@@ -398,6 +405,7 @@ mod tests {
         match (expected, error) {
             (ExpectedCreateMealError::Validation, JournalError::Validation(_)) => {}
             (ExpectedCreateMealError::NotFound, JournalError::NotFound(_)) => {}
+            (ExpectedCreateMealError::MissingComponents, JournalError::MissingComponents(_)) => {}
             (expected, error) => panic!("expected {expected:?}, got {error}"),
         }
     }
@@ -419,7 +427,7 @@ mod tests {
         None,
         "Test Meal",
         vec![sample_component()],
-        ExpectedCreateMealError::NotFound
+        ExpectedCreateMealError::MissingComponents
     )]
     #[tokio::test]
     async fn create_meal_rejects_invalid_request(

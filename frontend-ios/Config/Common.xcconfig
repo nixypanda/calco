@@ -1,0 +1,11 @@
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+TARGETED_DEVICE_FAMILY = 1,2
+
+SWIFT_VERSION = 5.0
+SWIFT_EMIT_LOC_STRINGS = YES
+// TCA #3958: infer Sendable for @Reducer enum CaseScope case-path references.
+SWIFT_UPCOMING_FEATURE_INFER_SENDABLE_FROM_CAPTURES = YES
+
+// The iOS app sandbox needs bundle-relative paths for dynamically linked test dependencies.
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../Frameworks @loader_path/Frameworks @loader_path/../Frameworks

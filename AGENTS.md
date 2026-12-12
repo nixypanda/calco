@@ -36,6 +36,19 @@ just test-backend
 - Migrations live in `backend/migrations` and are run explicitly with
   `just migrate-backend`.
 
+## Native iOS UI Tests
+
+- Agents must run only focused UI journeys relevant to the change, never the
+  full native UI suite, including for final acceptance or milestone checks.
+- Every native UI test invocation must select individual test methods with
+  `--only-testing` (or `-only-testing:` for direct `xcodebuild` commands).
+  Do not select the entire test target or class, or enumerate all journeys.
+- Use one relevant simulator by default; use both device families only when
+  the change requires phone and tablet coverage. See `frontend-ios/AGENTS.md`.
+- This policy takes precedence over full-UI-suite commands in README files,
+  QA runbooks, and implementation plans. Native unit and script tests retain
+  their existing verification requirements.
+
 ## Frontend Unit Tests
 
 ```bash

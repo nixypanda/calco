@@ -1,0 +1,18 @@
+# Use default rules except size/complexity limits and styles owned by SwiftFormat.
+included:
+  - frontend-ios
+excluded:
+  - frontend-ios/build
+
+disabled_rules:
+  # Reducers and their rendering intentionally stay together.
+  - function_body_length
+  - type_body_length
+  - file_length
+  - cyclomatic_complexity
+  - function_parameter_count
+  - large_tuple
+  - nesting
+  # SwiftFormat adds collection trailing commas and wraps multiline braces.
+  - trailing_comma
+  - opening_brace

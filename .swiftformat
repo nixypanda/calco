@@ -1,0 +1,6 @@
+# Use SwiftFormat's default style and cleanup rules, with SwiftLint's line width.
+# Match the Xcode 27.2 compiler; this does not change the app's language mode.
+--swift-version 6.4
+--maxwidth 120
+# Build products include generated code and third-party package checkouts.
+--exclude frontend-ios/build

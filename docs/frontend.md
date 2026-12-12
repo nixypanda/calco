@@ -791,6 +791,8 @@ component screens.
 
 ## Design Direction
 
+For the SwiftUI interpretation of these principles, see [Native Design](ios-design.md).
+
 The UI should stay functional and food-diary oriented:
 
 - mobile-first responsive layouts. Small screens are the primary target.

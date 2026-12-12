@@ -30,10 +30,10 @@ build: build-backend build-frontend build-cli
 test: test-backend test-frontend test-cli
 
 # Format all source files in place.
-format: format-backend format-frontend format-cli
+format: format-backend format-frontend format-cli format-frontend-ios
 
-# Check the backend, frontend, and CLI.
-check: check-backend check-frontend check-cli
+# Check the backend, web frontend, CLI, and native Swift formatting.
+check: check-backend check-frontend check-cli check-frontend-ios-format
 
 # Run all coverage reports.
 coverage: coverage-backend coverage-frontend
@@ -95,10 +95,56 @@ coverage-backend:
 migrate-backend:
     cd backend && DATABASE_URL="${DATABASE_URL:-{{ default_database_url }}}" sqlx migrate run --ignore-missing
 
-# Run the frontend development server.
+# Start the web frontend development server.
 [working-directory("frontend-web")]
-dev-frontend:
+dev-frontend-web:
     npm run dev
+
+# Backwards-compatible alias for `dev-frontend-web` (the web dev server).
+dev-frontend: dev-frontend-web
+
+# Build and run the native iOS app on the iPhone 13 mini (mini).
+dev-frontend-ios LABEL:
+    python3 frontend-ios/scripts/dev_simulator.py ios {{quote(LABEL)}}
+
+# Build and run the native iPadOS app on the iPad Air 11-inch (M4) (air).
+dev-frontend-ipados LABEL:
+    python3 frontend-ios/scripts/dev_simulator.py ipados {{quote(LABEL)}}
+
+# Build the signed Release .ipa for real devices (team CR2269QVDK).
+[positional-arguments]
+build-frontend-ios-ipa *ARGS:
+    python3 frontend-ios/scripts/build_ipa.py "$@"
+
+# Run the native helper-script tests (device resolution, IPA packaging, dry-run).
+test-ios-scripts:
+    python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py' -v
+
+# Run native critical UI journeys, one isolated fixture per shard.
+[positional-arguments]
+test-frontend-ios-ui +ARGS:
+    python3 frontend-ios/scripts/ui_test.py "$@"
+
+# Run native critical UI journeys on the iPhone mini and iPad Air in parallel.
+[positional-arguments]
+test-frontend-ios-ui-all *ARGS:
+    python3 frontend-ios/scripts/ui_test.py ios:mini ipados:air "$@"
+
+# Format native Swift sources with SwiftFormat (120-character wrapping width).
+format-frontend-ios:
+    swiftformat frontend-ios --config .swiftformat
+
+# Check native Swift formatting without changing files.
+check-frontend-ios-format:
+    swiftformat frontend-ios --config .swiftformat --lint
+
+# Lint native Swift sources with the configured SwiftLint rules (no source changes).
+check-frontend-ios-lint:
+    DEVELOPER_DIR="${CALCO_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}" PATH="/usr/bin:$PATH" swiftlint lint --config .swiftlint.yml --strict
+
+# Advisory unused-code audit; builds iOS indexes without running tests.
+scan-frontend-ios-unused *ARGS:
+    python3 frontend-ios/scripts/scan_unused.py {{ARGS}}
 
 # Capture the README light/dark screenshots (run `just dev` first).
 screenshots:
