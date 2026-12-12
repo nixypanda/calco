@@ -26,7 +26,7 @@ buildNpmPackage {
       ]);
   };
 
-  npmDepsHash = "sha256-Wp3mkSTFZi8a8ur9rqnESu9/PXO0m0Pg+Ob6mfDcI+c=";
+  npmDepsHash = "sha256-9Da07zUXuXdIFSdsdDSMz9e5lzrv3eqo6GzEzQkUeXA=";
   npmRebuildFlags = [ "--ignore-scripts" ];
 
   nativeBuildInputs = [
