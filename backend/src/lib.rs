@@ -4,7 +4,8 @@ pub mod catalog;
 pub mod config;
 pub mod import;
 pub mod journal;
-use axum::http::{HeaderValue, Method, header};
+pub mod mcp;
+use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::{Router, routing::get};
 use sqlx::PgPool;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -26,6 +27,7 @@ use crate::journal::goals::api::http::goal_target_routes;
 use crate::journal::guidance::api::http::nutrition_details_routes;
 use crate::journal::meal::api::http::meal_routes;
 use crate::journal::module::JournalModule;
+use crate::mcp::McpConfig;
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// The composition root: one bounded-context module per top-level domain.
@@ -39,9 +41,11 @@ pub struct AppState {
     pub journal: JournalModule,
     pub import: ImportModule,
     pub assistant: AssistantComponents,
+    pub mcp: McpConfig,
 }
 
 pub async fn build_app_state(pool: PgPool, config: AppConfig) -> Result<AppState, BoxError> {
+    let mcp = McpConfig::from_server(&config.server);
     let auth = AuthModule::build(
         &pool,
         SessionCookieConfig {
@@ -61,6 +65,7 @@ pub async fn build_app_state(pool: PgPool, config: AppConfig) -> Result<AppState
         journal,
         import,
         assistant,
+        mcp,
     })
 }
 
@@ -86,6 +91,7 @@ pub fn build_router_from_state(auth_state: AppState) -> Router {
         .merge(meal_routes(auth_state.clone()))
         .merge(goal_target_routes(auth_state.clone()))
         .merge(import_routes(auth_state.clone()))
+        .merge(crate::mcp::http::mcp_routes(auth_state.clone()))
         .merge(assistant_routes(auth_state));
 
     Router::new().nest("/api", api)
@@ -100,7 +106,16 @@ fn build_cors_layer(config: &ServerConfig) -> CorsLayer {
         Method::PATCH,
         Method::OPTIONS,
     ];
-    let headers = [header::CONTENT_TYPE, header::ACCEPT, header::AUTHORIZATION];
+    let headers = [
+        header::CONTENT_TYPE,
+        header::ACCEPT,
+        header::AUTHORIZATION,
+        HeaderName::from_static("last-event-id"),
+        HeaderName::from_static("mcp-protocol-version"),
+        HeaderName::from_static("mcp-session-id"),
+        HeaderName::from_static("mcp-method"),
+        HeaderName::from_static("mcp-name"),
+    ];
 
     if config.cors_allowed_origins.is_empty() {
         return CorsLayer::new()
