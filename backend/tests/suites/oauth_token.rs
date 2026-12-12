@@ -1175,6 +1175,98 @@ async fn token_explicit_read_write_scope_mints_read_write_key(pool: PgPool) {
     assert_eq!(count_logs_for_user(&pool, &profile).await, 1);
 }
 
+// ─── 8c. DG4 amended: combined lists scope=read+read_write / read+read ───────
+
+#[sqlx::test]
+async fn token_combined_read_read_write_scope_mints_read_write_key_can_create_log(pool: PgPool) {
+    let fetcher = Arc::new(FakeClientMetadataFetcher::valid_opencode());
+    let (router, _handle) = app_with_fake_oauth(pool.clone(), fetcher).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let product = seed_product(&router, &user, "OAuth Combined ReadWrite Food", 100).await;
+    let profile = profile_id(&router, &user).await;
+    assert_eq!(count_logs_for_user(&pool, &profile).await, 0);
+
+    // Real OpenCode form: scope=read+read_write ('+' is the space).
+    let query = AuthorizeParams::default()
+        .scope("read read_write")
+        .to_query()
+        .replace("scope=read%20read_write", "scope=read+read_write");
+    assert!(
+        query.contains("scope=read+read_write"),
+        "query must use the '+' form: {query}"
+    );
+    let code = consent_then_approve(&router, &user, &query).await;
+    let row = code_row_for_code(&pool, &code).await;
+    assert_eq!(
+        row.scope, "read_write",
+        "code row must store read_write for read+read_write"
+    );
+
+    let (status, headers, body) = exchange(&router, &code, OAUTH_VERIFIER).await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_token_cache_headers(&headers);
+    let token =
+        assert_token_success_shape("combined read+read_write scope", &body, "read_write", &code);
+
+    // The minted key can actually write via MCP create_log.
+    let created = tool_call_ok(
+        &router,
+        &token,
+        3,
+        "create_log",
+        oauth_create_args(&product, "2026-11-01"),
+    )
+    .await;
+    let log_id = created["id"].as_str().expect("created log id").to_string();
+    Uuid::parse_str(&log_id).expect("created log id is a UUID");
+    assert_eq!(count_logs_for_user(&pool, &profile).await, 1);
+}
+
+#[sqlx::test]
+async fn token_combined_read_read_scope_mints_read_key_and_refuses_create_log(pool: PgPool) {
+    let fetcher = Arc::new(FakeClientMetadataFetcher::valid_opencode());
+    let (router, _handle) = app_with_fake_oauth(pool.clone(), fetcher).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let product = seed_product(&router, &user, "OAuth Combined Read Food", 100).await;
+    let profile = profile_id(&router, &user).await;
+    assert_eq!(count_logs_for_user(&pool, &profile).await, 0);
+
+    // Real form with only read tokens: scope=read+read.
+    let query = AuthorizeParams::default()
+        .scope("read read")
+        .to_query()
+        .replace("scope=read%20read", "scope=read+read");
+    assert!(
+        query.contains("scope=read+read"),
+        "query must use the '+' form: {query}"
+    );
+    let code = consent_then_approve(&router, &user, &query).await;
+    let row = code_row_for_code(&pool, &code).await;
+    assert_eq!(row.scope, "read", "code row must store read for read+read");
+
+    let (status, headers, body) = exchange(&router, &code, OAUTH_VERIFIER).await;
+    assert_eq!(status, StatusCode::OK, "body: {body}");
+    assert_token_cache_headers(&headers);
+    let token = assert_token_success_shape("combined read+read scope", &body, "read", &code);
+
+    // create_log is refused with the exact read-scope tool error.
+    let text = tool_call_err_exact(
+        &router,
+        &token,
+        3,
+        "create_log",
+        oauth_create_args(&product, "2026-11-01"),
+        "read_write API key scope required",
+    )
+    .await;
+    assert_safe_tool_error_text(&text);
+    assert_eq!(
+        count_logs_for_user(&pool, &profile).await,
+        0,
+        "read key wrote a log"
+    );
+}
+
 // ─── 9. Replacement: 12 exchanges leave exactly one active OAuth key ─────────
 
 #[sqlx::test]

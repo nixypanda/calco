@@ -676,9 +676,15 @@ fn html_security_headers() -> [(HeaderName, HeaderValue); 5] {
             HeaderName::from_static("x-frame-options"),
             HeaderValue::from_static("DENY"),
         ),
+        // NOT `no-referrer`: browsers serialise the `Origin` of a form POST as
+        // `null` when the document's referrer policy is `no-referrer`, which
+        // makes the consent form's own CSRF check (Origin must equal the
+        // issuer) reject a legitimate approval. `same-origin` keeps `Origin`
+        // intact for the same-origin POST and still sends no referrer to the
+        // client's loopback callback.
         (
             HeaderName::from_static("referrer-policy"),
-            HeaderValue::from_static("no-referrer"),
+            HeaderValue::from_static("same-origin"),
         ),
         (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
         (
@@ -1055,7 +1061,7 @@ mod tests {
         };
         assert_eq!(get("content-security-policy"), CONTENT_SECURITY_POLICY);
         assert_eq!(get("x-frame-options"), "DENY");
-        assert_eq!(get("referrer-policy"), "no-referrer");
+        assert_eq!(get("referrer-policy"), "same-origin");
         assert_eq!(get("cache-control"), "no-store");
         assert_eq!(get("content-type"), "text/html; charset=utf-8");
 

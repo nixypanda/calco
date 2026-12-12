@@ -505,11 +505,17 @@ Validation and security properties actually implemented:
   5 minutes (at most 64 entries, errors are not cached), so the consent
   GET and the approval POST see the same document. The `redirect_uri`
   check still runs against the cached document on every request.
-- Scope is strict: absent or `read_write` mints `read_write`, `read` mints
-  `read`, anything else is an `invalid_scope` redirect error.
+- Scope is a space-delimited list (RFC 6749 §3.3): absent mints
+  `read_write`; a present list is split on single ASCII spaces, every token
+  must be exactly `read` or `read_write`, and any `read_write` token mints
+  `read_write` (otherwise `read`). Anything else — an empty string, an
+  empty token (leading, trailing, or double space), or an unknown token —
+  is an `invalid_scope` redirect error.
 - The consent page is server-rendered HTML with a restrictive CSP
   (`default-src 'none'`, `frame-ancestors 'none'`), `X-Frame-Options:
-  DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
+  DENY`, `Referrer-Policy: same-origin`, and `Cache-Control: no-store`. The
+  policy must not be `no-referrer`: browsers then send `Origin: null` on the
+  consent form's POST, which the CSRF check correctly rejects.
   All dynamic text is escaped, and the page shows the client name, the
   full client ID, and the full redirect URI — the heading is derived from
   the client ID host, never from the document-controlled client name.

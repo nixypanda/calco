@@ -190,8 +190,10 @@ The client then opens your browser at the authorize endpoint:
 On approval CalCo creates a personal API key named `OAuth: <client name>`
 (for example `OAuth: OpenCode`) with no expiry. The client exchanges the
 one-time authorization code for that key and uses it as its bearer token; you
-never see or copy the key. The scope is `read_write` by default, or `read`
-only if the client requests scope `read`.
+never see or copy the key. The scope is `read_write` by default (including
+a space-delimited scope list such as `read read_write` that contains
+`read_write`), or `read` only if every token in the requested list is
+`read`.
 
 The key is ordinary in every other respect: find it in **Settings > API
 keys**, and revoke it there at any time; revocation takes effect immediately.

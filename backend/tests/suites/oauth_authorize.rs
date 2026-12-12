@@ -95,9 +95,13 @@ fn assert_consent_security_headers(headers: &HeaderMap, label: &str) {
         "{label}: CSP (exact equality also proves there is no form-action)"
     );
     assert_eq!(header_str(headers, "x-frame-options"), "DENY", "{label}");
+    // `same-origin`, never `no-referrer`: with `no-referrer` real browsers send
+    // `Origin: null` on the consent form's POST, which the CSRF check rejects
+    // (found by a real-browser run). `same-origin` keeps `Origin` correct and
+    // still sends no referrer to the cross-origin loopback callback.
     assert_eq!(
         header_str(headers, "referrer-policy"),
-        "no-referrer",
+        "same-origin",
         "{label}"
     );
     assert_no_store(headers);
@@ -1242,11 +1246,6 @@ async fn authorize_trusted_redirect_errors_use_error_redirects_on_get_and_post(p
             "invalid_scope",
         ),
         (
-            "scope=read_write read (DG4 strict)",
-            AuthorizeParams::default().scope("read_write read"),
-            "invalid_scope",
-        ),
-        (
             "resource mismatch (evil host)",
             AuthorizeParams::default().resource("https://evil.example/api/mcp"),
             "invalid_target",
@@ -1314,6 +1313,127 @@ async fn authorize_trusted_redirect_errors_use_error_redirects_on_get_and_post(p
         "512-char state must be carried into the consent form"
     );
     assert_code_count(&pool, 0, "redirect-error table").await;
+}
+
+// ─── DG4 amended: space-delimited scope list (real OpenCode form) ──────────
+
+#[sqlx::test]
+async fn authorize_space_delimited_scope_list_matches_real_client_form(pool: PgPool) {
+    let fetcher = Arc::new(FakeClientMetadataFetcher::valid_opencode());
+    let router = app_with_oauth(pool.clone(), fetcher).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+
+    // scope=read+read_write: the real OpenCode form ('+' for the space in
+    // the space-delimited list built from scopes_supported).
+    let rw_query = AuthorizeParams::default()
+        .scope("read read_write")
+        .to_query()
+        .replace("scope=read%20read_write", "scope=read+read_write");
+    assert!(
+        rw_query.contains("scope=read+read_write"),
+        "query must use the '+' form: {rw_query}"
+    );
+    let (status, headers, bytes) = send(&router, get_authorize(Some(&user), &rw_query)).await;
+    assert_status(status, StatusCode::OK, &bytes);
+    assert_consent_security_headers(&headers, "consent page (scope=read+read_write)");
+    let html = String::from_utf8(bytes.to_vec()).expect("consent page is UTF-8");
+    assert!(
+        html.contains("read and write access"),
+        "combined list containing read_write must say read-and-write: {html}"
+    );
+    assert_eq!(
+        hidden_fields(&html).get("scope").map(String::as_str),
+        Some("read read_write"),
+        "hidden scope must round-trip the original value: {html}"
+    );
+
+    // POST approve with that original value: 303 with a code, row read_write.
+    let fields = hidden_pairs(&html, "approve");
+    let (status, headers, bytes) = approve(&router, &user, &borrowed(&fields)).await;
+    assert_status(status, StatusCode::SEE_OTHER, &bytes);
+    assert_no_store(&headers);
+    let location = location_header(&headers);
+    let (base, pairs) = parse_query_pairs(&location);
+    assert_eq!(base, OAUTH_REDIRECT_URI, "location: {location}");
+    let code = pairs.get("code").expect("code in approve location").clone();
+    assert_oauth_code_shape(&code, "scope=read+read_write approve");
+    let mut expected_pairs = BTreeMap::new();
+    expected_pairs.insert("code".to_string(), code.clone());
+    expected_pairs.insert("state".to_string(), OAUTH_STATE.to_string());
+    expected_pairs.insert("iss".to_string(), OAUTH_BASE.to_string());
+    assert_eq!(pairs, expected_pairs, "location: {location}");
+    let rows = oauth_code_rows(&pool).await;
+    let rw_row = rows
+        .iter()
+        .find(|row| row.code_hash == sha256_hex(&code))
+        .expect("read+read_write code row");
+    assert_eq!(rw_row.scope, "read_write", "code row scope");
+    assert_code_count(&pool, 1, "after scope=read+read_write approve").await;
+
+    // scope=read+read: only read tokens, so read-only consent and row.
+    let read_query = AuthorizeParams::default()
+        .scope("read read")
+        .to_query()
+        .replace("scope=read%20read", "scope=read+read");
+    assert!(
+        read_query.contains("scope=read+read"),
+        "query must use the '+' form: {read_query}"
+    );
+    let (status, _headers, bytes) = send(&router, get_authorize(Some(&user), &read_query)).await;
+    assert_status(status, StatusCode::OK, &bytes);
+    let html = String::from_utf8(bytes.to_vec()).expect("consent page is UTF-8");
+    assert!(
+        html.contains("read-only access"),
+        "read-only list must say read-only: {html}"
+    );
+    assert!(
+        !html.contains("read and write access"),
+        "read-only list must not claim write access: {html}"
+    );
+    assert_eq!(
+        hidden_fields(&html).get("scope").map(String::as_str),
+        Some("read read"),
+        "hidden scope must round-trip the original value: {html}"
+    );
+    let read_fields = hidden_pairs(&html, "approve");
+    let (status, headers, bytes) = approve(&router, &user, &borrowed(&read_fields)).await;
+    assert_status(status, StatusCode::SEE_OTHER, &bytes);
+    let location = location_header(&headers);
+    let (base, pairs) = parse_query_pairs(&location);
+    assert_eq!(base, OAUTH_REDIRECT_URI, "location: {location}");
+    let read_code = pairs.get("code").expect("code in approve location").clone();
+    assert_oauth_code_shape(&read_code, "scope=read+read approve");
+    assert_eq!(pairs.get("state").map(String::as_str), Some(OAUTH_STATE));
+    assert_eq!(pairs.get("iss").map(String::as_str), Some(OAUTH_BASE));
+    let rows = oauth_code_rows(&pool).await;
+    let read_row = rows
+        .iter()
+        .find(|row| row.code_hash == sha256_hex(&read_code))
+        .expect("read+read code row");
+    assert_eq!(read_row.scope, "read", "code row scope");
+    assert_code_count(&pool, 2, "after scope=read+read approve").await;
+
+    // scope=read+bogus: unknown token still redirects invalid_scope,
+    // with state and iss present (assert_redirect_error pins both exactly).
+    let bogus_query = AuthorizeParams::default()
+        .scope("read bogus")
+        .to_query()
+        .replace("scope=read%20bogus", "scope=read+bogus");
+    assert!(
+        bogus_query.contains("scope=read+bogus"),
+        "query must use the '+' form: {bogus_query}"
+    );
+    let (status, headers, _bytes) = send(&router, get_authorize(Some(&user), &bogus_query)).await;
+    assert_eq!(status, StatusCode::FOUND, "GET scope=read+bogus must 302");
+    assert_no_store(&headers);
+    let location = location_header(&headers);
+    assert_redirect_error(
+        &location,
+        OAUTH_REDIRECT_URI,
+        "invalid_scope",
+        Some(OAUTH_STATE),
+    );
+    assert_code_count(&pool, 2, "scope=read+bogus must mint no code").await;
 }
 
 // ─── O9: deny ──────────────────────────────────────────────────────────────

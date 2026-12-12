@@ -225,12 +225,25 @@ impl OAuthService {
             return Ok(Err(OAuthRedirectError::InvalidRequest));
         }
 
-        // DG4: only absent, "read", or "read_write" are accepted.
+        // DG4 (amended): absent defaults to read_write. A present scope is
+        // a space-delimited list (RFC 6749 §3.3): split on a single ASCII
+        // space, every token must be non-empty and exactly "read" or
+        // "read_write"; any "read_write" token grants read_write, otherwise
+        // read-only. Empty tokens (empty string, leading/trailing/double
+        // space) and unknown tokens are invalid_scope.
         let scope = match raw.scope.as_deref() {
             None => ApiKeyScope::ReadWrite,
-            Some("read") => ApiKeyScope::Read,
-            Some("read_write") => ApiKeyScope::ReadWrite,
-            Some(_) => return Ok(Err(OAuthRedirectError::InvalidScope)),
+            Some(scope) => {
+                let mut granted = ApiKeyScope::Read;
+                for token in scope.split(' ') {
+                    match token {
+                        "read" => {}
+                        "read_write" => granted = ApiKeyScope::ReadWrite,
+                        _ => return Ok(Err(OAuthRedirectError::InvalidScope)),
+                    }
+                }
+                granted
+            }
         };
 
         if let Some(resource) = raw.resource.as_deref()
@@ -1257,11 +1270,35 @@ mod tests {
     }
 
     #[rstest]
-    #[case::combined("read read_write")]
-    #[case::combined_read_write_read("read_write read")]
+    #[case::read_read_write("read read_write", ApiKeyScope::ReadWrite)]
+    #[case::read_write_read("read_write read", ApiKeyScope::ReadWrite)]
+    #[case::read_read("read read", ApiKeyScope::Read)]
+    #[case::read_write_read_write("read_write read_write", ApiKeyScope::ReadWrite)]
+    #[tokio::test]
+    async fn validate_authorization_combined_scope_list(
+        #[case] scope: &str,
+        #[case] expected: ApiKeyScope,
+    ) {
+        let harness = harness();
+        let mut raw = valid_raw();
+        raw.scope = Some(scope.to_string());
+        match harness.service.validate_authorization(&raw).await {
+            Ok(Ok(validated)) => assert_eq!(validated.scope, expected, "scope {scope:?}"),
+            other => panic!("expected scope {expected:?} for {scope:?}, got {other:?}"),
+        }
+    }
+
+    #[rstest]
+    #[case::bogus("bogus")]
+    #[case::read_bogus("read bogus")]
+    #[case::read_write_admin("read_write admin")]
     #[case::empty("")]
+    #[case::leading_space(" read")]
+    #[case::trailing_space("read ")]
+    #[case::double_space("read  read_write")]
     #[case::uppercase("READ")]
-    #[case::duplicate("read read")]
+    #[case::comma("read,read_write")]
+    #[case::tab("read\tread_write")]
     #[tokio::test]
     async fn validate_authorization_scope_is_strict_per_dg4(#[case] scope: &str) {
         let harness = harness();
