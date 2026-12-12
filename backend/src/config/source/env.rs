@@ -2,8 +2,12 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::str::FromStr;
 
 use axum::http::HeaderValue;
+use url::{Host, Url};
 
-use super::super::{ConfigError, ServerConfig, SessionConfig, default_mcp_allowed_hosts};
+use super::super::{
+    ConfigError, ServerConfig, SessionConfig, default_mcp_allowed_hosts,
+    default_oauth_client_metadata_hosts,
+};
 
 const DATABASE_URL: &str = "DATABASE_URL";
 const APP_HOST: &str = "APP_HOST";
@@ -13,6 +17,8 @@ const SESSION_COOKIE_SECURE: &str = "SESSION_COOKIE_SECURE";
 const SESSION_TTL_SECONDS: &str = "SESSION_TTL_SECONDS";
 const CORS_ALLOWED_ORIGINS: &str = "CORS_ALLOWED_ORIGINS";
 const MCP_ALLOWED_HOSTS: &str = "MCP_ALLOWED_HOSTS";
+const PUBLIC_BASE_URL: &str = "PUBLIC_BASE_URL";
+const OAUTH_CLIENT_METADATA_HOSTS: &str = "OAUTH_CLIENT_METADATA_HOSTS";
 
 const DEFAULT_APP_HOST: &str = "0.0.0.0";
 const DEFAULT_APP_PORT: &str = "3001";
@@ -67,6 +73,14 @@ pub(in crate::config) fn load(
         Some(hosts) => parse_mcp_allowed_hosts(&hosts)?,
         None => default_mcp_allowed_hosts(),
     };
+    let public_base_url = match lookup(PUBLIC_BASE_URL) {
+        Some(value) => parse_public_base_url(&value)?,
+        None => None,
+    };
+    let oauth_client_metadata_hosts = match lookup(OAUTH_CLIENT_METADATA_HOSTS) {
+        Some(hosts) if !hosts.trim().is_empty() => parse_oauth_client_metadata_hosts(&hosts)?,
+        _ => default_oauth_client_metadata_hosts(),
+    };
 
     Ok(EnvSourceConfig {
         database_url,
@@ -74,6 +88,8 @@ pub(in crate::config) fn load(
             bind_addr: SocketAddr::new(host, port),
             cors_allowed_origins,
             mcp_allowed_hosts,
+            public_base_url,
+            oauth_client_metadata_hosts,
         },
         session: SessionConfig {
             cookie_name: lookup(SESSION_COOKIE_NAME)
@@ -154,6 +170,90 @@ fn normalize_mcp_allowed_host(entry: &str) -> Option<String> {
     }
 }
 
+fn parse_public_base_url(raw: &str) -> Result<Option<String>, ConfigError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+
+    let url = Url::parse(trimmed).map_err(|_| ConfigError::InvalidPublicBaseUrl)?;
+
+    let has_userinfo = !url.username().is_empty()
+        || url.password().is_some()
+        || url.as_str().split("://").nth(1).is_some_and(|rest| {
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+            authority.contains('@')
+        });
+    if has_userinfo
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !(url.path().is_empty() || url.path() == "/")
+        || url.port() == Some(0)
+    {
+        return Err(ConfigError::InvalidPublicBaseUrl);
+    }
+
+    let host = url.host().ok_or(ConfigError::InvalidPublicBaseUrl)?;
+    if url.host_str().is_none_or(|host| host.is_empty()) {
+        return Err(ConfigError::InvalidPublicBaseUrl);
+    }
+
+    match url.scheme() {
+        "https" => {}
+        "http" => {
+            let is_loopback = match host {
+                Host::Domain(domain) => domain.eq_ignore_ascii_case("localhost"),
+                Host::Ipv4(address) => address == Ipv4Addr::LOCALHOST,
+                Host::Ipv6(address) => address == Ipv6Addr::LOCALHOST,
+            };
+            if !is_loopback {
+                return Err(ConfigError::InvalidPublicBaseUrl);
+            }
+        }
+        _ => return Err(ConfigError::InvalidPublicBaseUrl),
+    }
+
+    let mut normalized = url.as_str().to_owned();
+    if normalized.ends_with('/') {
+        normalized.pop();
+    }
+    Ok(Some(normalized))
+}
+
+fn parse_oauth_client_metadata_hosts(raw: &str) -> Result<Vec<String>, ConfigError> {
+    let mut hosts = Vec::new();
+
+    for entry in raw.split(',') {
+        let normalized = normalize_oauth_client_metadata_host(entry.trim())
+            .ok_or(ConfigError::InvalidOauthClientMetadataHosts)?;
+        if hosts.iter().any(|host| host == &normalized) {
+            return Err(ConfigError::InvalidOauthClientMetadataHosts);
+        }
+        hosts.push(normalized);
+    }
+
+    if hosts.is_empty() {
+        return Err(ConfigError::InvalidOauthClientMetadataHosts);
+    }
+
+    Ok(hosts)
+}
+
+fn normalize_oauth_client_metadata_host(entry: &str) -> Option<String> {
+    if entry.is_empty()
+        || entry.contains('*')
+        || entry.contains('/')
+        || entry.contains(':')
+        || entry.contains('@')
+        || entry.bytes().any(|byte| byte.is_ascii_whitespace())
+        || !is_valid_mcp_hostname(entry)
+    {
+        return None;
+    }
+
+    Some(entry.to_ascii_lowercase())
+}
+
 fn is_valid_mcp_hostname(host: &str) -> bool {
     if host.is_empty() || host.len() > 253 {
         return false;
@@ -183,7 +283,8 @@ mod tests {
     use super::super::super::ConfigError;
     use super::{
         APP_HOST, APP_PORT, CORS_ALLOWED_ORIGINS, DATABASE_URL, MCP_ALLOWED_HOSTS,
-        SESSION_COOKIE_SECURE, SESSION_TTL_SECONDS, load,
+        OAUTH_CLIENT_METADATA_HOSTS, PUBLIC_BASE_URL, SESSION_COOKIE_SECURE, SESSION_TTL_SECONDS,
+        load,
     };
 
     #[test]
@@ -317,6 +418,97 @@ mod tests {
         );
     }
 
+    #[test]
+    fn public_base_url_is_none_when_unset_or_empty() {
+        assert_eq!(loaded_public_base_url(None).unwrap(), None);
+        assert_eq!(loaded_public_base_url(Some("")).unwrap(), None);
+        assert_eq!(loaded_public_base_url(Some("   ")).unwrap(), None);
+    }
+
+    #[rstest]
+    #[case::https("https://calco.example.com", "https://calco.example.com")]
+    #[case::https_trailing_slash("https://calco.example.com/", "https://calco.example.com")]
+    #[case::https_uppercase_host_with_port(
+        "https://CALCO.example.com:9464",
+        "https://calco.example.com:9464"
+    )]
+    #[case::http_localhost("http://localhost:3001", "http://localhost:3001")]
+    #[case::http_ipv4_loopback("http://127.0.0.1:3001", "http://127.0.0.1:3001")]
+    #[case::http_ipv6_loopback("http://[::1]:3001", "http://[::1]:3001")]
+    fn public_base_urls_are_parsed_and_normalized(#[case] value: &str, #[case] expected: &str) {
+        assert_eq!(
+            loaded_public_base_url(Some(value)).unwrap(),
+            Some(expected.to_owned()),
+            "unexpected PUBLIC_BASE_URL normalization for {value:?}"
+        );
+    }
+
+    #[rstest]
+    #[case::http_non_loopback("http://calco.example.com")]
+    #[case::unsupported_scheme("ftp://x")]
+    #[case::missing_scheme("calco.example.com")]
+    #[case::userinfo("https://user@calco.example.com")]
+    #[case::path("https://calco.example.com/path")]
+    #[case::query("https://calco.example.com?x=1")]
+    #[case::fragment("https://calco.example.com#f")]
+    #[case::missing_host("https://")]
+    #[case::port_zero("https://calco.example.com:0")]
+    fn invalid_public_base_urls_are_rejected(#[case] value: &str) {
+        assert_eq!(
+            loaded_public_base_url(Some(value)).err().unwrap(),
+            ConfigError::InvalidPublicBaseUrl,
+            "accepted unsafe PUBLIC_BASE_URL={value:?}"
+        );
+    }
+
+    #[test]
+    fn oauth_client_metadata_hosts_default_to_opencode_when_unset_or_empty() {
+        assert_eq!(
+            loaded_oauth_client_metadata_hosts(None).unwrap(),
+            ["opencode.ai"]
+        );
+        assert_eq!(
+            loaded_oauth_client_metadata_hosts(Some("")).unwrap(),
+            ["opencode.ai"]
+        );
+        assert_eq!(
+            loaded_oauth_client_metadata_hosts(Some("   ")).unwrap(),
+            ["opencode.ai"]
+        );
+    }
+
+    #[test]
+    fn oauth_client_metadata_hosts_are_parsed_and_normalized() {
+        assert_eq!(
+            loaded_oauth_client_metadata_hosts(Some(" Example.COM,opencode.ai ")).unwrap(),
+            ["example.com", "opencode.ai"]
+        );
+    }
+
+    #[rstest]
+    #[case::empty_entry_trailing("example.com,")]
+    #[case::empty_entry_middle("example.com,,opencode.ai")]
+    #[case::wildcard("*")]
+    #[case::wildcard_subdomain("*.example.com")]
+    #[case::url("https://evil.example")]
+    #[case::host_with_port("example.com:8443")]
+    #[case::duplicate("example.com,example.com")]
+    #[case::duplicate_after_lowercasing("Example.com,example.com")]
+    #[case::underscore("bad_host.example.com")]
+    #[case::trailing_dot("example.com.")]
+    #[case::space("bad host")]
+    #[case::path("example.com/path")]
+    #[case::at_sign("user@example.com")]
+    fn invalid_oauth_client_metadata_hosts_are_rejected(#[case] hosts: &str) {
+        assert_eq!(
+            loaded_oauth_client_metadata_hosts(Some(hosts))
+                .err()
+                .unwrap(),
+            ConfigError::InvalidOauthClientMetadataHosts,
+            "accepted unsafe OAUTH_CLIENT_METADATA_HOSTS={hosts:?}"
+        );
+    }
+
     fn loaded_mcp_allowed_hosts(hosts: Option<&str>) -> Result<Vec<String>, ConfigError> {
         load(|name| match name {
             DATABASE_URL => Some("database".into()),
@@ -324,5 +516,23 @@ mod tests {
             _ => None,
         })
         .map(|config| config.server.mcp_allowed_hosts)
+    }
+
+    fn loaded_public_base_url(value: Option<&str>) -> Result<Option<String>, ConfigError> {
+        load(|name| match name {
+            DATABASE_URL => Some("database".into()),
+            PUBLIC_BASE_URL => value.map(str::to_owned),
+            _ => None,
+        })
+        .map(|config| config.server.public_base_url)
+    }
+
+    fn loaded_oauth_client_metadata_hosts(hosts: Option<&str>) -> Result<Vec<String>, ConfigError> {
+        load(|name| match name {
+            DATABASE_URL => Some("database".into()),
+            OAUTH_CLIENT_METADATA_HOSTS => hosts.map(str::to_owned),
+            _ => None,
+        })
+        .map(|config| config.server.oauth_client_metadata_hosts)
     }
 }

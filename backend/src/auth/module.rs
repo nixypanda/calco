@@ -5,10 +5,19 @@ use sqlx::PgPool;
 
 use crate::AppState;
 use crate::auth::api::SessionCookieConfig;
-use crate::auth::app::{AdminUserService, ApiKeyService, AuthBootstrapService, AuthSessionService};
-use crate::auth::domain::{ApiKeyRepo, IdentityRepo, SessionPolicy, SessionRepo, UserProfileRepo};
+use crate::auth::app::{
+    AdminUserService, ApiKeyService, AuthBootstrapService, AuthSessionService, OAuthService,
+    OAuthSettings,
+};
+use crate::auth::domain::{
+    ApiKeyRepo, ClientMetadataFetcher, IdentityRepo, OAuthCodeRepo, SessionPolicy, SessionRepo,
+    UserProfileRepo,
+};
 use crate::auth::infra::argon2_credentials::Argon2Credentials;
-use crate::auth::infra::pg::{PgApiKeyRepo, PgIdentityRepo, PgSessionRepo, PgUserProfileRepo};
+use crate::auth::infra::client_metadata::HttpClientMetadataFetcher;
+use crate::auth::infra::pg::{
+    PgApiKeyRepo, PgIdentityRepo, PgOAuthCodeRepo, PgSessionRepo, PgUserProfileRepo,
+};
 
 #[derive(Clone)]
 pub struct AuthModule {
@@ -18,6 +27,7 @@ pub struct AuthModule {
     pub sessions: AuthSessionService,
     pub admin_users: AdminUserService,
     pub api_keys: ApiKeyService,
+    pub oauth: OAuthService,
 }
 
 impl AuthModule {
@@ -25,6 +35,7 @@ impl AuthModule {
         pool: &PgPool,
         cookie_config: SessionCookieConfig,
         session_policy: SessionPolicy,
+        oauth_settings: OAuthSettings,
     ) -> Self {
         let identity_repo = Arc::new(PgIdentityRepo::new(pool.clone())) as Arc<dyn IdentityRepo>;
         let session_repo = Arc::new(PgSessionRepo::new(pool.clone())) as Arc<dyn SessionRepo>;
@@ -48,7 +59,22 @@ impl AuthModule {
         );
         let admin_users =
             AdminUserService::new(identity_repo.clone(), profile_repo.clone(), credentials);
-        let api_keys = ApiKeyService::new(api_key_repo, identity_repo, profile_repo);
+        let api_keys = ApiKeyService::new(
+            api_key_repo.clone(),
+            identity_repo.clone(),
+            profile_repo.clone(),
+        );
+        let oauth_code_repo =
+            Arc::new(PgOAuthCodeRepo::new(pool.clone())) as Arc<dyn OAuthCodeRepo>;
+        let client_metadata_fetcher =
+            Arc::new(HttpClientMetadataFetcher::new()) as Arc<dyn ClientMetadataFetcher>;
+        let oauth = OAuthService::new(
+            oauth_settings,
+            oauth_code_repo,
+            client_metadata_fetcher,
+            api_keys.clone(),
+            identity_repo.clone(),
+        );
 
         Self {
             cookie_config,
@@ -57,6 +83,7 @@ impl AuthModule {
             sessions,
             admin_users,
             api_keys,
+            oauth,
         }
     }
 }

@@ -25,6 +25,7 @@ const MCP_MAX_REQUEST_BODY_BYTES: usize = 64 * 1024;
 #[derive(Clone)]
 struct McpAuthState {
     auth: AuthModule,
+    protected_resource_metadata_url: Option<String>,
 }
 
 pub fn mcp_routes(state: AppState) -> Router {
@@ -41,6 +42,7 @@ pub fn mcp_routes(state: AppState) -> Router {
         .layer(middleware::from_fn_with_state(
             McpAuthState {
                 auth: state.auth.clone(),
+                protected_resource_metadata_url: state.auth.oauth.protected_resource_metadata_url(),
             },
             authenticate_mcp_request,
         ))
@@ -63,15 +65,26 @@ async fn authenticate_mcp_request(
 ) -> Response {
     let mut authorization = request.headers().get_all(header::AUTHORIZATION).iter();
     let Some(value) = authorization.next() else {
-        return mcp_auth_error_response(&AuthError::InvalidApiKey);
+        return mcp_auth_error_response(
+            &AuthError::InvalidApiKey,
+            &state.protected_resource_metadata_url,
+        );
     };
     if authorization.next().is_some() {
-        return mcp_auth_error_response(&AuthError::InvalidApiKey);
+        return mcp_auth_error_response(
+            &AuthError::InvalidApiKey,
+            &state.protected_resource_metadata_url,
+        );
     }
 
     let raw_token = match parse_bearer_token(value) {
         Ok(token) => token,
-        Err(response) => return with_www_authenticate(response.into_response()),
+        Err(response) => {
+            return with_www_authenticate(
+                response.into_response(),
+                &state.protected_resource_metadata_url,
+            );
+        }
     };
     let authenticated = match state
         .auth
@@ -82,7 +95,7 @@ async fn authenticate_mcp_request(
         Ok(authenticated) => authenticated,
         Err(error) => {
             tracing::debug!(error = %error, "MCP API key authentication failed");
-            return mcp_auth_error_response(&error);
+            return mcp_auth_error_response(&error, &state.protected_resource_metadata_url);
         }
     };
 
@@ -94,15 +107,33 @@ async fn authenticate_mcp_request(
     next.run(request).await
 }
 
-fn mcp_auth_error_response(error: &AuthError) -> Response {
-    with_www_authenticate(auth_error_to_response(error).into_response())
+fn mcp_auth_error_response(
+    error: &AuthError,
+    protected_resource_metadata_url: &Option<String>,
+) -> Response {
+    with_www_authenticate(
+        auth_error_to_response(error).into_response(),
+        protected_resource_metadata_url,
+    )
 }
 
-fn with_www_authenticate(mut response: Response) -> Response {
+fn with_www_authenticate(
+    mut response: Response,
+    protected_resource_metadata_url: &Option<String>,
+) -> Response {
     if response.status() == StatusCode::UNAUTHORIZED {
-        response
-            .headers_mut()
-            .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            www_authenticate_value(protected_resource_metadata_url),
+        );
     }
     response
+}
+
+fn www_authenticate_value(protected_resource_metadata_url: &Option<String>) -> HeaderValue {
+    match protected_resource_metadata_url {
+        Some(url) => HeaderValue::from_str(&format!(r#"Bearer resource_metadata="{url}""#))
+            .unwrap_or_else(|_| HeaderValue::from_static("Bearer")),
+        None => HeaderValue::from_static("Bearer"),
+    }
 }

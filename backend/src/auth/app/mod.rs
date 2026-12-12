@@ -1,11 +1,13 @@
 mod admin_user;
 mod api_key;
 mod bootstrap;
+mod oauth;
 mod session;
 
 pub use admin_user::AdminUserService;
 pub use api_key::{ApiKeyAuth, ApiKeyService, CreatedApiKey};
 pub use bootstrap::AuthBootstrapService;
+pub use oauth::{OAuthService, OAuthSettings, RawAuthorizeParams, TokenRequest, TokenResponse};
 pub use session::AuthSessionService;
 
 use crate::auth::domain::*;

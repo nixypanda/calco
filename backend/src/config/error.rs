@@ -18,6 +18,14 @@ pub enum ConfigError {
         "MCP_ALLOWED_HOSTS must contain unique host or host:port authorities and must not be empty or use wildcards"
     )]
     InvalidMcpAllowedHosts,
+    #[error(
+        "PUBLIC_BASE_URL must be a valid https base URL (http is allowed only for loopback hosts) with no userinfo, path, query, or fragment"
+    )]
+    InvalidPublicBaseUrl,
+    #[error(
+        "OAUTH_CLIENT_METADATA_HOSTS must contain unique hostnames without scheme, port, or wildcards"
+    )]
+    InvalidOauthClientMetadataHosts,
     #[error("CALCO_CONFIG_FILE could not be read")]
     ConfigFileUnreadable,
     #[error("CALCO_CONFIG_FILE contains invalid TOML")]

@@ -23,6 +23,11 @@ pub struct ServerConfig {
     /// Authorities accepted by the MCP transport's Host validation. Keep this
     /// narrow; reverse proxies must list their public authority explicitly.
     pub mcp_allowed_hosts: Vec<String>,
+    /// Normalised public base URL (`scheme://host[:port]`, no trailing slash).
+    /// OAuth is enabled iff this is `Some`.
+    pub public_base_url: Option<String>,
+    /// Hosts allowed to serve OAuth client metadata documents (CIMD).
+    pub oauth_client_metadata_hosts: Vec<String>,
 }
 
 impl ServerConfig {
@@ -35,6 +40,16 @@ impl ServerConfig {
             self.mcp_allowed_hosts.clone()
         }
     }
+
+    /// Returns the configured OAuth client metadata host allowlist, falling
+    /// back to the default when a caller constructed a config without one.
+    pub fn effective_oauth_client_metadata_hosts(&self) -> Vec<String> {
+        if self.oauth_client_metadata_hosts.is_empty() {
+            default_oauth_client_metadata_hosts()
+        } else {
+            self.oauth_client_metadata_hosts.clone()
+        }
+    }
 }
 
 pub(crate) fn default_mcp_allowed_hosts() -> Vec<String> {
@@ -42,6 +57,10 @@ pub(crate) fn default_mcp_allowed_hosts() -> Vec<String> {
         .into_iter()
         .map(str::to_owned)
         .collect()
+}
+
+pub(crate) fn default_oauth_client_metadata_hosts() -> Vec<String> {
+    vec!["opencode.ai".into()]
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

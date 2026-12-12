@@ -14,6 +14,7 @@ use crate::assistant::api::http::assistant_routes;
 use crate::assistant::composition::AssistantComponents;
 use crate::auth::api::SessionCookieConfig;
 use crate::auth::api::http::auth_routes;
+use crate::auth::app::OAuthSettings;
 use crate::auth::domain::SessionPolicy;
 use crate::auth::module::AuthModule;
 use crate::catalog::api::http::catalog_routes;
@@ -53,6 +54,10 @@ pub async fn build_app_state(pool: PgPool, config: AppConfig) -> Result<AppState
             cookie_secure: config.session.cookie_secure,
         },
         SessionPolicy::new(chrono::Duration::seconds(config.session.ttl_seconds))?,
+        OAuthSettings {
+            public_base_url: config.server.public_base_url.clone(),
+            client_metadata_hosts: config.server.effective_oauth_client_metadata_hosts(),
+        },
     );
     let catalog = CatalogModule::build(&pool).await?;
     let journal = JournalModule::build(&pool, &catalog).await?;
@@ -91,10 +96,15 @@ pub fn build_router_from_state(auth_state: AppState) -> Router {
         .merge(meal_routes(auth_state.clone()))
         .merge(goal_target_routes(auth_state.clone()))
         .merge(import_routes(auth_state.clone()))
+        .merge(crate::auth::api::oauth::oauth_routes(auth_state.clone()))
         .merge(crate::mcp::http::mcp_routes(auth_state.clone()))
-        .merge(assistant_routes(auth_state));
+        .merge(assistant_routes(auth_state.clone()));
 
-    Router::new().nest("/api", api)
+    Router::new()
+        .nest("/api", api)
+        .merge(crate::auth::api::oauth::well_known_routes(
+            auth_state.clone(),
+        ))
 }
 
 fn build_cors_layer(config: &ServerConfig) -> CorsLayer {
