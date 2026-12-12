@@ -1,6 +1,7 @@
 module Data.Route exposing
     ( Route(..)
     , fromUrl
+    , loginReturnTarget
     , primaryRoute
     , routeToPath
     )
@@ -48,6 +49,59 @@ type Route
 fromUrl : Url -> Route
 fromUrl url =
     Parser.parse routeParser url |> Maybe.withDefault NotFound
+
+
+{-| The safe OAuth consent target carried by the login page's `return`
+parameter, if any. `Url.Parser.Query.string` percent-decodes the value
+exactly once, so an encoded inner query stays encoded. Only the exact
+same-origin authorize path with a query is accepted; anything else is
+ignored by the caller.
+-}
+loginReturnTarget : Url -> Maybe String
+loginReturnTarget url =
+    case Parser.parse loginReturnParser url of
+        Just (Just target) ->
+            oauthAuthorizeTarget target
+
+        _ ->
+            Nothing
+
+
+loginReturnParser : Parser (Maybe String -> Maybe String) (Maybe String)
+loginReturnParser =
+    Parser.map identity (s "login" <?> Query.string "return")
+
+
+oauthAuthorizeTarget : String -> Maybe String
+oauthAuthorizeTarget target =
+    if isSafeOAuthAuthorizeTarget target then
+        Just target
+
+    else
+        Nothing
+
+
+isSafeOAuthAuthorizeTarget : String -> Bool
+isSafeOAuthAuthorizeTarget target =
+    String.startsWith "/api/oauth/authorize?" target
+        && oauthPathBeforeQuery target
+        == "/api/oauth/authorize"
+        && not (String.contains "\\" target)
+        && not (hasControlCharacter target)
+
+
+oauthPathBeforeQuery : String -> String
+oauthPathBeforeQuery target =
+    target
+        |> String.split "?"
+        |> List.head
+        |> Maybe.withDefault ""
+
+
+hasControlCharacter : String -> Bool
+hasControlCharacter value =
+    String.toList value
+        |> List.any (\char -> Char.toCode char < 32 || Char.toCode char == 127)
 
 
 routeParser : Parser (Route -> a) a

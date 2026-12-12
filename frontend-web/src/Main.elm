@@ -68,6 +68,7 @@ type alias Flags =
 
 type alias Model =
     { key : Nav.Key
+    , url : Url
     , route : Route
     , bootstrap : BootstrapState
     , today : Maybe LocalDate
@@ -139,6 +140,7 @@ init flags url key =
             }
     in
     ( { key = key
+      , url = url
       , route = Data.Route.fromUrl url
       , bootstrap =
             Bootstrapping { session = Nothing, status = Nothing }
@@ -221,7 +223,8 @@ update msg model =
                     Chrome.close model.chrome
 
                 ( nextModel, routeCmd ) =
-                    changeRouteTo route { model | route = route, chrome = nextChrome }
+                    changeRouteTo route
+                        { model | url = url, route = route, chrome = nextChrome }
             in
             ( nextModel
             , Cmd.batch
@@ -890,13 +893,23 @@ applyPageOutMsg outMsg model =
                 nextSession : Session
                 nextSession =
                     Auth.applyAuthResult (Ok loginSession) (currentSession model)
+
+                navigateCmd : Cmd Msg
+                navigateCmd =
+                    case Data.Route.loginReturnTarget model.url of
+                        Just target ->
+                            Nav.load target
+
+                        Nothing ->
+                            Nav.replaceUrl model.key
+                                (Data.Route.routeToPath Root)
             in
             ( { model
                 | bootstrap = setSession nextSession model.bootstrap
                 , page = Page.clearStore model.page
                 , loggingOut = False
               }
-            , Nav.replaceUrl model.key (Data.Route.routeToPath Root)
+            , navigateCmd
             )
 
         Page.SetupSucceeded loginSession ->

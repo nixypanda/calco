@@ -74,6 +74,51 @@ tests =
                 Url.fromString "http://localhost/definitely-not-a-route"
                     |> Maybe.map Route.fromUrl
                     |> Expect.equal (Just NotFound)
+        , describe "loginReturnTarget"
+            [ test "accepts the encoded OAuth authorize return" <|
+                \_ ->
+                    loginReturnTargetFromPath oauthReturnLoginPath
+                        |> Expect.equal (Just oauthReturnTarget)
+            , test "accepts :// only inside the encoded authorize query" <|
+                \_ ->
+                    returnTargetForRawValue
+                        "/api/oauth/authorize?redirect_uri=http://127.0.0.1:1234/callback"
+                        |> Expect.equal
+                            (Just
+                                "/api/oauth/authorize?redirect_uri=http://127.0.0.1:1234/callback"
+                            )
+            , test "rejects missing and empty returns" <|
+                \_ ->
+                    Expect.all
+                        [ \_ ->
+                            loginReturnTargetFromPath "/login"
+                                |> Expect.equal Nothing
+                        , \_ ->
+                            loginReturnTargetFromPath "/login?other=1"
+                                |> Expect.equal Nothing
+                        , \_ -> returnTargetForRawValue "" |> Expect.equal Nothing
+                        ]
+                        ()
+            , test "rejects unsafe return values" <|
+                \_ ->
+                    rejectedReturnValues
+                        |> List.map
+                            (\value ->
+                                returnTargetForRawValue value
+                                    |> Expect.equal Nothing
+                                    |> Expect.onFail ("return: " ++ value)
+                            )
+                        |> expectAll
+            , test "login parses with and without a return parameter" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> parsePath "/login" |> Expect.equal (Just AuthLogin)
+                        , \_ ->
+                            parsePath oauthReturnLoginPath
+                                |> Expect.equal (Just AuthLogin)
+                        ]
+                        ()
+            ]
         ]
 
 
@@ -124,6 +169,57 @@ expectAll expectations =
 parsePath : String -> Maybe Route
 parsePath path =
     Url.fromString ("http://localhost" ++ path) |> Maybe.map Route.fromUrl
+
+
+loginReturnTargetFromPath : String -> Maybe String
+loginReturnTargetFromPath path =
+    Url.fromString ("http://localhost" ++ path)
+        |> Maybe.andThen Route.loginReturnTarget
+
+
+returnTargetForRawValue : String -> Maybe String
+returnTargetForRawValue rawValue =
+    Url.fromString
+        ("http://localhost/login?return=" ++ Url.percentEncode rawValue)
+        |> Maybe.andThen Route.loginReturnTarget
+
+
+{-| Raw decoded values that must never be treated as a same-origin target.
+The backslash and newline entries percent-encode to `%5C` and `%0A` in the
+login URL, so only the single decode applied to `return` can produce them.
+-}
+rejectedReturnValues : List String
+rejectedReturnValues =
+    [ "https://evil.example/"
+    , "//evil.example/api/oauth/authorize?x"
+    , "/api/oauth/authorize"
+    , "/api/oauth/authorizeX?a=b"
+    , "/api/oauth/authorize/../../x?a"
+    , "/other?x=y"
+    , "javascript:alert(1)"
+    , "/api/oauth/authorize?x=\\"
+    , "/api/oauth/authorize?x=\n"
+    , "/api/oauth/authorize?x=\u{000D}"
+    , "/\\evil.example"
+    , "/API/oauth/authorize?a=b"
+    ]
+
+
+oauthReturnLoginPath : String
+oauthReturnLoginPath =
+    "/login?return=%2Fapi%2Foauth%2Fauthorize%3Fresponse_type%3Dcode"
+        ++ "%26client_id%3Dhttps%253A%252F%252Fopencode.ai"
+        ++ "%252Foauth%252Fopencode%252Fclient.json"
+        ++ "%26redirect_uri%3Dhttp%253A%252F%252F127.0.0.1%253A19876"
+        ++ "%252Fcallback%26state%3Dabc"
+
+
+oauthReturnTarget : String
+oauthReturnTarget =
+    "/api/oauth/authorize?response_type=code"
+        ++ "&client_id=https%3A%2F%2Fopencode.ai%2Foauth%2Fopencode"
+        ++ "%2Fclient.json&redirect_uri=http%3A%2F%2F127.0.0.1%3A19876"
+        ++ "%2Fcallback&state=abc"
 
 
 date : LocalDate
