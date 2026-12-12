@@ -32,6 +32,14 @@ tests/suites/goal_lifecycle.rs      goal defaults + save/overwrite flow
 tests/suites/meal_lifecycle.rs      meal CRUD + /meals/{id}/nutrients
 tests/suites/cross_entity.rs        product -> meal -> log -> summary wiring
 tests/suites/import_lifecycle.rs    admin import flow + error path
+tests/suites/mcp_lifecycle.rs       stateless MCP transport, bearer auth and
+                                    challenges, read tools, query limits, REST
+                                    parity, user isolation, host/origin/CORS
+tests/suites/mcp_write_lifecycle.rs MCP write tools: scope-gated create/list/
+                                    delete loop, write schemas and discovery,
+                                    idempotency (same vs different request),
+                                    nutrient snapshots, cross-user isolation,
+                                    invalid input, safe errors, auth and CORS
 ```
 
 ## What We Test
@@ -249,6 +257,13 @@ access. Run `just test-cli`; `just check-cli` adds format and clippy.
 - Each test is annotated `#[sqlx::test]`. sqlx provisions a fresh database per test from a migrated template, hands the test a `PgPool`, and drops the database when the test passes.
 - The router is driven in-process via `tower::ServiceExt::oneshot` — no socket, no port binding.
 - The shared harness (`tests/common/mod.rs`) provides `app(pool)`, `bootstrap_admin`, `create_user_session`, and JSON request/response helpers.
+- MCP suites additionally use `tests/common/mcp.rs`: an `McpRequest` builder
+  (method, host, auth, cookies, protocol/accept headers), `send_mcp`,
+  `tools/list` and `tools/call` helpers (`tool_call_ok`/`tool_call_err`,
+  `list_tools`), auth-error and session-header assertions, key
+  create/revoke/expire helpers, and product/log/meal seeding. Custom
+  host/origin configs go through `test_config_with_mcp` in
+  `tests/common/mod.rs` with `app_with_config`.
 
 ## Required Environment
 
@@ -279,6 +294,12 @@ Single integration file while iterating:
 
 ```bash
 cd backend && cargo test --test product_lifecycle
+```
+
+MCP suites (both `mcp_lifecycle` and `mcp_write_lifecycle`):
+
+```bash
+cargo test --manifest-path backend/Cargo.toml --test all mcp
 ```
 
 Surface handler logs from a failing test:

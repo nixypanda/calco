@@ -185,6 +185,7 @@ Plaintext `KEY=VALUE` lines passed via systemd `EnvironmentFile`:
 
 ```text
 CORS_ALLOWED_ORIGINS=https://calco.example.com
+MCP_ALLOWED_HOSTS=calco.example.com
 SESSION_COOKIE_NAME=calco_session
 SESSION_COOKIE_SECURE=true
 SESSION_TTL_SECONDS=604800
@@ -192,6 +193,23 @@ SESSION_TTL_SECONDS=604800
 
 `DATABASE_URL`, `APP_HOST`, `APP_PORT` are set by the module itself — do
 not put them in this file.
+
+`MCP_ALLOWED_HOSTS` controls `Host` validation on the MCP endpoint
+(`/api/mcp`). It is a comma-separated list of `host` or `host:port`
+authorities, not URLs, and defaults to loopback
+(`localhost,127.0.0.1,[::1]`) when unset. An entry without a port matches
+that host on any port; an entry with a port requires that exact port.
+Wildcards, duplicates, empty or malformed entries (including port `0`)
+fail startup instead of disabling validation. A deployment reached through
+a reverse proxy must list its public host here, and the proxy must preserve
+the public `Host` header rather than rewriting it to the backend's loopback
+address; otherwise `/api/mcp` returns `403` with `Host header is not
+allowed`.
+
+The same `CORS_ALLOWED_ORIGINS` list also gates browser-originated MCP
+requests: a present `Origin` header must be listed, while requests without
+an `Origin` header (server-side MCP clients) pass without a CORS entry. Do
+not use CORS as a substitute for key secrecy.
 
 > **Warning:** `CORS_ALLOWED_ORIGINS` is a credential-minting trust boundary.
 > When it is non-empty, the backend enables credentialed CORS for those origins.
