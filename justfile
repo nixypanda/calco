@@ -24,16 +24,16 @@ dev:
     wait
 
 # Build all projects.
-build: build-backend build-frontend build-cli
+build: build-backend build-frontend
 
 # Run all tests.
-test: test-backend test-frontend test-cli
+test: test-backend test-frontend
 
 # Format all source files in place.
-format: format-backend format-frontend format-cli format-frontend-ios
+format: format-backend format-frontend format-frontend-ios
 
-# Check the backend, web frontend, CLI, and native Swift formatting.
-check: check-backend check-frontend check-cli check-frontend-ios-format
+# Check the backend, web frontend, and native Swift formatting.
+check: check-backend check-frontend check-frontend-ios-format
 
 # Run all coverage reports.
 coverage: coverage-backend coverage-frontend
@@ -216,27 +216,6 @@ check-frontend-review:
 [working-directory("frontend-web")]
 coverage-frontend:
     npx --no-install elm-coverage src --tests tests --silent --elm-test "$(command -v elm-test)"
-
-# Build the CLI.
-build-cli:
-    cargo build --manifest-path frontend-cli/Cargo.toml
-
-# Run CLI tests.
-test-cli:
-    cargo test --manifest-path frontend-cli/Cargo.toml
-
-# Format CLI Rust sources.
-format-cli:
-    cargo fmt --manifest-path frontend-cli/Cargo.toml --all
-
-# Run all CLI checks.
-check-cli: check-cli-format check-cli-clippy test-cli
-
-check-cli-format:
-    cargo fmt --manifest-path frontend-cli/Cargo.toml --all --check
-
-check-cli-clippy:
-    cargo clippy --manifest-path frontend-cli/Cargo.toml --all-targets -- -D warnings
 
 # Lint and type-check data-source import tools.
 [working-directory("tools/importers/data-sources")]
