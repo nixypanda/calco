@@ -90,6 +90,7 @@ struct AppRoot {
     @Dependency(\.sessionClient) private var sessionClient
     @Dependency(\.date) private var date
     @Dependency(\.apiKeyClient) private var apiKeyClient
+    @Dependency(\.widgetSummaryClient) private var widgetSummaryClient
 
     init() {}
 
@@ -119,6 +120,8 @@ struct AppRoot {
                 // the window state is replaced; the effect is parent-owned and
                 // survives child/window removal.
                 let ownedReceipt = state.window?.apiKeysClipboardReceipt
+                var createdNewWindow = false
+                let widgetClient = widgetSummaryClient
                 let client = apiKeyClient
                 let teardownClipboard: Effect<Action> = {
                     guard let ownedReceipt else { return .none }
@@ -163,6 +166,7 @@ struct AppRoot {
                             }
                             state.phase = .signedIn(updated)
                         } else {
+                            createdNewWindow = true
                             state.phase = .signedIn(SignedInState(
                                 user: user,
                                 window: WindowRoot.State(
@@ -184,7 +188,27 @@ struct AppRoot {
                     state.phase = .restoreFailed(failure)
                 }
 
-                return teardownClipboard
+                let nowSignedIn: Bool = {
+                    if case .signedIn = state.phase {
+                        return true
+                    }
+                    return false
+                }()
+                let needsWidgetClear = !nowSignedIn || createdNewWindow
+                let needsWidgetRefresh = nowSignedIn && createdNewWindow
+                var widgetEffect: Effect<Action> = .none
+                if needsWidgetClear, needsWidgetRefresh {
+                    let refreshToday = today()
+                    let generation = snapshot.generation
+                    widgetEffect = .run { _ in
+                        await widgetClient.clear()
+                        await widgetClient.refresh(refreshToday, generation)
+                    }
+                } else if needsWidgetClear {
+                    widgetEffect = .run { _ in await widgetClient.clear() }
+                }
+
+                return .merge(teardownClipboard, widgetEffect)
 
             case .login:
                 return .none
@@ -200,11 +224,23 @@ struct AppRoot {
 
             case .foreground:
                 guard case .signedIn = state.phase else { return .none }
-                return .send(.dayChanged(today()))
+                let refreshToday = today()
+                let generation = state.sessionGeneration
+                let client = widgetSummaryClient
+                return .merge(
+                    .send(.dayChanged(refreshToday)),
+                    .run { _ in await client.refresh(refreshToday, generation) },
+                )
 
             case .calendarDayChanged:
                 guard case .signedIn = state.phase else { return .none }
-                return .send(.dayChanged(today()))
+                let refreshToday = today()
+                let generation = state.sessionGeneration
+                let client = widgetSummaryClient
+                return .merge(
+                    .send(.dayChanged(refreshToday)),
+                    .run { _ in await client.refresh(refreshToday, generation) },
+                )
 
             case let .dayChanged(date):
                 guard case .signedIn = state.phase,

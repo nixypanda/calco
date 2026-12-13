@@ -131,6 +131,26 @@ Selection controls (`Picker`, chips) are not buttons.
   "Review Custom Food". Keep the assistant composer above the keyboard.
   Never display or capture API-key secrets outside the intended one-time display.
 
+## Widgets
+
+- The medium Home Screen widget (`systemMedium`, `frontend-ios/Widget/`) shows
+  today's calories against goal as a segmented protein/carbs/fat bar, with
+  grams left (or over) per macro below. Meaning is carried by labels, never
+  color alone: there is no color-dot legend; each macro column is named and
+  shows its grams value, in the same order as the bar segments.
+- Macro colors have one source, `frontend-ios/Shared/MacroPalette.swift`
+  (protein pink, carbs green, fat orange); the app's `macroColor(_:)` in
+  `frontend-ios/View/Diary.swift` delegates to it, so app and widget cannot
+  drift.
+- Data is push-only: the app writes `WidgetDaySummary` JSON to App Group
+  `UserDefaults` under `widget.daySummary.v1`, and the widget only reads it.
+  The extension has no network or auth, because the session cookie lives in
+  the app process; edits made elsewhere appear the next time the iOS app runs.
+- Use the system widget background (`containerBackground(.background, for:
+  .widget)`), mark the header number and bar `widgetAccentable()` for tinted
+  and clear modes, and expose the widget as one VoiceOver element with a
+  single label covering calories and each macro.
+
 ## Design review
 
 Prefer system controls and shared native components before adding page-specific

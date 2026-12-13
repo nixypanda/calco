@@ -2,9 +2,9 @@ import SwiftUI
 
 func macroColor(_ kind: DiaryMacroKind) -> Color {
     switch kind {
-    case .protein: .pink
-    case .carbs: .green
-    case .fat: .orange
+    case .protein: MacroPalette.color(.protein)
+    case .carbs: MacroPalette.color(.carbs)
+    case .fat: MacroPalette.color(.fat)
     }
 }
 

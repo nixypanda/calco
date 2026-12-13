@@ -93,6 +93,18 @@ final class NativeWindowRuntime: ObservableObject {
                 },
                 isCurrentGeneration: isCurrentGeneration,
             )
+            // Disabled in E2E/Test so journeys' exact fixture request counts
+            // are unaffected; the dependency's no-op liveValue then applies
+            // (refresh/clear no-ops; snapshot never written in Test app group).
+#if !CALCO_E2E
+            $0.widgetSummaryClient = WidgetSummaryClient.live(
+                refresher: WidgetSummaryRefresher.shared,
+                fetch: { date in try await diaryService.fetchDiary(for: date) },
+                isCurrentGeneration: { generation in
+                    await MainActor.run { isCurrentGeneration(generation) }
+                },
+            )
+#endif
             $0.diaryLatestClient = DiaryLatest.Client.guarded(
                 base: { before, lookbackDays, expectedGeneration in
                     guard await MainActor.run(body: { isCurrentGeneration(expectedGeneration) }) else {

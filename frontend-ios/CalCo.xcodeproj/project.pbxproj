@@ -21,7 +21,28 @@
 			remoteGlobalIDString = 1A0000000000000000000010;
 			remoteInfo = CalCo;
 		};
+		1A000000000000000000010B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1A0000000000000000000104;
+			remoteInfo = CalCoWidget;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		1A0000000000000000000108 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				1A0000000000000000000109 /* CalCoWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXBuildFile section */
 		1A0000000000000000000091 /* ComposableArchitecture in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000093 /* ComposableArchitecture */; };
@@ -36,6 +57,7 @@
 		1A00000000000000000000B1 /* ConcurrencyExtras in Frameworks */ = {isa = PBXBuildFile; productRef = 1A00000000000000000000B2 /* ConcurrencyExtras */; };
 		1A00000000000000000000C1 /* OrderedCollections in Frameworks */ = {isa = PBXBuildFile; productRef = 1A00000000000000000000C3 /* OrderedCollections */; };
 		1A00000000000000000000C2 /* OrderedCollections in Frameworks */ = {isa = PBXBuildFile; productRef = 1A00000000000000000000C3 /* OrderedCollections */; };
+		1A0000000000000000000109 /* CalCoWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000102 /* CalCoWidget.appex */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -50,7 +72,27 @@
 		1A0000000000000000000035 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		1A0000000000000000000036 /* Test.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Test.xcconfig; sourceTree = "<group>"; };
 		1A0000000000000000000037 /* Info-Test.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info-Test.plist"; sourceTree = "<group>"; };
+		1A0000000000000000000102 /* CalCoWidget.appex */ = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; includeInIndex = 0; path = CalCoWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A0000000000000000000103 /* CalCo.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CalCo.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		1A0000000000000000000110 /* Exceptions for "Resources" folder in "CalCoWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Assets.xcassets,
+			);
+			target = 1A0000000000000000000104 /* CalCoWidget */;
+		};
+		1A0000000000000000000111 /* Exceptions for "Widget" folder in "CalCoWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				CalCoWidget.entitlements,
+				Info.plist,
+			);
+			target = 1A0000000000000000000104 /* CalCoWidget */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		1A0000000000000000000004 /* App */ = {
@@ -100,7 +142,23 @@
 		};
 		1A000000000000000000000D /* Resources */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				1A0000000000000000000110 /* Exceptions for "Resources" folder in "CalCoWidget" target */,
+			);
 			path = Resources;
+			sourceTree = "<group>";
+		};
+		1A0000000000000000000100 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		1A0000000000000000000101 /* Widget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				1A0000000000000000000111 /* Exceptions for "Widget" folder in "CalCoWidget" target */,
+			);
+			path = Widget;
 			sourceTree = "<group>";
 		};
 		1A000000000000000000000E /* UITests */ = {
@@ -149,6 +207,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		1A0000000000000000000106 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -162,6 +227,7 @@
 				1A0000000000000000000033 /* Info-Debug.plist */,
 				1A0000000000000000000037 /* Info-Test.plist */,
 				1A0000000000000000000034 /* Info-Release.plist */,
+				1A0000000000000000000103 /* CalCo.entitlements */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -179,6 +245,8 @@
 				1A000000000000000000000C /* View */,
 				1A00000000000000000000F1 /* Ui */,
 				1A000000000000000000000D /* Resources */,
+				1A0000000000000000000100 /* Shared */,
+				1A0000000000000000000101 /* Widget */,
 				1A0000000000000000000005 /* Tests */,
 				1A000000000000000000000E /* UITests */,
 				1A0000000000000000000006 /* Config */,
@@ -193,6 +261,7 @@
 				1A0000000000000000000020 /* CalCo.app */,
 				1A0000000000000000000021 /* CalCoTests.xctest */,
 				1A0000000000000000000022 /* CalCoUITests.xctest */,
+				1A0000000000000000000102 /* CalCoWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -207,11 +276,13 @@
 				1A0000000000000000000060 /* Sources */,
 				1A0000000000000000000061 /* Frameworks */,
 				1A0000000000000000000062 /* Resources */,
+				1A0000000000000000000108 /* Embed Foundation Extensions */,
 				1A0000000000000000000080 /* Validate Release API base URL */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				1A000000000000000000010A /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				1A0000000000000000000004 /* App */,
@@ -224,6 +295,7 @@
 				1A000000000000000000000C /* View */,
 				1A00000000000000000000F1 /* Ui */,
 				1A000000000000000000000D /* Resources */,
+				1A0000000000000000000100 /* Shared */,
 			);
 			name = CalCo;
 			packageProductDependencies = (
@@ -287,6 +359,28 @@
 			productReference = 1A0000000000000000000022 /* CalCoUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		1A0000000000000000000104 /* CalCoWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1A000000000000000000010F /* Build configuration list for PBXNativeTarget "CalCoWidget" */;
+			buildPhases = (
+				1A0000000000000000000105 /* Sources */,
+				1A0000000000000000000106 /* Frameworks */,
+				1A0000000000000000000107 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				1A0000000000000000000100 /* Shared */,
+				1A0000000000000000000101 /* Widget */,
+				1A000000000000000000000D /* Resources */,
+			);
+			name = CalCoWidget;
+			productName = CalCoWidget;
+			productReference = 1A0000000000000000000102 /* CalCoWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -306,6 +400,9 @@
 					1A0000000000000000000012 = {
 						CreatedOnToolsVersion = 26.6;
 						TestTargetID = 1A0000000000000000000010;
+					};
+					1A0000000000000000000104 = {
+						CreatedOnToolsVersion = 26.6;
 					};
 				};
 			};
@@ -334,6 +431,7 @@
 				1A0000000000000000000010 /* CalCo */,
 				1A0000000000000000000011 /* CalCoTests */,
 				1A0000000000000000000012 /* CalCoUITests */,
+				1A0000000000000000000104 /* CalCoWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -354,6 +452,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		1A0000000000000000000068 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1A0000000000000000000107 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -386,7 +491,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\ncase \"$CONFIGURATION\" in\n  Debug)\n    if [ \"${CALCO_API_BASE_URL:-}\" != \"http://localhost:3001\" ]; then\n      echo \"error: Debug CALCO_API_BASE_URL must remain http://localhost:3001.\" >&2\n      exit 1\n    fi\n    ;;\n  Test)\n    if [ \"${CALCO_API_BASE_URL:-}\" != \"http://127.0.0.1:3002\" ]; then\n      echo \"error: Test CALCO_API_BASE_URL must be http://127.0.0.1:3002.\" >&2\n      exit 1\n    fi\n    if [ \"${PRODUCT_BUNDLE_IDENTIFIER:-}\" = \"dev.calco.CalCo\" ]; then\n      echo \"error: Test bundle ID must be distinct from Debug/Release.\" >&2\n      exit 1\n    fi\n    ;;\n  Release)\n    case \" ${SWIFT_ACTIVE_COMPILATION_CONDITIONS:-} \" in\n      *\" CALCO_E2E \"*)\n        echo \"error: Release must not compile the CALCO_E2E cookie seeder.\" >&2\n        exit 1\n        ;;\n    esac\n    case \"${CALCO_API_BASE_URL:-}\" in\n      \"\"|https://*) ;;\n      *) echo \"error: Release CALCO_API_BASE_URL must be empty (user-configured) or use HTTPS.\" >&2; exit 1 ;;\n    esac\n    ;;\nesac\ntouch \"$SCRIPT_OUTPUT_FILE_0\"\n";
+			shellScript = "set -eu\ncase \"$CONFIGURATION\" in\n  Debug)\n    if [ \"${CALCO_API_BASE_URL:-}\" != \"http://localhost:3001\" ]; then\n      echo \"error: Debug CALCO_API_BASE_URL must remain http://localhost:3001.\" >&2\n      exit 1\n    fi\n    ;;\n  Test)\n    if [ \"${CALCO_API_BASE_URL:-}\" != \"http://127.0.0.1:3002\" ]; then\n      echo \"error: Test CALCO_API_BASE_URL must be http://127.0.0.1:3002.\" >&2\n      exit 1\n    fi\n    if [ \"${PRODUCT_BUNDLE_IDENTIFIER:-}\" = \"dev.calco.CalCo\" ]; then\n      echo \"error: Test bundle ID must be distinct from Debug/Release.\" >&2\n      exit 1\n    fi\n    if [ \"${CALCO_APP_GROUP:-}\" = \"group.dev.calco.CalCo\" ]; then\n      echo \"error: Test CALCO_APP_GROUP must be distinct from Debug/Release.\" >&2\n      exit 1\n    fi\n    ;;\n  Release)\n    case \" ${SWIFT_ACTIVE_COMPILATION_CONDITIONS:-} \" in\n      *\" CALCO_E2E \"*)\n        echo \"error: Release must not compile the CALCO_E2E cookie seeder.\" >&2\n        exit 1\n        ;;\n    esac\n    case \"${CALCO_API_BASE_URL:-}\" in\n      \"\"|https://*) ;;\n      *) echo \"error: Release CALCO_API_BASE_URL must be empty (user-configured) or use HTTPS.\" >&2; exit 1 ;;\n    esac\n    ;;\nesac\ntouch \"$SCRIPT_OUTPUT_FILE_0\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -412,6 +517,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		1A0000000000000000000105 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -425,6 +537,11 @@
 			target = 1A0000000000000000000010 /* CalCo */;
 			targetProxy = 1A0000000000000000000072 /* PBXContainerItemProxy */;
 		};
+		1A000000000000000000010A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1A0000000000000000000104 /* CalCoWidget */;
+			targetProxy = 1A000000000000000000010B /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -433,6 +550,7 @@
 			buildSettings = {
 				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphoneos*]" = AppIcon;
 				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphonesimulator*]" = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/CalCo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_TESTABILITY = YES;
@@ -452,6 +570,7 @@
 			buildSettings = {
 				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphoneos*]" = AppIcon;
 				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphonesimulator*]" = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/CalCo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				CALCO_API_BASE_URL = "";
@@ -543,6 +662,7 @@
 			buildSettings = {
 				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphoneos*]" = AppIcon;
 				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=iphonesimulator*]" = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/CalCo.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_TESTABILITY = YES;
@@ -642,6 +762,60 @@
 			};
 			name = Release;
 		};
+		1A000000000000000000010C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Widget/CalCoWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Widget/Info.plist;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.calco.CalCo.Widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		1A000000000000000000010D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Widget/CalCoWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Widget/Info.plist;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.calco.CalCo.Widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		1A000000000000000000010E /* Test */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Widget/CalCoWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Widget/Info.plist;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.calco.CalCo.Test.Widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CALCO_TEST";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Test;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -681,6 +855,16 @@
 				1A0000000000000000000049 /* Debug */,
 				1A000000000000000000004A /* Test */,
 				1A000000000000000000004B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1A000000000000000000010F /* Build configuration list for PBXNativeTarget "CalCoWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1A000000000000000000010C /* Debug */,
+				1A000000000000000000010E /* Test */,
+				1A000000000000000000010D /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

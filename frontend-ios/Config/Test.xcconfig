@@ -1,3 +1,4 @@
 #include "Common.xcconfig"
 
 CALCO_ENVIRONMENT = test
+CALCO_APP_GROUP = group.dev.calco.CalCo.Test

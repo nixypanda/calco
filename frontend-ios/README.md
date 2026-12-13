@@ -16,6 +16,10 @@ exact, audited in `scripts/dev_simulator.py` `AUDITED_PINS`).
   (`TARGETED_DEVICE_FAMILY = 1,2`).
 - Use a clean Apple toolchain environment for direct Xcode commands; inherited
   Nix `CC`, `LD`, or `SDKROOT` can break `xcodebuild`.
+- The `CalCoWidget` Home Screen widget extension shares an App Group with the
+  app (`CALCO_APP_GROUP`: `group.dev.calco.CalCo`; `Test` uses
+  `group.dev.calco.CalCo.Test`). The app target depends on and embeds it, and
+  automatic signing covers it with the app; no separate signing setup.
 
 Open the project:
 
@@ -170,6 +174,8 @@ second `@main`; keep the app entry point in `App/CalCoApp.swift`.
 | `View/` | Shared domain presentation |
 | `Ui/` | Generic design primitives: `ContentState`, `Notice`, `PinnedActionBar`/`PinnedActionLabel`, `MacroBarStyle`, `MacroSummary`, `NutritionSummaryRow`, `Sidebar.swift` (`SidebarSplit`, `sidebarListStyle`/`sidebarSelection`), `TwoPane.swift` (`TwoPane`), `AdaptiveWidth.swift` (`adaptiveContentWidth` via content margins, `centeredContentWidth` for non-scrolling status content), and the shared `UiAction` button model |
 | `Lib/` | Formatting, coding, platform utilities |
+| `Shared/` | Pure models/layout shared by app and widget (`WidgetDaySummary`, `WidgetDayLayout`, `MacroPalette`, `WidgetSummaryStore`) |
+| `Widget/` | `CalCoWidget` extension: bundle, `systemMedium` widget, provider and day-summary UI |
 | `Resources/` | `Localizable.xcstrings`, `Assets.xcassets` |
 | `Tests/` | Unit tests (`CalCoTests`) |
 | `UITests/` | Black-box UI tests (`CalCoUITests`, `CalCo-E2E` scheme only) |

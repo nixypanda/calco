@@ -71,6 +71,7 @@ public struct DiaryTab {
     }
 
     @Dependency(\.uuid) var uuid
+    @Dependency(\.widgetSummaryClient) var widgetSummaryClient
 
     public var body: some ReducerOf<Self> {
         Scope(state: \.diary, action: \.diary) {
@@ -372,6 +373,9 @@ public struct DiaryTab {
                 visibleDate: selected,
                 sessionGeneration: state.sessionGeneration,
             ) else { return .none }
+            let today = state.today
+            let generation = delivery.generation
+            let client = widgetSummaryClient
             var effects = plan.actions.map { Effect<Action>.send(.diary($0)) }
             if plan.invalidatesLatestSuggestions {
                 effects.insert(
@@ -379,14 +383,26 @@ public struct DiaryTab {
                     at: 0,
                 )
             }
-            return .concatenate(effects)
+            guard delivery.affectedDates.contains(today) else { return .concatenate(effects) }
+            return .merge(
+                .concatenate(effects),
+                .run { _ in await client.refresh(today, generation) },
+            )
 
         case let .applySavedGoal(targets, effectiveDate):
-            return .send(.diary(.diary(.applySavedGoal(
+            let appliedGoal: Effect<Action> = .send(.diary(.diary(.applySavedGoal(
                 generation: state.sessionGeneration,
                 targets: targets,
                 effectiveDate: effectiveDate,
             ))))
+            guard effectiveDate <= state.today else { return appliedGoal }
+            let today = state.today
+            let generation = state.sessionGeneration
+            let client = widgetSummaryClient
+            return .merge(
+                appliedGoal,
+                .run { _ in await client.refresh(today, generation) },
+            )
 
         case let .applySavedPreferences(prefs):
             return .send(.diary(.diary(.applySavedPreferences(
@@ -412,6 +428,15 @@ public struct DiaryTab {
         case let .diary(.moveRow(id: rowID, toSlot: _)):
             Self.clearCleanLogEditor(forRowID: rowID, in: &state)
             return .none
+
+        case let .diary(.delegate(.copied(_, destinationDate, _, sessionGeneration, _))):
+            guard sessionGeneration == state.sessionGeneration, !expired,
+                  destinationDate == state.today
+            else { return .none }
+            let today = state.today
+            let generation = state.sessionGeneration
+            let client = widgetSummaryClient
+            return .run { _ in await client.refresh(today, generation) }
 
         case .diary, .path, .sheet, .delegate:
             return .none
