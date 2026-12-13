@@ -19,7 +19,11 @@ exact, audited in `scripts/dev_simulator.py` `AUDITED_PINS`).
 - The `CalCoWidget` Home Screen widget extension shares an App Group with the
   app (`CALCO_APP_GROUP`: `group.dev.calco.CalCo`; `Test` uses
   `group.dev.calco.CalCo.Test`). The app target depends on and embeds it, and
-  automatic signing covers it with the app; no separate signing setup.
+  automatic signing covers it with the app. Both targets set
+  `DEVELOPMENT_TEAM` so automatic signing registers the group on each App ID.
+  Sideloaders such as GatePass re-register the group as
+  `group.dev.calco.CalCo.<TEAM>` (or `.<TEAM>.<n>`); `AppGroupResolver` reads
+  each bundle's `embedded.mobileprovision` at runtime so app and widget agree.
 
 Open the project:
 

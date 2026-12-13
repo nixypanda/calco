@@ -47,8 +47,10 @@ public struct WidgetSummaryStore: @unchecked Sendable {
         return true
     }
 
+    /// The configured `CALCOAppGroup`, mapped to the name a sideloader
+    /// re-registered it under when the bundle was re-signed.
     public static func appGroupFromInfoPlist(_ bundle: Bundle = .main) -> String? {
-        bundle.object(forInfoDictionaryKey: "CALCOAppGroup") as? String
+        AppGroupResolver.resolve(bundle: bundle)
     }
 
     private static func sanitized(_ summary: WidgetDaySummary) -> WidgetDaySummary {
