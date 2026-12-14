@@ -275,3 +275,26 @@ pub(crate) fn normalize_device_timezone(
         None => Ok(None),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_timezone_is_trimmed_cleared_or_rejected() {
+        assert_eq!(
+            normalize_device_timezone(Some(" Asia/Kolkata ".into())).ok(),
+            Some(Some("Asia/Kolkata".to_string()))
+        );
+        assert_eq!(
+            normalize_device_timezone(Some("  ".into())).ok(),
+            Some(None)
+        );
+        for invalid in ["Bad Timezone!".to_string(), "A".repeat(65)] {
+            assert!(matches!(
+                normalize_device_timezone(Some(invalid)),
+                Err(JournalError::Validation(message)) if message == "invalid device_timezone"
+            ));
+        }
+    }
+}

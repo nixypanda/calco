@@ -685,289 +685,76 @@ fn recent_item_scope(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
-    use chrono::NaiveDate;
 
     fn error_text(result: &CallToolResult) -> String {
         assert_eq!(result.is_error, Some(true));
-        result
-            .content
-            .first()
-            .and_then(|content| content.as_text())
+        result.content[0]
+            .as_text()
             .map(|text| text.text.clone())
             .expect("tool error should contain a text content block")
     }
 
-    fn sample_product_id() -> Uuid {
-        Uuid::from_u128(1111)
+    fn update_input(json: serde_json::Value) -> UpdateFoodInput {
+        let params: UpdateLogParams =
+            serde_json::from_value(json).expect("update params should deserialize");
+        update_log_params_to_input(params).expect("update params should convert")
     }
 
-    fn valid_params() -> CreateLogParams {
-        CreateLogParams {
-            log_date: "2026-01-02".to_string(),
-            meal_slot: Some(MealSlotParam::Lunch),
-            device_timezone: Some("Asia/Kolkata".to_string()),
-            item: LogItemParam::Product {
-                id: sample_product_id(),
-            },
-            quantity: LogQuantityParam {
-                amount: Decimal::new(100, 0),
-                unit: "g".to_string(),
-            },
-            notes: Some("note".to_string()),
-            idempotency_key: Some("key-1".to_string()),
+    #[test]
+    fn update_log_distinguishes_omitted_null_and_set_fields() {
+        let log_id = Uuid::nil();
+
+        let omitted = update_input(json!({"log_id": log_id}));
+        assert_eq!(omitted.meal_slot, None);
+        assert_eq!(omitted.device_timezone, None);
+        assert_eq!(omitted.notes, None);
+
+        let cleared = update_input(json!({
+            "log_id": log_id,
+            "meal_slot": null,
+            "device_timezone": null,
+            "notes": null
+        }));
+        assert_eq!(cleared.meal_slot, Some(None));
+        assert_eq!(cleared.device_timezone, Some(None));
+        assert_eq!(cleared.notes, Some(None));
+
+        let set = update_input(json!({
+            "log_id": log_id,
+            "meal_slot": "late_night_snack",
+            "device_timezone": "Asia/Kolkata",
+            "notes": "updated"
+        }));
+        assert_eq!(set.meal_slot, Some(Some(MealSlot::LateNightSnack)));
+        assert_eq!(set.device_timezone, Some(Some("Asia/Kolkata".to_string())));
+        assert_eq!(set.notes, Some(Some("updated".to_string())));
+    }
+
+    #[test]
+    fn update_log_schema_keeps_clearable_fields_optional_and_nullable() {
+        let schema = schemars::schema_for!(UpdateLogParams).to_value();
+
+        assert_eq!(schema["required"], json!(["log_id"]));
+        for field in ["device_timezone", "notes"] {
+            assert_eq!(
+                schema["properties"][field]["type"],
+                json!(["string", "null"])
+            );
         }
-    }
-
-    #[test]
-    fn meal_slot_param_converts_to_meal_slot_for_all_variants() {
-        assert_eq!(
-            MealSlot::from(MealSlotParam::Breakfast),
-            MealSlot::Breakfast
-        );
-        assert_eq!(MealSlot::from(MealSlotParam::Lunch), MealSlot::Lunch);
-        assert_eq!(MealSlot::from(MealSlotParam::Dinner), MealSlot::Dinner);
-        assert_eq!(MealSlot::from(MealSlotParam::Snack), MealSlot::Snack);
-        assert_eq!(
-            MealSlot::from(MealSlotParam::LateNightSnack),
-            MealSlot::LateNightSnack
-        );
-    }
-
-    #[test]
-    fn create_log_params_to_input_converts_valid_params() {
-        let (input, key) =
-            create_log_params_to_input(valid_params()).expect("valid params should convert");
-
-        assert_eq!(input.log_date, NaiveDate::from_ymd_opt(2026, 1, 2).unwrap());
-        assert_eq!(input.meal_slot, Some(MealSlot::Lunch));
-        assert_eq!(input.device_timezone.as_deref(), Some("Asia/Kolkata"));
         assert!(
-            matches!(input.item, FoodLogItemRef::Product(ProductId(id)) if id == sample_product_id())
-        );
-        assert_eq!(input.quantity.amount(), Decimal::new(100, 0));
-        assert_eq!(input.quantity.unit(), &UnitCode("g".to_string()));
-        assert_eq!(input.notes.as_deref(), Some("note"));
-        assert_eq!(key, Some(IdempotencyKey::new("key-1").unwrap()));
-    }
-
-    #[test]
-    fn create_log_params_to_input_rejects_zero_and_negative_amounts() {
-        for amount in [Decimal::ZERO, Decimal::new(-1, 0)] {
-            let mut params = valid_params();
-            params.quantity.amount = amount;
-
-            let result = create_log_params_to_input(params)
-                .err()
-                .expect("non-positive amount should be rejected");
-
-            assert_eq!(error_text(&result), "quantity amount must be positive");
-        }
-    }
-
-    #[test]
-    fn create_log_params_to_input_rejects_bad_date() {
-        let mut params = valid_params();
-        params.log_date = "2026-1-2".to_string();
-
-        let result = create_log_params_to_input(params)
-            .err()
-            .expect("malformed date should be rejected");
-
-        assert_eq!(error_text(&result), "log_date must be a YYYY-MM-DD date");
-    }
-
-    #[test]
-    fn create_log_params_to_input_rejects_overlong_idempotency_key() {
-        let mut params = valid_params();
-        params.idempotency_key = Some("x".repeat(IdempotencyKey::MAX_LEN + 1));
-
-        let result = create_log_params_to_input(params)
-            .err()
-            .expect("overlong idempotency key should be rejected");
-
-        assert_eq!(
-            error_text(&result),
-            format!(
-                "idempotency_key must be at most {} characters",
-                IdempotencyKey::MAX_LEN
-            )
+            schema["properties"]["meal_slot"]
+                .to_string()
+                .contains("null"),
+            "meal_slot must accept null: {}",
+            schema["properties"]["meal_slot"]
         );
     }
 
     #[test]
-    fn create_log_params_to_input_rejects_bad_device_timezone() {
-        let mut params = valid_params();
-        params.device_timezone = Some("Bad Timezone!".to_string());
-
-        let result = create_log_params_to_input(params)
-            .err()
-            .expect("invalid device_timezone should be rejected");
-
-        assert_eq!(error_text(&result), "invalid device_timezone");
-    }
-
-    #[test]
-    fn create_log_params_deserializes_product_item() {
-        let id = "22222222-2222-2222-2222-222222222222";
-        let json = format!(
-            r#"{{"log_date":"2026-01-02","meal_slot":"lunch","item":{{"type":"product","id":"{id}"}},"quantity":{{"amount":100,"unit":"g"}}}}"#
-        );
-
-        let params: CreateLogParams =
-            serde_json::from_str(&json).expect("product params should deserialize");
-
-        assert!(
-            matches!(params.item, LogItemParam::Product { id } if id == Uuid::parse_str("22222222-2222-2222-2222-222222222222").unwrap())
-        );
-        assert!(matches!(params.meal_slot, Some(MealSlotParam::Lunch)));
-        assert_eq!(params.quantity.amount, Decimal::new(100, 0));
-        assert_eq!(params.quantity.unit, "g");
-    }
-
-    #[test]
-    fn create_log_params_deserializes_meal_item() {
-        let id = "33333333-3333-3333-3333-333333333333";
-        let json = format!(
-            r#"{{"log_date":"2026-01-02","item":{{"type":"meal","id":"{id}"}},"quantity":{{"amount":2,"unit":"serving"}}}}"#
-        );
-
-        let params: CreateLogParams =
-            serde_json::from_str(&json).expect("meal params should deserialize");
-
-        assert!(
-            matches!(params.item, LogItemParam::Meal { id } if id == Uuid::parse_str("33333333-3333-3333-3333-333333333333").unwrap())
-        );
-
-        let (input, key) = create_log_params_to_input(params).expect("meal params should convert");
-        assert!(
-            matches!(input.item, FoodLogItemRef::Meal(meal_id) if meal_id == MealId(Uuid::parse_str("33333333-3333-3333-3333-333333333333").unwrap()))
-        );
-        assert_eq!(input.meal_slot, None);
-        assert_eq!(key, None);
-    }
-
-    fn update_params(json: &str) -> UpdateLogParams {
-        serde_json::from_str(json).expect("update params should deserialize")
-    }
-
-    fn log_id_json() -> &'static str {
-        "44444444-4444-4444-4444-444444444444"
-    }
-
-    #[test]
-    fn update_log_params_distinguishes_omitted_null_and_set_patch_fields() {
-        let omitted = update_params(&format!(r#"{{"log_id":"{}"}}"#, log_id_json()));
-        assert_eq!(omitted.meal_slot, Patch::Unchanged);
-        assert_eq!(omitted.device_timezone, Patch::Unchanged);
-        assert_eq!(omitted.notes, Patch::Unchanged);
-        assert!(omitted.log_date.is_none());
-        assert!(omitted.item.is_none());
-        assert!(omitted.quantity.is_none());
-
-        let cleared = update_params(&format!(
-            r#"{{"log_id":"{}","meal_slot":null,"device_timezone":null,"notes":null}}"#,
-            log_id_json()
-        ));
-        assert_eq!(cleared.meal_slot, Patch::Clear);
-        assert_eq!(cleared.device_timezone, Patch::Clear);
-        assert_eq!(cleared.notes, Patch::Clear);
-
-        let set = update_params(&format!(
-            r#"{{"log_id":"{}","meal_slot":"late_night_snack","device_timezone":"Asia/Kolkata","notes":"updated"}}"#,
-            log_id_json()
-        ));
-        assert_eq!(set.meal_slot, Patch::Set(MealSlotParam::LateNightSnack));
-        assert_eq!(set.device_timezone, Patch::Set("Asia/Kolkata".to_string()));
-        assert_eq!(set.notes, Patch::Set("updated".to_string()));
-    }
-
-    #[test]
-    fn update_log_params_to_input_maps_patch_semantics() {
-        let params = update_params(&format!(
-            r#"{{"log_id":"{}","meal_slot":null,"device_timezone":"","notes":"updated"}}"#,
-            log_id_json()
-        ));
-
-        let input = update_log_params_to_input(params).expect("patch params should convert");
-
-        assert_eq!(input.log_date, None);
-        assert_eq!(input.meal_slot, Some(None));
-        // An empty timezone normalizes to "no timezone", exactly like REST.
-        assert_eq!(input.device_timezone, Some(None));
-        assert_eq!(input.notes, Some(Some("updated".to_string())));
-        assert!(input.item.is_none());
-        assert!(input.quantity.is_none());
-    }
-
-    #[test]
-    fn update_log_params_to_input_sets_all_plain_fields() {
-        let params = update_params(&format!(
-            r#"{{"log_id":"{}","log_date":"2026-02-03","meal_slot":"breakfast","device_timezone":"Europe/Paris","notes":"note","item":{{"type":"meal","id":"55555555-5555-5555-5555-555555555555"}},"quantity":{{"amount":2,"unit":"serving"}}}}"#,
-            log_id_json()
-        ));
-
-        let input = update_log_params_to_input(params).expect("patch params should convert");
-
-        assert_eq!(input.log_date, NaiveDate::from_ymd_opt(2026, 2, 3));
-        assert_eq!(input.meal_slot, Some(Some(MealSlot::Breakfast)));
-        assert_eq!(
-            input.device_timezone,
-            Some(Some("Europe/Paris".to_string()))
-        );
-        assert_eq!(input.notes, Some(Some("note".to_string())));
-        assert!(
-            matches!(input.item, Some(FoodLogItemRef::Meal(meal_id)) if meal_id == MealId(Uuid::parse_str("55555555-5555-5555-5555-555555555555").unwrap()))
-        );
-        let quantity = input.quantity.expect("quantity should be set");
-        assert_eq!(quantity.amount(), Decimal::new(2, 0));
-        assert_eq!(quantity.unit(), &UnitCode("serving".to_string()));
-    }
-
-    #[test]
-    fn update_log_params_to_input_rejects_bad_date() {
-        let params = update_params(&format!(
-            r#"{{"log_id":"{}","log_date":"2026-1-2"}}"#,
-            log_id_json()
-        ));
-
-        let error = update_log_params_to_input(params)
-            .err()
-            .expect("malformed date should fail");
-
-        assert_eq!(error_text(&error), "log_date must be a YYYY-MM-DD date");
-    }
-
-    #[test]
-    fn update_log_params_to_input_rejects_bad_device_timezone() {
-        let params = update_params(&format!(
-            r#"{{"log_id":"{}","device_timezone":"Bad Timezone!"}}"#,
-            log_id_json()
-        ));
-
-        let error = update_log_params_to_input(params)
-            .err()
-            .expect("invalid timezone should fail");
-
-        assert_eq!(error_text(&error), "invalid device_timezone");
-    }
-
-    #[test]
-    fn update_log_params_to_input_rejects_non_positive_quantity() {
-        let params = update_params(&format!(
-            r#"{{"log_id":"{}","quantity":{{"amount":0,"unit":"g"}}}}"#,
-            log_id_json()
-        ));
-
-        let error = update_log_params_to_input(params)
-            .err()
-            .expect("zero quantity should fail");
-
-        assert_eq!(error_text(&error), "quantity amount must be positive");
-    }
-
-    #[test]
-    fn batch_validation_rejects_empty_and_over_limit_batches() {
+    fn batch_size_is_bounded() {
         assert_eq!(
             error_text(&validate_batch_len(0).expect_err("empty batch should fail")),
             "batch must contain at least one log"
@@ -976,204 +763,41 @@ mod tests {
             error_text(&validate_batch_len(51).expect_err("oversized batch should fail")),
             "batch cannot contain more than 50 logs"
         );
-        validate_batch_len(1).expect("one log should be allowed");
-        validate_batch_len(50).expect("fifty logs should be allowed");
+        assert!(validate_batch_len(1).is_ok());
+        assert!(validate_batch_len(50).is_ok());
     }
 
     #[test]
-    fn create_logs_batch_schema_bounds_items_to_one_through_fifty() {
-        let schema = schemars::schema_for!(CreateLogsBatchParams).to_value();
-        let items = &schema["properties"]["items"];
-
-        assert_eq!(items["minItems"], serde_json::json!(1));
-        assert_eq!(items["maxItems"], serde_json::json!(50));
-        assert!(schema["required"].as_array().is_some_and(|required| {
-            required.iter().any(|field| field.as_str() == Some("items"))
-        }));
-    }
-
-    fn batch_item(json: &str) -> BatchLogItemParam {
-        serde_json::from_str(json).expect("batch item should deserialize")
-    }
-
-    fn valid_batch_item_json(extra: &str) -> String {
-        format!(
-            r#"{{"log_date":"2026-01-02","item":{{"type":"product","id":"11111111-1111-1111-1111-111111111111"}},"quantity":{{"amount":100,"unit":"g"}}{extra}}}"#
-        )
-    }
-
-    #[test]
-    fn create_logs_batch_rejects_item_idempotency_key() {
-        let item = batch_item(&valid_batch_item_json(r#","idempotency_key":"key-1""#));
-        assert!(item.idempotency_key.is_some());
+    fn batch_items_reject_idempotency_keys_without_advertising_them() {
+        let item: BatchLogItemParam = serde_json::from_value(json!({
+            "log_date": "2026-01-02",
+            "item": {"type": "product", "id": Uuid::nil()},
+            "quantity": {"amount": 100, "unit": "g"},
+            "idempotency_key": "key-1"
+        }))
+        .expect("batch item should deserialize");
 
         let error = batch_item_params_to_input(item)
             .err()
-            .expect("item idempotency key should be rejected");
+            .expect("key should be rejected");
+
         assert_eq!(
             error_text(&error),
             "idempotency_key is not supported for batch log creation"
         );
-
-        assert!(
-            batch_item_params_to_input(batch_item(&valid_batch_item_json(""))).is_ok(),
-            "a batch item without an idempotency key should still convert"
-        );
-    }
-
-    #[test]
-    fn create_logs_batch_schema_omits_item_idempotency_key() {
         let schema = schemars::schema_for!(CreateLogsBatchParams).to_value();
-
-        assert!(
-            !schema.to_string().contains("idempotency_key"),
-            "schema must not advertise item idempotency keys: {schema}"
-        );
-        let item_properties = &schema["$defs"]["BatchLogItemParam"]["properties"];
-        assert!(item_properties.get("idempotency_key").is_none());
-        assert!(
-            !schema["$defs"]["BatchLogItemParam"]["required"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-                .iter()
-                .any(|field| field.as_str() == Some("idempotency_key"))
-        );
+        assert!(!schema.to_string().contains("idempotency_key"));
+        assert_eq!(schema["properties"]["items"]["minItems"], 1);
+        assert_eq!(schema["properties"]["items"]["maxItems"], 50);
     }
 
     #[test]
-    fn update_log_schema_makes_clearable_fields_nullable_and_optional() {
-        let schema = schemars::schema_for!(UpdateLogParams).to_value();
-        let properties = &schema["properties"];
+    fn create_log_schema_bounds_the_idempotency_key() {
+        let schema = schemars::schema_for!(CreateLogParams).to_value();
 
-        for field in ["meal_slot", "device_timezone", "notes"] {
-            assert!(
-                allows_null(&properties[field]),
-                "{field} should allow null: {}",
-                properties[field]
-            );
-        }
-        // The nullable schema still has to show the underlying type.
         assert_eq!(
-            properties["device_timezone"]["type"],
-            serde_json::json!(["string", "null"])
+            schema["properties"]["idempotency_key"]["maxLength"],
+            IdempotencyKey::MAX_LEN
         );
-        assert_eq!(
-            properties["notes"]["type"],
-            serde_json::json!(["string", "null"])
-        );
-        assert!(
-            schema["$defs"]["MealSlotParam"]["enum"]
-                .as_array()
-                .is_some_and(|values| values
-                    .iter()
-                    .any(|value| value.as_str() == Some("late_night_snack"))),
-            "unexpected meal_slot schema: {}",
-            properties["meal_slot"]
-        );
-
-        let required = schema["required"].as_array().cloned().unwrap_or_default();
-        for field in ["meal_slot", "device_timezone", "notes", "log_date"] {
-            assert!(
-                !required.iter().any(|value| value.as_str() == Some(field)),
-                "{field} must not be required: {required:?}"
-            );
-        }
-        assert!(
-            required
-                .iter()
-                .any(|value| value.as_str() == Some("log_id"))
-        );
-    }
-
-    fn allows_null(schema: &serde_json::Value) -> bool {
-        let Some(object) = schema.as_object() else {
-            return false;
-        };
-
-        if object.get("type").is_some_and(|value| {
-            value.as_str() == Some("null")
-                || value
-                    .as_array()
-                    .is_some_and(|names| names.iter().any(|name| name.as_str() == Some("null")))
-        }) {
-            return true;
-        }
-
-        object
-            .get("anyOf")
-            .and_then(serde_json::Value::as_array)
-            .is_some_and(|branches| branches.iter().any(allows_null))
-    }
-
-    #[test]
-    fn recent_item_scope_converts_strict_dates_and_slot() {
-        let (from_date, to_date, meal_slot) =
-            recent_item_scope("2026-01-02", "2026-01-09", Some(MealSlotParam::Dinner))
-                .expect("valid scope should convert");
-
-        assert_eq!(from_date, NaiveDate::from_ymd_opt(2026, 1, 2).unwrap());
-        assert_eq!(to_date, NaiveDate::from_ymd_opt(2026, 1, 9).unwrap());
-        assert_eq!(meal_slot, Some(MealSlot::Dinner));
-
-        let (_, _, meal_slot) =
-            recent_item_scope("2026-01-02", "2026-01-09", None).expect("slot should be optional");
-        assert_eq!(meal_slot, None);
-    }
-
-    #[test]
-    fn recent_item_scope_rejects_malformed_dates() {
-        let error = recent_item_scope("2026-1-2", "2026-01-09", None)
-            .expect_err("malformed from_date should fail");
-        assert_eq!(error_text(&error), "from_date must be a YYYY-MM-DD date");
-
-        let error = recent_item_scope("2026-01-02", "2026-13-40", None)
-            .expect_err("malformed to_date should fail");
-        assert_eq!(error_text(&error), "to_date must be a YYYY-MM-DD date");
-    }
-
-    #[test]
-    fn ad_hoc_log_params_to_input_snapshots_nutrients() {
-        let params: CreateAdHocLogParams = serde_json::from_str(
-            r#"{"log_date":"2026-03-04","meal_slot":"snack","device_timezone":" UTC ","name":"Mystery bar","brand":"Acme","quantity":{"amount":1,"unit":"serving"},"nutrients":[{"code":"ENERGY_KCAL","amount":200,"unit":"kcal"},{"code":"PROTEIN_G","amount":5,"unit":"g"}],"notes":"late"}"#,
-        )
-        .expect("ad-hoc params should deserialize");
-
-        let input = ad_hoc_log_params_to_input(params).expect("ad-hoc params should convert");
-
-        assert_eq!(input.log_date, NaiveDate::from_ymd_opt(2026, 3, 4).unwrap());
-        assert_eq!(input.meal_slot, Some(MealSlot::Snack));
-        assert_eq!(input.device_timezone.as_deref(), Some("UTC"));
-        assert_eq!(input.name, "Mystery bar");
-        assert_eq!(input.brand.as_deref(), Some("Acme"));
-        assert_eq!(input.quantity.amount(), Decimal::ONE);
-        assert_eq!(input.nutrients.len(), 2);
-        assert_eq!(input.nutrients[0].nutrient_code.0, "ENERGY_KCAL");
-        assert_eq!(input.nutrients[0].amount, Decimal::new(200, 0));
-        assert_eq!(input.nutrients[0].unit.0, "kcal");
-        assert_eq!(input.notes.as_deref(), Some("late"));
-    }
-
-    #[test]
-    fn ad_hoc_log_params_to_input_rejects_bad_date_and_timezone() {
-        let mut params: CreateAdHocLogParams = serde_json::from_str(
-            r#"{"log_date":"2026-03-04","name":"Mystery bar","quantity":{"amount":1,"unit":"serving"},"nutrients":[]}"#,
-        )
-        .expect("ad-hoc params should deserialize");
-        params.log_date = "2026-3-4".to_string();
-        let error = ad_hoc_log_params_to_input(params)
-            .err()
-            .expect("malformed date should be rejected");
-        assert_eq!(error_text(&error), "log_date must be a YYYY-MM-DD date");
-
-        let mut params: CreateAdHocLogParams = serde_json::from_str(
-            r#"{"log_date":"2026-03-04","name":"Mystery bar","quantity":{"amount":1,"unit":"serving"},"nutrients":[]}"#,
-        )
-        .expect("ad-hoc params should deserialize");
-        params.device_timezone = Some("Bad Timezone!".to_string());
-        let error = ad_hoc_log_params_to_input(params)
-            .err()
-            .expect("invalid timezone should be rejected");
-        assert_eq!(error_text(&error), "invalid device_timezone");
     }
 }

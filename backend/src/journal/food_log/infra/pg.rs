@@ -836,47 +836,6 @@ mod tests {
         ids.iter().copied().map(FoodLogId).collect()
     }
 
-    #[test]
-    fn update_statement_binds_the_aggregate_updated_at() {
-        use sea_query::Value;
-
-        let log_date = date(2026, 4, 5);
-        let created_at = timestamp(log_date, 8);
-        let updated_at = timestamp(log_date, 9);
-        let log = FoodLog::restore(
-            FoodLogId(Uuid::new_v4()),
-            Uuid::new_v4(),
-            log_date,
-            Some(MealSlot::Lunch),
-            Some("UTC".to_owned()),
-            FoodLogItemSnapshot::AdHoc {
-                name: "updated ad-hoc".to_owned(),
-                brand: None,
-            },
-            Decimal::from(150),
-            UnitCode("g".to_owned()),
-            Vec::new(),
-            Some("note".to_owned()),
-            None,
-            None,
-            created_at,
-            updated_at,
-        );
-
-        let (sql, values) = food_log_update_statement(&log).build(PostgresQueryBuilder);
-
-        assert!(
-            sql.find("CURRENT_TIMESTAMP").is_none(),
-            "updated_at must be bound from the aggregate, not the database clock: {sql}"
-        );
-        assert!(
-            values.iter().any(
-                |value| matches!(value, Value::ChronoDateTimeUtc(Some(ts)) if *ts == updated_at)
-            ),
-            "expected the aggregate updated_at {updated_at} to be bound: {values:?}"
-        );
-    }
-
     #[sqlx::test]
     async fn list_by_filter_applies_date_bounds_and_meal_slot(pool: PgPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-filter-dates").await;

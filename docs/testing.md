@@ -29,23 +29,13 @@ tests/suites/goal_lifecycle.rs      goal defaults + save/overwrite flow
 tests/suites/meal_lifecycle.rs      meal CRUD + /meals/{id}/nutrients
 tests/suites/cross_entity.rs        product -> meal -> log -> summary wiring
 tests/suites/import_lifecycle.rs    admin import flow + error path
-tests/suites/mcp_lifecycle.rs       stateless MCP transport, bearer auth and
-                                    challenges, read tools, query limits, REST
-                                    parity, user isolation, host/origin/CORS
-tests/suites/mcp_write_lifecycle.rs MCP write tools: scope-gated create/list/
-                                    delete loop, write schemas and discovery,
-                                    idempotency (same vs different request),
-                                    nutrient snapshots, cross-user isolation,
-                                    invalid input, safe errors, auth and CORS
-tests/suites/mcp_surface.rs         the exact read/write `tools/list` sets,
-                                    schema inventory, ownership fields,
-                                    read-key write rejection, dispatch smoke
-tests/suites/mcp_catalog_write.rs   custom-food create/list/update/delete,
-                                    creator-only access, REST parity, scope
-                                    gating
-tests/suites/mcp_log_tools.rs       get/update log, ad-hoc and batch creates,
-                                    recent/latest/last-used reads, patch
-                                    semantics, strict dates, safe errors
+tests/suites/mcp_lifecycle.rs       stateless MCP transport, bearer auth,
+                                    scope-based tool discovery and write
+                                    gating, host/origin/CORS, transport limits,
+                                    JSON-RPC vs tool error envelopes
+tests/suites/mcp_tools.rs           every MCP tool end-to-end with REST parity:
+                                    read tools, food-log and custom-food
+                                    roundtrips, owner isolation
 ```
 
 ## What We Test
@@ -284,8 +274,7 @@ Single integration file while iterating:
 cd backend && cargo test --test product_lifecycle
 ```
 
-MCP suites (`mcp_lifecycle`, `mcp_write_lifecycle`, `mcp_surface`,
-`mcp_catalog_write`, and `mcp_log_tools`):
+MCP suites (`mcp_lifecycle` and `mcp_tools`):
 
 ```bash
 cargo test --manifest-path backend/Cargo.toml --test all mcp

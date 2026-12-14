@@ -75,8 +75,6 @@ pub enum BarcodeLookupOriginDto {
     OpenFoodFacts,
 }
 
-/// Custom food body shared by REST `POST`/`PUT /foods/custom` and the MCP custom
-/// food tools.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CreateCustomFoodRequest {
     /// Display name of the food.

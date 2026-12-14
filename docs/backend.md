@@ -1135,8 +1135,8 @@ just test-backend
 
 See [testing.md](testing.md) for the integration test harness, coverage
 workflow, and the keep/delete bar for unit tests. The MCP suites
-(`mcp_lifecycle`, `mcp_write_lifecycle`, `mcp_surface`, `mcp_catalog_write`,
-`mcp_log_tools`, shared helpers in `tests/common/mcp.rs`) run with:
+(`mcp_lifecycle`, `mcp_tools`, shared helpers in `tests/common/mcp.rs`) run
+with:
 
 ```bash
 cd backend && cargo test --test all mcp
