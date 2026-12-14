@@ -196,7 +196,7 @@ fn food_log_update_statement(log: &FoodLog) -> UpdateStatement {
         .value(FoodLogs::Quantity, log.quantity_amount())
         .value(FoodLogs::Unit, log.quantity_unit().0.as_str())
         .value(FoodLogs::Notes, log.notes())
-        .value(FoodLogs::UpdatedAt, Expr::current_timestamp())
+        .value(FoodLogs::UpdatedAt, log.updated_at())
         .and_where(Expr::col(FoodLogs::Id).eq(log.id().0))
         .to_owned()
 }
@@ -834,6 +834,47 @@ mod tests {
 
     fn expected_ids(ids: &[Uuid]) -> HashSet<FoodLogId> {
         ids.iter().copied().map(FoodLogId).collect()
+    }
+
+    #[test]
+    fn update_statement_binds_the_aggregate_updated_at() {
+        use sea_query::Value;
+
+        let log_date = date(2026, 4, 5);
+        let created_at = timestamp(log_date, 8);
+        let updated_at = timestamp(log_date, 9);
+        let log = FoodLog::restore(
+            FoodLogId(Uuid::new_v4()),
+            Uuid::new_v4(),
+            log_date,
+            Some(MealSlot::Lunch),
+            Some("UTC".to_owned()),
+            FoodLogItemSnapshot::AdHoc {
+                name: "updated ad-hoc".to_owned(),
+                brand: None,
+            },
+            Decimal::from(150),
+            UnitCode("g".to_owned()),
+            Vec::new(),
+            Some("note".to_owned()),
+            None,
+            None,
+            created_at,
+            updated_at,
+        );
+
+        let (sql, values) = food_log_update_statement(&log).build(PostgresQueryBuilder);
+
+        assert!(
+            sql.find("CURRENT_TIMESTAMP").is_none(),
+            "updated_at must be bound from the aggregate, not the database clock: {sql}"
+        );
+        assert!(
+            values.iter().any(
+                |value| matches!(value, Value::ChronoDateTimeUtc(Some(ts)) if *ts == updated_at)
+            ),
+            "expected the aggregate updated_at {updated_at} to be bound: {values:?}"
+        );
     }
 
     #[sqlx::test]

@@ -557,20 +557,17 @@ pub fn normalize_decimal_amounts(value: &mut Value) {
     }
 }
 
-fn round_timestamp_to_micros(text: &str) -> Option<String> {
+/// Truncates a timestamp to microseconds, matching sqlx's PostgreSQL encoding
+/// (chrono nanoseconds are floored, not rounded, when bound as a parameter).
+fn truncate_timestamp_to_micros(text: &str) -> Option<String> {
     let parsed = DateTime::parse_from_rfc3339(text).ok()?;
-    let mut seconds = parsed.timestamp();
-    let nanos = parsed.timestamp_subsec_nanos();
-    let mut micros = (i64::from(nanos) + 500) / 1_000;
-    if micros >= 1_000_000 {
-        seconds += 1;
-        micros -= 1_000_000;
-    }
-    let normalized = DateTime::<Utc>::from_timestamp(seconds, (micros as u32) * 1_000)?;
+    let seconds = parsed.timestamp();
+    let micros = parsed.timestamp_subsec_nanos() / 1_000;
+    let normalized = DateTime::<Utc>::from_timestamp(seconds, micros * 1_000)?;
     Some(normalized.to_rfc3339_opts(SecondsFormat::Micros, true))
 }
 
-/// Rounds `created_at`/`updated_at` timestamps to microseconds so responses
+/// Truncates `created_at`/`updated_at` timestamps to microseconds so responses
 /// built in memory compare with values read back from PostgreSQL, which stores
 /// timestamps at microsecond precision.
 pub fn normalize_timestamps(value: &mut Value) {
@@ -580,7 +577,7 @@ pub fn normalize_timestamps(value: &mut Value) {
                 if (key == "created_at" || key == "updated_at")
                     && let Some(text) = inner.as_str()
                 {
-                    if let Some(normalized) = round_timestamp_to_micros(text) {
+                    if let Some(normalized) = truncate_timestamp_to_micros(text) {
                         *inner = Value::String(normalized);
                     }
                     continue;

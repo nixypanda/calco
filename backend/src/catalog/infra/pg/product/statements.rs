@@ -508,7 +508,7 @@ pub(super) fn product_update_statement(product: &Product) -> UpdateStatement {
             Products::DefaultUnit,
             product.default_unit.as_ref().map(|unit| unit.0.as_str()),
         )
-        .value(Products::UpdatedAt, Expr::current_timestamp())
+        .value(Products::UpdatedAt, product.updated_at)
         .and_where(Expr::col(Products::Id).eq(product.id.0))
         .to_owned()
 }

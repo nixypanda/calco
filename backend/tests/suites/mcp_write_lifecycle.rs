@@ -11,6 +11,9 @@ use uuid::Uuid;
 
 use crate::common::mcp::*;
 use crate::common::*;
+use crate::suites::mcp_surface::{
+    WRITE_TOOL_NAMES, expected_read_tools, expected_read_write_tools,
+};
 
 fn create_args(product_id: &str, log_date: &str) -> Value {
     json!({
@@ -389,10 +392,7 @@ async fn expired_api_key_is_rejected_for_writes(pool: PgPool) {
 // ─── T3 ────────────────────────────────────────────────────────────────
 
 fn assert_read_key_tools(tools: &[Value]) {
-    assert_eq!(
-        sorted_tool_names(tools),
-        ["get_daily_summary", "get_food", "list_logs", "search_foods"]
-    );
+    assert_eq!(sorted_tool_names(tools), expected_read_tools());
     let mut unique = sorted_tool_names(tools);
     unique.dedup();
     assert_eq!(unique.len(), tools.len(), "tool names are not unique");
@@ -447,8 +447,12 @@ async fn tools_list_for_read_key_hides_write_tools(pool: PgPool) {
     assert_read_key_tools(&after_initialize);
 
     let names = sorted_tool_names(&direct);
-    assert!(!names.iter().any(|name| name == "create_log"));
-    assert!(!names.iter().any(|name| name == "delete_log"));
+    for write_tool in WRITE_TOOL_NAMES {
+        assert!(
+            !names.iter().any(|name| name == write_tool),
+            "read key saw write tool {write_tool}: {names:?}"
+        );
+    }
 
     // SEP-2549 cache hints exist for 2026-07-28 requests and must be private
     // because the tool list depends on the caller. Verified in source:
@@ -496,17 +500,7 @@ async fn tools_list_for_read_write_key_exposes_write_tool_schemas(pool: PgPool) 
     let profile = profile_id(&router, &user).await;
 
     let tools = list_tools(&router, &key.token, 1).await;
-    assert_eq!(
-        sorted_tool_names(&tools),
-        [
-            "create_log",
-            "delete_log",
-            "get_daily_summary",
-            "get_food",
-            "list_logs",
-            "search_foods"
-        ]
-    );
+    assert_eq!(sorted_tool_names(&tools), expected_read_write_tools());
 
     let create = tool_named(&tools, "create_log");
     assert_eq!(required_names(create), ["item", "log_date", "quantity"]);

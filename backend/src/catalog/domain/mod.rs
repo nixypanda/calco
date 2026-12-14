@@ -703,6 +703,9 @@ impl Product {
             default_unit: validated.default_quantity.map(|q| q.unit),
             nutrients: validated.nutrients,
             servings: validated.servings,
+            // The repository persists this value, so the returned aggregate must
+            // not keep the pre-update timestamp from `self`.
+            updated_at: Utc::now(),
             ..self.clone()
         })
     }
@@ -1303,6 +1306,23 @@ mod tests {
             }
             other => panic!("expected validation error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn update_custom_advances_updated_at_without_changing_created_at() {
+        let catalog = test_catalog();
+        let user_id = Uuid::new_v4();
+        let mut product =
+            Product::new_custom(user_id, custom_product_input("Original"), &catalog).unwrap();
+        product.updated_at = Utc::now() - chrono::Duration::seconds(60);
+
+        let updated = product
+            .update_custom(custom_product_input("Updated"), &catalog)
+            .unwrap();
+
+        assert!(updated.updated_at > product.updated_at);
+        assert_eq!(updated.created_at, product.created_at);
+        assert_eq!(updated.name.as_str(), "Updated");
     }
 
     #[test]

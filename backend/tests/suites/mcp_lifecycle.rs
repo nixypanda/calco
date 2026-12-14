@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::common::mcp::*;
 use crate::common::*;
+use crate::suites::mcp_surface::expected_read_tools;
 
 async fn summary_energy(router: Router, token: String, date: &'static str) -> String {
     let (status, headers, bytes) = send_mcp(
@@ -110,10 +111,7 @@ async fn initialize_and_tools_list_are_stateless(pool: PgPool) {
     let tools = body["result"]["tools"].as_array().expect("tools array");
     // Router merge order is an implementation detail: pin the exact set,
     // sorted, instead of the old raw-order vector.
-    assert_eq!(
-        sorted_tool_names(tools),
-        ["get_daily_summary", "get_food", "list_logs", "search_foods"]
-    );
+    assert_eq!(sorted_tool_names(tools), expected_read_tools());
 
     for tool in tools {
         assert_eq!(
@@ -162,7 +160,7 @@ async fn direct_tools_list_and_tools_call_work_without_initialize(pool: PgPool) 
     )
     .await;
     let body = assert_json_response(status, &headers, &bytes, StatusCode::OK);
-    assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 4);
+    assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 9);
 
     let (status, headers, bytes) = send_mcp(
         &router,
@@ -407,7 +405,7 @@ async fn authorization_header_edge_cases(pool: PgPool) {
                 .as_array()
                 .expect("tools array")
                 .len(),
-            4,
+            9,
             "accepted authorization variant {raw:?} returned wrong tools: {body}"
         );
     }
@@ -447,7 +445,7 @@ async fn expired_api_key_is_rejected_for_reads(pool: PgPool) {
         .await
         .expect("set future expires_at");
     let tools = list_tools(&router, &valid.token, 2).await;
-    assert_eq!(tools.len(), 4);
+    assert_eq!(tools.len(), 9);
     assert!(
         last_used_at(&pool, &valid.id).await.is_some(),
         "successful future-expiry call must update last_used_at"

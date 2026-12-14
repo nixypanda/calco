@@ -363,25 +363,38 @@ passed to tool handlers as `McpUser` request extensions; a missing context
 is a tool error, never a default user. The MCP routes do not use the
 `ReadUser`/`WriteUser` extractors.
 
-Six tools are exposed. Catalog (`catalog/api/mcp.rs`): `search_foods`
-(`query` up to 256 characters, optional `scope` of `all`/`custom`/`history`)
-and `get_food` (`food_id`). Food logs
-(`journal/food_log/api/mcp.rs`): `get_daily_summary` (`from_date`, `to_date`),
-`list_logs` (`log_date`), `create_log`, and `delete_log` (`log_id`, returns
-`{"deleted": true}`). Tool output reuses the shared REST DTOs
-(`SearchListResponse`, `ProductDetailResponse`, `LogListResponse`,
-`LogSummaryResponse`, `LogResponse`), so MCP and REST shapes stay in sync.
+Seventeen tools are exposed. Catalog tools live in `catalog/api/mcp.rs`:
+`search_foods` (`query` up to 256 characters, optional `scope` of
+`all`/`custom`/`history`), `get_food` (`food_id`), `list_custom_foods` (no
+arguments), `create_custom_food` (the REST custom-food body),
+`update_custom_food` (`food_id` plus the same body fields), and
+`delete_custom_food` (`food_id`, returns `{"deleted": true}`). Food-log tools
+live in `journal/food_log/api/mcp.rs`: `get_daily_summary` (`from_date`,
+`to_date`), `get_log` (`log_id`), `list_logs` (`log_date`), `create_log`,
+`create_ad_hoc_log`, `create_logs_batch` (`items` of 1 to 50 entries),
+`update_log`, `delete_log` (`log_id`, returns `{"deleted": true}`),
+`list_recent_items` (`from_date`, `to_date`, optional `meal_slot`),
+`get_latest_slots` (`before`, optional `lookback_days` of 1 to 90, default
+30), and `get_last_used_items` (`from_date`, `to_date`, optional `meal_slot`,
+`items`). Tool output reuses the shared REST DTOs (`SearchListResponse`,
+`ProductDetailResponse`, `CustomFoodListResponse`, `LogListResponse`,
+`LogSummaryResponse`, `LogResponse`, `BatchLogResponse`,
+`RecentItemsResponse`, `LatestSlotsResponse`); the delete tools return a
+local `{"deleted": true}` shape. The custom-food tools share
+`CreateCustomFoodRequest` and `custom_food_request_to_input`, and the log
+tools build the same `LogFoodInput`, `LogAdHocFoodInput`, and
+`UpdateFoodInput` values as REST, so MCP and REST shapes stay in sync.
 
 `tools/list` visibility is derived from each tool's `read_only_hint`
-annotation: a `read` key sees only the four read tools, a `read_write` key
-sees all six, and a tool without `read_only_hint = true` is hidden from
+annotation: a `read` key sees only the nine read tools, a `read_write` key
+sees all seventeen, and a tool without `read_only_hint = true` is hidden from
 `read` keys. Write safety is enforced per tool inside the handler body:
-`read_user` accepts either scope, while `write_user` (used by `create_log`
-and `delete_log`) returns the tool error `read_write API key scope required`
-for a `read` key. That is a tool error (`isError: true`) after dispatch, not
-HTTP `403`. Because argument deserialization happens before the handler
-body, malformed arguments surface a deserialize tool error instead of the
-scope text. No tool schema accepts ownership arguments; foreign
+`read_user` accepts either scope, while `write_user` (used by every write
+tool) returns the tool error `read_write API key scope required` for a `read`
+key. That is a tool error (`isError: true`) after dispatch, not HTTP `403`.
+Because argument deserialization happens before the handler body, malformed
+arguments surface a deserialize tool error instead of the scope text. No tool
+schema accepts ownership arguments; foreign
 `user_id`/`profile_id`/`owner_id` fields are ignored, and every operation
 acts on the key owner's profile.
 
@@ -399,6 +412,31 @@ frees its key, as on REST.
 `create_log` is annotated `read_only_hint = false`,
 `destructive_hint = false`; `delete_log` is annotated
 `read_only_hint = false`, `destructive_hint = true`.
+
+Custom foods follow the REST rules. `list_custom_foods` is global to
+authenticated users; create, update, and delete are creator-only, so a
+foreign or unknown `food_id` becomes the tool error `food not found`.
+`delete_custom_food` uses the REST delete path
+(`CatalogService::delete_custom_food`), so the food leaves the catalog and
+can no longer be read or logged; it is annotated `destructive_hint = true`.
+
+`create_logs_batch` maps each item to `LogFoodInput` and calls
+`FoodLogService::log_items`. The handler rejects an empty batch (`batch must
+contain at least one log`) and more than 50 entries (`batch cannot contain
+more than 50 logs`), matching REST. Batch items have no `idempotency_key`
+field, and `create_ad_hoc_log` has none either. Ad-hoc nutrients are a
+snapshot for the logged quantity, and the domain requires `ENERGY_KCAL`,
+`PROTEIN_G`, `CARBS_G`, and `FAT_G`.
+
+`update_log` uses the `Patch<T>` type: an omitted field is `Unchanged`, JSON
+`null` is `Clear`, and a value is `Set`. `Patch<T>` has a custom
+`Deserialize` because serde cannot distinguish an omitted field from an
+explicit `null` in `Option<Option<T>>`; its `JsonSchema` mirrors `Option<T>`,
+so `meal_slot`, `device_timezone`, and `notes` appear nullable in the tool
+schema. `log_date`, `item`, and `quantity` are plain `Option<T>` values and
+can only be set, not cleared. The mapping builds `UpdateFoodInput` exactly
+like the REST `PUT /logs/{id}` handler. `get_latest_slots.lookback_days` is
+validated by the service to 1 through 90 and defaults to 30.
 
 Tool failures are MCP tool errors, not the REST error envelope or JSON-RPC
 errors: validation and conflict messages pass through, missing or foreign
@@ -1097,8 +1135,8 @@ just test-backend
 
 See [testing.md](testing.md) for the integration test harness, coverage
 workflow, and the keep/delete bar for unit tests. The MCP suites
-(`mcp_lifecycle`, `mcp_write_lifecycle`, shared helpers in
-`tests/common/mcp.rs`) run with:
+(`mcp_lifecycle`, `mcp_write_lifecycle`, `mcp_surface`, `mcp_catalog_write`,
+`mcp_log_tools`, shared helpers in `tests/common/mcp.rs`) run with:
 
 ```bash
 cd backend && cargo test --test all mcp

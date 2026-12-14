@@ -37,6 +37,15 @@ tests/suites/mcp_write_lifecycle.rs MCP write tools: scope-gated create/list/
                                     idempotency (same vs different request),
                                     nutrient snapshots, cross-user isolation,
                                     invalid input, safe errors, auth and CORS
+tests/suites/mcp_surface.rs         the exact read/write `tools/list` sets,
+                                    schema inventory, ownership fields,
+                                    read-key write rejection, dispatch smoke
+tests/suites/mcp_catalog_write.rs   custom-food create/list/update/delete,
+                                    creator-only access, REST parity, scope
+                                    gating
+tests/suites/mcp_log_tools.rs       get/update log, ad-hoc and batch creates,
+                                    recent/latest/last-used reads, patch
+                                    semantics, strict dates, safe errors
 ```
 
 ## What We Test
@@ -275,7 +284,8 @@ Single integration file while iterating:
 cd backend && cargo test --test product_lifecycle
 ```
 
-MCP suites (both `mcp_lifecycle` and `mcp_write_lifecycle`):
+MCP suites (`mcp_lifecycle`, `mcp_write_lifecycle`, `mcp_surface`,
+`mcp_catalog_write`, and `mcp_log_tools`):
 
 ```bash
 cargo test --manifest-path backend/Cargo.toml --test all mcp

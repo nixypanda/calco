@@ -124,7 +124,12 @@ mod tests {
             BTreeSet::from([
                 "get_daily_summary".to_string(),
                 "get_food".to_string(),
+                "get_last_used_items".to_string(),
+                "get_latest_slots".to_string(),
+                "get_log".to_string(),
+                "list_custom_foods".to_string(),
                 "list_logs".to_string(),
+                "list_recent_items".to_string(),
                 "search_foods".to_string(),
             ])
         );
@@ -138,12 +143,23 @@ mod tests {
         assert_eq!(
             tool_names(visible),
             BTreeSet::from([
+                "create_ad_hoc_log".to_string(),
+                "create_custom_food".to_string(),
                 "create_log".to_string(),
+                "create_logs_batch".to_string(),
+                "delete_custom_food".to_string(),
                 "delete_log".to_string(),
                 "get_daily_summary".to_string(),
                 "get_food".to_string(),
+                "get_last_used_items".to_string(),
+                "get_latest_slots".to_string(),
+                "get_log".to_string(),
+                "list_custom_foods".to_string(),
                 "list_logs".to_string(),
+                "list_recent_items".to_string(),
                 "search_foods".to_string(),
+                "update_custom_food".to_string(),
+                "update_log".to_string(),
             ])
         );
     }
