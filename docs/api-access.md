@@ -153,27 +153,69 @@ control.
 
 Available tools:
 
+**Catalog**
+
 | Tool | Arguments | Key scope | Result |
 | --- | --- | --- | --- |
-| `search_foods` | `query`, optional `scope` (`all`, `custom`, or `history`) | `read` or `read_write` | Search the shared food catalog using the same scope rules as `/api/foods/search`. |
+| `search_foods` | `query` (up to 256 characters), optional `scope` (`all`, `custom`, or `history`) | `read` or `read_write` | Search the shared food catalog using the same scope rules as `/api/foods/search`. |
 | `get_food` | `food_id` | `read` or `read_write` | Read a food's details, nutrients per 100 g, servings, and allowed units. |
+| `list_custom_foods` | none | `read` or `read_write` | List every custom food in the shared catalog, with nutrients per 100 g, servings, and allowed units. |
+| `create_custom_food` | `name`, optional `brand`, optional `categories`, optional `default_quantity` and `default_unit` (send both or neither), `nutrients`, `servings` | `read_write` only | Create a custom food owned by the caller and return its full detail. |
+| `update_custom_food` | `food_id`, plus the same replacement fields as `create_custom_food` | `read_write` only | Replace one of the caller's custom foods and return its full detail. |
+| `delete_custom_food` | `food_id` | `read_write` only | Delete one of the caller's custom foods, removing it from the catalog; returns `{"deleted": true}`. |
+
+**Food logs**
+
+| Tool | Arguments | Key scope | Result |
+| --- | --- | --- | --- |
+| `get_log` | `log_id` | `read` or `read_write` | Read one log, including its snapshotted nutrients and item details. |
 | `list_logs` | `log_date` (`YYYY-MM-DD`) | `read` or `read_write` | List the caller's food logs for one day, ordered like `GET /api/logs`. |
 | `get_daily_summary` | `from_date`, `to_date` (`YYYY-MM-DD`) | `read` or `read_write` | Read the caller's daily calorie and macro totals. |
+| `list_recent_items` | `from_date`, `to_date` (`YYYY-MM-DD`), optional `meal_slot` | `read` or `read_write` | List recently logged catalog products and meals ranked by recency-weighted usage; ad-hoc logs are excluded. |
+| `get_latest_slots` | `before` (`YYYY-MM-DD`), optional `lookback_days` (1 to 90, default 30) | `read` or `read_write` | Return the most recent prior day's logs for each meal slot; logs on `before`, ad-hoc logs, and logs with no meal slot are excluded. |
+| `get_last_used_items` | `from_date`, `to_date` (`YYYY-MM-DD`), required `items` (catalog item references), optional `meal_slot` | `read` or `read_write` | Return the latest log per requested product or meal, plus the most-used quantities. |
 | `create_log` | `log_date`, optional `meal_slot`, optional `device_timezone`, `item`, `quantity`, optional `notes`, optional `idempotency_key` | `read_write` only | Create one food log and return the shared REST log shape. |
+| `create_ad_hoc_log` | `log_date`, optional `meal_slot`, optional `device_timezone`, `name`, optional `brand`, `quantity`, `nutrients` (`code`, `amount`, `unit`), optional `notes` | `read_write` only | Create one log for a food that is not in the catalog and return the shared REST log shape. |
+| `create_logs_batch` | `items` with 1 to 50 entries; each entry has `log_date`, optional `meal_slot`, optional `device_timezone`, `item`, `quantity`, optional `notes` | `read_write` only | Create several logs and return `{"items": [...]}` in request order. |
+| `update_log` | `log_id`, plus optional `log_date`, `meal_slot`, `device_timezone`, `item`, `quantity`, `notes` | `read_write` only | Update one log and return the shared REST log shape. |
 | `delete_log` | `log_id` | `read_write` only | Permanently delete one of the caller's food logs; returns `{"deleted": true}`. |
 
-`create_log.item` is `{"type": "product", "id": "<uuid>"}` or
-`{"type": "meal", "id": "<uuid>"}`. `create_log.quantity` is
-`{"amount": 150, "unit": "g"}`. Ownership fields such as `user_id`,
+An `item` is `{"type": "product", "id": "<uuid>"}` or
+`{"type": "meal", "id": "<uuid>"}`; it is used by `create_log`,
+`create_logs_batch`, `update_log`, and `get_last_used_items`. A `quantity` is
+`{"amount": 150, "unit": "g"}`. `meal_slot` values are `breakfast`, `lunch`,
+`dinner`, `snack`, or `late_night_snack`. Ownership fields such as `user_id`,
 `profile_id`, or `owner_id` are not part of any tool schema and are ignored
 if sent; a created log always belongs to the key's owner.
 
-A `read` key discovers only the four read tools in `tools/list`; a
-`read_write` key discovers all six. A `read` key that calls `create_log` or
-`delete_log` receives an MCP tool error with `isError: true` and the text
+A `read` key discovers only the nine read tools in `tools/list`; a
+`read_write` key discovers all seventeen. A `read` key that calls one of the
+eight write tools receives an MCP tool error with `isError: true` and the text
 `read_write API key scope required`, not an HTTP `403`. Argument
 deserialization happens first, so malformed arguments surface a deserialize
 tool error instead of the scope text.
+
+`update_log` is a patch: a field you omit stays unchanged. `meal_slot`,
+`device_timezone`, and `notes` also accept `null`, which clears the stored
+value. `log_date`, `item`, and `quantity` can only be set, not cleared.
+
+`create_logs_batch.items` must contain 1 to 50 entries; an empty or oversized
+batch is a tool error. Batch creation has no `idempotency_key` field, and
+`create_ad_hoc_log` has no idempotency option either; use `create_log` when a
+retry-safe create is needed. `create_ad_hoc_log.nutrients` is a snapshot for
+the logged quantity, not per 100 g, and must include `ENERGY_KCAL`,
+`PROTEIN_G`, `CARBS_G`, and `FAT_G`, each in its configured unit.
+
+Custom foods follow the same catalog rules as REST. `list_custom_foods` is
+global: every authenticated user sees every custom food. `create_custom_food`
+records the caller as creator, and only that creator can `update_custom_food`
+or `delete_custom_food`; a foreign or unknown `food_id` is reported as
+`food not found`. Deleting removes the food from the catalog, so it
+disappears from listings and can no longer be read or logged. Custom-food
+`nutrients` amounts are per 100 g, with entries like
+`{"code": "PROTEIN_G", "amount_per_100g": "12.5", "source": "user",
+"confidence": "approved"}`; `servings` entries are
+`{"unit": "serving", "grams_per_unit": "80"}`.
 
 ### MCP Idempotency
 
@@ -188,6 +230,9 @@ The key is scoped to your profile and is never returned in responses.
   `idempotency_key was already used with a different request`. Nothing is
   written.
 - Omitting the key creates a new log on every call.
+
+Only `create_log` accepts an `idempotency_key`; `create_ad_hoc_log`,
+`create_logs_batch`, and `update_log` do not.
 
 The MCP response has no `replayed` flag. REST signals a replay with `200 OK`
 versus `201 Created`; MCP returns the same log shape either way, so a retry
@@ -220,9 +265,11 @@ makes to that URL; some clients require explicit header configuration rather
 than inheriting a shell variable. Only connect trusted clients, with the
 minimum necessary scope.
 
-Only the six tools above are exposed over MCP. Log updates, ad-hoc and
-batch logging, meal and custom-food management, goal and diary-preference
-editing, resources, and prompts are not available over MCP.
+The MCP surface is not a mirror of the full REST API. Meals, goals, diary
+preferences, nutrition details, imports, the assistant, admin routes, API-key
+management, and catalog lookups (barcode, categories, nutrients, and units)
+remain REST-only. MCP exposes tools only; resources and prompts are not
+available.
 
 ### MCP Write Example
 

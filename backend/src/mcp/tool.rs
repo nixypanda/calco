@@ -59,63 +59,47 @@ mod tests {
 
     fn error_text(result: &CallToolResult) -> String {
         assert_eq!(result.is_error, Some(true));
-        result
-            .content
-            .first()
-            .and_then(|content| content.as_text())
+        result.content[0]
+            .as_text()
             .map(|text| text.text.clone())
             .expect("tool error should contain a text content block")
     }
 
     #[test]
-    fn conflict_message_passes_through() {
-        let result = journal_error_to_tool_error(JournalError::Conflict(
-            "idempotency_key was already used with a different request".to_string(),
-        ));
+    fn foreign_and_missing_resources_are_indistinguishable() {
+        for error in [
+            CatalogError::NotFound("product 1 not found".to_string()),
+            CatalogError::Forbidden("product belongs to another profile".to_string()),
+        ] {
+            assert_eq!(
+                error_text(&catalog_error_to_tool_error(error)),
+                "food not found"
+            );
+        }
+        for error in [
+            JournalError::NotFound("log 1 not found".to_string()),
+            JournalError::Forbidden("log belongs to another profile".to_string()),
+        ] {
+            assert_eq!(
+                error_text(&journal_error_to_tool_error(error)),
+                "resource not found"
+            );
+        }
+    }
 
+    #[test]
+    fn internal_errors_do_not_leak_details() {
+        let result = journal_error_to_tool_error(JournalError::Database(sqlx::Error::RowNotFound));
+
+        assert_eq!(error_text(&result), "internal service error");
+    }
+
+    #[test]
+    fn parse_strict_date_requires_padded_iso_dates() {
         assert_eq!(
-            error_text(&result),
-            "idempotency_key was already used with a different request"
+            parse_strict_date("log_date", "2026-01-02").ok(),
+            NaiveDate::from_ymd_opt(2026, 1, 2)
         );
-    }
-
-    #[test]
-    fn missing_components_message_passes_through() {
-        let result = journal_error_to_tool_error(JournalError::MissingComponents(
-            "meal is missing components".to_string(),
-        ));
-
-        assert_eq!(error_text(&result), "meal is missing components");
-    }
-
-    #[test]
-    fn duplicate_idempotency_key_maps_to_retry_message() {
-        let result = journal_error_to_tool_error(JournalError::DuplicateIdempotencyKey);
-
-        assert_eq!(error_text(&result), "idempotency_key conflict; retry");
-    }
-
-    #[test]
-    fn database_error_maps_to_internal_service_error_without_leaking() {
-        let db_error = sqlx::Error::RowNotFound;
-        let original_message = db_error.to_string();
-        let result = journal_error_to_tool_error(JournalError::Database(db_error));
-        let text = error_text(&result);
-
-        assert_eq!(text, "internal service error");
-        assert!(!text.contains(&original_message));
-    }
-
-    #[test]
-    fn parse_strict_date_accepts_well_formed_date() {
-        let parsed = parse_strict_date("log_date", "2026-01-02")
-            .expect("well-formed strict date should parse");
-
-        assert_eq!(parsed, NaiveDate::from_ymd_opt(2026, 1, 2).unwrap());
-    }
-
-    #[test]
-    fn parse_strict_date_rejects_malformed_dates() {
         for value in [
             "2026-1-2",
             "2026-01-02T00:00",

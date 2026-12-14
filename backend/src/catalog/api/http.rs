@@ -6,6 +6,7 @@ use axum::{
     routing::{get, post, put},
 };
 use rust_decimal::Decimal;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -44,7 +45,7 @@ pub fn catalog_routes(state: AppState) -> Router {
 
 use crate::catalog::api::shared::{error_response, internal_error};
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct CustomFoodListResponse {
     pub items: Vec<ProductDetailResponse>,
 }
@@ -74,29 +75,43 @@ pub enum BarcodeLookupOriginDto {
     OpenFoodFacts,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CreateCustomFoodRequest {
+    /// Display name of the food.
     pub name: String,
+    /// Optional brand.
     pub brand: Option<String>,
+    /// Optional category labels.
     #[serde(default)]
     pub categories: Vec<String>,
+    /// Optional default portion amount. Must be sent together with `default_unit`.
     pub default_quantity: Option<Decimal>,
+    /// Optional default portion unit. Must be sent together with `default_quantity`.
     pub default_unit: Option<String>,
+    /// Per-100 g nutrient amounts.
     pub nutrients: Vec<CreateProductNutrientDto>,
+    /// Named servings defined in grams.
     pub servings: Vec<CreateProductServingDto>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CreateProductNutrientDto {
+    /// Nutrient code, for example `ENERGY_KCAL` or `PROTEIN_G`.
     pub code: String,
+    /// Amount per 100 g in the nutrient's catalog unit.
     pub amount_per_100g: Decimal,
+    /// Optional provenance label for the amount.
     pub source: Option<String>,
+    /// Optional confidence label: `approved`, `derived`, or `unknown`.
+    /// Unrecognized values are ignored.
     pub confidence: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CreateProductServingDto {
+    /// Serving unit code, for example `serving` or `slice`.
     pub unit: String,
+    /// Grams per one of this serving.
     pub grams_per_unit: Decimal,
 }
 
@@ -337,7 +352,7 @@ async fn list_units_handler(
 
 // ─── Conversions ───────────────────────────────────────────────
 
-fn custom_food_request_to_input(
+pub(crate) fn custom_food_request_to_input(
     req: CreateCustomFoodRequest,
 ) -> Result<CustomProductBuilder, CatalogError> {
     Ok(CustomProductBuilder::new(req.name)
@@ -382,7 +397,7 @@ fn product_serving_dto_to_input(entry: CreateProductServingDto) -> ProductServin
     }
 }
 
-async fn custom_foods_to_list_response(
+pub(crate) async fn custom_foods_to_list_response(
     state: &CatalogModule,
     products: &[Product],
 ) -> Result<CustomFoodListResponse, CatalogError> {

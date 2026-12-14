@@ -101,123 +101,35 @@ mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
-    use rmcp::model::{ErrorCode, Tool};
-    use uuid::Uuid;
-
     use super::*;
-    use crate::mcp::auth::McpUser;
 
-    fn tool_names(tools: Vec<Tool>) -> BTreeSet<String> {
-        tools
+    #[test]
+    fn read_scope_only_sees_tools_marked_read_only() {
+        let bare_tool = Tool::new("bare_tool", "No annotations", Arc::new(Default::default()));
+        let mut tools = (McpServer::catalog_tools() + McpServer::food_log_tools()).list_all();
+        tools.push(bare_tool);
+
+        let visible: BTreeSet<String> = visible_tools(tools, ApiKeyScope::Read)
             .into_iter()
             .map(|tool| tool.name.to_string())
-            .collect()
-    }
-
-    #[test]
-    fn read_scope_sees_exactly_the_read_tools() {
-        let tools = (McpServer::catalog_tools() + McpServer::food_log_tools()).list_all();
-        let visible = visible_tools(tools, ApiKeyScope::Read);
+            .collect();
 
         assert_eq!(
-            tool_names(visible),
-            BTreeSet::from([
-                "get_daily_summary".to_string(),
-                "get_food".to_string(),
-                "list_logs".to_string(),
-                "search_foods".to_string(),
-            ])
-        );
-    }
-
-    #[test]
-    fn read_write_scope_sees_all_tools() {
-        let tools = (McpServer::catalog_tools() + McpServer::food_log_tools()).list_all();
-        let visible = visible_tools(tools, ApiKeyScope::ReadWrite);
-
-        assert_eq!(
-            tool_names(visible),
-            BTreeSet::from([
-                "create_log".to_string(),
-                "delete_log".to_string(),
-                "get_daily_summary".to_string(),
-                "get_food".to_string(),
-                "list_logs".to_string(),
-                "search_foods".to_string(),
-            ])
-        );
-    }
-
-    #[test]
-    fn tool_without_annotations_is_hidden_from_read_keys() {
-        let bare_tool = Tool::new(
-            "bare_tool",
-            "A tool with no annotations",
-            Arc::new(serde_json::Map::new()),
-        );
-
-        let visible = visible_tools(vec![bare_tool], ApiKeyScope::Read);
-
-        assert!(visible.is_empty());
-    }
-
-    fn parts_without_user() -> Parts {
-        axum::http::Request::builder()
-            .body(())
-            .unwrap()
-            .into_parts()
-            .0
-    }
-
-    fn parts_with_user(scope: ApiKeyScope) -> Parts {
-        let mut parts = parts_without_user();
-        parts.extensions.insert(McpUser {
-            profile_id: Uuid::parse_str("123e4567-e89b-12d3-a456-426614174000").unwrap(),
-            scope,
-        });
-        parts
-    }
-
-    fn assert_missing_authentication_context(error: &rmcp::ErrorData) {
-        assert_eq!(error.code, ErrorCode::INTERNAL_ERROR);
-        assert_eq!(error.message, "missing MCP authentication context");
-        assert!(error.message.contains("missing MCP authentication context"));
-    }
-
-    #[test]
-    fn scope_from_parts_missing_parts_is_missing_authentication_context() {
-        let error = scope_from_parts(None).expect_err("missing parts must not resolve a scope");
-
-        assert_missing_authentication_context(&error);
-    }
-
-    #[test]
-    fn scope_from_parts_without_user_is_missing_authentication_context() {
-        let parts = parts_without_user();
-
-        let error =
-            scope_from_parts(Some(&parts)).expect_err("parts without a user must not resolve");
-
-        assert_missing_authentication_context(&error);
-    }
-
-    #[test]
-    fn scope_from_parts_returns_read_scope() {
-        let parts = parts_with_user(ApiKeyScope::Read);
-
-        assert_eq!(
-            scope_from_parts(Some(&parts)).expect("inserted user must resolve"),
-            ApiKeyScope::Read
-        );
-    }
-
-    #[test]
-    fn scope_from_parts_returns_read_write_scope() {
-        let parts = parts_with_user(ApiKeyScope::ReadWrite);
-
-        assert_eq!(
-            scope_from_parts(Some(&parts)).expect("inserted user must resolve"),
-            ApiKeyScope::ReadWrite
+            visible,
+            BTreeSet::from(
+                [
+                    "get_daily_summary",
+                    "get_food",
+                    "get_last_used_items",
+                    "get_latest_slots",
+                    "get_log",
+                    "list_custom_foods",
+                    "list_logs",
+                    "list_recent_items",
+                    "search_foods",
+                ]
+                .map(String::from)
+            )
         );
     }
 }

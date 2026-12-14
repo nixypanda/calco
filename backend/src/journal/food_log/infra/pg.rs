@@ -196,7 +196,7 @@ fn food_log_update_statement(log: &FoodLog) -> UpdateStatement {
         .value(FoodLogs::Quantity, log.quantity_amount())
         .value(FoodLogs::Unit, log.quantity_unit().0.as_str())
         .value(FoodLogs::Notes, log.notes())
-        .value(FoodLogs::UpdatedAt, Expr::current_timestamp())
+        .value(FoodLogs::UpdatedAt, log.updated_at())
         .and_where(Expr::col(FoodLogs::Id).eq(log.id().0))
         .to_owned()
 }

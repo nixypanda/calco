@@ -1,7 +1,7 @@
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
-use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -63,10 +63,6 @@ impl McpRequest {
 
     pub fn delete() -> Self {
         Self::new(Method::DELETE)
-    }
-
-    pub fn head() -> Self {
-        Self::new(Method::HEAD)
     }
 
     pub fn token(mut self, token: &str) -> Self {
@@ -283,9 +279,6 @@ pub fn assert_tool_error(body: &Value, expected_fragment: &str) -> String {
     text.to_owned()
 }
 
-/// Like [`assert_tool_error`], but pins the error text to the exact expected
-/// string. Use wherever the full message is known, so a mutant that only
-/// preserves a fragment of the message still fails.
 pub fn assert_tool_error_exact(body: &Value, expected: &str) -> String {
     let text = assert_tool_error(body, expected);
     assert_eq!(text, expected, "tool error text must match exactly: {body}");
@@ -333,8 +326,6 @@ pub async fn tool_call_err(
     assert_tool_error(&body, expected_fragment)
 }
 
-/// Calls a tool, asserts the MCP tool-error contract with the error text
-/// pinned exactly, and returns its text.
 pub async fn tool_call_err_exact(
     router: &Router,
     token: &str,
@@ -347,25 +338,10 @@ pub async fn tool_call_err_exact(
     assert_tool_error_exact(&body, expected)
 }
 
-/// Sends `tools/list` and returns the raw response body.
-///
-/// `protocol_version` overrides the `MCP-Protocol-Version` header when set.
-pub async fn list_tools_response(
-    router: &Router,
-    token: &str,
-    id: i64,
-    protocol_version: Option<&str>,
-) -> Value {
-    let mut request = McpRequest::post(tools_list_body(id)).token(token);
-    if let Some(version) = protocol_version {
-        request = request.protocol_version(Some(version));
-    }
-    let (status, headers, bytes) = send_mcp(router, request).await;
-    assert_json_response(status, &headers, &bytes, StatusCode::OK)
-}
-
 pub async fn list_tools(router: &Router, token: &str, id: i64) -> Vec<Value> {
-    let body = list_tools_response(router, token, id, None).await;
+    let (status, headers, bytes) =
+        send_mcp(router, McpRequest::post(tools_list_body(id)).token(token)).await;
+    let body = assert_json_response(status, &headers, &bytes, StatusCode::OK);
     body["result"]["tools"]
         .as_array()
         .unwrap_or_else(|| panic!("missing tools array: {body}"))
@@ -391,29 +367,6 @@ pub fn tool_named<'a>(tools: &'a [Value], name: &str) -> &'a Value {
         .iter()
         .find(|tool| tool["name"] == name)
         .unwrap_or_else(|| panic!("missing {name} in tools/list: {tools:?}"))
-}
-
-pub fn required_names(tool: &Value) -> Vec<String> {
-    let mut names: Vec<String> = tool["inputSchema"]["required"]
-        .as_array()
-        .unwrap_or_else(|| panic!("missing required schema: {tool}"))
-        .iter()
-        .map(|value| value.as_str().expect("required string").to_owned())
-        .collect();
-    names.sort();
-    names
-}
-
-/// Sorted property names declared directly on a tool's root input schema.
-pub fn tool_property_names(tool: &Value) -> Vec<String> {
-    let mut names: Vec<String> = tool["inputSchema"]["properties"]
-        .as_object()
-        .unwrap_or_else(|| panic!("missing inputSchema properties: {tool}"))
-        .keys()
-        .cloned()
-        .collect();
-    names.sort();
-    names
 }
 
 /// Collects every `properties` key anywhere in a JSON schema.
@@ -451,55 +404,6 @@ pub fn assert_no_ownership_properties(tools: &[Value]) {
     }
 }
 
-pub fn assert_safe_tool_error_text(text: &str) {
-    // Positive shape: legitimate tool errors are short, single-line,
-    // printable messages. A backtrace/SQL leak is typically multi-line,
-    // control-laden, or much longer; pinning the shape catches leak classes
-    // a denylist cannot enumerate.
-    assert!(!text.is_empty(), "tool error text must not be empty");
-    assert!(
-        !text.chars().any(char::is_control),
-        "tool error must be single-line printable text: {text:?}"
-    );
-    assert!(
-        text.len() <= 512,
-        "tool error text is unexpectedly long ({} bytes): {text:?}",
-        text.len()
-    );
-    assert_eq!(
-        text.trim(),
-        text,
-        "tool error text must not carry surrounding whitespace: {text:?}"
-    );
-    let lower = text.to_ascii_lowercase();
-    for forbidden in [
-        "postgres",
-        "sqlx",
-        "database",
-        "food_log_nutrients",
-        "food_logs",
-        "syntax error",
-        "stack backtrace",
-        "calco_pat_",
-        // Broader leak markers beyond the original denylist: other tables /
-        // constraints / SQLSTATE leaks and panic debris.
-        "does not exist",
-        "sqlstate",
-        "duplicate key",
-        "violates",
-        "constraint",
-        "panicked",
-        "backtrace",
-        ".rs:",
-        "thread '",
-    ] {
-        assert!(
-            !lower.contains(forbidden),
-            "tool error leaked internals ({forbidden}): {text:?}"
-        );
-    }
-}
-
 pub fn nutrient_amount(nutrients: &Value, code: &str) -> String {
     nutrients
         .as_array()
@@ -510,25 +414,6 @@ pub fn nutrient_amount(nutrients: &Value, code: &str) -> String {
         .as_str()
         .unwrap_or_else(|| panic!("{code} amount is not a string: {nutrients}"))
         .to_owned()
-}
-
-pub fn amount_value(amount: &Value) -> Decimal {
-    amount
-        .as_str()
-        .unwrap_or_else(|| panic!("decimal amount is not a string: {amount}"))
-        .parse()
-        .unwrap_or_else(|error| panic!("invalid decimal amount {amount}: {error}"))
-}
-
-pub fn nutrient_amount_value(nutrients: &Value, code: &str) -> Decimal {
-    let amount = nutrients
-        .as_array()
-        .unwrap_or_else(|| panic!("nutrients must be an array: {nutrients}"))
-        .iter()
-        .find(|nutrient| nutrient["code"] == code)
-        .unwrap_or_else(|| panic!("{code} snapshot missing: {nutrients}"))["amount"]
-        .clone();
-    amount_value(&amount)
 }
 
 /// Canonicalizes decimal `amount` strings so a value produced in memory (which
@@ -557,20 +442,17 @@ pub fn normalize_decimal_amounts(value: &mut Value) {
     }
 }
 
-fn round_timestamp_to_micros(text: &str) -> Option<String> {
+/// Truncates a timestamp to microseconds, matching sqlx's PostgreSQL encoding
+/// (chrono nanoseconds are floored, not rounded, when bound as a parameter).
+fn truncate_timestamp_to_micros(text: &str) -> Option<String> {
     let parsed = DateTime::parse_from_rfc3339(text).ok()?;
-    let mut seconds = parsed.timestamp();
-    let nanos = parsed.timestamp_subsec_nanos();
-    let mut micros = (i64::from(nanos) + 500) / 1_000;
-    if micros >= 1_000_000 {
-        seconds += 1;
-        micros -= 1_000_000;
-    }
-    let normalized = DateTime::<Utc>::from_timestamp(seconds, (micros as u32) * 1_000)?;
+    let seconds = parsed.timestamp();
+    let micros = parsed.timestamp_subsec_nanos() / 1_000;
+    let normalized = DateTime::<Utc>::from_timestamp(seconds, micros * 1_000)?;
     Some(normalized.to_rfc3339_opts(SecondsFormat::Micros, true))
 }
 
-/// Rounds `created_at`/`updated_at` timestamps to microseconds so responses
+/// Truncates `created_at`/`updated_at` timestamps to microseconds so responses
 /// built in memory compare with values read back from PostgreSQL, which stores
 /// timestamps at microsecond precision.
 pub fn normalize_timestamps(value: &mut Value) {
@@ -580,7 +462,7 @@ pub fn normalize_timestamps(value: &mut Value) {
                 if (key == "created_at" || key == "updated_at")
                     && let Some(text) = inner.as_str()
                 {
-                    if let Some(normalized) = round_timestamp_to_micros(text) {
+                    if let Some(normalized) = truncate_timestamp_to_micros(text) {
                         *inner = Value::String(normalized);
                     }
                     continue;
@@ -674,18 +556,6 @@ pub async fn expire_api_key(pool: &PgPool, key_id: &str) {
     .expect("expire API key");
 }
 
-pub async fn backdate_last_used_at(pool: &PgPool, key_id: &str, age_seconds: i64) {
-    sqlx::query(
-        "UPDATE api_keys SET last_used_at = now() - make_interval(secs => $2::double precision) \
-         WHERE id = $1",
-    )
-    .bind(uuid::Uuid::parse_str(key_id).expect("valid API key id"))
-    .bind(age_seconds)
-    .execute(pool)
-    .await
-    .expect("backdate API key last_used_at");
-}
-
 pub async fn seed_product(router: &Router, cookie: &str, name: &str, energy_kcal: i64) -> String {
     let product: Value = post_json(
         router,
@@ -734,8 +604,6 @@ pub async fn seed_log(
     created["id"].as_str().expect("created log id").to_owned()
 }
 
-/// Creates a meal whose total and single component quantity are `amount` grams
-/// of `product_id`, so the meal has exactly the product's nutrition at `amount`.
 pub async fn seed_meal(
     router: &Router,
     cookie: &str,
@@ -765,65 +633,12 @@ fn parse_uuid(value: &str) -> Uuid {
     Uuid::parse_str(value).expect("valid UUID")
 }
 
-fn parse_date(value: &str) -> NaiveDate {
-    NaiveDate::parse_from_str(value, "%Y-%m-%d").expect("valid YYYY-MM-DD date")
-}
-
 pub async fn count_logs_for_user(pool: &PgPool, profile_id: &str) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM food_logs WHERE user_id = $1")
         .bind(parse_uuid(profile_id))
         .fetch_one(pool)
         .await
         .expect("count food logs for user")
-}
-
-pub async fn count_logs_for_user_date(pool: &PgPool, profile_id: &str, log_date: &str) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM food_logs WHERE user_id = $1 AND log_date = $2")
-        .bind(parse_uuid(profile_id))
-        .bind(parse_date(log_date))
-        .fetch_one(pool)
-        .await
-        .expect("count food logs for user and date")
-}
-
-pub async fn log_owner(pool: &PgPool, log_id: &str) -> String {
-    sqlx::query_scalar("SELECT user_id::text FROM food_logs WHERE id = $1")
-        .bind(parse_uuid(log_id))
-        .fetch_one(pool)
-        .await
-        .expect("read food log owner")
-}
-
-pub async fn count_log_nutrients(pool: &PgPool, log_id: &str) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM food_log_nutrients WHERE food_log_id = $1")
-        .bind(parse_uuid(log_id))
-        .fetch_one(pool)
-        .await
-        .expect("count food log nutrients")
-}
-
-pub async fn log_nutrient_amount(pool: &PgPool, log_id: &str, code: &str) -> Decimal {
-    sqlx::query_scalar(
-        r#"
-        SELECT fln.amount
-        FROM food_log_nutrients fln
-        JOIN nutrients n ON n.id = fln.nutrient_id
-        WHERE fln.food_log_id = $1 AND n.code = $2
-        "#,
-    )
-    .bind(parse_uuid(log_id))
-    .bind(code)
-    .fetch_one(pool)
-    .await
-    .expect("read food log nutrient amount")
-}
-
-pub async fn log_item_ids(pool: &PgPool, log_id: &str) -> (Option<Uuid>, Option<Uuid>) {
-    sqlx::query_as("SELECT item_product_id, item_meal_id FROM food_logs WHERE id = $1")
-        .bind(parse_uuid(log_id))
-        .fetch_one(pool)
-        .await
-        .expect("read food log item ids")
 }
 
 pub async fn profile_id(router: &Router, cookie: &str) -> String {

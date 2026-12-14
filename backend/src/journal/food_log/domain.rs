@@ -726,6 +726,17 @@ mod tests {
     use proptest::prelude::*;
     use rstest::rstest;
 
+    #[rstest]
+    #[case::blank("   ", "idempotency_key must not be blank")]
+    #[case::too_long(&"k".repeat(IdempotencyKey::MAX_LEN + 1), "idempotency_key must be at most 128 characters")]
+    #[case::control("key\n1", "idempotency_key must not contain control characters")]
+    fn idempotency_key_rejects_invalid_values(#[case] raw: &str, #[case] expected: &str) {
+        assert!(matches!(
+            IdempotencyKey::new(raw),
+            Err(JournalError::Validation(message)) if message == expected
+        ));
+    }
+
     #[test]
     fn test_meal_slot_from_str_invalid() {
         assert!("brunch".parse::<MealSlot>().is_err());
