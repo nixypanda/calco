@@ -30,9 +30,6 @@ through HTTP JSON under `/api`. The app uses `mdgriffith/elm-ui` for layout
 and styling, with shared UI primitives centralized in the
 `frontend-web/src/Ui/` module family.
 
-The legacy React frontend has been removed. All active frontend work lives in
-`frontend-web/`.
-
 ## Architecture
 
 The frontend follows a strict ownership model:
@@ -502,15 +499,8 @@ route matrix across Phone, Tablet, and Desktop.
 
 API modules live in `frontend-web/src/Api/`:
 
-- `Auth.elm`
-- `Admin.elm`
-- `ApiKeys.elm`
-- `Foods.elm`
-- `DiaryPrefs.elm`
-- `Goals.elm`
-- `Logs.elm`
-- `Meals.elm`
-- `Client.elm`
+`Auth`, `Admin`, `ApiKeys`, `Foods`, `FoodAssistant`, `DiaryPrefs`, `Goals`,
+`Logs`, `Meals`, `NutritionDetails`, and `Client`.
 
 `Api.Client` centralizes request construction and API error handling. The
 frontend uses server-managed browser sessions, so requests rely on the browser
@@ -652,94 +642,31 @@ landing page. The navigation shows Library for those food and meal routes.
 ### Settings
 
 `Page.Settings.Landing` renders `/settings`, the normal-user account and
-preferences landing page. The normal-user top-bar theme control and profile menu
-were removed; their actions now live here:
+preferences page:
 
 - **Access** links to API keys.
-- **Preferences** owns the persisted System/Light/Dark theme choice and a
-  compact English/Hindi language dropdown. The theme choice is a three-button
-  group with accessible names, `aria-pressed`, and bold text on the selected
-  button; `System` follows the device scheme while `Light` and `Dark` override
-  it. The dropdown shows the current language and closes after a choice. Its
-  selected option uses the blue/neutral field palette with a check, not the
-  teal chip fill; the keyboard-active option gets a neutral fill and an inset
-  brand-blue ring so the two states stay distinct. Phones stack the Theme and
-  Language titles above their full-width controls; larger screens keep each
-  title beside a fixed-width control so the rows align. The dropdown trigger
-  is a select-only combobox: Escape, an outside click, or a second trigger press
-  closes it, arrow/Home/End keys move the active option, Enter/Space chooses it,
-  and focus returns to the trigger after a choice. The menu opens below the trigger, or above it when the trigger
-  is too close to the Phone bottom nav, so the options stay uncovered. Placement
-  uses viewport coordinates and is re-measured on resize and scroll while the
-  menu is open.
+- **Preferences** owns the persisted System/Light/Dark theme choice (a
+  three-button group with `aria-pressed`) and an English/Hindi language
+  dropdown (a select-only combobox that flips above its trigger when the Phone
+  bottom nav would cover it).
 - **Account** provides the logout action.
 
-The normal-user top bar therefore has no theme choice, language control, or
-profile button. Signed-out login and setup screens keep accessible theme and
-language controls, and admins keep the theme control plus their account menu
-because they cannot open the normal-user Settings page. The top-bar theme
-control is one 44px button showing the saved choice; it opens a labelled menu
-whose selected row carries a check, so the Phone title keeps its width instead
-of competing with three 44px buttons. Escape and a theme choice return focus
-to the compact trigger, as do browser history and layout changes that close the
-menu while it still holds focus. Moving focus out with Tab or another focus
-change dismisses the menu after the browser has moved focus, so the next control
-keeps focus and no later close pulls it back to the trigger. An outside click
-dismisses the menu while still performing the page action under the pointer,
-without pulling focus back; a late click-away notice for the old menu cannot
-close a profile or drawer menu that the same click opened. The admin account
-menu offers pressed-state language choices and logout only; it has no API keys
-entry.
-Admin account-menu language choices use the accessible chip-selection palette,
-and logout uses the outline danger tone. API key list and create screens group
-under the Settings destination; admins continue to see only the admin drawer
-because normal-user routes redirect them to the admin dashboard.
+The normal-user top bar has no theme, language, or profile controls. Signed-out
+login/setup screens keep theme and language controls, and admins keep a compact
+top-bar theme menu plus an account menu (language and logout, no API keys)
+because they cannot open the normal-user Settings page.
 
 ### API Keys
 
-`Page.Settings.ApiKeys` renders `/settings/api-keys` and
-`Page.Settings.ApiKeyCreate` renders `/settings/api-keys/new` for normal users.
-Anonymous visitors go to login; admin identities go to the admin dashboard.
-`View.Chrome` supplies the **API keys** and **Create API key** screen titles. The
-Settings landing page is the normal-user entry point to API key management;
-admin sessions do not see that route.
-
-The list page provides:
-
-- a single description paragraph above the keys card.
-- a create action in the card header that opens `/settings/api-keys/new`.
-- an empty state with an explanation.
-- key rows showing name, token hint, scope, created date, last-used date (or
-  "Never used"), expiry date (or "Never expires"), and a revoke action.
-  Timestamps are date-only values derived from the UTC date portion of the API
-  timestamps; times of day are not displayed. Expired keys are not marked with a
-  separate expired badge; only the expiry date is shown.
-- revoke confirmation through `View.DeleteModal.confirmModalView`.
-- loading, load-failure retry, and session-expiry states.
-
-The create form is its own routed page at `/settings/api-keys/new` and provides:
-
-- a form with name, `read` or `read_write` scope, and an expiry choice that
-  defaults to 90 days.
-- a blocking progress dialog while the create request is in flight. The app
-  chrome behind it is inert, so it cannot be clicked or reached with Tab while
-  the POST is pending.
-- a non-dismissible one-time secret reveal dialog after creation: the raw token
-  in a readonly, autofocused textarea in monospace, a Copy action, an
-  `Authorization: Bearer` usage example, and a Done action. The app chrome
-  behind it is inert, so within the app only Done dismisses it. Browser back,
-  refresh, and closing the tab are not intercepted; leaving the page discards
-  the raw token.
-- copy feedback: "Copying…" while pending, "Copied" on success, or a
-  "Copy failed — select the key manually." message. Both Copy and Done are
-  disabled while a copy is pending.
-- Done returns to `/settings/api-keys`; leaving the page removes the raw token
-  from page state.
-- create validation and error, plus session-expiry states.
-
-If clipboard permission fails, the token remains selectable and the page does
-not crash. The list is full-width on mobile and does not add a bottom-navigation
-item.
+`Page.Settings.ApiKeys` (`/settings/api-keys`) lists keys with name, token hint,
+scope, and created/last-used/expiry dates (date-only, UTC; no separate expired
+badge), with confirmed revoke. `Page.Settings.ApiKeyCreate`
+(`/settings/api-keys/new`) takes name, scope, and expiry (default 90 days),
+shows a blocking progress dialog while creating, then a non-dismissible
+one-time secret reveal with Copy and Done. The chrome behind both dialogs is
+inert; leaving the page discards the raw token. If clipboard access fails, the
+token stays selectable. Normal users only: anonymous visitors go to login and
+admins to the admin dashboard.
 
 `Data.ApiKey` owns key metadata types, creation payloads, and decoding.
 `Api.ApiKeys` owns list, create, and revoke requests through `Api.Client`.
@@ -860,23 +787,22 @@ caption  13px
 
 Control conventions:
 
-- use `Ui.primarySubmitButton`, `Ui.secondarySubmitButton`,
-  `Ui.fullWidthDangerButton`, and icon-button helpers for actions.
-- use `Ui.input`, `Ui.passwordInput`, and `Ui.selectDropdown` for
-  form fields.
+- use `Ui.Button.textButton` and `Ui.Button.iconButton` for actions; see
+  [buttons.md](buttons.md).
+- use `Ui.Input.input`, `Ui.Input.passwordInput`, and
+  `Ui.Input.selectDropdown` for form fields.
 - keyboard focus uses the brand-blue 2px outline; do not replace it with the
   teal chip-selection palette. A field group that paints the ring on its
   container, such as the unit-suffix field, suppresses the inner control's
   global outline so keyboard focus is not painted twice.
-- use `Ui.card`, `Ui.emptyState`, `Ui.errorBanner`, and `Ui.Feedback.loading`
-  for common states.
-- use `Ui.panel` when several related blocks belong under one header: the panel
-  owns one tinted header band and its sub-blocks use plain-text titles separated
-  by hairlines. Reserve a headerless `Ui.card` for content inside a panel or a
-  block that genuinely has no heading. Use `Ui.section` for a single titled
-  block on its own surface.
-- use `Ui.badge` for compact metadata.
-- use `Ui.statBlockGroup` and progress helpers for nutrition summaries.
+- use `Ui.Surface.card`, `Ui.Feedback.emptyState`, `Ui.Feedback.errorBanner`,
+  and `Ui.Feedback.loading` for common states.
+- use `Ui.Surface.panel` when several related blocks belong under one header:
+  the panel owns one tinted header band and its sub-blocks use plain-text titles
+  separated by hairlines. Reserve a headerless `card` for content inside a panel
+  or a block that genuinely has no heading. Use `Ui.Surface.section` for a
+  single titled block on its own surface.
+- use `Ui.Chip.badge` for compact metadata.
 
 Loading skeletons have two layers:
 
@@ -919,55 +845,6 @@ Accepted deviations:
 
 ## Tests
 
-Elm frontend tests live in:
-
-```text
-frontend-web/tests
-```
-
-Run:
-
-```bash
-just test-frontend
-```
-
-Or directly:
-
-```bash
-cd frontend-web
-elm-test
-```
-
-Keep the frontend suite focused on behavior rather than implementation; the
-keep/delete bar lives in [testing.md](testing.md).
-
-Useful frontend-web checks:
-
-```bash
-just check-frontend-line-length
-just check-frontend-review
-just test-frontend
-just format-frontend
-just build-frontend
-```
-
-Build:
-
-```bash
-just build-frontend
-```
-
-Or directly:
-
-```bash
-cd frontend-web
-npm run build
-```
-
-Elm tests are DOM-less. Layout stability is covered separately by the Chrome
-DevTools Protocol harness in
-`docs/scripts/check-skeleton-stability.mjs`, run through
-`just check-skeleton-layout`. It needs PostgreSQL, the backend, the Vite
-frontend, Chrome, and the layout/admin test accounts; it is deliberately not
-part of `just check-frontend`. See [testing.md](testing.md) for prerequisites,
-viewports, report-only versus required mode, and the promotion policy.
+Tests live in `frontend-web/tests`. Commands, the keep/delete bar, and the
+Chrome DevTools layout harness (`just check-skeleton-layout`, deliberately not
+part of `just check-frontend`) are documented in [testing.md](testing.md).

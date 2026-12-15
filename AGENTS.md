@@ -1,75 +1,35 @@
 # Agent Configuration
 
-## Current Codebase Shape
+## Codebase Shape
 
-- Backend: Rust 2024, axum, sqlx, PostgreSQL migrations run with `sqlx-cli`.
-- Frontend: Elm 0.19.2, elm-ui, elm-test.
-- Database: PostgreSQL via `docker-compose.yml`.
-- Test runner commands are defined in `justfile`. Enter `nix develop` once and
-  run `just ...` inside that persistent development shell.
+- Backend: Rust 2024, axum, sqlx, PostgreSQL (`backend/`, see `backend/AGENTS.md`).
+- Web frontend: Elm 0.19.2, elm-ui, elm-test (`frontend-web/`, see
+  `frontend-web/AGENTS.md`).
+- Native frontend: SwiftUI + TCA for iOS/iPadOS (`frontend-ios/`, see
+  `frontend-ios/AGENTS.md`).
+- Database: PostgreSQL via `docker-compose.yml`; migrations in
+  `backend/migrations`, applied explicitly with `just migrate-backend`.
+- Commands are `just` recipes. Enter `nix develop` once and run `just ...`
+  inside that persistent development shell.
 
-## Backend Rust Tests
-
-```bash
-# Run all backend tests
-cd backend && cargo test
-
-# Run specific test
-cd backend && cargo test test_log_food_success
-
-# Run tests for a specific module
-cd backend && cargo test nutrition::domain::food_log
-```
-
-### Via Nix + just
+## Common Commands
 
 ```bash
-just test-backend
+just db-up && just db-wait          # PostgreSQL for dev and backend tests
+just dev                            # DB + backend + web frontend
+just test                           # backend + web frontend tests
+just test-backend                   # or: cd backend && cargo test
+just test-frontend                  # or: cd frontend-web && elm-test
+just build
 ```
 
-### Notes
+The backend requires `DATABASE_URL` and connects to PostgreSQL before serving.
+See `docs/testing.md` for test layout and the keep/delete bar, and
+`docs/local-development.md` for environment setup.
 
-- Backend tests are inline under `#[cfg(test)] mod tests { ... }`.
-- Domain and application tests use manual mock repositories.
-- Migrations live in `backend/migrations` and are run explicitly with
-  `just migrate-backend`.
+## Frontend Quality Gates
 
-## Native iOS UI Tests
-
-- Agents must run only focused UI journeys relevant to the change, never the
-  full native UI suite, including for final acceptance or milestone checks.
-- Every native UI test invocation must select individual test methods with
-  `--only-testing` (or `-only-testing:` for direct `xcodebuild` commands).
-  Do not select the entire test target or class, or enumerate all journeys.
-- Use one relevant simulator by default; use both device families only when
-  the change requires phone and tablet coverage. See `frontend-ios/AGENTS.md`.
-- This policy takes precedence over full-UI-suite commands in README files,
-  QA runbooks, and implementation plans. Native unit and script tests retain
-  their existing verification requirements.
-
-## Frontend Unit Tests
-
-```bash
-cd frontend-web && elm-test
-```
-
-### Via Nix + just
-
-```bash
-just test-frontend
-```
-
-### Notes
-
-- Tests live in `frontend-web/tests/`.
-- Elm tests run without a browser or network. Most are pure unit/property
-  tests; UI tests may query rendered Elm output with `Test.Html.Query`.
-- Don't add constructor or field-assignment tests; see `docs/testing.md` for
-  the keep/delete bar.
-
-### Frontend Quality Gates
-
-Run these in order before committing frontend changes:
+Run these in order before committing web frontend changes:
 
 ```bash
 just check-frontend-line-length
@@ -78,34 +38,10 @@ just test-frontend
 just format-frontend
 ```
 
-Run all tests:
+## Native iOS UI Tests
 
-```bash
-just test
-```
-
-Or run the package commands directly:
-
-```bash
-cd backend && cargo test
-cd frontend-web && elm-test
-```
-
-## Build Commands
-
-```bash
-just build-backend
-just build-frontend
-just build
-```
-
-## Development Commands
-
-```bash
-just db-up
-just db-wait
-just dev-backend
-just dev-frontend
-```
-
-`dev-backend` runs `cargo run --manifest-path backend/Cargo.toml`. The backend requires `DATABASE_URL` to be set and connects to PostgreSQL before serving.
+Never run the full native UI suite, including for final acceptance or
+milestone checks. Select individual test methods with `--only-testing` (or
+`-only-testing:` for direct `xcodebuild`), on one relevant simulator by
+default. This overrides any full-suite instruction elsewhere. Details are in
+`frontend-ios/AGENTS.md`.

@@ -65,31 +65,8 @@ tests may render an Elm UI value with `Element.layout` and query visible text
 or ARIA with `Test.Html.Query`. There are no mocks or HTTP calls; async
 behavior is driven by feeding simulated completion messages into `update`.
 
-## Quality Gates
-
-Before committing frontend changes, run these from the repository root:
-
-```bash
-just check-frontend-line-length
-just check-frontend-review
-just test-frontend
-just format-frontend
-```
-
-Direct commands:
-
-```bash
-cd frontend-web && elm-test
-cd frontend-web && elm-review
-cd frontend-web && elm-format --yes src tests
-```
-
-Build and run:
-
-```bash
-just build-frontend
-just dev-frontend
-```
+Run the quality gates listed in the root `AGENTS.md` before committing.
+`just build-frontend` and `just dev-frontend` build and serve the app.
 
 ## Gotchas
 

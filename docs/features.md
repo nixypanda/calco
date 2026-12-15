@@ -2,23 +2,15 @@
 
 ## Summary
 
-This document captures product features as user stories before mapping them into
-granular implementation features and API calls.
-
-Current implementation covers the core food diary plus configurable meal slots,
-meals/recipes, repeat and recent-item logging, admin import staging/commit APIs,
-Python dataset import tooling, personal API keys, and local-first barcode lookup
-with an Open Food Facts fallback:
+Product features as user stories. The core loop is:
 
 ```text
 Search/select food -> log quantity -> snapshot nutrients -> review daily totals
 ```
 
-The frontend currently implements auth, admin user management, diary, goal
-settings, food search/detail, manual and camera-based barcode lookup, custom
-food create/edit/show, log detail/edit, meals, personal API key management, and
-responsive layouts. The product goal is a simple food tracker, not an analytics
-or trend platform.
+The product goal is a simple food tracker, not an analytics or trend platform.
+Implementation details live in [backend.md](backend.md) and
+[frontend.md](frontend.md).
 
 ## MVP User Stories
 
@@ -101,28 +93,17 @@ or trend platform.
       higher-quality sources override lower-quality ones during merges.
 - [x] As a user, I want to copy the most recent non-empty log set for a meal
       slot into today so that I can repeat common breakfasts, lunches, and
-      dinners even when I skipped logging for a few days. Implemented with
-      `GET /logs/latest-slots` plus `POST /logs/batch`, surfaced as `Log latest`
-      actions on empty diary meal slots.
+      dinners even when I skipped logging for a few days.
 - [x] As a user, I want repeated meal-slot logging to ignore very old history
       so that the app does not unexpectedly copy stale eating patterns.
-      Implemented with a bounded lookback window; the frontend requests 30 days
-      and the backend validates 1-90 days.
 - [x] As a user, I want to choose which meal slots appear in my diary so that
-      the diary matches how I organize my day. Preferences are saved per user
-      and editable from diary settings.
+      the diary matches how I organize my day.
 - [x] As a user, I want a barcode missing from the local catalog to be looked up
       in Open Food Facts so that I can continue logging without entering the
-      packaged food manually. A successful result is normalized, saved as a
-      global `OFF` catalog product, opened for logging, and identified with an
-      import notice on the food detail page.
+      packaged food manually.
 - [x] As a user, I want named personal API keys with `read` or `read_write`
       scope so that my own scripts and tools can access my CalCo data without my
-      password or browser session. Keys are shown once, can optionally expire,
-      and can be revoked immediately from `/settings/api-keys`. Users normally
-      have up to 10 active keys; the limit is best-effort, so simultaneous
-      creates can occasionally go over it. Keys never grant admin, import,
-      assistant, or key-management access. See [API Access](api-access.md).
+      password or browser session. See [API Access](api-access.md).
 
 ## Next User Stories
 
@@ -131,14 +112,9 @@ or trend platform.
 
 ### Food Capture And Assistant Todo
 
-- [ ] Add image support to the food assistant so that users can provide food or
+- [x] Add image support to the food assistant so that users can provide food or
       nutrition-label photos as context when drafting a custom food. Image input
       must remain review-before-write and must not create catalog data by itself.
-- [x] Remove the portion section from the create-custom-food flow. Custom foods
-      should initially be created from their per-100 g nutrition data without
-      requiring the user to define an additional portion; serving support for
-      catalog foods and food logging remains unchanged. The create form submits
-      no default portion or servings; those fields remain available when editing.
 - [ ] When a barcode is absent from both the local catalog and OFF, let the user
       photograph the product's nutrition table. Use the image to prepare a
       custom-food draft, require the user to review and correct the extracted
@@ -154,16 +130,9 @@ capabilities. They are grouped by theme so they can be ranked later.
 
 - [x] As a user, I want to see recent foods and recent meals first when adding
       to a meal slot so that I can log repeat items before searching the broader
-      catalog. The search page shows recent items before a query is active, then
-      replaces that list with search loading, errors, empty states, or results
-      once the user searches. Recent items are ranked by time-decayed usage
-      frequency, scored against the requested day, so habits the user has
-      dropped sink on their own.
+      catalog.
 - [x] As a user, I want foods and meals to remember my last-used quantity and
-      unit so that repeat logging defaults to how I actually consume them. The
-      log form prefills the latest logged quantity and unit, and each recent row
-      offers up to five quick-add quantity chips ranked the same time-decayed
-      way.
+      unit so that repeat logging defaults to how I actually consume them.
       Duplicating an existing log to another meal slot or day is not planned. Users
       can log against previous days, which is sufficient for the current workflow.
 
@@ -186,19 +155,13 @@ capabilities. They are grouped by theme so they can be ranked later.
 ### Barcode And Capture
 
 - [x] As a user, I want to scan a barcode with my phone camera so that I can
-      find packaged foods faster. The responsive search page uses the device
-      camera to scan EAN and UPC barcodes, confirms a detection before accepting
-      it, and opens the matching food.
+      find packaged foods faster.
 - [x] As a user, I want to enter a barcode manually when camera scanning is not
       practical so that barcode lookup still works on desktop or with poor
-      camera conditions. Barcode search accepts manual input, opens an exact
-      local match, or fetches and saves a matching Open Food Facts product.
+      camera conditions.
 - [x] As a user, I want the app to take me directly into create or import flows
       when a barcode is not found so that missing packaged foods are quick to
-      add. A failed lookup offers a direct action to the custom-food creation
-      form after both the local catalog and Open Food Facts return no match.
-      Nutrition-table photo drafting is still planned in **Food Capture And
-      Assistant Todo**.
+      add.
 
 ### Editing And Diary Cleanup
 

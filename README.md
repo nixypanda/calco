@@ -35,7 +35,8 @@ food keeps the diary in view.
 ## Stack
 
 - Backend: Rust, axum, sqlx, PostgreSQL
-- Frontend: Elm 0.19.2, elm-ui
+- Web frontend: Elm 0.19.2, elm-ui
+- Native frontend: SwiftUI with The Composable Architecture (iOS/iPadOS 26)
 - Database: PostgreSQL via Docker Compose
 - Tooling: Nix flake, just, Python import scripts
 
@@ -49,14 +50,15 @@ Implemented:
   latest-slot repeat
 - Meal/recipe CRUD and meal logging
 - Responsive web frontend with configurable diary meal slots
+- Native iOS/iPadOS client
+- Personal API keys and an MCP endpoint for scripts and tools
 - CLI import pipeline for USDA SR Legacy, Open Food Facts India, IFCT 2017, and INDB 2024 data
 
 Not the goal right now:
 
 - Analytics dashboards, trends, or charts
 - Browser UI for import jobs
-- Offline/service-worker behavior
-- Native mobile app
+- Offline writes/service-worker behavior
 
 ## Documentation
 
@@ -65,7 +67,9 @@ Not the goal right now:
 - [Backend](docs/backend.md): backend domains, APIs, persistence, and invariants
 - [Web Frontend](docs/frontend.md): Elm routes, UI structure, and web design
 - [Native Design](docs/ios-design.md): SwiftUI layout and interaction guidance
+- [Native Client](frontend-ios/README.md): iOS/iPadOS build, test, and run
 - [Button System](docs/buttons.md): unified button API and documented exceptions
+- [API Access](docs/api-access.md): personal API keys and MCP
 - [Local Development](docs/local-development.md): dev shell, services, env vars, tests, i18n
 - [Deployment](docs/deployment.md): NixOS module, reverse proxy, and production setup
 - [Imports](docs/imports.md): catalog CLI import pipeline and source merging

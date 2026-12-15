@@ -22,7 +22,6 @@ Personal API keys provide:
 - Immediate revocation from the web app.
 - Access only to the owner's user-owned data, through the existing authorization
   and owner checks.
-- Optional idempotency keys on `POST /api/logs` for safe create retries.
 
 Current limitations:
 
@@ -69,10 +68,8 @@ cannot open Settings or API key management:
 4. Store the secret in a password manager, secret manager, or environment
    variable on the machine that runs the script.
 
-Key names are trimmed and must contain visible text. They reject control and
-invisible formatting characters such as bidi controls, zero-width space,
-line/paragraph separators, BOM, and soft hyphen. ZWNJ and ZWJ are allowed inside
-normal text and emoji, but whitespace-only or invisible-only names are rejected.
+Key names are trimmed, up to 64 characters, and must contain visible text;
+control and invisible formatting characters are rejected.
 
 > **Warning:** The full secret is shown exactly once. CalCo stores only a hash
 > and a short display hint. If you lose the secret, revoke the key and create a
@@ -200,9 +197,7 @@ tool error instead of the scope text.
 value. `log_date`, `item`, and `quantity` can only be set, not cleared.
 
 `create_logs_batch.items` must contain 1 to 50 entries; an empty or oversized
-batch is a tool error. Batch creation has no `idempotency_key` field, and
-`create_ad_hoc_log` has no idempotency option either; use `create_log` when a
-retry-safe create is needed. `create_ad_hoc_log.nutrients` is a snapshot for
+batch is a tool error. `create_ad_hoc_log.nutrients` is a snapshot for
 the logged quantity, not per 100 g, and must include `ENERGY_KCAL`,
 `PROTEIN_G`, `CARBS_G`, and `FAT_G`, each in its configured unit.
 
@@ -217,32 +212,11 @@ disappears from listings and can no longer be read or logged. Custom-food
 "confidence": "approved"}`; `servings` entries are
 `{"unit": "serving", "grams_per_unit": "80"}`.
 
-### MCP Idempotency
-
-`create_log` follows the same `idempotency_key` semantics as
-`POST /api/logs` (see Single-Log Idempotency (Legacy) below). It accepts an
-optional key of 1 to 128 characters; empty or whitespace-only keys, and keys
-containing control characters, are rejected.
-The key is scoped to your profile and is never returned in responses.
-
-- Repeating the same key with the same request returns the existing log.
-- Reusing the same key with a different request is a tool error:
-  `idempotency_key was already used with a different request`. Nothing is
-  written.
-- Omitting the key creates a new log on every call.
-
-Only `create_log` accepts an `idempotency_key`; `create_ad_hoc_log`,
-`create_logs_batch`, and `update_log` do not.
-
-The MCP response has no `replayed` flag. REST signals a replay with `200 OK`
-versus `201 Created`; MCP returns the same log shape either way, so a retry
-is recognisable by the returned log `id`. Deleting the log frees its key: a
-delayed retry of the original create after a delete creates the log again.
-Use a new key for each intended write, and reuse the same key only when
-retrying that write.
-
-`delete_log` itself is not idempotent: a second delete returns a
-`resource not found` tool error.
+`create_log` accepts the same legacy `idempotency_key` as `POST /api/logs` (see
+[Single-Log Idempotency](#single-log-idempotency-legacy)). A mismatched reuse
+is the tool error `idempotency_key was already used with a different request`.
+MCP has no `replayed` flag; a replay returns the same log `id`. `delete_log` is
+not idempotent: a second delete returns `resource not found`.
 
 Tool failures are MCP tool errors (`isError: true`), not the REST error
 envelope. Missing or foreign resources return safe `food not found` /
@@ -273,8 +247,7 @@ available.
 
 ### MCP Write Example
 
-Create a lunch log with a `read_write` key. Use a stable key per intended
-write, and reuse it only for retries of that write:
+Create a lunch log with a `read_write` key:
 
 ```bash
 curl -sS -X POST "$CALCO_BASE_URL/api/mcp" \
@@ -291,8 +264,7 @@ curl -sS -X POST "$CALCO_BASE_URL/api/mcp" \
         "log_date": "2026-10-26",
         "meal_slot": "lunch",
         "item": { "type": "product", "id": "<product-id>" },
-        "quantity": { "amount": 150, "unit": "g" },
-        "idempotency_key": "diary-2026-10-26-lunch-1"
+        "quantity": { "amount": 150, "unit": "g" }
       }
     }
   }'
@@ -370,46 +342,18 @@ request is rejected before any user data is changed. Key metadata such as
 
 ### Single-Log Idempotency (Legacy)
 
-CalCo does not provide automatic replay or duplicate-submission protection for
-food-log creation. A retried create may produce a duplicate log, which can be
-deleted manually; see the accepted no-replay-protection decision (2026-11-20).
-The optional single-log `idempotency_key` support described below is pre-existing
-behavior retained for compatibility, not a general replay-protection contract
-for ad-hoc or batch creates. The abandoned version-2 operation-journal
-migrations were removed after confirming they were not applied outside isolated
-tests; only the pre-existing single-log idempotency behavior remains.
+CalCo does not provide replay or duplicate-submission protection: a retried
+create may produce a duplicate log, which you can delete
+([decision](decisions/2026-11-20-no-replay-protection.md)). For compatibility,
+`POST /api/logs` still accepts an optional `idempotency_key` (1 to 128
+characters, not blank, no control characters, scoped to your profile):
 
-Scripts can make `POST /api/logs` retry-safe by supplying an optional
-`idempotency_key`:
+- same key and same input: `200 OK` with the existing log;
+- same key, different input: `409 conflict`;
+- deleting the log frees the key, so a later retry creates a new log.
 
-```bash
-curl -sS -X POST "$CALCO_BASE_URL/api/logs" \
-  -H "Authorization: Bearer $CALCO_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "log_date": "2026-10-26",
-    "meal_slot": "lunch",
-    "item": { "type": "product", "id": "<product-id>" },
-    "quantity": { "amount": 150, "unit": "g" },
-    "idempotency_key": "lunch-2026-10-26-product-id-1"
-  }'
-```
-
-Keys are 1 to 128 characters, must not be blank, and reject control characters.
-They are scoped to your profile, may be reused by another user, and are never
-included in responses. The server stores a SHA-256 fingerprint of the validated
-request on the log. The first create returns `201 Created`. Retrying the same
-validated input with the same key returns `200 OK` and the existing log, even if
-that log was edited later or its catalog item changed. Reusing the key with a
-different input returns `409 conflict`.
-
-Deleting the log also deletes its key. A delayed retry with the same key and
-input after a successful delete creates a new log with `201 Created`, so do not
-rely on a key to detect a delete that happened between retries.
-
-`POST /api/logs/batch` does not accept idempotency keys. Supplying
-`idempotency_key` in a batch item, including an explicit `null`, is a validation
-error; it is not silently ignored.
+`POST /api/logs/ad-hoc` and `POST /api/logs/batch` do not support keys; an
+`idempotency_key` in a batch item (even `null`) is a validation error.
 
 ## Revocation
 
@@ -430,11 +374,8 @@ the old key.
   old keys, because the security stamp remains rotated.
 - Self-service password change is planned, not implemented. Until then, an admin
   password reset is the only password-change path.
-- Key metadata includes `created_at`, `last_used_at`, and `expires_at`.
-  `last_used_at` is refreshed best-effort and application-throttled to roughly
-  once per 60 seconds. A failed metadata write does not fail authentication, so
-  the value can remain stale. Concurrent requests may both refresh the
-  timestamp.
+- `last_used_at` is refreshed best-effort, roughly once per 60 seconds, so it
+  can be slightly stale.
 
 ## Do Not Use Keys In Browser Apps
 
@@ -446,12 +387,8 @@ The backend allows the `Authorization` header through CORS so trusted tools can
 call the API, but CORS does not make an embedded secret safe. Browser clients
 should use the normal CalCo login and session cookie.
 
-> **Warning:** `CORS_ALLOWED_ORIGINS` is a credential-minting trust boundary.
-> When it is non-empty, the backend enables credentialed CORS for exactly those
-> origins. Any listed origin can use a signed-in user's session cookie to call
-> the key-management route and read the raw token from the create response. List
-> only first-party origins you control; never add third-party or untrusted
-> origins.
+`CORS_ALLOWED_ORIGINS` is a credential-minting trust boundary; see
+[deployment.md](deployment.md#secrets-file-format) before adding origins.
 
 Use API keys from server-side scripts or local tools on a machine you control.
 

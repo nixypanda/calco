@@ -1,7 +1,7 @@
 # Button System
 
 All interactive buttons in the UI go through two unified entry points in
-`frontend-web/src/Ui.elm`: `textButton` for label-based buttons and
+`frontend-web/src/Ui/Button.elm`: `textButton` for label-based buttons and
 `iconButton` for icon-only buttons. A small number of components stay
 outside this system because they have structural constraints that prevent
 using `Input.button` from elm-ui.
@@ -75,7 +75,7 @@ state (muted colors, no interaction).
 ## Buttons outside the unified system
 
 The following components use `Input.button` directly or raw HTML instead
-of `Ui.textButton` / `Ui.iconButton`. Each has a specific structural
+of `Ui.Button.textButton` / `Ui.Button.iconButton`. Each has a specific structural
 reason.
 
 ### Camera input (`Page/CustomFood/Assistant.elm`)

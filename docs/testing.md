@@ -6,16 +6,24 @@ Two kinds of backend tests:
 
 ```text
 backend/src/**/*.rs        inline #[cfg(test)] unit tests (domain + app, mocked repos)
-backend/tests/all.rs       integration test entry point
-backend/tests/suites/*.rs  integration tests (real HTTP router, real Postgres)
+backend/tests/all.rs       integration test target (`--test all`)
+backend/tests/suites/*.rs  integration suites (real HTTP router, real Postgres)
 backend/tests/common/      shared harness (see below)
 frontend-web/tests/**/*.elm Elm frontend unit tests
 ```
 
-Integration tests cover the HTTP lifecycle of each entity end-to-end:
+Native iOS tests are covered in [frontend-ios/README.md](../frontend-ios/README.md#tests).
+
+Integration suites cover the HTTP lifecycle of each entity end-to-end:
 
 ```text
 tests/suites/product_lifecycle.rs   custom-food CRUD + search + auth required
+tests/suites/ad_hoc_log_lifecycle.rs
+                                    ad-hoc (non-catalog) food logs
+tests/suites/api_key_lifecycle.rs   personal API key management + bearer auth
+tests/suites/assistant_http.rs      food-assistant HTTP boundary
+tests/suites/nutrition_details_lifecycle.rs
+                                    per-day nutrient details
 tests/suites/search_lifecycle.rs    search hydration, category filters, scopes,
                                     soft-deleted/blank rows, category counts,
                                     HTTP category limit
@@ -268,22 +276,18 @@ Standard:
 cd backend && cargo test
 ```
 
-Single integration file while iterating:
+Single integration suite while iterating (all suites compile into the `all`
+target, so filter by module name):
 
 ```bash
-cd backend && cargo test --test product_lifecycle
-```
-
-MCP suites (`mcp_lifecycle` and `mcp_tools`):
-
-```bash
-cargo test --manifest-path backend/Cargo.toml --test all mcp
+cd backend && cargo test --test all product_lifecycle
+cd backend && cargo test --test all mcp     # mcp_lifecycle + mcp_tools
 ```
 
 Surface handler logs from a failing test:
 
 ```bash
-RUST_LOG=info cargo test --test diary_lifecycle -- --nocapture
+RUST_LOG=info cargo test --test all diary_lifecycle -- --nocapture
 ```
 
 Elm frontend tests:

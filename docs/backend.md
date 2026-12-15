@@ -9,147 +9,25 @@ nesting its own layers:
 
 ```text
 backend/src/
-  lib.rs                 # AppState, build_app_state, build_router
-  auth/
-    domain.rs
-    app/
-      api_key.rs
-      ...
-    infra/
-      mod.rs
-      argon2_credentials.rs
-      pg/
-        mod.rs
-        api_key_repo.rs
-        ...
-    api/
-      mod.rs
-      http.rs
-    module.rs
-  import/
-    domain.rs
-    app.rs
-    infra/
-      mod.rs
-      pg.rs
-    api/
-      mod.rs
-      http.rs
-    module.rs
-  assistant/
-    domain.rs
-    app/
-      mod.rs
-      food_draft.rs
-    infra/
-      mod.rs
-      admission.rs
-      catalog.rs
-      images.rs
-      food_draft/
-      llm/
-    api/
-      mod.rs
-      http.rs
-    composition.rs
-  catalog/
-    error.rs             # CatalogError
-    api/
-      mod.rs
-      http.rs
-      mcp.rs              # MCP tools: search_foods, get_food
-      shared.rs           # shared HTTP helpers
-    module.rs            # CatalogModule composition root
-    domain/
-      mod.rs
-      calculation.rs     # Quantity, CalculatedNutrition, NutritionCalculator
-      units.rs           # UnitConverter
-      search_ranking.rs
-    app.rs
-    infra/
-      mod.rs
-      open_food_facts.rs
-      pg/
-        mod.rs
-        iden.rs
-        nutrient_repo.rs
-        unit_repo.rs
-        product/
-          mod.rs         # PgProductRepo
-          statements.rs
-          rows.rs
-          children.rs
-          tests.rs
-        shared.rs        # resolve_nutrient_ids, insert_chunked
-  journal/
-    error.rs             # JournalError
-    api/
-      mod.rs
-      http.rs            # IntoResponse for JournalError
-    module.rs            # JournalModule composition root
-    meal/
-      domain.rs
-      app.rs
-      infra/
-        mod.rs
-        pg.rs
-      api/
-        mod.rs
-        http.rs
-    food_log/
-      domain.rs
-      app/
-        mod.rs
-        history.rs
-        services.rs
-        test_support.rs
-      infra/
-        mod.rs
-        pg.rs
-      api/
-        mod.rs
-        dto.rs
-        http.rs
-        mcp.rs            # MCP tools: summary/list/create/delete log
-    goals/
-      domain.rs
-      app.rs
-      infra/
-        mod.rs
-        pg.rs
-      api/
-        mod.rs
-        http.rs
-    guidance/
-      domain.rs
-      app.rs
-      infra/
-        mod.rs
-        static_guidance.rs
-      api/
-        mod.rs
-        http.rs
-    diary_prefs/
-      domain.rs
-      app.rs
-      infra/
-        mod.rs
-        pg.rs
-      api/
-        mod.rs
-        http.rs
-  mcp/                     # MCP transport only (not a bounded context)
-    mod.rs                 # McpServer, McpConfig, tools/list filtering
-    auth.rs                # McpUser; read_user/write_user scope helpers
-    http.rs                # Streamable HTTP mount at /api/mcp + bearer gate
-    tool.rs                # shared tool-error and strict-date helpers
+  lib.rs              # AppState, build_app_state, build_router
+  config/             # env/TOML configuration loading
+  auth/               # domain.rs, app/, infra/{argon2_credentials.rs, pg/}, api/, module.rs
+  catalog/            # error.rs, module.rs, domain/ (shared kernel + search_ranking),
+                      # app.rs, infra/{open_food_facts.rs, pg/}, api/{http,mcp,shared}.rs
+  journal/            # error.rs, module.rs, api/http.rs, plus one folder per
+                      # sub-context: meal/, food_log/ (api/mcp.rs), goals/,
+                      # guidance/, diary_prefs/, each with domain/app/infra/api
+  import/             # domain.rs, app.rs, infra/pg.rs, api/http.rs, module.rs
+  assistant/          # domain.rs, app/, infra/{admission,catalog,images,food_draft/,llm/},
+                      # api/http.rs, composition.rs
+  mcp/                # MCP transport only (not a bounded context):
+                      # mod.rs, auth.rs, http.rs, tool.rs
+```
 
-All current contexts use the single-file shape. Catalog's shared HTTP glue
-lives at `catalog/api/shared.rs`; journal's HTTP glue lives at `journal/api/http.rs`.
-MCP tools live next to the REST adapters of each bounded context
-(`catalog/api/mcp.rs`, `journal/food_log/api/mcp.rs`, like `api/http.rs`);
-`backend/src/mcp/` is transport only. There is no `McpModule` and no MCP
-read/write port traits: tool handlers obtain the context modules through
+Catalog's shared HTTP glue lives at `catalog/api/shared.rs`; journal's lives at
+`journal/api/http.rs`. MCP tools live next to the REST adapters of each bounded
+context; `backend/src/mcp/` is transport only. There is no `McpModule` and no
+MCP read/write port traits: tool handlers obtain the context modules through
 `FromRef<AppState>`, exactly like REST handlers.
 
 ### Repository Ports
@@ -322,10 +200,6 @@ security stamp, and resolve to the same `UserProfile` as a browser session.
 Admin identities cannot create or use them. Key authentication is never an
 alternative path to admin or import authorization.
 
-Browser-session `last_seen_at` is refreshed best-effort at roughly 60-second
-intervals. Update failures are ignored, and a stale heartbeat cannot clear a
-concurrent logout's revocation.
-
 ### Imports As Anti-Corruption Layer
 
 External datasets are converted into a normalized staging format before they reach the catalog. The import module validates rows, records row-level errors, and commits staged rows into catalog tables.
@@ -363,27 +237,14 @@ passed to tool handlers as `McpUser` request extensions; a missing context
 is a tool error, never a default user. The MCP routes do not use the
 `ReadUser`/`WriteUser` extractors.
 
-Seventeen tools are exposed. Catalog tools live in `catalog/api/mcp.rs`:
-`search_foods` (`query` up to 256 characters, optional `scope` of
-`all`/`custom`/`history`), `get_food` (`food_id`), `list_custom_foods` (no
-arguments), `create_custom_food` (the REST custom-food body),
-`update_custom_food` (`food_id` plus the same body fields), and
-`delete_custom_food` (`food_id`, returns `{"deleted": true}`). Food-log tools
-live in `journal/food_log/api/mcp.rs`: `get_daily_summary` (`from_date`,
-`to_date`), `get_log` (`log_id`), `list_logs` (`log_date`), `create_log`,
-`create_ad_hoc_log`, `create_logs_batch` (`items` of 1 to 50 entries),
-`update_log`, `delete_log` (`log_id`, returns `{"deleted": true}`),
-`list_recent_items` (`from_date`, `to_date`, optional `meal_slot`),
-`get_latest_slots` (`before`, optional `lookback_days` of 1 to 90, default
-30), and `get_last_used_items` (`from_date`, `to_date`, optional `meal_slot`,
-`items`). Tool output reuses the shared REST DTOs (`SearchListResponse`,
-`ProductDetailResponse`, `CustomFoodListResponse`, `LogListResponse`,
-`LogSummaryResponse`, `LogResponse`, `BatchLogResponse`,
-`RecentItemsResponse`, `LatestSlotsResponse`); the delete tools return a
-local `{"deleted": true}` shape. The custom-food tools share
-`CreateCustomFoodRequest` and `custom_food_request_to_input`, and the log
-tools build the same `LogFoodInput`, `LogAdHocFoodInput`, and
-`UpdateFoodInput` values as REST, so MCP and REST shapes stay in sync.
+The tool list and per-tool arguments are documented in
+[api-access.md](api-access.md#mcp-access). Catalog tools live in
+`catalog/api/mcp.rs` and food-log tools in `journal/food_log/api/mcp.rs`. Tool
+output reuses the shared REST response DTOs, custom-food tools share
+`CreateCustomFoodRequest`/`custom_food_request_to_input`, and log tools build
+the same `LogFoodInput`, `LogAdHocFoodInput`, and `UpdateFoodInput` values as
+REST, so MCP and REST shapes stay in sync. Only the `{"deleted": true}` delete
+result is MCP-local.
 
 `tools/list` visibility is derived from each tool's `read_only_hint`
 annotation: a `read` key sees only the nine read tools, a `read_write` key
@@ -398,35 +259,11 @@ schema accepts ownership arguments; foreign
 `user_id`/`profile_id`/`owner_id` fields are ignored, and every operation
 acts on the key owner's profile.
 
-`create_log` maps its arguments to `LogFoodInput` and calls
-`FoodLogService::log_item_idempotent` — the same service path as REST
-`POST /logs`, including the stored request fingerprint. Repeating the same
-`idempotency_key` (1 to 128 characters) with the same request returns the
-existing log; reusing the key with a different request is a tool error
-(`idempotency_key was already used with a different request`) and writes
-nothing. The MCP response is the plain `LogResponse`: it has no `replayed`
-flag (REST signals replay via `200` versus `201`; MCP has no equivalent) and
-never returns the key. The tool-error mapping turns a duplicate-key
-repository error into `idempotency_key conflict; retry`. Deleting a log
-frees its key, as on REST.
-`create_log` is annotated `read_only_hint = false`,
-`destructive_hint = false`; `delete_log` is annotated
-`read_only_hint = false`, `destructive_hint = true`.
-
-Custom foods follow the REST rules. `list_custom_foods` is global to
-authenticated users; create, update, and delete are creator-only, so a
-foreign or unknown `food_id` becomes the tool error `food not found`.
-`delete_custom_food` uses the REST delete path
-(`CatalogService::delete_custom_food`), so the food leaves the catalog and
-can no longer be read or logged; it is annotated `destructive_hint = true`.
-
-`create_logs_batch` maps each item to `LogFoodInput` and calls
-`FoodLogService::log_items`. The handler rejects an empty batch (`batch must
-contain at least one log`) and more than 50 entries (`batch cannot contain
-more than 50 logs`), matching REST. Batch items have no `idempotency_key`
-field, and `create_ad_hoc_log` has none either. Ad-hoc nutrients are a
-snapshot for the logged quantity, and the domain requires `ENERGY_KCAL`,
-`PROTEIN_G`, `CARBS_G`, and `FAT_G`.
+`create_log` calls the same `FoodLogService` path as REST `POST /logs`,
+including the legacy `idempotency_key`; a mismatched reuse becomes the tool
+error `idempotency_key was already used with a different request`. Custom-food
+tools call the REST service paths, so creator-only rules and catalog removal on
+delete are identical. `create_logs_batch` enforces the REST 1 to 50 item bound.
 
 `update_log` uses the `Patch<T>` type: an omitted field is `Unchanged`, JSON
 `null` is `Clear`, and a value is `Set`. `Patch<T>` has a custom
@@ -527,12 +364,8 @@ Write routes use `WriteUser`:
 returns prefill data. Assistant routes remain `SessionUser` in v1. Admin and
 import routes remain `AuthAdmin`, so no API key can use them.
 
-`/mcp` is a separate API-key-only boundary: every HTTP request, including
-`initialize` and `tools/list`, must carry a valid bearer key, and it does not
-use the `ReadUser`/`WriteUser` extractors, so a browser session cookie never
-authenticates it. Both scopes may call the read tools; `create_log` and
-`delete_log` additionally require `read_write`, enforced per tool (see
-[MCP Transport](#mcp-transport)).
+`/mcp` is a separate API-key-only boundary that does not use the
+`ReadUser`/`WriteUser` extractors (see [MCP Transport](#mcp-transport)).
 
 `GET /foods/barcode/{barcode}` can persist an Open Food Facts product on a cache
 miss. This existing read-path side effect is allowed for `read` keys.
@@ -549,11 +382,9 @@ DELETE /auth/api-keys/{id}
 
 Create request fields:
 
-- `name`: trimmed, 1 to 64 characters. Names must contain visible text and
-  reject control and invisible formatting characters, including bidi controls,
-  zero-width space, line/paragraph separators, BOM, and soft hyphen. ZWNJ and
-  ZWJ are allowed inside normal text and emoji, but whitespace-only or
-  invisible-only names are rejected.
+- `name`: trimmed, 1 to 64 characters of visible text. Control and invisible
+  formatting characters (bidi controls, zero-width space, BOM, soft hyphen,
+  line/paragraph separators) are rejected; ZWNJ/ZWJ are allowed inside text.
 - `scope`: optional `read` or `read_write`; defaults to `read`.
 - `expires_in_days`: optional integer from 1 to 3650. Omission means the key
   never expires; the API does not apply the web UI's 90-day default.
@@ -568,29 +399,17 @@ Responses:
 - Token hashes are never exposed.
 
 `ApiKeyService::list` returns non-revoked keys that match the identity's current
-security stamp, newest first. Expired keys are still returned; the web UI
-displays their `expires_at` date but does not currently show a separate expired
-badge.
+security stamp, newest first, including expired keys.
 
 ### Limits And Lifecycle
 
-- A user's 10-active-key cap is a best-effort application-level limit, not a
-  database-enforced invariant. Concurrent creates can leave the account with
-  more than 10 active keys, and the overage persists until a key is revoked or
-  expires. Active means not revoked, not expired, and matching the current
-  security stamp.
-- Optional expiry is stored as `expires_at`. An expired key fails
-  authentication.
-- Revocation marks `revoked_at` immediately; there is no rotation endpoint.
-  Create a replacement and revoke the old key.
-- Admin password resets rotate the identity security stamp, invalidating all
-  existing keys. Self-service password change is planned, not implemented.
-- Disabling an identity rotates the security stamp and invalidates keys.
-  Re-enabling does not restore old keys because the stamp is not reset back.
-- `last_used_at` is refreshed best-effort and application-throttled to roughly
-  once per 60 seconds. A failed metadata write is ignored and does not fail
-  authentication, so the timestamp can remain stale. Concurrent requests may
-  both refresh the timestamp. A heartbeat update does not clear a revocation.
+- Active means not revoked, not expired, and matching the identity's current
+  security stamp. The 10-active-key cap is best-effort; see
+  [architecture.md](architecture.md#transaction-and-consistency-decisions).
+- Revocation sets `revoked_at` immediately; there is no rotation endpoint.
+- Admin password resets and disabling an identity rotate the security stamp,
+  invalidating all keys. Re-enabling does not restore them.
+- `last_used_at` is refreshed best-effort, throttled to roughly once per 60 s.
 
 ### Persistence
 
@@ -628,23 +447,11 @@ rejection, normally `401 unauthorized`, not `invalid_api_key`.
 
 - Key authentication requires a normal, active user identity and an existing
   profile. Admin identities and missing profiles fail closed.
-- On `ReadUser`/`WriteUser` user-data routes, a malformed `Authorization` header
-  is rejected and CalCo does not fall back to a cookie. Key-management,
-  assistant, admin, and import routes ignore `Authorization` and use their
-  session/cookie authentication.
 - Keys remain subject to normal ownership checks, so cross-user access fails.
-- API keys cannot manage keys, use admin or import routes, or use assistant
-  routes.
-- `AUTHORIZATION` is included in the allowed CORS headers. This permits trusted
-  tools to send bearer tokens; it does not make embedded browser secrets safe.
+- `AUTHORIZATION` is an allowed CORS header so trusted tools can send bearer
+  tokens. `CORS_ALLOWED_ORIGINS` is a credential-minting trust boundary; see
+  [deployment.md](deployment.md#secrets-file-format).
 - Raw tokens are never logged or returned outside the create response.
-
-> **Warning:** `CORS_ALLOWED_ORIGINS` is a credential-minting trust boundary.
-> When it is non-empty, the backend enables credentialed CORS for exactly those
-> origins. Any listed origin can use a signed-in user's session cookie to call
-> the cookie-authenticated key-management route and read the raw token from the
-> create response. List only first-party origins you control; never add
-> third-party or untrusted origins.
 
 ## HTTP Routes
 
@@ -781,63 +588,23 @@ item.type = product
 item.type = meal
 ```
 
-#### Idempotent Log Creation
+#### Legacy Single-Log Idempotency
 
-CalCo deliberately does not provide automatic replay or duplicate-submission
-protection for food-log creation. If a create is retried or submitted twice, a
-duplicate food log is acceptable: the user can see it and delete it manually.
-See the accepted no-replay-protection decision (2026-11-20).
-Do not add durable operation journals, request fingerprints for new write paths,
-tombstones, capability negotiation, or expected-account binding as a default
-requirement for new write paths. Atomic writes, ownership, and ordinary
-validation still apply.
+CalCo deliberately does not provide replay or duplicate-submission protection
+for food-log creation; see
+[the no-replay-protection decision](decisions/2026-11-20-no-replay-protection.md).
+Do not add operation journals, request fingerprints, or similar infrastructure
+to new write paths.
 
-The optional single-log `idempotency_key` support described below is pre-existing
-behavior retained for compatibility. It is not a general replay-protection
-contract, and `POST /logs/ad-hoc` and `POST /logs/batch` are not retry-safe.
-
-Apply `20261115000001_food_log_idempotency.sql` before starting the updated
-backend; it adds two nullable columns to `food_logs`. The NixOS deployment runs
-migrations before the backend, while local development uses
-`just migrate-backend`.
-The migration also accepts an `idempotency_key` column from an earlier local
-trial; those rows have no original-request fingerprint and return `409` if the
-key is retried. Do not infer an original fingerprint from an edited log.
-
-`POST /logs` accepts an optional `idempotency_key`. Omitting it, or sending
-`null`, preserves the existing non-idempotent behavior. A supplied key must be 1
-to 128 characters, must not be blank, and must not contain control characters.
-Keys are scoped to the authenticated user profile and are never returned in log
-responses.
-
-- The first successful create returns `201 Created`.
-- A retry with the same key and the same normalized create input returns
-  `200 OK` with the existing log.
-- Reusing the key with a different create input returns `409 conflict`.
-- Deleting the log deletes its key, so a delayed retry with the same key and
-  input can create a new log with `201 Created`.
-
-`food_logs.idempotency_key` and `food_logs.request_fingerprint` store the
-original key and a SHA-256 fingerprint of the validated create request: log
-date, meal slot, normalized device timezone, item type and ID, normalized
-quantity amount, exact quantity unit code, and notes. Notes and keys are
-compared byte-for-byte rather than Unicode-normalized. The database constrains
-the key to 1 to 128 characters and the fingerprint to 64 lowercase hex
-characters.
-
-The fingerprint does not store resolved catalog names or nutrient snapshots, so
-later log edits and catalog changes do not change it. Updates preserve the
-stored key and fingerprint. The key, fingerprint, food log, and nutrient
-snapshots are written atomically by the existing `FoodLogRepo::create`
-transaction. Reads of a food log and its nutrient snapshots use one
-repeatable-read transaction, so a replay cannot combine a row from before an
-update or delete with snapshots from after it.
-
-Concurrent retries rely on the partial unique index on
-`(user_id, idempotency_key)`. When a retry loses the insert race, it reads the
-winning log and replays it or returns a conflict. `POST /logs/batch` does not
-support idempotency keys; supplying one, including an explicit `null`, is a
-validation error rather than a silently ignored field.
+`POST /logs` keeps an optional `idempotency_key` (1 to 128 characters, not
+blank, no control characters) for compatibility. It is scoped to the user
+profile and never returned. The same key and input returns `200` with the
+existing log; a different input returns `409 conflict`; deleting the log frees
+the key. `food_logs.idempotency_key` and `request_fingerprint` (SHA-256 of the
+validated create input) are written atomically with the log, and a partial
+unique index on `(user_id, idempotency_key)` resolves concurrent retries.
+`POST /logs/ad-hoc` and `POST /logs/batch` are not retry-safe; a batch item
+carrying `idempotency_key` (even `null`) is a validation error.
 
 ### Nutrition Details
 
@@ -945,17 +712,11 @@ global in-flight limit return `429` with `Retry-After`; disabled AI returns
 ### MCP
 
 ```text
-POST /api/mcp
+POST /mcp
 ```
 
-Stateless Streamable HTTP MCP endpoint (JSON responses, no sessions;
-`GET`/`DELETE` return `405`). Bearer API key only — cookies never
-authenticate — with `401 invalid_api_key` and `WWW-Authenticate: Bearer` on
-missing or invalid keys. Tools: `search_foods`, `get_food`,
-`get_daily_summary`, and `list_logs` for either key scope; `create_log` and
-`delete_log` additionally require `read_write` and are hidden from `read`
-keys in `tools/list`. See [MCP Transport](#mcp-transport) above and
-[api-access.md](api-access.md) for the user-facing contract.
+Bearer API key only. See [MCP Transport](#mcp-transport) and
+[api-access.md](api-access.md#mcp-access).
 
 ## Database
 
@@ -971,13 +732,6 @@ Run migrations explicitly with:
 DATABASE_URL=postgres://calco:calco@localhost:5432/calco just migrate-backend
 ```
 
-The abandoned durable-operation migrations
-`20261119000000_food_log_create_operations.sql` and
-`20261119000001_food_log_create_operations_log_count.sql` were removed after
-confirming they had not been applied outside isolated tests. The pre-existing
-`20261115000001_food_log_idempotency.sql` remains in place. Do not recreate the
-operation-journal schema for this service.
-
 Important tables:
 
 - Auth: `identities`, `user_profiles`, `sessions`, `api_keys`,
@@ -989,13 +743,9 @@ Important tables:
 - Diary preferences: `diary_preferences`
 - Imports: `imports`, `staging_products`, `staging_product_nutrients`, `staging_product_servings`, `import_errors`
 
-`food_logs` stores an optional idempotency key and request fingerprint directly
-on the log. A partial unique index on `(user_id, idempotency_key)` enforces
-per-profile key uniqueness for keyed logs, and deleting the log frees the key.
-
 Catalog search fetches storage-filtered candidate rows (scope and category
 filters) from the repository. Matching and ranking are pure Rust in
-`nutrition/catalog/domain/search_ranking.rs`.
+`catalog/domain/search_ranking.rs`.
 
 Product search orders by tier: barcode exact → barcode prefix → name prefix →
 name substring → brand prefix → brand substring → fuzzy, then similarity, then
@@ -1015,19 +765,8 @@ fuzzy gates are exclusive (`>`), so exactly 0.5 passes the product gate
 
 The threshold was calibrated against a 30-case comparison, not the full
 production catalog. The crate is pinned to `=0.1.1`; upgrades change the scores
-and require recalibration. At 0.50:
-
-- Word-order matches work: `milk almond` vs `Almond Milk` scores about 0.8333,
-  and `yoghurt` vs `Greek Yogurt` scores 0.5 (accepted by the inclusive product
-  gate, rejected by the exclusive category gate).
-- Short near-misses mostly reject: `coke` vs `Cookies` and `rice` vs `rce` score
-  0.4, `granila` vs `Rani` 0.25, and `almnd` vs `Salmon` about 0.1667.
-- Some old matches are lost: `vegtable` vs `other-vegetables` scores about
-  0.4444 and `cheese` vs `chess` about 0.4286.
-- Some new fuzzy matches appear: `chiken` vs `Chicken Breast` scores about
-  0.7143 and `chiken` vs `Grilled Chicken Breast` about 0.5714.
-- Category suggestions inherit the raw metric: `vegtable` vs `vegetables`
-  scores about 0.6667 and matches, while `vegtable` vs `feta` scores 0.0.
+and require recalibration. For example, `milk almond` vs `Almond Milk` scores
+about 0.83 and matches, while `coke` vs `Cookies` scores 0.4 and does not.
 
 Search text is literal: `%` and `_` have no wildcard meaning, and `%` in
 `100% Juice` is classified as substring and bypasses the fuzzy gate (its
@@ -1084,8 +823,6 @@ HTTP errors use:
 }
 ```
 
-Some older docs mention `details`; the current handlers generally return `code` and `message`.
-
 ## HTTP Naming Conventions
 
 HTTP boundary names should keep application and domain concepts first, with the HTTP-layer role expressed by the suffix.
@@ -1116,28 +853,6 @@ Function naming rules:
 
 ## Tests
 
-Two kinds of backend tests:
-
-- Unit tests are inline under `#[cfg(test)] mod tests` in domain and app modules, using mocked repositories.
-- Integration tests in `backend/tests/` drive the real Axum router against an isolated Postgres provisioned per-test by `#[sqlx::test]`.
-
-Run everything:
-
-```bash
-cd backend && cargo test
-```
-
-or:
-
-```bash
-just test-backend
-```
-
-See [testing.md](testing.md) for the integration test harness, coverage
-workflow, and the keep/delete bar for unit tests. The MCP suites
-(`mcp_lifecycle`, `mcp_tools`, shared helpers in `tests/common/mcp.rs`) run
-with:
-
-```bash
-cd backend && cargo test --test all mcp
-```
+Unit tests are inline in domain and app modules with mocked repositories;
+integration suites in `backend/tests/suites/` drive the real router against a
+per-test PostgreSQL database. See [testing.md](testing.md).

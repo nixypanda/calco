@@ -41,42 +41,21 @@ infra/pg -> domain ports
 
 ## Migrations
 
-- Migrations live in `migrations/`.
-- Run migrations explicitly with:
-
-```bash
-just migrate-backend
-```
+Migrations live in `migrations/` and are applied explicitly with
+`just migrate-backend`.
 
 ## Tests
 
-Backend unit tests are usually inline under `#[cfg(test)] mod tests`.
-Integration tests live in `tests/` and use `#[sqlx::test]`.
-
-Run from the repository root:
+Unit tests are inline under `#[cfg(test)] mod tests` with manual mock
+repositories. Integration suites live in `tests/suites/`, compiled into the
+single `all` test target, and use `#[sqlx::test]` against PostgreSQL
+(`just db-up && just db-wait`; `DATABASE_URL` defaults to
+`postgres://calco:calco@localhost:5432/calco`).
 
 ```bash
 just test-backend
+cd backend && cargo test --test all product_lifecycle   # one suite
+cd backend && cargo test journal::food_log::domain      # one module's unit tests
 ```
 
-Or directly:
-
-```bash
-cd backend && cargo test
-cd backend && cargo test --test product_lifecycle
-cd backend && cargo test journal::food_log::domain
-```
-
-Integration tests require PostgreSQL reachable via `DATABASE_URL`. The project
-default is:
-
-```text
-postgres://calco:calco@localhost:5432/calco
-```
-
-Bring it up with:
-
-```bash
-just db-up
-just db-wait
-```
+See `../docs/testing.md` for the keep/delete bar.

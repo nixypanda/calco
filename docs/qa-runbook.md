@@ -35,7 +35,7 @@ without signing in, then relaunch without `CALCO_API_BASE_URL`: the exact text
 must remain. Repeat after a rejected login and with empty/unfinished input.
 Changing to a different server must not prefill the previous server's
 credentials. An explicit environment override takes precedence without
-replacing the remembered edit. Mac UI acceptance remains deferred as above.
+replacing the remembered edit.
 
 ## Shared journeys
 
@@ -159,28 +159,11 @@ just test-frontend-ios-ui ios:mini \
   --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testDiarySwipeDeleteCommitsImmediatelyAndFailureOffersRetry
 ```
 
-If package macros need approval, follow the
-[native README's macro trust policy](../frontend-ios/README.md#package-macro-audit-policy).
-Each shard gets its own simulator, fixture, port (3932, 3933, …), Derived Data,
-and `.xcresult`; never point two simulators at one fixture. `--shards-per-device
-N` (default 1) balances selected tests longest-first from the checked-in timing
-file. The all-device recipe runs one iPhone 13 mini and one iPad Air 11-inch
-(M4) in parallel, with one worker per device and no extra simulator clones.
-Extra same-model shards are opt-in only. The `CalCo UI ` prefix is reserved for runner shards;
-`--delete-clones` removes only canonical `CalCo UI {target}-{label} {shard}`
-names with shard numbers of 2 or greater. Do not use the reserved
-`CalCo UI ` prefix for personal simulators. Without `--delete-clones`, clones
-are kept for later runs. The runner builds a clean Apple-tool environment
-itself, so it works from inside the Nix dev shell. Test builds reuse
-`frontend-ios/build/ui-tests`; `--clean` clears only this cache. Run
-invocations serialize the shared build; a waiting run reports the lock and
-Ctrl-C cancels the wait. Device workers within one run remain parallel. For
-smoke tests, see the [native UI-test notes](../frontend-ios/README.md#ui-tests-calco-e2e);
-for the separate credentialed live-stack setup, see
-[credentialed E2E essentials](../frontend-ios/README.md#credentialed-e2e-essentials).
-Check the result
-bundle for skips and failures; don't infer full coverage from a build or unit
-run.
+Never point two simulators at one fixture. Runner options (sharding, clones,
+build cache), smoke tests, the credentialed live-stack setup, and the
+package-macro policy are in the [native README](../frontend-ios/README.md#tests).
+Check the result bundle for skips and failures; don't infer full coverage from
+a build or unit run.
 
 ## Cleanup and evidence
 

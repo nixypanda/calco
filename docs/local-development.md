@@ -73,10 +73,7 @@ backend; no API key or additional environment variable is required. Requests
 use a 3-second connection timeout, an 8-second overall timeout, and accept at
 most a 1 MiB response. Local barcode hits do not make an OFF request.
 
-`.env` sets `DATABASE_URL` for `cargo run`/`cargo test`. If another Postgres is
-bound to port 5432 with different credentials, integration tests fail to
-connect. Either stop the conflicting container or override `DATABASE_URL` per
-command.
+`.env` sets `DATABASE_URL` for `cargo run`/`cargo test`.
 
 ## Backend
 
@@ -99,12 +96,6 @@ Test:
 
 ```bash
 just test-backend
-```
-
-MCP integration suites only (read + write; requires PostgreSQL, see above):
-
-```bash
-cargo test --manifest-path backend/Cargo.toml --test all mcp
 ```
 
 Unauthenticated probe of the MCP endpoint against a running backend. With no
@@ -157,51 +148,22 @@ just check-frontend-review
 just check-frontend-line-length
 ```
 
-### Native clients (iOS / iPadOS)
+### Native client (iOS / iPadOS)
 
-The native SwiftUI client lives in `frontend-ios/`. From the repository root:
+The SwiftUI client lives in `frontend-ios/`. Common recipes:
 
 ```bash
-just dev-frontend-web              # web (Vite) on localhost:1234
-just dev-frontend                  # old name for the web dev server
-just dev                           # DB + backend + web frontend (unchanged)
-
-just dev-frontend-ios mini         # iPhone 13 mini (a booted device is reused)
-just dev-frontend-ipados air       # iPad Air 11-inch (M4)
-
-just build-frontend-ios-ipa        # signed Release .ipa (team CR2269QVDK)
-
-just format-frontend-ios           # SwiftFormat formatting and cleanup
-just check-frontend-ios-format     # read-only SwiftFormat lint
-just check-frontend-ios-lint       # read-only SwiftLint checks (separate gate)
+just dev-frontend-ios mini         # iPhone 13 mini simulator
+just dev-frontend-ipados air       # iPad Air 11-inch (M4) simulator
+just build-frontend-ios-ipa        # signed Release .ipa
+just format-frontend-ios           # SwiftFormat (also part of just format/check)
+just check-frontend-ios-lint       # SwiftLint (separate gate)
 ```
 
-`build-frontend-ios-ipa` writes `frontend-ios/build/ipa/CalCo.ipa` (and the
-matching `.xcarchive`). It always uses automatic signing with the Crocodile Pie
-personal team (`CR2269QVDK`); the Xcode account must be able to create or
-download the provisioning profile. See
-[frontend-ios/README.md](../frontend-ios/README.md#build-an-installable-ipa)
-for the export-method and dry-run details.
-
-SwiftFormat and SwiftLint are included in `nix develop`. SwiftFormat uses default
-style rules with a 120-character wrapping width matching SwiftLint. The root
-`.swiftformat` specifies the compiler version and excludes build products. Native
-formatting is also included in `just format` and `just check`. SwiftLint remains a
-separate check; `.swiftlint.yml` excludes build products and disables size/complexity
-limits plus the trailing-comma and opening-brace rules that conflict with SwiftFormat.
-
-Labels are exact; an unknown or unavailable label fails with a clear error
-instead of falling back to another model. Point `CALCO_XCODE_DEVELOPER_DIR` at
-another Xcode's `Contents/Developer` when a device needs a different runtime,
-and use `CALCO_IOS_SIM_UDID=<UDID>` to pin a device when names collide. Set
-`CALCO_DEV_IOS_DRY_RUN=1` to resolve and print the commands without changing
-simulator state. See [frontend-ios/README.md](../frontend-ios/README.md) for
-the full label list, simulator-safety details, and E2E/Test configuration.
-
-These native recipes do not start the database or backend. `Debug` builds use
-`http://localhost:3001`, so run `just dev-backend` first (and `just db-up` /
-`just migrate-backend` when needed). The separate E2E/Test build uses
-`http://127.0.0.1:3002` and is not launched by these recipes.
+These recipes do not start the database or backend. `Debug` builds talk to
+`http://localhost:3001`, so run `just dev-backend` first. See
+[frontend-ios/README.md](../frontend-ios/README.md) for device labels,
+simulator overrides, signing, the package-macro policy, and UI tests.
 
 ## README screenshots
 
@@ -285,41 +247,15 @@ separately in the backend system prompt
 
 ## Verification
 
-Reliable current checks:
-
 ```bash
-just test
-just test-backend
-just test-frontend
+just test               # backend + web frontend
 just build-frontend
 just test-ios-scripts   # native helper-script tests; no simulator/signing changes
 ```
 
-Frontend quality gates, in order, before committing frontend changes:
-
-```bash
-just check-frontend-line-length
-just check-frontend-review
-just test-frontend
-just format-frontend
-```
+Web frontend quality gates are listed in the root `AGENTS.md`.
 
 ## Import Operations
 
-Imports are run from CLI tooling in two locations:
-
-- **Data sources** (`tools/importers/data-sources/`) — public food datasets via the catalog import API.
-- **Personal data** (`tools/importers/personal-data/`) — user data from other apps via user-facing APIs.
-
-Public catalog imports require a running, migrated backend and an admin
-`calco_session` token. To upload the existing processed merged catalog JSONL:
-
-```bash
-CALCO_API_URL=http://127.0.0.1:3001/api \
-CALCO_SESSION_TOKEN=<admin_session_cookie_value> \
-just -f tools/justfile data-sources-upload merged data
-```
-
-See [imports.md](imports.md) for full catalog workflows and
-[personal-data-import.md](personal-data-import.md) for the MyFitnessPal import
-workflow.
+Catalog and personal-data imports are CLI tools under `tools/importers/`. See
+[imports.md](imports.md) and [personal-data-import.md](personal-data-import.md).

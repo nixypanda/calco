@@ -2,10 +2,10 @@
 
 ## System Overview
 
-CalCo is a monorepo with a Rust API, Elm web frontend, PostgreSQL database, and Python import tooling.
+CalCo is a monorepo with a Rust API, Elm web frontend, SwiftUI native client, PostgreSQL database, and Python import tooling.
 
 ```text
-Elm frontend-web
+Elm frontend-web, SwiftUI frontend-ios
   -> HTTP JSON under /api
 Rust axum backend
   -> sqlx
@@ -34,7 +34,6 @@ Out of current product scope:
 - Trend dashboards and charts.
 - Browser-based import administration.
 - Offline writes or service-worker behavior.
-- Native mobile app.
 
 ## DDD Shape
 
@@ -104,91 +103,63 @@ own food logs, custom foods, or meals, and they cannot create or use personal
 API keys.
 
 Personal API keys authenticate as the owning normal user and resolve to the same
-`UserProfile` as that user's browser session. They carry either `read` or
-`read_write` scope, may expire, and remain subject to the existing ownership
-checks. The raw token is never persisted; only its hash is stored.
-
-Auth persistence includes the `api_keys` table. Each row carries the owning
-identity, a security-stamp snapshot, name, token hash and hint, scope, and
-creation, last-use, expiry, and revocation timestamps.
+`UserProfile` as that user's browser session. See [api-access.md](api-access.md).
 
 ### Catalog And Journal
 
-Nutrition is one bounded context with five aggregate roots:
+`catalog` owns `Product` (with `ProductNutrient` and `ProductServing` child
+values). Imported and custom foods share this model via `source`, `source_id`,
+`visibility`, and `user_id`; all are globally visible to authenticated users,
+and custom-food writes are creator-only. Custom foods store nutrition per
+100 g, may define ordered serving conversions, and may carry an optional
+default portion used only as a logging-form prefill. The catalog domain is also the shared
+kernel: `calculation.rs` (`Quantity`, `CalculatedNutrition`,
+`NutritionCalculator`: `amount = amount_per_100g * grams / 100`) and `units.rs`
+(`UnitConverter`, data-driven from `units.canonical_grams`; non-mass units need
+product- or meal-specific serving definitions). Errors are `CatalogError`; the
+composition root is `catalog/module.rs` (`CatalogModule`).
 
-- `Product` (catalog): owns `ProductNutrient` and `ProductServing` as child values. Imported foods and custom foods are globally visible to authenticated users; custom-food writes remain creator-only. Both share this model via `source`, `source_id`, `visibility`, and `user_id`.
-- `Meal`: creator-owned for writes and globally visible to authenticated users. `MealComponent` values are edited through the aggregate; current components are product-only (no recursive meals). Nutrition is calculated from current components when previewing or logging.
-- `FoodLog`: user-owned. Records timestamp, meal slot, logged item, quantity, notes, and nutrient snapshots. `LoggedItem` supports `Product(ProductId)` and `Meal(MealId)`.
-- `GoalTarget`: user-owned. Stores calorie and macro targets effective from a local date, so diary views can resolve the latest saved target for any selected day while falling back to defaults if no saved row exists.
-- `DiaryPrefs`: user-owned. Stores the enabled meal slots that shape the
-  diary while ensuring at least one known slot remains enabled.
+`journal` is organized feature-first, one folder per sub-context, each nesting
+the four layers. Errors are `JournalError`; the composition root is
+`journal/module.rs` (`JournalModule`).
 
-These aggregates share one error type (`NutritionError`) and application-level
-read ports where one nutrition sub-context needs another. They are not separate
-bounded contexts: the shared ubiquitous language ("nutrient", "quantity",
-"unit"), shared lifecycle, and lack of concept translation at the seams
-motivated unifying them. Repository ports remain private dependencies of the
-application service that owns the aggregate; an HTTP API or downstream
-sub-context never receives another aggregate's repository.
+- `meal`: `Meal` is creator-owned for writes and globally visible.
+  `MealComponent` values are edited through the aggregate and are product-only
+  (no recursive meals). Nutrition is calculated from current components.
+- `food_log`: `FoodLog` is user-owned and records date, meal slot, logged item
+  (`Product` or `Meal`), quantity, notes, and nutrient snapshots.
+- `goals`: `GoalTarget` stores calorie and macro targets effective from a local
+  date; diary views resolve the latest target for any day, falling back to
+  defaults.
+- `guidance`: derived per-day nutrient guidance over food-log data.
+- `diary_prefs`: `DiaryPrefs` stores enabled meal slots (at least one).
 
-Within the context, the aggregates are organized feature-first: one folder per sub-context (`catalog`, `meal`, `food_log`, `guidance`, `diary`, `goals`), each nesting the four layers inside. `catalog` holds the shared kernel (`units`, `calculation`) in its domain layer; `NutritionError` and the shared HTTP glue live at the nutrition root (`error.rs`, `api/http.rs`). The composition root stays in `nutrition/module.rs`. Their dependency direction is a DAG rooted at the catalog kernel:
-
-```text
-catalog                       (kernel — no deps)
-  ^   ^
-  |   |
-meal  |                       meal -> catalog
-  ^   |
-  |   |
-food_log                      food_log -> catalog, meal
-  ^
-  |
-guidance                      guidance -> food_log
-diary                         (island)
-goals                         (island)
-```
-
-The concrete dependency graph is:
+Dependency direction:
 
 ```text
-HTTP API
-  -> catalog application service -> CatalogPolicy -> catalog repositories
-                                   \-> ExternalProductCatalog
-                                        -> OpenFoodFactsClient
-  -> meal application service    -> MealPolicy    -> meal repository
-                                 \-> CatalogReadPort
-  -> food-log application service -> FoodLogPolicy -> food-log repository
-                                    -> CatalogReadPort
-                                    -> MealReadPort
-  -> guidance application service -> FoodLogQueryPort
-                                    -> guidance repository
-  -> diary application service   -> diary repository
-  -> goals application service   -> goals repository
+catalog                       (kernel, no deps)
+meal      -> catalog
+food_log  -> catalog, meal
+guidance  -> food_log
+goals, diary_prefs            (islands)
 ```
 
-The cross-subcontext edges are use-case-shaped application ports:
+Cross-sub-context edges are use-case-shaped application ports:
 `CatalogReadPort` resolves shared, active catalog products; `MealReadPort`
 resolves a shared meal for logging after applying meal policy; and
 `FoodLogQueryPort` returns actor-scoped log data for derived views such as
-guidance. `UnitConverter` remains a catalog shared-kernel value. Concrete
-PostgreSQL repositories are constructed only in `nutrition/module.rs`, injected
-into their owning services, and are not retained by `NutritionModule` or any
-HTTP-extractable submodule state.
+guidance. Concrete PostgreSQL repositories are constructed only in the
+composition roots and injected into their owning services; an HTTP API or
+downstream sub-context never receives another aggregate's repository.
 
-`ExternalProductCatalog` is the catalog application's outbound port for live
-barcode misses. Its `OpenFoodFactsClient` adapter is constructed in the same
-composition root. The catalog service always checks PostgreSQL first, so an
-existing product does not depend on external availability. A usable OFF match
-is converted into the `Product` aggregate and persisted as a globally visible
-`OFF` product before it is returned.
+`ExternalProductCatalog` is the catalog's outbound port for live barcode
+misses, implemented by `OpenFoodFactsClient`. The catalog always checks
+PostgreSQL first; a usable OFF match is persisted as a globally visible `OFF`
+product before it is returned.
 
-Supporting domain pieces, all in `catalog/domain/` (the shared kernel), except the error at the nutrition root:
-
-- `calculation.rs` — `Quantity`, `CalculatedNutrition`, and the `NutritionCalculator` service (`amount = amount_per_100g * grams / 100`).
-- `units.rs` — `UnitConverter`, data-driven from `units.canonical_grams`. Non-mass units (servings, cups) require product- or meal-specific serving definitions.
-- `error.rs` (at `nutrition/`) — `NutritionError`.
-
-The key data-integrity invariant is historical stability: `FoodLog` stores calculated nutrient snapshots at log time. Summaries aggregate snapshots, not current product data.
+The key data-integrity invariant is historical stability: `FoodLog` stores
+calculated nutrient snapshots at log time. Summaries aggregate snapshots, not
+current product data.
 
 ### Import
 
@@ -216,27 +187,12 @@ Image-capable providers accept bounded JPEG, PNG, and WebP multipart uploads.
 The backend validates file signatures and decoded dimensions, strips metadata
 by re-encoding, and sends images only with the latest user turn. The user must
 still review and explicitly submit the resulting draft before any catalog write
-occurs. Barcode lookup now implements the first two levels of this flow:
+occurs.
 
-```text
-Local barcode lookup
-  -> match: open the catalog food
-  -> miss: query Open Food Facts
-       -> match: normalize and persist the product, then open it for logging
-       -> miss: offer custom-food creation
-            -> planned: photograph nutrition table -> review draft -> create
-```
-
-The live OFF path accepts numeric barcodes from 4 to 24 digits, bounds the
-response to 1 MiB, and requires a usable product name. It maps supported
-per-100 g nutrients into CalCo's nutrient catalog, normalizes up to 30 category
-tags, and creates a `serving` conversion/default only when OFF provides a
-positive gram serving such as `15 g`. Unsupported or malformed nutrient values
-are omitted rather than guessed.
-
-Custom foods store nutrition per 100 g and may define ordered, food-specific
-serving conversions. An optional default portion is only a logging-form prefill:
-it is either a gram quantity or a quantity using a configured serving unit.
+Barcode lookup is local catalog first, then Open Food Facts (persisted on a
+match), then an offer to create a custom food or ad-hoc log. Photographing a
+nutrition table to draft a food is planned. See
+[backend.md](backend.md#catalog) for the OFF mapping rules.
 
 ## Transaction And Consistency Decisions
 

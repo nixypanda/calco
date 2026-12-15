@@ -38,7 +38,7 @@ Use [Native Design](../docs/ios-design.md) for UI conventions and the
   See `README.md` for Xcode commands and the audited package-macro policy.
 - Run only focused UI journeys relevant to the change. Never run the full
   native UI suite, including for final acceptance or milestone checks.
-  This overrides full-suite instructions in the README, QA runbook and plans.
+  This overrides full-suite instructions in the README and QA runbook.
 - Every UI invocation must select individual methods with `--only-testing`
   (or `-only-testing:` for direct `xcodebuild`). Do not select an entire target
   or class, enumerate all journeys, or run an unfiltered `CalCo-E2E` test action.
