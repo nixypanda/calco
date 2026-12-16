@@ -7,8 +7,9 @@
   `frontend-web/AGENTS.md`).
 - Native frontend: SwiftUI + TCA for iOS/iPadOS (`frontend-ios/`, see
   `frontend-ios/AGENTS.md`).
-- Database: PostgreSQL via `docker-compose.yml`; migrations in
-  `backend/migrations`, applied explicitly with `just migrate-backend`.
+- Database: PostgreSQL via `docker-compose.yml`; Postgres migrations in
+  `backend/migrations/postgres/` (SQLite baseline in `backend/migrations/sqlite/`),
+  applied explicitly with `just migrate-backend`.
 - Commands are `just` recipes. Enter `nix develop` once and run `just ...`
   inside that persistent development shell.
 

@@ -176,7 +176,7 @@ fn component_product_ids(meal: &Value) -> Vec<String> {
         .collect()
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn no_database_defaults_are_relied_on(pool: DbPool) {
     // Pin the exact defaulted-column allowlist, then drop every default.
     let expected = expected_defaulted_columns();

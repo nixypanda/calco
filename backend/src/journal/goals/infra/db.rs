@@ -213,7 +213,7 @@ mod tests {
         user_id
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn finds_latest_effective_goal_on_or_before_date(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "goals-effective-date").await;
         let other_user_id = seed_identity_and_profile(&pool, "goals-effective-date-other").await;
@@ -331,7 +331,7 @@ mod tests {
         Utc.with_ymd_and_hms(year, 1, 2, 3, 4, 5).unwrap() + Duration::microseconds(micros)
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn upsert_persists_supplied_timestamps_and_preserves_created(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "goals-sentinel").await;
         let repository = PgGoalTargetRepo::new(pool);

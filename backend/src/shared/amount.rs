@@ -1400,7 +1400,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn sqlx_round_trip_and_non_finite_decode_fails(pool: crate::db::DbPool) {
         let stored: Amount = sqlx::query_scalar("SELECT $1::double precision")
             .bind(amount(19.36765))
@@ -1440,7 +1440,7 @@ mod tests {
         assert_eq!(neg_zero.as_f64().to_bits(), 0.0f64.to_bits());
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn fresh_database_has_no_numeric_columns_and_checks_survive(pool: crate::db::DbPool) {
         // Every former NUMERIC amount column is now double precision, and
         // no numeric columns remain anywhere in the schema.
@@ -1581,7 +1581,7 @@ mod tests {
         }
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn postgres_storage_is_exact_f64_while_wire_rounds(pool: crate::db::DbPool) {
         // Storage keeps the exact f64 bits; only the wire string rounds
         // to 6dp. A tiny value renders as "0" on the wire but must come
@@ -1616,7 +1616,7 @@ mod tests {
         assert_eq!(tiny.as_f64(), 0.0000003, "stored value is not wire-rounded");
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn sea_query_binding_round_trips_through_database(pool: crate::db::DbPool) {
         use sea_query::{Expr, Query};
         use sea_query_sqlx::SqlxBinder;

@@ -95,7 +95,14 @@ coverage-backend:
 
 # Run backend migrations.
 migrate-backend:
-    cd backend && DATABASE_URL="${DATABASE_URL:-{{ default_database_url }}}" sqlx migrate run --ignore-missing
+    cd backend && DATABASE_URL="${DATABASE_URL:-{{ default_database_url }}}" sqlx migrate run --source migrations/postgres --ignore-missing
+
+# Validate the SQLite baseline schema against the Postgres validation schema.
+check-schema-parity:
+    tmpdir="$$(mktemp -d)"; trap 'rm -rf "$$tmpdir"' EXIT; \
+        cd tools/sqlite_switch && uv run python checks/schema_parity.py \
+            --pg-url "${CALCO_VALIDATION_DB_URL:-{{ default_validation_database_url }}}" \
+            --sqlite "$$tmpdir/schema.db"
 
 # Phase 0 validation: build seeded calco_validation DB + golden dump/manifest.
 validation-build:

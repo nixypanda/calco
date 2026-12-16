@@ -185,7 +185,8 @@ address and `CALCO_SCREENSHOT_DATE` to choose the diary date used in the shots.
 Migrations live in:
 
 ```text
-backend/migrations
+backend/migrations/postgres
+backend/migrations/sqlite
 ```
 
 Run migrations separately from app startup:

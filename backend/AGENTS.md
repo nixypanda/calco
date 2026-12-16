@@ -41,8 +41,8 @@ infra/db -> domain ports
 
 ## Migrations
 
-Migrations live in `migrations/` and are applied explicitly with
-`just migrate-backend`.
+Migrations live in `migrations/postgres/` (SQLite baseline in
+`migrations/sqlite/`) and are applied explicitly with `just migrate-backend`.
 
 ## Tests
 

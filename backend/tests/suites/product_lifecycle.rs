@@ -39,7 +39,7 @@ async fn create_custom_product(
     created["id"].as_str().expect("id missing").to_string()
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn product_lifecycle_create_read_update_search_delete(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -189,7 +189,7 @@ async fn product_lifecycle_create_read_update_search_delete(pool: DbPool) {
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn database_rejects_barcodes_on_custom_foods(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -216,7 +216,7 @@ async fn database_rejects_barcodes_on_custom_foods(pool: DbPool) {
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn product_endpoints_require_auth(pool: DbPool) {
     let router = app(pool).await;
 

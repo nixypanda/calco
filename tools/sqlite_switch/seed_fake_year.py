@@ -1619,7 +1619,14 @@ def run_migrations(url: str) -> None:
     env["DATABASE_URL"] = url
     sqlx = shutil.which("sqlx") or "sqlx"
     proc = subprocess.run(
-        [sqlx, "migrate", "run", "--ignore-missing"],
+        [
+            sqlx,
+            "migrate",
+            "run",
+            "--source",
+            str(REPO_ROOT / "backend" / "migrations" / "postgres"),
+            "--ignore-missing",
+        ],
         cwd=REPO_ROOT / "backend",
         env=env,
         capture_output=True,

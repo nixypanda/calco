@@ -189,7 +189,7 @@ in
         RemainAfterExit = true;
         User = cfg.databaseUser;
         Group = cfg.databaseUser;
-        ExecStart = "${sqlxCli}/bin/sqlx migrate run --source ${cfg.backendPackage}/share/calco/migrations";
+        ExecStart = "${sqlxCli}/bin/sqlx migrate run --source ${cfg.backendPackage}/share/calco/migrations/postgres";
       };
     };
 

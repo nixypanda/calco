@@ -5,7 +5,7 @@ This document covers running CalCo on a host. For a local dev environment, see
 
 The flake exports:
 
-- `packages.${system}.backend` — axum binary + `share/calco/migrations/`
+- `packages.${system}.backend` — axum binary + `share/calco/migrations/{postgres,sqlite}/`
 - `packages.${system}.frontend` — static Elm/Vite bundle in `share/calco/web/`
 - `nixosModules.default` — `services.calco`
 

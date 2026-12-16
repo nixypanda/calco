@@ -91,7 +91,7 @@ async fn index_count(pool: &DbPool, index_name: &str) -> i64 {
 
 #[sqlx::test(migrations = false)]
 async fn migration2_guard_rejects_array_child_divergence_and_drops_columns_on_parity(pool: DbPool) {
-    let migrator = sqlx::migrate!();
+    let migrator = sqlx::migrate!("migrations/postgres");
     let migration2 = migrator
         .iter()
         .find(|m| m.version == MIGRATION_2_VERSION)

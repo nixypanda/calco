@@ -9,7 +9,7 @@ Everything below is **DONE** on Postgres, except the JSON item, which is
 
 ## DONE: Legacy array columns dropped (Migration 2)
 
-`backend/migrations/20261217000000_drop_legacy_array_columns.sql` drops
+`backend/migrations/postgres/20261217000000_drop_legacy_array_columns.sql` drops
 `products.categories`, `staging_products.categories` and
 `diary_preferences.enabled_meal_slots` (with their constraints) plus the array
 GIN index, after a fail-fast parity guard that re-checks arrays vs child tables

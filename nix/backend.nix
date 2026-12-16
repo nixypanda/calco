@@ -62,10 +62,12 @@ rustPlatform.buildRustPackage {
     EOF
   '';
 
-  # Ship migrations next to the binary so the migrate oneshot can find them.
+  # Ship both migration trees next to the binary so the migrate oneshot can
+  # find the engine-specific migrations directory.
   postInstall = ''
-    mkdir -p $out/share/calco
-    cp -r ${../backend/migrations} $out/share/calco/migrations
+    mkdir -p $out/share/calco/migrations
+    cp -r ${../backend/migrations/postgres} $out/share/calco/migrations/postgres
+    cp -r ${../backend/migrations/sqlite} $out/share/calco/migrations/sqlite
   '';
 
   doCheck = false;

@@ -150,7 +150,7 @@ mod tests {
         DateTime::from_timestamp(secs, nanos).expect("valid fixture time")
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn create_persists_supplied_timestamps_exactly(pool: DbPool) {
         let identity = Identity::new_user(
             Username::new("profile-sentinel").unwrap(),

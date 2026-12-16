@@ -429,7 +429,7 @@ mod tests {
         )
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn create_and_update_persist_supplied_timestamps_and_component_order(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "meal-sentinel").await;
         let first_product = seed_product(&pool, user_id, "First").await;

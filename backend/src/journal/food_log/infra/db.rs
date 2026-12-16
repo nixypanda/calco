@@ -904,7 +904,7 @@ mod tests {
         ids.iter().copied().map(FoodLogId).collect()
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn list_by_filter_applies_date_bounds_and_meal_slot(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-filter-dates").await;
         let other_user_id = seed_identity_and_profile(&pool, "food-log-filter-dates-other").await;
@@ -995,7 +995,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn list_by_filter_matches_product_or_meal_items(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-filter-items").await;
         let product_a = seed_product_row(&pool, user_id, "Product A").await;
@@ -1138,7 +1138,7 @@ mod tests {
             .unwrap()
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn create_and_update_persist_supplied_timestamps(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-sentinel").await;
         let repository = PgFoodLogRepo::new(pool.clone());
@@ -1192,7 +1192,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn duplicate_key_maps_to_duplicate_and_writes_no_nutrients(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-duplicate").await;
         let repository = PgFoodLogRepo::new(pool.clone());
@@ -1251,7 +1251,7 @@ mod tests {
         assert_eq!(survivor.idempotency_key(), Some("key-1"));
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn same_primary_key_with_different_key_is_a_database_error(pool: DbPool) {
         // Non-arbiter unique violation: the primary key collides while the
         // idempotency key is new, so this must NOT map to
@@ -1285,7 +1285,7 @@ mod tests {
         assert_eq!(count_for_user(&pool, user_id).await, 1);
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn unkeyed_logs_never_duplicate(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-unkeyed").await;
         let repository = PgFoodLogRepo::new(pool.clone());
@@ -1315,7 +1315,7 @@ mod tests {
         assert_eq!(count_for_user(&pool, user_id).await, 2);
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn create_many_duplicate_rolls_back_entire_transaction(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-batch-rollback").await;
         let repository = PgFoodLogRepo::new(pool.clone());
@@ -1373,7 +1373,7 @@ mod tests {
         assert_eq!(nutrient_count(&pool, fresh_id).await, 0);
     }
 
-    #[sqlx::test]
+    #[sqlx::test(migrations = "migrations/postgres")]
     async fn unknown_user_remains_a_database_error(pool: DbPool) {
         let repository = PgFoodLogRepo::new(pool);
         let stamp = sentinel_dt(2026, 0);

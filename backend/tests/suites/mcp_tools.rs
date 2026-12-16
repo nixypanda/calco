@@ -59,7 +59,7 @@ fn custom_food_args(name: &str, energy: i64) -> Value {
     })
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn read_tools_match_rest_for_the_key_owner(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user_a) = bootstrap_and_user(&router).await;
@@ -147,7 +147,7 @@ async fn read_tools_match_rest_for_the_key_owner(pool: DbPool) {
     .await;
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn food_log_tools_roundtrip_through_rest(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (admin, user) = bootstrap_and_user(&router).await;
@@ -344,7 +344,7 @@ async fn food_log_tools_roundtrip_through_rest(pool: DbPool) {
     .await;
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn history_tools_match_rest(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -417,7 +417,7 @@ async fn history_tools_match_rest(pool: DbPool) {
     assert_eq!(none["items"], json!([]));
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn custom_food_tools_roundtrip_and_are_creator_only(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;

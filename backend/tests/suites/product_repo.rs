@@ -144,7 +144,7 @@ fn category_strings(product: &Product) -> Vec<String> {
         .collect()
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_applies_each_authoritative_payload_and_accepts_missing_barcode(
     pool: DbPool,
 ) {
@@ -212,7 +212,7 @@ async fn external_upsert_applies_each_authoritative_payload_and_accepts_missing_
     assert_eq!(remaining_children, (0, 0));
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_replaces_children_in_incoming_order(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
     let original = external_product(
@@ -312,7 +312,7 @@ async fn external_upsert_replaces_children_in_incoming_order(pool: DbPool) {
     assert_eq!(remaining_children, (0, 0));
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_rolls_back_all_parent_writes_on_persistence_errors(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 
@@ -365,7 +365,7 @@ async fn external_upsert_rolls_back_all_parent_writes_on_persistence_errors(pool
     assert_eq!(category_row_count, 0);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_table_locks_block_writers_but_allow_reads(pool: DbPool) {
     for (index, table) in [
         "products",
@@ -414,7 +414,7 @@ async fn external_upsert_table_locks_block_writers_but_allow_reads(pool: DbPool)
     }
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn concurrent_same_payload_upserts_serialize_complete_aggregate(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
     let product = external_product(
@@ -449,7 +449,7 @@ async fn concurrent_same_payload_upserts_serialize_complete_aggregate(pool: DbPo
     assert_eq!(product_count, 1);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn concurrent_overlapping_upserts_leave_one_complete_aggregate(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
     let original = external_product(
@@ -542,7 +542,7 @@ async fn concurrent_overlapping_upserts_leave_one_complete_aggregate(pool: DbPoo
     }
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_handles_more_than_one_chunk(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
     let source_ids: Vec<String> = (0..=1_000)
@@ -611,7 +611,7 @@ async fn external_upsert_handles_more_than_one_chunk(pool: DbPool) {
     assert_eq!(last_name, "Renamed last chunk product");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn find_search_summaries_returns_requested_set_with_summary_children(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 
@@ -699,7 +699,7 @@ async fn find_search_summaries_returns_requested_set_with_summary_children(pool:
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_category_only_change_counts_updated_and_syncs_children(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 
@@ -817,7 +817,7 @@ async fn external_upsert_category_only_change_counts_updated_and_syncs_children(
     assert_eq!(stored_updated_at(&pool, stored_id).await, cleared_stamp);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_scalar_and_category_change_counts_once(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 
@@ -857,7 +857,7 @@ async fn external_upsert_scalar_and_category_change_counts_once(pool: DbPool) {
     assert_eq!(stored_category_rows(&pool, stored_id).await, vec!["beta"]);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_soft_deleted_restore_counts_updated(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 
@@ -936,7 +936,7 @@ async fn external_upsert_soft_deleted_restore_counts_updated(pool: DbPool) {
     assert_eq!(stored_category_rows(&pool, stored_id).await, vec!["beta"]);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_keys_categories_to_stored_id_not_incoming_uuid(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 
@@ -988,7 +988,7 @@ async fn external_upsert_keys_categories_to_stored_id_not_incoming_uuid(pool: Db
     assert_eq!(category_strings(&found), vec!["beta", "gamma"]);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_multi_chunk_category_only_changes_on_first_and_last(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
     let source_ids: Vec<String> = (0..=1_000)
@@ -1086,7 +1086,7 @@ async fn external_upsert_multi_chunk_category_only_changes_on_first_and_last(poo
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn product_reads_attach_categories_sorted_by_id_barcode_and_summaries(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 
@@ -1151,7 +1151,7 @@ async fn product_reads_attach_categories_sorted_by_id_barcode_and_summaries(pool
     assert!(empty_summary.categories.is_empty());
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn search_candidate_filters_normalize_and_dedupe_categories(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 
@@ -1234,7 +1234,7 @@ async fn search_candidate_filters_normalize_and_dedupe_categories(pool: DbPool) 
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn category_counts_count_shared_and_skip_deleted_and_blank_names(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 
@@ -1308,7 +1308,7 @@ async fn category_counts_count_shared_and_skip_deleted_and_blank_names(pool: DbP
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn concurrent_overlapping_upserts_keep_categories_with_final_aggregate(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 
@@ -1368,7 +1368,7 @@ async fn concurrent_overlapping_upserts_keep_categories_with_final_aggregate(poo
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_failure_in_later_chunk_rolls_back_earlier_category_writes(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 
@@ -1464,7 +1464,7 @@ async fn external_upsert_failure_in_later_chunk_rolls_back_earlier_category_writ
     assert_eq!(stray_categories, 0);
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_clearing_over_500_category_pairs_in_batches(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
 

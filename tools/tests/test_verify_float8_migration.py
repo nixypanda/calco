@@ -29,6 +29,7 @@ MIGRATION = (
     REPO_ROOT
     / "backend"
     / "migrations"
+    / "postgres"
     / "20261215000000_numeric_to_double_precision.sql"
 )
 MAINTENANCE_URL = os.environ.get(

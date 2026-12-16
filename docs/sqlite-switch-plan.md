@@ -220,7 +220,7 @@ Postgres; see `docs/sqlite-switch-blockers.md`.
     `exactly_one_item` becomes SQLite boolean/integer arithmetic or `CASE`.
   - Seed `units` and `nutrients` with explicit deterministic UUID BLOB rows
     (or seed them at startup). Postgres
-    `backend/migrations/20260531000000_initial_schema.sql` seeds them and
+    `backend/migrations/postgres/20260531000000_initial_schema.sql` seeds them and
     nutrient ids rely on `gen_random_uuid()`; SQLite has no id defaults.
     Verify `CatalogModule::build` and nutrient resolution work on a fresh
     SQLite file.
@@ -440,7 +440,7 @@ Postgres; see `docs/sqlite-switch-blockers.md`.
 6. Take an immediate `.backup`, confirm the timer works.
 
 **Migration deploy order:** Migration 2
-(`backend/migrations/20261217000000_drop_legacy_array_columns.sql`) is
+(`backend/migrations/postgres/20261217000000_drop_legacy_array_columns.sql`) is
 irreversible and closes the Part 1 rollback window. The Nix migrate oneshot
 runs before the backend restarts, so the window should be nil, but note: if
 the old binary is still running after Migration 2 applies, its writes to the

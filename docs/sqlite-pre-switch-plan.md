@@ -255,9 +255,9 @@ CREATE TABLE diary_preference_meal_slots (
 - [x] Migration 2 (later): drop `categories`, `enabled_meal_slots`, the GIN
       index, and the now-unused `pg_trgm` indexes and extension.
 
-Step B landed as `backend/migrations/20261216000000_array_child_tables.sql`
+Step B landed as `backend/migrations/postgres/20261216000000_array_child_tables.sql`
 (Migration 1) and
-`backend/migrations/20261217000000_drop_legacy_array_columns.sql` (Migration
+`backend/migrations/postgres/20261217000000_drop_legacy_array_columns.sql` (Migration
 2); `pg_trgm` and the trigram indexes were deliberately kept — see
 `docs/sqlite-switch-blockers.md`.
 

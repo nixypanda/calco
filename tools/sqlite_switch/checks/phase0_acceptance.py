@@ -481,7 +481,7 @@ def check_schema_table_coverage(ctx: Context) -> str:
 
     expected_versions = {
         int(path.name.split("_", 1)[0])
-        for path in (REPO_ROOT / "backend" / "migrations").glob("*.sql")
+        for path in (REPO_ROOT / "backend" / "migrations" / "postgres").glob("*.sql")
     }
     migration_rows = query_rows(
         ctx.validation_url,

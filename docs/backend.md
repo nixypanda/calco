@@ -723,7 +723,8 @@ Bearer API key only. See [MCP Transport](#mcp-transport) and
 Migrations live in:
 
 ```text
-backend/migrations
+backend/migrations/postgres
+backend/migrations/sqlite
 ```
 
 Run migrations explicitly with:

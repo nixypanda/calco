@@ -115,7 +115,7 @@ class FreshDatabase:
                 "migrate",
                 "run",
                 "--source",
-                str(REPO_ROOT / "backend" / "migrations"),
+                str(REPO_ROOT / "backend" / "migrations" / "postgres"),
                 "--database-url",
                 self.url,
                 "--ignore-missing",

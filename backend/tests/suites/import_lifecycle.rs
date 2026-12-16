@@ -8,7 +8,7 @@ use calco_backend::catalog::infra::PgProductRepo;
 use calco_backend::db::{DbPool, DbTimestamp};
 use serde_json::{Value, json};
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn import_lifecycle_happy_path(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -145,7 +145,7 @@ async fn import_lifecycle_happy_path(pool: DbPool) {
     assert_eq!(yogurt["visibility"], "global");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn import_commit_records_errors_for_unknown_nutrient(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -221,7 +221,7 @@ async fn import_commit_records_errors_for_unknown_nutrient(pool: DbPool) {
     assert_eq!(items.len(), 1, "retry must not duplicate the import error");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn running_import_can_be_committed(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -268,7 +268,7 @@ async fn running_import_can_be_committed(pool: DbPool) {
     assert_eq!(committed["status"], "committed");
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn retrying_invalid_staging_does_not_duplicate_errors(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -311,7 +311,7 @@ async fn retrying_invalid_staging_does_not_duplicate_errors(pool: DbPool) {
     assert!(items[0]["row_number"].is_null());
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn validation_failure_marks_import_failed(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -374,7 +374,7 @@ async fn validation_failure_marks_import_failed(pool: DbPool) {
     .await;
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn committed_import_is_not_replayed(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -443,7 +443,7 @@ async fn staged_child_categories(pool: &DbPool, import_uuid: uuid::Uuid) -> Vec<
     .expect("staged child rows")
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -553,7 +553,7 @@ async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) 
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn import_staging_same_call_duplicate_identity_keeps_last_categories(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -654,7 +654,7 @@ async fn import_staging_same_call_duplicate_identity_keeps_last_categories(pool:
     assert_eq!(product["categories"], json!(["second-cat"]));
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn import_staging_commit_reads_child_categories(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -734,7 +734,7 @@ async fn import_staging_commit_reads_child_categories(pool: DbPool) {
     );
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn running_import_reapplies_catalog_after_pre_finalize_crash(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;

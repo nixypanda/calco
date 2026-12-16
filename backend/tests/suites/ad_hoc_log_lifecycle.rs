@@ -33,7 +33,7 @@ fn nutrient_amount<'a>(log: &'a Value, code: &str) -> &'a str {
         .unwrap()
 }
 
-#[sqlx::test]
+#[sqlx::test(migrations = "migrations/postgres")]
 async fn ad_hoc_log_lifecycle_and_history_behavior(pool: DbPool) {
     let database = pool.clone();
     let router = app(pool).await;
