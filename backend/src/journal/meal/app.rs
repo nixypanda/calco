@@ -1,5 +1,5 @@
+use crate::shared::amount::Amount;
 use chrono::Utc;
-use rust_decimal::Decimal;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -12,7 +12,7 @@ use crate::journal::meal::domain::*;
 pub struct CreateMealInput {
     pub name: String,
     pub notes: Option<String>,
-    pub total_quantity_amount: Option<Decimal>,
+    pub total_quantity_amount: Option<Amount>,
     pub total_quantity_unit: Option<UnitCode>,
     pub components: Vec<CreateMealComponentInput>,
 }
@@ -25,21 +25,21 @@ pub struct CreateMealComponentInput {
 pub struct UpdateMealInput {
     pub name: Option<String>,
     pub notes: Option<Option<String>>,
-    pub total_quantity_amount: Option<Option<Decimal>>,
+    pub total_quantity_amount: Option<Option<Amount>>,
     pub total_quantity_unit: Option<Option<UnitCode>>,
     pub components: Option<Vec<CreateMealComponentInput>>,
 }
 
 pub struct MealNutritionOutput {
     pub meal_id: Uuid,
-    pub quantity_amount: Decimal,
+    pub quantity_amount: Amount,
     pub quantity_unit: String,
     pub nutrients: Vec<MealNutrientEntry>,
 }
 
 pub struct MealNutrientEntry {
     pub code: String,
-    pub amount: Decimal,
+    pub amount: Amount,
     pub unit: String,
 }
 
@@ -351,11 +351,11 @@ mod tests {
             name: ProductName::new("Test Food").unwrap(),
             brand: None,
             categories: vec![],
-            default_quantity: Some(Decimal::new(100, 0)),
+            default_quantity: Some(Amount::from_scaled(100, 0)),
             default_unit: Some(UnitCode("g".to_string())),
             nutrients: vec![ProductNutrient {
                 nutrient_code: NutrientCode("ENERGY_KCAL".to_string()),
-                amount_per_100g: AmountPer100g::new(Decimal::new(100, 0)).unwrap(),
+                amount_per_100g: AmountPer100g::new(Amount::from_scaled(100, 0)).unwrap(),
                 unit: UnitCode("kcal".to_string()),
                 source: None,
                 confidence: None,
@@ -373,8 +373,8 @@ mod tests {
             None => Arc::new(MockCatalogReadPort::empty()) as Arc<dyn CatalogReadPort>,
         };
         let unit_converter = Arc::new(UnitConverter::from_entries([
-            ("g".to_string(), Decimal::new(1, 0)),
-            ("kg".to_string(), Decimal::new(1000, 0)),
+            ("g".to_string(), Amount::from_scaled(1, 0)),
+            ("kg".to_string(), Amount::from_scaled(1000, 0)),
         ]));
         (
             MealService::new(meal_repo.clone(), catalog, unit_converter),
@@ -389,7 +389,8 @@ mod tests {
     fn sample_component() -> CreateMealComponentInput {
         CreateMealComponentInput {
             item: MealComponentItem::Product(ProductId(Uuid::nil())),
-            quantity: Quantity::new(Decimal::new(100, 0), UnitCode("g".to_string())).unwrap(),
+            quantity: Quantity::new(Amount::from_scaled(100, 0), UnitCode("g".to_string()))
+                .unwrap(),
         }
     }
 
@@ -466,7 +467,7 @@ mod tests {
                 CreateMealInput {
                     name: "Original".to_string(),
                     notes: Some("clear me".to_string()),
-                    total_quantity_amount: Some(Decimal::new(100, 0)),
+                    total_quantity_amount: Some(Amount::from_scaled(100, 0)),
                     total_quantity_unit: Some(UnitCode("g".to_string())),
                     components: vec![sample_component()],
                 },
@@ -565,7 +566,7 @@ mod tests {
                         CreateMealComponentInput {
                             item: MealComponentItem::Product(ProductId(Uuid::nil())),
                             quantity: Quantity::new(
-                                Decimal::new(200, 0),
+                                Amount::from_scaled(200, 0),
                                 UnitCode("g".to_string()),
                             )
                             .unwrap(),
@@ -580,7 +581,7 @@ mod tests {
             .get_meal_nutrients(
                 user_id,
                 meal.id,
-                Quantity::new(Decimal::new(150, 0), UnitCode("g".to_string())).unwrap(),
+                Quantity::new(Amount::from_scaled(150, 0), UnitCode("g".to_string())).unwrap(),
             )
             .await
             .unwrap();
@@ -589,12 +590,14 @@ mod tests {
         assert_eq!(nutrition.nutrients.len(), 1);
         assert_eq!(nutrition.nutrients[0].code, "ENERGY_KCAL");
 
-        let product_energy_100g = Decimal::new(100, 0);
-        let component1_energy = product_energy_100g * Decimal::new(100, 0) / Decimal::new(100, 0);
-        let component2_energy = product_energy_100g * Decimal::new(200, 0) / Decimal::new(100, 0);
+        let product_energy_100g = Amount::from_scaled(100, 0);
+        let component1_energy =
+            product_energy_100g * Amount::from_scaled(100, 0) / Amount::from_scaled(100, 0);
+        let component2_energy =
+            product_energy_100g * Amount::from_scaled(200, 0) / Amount::from_scaled(100, 0);
         let total_energy = component1_energy + component2_energy;
-        let total_grams = Decimal::new(300, 0);
-        let scaled = total_energy * Decimal::new(150, 0) / total_grams;
+        let total_grams = Amount::from_scaled(300, 0);
+        let scaled = total_energy * Amount::from_scaled(150, 0) / total_grams;
         assert_eq!(nutrition.nutrients[0].amount, scaled);
     }
 }

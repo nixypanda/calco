@@ -1,12 +1,11 @@
+use crate::db::{DbPool, DbTimestamp, QB};
+use crate::shared::amount::Amount;
 use async_trait::async_trait;
-use chrono::{DateTime, NaiveDate, Utc};
-use rust_decimal::Decimal;
+use chrono::NaiveDate;
 use sea_query::{
-    Expr, ExprTrait, Iden, InsertStatement, OnConflict, Order, PostgresQueryBuilder, Query,
-    SelectStatement,
+    Expr, ExprTrait, Iden, InsertStatement, OnConflict, Order, Query, SelectStatement,
 };
 use sea_query_sqlx::SqlxBinder;
-use sqlx::postgres::PgPool;
 use uuid::Uuid;
 
 use crate::journal::goals::domain::{GoalTarget, GoalTargetRepo, GoalTargets};
@@ -27,11 +26,11 @@ enum GoalTargetVersions {
 
 #[derive(Clone)]
 pub struct PgGoalTargetRepo {
-    pool: PgPool,
+    pool: DbPool,
 }
 
 impl PgGoalTargetRepo {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
 }
@@ -82,8 +81,8 @@ fn goal_target_upsert_statement(goal_target: &GoalTarget) -> InsertStatement {
             goal_target.targets.protein_target_g.into(),
             goal_target.targets.carbs_target_g.into(),
             goal_target.targets.fat_target_g.into(),
-            goal_target.created_at.into(),
-            goal_target.updated_at.into(),
+            DbTimestamp::from_datetime(goal_target.created_at).into(),
+            DbTimestamp::from_datetime(goal_target.updated_at).into(),
         ])
         .on_conflict(
             OnConflict::columns([
@@ -109,8 +108,8 @@ impl GoalTargetRepo for PgGoalTargetRepo {
         user_id: Uuid,
         requested_date: NaiveDate,
     ) -> Result<Option<GoalTarget>, crate::journal::error::JournalError> {
-        let (sql, values) = goal_target_find_effective_for_date_statement(user_id, requested_date)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) =
+            goal_target_find_effective_for_date_statement(user_id, requested_date).build_sqlx(QB);
         let row =
             sqlx::query_as_with::<_, GoalTargetRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_optional(&self.pool)
@@ -123,8 +122,7 @@ impl GoalTargetRepo for PgGoalTargetRepo {
         &self,
         goal_target: &GoalTarget,
     ) -> Result<(), crate::journal::error::JournalError> {
-        let (sql, values) =
-            goal_target_upsert_statement(goal_target).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = goal_target_upsert_statement(goal_target).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&self.pool)
             .await?;
@@ -145,8 +143,8 @@ fn goal_target_row_to_domain(
             row.carbs_target_g,
             row.fat_target_g,
         )?,
-        created_at: row.created_at,
-        updated_at: row.updated_at,
+        created_at: row.created_at.into(),
+        updated_at: row.updated_at.into(),
     })
 }
 
@@ -155,16 +153,18 @@ struct GoalTargetRow {
     id: Uuid,
     user_id: Uuid,
     effective_from: NaiveDate,
-    calorie_target: Decimal,
-    protein_target_g: Decimal,
-    carbs_target_g: Decimal,
-    fat_target_g: Decimal,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    calorie_target: Amount,
+    protein_target_g: Amount,
+    carbs_target_g: Amount,
+    fat_target_g: Amount,
+    created_at: DbTimestamp,
+    updated_at: DbTimestamp,
 }
 
 #[cfg(test)]
 mod tests {
+    use chrono::{DateTime, Utc};
+
     use super::*;
 
     fn date(year: i32, month: u32, day: u32) -> NaiveDate {
@@ -175,7 +175,7 @@ mod tests {
         day.and_hms_opt(hour, 0, 0).unwrap().and_utc()
     }
 
-    async fn seed_identity_and_profile(pool: &PgPool, label: &str) -> Uuid {
+    async fn seed_identity_and_profile(pool: &DbPool, label: &str) -> Uuid {
         let identity_id = Uuid::new_v4();
         let user_id = Uuid::new_v4();
 
@@ -185,12 +185,13 @@ mod tests {
                 id, username, password_hash, role, status, created_at, updated_at,
                 session_security_stamp
             )
-            VALUES ($1, $2, 'test-password-hash', 'user', 'active', now(), now(), $3)
+            VALUES ($1, $2, 'test-password-hash', 'user', 'active', $4, $4, $3)
             "#,
         )
         .bind(identity_id)
         .bind(format!("{label}-{identity_id}"))
         .bind(Uuid::new_v4())
+        .bind(DbTimestamp::now())
         .execute(pool)
         .await
         .expect("seed identity");
@@ -198,12 +199,13 @@ mod tests {
         sqlx::query(
             r#"
             INSERT INTO user_profiles (id, identity_id, display_name, created_at, updated_at)
-            VALUES ($1, $2, $3, now(), now())
+            VALUES ($1, $2, $3, $4, $4)
             "#,
         )
         .bind(user_id)
         .bind(identity_id)
         .bind(label)
+        .bind(DbTimestamp::now())
         .execute(pool)
         .await
         .expect("seed user profile");
@@ -212,7 +214,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn finds_latest_effective_goal_on_or_before_date(pool: PgPool) {
+    async fn finds_latest_effective_goal_on_or_before_date(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "goals-effective-date").await;
         let other_user_id = seed_identity_and_profile(&pool, "goals-effective-date-other").await;
         let repository = PgGoalTargetRepo::new(pool.clone());
@@ -221,10 +223,10 @@ mod tests {
             user_id,
             date(2026, 2, 1),
             GoalTargets::new(
-                Decimal::from(2290),
-                Decimal::from(160),
-                Decimal::from(255),
-                Decimal::from(70),
+                Amount::from(2290),
+                Amount::from(160),
+                Amount::from(255),
+                Amount::from(70),
             )
             .expect("valid goal targets"),
             timestamp(date(2026, 2, 1), 8),
@@ -233,10 +235,10 @@ mod tests {
             other_user_id,
             date(2026, 1, 15),
             GoalTargets::new(
-                Decimal::from(1560),
-                Decimal::from(120),
-                Decimal::from(180),
-                Decimal::from(40),
+                Amount::from(1560),
+                Amount::from(120),
+                Amount::from(180),
+                Amount::from(40),
             )
             .expect("valid other-user goal targets"),
             timestamp(date(2026, 1, 15), 8),
@@ -277,7 +279,7 @@ mod tests {
         assert_eq!(on_january_effective_date.effective_from, date(2026, 1, 1));
         assert_eq!(
             on_january_effective_date.targets.calorie_target,
-            Decimal::from(2100)
+            Amount::from(2100)
         );
 
         let on_february_effective_date = repository
@@ -288,19 +290,19 @@ mod tests {
         assert_eq!(on_february_effective_date.effective_from, date(2026, 2, 1));
         assert_eq!(
             on_february_effective_date.targets.calorie_target,
-            Decimal::from(2290)
+            Amount::from(2290)
         );
         assert_eq!(
             on_february_effective_date.targets.protein_target_g,
-            Decimal::from(160)
+            Amount::from(160)
         );
         assert_eq!(
             on_february_effective_date.targets.carbs_target_g,
-            Decimal::from(255)
+            Amount::from(255)
         );
         assert_eq!(
             on_february_effective_date.targets.fat_target_g,
-            Decimal::from(70)
+            Amount::from(70)
         );
 
         let after_january = repository
@@ -309,7 +311,7 @@ mod tests {
             .expect("find february goal after its effective date")
             .expect("february goal is effective after its effective date");
         assert_eq!(after_january.effective_from, date(2026, 2, 1));
-        assert_eq!(after_january.targets.calorie_target, Decimal::from(2290));
+        assert_eq!(after_january.targets.calorie_target, Amount::from(2290));
 
         let between = repository
             .find_effective_for_date(user_id, date(2026, 1, 15))
@@ -321,6 +323,62 @@ mod tests {
             date(2026, 1, 1),
             "another user's goal must not be selected"
         );
-        assert_eq!(between.targets.calorie_target, Decimal::from(2100));
+        assert_eq!(between.targets.calorie_target, Amount::from(2100));
+    }
+
+    fn sentinel_dt(year: i32, micros: i64) -> DateTime<Utc> {
+        use chrono::{Duration, TimeZone};
+        Utc.with_ymd_and_hms(year, 1, 2, 3, 4, 5).unwrap() + Duration::microseconds(micros)
+    }
+
+    #[sqlx::test]
+    async fn upsert_persists_supplied_timestamps_and_preserves_created(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "goals-sentinel").await;
+        let repository = PgGoalTargetRepo::new(pool);
+
+        let created_at = sentinel_dt(2020, 123_456);
+        let first = GoalTarget::create(
+            user_id,
+            date(2026, 2, 1),
+            GoalTargets::defaults(),
+            created_at,
+        );
+        repository.upsert(&first).await.unwrap();
+        let found = repository
+            .find_effective_for_date(user_id, date(2026, 2, 1))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.created_at, created_at);
+        assert_eq!(found.updated_at, created_at);
+
+        let updated_at = sentinel_dt(2021, 654_321);
+        let second = GoalTarget::create(
+            user_id,
+            date(2026, 2, 1),
+            GoalTargets::new(
+                Amount::from(2290),
+                Amount::from(160),
+                Amount::from(255),
+                Amount::from(70),
+            )
+            .unwrap(),
+            updated_at,
+        );
+        repository.upsert(&second).await.unwrap();
+        let found = repository
+            .find_effective_for_date(user_id, date(2026, 2, 1))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            found.created_at, created_at,
+            "created_at must be preserved on upsert"
+        );
+        assert_eq!(
+            found.updated_at, updated_at,
+            "updated_at must be the supplied value"
+        );
+        assert_eq!(found.targets.calorie_target, Amount::from(2290));
     }
 }

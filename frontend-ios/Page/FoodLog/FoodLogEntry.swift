@@ -90,7 +90,7 @@ public struct FoodLogEntry {
             presentationID: UUID = UUID(),
             units: [FoodUnit] = [],
         ) {
-            let initialAmount = normalizedLogAmountText(log.quantity?.amount ?? "100")
+            let initialAmount = log.quantity?.amount ?? "100"
             let initialUnit = log.quantity?.unit ?? "g"
             logID = log.id
             self.date = date
@@ -483,6 +483,7 @@ public extension FoodLogEntry {
                     mealSlot: mealSlotBinding,
                     notes: notesBinding,
                     focusedField: $focusedField,
+                    amountFocused: focusedField == .amount,
                     validationMessage: store.validationMessage,
                     isSubmitting: !store.canEdit,
                     mealSlotIdentifier: "diary.editor.mealSlot",

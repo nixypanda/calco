@@ -1,17 +1,32 @@
+use std::collections::{BTreeSet, HashMap};
+
+use crate::catalog::domain::Category;
+use crate::db::{DbPool, DbQueryBuilder, DbTimestamp, DbTransaction};
+use crate::shared::amount::Amount;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
-use rust_decimal::Decimal;
-use sqlx::postgres::PgPool;
 use uuid::Uuid;
 
 use crate::import::domain::*;
 
+/// Canonical write form for staged categories (trim/lowercase, blanks
+/// dropped, deduped, sorted), shared by child rows and the dual-written
+/// legacy staging array.
+fn normalized_staging_categories(categories: &[String]) -> Vec<String> {
+    let mut set = BTreeSet::new();
+    for category in categories {
+        if let Some(normalized) = Category::new(category) {
+            set.insert(normalized.0);
+        }
+    }
+    set.into_iter().collect()
+}
+
 pub struct PgImportRepo {
-    pool: PgPool,
+    pool: DbPool,
 }
 
 impl PgImportRepo {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
 }
@@ -27,7 +42,7 @@ impl ImportRepo for PgImportRepo {
         .bind(&job.source)
         .bind(job.status.as_str())
         .bind(job.created_by)
-        .bind(job.created_at)
+        .bind(DbTimestamp::from_datetime(job.created_at))
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -54,13 +69,16 @@ impl ImportRepo for PgImportRepo {
         let mut tx = self.pool.begin().await?;
         self.lock_pending_job(&mut tx, import_id).await?;
 
+        // Keyed by food identity so a duplicated key later in this same
+        // call replaces (never duplicates) the earlier entry's pairs.
+        let mut categories_by_food: HashMap<(String, String), Vec<String>> = HashMap::new();
         for food in foods {
+            let categories = normalized_staging_categories(&food.categories);
             sqlx::query(
-                r#"INSERT INTO staging_products (import_id, source, source_id, barcode, name, brand, categories, raw_payload, row_number)
-                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                r#"INSERT INTO staging_products (import_id, source, source_id, barcode, name, brand, raw_payload, row_number)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
                    ON CONFLICT (import_id, source, source_id) DO UPDATE SET
                        barcode = EXCLUDED.barcode, name = EXCLUDED.name, brand = EXCLUDED.brand,
-                       categories = EXCLUDED.categories,
                        raw_payload = EXCLUDED.raw_payload, row_number = EXCLUDED.row_number"#,
             )
             .bind(import_id.0)
@@ -69,11 +87,59 @@ impl ImportRepo for PgImportRepo {
             .bind(&food.barcode)
             .bind(&food.name)
             .bind(&food.brand)
-            .bind(&food.categories)
             .bind(&food.raw_payload)
             .bind(food.row_number)
             .execute(&mut *tx)
             .await?;
+
+            // Replace child rows wholesale so re-staging never leaves
+            // stale categories behind; the legacy array is dual-written
+            // to the same sorted set (Migration 1 window).
+            sqlx::query(
+                "DELETE FROM staging_product_categories \
+                 WHERE import_id = $1 AND source = $2 AND source_id = $3",
+            )
+            .bind(import_id.0)
+            .bind(&food.source)
+            .bind(&food.source_id)
+            .execute(&mut *tx)
+            .await?;
+
+            sqlx::query(
+                "UPDATE staging_products SET categories = $4 \
+                 WHERE import_id = $1 AND source = $2 AND source_id = $3",
+            )
+            .bind(import_id.0)
+            .bind(&food.source)
+            .bind(&food.source_id)
+            .bind(&categories)
+            .execute(&mut *tx)
+            .await?;
+
+            categories_by_food.insert((food.source.clone(), food.source_id.clone()), categories);
+        }
+
+        let category_pairs: Vec<(String, String, String)> = categories_by_food
+            .into_iter()
+            .flat_map(|((source, source_id), categories)| {
+                categories
+                    .into_iter()
+                    .map(move |category| (source.clone(), source_id.clone(), category))
+            })
+            .collect();
+        for batch in category_pairs.chunks(500) {
+            let mut query = DbQueryBuilder::new(
+                "INSERT INTO staging_product_categories \
+                 (import_id, source, source_id, category) ",
+            );
+            let import_id_value = import_id.0;
+            query.push_values(batch.iter(), |mut row, pair| {
+                row.push_bind(import_id_value)
+                    .push_bind(pair.0.clone())
+                    .push_bind(pair.1.clone())
+                    .push_bind(pair.2.clone());
+            });
+            query.build().execute(&mut *tx).await?;
         }
         for error in errors {
             self.add_error_in_tx(&mut tx, import_id, error).await?;
@@ -176,17 +242,50 @@ impl ImportRepo for PgImportRepo {
                         .await?;
                 }
 
-                let products = sqlx::query_as::<_, StagedProductRow>(
-                    r#"SELECT source, source_id, barcode, name, brand, categories, raw_payload, row_number
+                let parent_rows = sqlx::query_as::<_, StagedProductRow>(
+                    r#"SELECT source, source_id, barcode, name, brand, raw_payload, row_number
                        FROM staging_products WHERE import_id = $1
                        ORDER BY source, source_id"#,
                 )
                 .bind(import_id.0)
                 .fetch_all(&mut *tx)
-                .await?
-                .into_iter()
-                .map(Into::into)
-                .collect();
+                .await?;
+
+                let category_rows: Vec<(String, String, String)> = sqlx::query_as(
+                    r#"SELECT source, source_id, category
+                       FROM staging_product_categories WHERE import_id = $1
+                       ORDER BY source, source_id, category"#,
+                )
+                .bind(import_id.0)
+                .fetch_all(&mut *tx)
+                .await?;
+
+                let mut categories_by_food: HashMap<(String, String), Vec<String>> = HashMap::new();
+                for (source, source_id, category) in category_rows {
+                    categories_by_food
+                        .entry((source, source_id))
+                        .or_default()
+                        .push(category);
+                }
+
+                let products = parent_rows
+                    .into_iter()
+                    .map(|row| {
+                        let categories = categories_by_food
+                            .remove(&(row.source.clone(), row.source_id.clone()))
+                            .unwrap_or_default();
+                        StagedImportProduct {
+                            source: row.source,
+                            source_id: row.source_id,
+                            barcode: row.barcode,
+                            name: row.name,
+                            brand: row.brand,
+                            categories,
+                            raw_payload: row.raw_payload,
+                            row_number: row.row_number,
+                        }
+                    })
+                    .collect();
                 let nutrients = sqlx::query_as::<_, StagedNutrientRow>(
                     r#"SELECT source, source_id, nutrient_code, amount_per_100g, raw_payload, row_number
                        FROM staging_product_nutrients WHERE import_id = $1
@@ -246,13 +345,14 @@ impl ImportRepo for PgImportRepo {
                 }
                 sqlx::query(
                     r#"UPDATE imports
-                       SET status = 'committed', committed_at = NOW(),
-                           products_created = $2, products_updated = $3,
-                           nutrients_written = $4, servings_written = $5,
-                           errors_logged = $6
+                       SET status = 'committed', committed_at = $2,
+                           products_created = $3, products_updated = $4,
+                           nutrients_written = $5, servings_written = $6,
+                           errors_logged = $7
                        WHERE id = $1"#,
                 )
                 .bind(import_id.0)
+                .bind(DbTimestamp::now())
                 .bind(result.products_created)
                 .bind(result.products_updated)
                 .bind(result.nutrients_written)
@@ -262,12 +362,11 @@ impl ImportRepo for PgImportRepo {
                 .await?;
             }
             ImportCommitOutcome::Failed => {
-                sqlx::query(
-                    "UPDATE imports SET status = 'failed', failed_at = NOW() WHERE id = $1",
-                )
-                .bind(import_id.0)
-                .execute(&mut *tx)
-                .await?;
+                sqlx::query("UPDATE imports SET status = 'failed', failed_at = $2 WHERE id = $1")
+                    .bind(import_id.0)
+                    .bind(DbTimestamp::now())
+                    .execute(&mut *tx)
+                    .await?;
             }
         }
 
@@ -290,7 +389,7 @@ impl ImportRepo for PgImportRepo {
 impl PgImportRepo {
     async fn lock_pending_job(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut DbTransaction<'_>,
         import_id: ImportId,
     ) -> Result<(), ImportError> {
         let row: Option<(String,)> =
@@ -311,7 +410,7 @@ impl PgImportRepo {
 
     async fn lock_job_status(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut DbTransaction<'_>,
         import_id: ImportId,
     ) -> Result<String, ImportError> {
         sqlx::query_scalar("SELECT status FROM imports WHERE id = $1 FOR UPDATE")
@@ -323,7 +422,7 @@ impl PgImportRepo {
 
     async fn add_error_in_tx(
         &self,
-        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        tx: &mut DbTransaction<'_>,
         import_id: ImportId,
         error: &ImportErrorRecord,
     ) -> Result<(), ImportError> {
@@ -343,7 +442,7 @@ impl PgImportRepo {
         .bind(error.row_number)
         .bind(&error.error)
         .bind(&error.raw_payload)
-        .bind(Utc::now())
+        .bind(DbTimestamp::now())
         .execute(&mut **tx)
         .await?;
         Ok(())
@@ -357,24 +456,8 @@ struct StagedProductRow {
     barcode: Option<String>,
     name: String,
     brand: Option<String>,
-    categories: Vec<String>,
     raw_payload: Option<serde_json::Value>,
     row_number: Option<i32>,
-}
-
-impl From<StagedProductRow> for StagedImportProduct {
-    fn from(row: StagedProductRow) -> Self {
-        Self {
-            source: row.source,
-            source_id: row.source_id,
-            barcode: row.barcode,
-            name: row.name,
-            brand: row.brand,
-            categories: row.categories,
-            raw_payload: row.raw_payload,
-            row_number: row.row_number,
-        }
-    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -382,7 +465,7 @@ struct StagedNutrientRow {
     source: String,
     source_id: String,
     nutrient_code: String,
-    amount_per_100g: Decimal,
+    amount_per_100g: Amount,
     raw_payload: Option<serde_json::Value>,
     row_number: Option<i32>,
 }
@@ -405,7 +488,7 @@ struct StagedServingRow {
     source: String,
     source_id: String,
     unit: String,
-    grams_per_unit: Decimal,
+    grams_per_unit: Amount,
     raw_payload: Option<serde_json::Value>,
     row_number: Option<i32>,
 }
@@ -429,9 +512,9 @@ struct ImportRow {
     source: String,
     status: String,
     created_by: Option<Uuid>,
-    created_at: DateTime<Utc>,
-    committed_at: Option<DateTime<Utc>>,
-    failed_at: Option<DateTime<Utc>>,
+    created_at: DbTimestamp,
+    committed_at: Option<DbTimestamp>,
+    failed_at: Option<DbTimestamp>,
 }
 
 fn import_row_to_job(row: ImportRow) -> ImportJob {
@@ -440,9 +523,9 @@ fn import_row_to_job(row: ImportRow) -> ImportJob {
         source: row.source,
         status: row.status.parse().unwrap_or(ImportStatus::Failed),
         created_by: row.created_by,
-        created_at: row.created_at,
-        committed_at: row.committed_at,
-        failed_at: row.failed_at,
+        created_at: row.created_at.into(),
+        committed_at: DbTimestamp::to_option(row.committed_at),
+        failed_at: DbTimestamp::to_option(row.failed_at),
     }
 }
 

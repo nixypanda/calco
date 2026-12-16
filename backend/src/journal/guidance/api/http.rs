@@ -1,3 +1,4 @@
+use crate::shared::amount::Amount;
 use axum::{
     Router,
     extract::{Query, State},
@@ -5,7 +6,6 @@ use axum::{
     routing::get,
 };
 use chrono::NaiveDate;
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -49,9 +49,9 @@ pub struct NutritionDetailsEntryResponse {
     pub code: String,
     pub name: String,
     pub section: NutrientDetailsSectionDto,
-    pub known_amount: Option<Decimal>,
+    pub known_amount: Option<Amount>,
     pub unit: String,
-    pub reference_amount: Option<Decimal>,
+    pub reference_amount: Option<Amount>,
     pub guidance_kind: NutrientGuidanceKindDto,
     pub items_with_data: usize,
     pub coverage: NutrientCoverageDto,

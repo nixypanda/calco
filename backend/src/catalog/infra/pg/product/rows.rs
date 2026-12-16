@@ -1,5 +1,7 @@
-use chrono::{DateTime, NaiveDate, Utc};
-use rust_decimal::Decimal;
+use chrono::NaiveDate;
+
+use crate::db::DbTimestamp;
+use crate::shared::amount::Amount;
 use uuid::Uuid;
 
 use crate::catalog::domain::search_ranking::{
@@ -19,16 +21,21 @@ pub(super) struct ProductRow {
     pub(super) barcode: Option<String>,
     pub(super) name: String,
     pub(super) brand: Option<String>,
-    pub(super) categories: Vec<String>,
-    pub(super) default_quantity: Option<Decimal>,
+    pub(super) default_quantity: Option<Amount>,
     pub(super) default_unit: Option<String>,
-    pub(super) created_at: DateTime<Utc>,
-    pub(super) updated_at: DateTime<Utc>,
+    pub(super) created_at: DbTimestamp,
+    pub(super) updated_at: DbTimestamp,
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct ProductCategoryRow {
+    pub(super) product_id: Uuid,
+    pub(super) category: String,
 }
 
 #[derive(sqlx::FromRow)]
 pub(super) struct ProductNutrientRow {
-    pub(super) amount_per_100g: Decimal,
+    pub(super) amount_per_100g: Amount,
     pub(super) source: Option<String>,
     pub(super) confidence: Option<String>,
     pub(super) code: String,
@@ -38,7 +45,7 @@ pub(super) struct ProductNutrientRow {
 #[derive(sqlx::FromRow)]
 pub(super) struct ProductNutrientWithProductRow {
     pub(super) product_id: Uuid,
-    pub(super) amount_per_100g: Decimal,
+    pub(super) amount_per_100g: Amount,
     pub(super) source: Option<String>,
     pub(super) confidence: Option<String>,
     pub(super) code: String,
@@ -48,7 +55,7 @@ pub(super) struct ProductNutrientWithProductRow {
 #[derive(sqlx::FromRow)]
 pub(super) struct SearchNutrientRow {
     pub(super) product_id: Uuid,
-    pub(super) amount_per_100g: Decimal,
+    pub(super) amount_per_100g: Amount,
     pub(super) source: Option<String>,
     pub(super) confidence: Option<String>,
     pub(super) code: String,
@@ -58,14 +65,14 @@ pub(super) struct SearchNutrientRow {
 #[derive(sqlx::FromRow)]
 pub(super) struct ProductServingRow {
     pub(super) unit: String,
-    pub(super) grams_per_unit: Decimal,
+    pub(super) grams_per_unit: Amount,
 }
 
 #[derive(sqlx::FromRow)]
 pub(super) struct ProductServingWithProductRow {
     pub(super) product_id: Uuid,
     pub(super) unit: String,
-    pub(super) grams_per_unit: Decimal,
+    pub(super) grams_per_unit: Amount,
 }
 
 #[derive(sqlx::FromRow)]
@@ -78,13 +85,12 @@ pub(super) struct ProductSearchCandidateRow {
 
 #[derive(sqlx::FromRow)]
 pub(super) struct HistorySearchCandidateRow {
-    id: Uuid,
-    name: String,
-    brand: Option<String>,
-    barcode: Option<String>,
-    categories: Vec<String>,
-    last_log_date: NaiveDate,
-    last_logged_at: DateTime<Utc>,
+    pub(super) id: Uuid,
+    pub(super) name: String,
+    pub(super) brand: Option<String>,
+    pub(super) barcode: Option<String>,
+    pub(super) last_log_date: NaiveDate,
+    pub(super) last_logged_at: DbTimestamp,
 }
 
 #[derive(sqlx::FromRow)]
@@ -114,13 +120,13 @@ pub(super) fn product_search_fields_from_row(
 
 pub(super) fn history_search_candidate_from_row(
     row: HistorySearchCandidateRow,
+    stored_categories: Vec<String>,
 ) -> Option<HistorySearchCandidate> {
     let HistorySearchCandidateRow {
         id,
         name,
         brand,
         barcode,
-        categories,
         last_log_date,
         last_logged_at,
     } = row;
@@ -131,7 +137,7 @@ pub(super) fn history_search_candidate_from_row(
         barcode,
     })?;
     let product_id = fields.id().0;
-    let categories: Vec<Category> = categories
+    let categories: Vec<Category> = stored_categories
         .into_iter()
         .filter_map(|value| match Category::new(&value) {
             Some(category) => Some(category),
@@ -149,12 +155,35 @@ pub(super) fn history_search_candidate_from_row(
     Some(HistorySearchCandidate::new(
         fields,
         categories,
-        SearchRecency::new(last_log_date, last_logged_at),
+        SearchRecency::new(last_log_date, last_logged_at.into()),
     ))
+}
+
+/// Convert stored child-table category strings to domain categories.
+///
+/// Exact stored values are preserved (only blank-after-trim entries are
+/// skipped with a warning), matching the pre-switch product-row decode.
+/// Callers load rows ordered by category, so the result is sorted.
+pub(super) fn stored_categories_to_domain(product_id: Uuid, stored: Vec<String>) -> Vec<Category> {
+    stored
+        .into_iter()
+        .filter_map(|value| {
+            if value.trim().is_empty() {
+                tracing::warn!(
+                    product_id = %product_id,
+                    "skipping blank stored category on product"
+                );
+                None
+            } else {
+                Some(Category(value))
+            }
+        })
+        .collect()
 }
 
 pub(super) fn product_row_to_product(
     row: ProductRow,
+    categories: Vec<Category>,
     nutrients: Vec<ProductNutrient>,
     servings: Vec<ProductServing>,
 ) -> Result<Product, CatalogError> {
@@ -203,12 +232,12 @@ pub(super) fn product_row_to_product(
             .map_err(CatalogError::Internal)?,
         name: ProductName::new(&row.name)?,
         brand: row.brand.map(Brand),
-        categories: row.categories.into_iter().map(Category).collect(),
+        categories,
         default_quantity: row.default_quantity,
         default_unit: row.default_unit.map(UnitCode),
         nutrients,
         servings,
-        created_at: row.created_at,
-        updated_at: row.updated_at,
+        created_at: row.created_at.into(),
+        updated_at: row.updated_at.into(),
     })
 }

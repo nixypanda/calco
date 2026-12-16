@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 3c6863bbbc787054757acf02de747991130ee290ed0f503713d12d22fcb3b255 # shrinks to grams = Amount(6.0), multiplier = 3, nutrients = [(NutrientCode("NUTRIENT_0000"), AmountPer100g(Amount(1e-6)), UnitCode("kcal"))]

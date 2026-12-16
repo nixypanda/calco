@@ -126,7 +126,7 @@ public struct MealShow {
                 return String(localized: "meals.error.amountRequired")
             }
             guard MealQuantityRules.normalizedPositiveDecimal(trimmedAmount) != nil,
-                  !hasMoreThanTwoFractionDigits(trimmedAmount)
+                  !hasMoreThanSixFractionDigits(trimmedAmount)
             else {
                 return String(localized: "meals.error.amountInvalid")
             }
@@ -642,7 +642,7 @@ public struct MealShow {
     }
 
     private static func setPortion(_ state: inout State, _ portion: NutritionQuantity) {
-        state.portionAmount = normalizedLogAmountText(portion.amount)
+        state.portionAmount = portion.amount
         state.portionUnit = portion.unit
     }
 
@@ -1057,6 +1057,7 @@ struct MealLog: View {
                     mealSlot: mealSlotBinding,
                     notes: notesBinding,
                     focusedField: $focusedField,
+                    amountFocused: focusedField == .amount,
                     validationMessage: store.amountValidationMessage,
                     isSubmitting: store.isLogging,
                 )
@@ -1213,7 +1214,7 @@ struct MealLog: View {
         color: Color? = nil,
     ) -> (label: String, value: String, color: Color?) {
         let nutrient = nutrients.first { $0.code.caseInsensitiveCompare(code) == .orderedSame }
-        let value = nutrient.map { "\($0.amount) \($0.unit)" } ?? "—"
+        let value = nutrient.map { "\(DisplayNumberFormat.decimal($0.amount)) \($0.unit)" } ?? "—"
         return (label: label, value: value, color: color)
     }
 

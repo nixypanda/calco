@@ -7673,6 +7673,139 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(savedRow.date, created.date, "The PUT changed the captured date.")
     }
 
+    func testDiaryEditorSixDecimalAmountDisplaysTwoDpUntilFocusedAndPreservesOnNotesSave() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn(), "The QA-gated native diary did not load.")
+        let seed = try fixtureState()
+        XCTAssertEqual(seed.logCount, 8, "Unexpected fixture log baseline.")
+
+        let created = try logRecentHistoricalBreakfastApple(baseline: seed)
+        XCTAssertTrue(created.id.contains("new-log-"),
+                      "The recent portion-sheet path did not create a fresh row.")
+
+        guard scrollToElement(
+            "diary.log.\(created.id)",
+            marker: Identifier.calories,
+            direction: .upward,
+        ) != nil else {
+            XCTFail("The fresh recent portion-sheet row is not visible on the diary.")
+            return
+        }
+        app.descendants(matching: .any)["diary.log.\(created.id)"].tap()
+
+        let amount = app.descendants(matching: .textField)["diary.editor.amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long),
+                      "The legacy editor amount field did not open.")
+        XCTAssertTrue(replaceAmount(with: "33.333333"),
+                      "Could not set the editor amount to a six-decimal value.")
+        XCTAssertEqual(amount.value as? String, "33.333333",
+                       "Focused editing must show the raw six-decimal amount.")
+
+        let keyboardDone = app.buttons["diary.editor.keyboardDone"]
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: Timeout.normal),
+                      "The log editor keyboard Done control is missing.")
+        keyboardDone.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            amount.value as? String == "33.33"
+        }, "Unfocused amount must display two decimals, got \(String(describing: amount.value)).")
+
+        amount.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: Timeout.normal),
+                      "Refocusing the amount field did not present the keyboard.")
+        // SwiftUI does not re-pull binding values into a field that is
+        // already editing, so refocus alone may keep showing the formatted
+        // text; the raw state must still survive blur + save untouched
+        // (asserted via the PUT below).
+
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: Timeout.normal))
+        keyboardDone.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            amount.value as? String == "33.33"
+        }, "Blurring without editing must return to two-decimal display.")
+
+        let notes = try revealFanoutControl("diary.editor.notes", marker: "diary.editor.amount")
+        notes.tap()
+        notes.typeText("Precision check")
+        try tapFanoutButton("diary.editor.save")
+        XCTAssertTrue(waitForFixtureState {
+            $0.logPutAttempts == 1
+                && $0.logs.first(where: { $0.id == created.id })?.amount == "33.333333"
+        }, "The notes-only save must persist the raw six-decimal amount.")
+
+        let row = app.descendants(matching: .any)["diary.log.\(created.id)"]
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            row.exists && row.label.contains("33.33 g") && !row.label.contains("33.333333")
+        }, "The saved diary row must display the quantity at two decimals: \(row.label)")
+
+        guard scrollToElement(
+            "diary.log.\(created.id)",
+            marker: Identifier.calories,
+            direction: .upward,
+        ) != nil else {
+            XCTFail("The saved row is not visible after save.")
+            return
+        }
+        row.tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long),
+                      "Reopening the saved row did not open the editor.")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            amount.value as? String == "33.33"
+        }, "A reopened six-decimal amount must load unfocused at two decimals.")
+        amount.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: Timeout.normal),
+                      "Refocusing the reopened amount field did not present the keyboard.")
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: Timeout.normal))
+        keyboardDone.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            amount.value as? String == "33.33"
+        }, "Blur after reopen must return to two-decimal display.")
+
+        let reopenedNotes = try revealFanoutControl(
+            "diary.editor.notes", marker: "diary.editor.amount",
+        )
+        reopenedNotes.tap()
+        reopenedNotes.typeText(" 2")
+        try tapFanoutButton("diary.editor.save")
+        XCTAssertTrue(waitForFixtureState {
+            $0.logPutAttempts == 2
+                && $0.logs.first(where: { $0.id == created.id })?.amount == "33.333333"
+        }, "Saving the reopened row must still persist the raw amount.")
+
+        // A genuine focused edit that lands exactly on the 2dp form must
+        // store: retype 33.333 while focused, then backspace once to
+        // 33.33 and save — the PUT must carry 33.33, not the old 33.333.
+        guard scrollToElement(
+            "diary.log.\(created.id)",
+            marker: Identifier.calories,
+            direction: .upward,
+        ) != nil else {
+            XCTFail("The saved row is not visible for the backspace phase.")
+            return
+        }
+        app.descendants(matching: .any)["diary.log.\(created.id)"].tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.long),
+                      "Reopening for the backspace phase did not open the editor.")
+        XCTAssertTrue(replaceAmount(with: "33.333"),
+                      "Could not retype the amount as 33.333.")
+        XCTAssertEqual(amount.value as? String, "33.333",
+                       "Focused retyping must show 33.333 before backspace.")
+        amount.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(amount.value as? String, "33.33",
+                       "Backspace must leave 33.33 while focused.")
+        XCTAssertTrue(keyboardDone.waitForExistence(timeout: Timeout.normal))
+        keyboardDone.tap()
+        let thirdNotes = try revealFanoutControl(
+            "diary.editor.notes", marker: "diary.editor.amount",
+        )
+        thirdNotes.tap()
+        thirdNotes.typeText(" 3")
+        try tapFanoutButton("diary.editor.save")
+        XCTAssertTrue(waitForFixtureState {
+            $0.logPutAttempts == 3
+                && $0.logs.first(where: { $0.id == created.id })?.amount == "33.33"
+        }, "Backspacing to the 2dp form while focused must persist 33.33.")
+    }
+
     func testMealsSheetDirtyDiscardLeavesCloseEnabled() throws {
         _ = try prepareHistoricalFanout()
         try openHistoricalFanoutSearch()
@@ -8077,5 +8210,78 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         // No Save was performed: confirm the probe left the fixture untouched.
         XCTAssertEqual(try fixtureState().canonical, baseline.canonical,
                        "The focused clear probe persisted a write without Save.")
+    }
+
+    func testMealsEditorSixDecimalComponentDisplaysTwoDpUntilFocused() throws {
+        try resetFixture()
+        let baseline = try fixtureState()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
+        selectLibrarySegment(1)
+        XCTAssertTrue(app.descendants(matching: .any)["meals.list"]
+            .waitForExistence(timeout: Timeout.long), "The Meals list did not load.")
+        try tapFanoutButton("meals.list.row.qa-meal-1")
+        try tapFanoutButton("meals.detail.edit")
+        let name = app.textFields["meals.editor.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long), "The edit editor did not open.")
+
+        let quantityQuery = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@",
+                        "meals.editor.component.", ".quantity"),
+        )
+        let quantities = quantityQuery.allElementsBoundByIndex.filter {
+            $0.exists && $0.isHittable
+        }
+        XCTAssertEqual(quantities.count, 1, "Expected one numeric quantity field; "
+            + "found \(quantities.count). \(app.debugDescription)")
+        let quantity = try XCTUnwrap(quantities.first)
+        XCTAssertTrue(replaceFieldText(quantity, with: "33.333333"),
+                      "Could not set a six-decimal component quantity.")
+        XCTAssertEqual(quantity.value as? String, "33.333333",
+                       "Focused component editing must show the raw amount.")
+
+        XCTAssertTrue(
+            revealFieldAboveKeyboard(name, scrollAnchor: quantity),
+            "Could not scroll back to the name field.",
+        )
+        name.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            quantity.value as? String == "33.33"
+        }, "Unfocused component quantity must display two decimals, "
+            + "got \(String(describing: quantity.value)).")
+
+        XCTAssertTrue(revealFieldAboveKeyboard(quantity), "Could not reveal the quantity field.")
+        quantity.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: Timeout.normal),
+                      "Refocusing the component quantity did not present the keyboard.")
+        // As in the diary editor, SwiftUI may keep showing the formatted
+        // text while editing after refocus (accepted platform semantics:
+        // the field does not re-pull binding text mid-edit); the raw
+        // state must still survive blur + save, asserted via the PUT below.
+
+        XCTAssertTrue(
+            revealFieldAboveKeyboard(name, scrollAnchor: quantity),
+            "Could not scroll back to the name field again.",
+        )
+        name.tap()
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
+            quantity.value as? String == "33.33"
+        }, "Blurring without editing must return to two-decimal display.")
+
+        try dismissMealsKeyboard()
+        try tapFanoutButton("meals.editor.save")
+        XCTAssertTrue(app.descendants(matching: .any)["meals.detail"]
+            .waitForExistence(timeout: Timeout.long), "Meal save did not return to the detail.")
+        XCTAssertEqual(
+            try XCTUnwrap(fixtureState().mealUpdateCount),
+            (baseline.mealUpdateCount ?? 0) + 1,
+            "Saving the edited meal must issue exactly one PUT.",
+        )
+        let savedMeal = try XCTUnwrap(savedFixtureMeals().first { $0.id == "qa-meal-1" })
+        XCTAssertEqual(
+            savedMeal.components.first?.quantity,
+            .init(amount: "33.333333", unit: "g"),
+            "The saved meal component must persist the raw six-decimal amount.",
+        )
     }
 }

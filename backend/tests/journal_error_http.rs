@@ -5,6 +5,7 @@
 //! router as `404 missing_components`, not a generic `500 internal`. A meal id
 //! that does not exist is a plain missing resource and must keep its distinct
 //! `404 not_found` semantics.
+use calco_backend::db::DbPool;
 
 mod common;
 
@@ -15,7 +16,6 @@ use axum::{
 };
 use common::*;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 async fn assert_not_found_error(router: &Router, request: Request<Body>, expected_code: &str) {
@@ -57,7 +57,7 @@ async fn seed_product(router: &Router, user: &str) -> String {
 }
 
 #[sqlx::test]
-async fn create_meal_with_unresolvable_product_returns_404_missing_components(pool: PgPool) {
+async fn create_meal_with_unresolvable_product_returns_404_missing_components(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 
@@ -76,7 +76,7 @@ async fn create_meal_with_unresolvable_product_returns_404_missing_components(po
 }
 
 #[sqlx::test]
-async fn update_meal_with_unresolvable_product_returns_404_missing_components(pool: PgPool) {
+async fn update_meal_with_unresolvable_product_returns_404_missing_components(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 
@@ -166,7 +166,7 @@ async fn create_meal_with_total(
 }
 
 #[sqlx::test]
-async fn meal_list_keeps_healthy_and_degraded_entries_without_partial_totals(pool: PgPool) {
+async fn meal_list_keeps_healthy_and_degraded_entries_without_partial_totals(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 
@@ -251,7 +251,7 @@ async fn meal_list_keeps_healthy_and_degraded_entries_without_partial_totals(poo
 }
 
 #[sqlx::test]
-async fn degraded_saved_meal_nutrients_returns_404_missing_components(pool: PgPool) {
+async fn degraded_saved_meal_nutrients_returns_404_missing_components(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let meal_id = seed_degraded_meal(&router, &user).await;
@@ -269,7 +269,7 @@ async fn degraded_saved_meal_nutrients_returns_404_missing_components(pool: PgPo
 /// The app reads saved recipes through `GET /api/meals/{id}` as well, so the
 /// same degraded state must be a structured 404 there too.
 #[sqlx::test]
-async fn degraded_saved_meal_detail_returns_404_missing_components(pool: PgPool) {
+async fn degraded_saved_meal_detail_returns_404_missing_components(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let meal_id = seed_degraded_meal(&router, &user).await;
@@ -280,7 +280,7 @@ async fn degraded_saved_meal_detail_returns_404_missing_components(pool: PgPool)
 }
 
 #[sqlx::test]
-async fn degraded_saved_meal_can_be_repaired(pool: PgPool) {
+async fn degraded_saved_meal_can_be_repaired(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let meal_id = seed_degraded_meal(&router, &user).await;
@@ -307,7 +307,7 @@ async fn degraded_saved_meal_can_be_repaired(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn degraded_saved_meal_can_be_deleted(pool: PgPool) {
+async fn degraded_saved_meal_can_be_deleted(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let meal_id = seed_degraded_meal(&router, &user).await;
@@ -318,7 +318,7 @@ async fn degraded_saved_meal_can_be_deleted(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn missing_meal_keeps_plain_404_not_found_semantics(pool: PgPool) {
+async fn missing_meal_keeps_plain_404_not_found_semantics(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let missing_id = Uuid::new_v4();

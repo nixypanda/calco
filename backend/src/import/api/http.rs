@@ -1,3 +1,4 @@
+use crate::shared::amount::Amount;
 use axum::{
     Router,
     extract::{Path, State},
@@ -5,7 +6,6 @@ use axum::{
     response::{IntoResponse, Json},
     routing::{get, post},
 };
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -137,7 +137,7 @@ struct ImportNutrientRowDto {
     source: String,
     source_id: String,
     nutrient_code: String,
-    amount_per_100g: Decimal,
+    amount_per_100g: Amount,
 }
 
 async fn stage_nutrients_handler(
@@ -167,7 +167,7 @@ struct ImportServingRowDto {
     source: String,
     source_id: String,
     unit: String,
-    grams_per_unit: Decimal,
+    grams_per_unit: Amount,
 }
 
 async fn stage_servings_handler(

@@ -1,11 +1,10 @@
+use crate::db::{DbPool, DbTimestamp, QB};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use sea_query::{
-    Condition, Expr, ExprTrait, Iden, InsertStatement, Order, PostgresQueryBuilder, Query,
-    SelectStatement, UpdateStatement,
+    Condition, Expr, ExprTrait, Iden, InsertStatement, Order, Query, SelectStatement,
+    UpdateStatement,
 };
 use sea_query_sqlx::SqlxBinder;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::auth::domain::*;
@@ -28,11 +27,11 @@ enum ApiKeys {
 
 #[derive(Clone)]
 pub struct PgApiKeyRepo {
-    pool: PgPool,
+    pool: DbPool,
 }
 
 impl PgApiKeyRepo {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
 }
@@ -65,10 +64,10 @@ fn api_key_create_statement(key: &ApiKey) -> InsertStatement {
             key.token_hash.0.as_str().into(),
             key.token_hint.as_str().into(),
             key.scope.as_str().into(),
-            key.created_at.into(),
-            key.last_used_at.into(),
-            key.expires_at.into(),
-            key.revoked_at.into(),
+            DbTimestamp::from_datetime(key.created_at).into(),
+            DbTimestamp::from_option(key.last_used_at).into(),
+            DbTimestamp::from_option(key.expires_at).into(),
+            DbTimestamp::from_option(key.revoked_at).into(),
         ])
         .to_owned()
 }
@@ -123,17 +122,29 @@ fn api_key_update_statement(key: &ApiKey) -> UpdateStatement {
             (ApiKeys::TokenHash, key.token_hash.0.as_str().into()),
             (ApiKeys::TokenHint, key.token_hint.as_str().into()),
             (ApiKeys::Scope, key.scope.as_str().into()),
-            (ApiKeys::CreatedAt, key.created_at.into()),
-            (ApiKeys::LastUsedAt, key.last_used_at.into()),
-            (ApiKeys::ExpiresAt, key.expires_at.into()),
-            (ApiKeys::RevokedAt, key.revoked_at.into()),
+            (
+                ApiKeys::CreatedAt,
+                DbTimestamp::from_datetime(key.created_at).into(),
+            ),
+            (
+                ApiKeys::LastUsedAt,
+                DbTimestamp::from_option(key.last_used_at).into(),
+            ),
+            (
+                ApiKeys::ExpiresAt,
+                DbTimestamp::from_option(key.expires_at).into(),
+            ),
+            (
+                ApiKeys::RevokedAt,
+                DbTimestamp::from_option(key.revoked_at).into(),
+            ),
         ])
         .and_where(Expr::col(ApiKeys::Id).eq(key.id.0))
         .and_where(Expr::col(ApiKeys::IdentityId).eq(key.identity_id.0))
         .and_where(
             Condition::any()
                 .add(Expr::col(ApiKeys::RevokedAt).is_null())
-                .add(Expr::val(key.revoked_at).is_not_null())
+                .add(Expr::val(DbTimestamp::from_option(key.revoked_at)).is_not_null())
                 .into(),
         )
         .to_owned()
@@ -142,7 +153,7 @@ fn api_key_update_statement(key: &ApiKey) -> UpdateStatement {
 #[async_trait]
 impl ApiKeyRepo for PgApiKeyRepo {
     async fn create(&self, key: &ApiKey) -> Result<(), AuthError> {
-        let (sql, values) = api_key_create_statement(key).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = api_key_create_statement(key).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&self.pool)
             .await?;
@@ -151,8 +162,7 @@ impl ApiKeyRepo for PgApiKeyRepo {
     }
 
     async fn find_by_token_hash(&self, token_hash: &str) -> Result<Option<ApiKey>, AuthError> {
-        let (sql, values) =
-            api_key_find_by_token_hash_statement(token_hash).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = api_key_find_by_token_hash_statement(token_hash).build_sqlx(QB);
         let row = sqlx::query_as_with::<_, ApiKeyRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .fetch_optional(&self.pool)
             .await?;
@@ -161,7 +171,7 @@ impl ApiKeyRepo for PgApiKeyRepo {
     }
 
     async fn find_by_id(&self, id: ApiKeyId) -> Result<Option<ApiKey>, AuthError> {
-        let (sql, values) = api_key_find_by_id_statement(id).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = api_key_find_by_id_statement(id).build_sqlx(QB);
         let row = sqlx::query_as_with::<_, ApiKeyRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .fetch_optional(&self.pool)
             .await?;
@@ -174,8 +184,8 @@ impl ApiKeyRepo for PgApiKeyRepo {
         id: ApiKeyId,
         identity_id: IdentityId,
     ) -> Result<Option<ApiKey>, AuthError> {
-        let (sql, values) = api_key_find_by_id_and_identity_id_statement(id, identity_id)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) =
+            api_key_find_by_id_and_identity_id_statement(id, identity_id).build_sqlx(QB);
         let row = sqlx::query_as_with::<_, ApiKeyRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .fetch_optional(&self.pool)
             .await?;
@@ -184,8 +194,7 @@ impl ApiKeyRepo for PgApiKeyRepo {
     }
 
     async fn list_by_identity_id(&self, id: IdentityId) -> Result<Vec<ApiKey>, AuthError> {
-        let (sql, values) =
-            api_key_list_by_identity_id_statement(id).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = api_key_list_by_identity_id_statement(id).build_sqlx(QB);
         let rows =
             sqlx::query_as_with::<_, ApiKeyRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&self.pool)
@@ -195,7 +204,7 @@ impl ApiKeyRepo for PgApiKeyRepo {
     }
 
     async fn update(&self, key: &ApiKey) -> Result<(), AuthError> {
-        let (sql, values) = api_key_update_statement(key).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = api_key_update_statement(key).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&self.pool)
             .await?;
@@ -213,10 +222,10 @@ struct ApiKeyRow {
     token_hash: String,
     token_hint: String,
     scope: String,
-    created_at: DateTime<Utc>,
-    last_used_at: Option<DateTime<Utc>>,
-    expires_at: Option<DateTime<Utc>>,
-    revoked_at: Option<DateTime<Utc>>,
+    created_at: DbTimestamp,
+    last_used_at: Option<DbTimestamp>,
+    expires_at: Option<DbTimestamp>,
+    revoked_at: Option<DbTimestamp>,
 }
 
 fn api_key_row_to_api_key(row: ApiKeyRow) -> Result<ApiKey, AuthError> {
@@ -228,21 +237,23 @@ fn api_key_row_to_api_key(row: ApiKeyRow) -> Result<ApiKey, AuthError> {
         token_hash: ApiKeyTokenHash(row.token_hash),
         token_hint: row.token_hint,
         scope: row.scope.parse()?,
-        created_at: row.created_at,
-        last_used_at: row.last_used_at,
-        expires_at: row.expires_at,
-        revoked_at: row.revoked_at,
+        created_at: row.created_at.into(),
+        last_used_at: DbTimestamp::to_option(row.last_used_at),
+        expires_at: DbTimestamp::to_option(row.expires_at),
+        revoked_at: DbTimestamp::to_option(row.revoked_at),
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use chrono::{DateTime, Utc};
+
     use super::*;
     use crate::auth::infra::pg::{PgIdentityRepo, PgUserProfileRepo};
 
     #[sqlx::test]
-    async fn stale_record_used_does_not_unrevoke_an_api_key(pool: PgPool) {
-        // Microsecond-aligned so the Postgres timestamptz round trip is exact.
+    async fn stale_record_used_does_not_unrevoke_an_api_key(pool: DbPool) {
+        // Microsecond-aligned so the timestamptz round trip is exact.
         let now = DateTime::from_timestamp(1_780_000_000, 0).unwrap();
         let identity = Identity::new_user(
             Username::new("api-key-race").unwrap(),
@@ -301,5 +312,65 @@ mod tests {
         let stored = repo.find_by_id(key.id).await.unwrap().unwrap();
         assert_eq!(stored.revoked_at, Some(revoked_at));
         assert_eq!(stored.last_used_at, Some(now));
+    }
+
+    fn sentinel(secs: i64, nanos: u32) -> DateTime<Utc> {
+        DateTime::from_timestamp(secs, nanos).expect("valid fixture time")
+    }
+
+    #[sqlx::test]
+    async fn create_and_update_persist_supplied_timestamps_exactly(pool: DbPool) {
+        let identity = Identity::new_user(
+            Username::new("api-key-sentinel").unwrap(),
+            PasswordHash("hash".into()),
+            sentinel(1_700_000_000, 111_000_000),
+        );
+        PgIdentityRepo::new(pool.clone())
+            .create(&identity)
+            .await
+            .unwrap();
+        PgUserProfileRepo::new(pool.clone())
+            .create(&UserProfile::new(
+                identity.id,
+                "API Key Sentinel",
+                sentinel(1_700_000_000, 222_000_000),
+            ))
+            .await
+            .unwrap();
+
+        let created_at = sentinel(1_700_000_100, 123_456_000);
+        let last_used_at = sentinel(1_700_000_200, 234_567_000);
+        let expires_at = sentinel(1_800_000_000, 345_678_000);
+        let (_, mut key) = create_api_key(
+            &identity,
+            ApiKeyName::new("Sentinel").unwrap(),
+            ApiKeyScope::Read,
+            Some(expires_at),
+            created_at,
+        )
+        .unwrap();
+        key.last_used_at = Some(last_used_at);
+
+        let repo = PgApiKeyRepo::new(pool);
+        repo.create(&key).await.unwrap();
+        let found = repo.find_by_id(key.id).await.unwrap().unwrap();
+        assert_eq!(found.created_at, created_at);
+        assert_eq!(found.last_used_at, Some(last_used_at));
+        assert_eq!(found.expires_at, Some(expires_at));
+        assert_eq!(found.revoked_at, None);
+
+        let used_at = sentinel(1_700_000_300, 456_789_000);
+        repo.update(&found.record_used(used_at)).await.unwrap();
+        let found = repo.find_by_id(key.id).await.unwrap().unwrap();
+        assert_eq!(found.created_at, created_at);
+        assert_eq!(found.last_used_at, Some(used_at));
+        assert_eq!(found.expires_at, Some(expires_at));
+
+        let revoked_at = sentinel(1_700_000_400, 567_890_000);
+        repo.update(&found.revoke(revoked_at)).await.unwrap();
+        let found = repo.find_by_id(key.id).await.unwrap().unwrap();
+        assert_eq!(found.revoked_at, Some(revoked_at));
+        assert_eq!(found.created_at, created_at);
+        assert_eq!(found.last_used_at, Some(used_at));
     }
 }

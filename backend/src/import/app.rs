@@ -1,3 +1,4 @@
+use crate::shared::amount::Amount;
 use std::collections::BTreeMap;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -41,7 +42,7 @@ fn validate_staged_serving(serving: &StagedImportServing) -> Result<(), String> 
     if serving.unit.trim().is_empty() {
         return Err("unit is required".into());
     }
-    if serving.grams_per_unit <= rust_decimal::Decimal::ZERO {
+    if serving.grams_per_unit <= Amount::ZERO {
         return Err("grams_per_unit must be positive".into());
     }
     Ok(())
@@ -584,7 +585,7 @@ mod tests {
                     source: String::new(),
                     source_id: String::new(),
                     nutrient_code: String::new(),
-                    amount_per_100g: rust_decimal::Decimal::ZERO,
+                    amount_per_100g: Amount::ZERO,
                     raw_payload: None,
                     row_number: Some(1),
                 }],
@@ -650,7 +651,7 @@ mod tests {
                         source: "OFF".into(),
                         source_id: "food-1".into(),
                         nutrient_code: "ENERGY_KCAL".into(),
-                        amount_per_100g: rust_decimal::Decimal::new(100, 0),
+                        amount_per_100g: Amount::from_scaled(100, 0),
                         raw_payload: None,
                         row_number: Some(1),
                     },
@@ -658,7 +659,7 @@ mod tests {
                         source: "OFF".into(),
                         source_id: "food-1".into(),
                         nutrient_code: "UNKNOWN".into(),
-                        amount_per_100g: rust_decimal::Decimal::ONE,
+                        amount_per_100g: Amount::ONE,
                         raw_payload: Some(serde_json::json!({ "code": "UNKNOWN" })),
                         row_number: Some(2),
                     },
@@ -673,7 +674,7 @@ mod tests {
                     source: "OFF".into(),
                     source_id: "food-1".into(),
                     unit: "piece".into(),
-                    grams_per_unit: rust_decimal::Decimal::new(25, 0),
+                    grams_per_unit: Amount::from_scaled(25, 0),
                     raw_payload: None,
                     row_number: Some(1),
                 }],
@@ -775,7 +776,7 @@ mod tests {
                     source: "USDA".into(),
                     source_id: "food-1".into(),
                     nutrient_code: "ENERGY_KCAL".into(),
-                    amount_per_100g: rust_decimal::Decimal::ONE,
+                    amount_per_100g: Amount::ONE,
                     raw_payload: None,
                     row_number: Some(1),
                 }],
@@ -791,7 +792,7 @@ mod tests {
                     source: "USDA".into(),
                     source_id: "food-1".into(),
                     unit: "cup".into(),
-                    grams_per_unit: rust_decimal::Decimal::ONE,
+                    grams_per_unit: Amount::ONE,
                     raw_payload: None,
                     row_number: Some(1),
                 }],
@@ -859,7 +860,7 @@ mod tests {
                 source: "OFF".into(),
                 source_id: "missing".into(),
                 nutrient_code: "ENERGY_KCAL".into(),
-                amount_per_100g: rust_decimal::Decimal::ONE,
+                amount_per_100g: Amount::ONE,
                 raw_payload: None,
                 row_number: Some(2),
             }],
@@ -867,7 +868,7 @@ mod tests {
                 source: "OFF".into(),
                 source_id: "missing".into(),
                 unit: "cup".into(),
-                grams_per_unit: rust_decimal::Decimal::ONE,
+                grams_per_unit: Amount::ONE,
                 raw_payload: None,
                 row_number: Some(3),
             }],

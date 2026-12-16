@@ -1,6 +1,6 @@
 use axum::http::{StatusCode, header};
+use calco_backend::db::DbPool;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::common::mcp::*;
@@ -66,7 +66,7 @@ fn auth_body(bytes: &[u8]) -> Value {
 }
 
 #[sqlx::test]
-async fn stateless_transport_answers_initialize_ping_and_notifications(pool: PgPool) {
+async fn stateless_transport_answers_initialize_ping_and_notifications(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let key = create_mcp_api_key(&router, &user, "MCP transport", Some("read")).await;
@@ -113,7 +113,7 @@ async fn stateless_transport_answers_initialize_ping_and_notifications(pool: PgP
 }
 
 #[sqlx::test]
-async fn tools_list_and_write_access_follow_the_key_scope(pool: PgPool) {
+async fn tools_list_and_write_access_follow_the_key_scope(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let profile = profile_id(&router, &user).await;
@@ -184,7 +184,7 @@ async fn tools_list_and_write_access_follow_the_key_scope(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn bearer_api_key_is_required_and_tracked(pool: PgPool) {
+async fn bearer_api_key_is_required_and_tracked(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let key = create_mcp_api_key(&router, &user, "MCP auth", Some("read")).await;
@@ -223,7 +223,7 @@ async fn bearer_api_key_is_required_and_tracked(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn host_origin_and_cors_are_enforced(pool: PgPool) {
+async fn host_origin_and_cors_are_enforced(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let key = create_mcp_api_key(&router, &user, "MCP host", Some("read")).await;
@@ -302,7 +302,7 @@ async fn host_origin_and_cors_are_enforced(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn transport_rejects_bad_headers_and_oversized_bodies(pool: PgPool) {
+async fn transport_rejects_bad_headers_and_oversized_bodies(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let key = create_mcp_api_key(&router, &user, "MCP limits", Some("read")).await;
@@ -338,7 +338,7 @@ async fn transport_rejects_bad_headers_and_oversized_bodies(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn protocol_and_tool_failures_use_their_own_envelopes(pool: PgPool) {
+async fn protocol_and_tool_failures_use_their_own_envelopes(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let product = seed_product(&router, &user, "MCP Error Food", 120).await;

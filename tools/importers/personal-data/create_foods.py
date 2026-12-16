@@ -7,6 +7,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import sys
 import time
@@ -94,7 +95,7 @@ def _normalize_serving(serving: dict[str, Any]) -> dict[str, Any] | None:
         grams_per_unit = float(grams_per_unit)
     except (TypeError, ValueError):
         return None
-    if grams_per_unit <= 0:
+    if not math.isfinite(grams_per_unit) or grams_per_unit <= 0:
         return None
     return {"unit": unit, "grams_per_unit": grams_per_unit}
 

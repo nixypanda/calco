@@ -2,13 +2,13 @@
 
 use std::time::Instant;
 
+use crate::shared::amount::Amount;
 use axum::extract::multipart::{Field, MultipartRejection};
 use axum::extract::{DefaultBodyLimit, Multipart, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -83,9 +83,9 @@ struct AssistantDraftResponse {
 
 #[derive(Serialize)]
 struct SuggestedLogResponse {
-    amount: Decimal,
+    amount: Amount,
     unit: String,
-    total_weight_grams: Decimal,
+    total_weight_grams: Amount,
 }
 
 impl From<SuggestedLog> for SuggestedLogResponse {
@@ -103,7 +103,7 @@ struct FoodDraftResponse {
     name: String,
     brand: Option<String>,
     categories: Vec<String>,
-    default_quantity: Option<Decimal>,
+    default_quantity: Option<Amount>,
     default_unit: Option<String>,
     nutrients: Vec<DraftNutrientResponse>,
     servings: Vec<DraftServingResponse>,
@@ -112,13 +112,13 @@ struct FoodDraftResponse {
 #[derive(Serialize)]
 struct DraftNutrientResponse {
     code: String,
-    amount_per_100g: Decimal,
+    amount_per_100g: Amount,
 }
 
 #[derive(Serialize)]
 struct DraftServingResponse {
     unit: String,
-    grams_per_unit: Decimal,
+    grams_per_unit: Amount,
 }
 
 impl From<FoodDraft> for FoodDraftResponse {
@@ -673,15 +673,15 @@ mod tests {
     fn response_contract_maps_the_validated_draft_to_http_fields() {
         let draft = FoodDraftBuilder::new("Dal")
             .categories(["lentils"])
-            .default_quantity(rust_decimal::Decimal::ONE, "bowl")
+            .default_quantity(Amount::ONE, "bowl")
             .nutrients([crate::assistant::domain::DraftNutrient::new(
                 "ENERGY_KCAL".into(),
-                rust_decimal::Decimal::new(172_125, 3),
+                Amount::from_scaled(172_125, 3),
             )
             .unwrap()])
             .servings([crate::assistant::domain::DraftServing::new(
                 "bowl".into(),
-                rust_decimal::Decimal::new(35_050, 2),
+                Amount::from_scaled(35_050, 2),
             )
             .unwrap()])
             .build()
@@ -708,7 +708,7 @@ mod tests {
                     }],
                     "servings": [{
                         "unit": "bowl",
-                        "grams_per_unit": "350.50"
+                        "grams_per_unit": "350.5"
                     }]
                 },
                 "warnings": []

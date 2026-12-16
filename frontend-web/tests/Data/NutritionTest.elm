@@ -4,13 +4,33 @@ import Data.Nutrition as Nutrition exposing (Macro(..), NutrientAmount)
 import Expect
 import Fuzz exposing (Fuzzer)
 import Support.Fuzz as SupportFuzz
-import Test exposing (Test, describe, fuzz, fuzz3)
+import Test exposing (Test, describe, fuzz, fuzz3, test)
 
 
 tests : Test
 tests =
     describe "Data.Nutrition"
-        [ fuzz3 (Fuzz.floatRange 0 500)
+        [ test "quantityText is the raw identity text and displayQuantityText caps at 2dp" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        Nutrition.quantityText { amount = "28.349523", unit = "g" }
+                            |> Expect.equal "28.349523 g"
+                    , \_ ->
+                        Nutrition.displayQuantityText { amount = "28.349523", unit = "g" }
+                            |> Expect.equal "28.35 g"
+                    , \_ ->
+                        Nutrition.displayQuantityText { amount = "2.50", unit = "serving" }
+                            |> Expect.equal "2.5 serving"
+                    , \_ ->
+                        Nutrition.displayQuantityText { amount = "abc", unit = "g" }
+                            |> Expect.equal "abc g"
+                    , \_ ->
+                        Nutrition.displayQuantityText { amount = "-1.234", unit = "g" }
+                            |> Expect.equal "-1.23 g"
+                    ]
+                    ()
+        , fuzz3 (Fuzz.floatRange 0 500)
             (Fuzz.floatRange 0 500)
             (Fuzz.list per100gFuzzer)
             "scalePer100g is linear, preserves shape, and zeroes at zero grams"

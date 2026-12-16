@@ -324,20 +324,30 @@ def _parse_psql_candidates(output: str) -> list[ProductCandidate]:
     reader = csv.DictReader(output.splitlines())
     candidates: list[ProductCandidate] = []
     for row in reader:
-        nutrients = {
-            item["code"]: _to_decimal(str(item["amount_per_100g"])) or Decimal(0)
-            for item in json.loads(row["nutrients_json"] or "[]")
-            if item.get("code")
-        }
-        servings = [
-            ProductServing(
-                unit=str(item.get("unit") or ""),
-                grams_per_unit=_to_decimal(str(item.get("grams_per_unit")))
-                or Decimal(0),
+        # Unparseable/non-finite amounts are skipped, never silently
+        # coerced to zero: a missing nutrient must stay missing so
+        # scoring treats it as unknown rather than a true zero.
+        nutrients = {}
+        for item in json.loads(row["nutrients_json"] or "[]"):
+            if not item.get("code"):
+                continue
+            amount = _to_decimal(str(item["amount_per_100g"])) if (
+                item.get("amount_per_100g") is not None
+            ) else None
+            if amount is not None:
+                nutrients[item["code"]] = amount
+        servings = []
+        for item in json.loads(row["servings_json"] or "[]"):
+            if item.get("unit") is None:
+                continue
+            grams = _to_decimal(str(item.get("grams_per_unit"))) if (
+                item.get("grams_per_unit") is not None
+            ) else None
+            if grams is None:
+                continue
+            servings.append(
+                ProductServing(unit=str(item.get("unit") or ""), grams_per_unit=grams)
             )
-            for item in json.loads(row["servings_json"] or "[]")
-            if item.get("unit") is not None
-        ]
         candidates.append(
             ProductCandidate(
                 id=row["id"],
@@ -359,9 +369,16 @@ def _to_decimal(value: str | None) -> Decimal | None:
     if not text:
         return None
     try:
-        return Decimal(text)
+        parsed = Decimal(text)
     except (InvalidOperation, ValueError):
         return None
+    # psql renders double-precision values in shortest form, which may use
+    # exponent notation (accepted by Decimal) or the non-finite spellings
+    # below. Amounts are finite by construction in the backend, so reject
+    # non-finite spellings instead of propagating them into scoring.
+    if not parsed.is_finite():
+        return None
+    return parsed
 
 
 def _format_decimal(value: Decimal) -> str:

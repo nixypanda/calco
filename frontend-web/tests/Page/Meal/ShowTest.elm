@@ -4,10 +4,16 @@ import Api.Meals exposing (Meal, MealNutritionResponse)
 import Data.ItemRef as ItemRef
 import Data.Nutrition as Nutrition exposing (NutrientAmount)
 import Data.Route exposing (Route(..))
+import Element
 import Expect
 import Page.Meal.Show as MealShow
 import Support.Story as Story
 import Test exposing (Test, describe, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
+import Translations.Util exposing (Language(..))
+import Ui.Env exposing (Env, Viewport(..))
+import Ui.Theme as Theme
 import View.Nutrients exposing (NutritionState(..))
 
 
@@ -48,6 +54,32 @@ tests =
                                     , nutrients = [ "ENERGY_KCAL:180" ]
                                     , error = Nothing
                                     }
+                        )
+        , test "component row displays quantity at 2dp" <|
+            \_ ->
+                MealShow.init "meal-1"
+                    |> Story.start
+                    |> step (MealShow.MealLoaded "meal-1" (Ok preciseMeal))
+                    |> finish
+                        (\( model, _ ) ->
+                            let
+                                html : Query.Single MealShow.Msg
+                                html =
+                                    MealShow.view env model
+                                        |> Element.layout []
+                                        |> Query.fromHtml
+                            in
+                            Expect.all
+                                [ \_ ->
+                                    html
+                                        |> Query.has
+                                            [ Selector.exactText "33.33 serving ⋅ 101 kcal" ]
+                                , \_ ->
+                                    html
+                                        |> Query.hasNot
+                                            [ Selector.exactText "33.333333 serving ⋅ 101 kcal" ]
+                                ]
+                                ()
                         )
         , test "a user deletes a meal" <|
             \_ ->
@@ -191,3 +223,32 @@ meal =
 scaledNutrient : NutrientAmount
 scaledNutrient =
     { code = "ENERGY_KCAL", amount = "180", unit = "kcal" }
+
+
+preciseMeal : Meal
+preciseMeal =
+    { meal
+        | components =
+            [ { id = "component-1"
+              , item = { itemType = ItemRef.Product, id = "food-1" }
+              , quantity = { amount = "33.333333", unit = "serving" }
+              , nutritionSummary =
+                    Just
+                        { energyKcal = Just "100.5678"
+                        , proteinG = Nothing
+                        , carbsG = Nothing
+                        , fatG = Nothing
+                        , fiberG = Nothing
+                        }
+              }
+            ]
+    }
+
+
+env : Env
+env =
+    { theme = Theme.light
+    , device = { class = Element.Desktop, orientation = Element.Landscape }
+    , viewport = RegularViewport
+    , language = EN_US
+    }

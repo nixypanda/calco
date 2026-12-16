@@ -1,14 +1,11 @@
 use crate::common::*;
 use axum::http::{Method, StatusCode};
-use rust_decimal::Decimal;
+use calco_backend::db::DbPool;
+use calco_backend::shared::amount::Amount;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 
-fn assert_amount(value: &Value, expected: Decimal) {
-    assert_eq!(
-        value.as_str().unwrap().parse::<Decimal>().unwrap(),
-        expected
-    );
+fn assert_amount(value: &Value, expected: Amount) {
+    assert_eq!(value.as_str().unwrap().parse::<Amount>().unwrap(), expected);
 }
 
 fn product_payload(name: &str, nutrients: Value) -> Value {
@@ -48,7 +45,7 @@ async fn log_product(router: &axum::Router, cookie: &str, product_id: &str, date
 }
 
 #[sqlx::test]
-async fn nutrition_details_uses_snapshots_and_user_scoped_logs(pool: PgPool) {
+async fn nutrition_details_uses_snapshots_and_user_scoped_logs(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
     let user = create_user_session(&router, &admin, "nutrient-user", "testpassword").await;
@@ -109,7 +106,7 @@ async fn nutrition_details_uses_snapshots_and_user_scoped_logs(pool: PgPool) {
         .iter()
         .find(|entry| entry["code"] == "MAGNESIUM_MG")
         .unwrap();
-    assert_amount(&magnesium["known_amount"], Decimal::new(1842, 1));
+    assert_amount(&magnesium["known_amount"], Amount::from_scaled(1842, 1));
     assert_eq!(magnesium["items_with_data"], 1);
     assert_eq!(magnesium["coverage"], "partial");
     assert_eq!(magnesium["status"], "partial_data");
@@ -123,7 +120,7 @@ async fn nutrition_details_uses_snapshots_and_user_scoped_logs(pool: PgPool) {
         .iter()
         .find(|entry| entry["code"] == "SODIUM_MG")
         .unwrap();
-    assert_amount(&sodium["known_amount"], Decimal::from(2400));
+    assert_amount(&sodium["known_amount"], Amount::from(2400));
     assert_eq!(sodium["status"], "over_limit");
     assert_eq!(sodium["guidance_kind"], "maximum");
     assert_eq!(sodium["section"], "limits");
@@ -157,7 +154,7 @@ async fn nutrition_details_uses_snapshots_and_user_scoped_logs(pool: PgPool) {
         .unwrap();
     assert_amount(
         &magnesium_after_product_update["known_amount"],
-        Decimal::new(1842, 1),
+        Amount::from_scaled(1842, 1),
     );
 
     let (status, _headers, bytes) = send(

@@ -1,5 +1,5 @@
+use crate::shared::amount::Amount;
 use chrono::{DateTime, NaiveDate, Utc};
-use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -48,7 +48,7 @@ pub enum ItemDto {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub struct QuantityDto {
-    pub amount: Decimal,
+    pub amount: Amount,
     pub unit: String,
 }
 
@@ -77,7 +77,7 @@ impl From<MealSlot> for MealSlotDto {
 #[derive(Serialize, JsonSchema)]
 pub struct NutrientSnapshotDto {
     pub code: String,
-    pub amount: Decimal,
+    pub amount: Amount,
     pub unit: String,
 }
 
@@ -112,10 +112,10 @@ pub struct LogSummaryResponse {
 #[derive(Serialize, JsonSchema)]
 pub struct LogDaySummaryResponse {
     pub date: NaiveDate,
-    pub energy_kcal: Decimal,
-    pub protein_g: Decimal,
-    pub carbs_g: Decimal,
-    pub fat_g: Decimal,
+    pub energy_kcal: Amount,
+    pub protein_g: Amount,
+    pub carbs_g: Amount,
+    pub fat_g: Amount,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -232,7 +232,7 @@ fn item_to_dto(item: &FoodLogItemSnapshot) -> ItemDto {
     }
 }
 
-fn quantity_to_dto(amount: Decimal, unit: String) -> QuantityDto {
+fn quantity_to_dto(amount: Amount, unit: String) -> QuantityDto {
     QuantityDto { amount, unit }
 }
 

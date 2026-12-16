@@ -50,6 +50,15 @@ tests =
                             }
                                 |> Expect.equal { request = Just curdRequest, disabled = True }
                         )
+        , test "untouched save preserves full 6dp wire values" <|
+            \_ ->
+                loadedPreciseFood
+                    |> step CustomFoodEdit.SubmitClicked
+                    |> finish
+                        (\( _, outMsg ) ->
+                            updateRequest outMsg
+                                |> Expect.equal (Just preciseRequest)
+                        )
         , test "a failed load can be retried" <|
             \_ ->
                 CustomFoodEdit.init "food-1"
@@ -173,6 +182,53 @@ loadedFood =
 editedFood : Journey
 editedFood =
     loadedFood |> step (CustomFoodEdit.FormMsg (Form.NameChanged "Paneer"))
+
+
+loadedPreciseFood : Journey
+loadedPreciseFood =
+    CustomFoodEdit.init "food-1"
+        |> Story.start
+        |> step (CustomFoodEdit.FoodLoaded "food-1" (Ok preciseFood))
+        |> step (CustomFoodEdit.NutrientsLoaded (Ok { items = nutrientItems }))
+        |> step (CustomFoodEdit.UnitsLoaded (Ok { items = [ gram ] }))
+
+
+preciseRequest : Api.Foods.CreateFoodRequest
+preciseRequest =
+    { name = "Precise"
+    , brand = Nothing
+    , categories = []
+    , defaultQuantity = Just "1.234567"
+    , defaultUnit = Just "oz"
+    , nutrients = [ { code = "PROTEIN_G", amountPer100g = 12.345678 } ]
+    , servings = [ { unit = "oz", gramsPerUnit = 28.349523 } ]
+    }
+
+
+preciseFood : ProductDetail
+preciseFood =
+    { id = "food-1"
+    , source = "USER"
+    , sourceId = Nothing
+    , visibility = "private"
+    , barcode = Nothing
+    , name = "Precise"
+    , brand = Nothing
+    , categories = []
+    , defaultQuantity = Just "1.234567"
+    , defaultUnit = Just "oz"
+    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutrients =
+        [ { code = "PROTEIN_G"
+          , amountPer100g = "12.345678"
+          , unit = "g"
+          , source = Nothing
+          , confidence = Nothing
+          }
+        ]
+    , servings = [ { unit = "oz", gramsPerUnit = "28.349523" } ]
+    , allowedUnits = [ gram ]
+    }
 
 
 curdRequest : Api.Foods.CreateFoodRequest

@@ -1,7 +1,7 @@
 use crate::common::*;
 use axum::http::StatusCode;
+use calco_backend::db::{DbPool, DbTimestamp};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 
 async fn create_custom_product(
     router: &axum::Router,
@@ -38,7 +38,7 @@ async fn create_custom_product(
 }
 
 async fn insert_external_product(
-    pool: &PgPool,
+    pool: &DbPool,
     source_id: &str,
     name: &str,
     brand: Option<&str>,
@@ -49,21 +49,42 @@ async fn insert_external_product(
         .iter()
         .map(|value| (*value).to_string())
         .collect();
-    let id: uuid::Uuid = sqlx::query_scalar(
+    let id = uuid::Uuid::new_v4();
+    let now = DbTimestamp::now();
+    sqlx::query(
         r#"
-        INSERT INTO products (source, source_id, visibility, name, brand, barcode, categories)
-        VALUES ('OFF', $1, 'global', $2, $3, $4, $5)
-        RETURNING id
+        INSERT INTO products (
+            id, source, source_id, visibility, name, brand, barcode, categories,
+            created_at, updated_at
+        )
+        VALUES ($1, 'OFF', $2, 'global', $3, $4, $5, $6, $7, $7)
         "#,
     )
+    .bind(id)
     .bind(source_id)
     .bind(name)
     .bind(brand)
     .bind(barcode)
-    .bind(categories)
-    .fetch_one(pool)
+    .bind(categories.clone())
+    .bind(now)
+    .execute(pool)
     .await
     .expect("insert external product");
+
+    // Child rows mirror the legacy array exactly (distinct nonblank),
+    // as the Migration 1 backfill would produce.
+    let mut seen_categories = std::collections::BTreeSet::new();
+    for category in &categories {
+        if category.trim().is_empty() || !seen_categories.insert(category.clone()) {
+            continue;
+        }
+        sqlx::query("INSERT INTO product_categories (product_id, category) VALUES ($1, $2)")
+            .bind(id)
+            .bind(category.as_str())
+            .execute(pool)
+            .await
+            .expect("insert external product category");
+    }
     id.to_string()
 }
 
@@ -139,7 +160,7 @@ fn assert_ids_unordered(mut actual: Vec<String>, mut expected: Vec<String>) {
 }
 
 #[sqlx::test]
-async fn catalog_search_hydrates_brand_barcode_source_and_categories(pool: PgPool) {
+async fn catalog_search_hydrates_brand_barcode_source_and_categories(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let external = insert_external_product(
@@ -182,7 +203,7 @@ async fn catalog_search_hydrates_brand_barcode_source_and_categories(pool: PgPoo
 }
 
 #[sqlx::test]
-async fn catalog_search_applies_include_and_exclude_category_filters(pool: PgPool) {
+async fn catalog_search_applies_include_and_exclude_category_filters(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 
@@ -258,7 +279,115 @@ async fn catalog_search_applies_include_and_exclude_category_filters(pool: PgPoo
 }
 
 #[sqlx::test]
-async fn category_suggestions_http_limit_contract(pool: PgPool) {
+async fn catalog_search_dedupes_include_categories_and_handles_unknown_and_blank(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+
+    let oats = create_custom_product(
+        &router,
+        &user,
+        "Dedupe Oats",
+        "Dedupe Lab",
+        &["breakfast", "grain"],
+    )
+    .await;
+    let yogurt = create_custom_product(
+        &router,
+        &user,
+        "Dedupe Yogurt",
+        "Dedupe Lab",
+        &["breakfast", "dairy"],
+    )
+    .await;
+    let chips =
+        create_custom_product(&router, &user, "Dedupe Chips", "Dedupe Lab", &["snack"]).await;
+
+    // Duplicate/mixed-case include tokens dedupe to one has-all
+    // requirement; without dedupe the count check would demand the
+    // same category twice and match nothing.
+    let deduped = search_ids(
+        &router,
+        &user,
+        "dedupe category:BREAKFAST category:Breakfast category:breakfast",
+        "all",
+    )
+    .await;
+    assert_ids_unordered(deduped, vec![oats.clone(), yogurt.clone()]);
+
+    // Has-all of two distinct categories.
+    let both = search_ids(
+        &router,
+        &user,
+        "dedupe category:breakfast category:grain",
+        "all",
+    )
+    .await;
+    assert_eq!(both, vec![oats.clone()]);
+
+    // Unknown include category matches nothing.
+    let unknown = search_ids(&router, &user, "dedupe category:nope-cat", "all").await;
+    assert!(unknown.is_empty(), "unknown include must match nothing");
+
+    // A blank category token adds no filter (parse drops it).
+    let blank = search_ids(&router, &user, "dedupe category:", "all").await;
+    assert_ids_unordered(blank, vec![oats.clone(), yogurt.clone(), chips.clone()]);
+
+    // Multiple excludes combine.
+    let excluded = search_ids(
+        &router,
+        &user,
+        "dedupe -category:dairy -category:grain",
+        "all",
+    )
+    .await;
+    assert_eq!(excluded, vec![chips]);
+
+    // History scope applies the same deduped include filter.
+    log_product(&router, &user, &oats, "2026-06-01").await;
+    log_product(&router, &user, &yogurt, "2026-06-02").await;
+    let history = search_ids(
+        &router,
+        &user,
+        "dedupe category:BREAKFAST category:breakfast",
+        "history",
+    )
+    .await;
+    assert_ids_unordered(history, vec![oats, yogurt]);
+}
+
+#[sqlx::test]
+async fn category_counts_count_products_sharing_a_category(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+
+    create_custom_product(
+        &router,
+        &user,
+        "Shared One",
+        "Shared Lab",
+        &["sharedcountcat"],
+    )
+    .await;
+    create_custom_product(
+        &router,
+        &user,
+        "Shared Two",
+        "Shared Lab",
+        &["sharedcountcat"],
+    )
+    .await;
+
+    let suggestions = category_suggestions(&router, &user, Some("sharedcountcat")).await;
+    assert!(
+        suggestions
+            .iter()
+            .any(|(value, count)| value == "sharedcountcat" && *count == 2),
+        "two products sharing a category must count twice; got {suggestions:?}"
+    );
+}
+
+#[sqlx::test]
+async fn category_suggestions_http_limit_contract(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 
@@ -287,7 +416,7 @@ async fn category_suggestions_http_limit_contract(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn catalog_search_skips_products_with_blank_stored_names(pool: PgPool) {
+async fn catalog_search_skips_products_with_blank_stored_names(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let valid = create_custom_product(
@@ -312,7 +441,7 @@ async fn catalog_search_skips_products_with_blank_stored_names(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn catalog_search_scopes_filter_catalog_and_history_by_source_and_user(pool: PgPool) {
+async fn catalog_search_scopes_filter_catalog_and_history_by_source_and_user(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
     let user_a = create_user_session(&router, &admin, "scope_a", "testpassword").await;
@@ -348,7 +477,7 @@ async fn catalog_search_scopes_filter_catalog_and_history_by_source_and_user(poo
 }
 
 #[sqlx::test]
-async fn deleted_products_disappear_from_search_and_category_counts(pool: PgPool) {
+async fn deleted_products_disappear_from_search_and_category_counts(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let category = "deletion-unicorn";
@@ -393,7 +522,7 @@ async fn deleted_products_disappear_from_search_and_category_counts(pool: PgPool
 }
 
 #[sqlx::test]
-async fn category_counts_ignore_space_only_product_names(pool: PgPool) {
+async fn category_counts_ignore_space_only_product_names(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 

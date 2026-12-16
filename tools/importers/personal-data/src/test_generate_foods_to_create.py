@@ -7,9 +7,10 @@ import json
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 from typing import Any
 
-from steps.generate_foods_to_create import run
+from steps.generate_foods_to_create import _parse_decimal, run
 
 BREADED_SERVING_G = 30
 DOUBLE_RECORD_COUNT = 2
@@ -351,6 +352,22 @@ class GenerateFoodsToCreateTests(unittest.TestCase):
             "all_unmatched_no_safe_existing_match"
         )
 
+
+
+class ParseDecimalTests(unittest.TestCase):
+    def test_parse_decimal_exponent_and_non_finite(self) -> None:
+
+        assert _parse_decimal("1e-06") == Decimal("0.000001")
+        assert _parse_decimal("1e+20") == Decimal("1E+20")
+        assert _parse_decimal("") is None
+        for spelling in ("Infinity", "NaN", "inf"):
+            try:
+                _parse_decimal(spelling)
+            except ValueError:
+                pass
+            else:
+                message = f"{spelling!r} must be rejected"
+                raise AssertionError(message)
 
 if __name__ == "__main__":
     unittest.main()

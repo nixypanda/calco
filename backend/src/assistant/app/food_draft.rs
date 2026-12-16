@@ -248,7 +248,7 @@ fn prepare_model_request(
 
 #[cfg(test)]
 mod tests {
-    use rust_decimal::Decimal;
+    use crate::shared::amount::Amount;
 
     use super::*;
     use crate::assistant::domain::{DraftNutrient, FoodDraft, FoodDraftBuilder, FoodDraftTurn};
@@ -306,7 +306,7 @@ mod tests {
     #[tokio::test]
     async fn ad_hoc_service_rejects_a_draft_without_a_suggested_portion() {
         let draft = FoodDraftBuilder::new("Dal")
-            .nutrients([DraftNutrient::new("ENERGY_KCAL".into(), Decimal::ONE).unwrap()])
+            .nutrients([DraftNutrient::new("ENERGY_KCAL".into(), Amount::ONE).unwrap()])
             .build()
             .unwrap();
         let service = FoodDraftService::new(

@@ -126,7 +126,14 @@ struct NutrientEditor: View {
                         let formatted = DisplayNumberFormat.decimal(row.amount)
                         return formatted == "—" ? row.amount : formatted
                     },
-                    set: { onAmountChange($0, row.code) },
+                    set: {
+                        if FocusAwareAmountText.shouldStore(
+                            incoming: $0, current: row.amount,
+                            isFocused: focusedNutrient == row.code,
+                        ) {
+                            onAmountChange($0, row.code)
+                        }
+                    },
                 ),
             )
             .keyboardType(.decimalPad)

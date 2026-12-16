@@ -1,6 +1,6 @@
+use crate::shared::amount::Amount;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use rust_decimal::Decimal;
 use std::ops::Bound;
 use std::str::FromStr;
 use uuid::Uuid;
@@ -175,7 +175,7 @@ impl FoodLogItemSnapshot {
 #[derive(Debug, Clone)]
 pub struct FoodLogNutrientSnapshot {
     pub nutrient_code: NutrientCode,
-    pub amount: Decimal,
+    pub amount: Amount,
     pub unit: UnitCode,
 }
 
@@ -187,7 +187,7 @@ pub struct FoodLog {
     meal_slot: Option<MealSlot>,
     device_timezone: Option<String>,
     item: FoodLogItemSnapshot,
-    quantity_amount: Decimal,
+    quantity_amount: Amount,
     quantity_unit: UnitCode,
     nutrient_snapshots: Vec<FoodLogNutrientSnapshot>,
     notes: Option<String>,
@@ -321,7 +321,7 @@ pub struct RecentFoodLogItem {
     pub item: FoodLogItemSnapshot,
     pub log_date: NaiveDate,
     pub meal_slot: Option<MealSlot>,
-    pub quantity_amount: Decimal,
+    pub quantity_amount: Amount,
     pub quantity_unit: UnitCode,
     pub nutrient_snapshots: Vec<FoodLogNutrientSnapshot>,
     pub top_quantities: Vec<QuantityUsage>,
@@ -332,7 +332,7 @@ pub struct RecentFoodLogItem {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuantityUsage {
-    pub amount: Decimal,
+    pub amount: Amount,
     pub unit: UnitCode,
     pub log_count: u32,
     pub score: u32,
@@ -405,7 +405,7 @@ impl FoodLog {
         &self.item
     }
 
-    pub fn quantity_amount(&self) -> Decimal {
+    pub fn quantity_amount(&self) -> Amount {
         self.quantity_amount
     }
 
@@ -548,7 +548,7 @@ impl FoodLog {
         meal_slot: Option<MealSlot>,
         device_timezone: Option<String>,
         item: FoodLogItemSnapshot,
-        quantity_amount: Decimal,
+        quantity_amount: Amount,
         quantity_unit: UnitCode,
         nutrient_snapshots: Vec<FoodLogNutrientSnapshot>,
         notes: Option<String>,
@@ -657,7 +657,7 @@ fn validate_ad_hoc_nutrients(snapshots: &[FoodLogNutrientSnapshot]) -> Result<()
                 snapshot.nutrient_code.0, expected_unit
             )));
         }
-        if snapshot.amount < Decimal::ZERO {
+        if snapshot.amount < Amount::ZERO {
             return Err(JournalError::Validation(format!(
                 "{} amount must not be negative",
                 snapshot.nutrient_code.0
@@ -748,11 +748,11 @@ mod tests {
         NaiveDate::from_ymd_opt(2026, 9, 14).unwrap()
     }
 
-    fn serving_quantity(amount: Decimal) -> Quantity {
+    fn serving_quantity(amount: Amount) -> Quantity {
         Quantity::new(amount, UnitCode("serving".into())).unwrap()
     }
 
-    fn snapshot(code: &str, amount: Decimal, unit: &str) -> FoodLogNutrientSnapshot {
+    fn snapshot(code: &str, amount: Amount, unit: &str) -> FoodLogNutrientSnapshot {
         FoodLogNutrientSnapshot {
             nutrient_code: NutrientCode(code.into()),
             amount,
@@ -762,10 +762,10 @@ mod tests {
 
     fn required_snapshots() -> Vec<FoodLogNutrientSnapshot> {
         vec![
-            snapshot("ENERGY_KCAL", Decimal::new(520, 0), "kcal"),
-            snapshot("PROTEIN_G", Decimal::new(24, 0), "g"),
-            snapshot("CARBS_G", Decimal::new(48, 0), "g"),
-            snapshot("FAT_G", Decimal::new(25, 0), "g"),
+            snapshot("ENERGY_KCAL", Amount::from_scaled(520, 0), "kcal"),
+            snapshot("PROTEIN_G", Amount::from_scaled(24, 0), "g"),
+            snapshot("CARBS_G", Amount::from_scaled(48, 0), "g"),
+            snapshot("FAT_G", Amount::from_scaled(25, 0), "g"),
         ]
     }
 
@@ -775,7 +775,7 @@ mod tests {
             ad_hoc_date(),
             "Paneer tikka wrap".into(),
             None,
-            serving_quantity(Decimal::ONE),
+            serving_quantity(Amount::ONE),
             required_snapshots(),
         )
         .unwrap()
@@ -809,13 +809,14 @@ mod tests {
                     nutrients.retain(|snapshot| snapshot.nutrient_code.0 != "FAT_G");
                 }
                 Self::DuplicateRequiredNutrient => {
-                    nutrients.push(snapshot("ENERGY_KCAL", Decimal::new(10, 0), "kcal"));
+                    nutrients.push(snapshot("ENERGY_KCAL", Amount::from_scaled(10, 0), "kcal"));
                 }
                 Self::WrongUnitForRequiredNutrient => {
                     required_snapshot_mut(nutrients, "ENERGY_KCAL").unit = UnitCode("g".into());
                 }
                 Self::NegativeNutrientAmount => {
-                    required_snapshot_mut(nutrients, "PROTEIN_G").amount = Decimal::new(-1, 0);
+                    required_snapshot_mut(nutrients, "PROTEIN_G").amount =
+                        Amount::from_scaled(-1, 0);
                 }
             }
         }
@@ -852,7 +853,7 @@ mod tests {
             ad_hoc_date(),
             name,
             None,
-            serving_quantity(Decimal::ONE),
+            serving_quantity(Amount::ONE),
             nutrients,
         );
 
@@ -871,16 +872,16 @@ mod tests {
     fn new_ad_hoc_accepts_zero_required_amounts_and_optional_nutrient() {
         let mut nutrients = required_snapshots();
         for nutrient in &mut nutrients {
-            nutrient.amount = Decimal::ZERO;
+            nutrient.amount = Amount::ZERO;
         }
-        nutrients.push(snapshot("FIBER_G", Decimal::new(7, 0), "g"));
+        nutrients.push(snapshot("FIBER_G", Amount::from_scaled(7, 0), "g"));
 
         let log = FoodLogBuilder::new_ad_hoc(
             Uuid::nil(),
             ad_hoc_date(),
             "Paneer tikka wrap".into(),
             None,
-            serving_quantity(Decimal::ONE),
+            serving_quantity(Amount::ONE),
             nutrients,
         )
         .unwrap()
@@ -892,7 +893,7 @@ mod tests {
     #[test]
     fn update_ad_hoc_log_rejects_changing_unit() {
         let log = build_ad_hoc_log();
-        let grams = Quantity::new(Decimal::new(2, 0), UnitCode("g".into())).unwrap();
+        let grams = Quantity::new(Amount::from_scaled(2, 0), UnitCode("g".into())).unwrap();
 
         let result = log.update_ad_hoc_log(ad_hoc_date(), None, None, grams, None);
 
@@ -910,26 +911,26 @@ mod tests {
         "[A-Za-z][A-Za-z0-9 ]{0,24}"
     }
 
-    type GeneratedNutrient = (NutrientCode, Decimal, UnitCode);
+    type GeneratedNutrient = (NutrientCode, Amount, UnitCode);
 
     /// Positive quantities in `0.000001..=10_000`, including real fractional values.
-    fn positive_quantity_amount() -> impl Strategy<Value = Decimal> {
+    fn positive_quantity_amount() -> impl Strategy<Value = Amount> {
         prop_oneof![
-            Just(Decimal::new(1, 6)),
-            Just(Decimal::new(25, 1)),
+            Just(Amount::from_scaled(1, 6)),
+            Just(Amount::from_scaled(25, 1)),
             (1i64..=10_000i64, 0u32..=2)
-                .prop_map(|(mantissa, scale)| Decimal::new(mantissa, scale)),
+                .prop_map(|(mantissa, scale)| Amount::from_scaled(mantissa, scale)),
         ]
     }
 
     /// Non-negative required-nutrient amounts in `0..=1_000_000`, including fractions.
-    fn bounded_required_amount() -> impl Strategy<Value = Decimal> {
+    fn bounded_required_amount() -> impl Strategy<Value = Amount> {
         prop_oneof![
-            Just(Decimal::ZERO),
-            Just(Decimal::new(1, 6)),
-            Just(Decimal::new(25, 1)),
+            Just(Amount::ZERO),
+            Just(Amount::from_scaled(1, 6)),
+            Just(Amount::from_scaled(25, 1)),
             (0i64..=1_000_000i64, 0u32..=6)
-                .prop_map(|(mantissa, scale)| Decimal::new(mantissa, scale)),
+                .prop_map(|(mantissa, scale)| Amount::from_scaled(mantissa, scale)),
         ]
     }
 
@@ -986,7 +987,7 @@ mod tests {
 
     fn build_log_with_quantity(
         name: String,
-        quantity_amount: Decimal,
+        quantity_amount: Amount,
         nutrients: &[GeneratedNutrient],
     ) -> FoodLog {
         FoodLogBuilder::new_ad_hoc(
@@ -1042,7 +1043,7 @@ mod tests {
                 prop_assert_eq!(count, 1, "expected exactly one {}", code);
             }
             for snapshot in log.nutrient_snapshots() {
-                prop_assert!(snapshot.amount >= Decimal::ZERO);
+                prop_assert!(snapshot.amount >= Amount::ZERO);
             }
         }
 

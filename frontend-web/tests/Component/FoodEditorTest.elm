@@ -1,6 +1,8 @@
 module Component.FoodEditorTest exposing (tests)
 
+import Api.Foods exposing (ProductDetail)
 import Component.FoodEditor as Form
+import Data.Nutrition as Nutrition
 import Expect
 import Fuzz
 import Test exposing (Test, describe, fuzz2, test)
@@ -13,7 +15,65 @@ tests =
         , defaultPortionBranches
         , payloadTrimsAndFilters
         , categoryNormalization
+        , rawPreservation
         ]
+
+
+rawPreservation : Test
+rawPreservation =
+    test "fromProductDetail keeps full wire precision and untouched save sends it" <|
+        \_ ->
+            let
+                form : Form.FormModel
+                form =
+                    Form.fromProductDetail preciseFood
+
+                request : Result Form.ValidationError Api.Foods.CreateFoodRequest
+                request =
+                    Form.toCreateFoodRequest form
+            in
+            Expect.all
+                [ \_ -> List.map .gramsPerUnit form.servings |> Expect.equal [ "28.349523" ]
+                , \_ -> List.map .amount form.nutrients |> Expect.equal [ "0.000001" ]
+                , \_ -> form.defaultQuantity |> Expect.equal "1.234567"
+                , \_ ->
+                    request
+                        |> Result.map (\r -> ( r.defaultQuantity, r.nutrients, r.servings ))
+                        |> Expect.equal
+                            (Ok
+                                ( Just "1.234567"
+                                , [ { code = "VITAMIN_D_UG", amountPer100g = 0.000001 } ]
+                                , [ { unit = "oz", gramsPerUnit = 28.349523 } ]
+                                )
+                            )
+                ]
+                ()
+
+
+preciseFood : ProductDetail
+preciseFood =
+    { id = "food-1"
+    , source = "USER"
+    , sourceId = Nothing
+    , visibility = "private"
+    , barcode = Nothing
+    , name = "Precise"
+    , brand = Nothing
+    , categories = []
+    , defaultQuantity = Just "1.234567"
+    , defaultUnit = Just "oz"
+    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutrients =
+        [ { code = "VITAMIN_D_UG"
+          , amountPer100g = "0.000001"
+          , unit = "µg"
+          , source = Nothing
+          , confidence = Nothing
+          }
+        ]
+    , servings = [ { unit = "oz", gramsPerUnit = "28.349523" } ]
+    , allowedUnits = []
+    }
 
 
 nameAndRowValidation : Test

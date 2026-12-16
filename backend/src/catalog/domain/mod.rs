@@ -2,9 +2,9 @@ pub mod calculation;
 pub mod search_ranking;
 pub mod units;
 
+use crate::shared::amount::Amount;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use rust_decimal::Decimal;
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 use uuid::Uuid;
@@ -394,20 +394,20 @@ impl Category {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DefaultQuantity {
-    pub amount: Decimal,
+    pub amount: Amount,
     pub unit: UnitCode,
 }
 
 impl DefaultQuantity {
     pub fn new(
-        amount: Option<Decimal>,
+        amount: Option<Amount>,
         unit: Option<String>,
         servings: &[ProductServing],
     ) -> Result<Option<Self>, CatalogError> {
         match (amount, unit) {
             (None, None) => Ok(None),
             (Some(amount), Some(unit)) => {
-                if amount <= Decimal::ZERO {
+                if amount <= Amount::ZERO {
                     return Err(CatalogError::Validation(
                         "default quantity must be positive".into(),
                     ));
@@ -430,13 +430,13 @@ impl DefaultQuantity {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AmountPer100g(Decimal);
+pub struct AmountPer100g(Amount);
 
 impl AmountPer100g {
     const SCALE: u32 = 6;
 
-    pub fn new(amount: Decimal) -> Result<Self, CatalogError> {
-        if amount < Decimal::ZERO {
+    pub fn new(amount: Amount) -> Result<Self, CatalogError> {
+        if amount < Amount::ZERO {
             return Err(CatalogError::Validation(
                 "nutrient amount must be non-negative".into(),
             ));
@@ -444,7 +444,7 @@ impl AmountPer100g {
         Ok(Self(amount.round_dp(Self::SCALE)))
     }
 
-    pub fn value(&self) -> Decimal {
+    pub fn value(&self) -> Amount {
         self.0
     }
 }
@@ -457,7 +457,7 @@ pub struct Product {
     pub name: ProductName,
     pub brand: Option<Brand>,
     pub categories: Vec<Category>,
-    pub default_quantity: Option<Decimal>,
+    pub default_quantity: Option<Amount>,
     pub default_unit: Option<UnitCode>,
     pub nutrients: Vec<ProductNutrient>,
     pub servings: Vec<ProductServing>,
@@ -467,7 +467,7 @@ pub struct Product {
 
 #[derive(Debug, Clone)]
 struct DefaultPortionInput {
-    amount: Decimal,
+    amount: Amount,
     unit: String,
 }
 
@@ -503,7 +503,7 @@ impl CustomProductBuilder {
         self
     }
 
-    pub fn default_portion(mut self, amount: Decimal, unit: impl Into<String>) -> Self {
+    pub fn default_portion(mut self, amount: Amount, unit: impl Into<String>) -> Self {
         self.default_portion = Some(DefaultPortionInput {
             amount,
             unit: unit.into(),
@@ -513,7 +513,7 @@ impl CustomProductBuilder {
 
     pub fn optional_default_portion(
         self,
-        amount: Option<Decimal>,
+        amount: Option<Amount>,
         unit: Option<String>,
     ) -> Result<Self, CatalogError> {
         match (amount, unit) {
@@ -577,7 +577,7 @@ impl ExternalProductBuilder {
         self
     }
 
-    pub fn default_portion(mut self, amount: Decimal, unit: impl Into<String>) -> Self {
+    pub fn default_portion(mut self, amount: Amount, unit: impl Into<String>) -> Self {
         self.default_portion = Some(DefaultPortionInput {
             amount,
             unit: unit.into(),
@@ -587,7 +587,7 @@ impl ExternalProductBuilder {
 
     pub fn optional_default_portion(
         self,
-        amount: Option<Decimal>,
+        amount: Option<Amount>,
         unit: Option<String>,
     ) -> Result<Self, CatalogError> {
         match (amount, unit) {
@@ -726,7 +726,7 @@ impl Product {
         &self,
         quantity: &Quantity,
         unit_converter: &UnitConverter,
-    ) -> Result<Decimal, String> {
+    ) -> Result<Amount, String> {
         let amount = quantity.amount();
         let unit = quantity.unit();
         if let Some(grams) = unit_converter.mass_to_grams(amount, unit) {
@@ -794,7 +794,7 @@ fn validate_custom_food(
 
 fn default_portion_parts(
     default_portion: Option<DefaultPortionInput>,
-) -> (Option<Decimal>, Option<String>) {
+) -> (Option<Amount>, Option<String>) {
     match default_portion {
         Some(default_portion) => (Some(default_portion.amount), Some(default_portion.unit)),
         None => (None, None),
@@ -813,7 +813,7 @@ pub struct ProductNutrient {
 #[derive(Debug, Clone)]
 pub struct ProductNutrientInput {
     pub code: String,
-    pub amount_per_100g: Decimal,
+    pub amount_per_100g: Amount,
     pub source: Option<String>,
     pub confidence: Option<String>,
 }
@@ -822,18 +822,18 @@ pub struct ProductNutrientInput {
 #[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct ProductServing {
     pub unit: UnitCode,
-    pub grams_per_unit: Decimal,
+    pub grams_per_unit: Amount,
 }
 
 #[derive(Debug, Clone)]
 pub struct ProductServingInput {
     pub unit: String,
-    pub grams_per_unit: Decimal,
+    pub grams_per_unit: Amount,
 }
 
 impl ProductServing {
-    pub fn validate_grams_per_unit(grams_per_unit: Decimal) -> Result<(), CatalogError> {
-        if grams_per_unit <= Decimal::ZERO {
+    pub fn validate_grams_per_unit(grams_per_unit: Amount) -> Result<(), CatalogError> {
+        if grams_per_unit <= Amount::ZERO {
             return Err(CatalogError::Validation(
                 "serving grams per unit must be positive".into(),
             ));
@@ -976,8 +976,9 @@ impl ExternalProductBatch {
 pub struct ProductUpsertResult {
     /// Parent rows inserted by this call.
     pub created: i64,
-    /// Existing products whose stored parent columns changed in this call.
-    /// Child-only changes are reported by the corresponding child counters.
+    /// Existing products whose scalar columns or category set changed in
+    /// this call, each counted once. Nutrient/serving child changes are
+    /// reported by the corresponding child counters.
     pub updated: i64,
     /// Nutrient rows inserted from the incoming authoritative collections.
     pub nutrients_written: i64,
@@ -1056,7 +1057,7 @@ pub trait NutrientRepo: Send + Sync {
 #[async_trait]
 pub trait UnitRepo: Send + Sync {
     async fn list_all(&self) -> Result<Vec<(UnitCode, String, String)>, CatalogError>;
-    async fn list_mass_factors(&self) -> Result<Vec<(String, Decimal)>, CatalogError>;
+    async fn list_mass_factors(&self) -> Result<Vec<(String, Amount)>, CatalogError>;
 }
 
 #[cfg(test)]
@@ -1086,7 +1087,7 @@ mod tests {
         ));
     }
 
-    fn nutrient_input(amount_per_100g: Decimal) -> ProductNutrientInput {
+    fn nutrient_input(amount_per_100g: Amount) -> ProductNutrientInput {
         ProductNutrientInput {
             code: "ENERGY_KCAL".into(),
             amount_per_100g,
@@ -1095,7 +1096,7 @@ mod tests {
         }
     }
 
-    fn nutrient_input_for(code: &str, amount_per_100g: Decimal) -> ProductNutrientInput {
+    fn nutrient_input_for(code: &str, amount_per_100g: Amount) -> ProductNutrientInput {
         ProductNutrientInput {
             code: code.into(),
             amount_per_100g,
@@ -1104,7 +1105,7 @@ mod tests {
         }
     }
 
-    fn required_nutrient_inputs(amount_per_100g: Decimal) -> Vec<ProductNutrientInput> {
+    fn required_nutrient_inputs(amount_per_100g: Amount) -> Vec<ProductNutrientInput> {
         vec![
             nutrient_input_for("ENERGY_KCAL", amount_per_100g),
             nutrient_input_for("PROTEIN_G", amount_per_100g),
@@ -1113,7 +1114,7 @@ mod tests {
         ]
     }
 
-    fn serving_input(grams_per_unit: Decimal) -> ProductServingInput {
+    fn serving_input(grams_per_unit: Amount) -> ProductServingInput {
         ProductServingInput {
             unit: "serving".into(),
             grams_per_unit,
@@ -1183,22 +1184,22 @@ mod tests {
             match self {
                 Self::BlankName => custom_product_input(" "),
                 Self::NegativeNutrientAmount => {
-                    input.nutrients(vec![nutrient_input(Decimal::new(-1, 0))])
+                    input.nutrients(vec![nutrient_input(Amount::from_scaled(-1, 0))])
                 }
-                Self::ZeroServing => input.servings(vec![serving_input(Decimal::ZERO)]),
+                Self::ZeroServing => input.servings(vec![serving_input(Amount::ZERO)]),
                 Self::MissingRequiredNutrients => {
-                    input.nutrients(vec![nutrient_input(Decimal::new(100, 0))])
+                    input.nutrients(vec![nutrient_input(Amount::from_scaled(100, 0))])
                 }
                 Self::DuplicateServingUnit => input.servings(vec![
-                    serving_input(Decimal::new(100, 0)),
-                    serving_input(Decimal::new(200, 0)),
+                    serving_input(Amount::from_scaled(100, 0)),
+                    serving_input(Amount::from_scaled(200, 0)),
                 ]),
                 Self::DefaultUnitNotConfigured => {
-                    input.default_portion(Decimal::new(2, 0), "slice")
+                    input.default_portion(Amount::from_scaled(2, 0), "slice")
                 }
                 Self::DuplicateNutrientCode => {
-                    let mut nutrients = required_nutrient_inputs(Decimal::new(10, 0));
-                    nutrients.push(nutrient_input_for("PROTEIN_G", Decimal::new(5, 0)));
+                    let mut nutrients = required_nutrient_inputs(Amount::from_scaled(10, 0));
+                    nutrients.push(nutrient_input_for("PROTEIN_G", Amount::from_scaled(5, 0)));
                     input.nutrients(nutrients)
                 }
             }
@@ -1207,8 +1208,8 @@ mod tests {
 
     fn custom_product_input(name: &str) -> CustomProductBuilder {
         CustomProductBuilder::new(name)
-            .nutrients(required_nutrient_inputs(Decimal::new(10, 0)))
-            .servings(vec![serving_input(Decimal::new(100, 0))])
+            .nutrients(required_nutrient_inputs(Amount::from_scaled(10, 0)))
+            .servings(vec![serving_input(Amount::from_scaled(100, 0))])
     }
 
     #[rstest]
@@ -1328,7 +1329,7 @@ mod tests {
     #[test]
     fn custom_product_builder_rejects_half_default_quantity_pair() {
         let missing_unit = CustomProductBuilder::new("Food")
-            .optional_default_portion(Some(Decimal::new(1, 0)), None);
+            .optional_default_portion(Some(Amount::from_scaled(1, 0)), None);
         assert!(matches!(missing_unit, Err(CatalogError::Validation(_))));
 
         let missing_quantity = CustomProductBuilder::new("Food")
@@ -1345,11 +1346,11 @@ mod tests {
             CustomProductBuilder::new("Food")
                 .nutrients(vec![ProductNutrientInput {
                     code: "NOT_A_CODE".into(),
-                    amount_per_100g: Decimal::new(10, 0),
+                    amount_per_100g: Amount::from_scaled(10, 0),
                     source: None,
                     confidence: None,
                 }])
-                .servings(vec![serving_input(Decimal::new(100, 0))]),
+                .servings(vec![serving_input(Amount::from_scaled(100, 0))]),
             &catalog,
         );
         match result {
@@ -1429,17 +1430,17 @@ mod tests {
         )
     }
 
-    fn decimal_amount() -> impl Strategy<Value = Decimal> {
+    fn generated_amount() -> impl Strategy<Value = Amount> {
         prop_oneof![
-            4 => Just(Decimal::ZERO),
-            3 => Just(Decimal::new(-1, 12)),
-            3 => Just(Decimal::new(1, 12)),
-            3 => Just(Decimal::new(-5, 7)),
-            3 => Just(Decimal::new(5, 7)),
+            4 => Just(Amount::ZERO),
+            3 => Just(Amount::from_scaled(-1, 12)),
+            3 => Just(Amount::from_scaled(1, 12)),
+            3 => Just(Amount::from_scaled(-5, 7)),
+            3 => Just(Amount::from_scaled(5, 7)),
             16 => (-1_000_000_000i64..=1_000_000_000i64, 0u32..=6)
-                .prop_map(|(mantissa, scale)| Decimal::new(mantissa, scale)),
+                .prop_map(|(mantissa, scale)| Amount::from_scaled(mantissa, scale)),
             16 => (-1_000_000_000i64..=1_000_000_000i64, 7u32..=12)
-                .prop_map(|(mantissa, scale)| Decimal::new(mantissa, scale)),
+                .prop_map(|(mantissa, scale)| Amount::from_scaled(mantissa, scale)),
         ]
     }
 
@@ -1453,13 +1454,13 @@ mod tests {
     ) -> Product {
         let nutrients = nutrient_codes
             .iter()
-            .map(|code| nutrient_input_for(code, Decimal::new(10, 0)))
+            .map(|code| nutrient_input_for(code, Amount::from_scaled(10, 0)))
             .collect();
         let servings = serving_units
             .iter()
             .map(|unit| ProductServingInput {
                 unit: unit.clone(),
-                grams_per_unit: Decimal::new(100, 0),
+                grams_per_unit: Amount::from_scaled(100, 0),
             })
             .collect();
 
@@ -1547,21 +1548,29 @@ mod tests {
         // Why: Catalog amounts need consistent precision without admitting negative nutrition.
         #[test]
         fn amount_per_100g_accepts_exactly_non_negative_values_at_six_places(
-            amount in decimal_amount(),
+            amount in generated_amount(),
         ) {
             match AmountPer100g::new(amount) {
                 Ok(accepted) => {
-                    prop_assert!(amount >= Decimal::ZERO);
-                    prop_assert!(accepted.value() >= Decimal::ZERO);
-                    prop_assert!(accepted.value().scale() <= 6);
+                    prop_assert!(amount >= Amount::ZERO);
+                    prop_assert!(accepted.value() >= Amount::ZERO);
+                    // At most six decimal places holds as a round-trip
+                    // through the canonical 6dp wire format.
+                    let wire = accepted.value().to_canonical_string();
+                    let frac_len = wire.split_once('.').map_or(0, |(_, frac)| frac.len());
+                    prop_assert!(frac_len <= 6, "wire format {wire} exceeds 6dp");
+                    prop_assert_eq!(
+                        wire.parse::<Amount>().expect("canonical wire parses"),
+                        accepted.value()
+                    );
                     prop_assert_eq!(accepted.value(), amount.round_dp(6));
-                    if amount.scale() <= 6 {
+                    if amount == amount.round_dp(6) {
                         prop_assert_eq!(accepted.value(), amount);
                     }
                 }
                 Err(error) => {
                     prop_assert!(
-                        amount < Decimal::ZERO,
+                        amount < Amount::ZERO,
                         "only negative amounts should be rejected: amount {amount}, error {error:?}"
                     );
                     prop_assert!(matches!(error, CatalogError::Validation(_)));
@@ -1647,7 +1656,7 @@ mod tests {
             let duplicated_code = original.nutrient_code.0.clone();
             let mut duplicate = original.clone();
             duplicate.amount_per_100g =
-                AmountPer100g::new(duplicate.amount_per_100g.value() + Decimal::new(1, 0))
+                AmountPer100g::new(duplicate.amount_per_100g.value() + Amount::from_scaled(1, 0))
                     .expect("adjusted duplicate amount should be valid");
             prop_assert_ne!(
                 duplicate.amount_per_100g.value(),
@@ -1711,7 +1720,7 @@ mod tests {
             let original = target.servings[0].clone();
             let duplicated_unit = original.unit.0.clone();
             let mut duplicate = original.clone();
-            duplicate.grams_per_unit += Decimal::new(1, 0);
+            duplicate.grams_per_unit += Amount::from_scaled(1, 0);
             prop_assert_ne!(duplicate.grams_per_unit, original.grams_per_unit);
             target.servings.push(duplicate);
 
@@ -1868,8 +1877,8 @@ mod tests {
             mass_factor in 1i64..=100i64,
             serving_grams in 1i64..=100i64,
         ) {
-            let amount = Decimal::from(amount);
-            let uc = UnitConverter::from_entries([("g".to_string(), Decimal::from(mass_factor))]);
+            let amount = Amount::from(amount);
+            let uc = UnitConverter::from_entries([("g".to_string(), Amount::from(mass_factor))]);
             let product = Product {
                 id: ProductId(Uuid::new_v4()),
                 origin: ProductOrigin::Custom { user_id: Uuid::nil() },
@@ -1882,7 +1891,7 @@ mod tests {
                 nutrients: vec![],
                 servings: vec![ProductServing {
                     unit: UnitCode("serving".into()),
-                    grams_per_unit: Decimal::from(serving_grams),
+                    grams_per_unit: Amount::from(serving_grams),
                 }],
                 created_at: Utc::now(),
                 updated_at: Utc::now(),
@@ -1891,13 +1900,13 @@ mod tests {
             let mass_qty = Quantity::new(amount, UnitCode("g".into())).unwrap();
             prop_assert_eq!(
                 product.quantity_to_grams(&mass_qty, &uc).unwrap(),
-                amount * Decimal::from(mass_factor)
+                amount * Amount::from(mass_factor)
             );
 
             let serving_qty = Quantity::new(amount, UnitCode("serving".into())).unwrap();
             prop_assert_eq!(
                 product.quantity_to_grams(&serving_qty, &uc).unwrap(),
-                amount * Decimal::from(serving_grams)
+                amount * Amount::from(serving_grams)
             );
 
             let unknown_qty = Quantity::new(amount, UnitCode("unknown".into())).unwrap();

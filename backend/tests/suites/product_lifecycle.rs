@@ -1,8 +1,8 @@
 use crate::common;
 use crate::common::*;
 use axum::http::{Method, StatusCode};
+use calco_backend::db::DbPool;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 
 async fn create_custom_product(
     router: &axum::Router,
@@ -40,7 +40,7 @@ async fn create_custom_product(
 }
 
 #[sqlx::test]
-async fn product_lifecycle_create_read_update_search_delete(pool: PgPool) {
+async fn product_lifecycle_create_read_update_search_delete(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 
@@ -190,7 +190,7 @@ async fn product_lifecycle_create_read_update_search_delete(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn database_rejects_barcodes_on_custom_foods(pool: PgPool) {
+async fn database_rejects_barcodes_on_custom_foods(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
     let owner = create_user_session(&router, &admin, "barcode_owner", "testpassword").await;
@@ -217,7 +217,7 @@ async fn database_rejects_barcodes_on_custom_foods(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn product_endpoints_require_auth(pool: PgPool) {
+async fn product_endpoints_require_auth(pool: DbPool) {
     let router = app(pool).await;
 
     let req = common::empty_request(Method::GET, "/api/foods/search?q=anything", None);

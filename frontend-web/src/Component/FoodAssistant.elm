@@ -41,6 +41,7 @@ import Html.Attributes as HtmlAttributes
 import Html.Events as HtmlEvents
 import I18n
 import Json.Decode as Decode
+import Lib.Number as Number
 import Task
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
@@ -1171,7 +1172,7 @@ draftPreviewData language draft =
         , ( I18n.t language TidAssistantDefaultQuantity
           , case ( draft.defaultQuantity, draft.defaultUnit ) of
                 ( Just quantity, Just unit ) ->
-                    quantity ++ " " ++ unit
+                    Number.toFixedTrimmedFromString 2 quantity ++ " " ++ unit
 
                 _ ->
                     I18n.t language TidCommonNotSpecified
@@ -1181,7 +1182,9 @@ draftPreviewData language draft =
         List.map
             (\nutrient ->
                 ( Nutrients.nutrientLabel language nutrient.code
-                , nutrient.amountPer100g ++ " " ++ nutrientUnit nutrient.code
+                , Number.toFixedTrimmedFromString 2 nutrient.amountPer100g
+                    ++ " "
+                    ++ nutrientUnit nutrient.code
                 )
             )
             draft.nutrients
@@ -1189,7 +1192,11 @@ draftPreviewData language draft =
         List.map
             (\serving ->
                 ( serving.unit
-                , I18n.t language (TidAssistantServingConversion serving.unit serving.gramsPerUnit)
+                , I18n.t
+                    language
+                    (TidAssistantServingConversion serving.unit
+                        (Number.toFixedTrimmedFromString 2 serving.gramsPerUnit)
+                    )
                 )
             )
             draft.servings

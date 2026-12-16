@@ -1,0 +1,332 @@
+//! Engine aliases and the portable timestamp type.
+//!
+//! Everything outside this module talks to the database through these
+//! aliases, so the engine switch (Part 2) is an alias flip here plus fixing
+//! whatever no longer compiles. On the current engine `DbTimestamp` is a
+//! pass-through to `timestamptz`; on SQLite it will encode as integer
+//! microseconds since epoch.
+//!
+//! Part 2 warning: switching only the sqlx `Encode`/`Decode`/`Type` impls
+//! below is NOT enough. The sea-query glue further down
+//! (`From<DbTimestamp> for Value`, `Nullable`, `ValueType`) currently maps
+//! onto the sea-query datetime value variant, which the Postgres binder
+//! encodes as a native timestamp, bypassing the sqlx impls entirely. On
+//! SQLite those impls must instead produce an integer-microseconds value
+//! so sea-query-bound timestamps are stored as INTEGER µs too; the sea
+//! path test in this module is the regression guard for that flip.
+
+use chrono::{DateTime, Utc};
+use sea_query::{ArrayType, ColumnType, Nullable, Value, ValueType, ValueTypeErr};
+use sqlx::encode::IsNull;
+use sqlx::error::BoxDynError;
+use sqlx::postgres::{PgArgumentBuffer, PgTypeInfo, PgValueRef};
+use sqlx::{Decode, Encode, Pool, Postgres, QueryBuilder, Type};
+
+pub type Db = Postgres;
+pub type DbPool = Pool<Db>;
+pub type DbRow = sqlx::postgres::PgRow;
+pub type DbTransaction<'a> = sqlx::Transaction<'a, Db>;
+pub type DbQueryBuilder = QueryBuilder<Db>;
+pub type DbPoolOptions = sqlx::postgres::PgPoolOptions;
+
+pub const QB: sea_query::PostgresQueryBuilder = sea_query::PostgresQueryBuilder;
+
+/// A timestamp as stored in the database.
+///
+/// Postgres `timestamptz` stores microsecond precision and rounds to it,
+/// while [`DbTimestamp::from_datetime`] truncates (via
+/// `timestamp_micros`/`from_timestamp_micros`, floor semantics). Truncating
+/// on construction makes the in-memory value exactly equal to the stored
+/// one, which the future SQLite encoding (integer µs since epoch) also
+/// requires. Domain and DTO types keep plain `DateTime<Utc>`; only infra
+/// row structs and binds use `DbTimestamp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DbTimestamp(DateTime<Utc>);
+
+impl DbTimestamp {
+    /// Truncate `dt` to whole microseconds (floor, including pre-epoch).
+    pub fn from_datetime(dt: DateTime<Utc>) -> Self {
+        let micros = dt.timestamp_micros();
+        Self(
+            DateTime::from_timestamp_micros(micros)
+                .expect("truncated timestamp out of range for DbTimestamp"),
+        )
+    }
+
+    pub fn now() -> Self {
+        Self::from_datetime(Utc::now())
+    }
+
+    /// Construct from integer microseconds since epoch. Kept for the
+    /// SQLite encoding in Part 2, whose decode side produces exactly this.
+    pub fn from_timestamp_micros(micros: i64) -> Option<Self> {
+        DateTime::from_timestamp_micros(micros).map(Self)
+    }
+
+    pub fn timestamp_micros(self) -> i64 {
+        self.0.timestamp_micros()
+    }
+
+    pub fn to_datetime(self) -> DateTime<Utc> {
+        self.0
+    }
+
+    pub fn from_option(value: Option<DateTime<Utc>>) -> Option<Self> {
+        value.map(Self::from_datetime)
+    }
+
+    pub fn to_option(value: Option<Self>) -> Option<DateTime<Utc>> {
+        value.map(Self::to_datetime)
+    }
+}
+
+impl From<DateTime<Utc>> for DbTimestamp {
+    fn from(dt: DateTime<Utc>) -> Self {
+        Self::from_datetime(dt)
+    }
+}
+
+impl From<DbTimestamp> for DateTime<Utc> {
+    fn from(ts: DbTimestamp) -> Self {
+        ts.0
+    }
+}
+
+// Postgres pass-through: delegate to the `DateTime<Utc>` sqlx impls, which
+// speak `timestamptz`. Truncation on decode is a no-op for values Postgres
+// stored (already µs), and keeps the invariant if a value arrives with
+// finer precision from elsewhere.
+impl Type<Db> for DbTimestamp {
+    fn type_info() -> PgTypeInfo {
+        <DateTime<Utc> as Type<Db>>::type_info()
+    }
+
+    fn compatible(ty: &PgTypeInfo) -> bool {
+        <DateTime<Utc> as Type<Db>>::compatible(ty)
+    }
+}
+
+impl<'q> Encode<'q, Db> for DbTimestamp {
+    fn encode(self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
+        self.0.encode(buf)
+    }
+
+    fn encode_by_ref(&self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
+        self.0.encode_by_ref(buf)
+    }
+
+    fn produces(&self) -> Option<PgTypeInfo> {
+        self.0.produces()
+    }
+
+    fn size_hint(&self) -> usize {
+        self.0.size_hint()
+    }
+}
+
+impl<'r> Decode<'r, Db> for DbTimestamp {
+    fn decode(value: PgValueRef<'r>) -> Result<Self, BoxDynError> {
+        Ok(Self::from_datetime(<DateTime<Utc> as Decode<Db>>::decode(
+            value,
+        )?))
+    }
+}
+
+// sea-query glue: a `DbTimestamp` binds through sea-query as a
+// `timestamptz` value, so statement builders can use it directly.
+// Part 2 must change these impls together with the sqlx impls above: on
+// SQLite `Value`/`Nullable`/`ValueType` have to yield INTEGER µs values,
+// otherwise sea-query-bound timestamps bypass the µs encoding entirely.
+impl From<DbTimestamp> for Value {
+    fn from(ts: DbTimestamp) -> Self {
+        Value::ChronoDateTimeUtc(Some(ts.0))
+    }
+}
+
+impl Nullable for DbTimestamp {
+    fn null() -> Value {
+        Value::ChronoDateTimeUtc(None)
+    }
+}
+
+impl sea_query::DateTimeLikeValue for DbTimestamp {}
+
+impl ValueType for DbTimestamp {
+    fn try_from(v: Value) -> Result<Self, ValueTypeErr> {
+        match v {
+            Value::ChronoDateTimeUtc(Some(x)) => Ok(Self::from_datetime(x)),
+            _ => Err(ValueTypeErr),
+        }
+    }
+
+    fn type_name() -> String {
+        "DbTimestamp".to_owned()
+    }
+
+    fn array_type() -> ArrayType {
+        ArrayType::ChronoDateTimeUtc
+    }
+
+    fn column_type() -> ColumnType {
+        ColumnType::TimestampWithTimeZone
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    fn utc(secs: i64, nanos: u32) -> DateTime<Utc> {
+        DateTime::from_timestamp(secs, nanos).expect("valid timestamp fixture")
+    }
+
+    #[test]
+    fn truncation_is_not_rounding() {
+        // 999ns past a whole µs must drop, not round up to the next µs.
+        let dt = utc(1_780_000_000, 123_456_999);
+        let ts = DbTimestamp::from_datetime(dt);
+        assert_eq!(ts.timestamp_micros(), 1_780_000_000_123_456);
+        assert_eq!(ts.to_datetime(), utc(1_780_000_000, 123_456_000));
+    }
+
+    #[test]
+    fn microsecond_aligned_identity() {
+        let dt = Utc.with_ymd_and_hms(2026, 12, 15, 9, 30, 5).unwrap()
+            + chrono::Duration::microseconds(123_456);
+        let ts = DbTimestamp::from_datetime(dt);
+        assert_eq!(ts.to_datetime(), dt);
+        assert_eq!(DbTimestamp::from(dt), ts);
+        assert_eq!(DateTime::<Utc>::from(ts), dt);
+    }
+
+    #[test]
+    fn pre_epoch_floors_to_microsecond() {
+        // 1969-12-31T23:59:59.123456789Z is -876543.211µs; floor to µs is
+        // -876544µs (not truncation toward zero, which would be -876543).
+        let dt = DateTime::from_timestamp_nanos(-876_543_211);
+        let ts = DbTimestamp::from_datetime(dt);
+        assert_eq!(ts.timestamp_micros(), -876_544);
+        assert_eq!(
+            ts.to_datetime(),
+            DateTime::from_timestamp_nanos(-876_544_000)
+        );
+        // And the µs-aligned value is a fixed point.
+        assert_eq!(DbTimestamp::from_datetime(ts.to_datetime()), ts);
+    }
+
+    #[test]
+    fn option_helpers_convert_both_ways() {
+        let dt = utc(1_780_000_000, 999_999);
+        assert_eq!(DbTimestamp::from_option(None), None);
+        assert_eq!(
+            DbTimestamp::from_option(Some(dt)),
+            Some(DbTimestamp::from_datetime(dt))
+        );
+        let ts = DbTimestamp::from_datetime(dt);
+        assert_eq!(DbTimestamp::to_option(Some(ts)), Some(ts.to_datetime()));
+        assert_eq!(DbTimestamp::to_option(None), None);
+    }
+
+    #[sqlx::test]
+    async fn postgres_round_trip_is_exact_after_truncation(pool: DbPool) {
+        let dt = utc(1_780_000_000, 123_456_789);
+        let ts = DbTimestamp::from_datetime(dt);
+        let expected = utc(1_780_000_000, 123_456_000);
+
+        let stored: DbTimestamp = sqlx::query_scalar("SELECT $1::timestamptz")
+            .bind(ts)
+            .fetch_one(&pool)
+            .await
+            .expect("round-trip DbTimestamp");
+        assert_eq!(stored, ts);
+        assert_eq!(stored.to_datetime(), expected);
+
+        // Binding through `Option` preserves both Some and None.
+        let stored_some: Option<DbTimestamp> = sqlx::query_scalar("SELECT $1::timestamptz")
+            .bind(Some(ts))
+            .fetch_one(&pool)
+            .await
+            .expect("round-trip Option Some");
+        assert_eq!(stored_some, Some(ts));
+        let stored_none: Option<DbTimestamp> = sqlx::query_scalar("SELECT $1::timestamptz")
+            .bind(Option::<DbTimestamp>::None)
+            .fetch_one(&pool)
+            .await
+            .expect("round-trip Option None bind");
+        assert_eq!(stored_none, None);
+
+        // Pre-epoch value round-trips exactly too.
+        let pre = DbTimestamp::from_datetime(DateTime::from_timestamp_nanos(-876_543_211));
+        let stored_pre: DbTimestamp = sqlx::query_scalar("SELECT $1::timestamptz")
+            .bind(pre)
+            .fetch_one(&pool)
+            .await
+            .expect("round-trip pre-epoch");
+        assert_eq!(stored_pre, pre);
+
+        // NULL stays NULL through Option.
+        let none: Option<DbTimestamp> = sqlx::query_scalar("SELECT NULL::timestamptz")
+            .fetch_one(&pool)
+            .await
+            .expect("round-trip NULL");
+        assert_eq!(none, None);
+    }
+
+    #[test]
+    fn sea_query_value_type_try_from_truncates() {
+        let sub_us = utc(1_780_000_000, 123_456_999);
+        let decoded = <DbTimestamp as ValueType>::try_from(Value::ChronoDateTimeUtc(Some(sub_us)))
+            .expect("sea-query value should convert");
+        assert_eq!(decoded, DbTimestamp::from_datetime(sub_us));
+        assert_eq!(decoded.to_datetime(), utc(1_780_000_000, 123_456_000));
+        assert!(<DbTimestamp as ValueType>::try_from(Value::ChronoDateTimeUtc(None)).is_err());
+        assert!(<DbTimestamp as ValueType>::try_from(Value::Int(Some(1))).is_err());
+        // Nullable glue: Option<DbTimestamp> converts through Value/None.
+        let none_value: Value = Option::<DbTimestamp>::None.into();
+        assert_eq!(none_value, Value::ChronoDateTimeUtc(None));
+        let some_value: Value = Some(decoded).into();
+        assert_eq!(
+            <DbTimestamp as ValueType>::try_from(some_value).expect("some value converts"),
+            decoded
+        );
+    }
+
+    #[sqlx::test]
+    async fn sea_query_path_truncates_sub_microsecond_input(pool: DbPool) {
+        use sea_query::{Expr, Query};
+        use sea_query_sqlx::SqlxBinder;
+
+        // A sub-microsecond input bound through sea-query (not raw sqlx)
+        // must land on .123456, never round to .123457. This is the path
+        // Part 2 must rewire to INTEGER µs (see the sea-query glue note).
+        let dt = utc(1_780_000_000, 123_456_999);
+        let ts = DbTimestamp::from_datetime(dt);
+
+        let query = Query::select().expr(Expr::val(ts)).to_owned();
+        let (sql, values) = query.build_sqlx(QB);
+        let stored: DbTimestamp =
+            sqlx::query_scalar_with::<_, DbTimestamp, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+                .fetch_one(&pool)
+                .await
+                .expect("sea-query round-trip");
+        assert_eq!(stored, ts);
+        assert_eq!(stored.to_datetime(), utc(1_780_000_000, 123_456_000));
+        assert_ne!(stored.to_datetime(), utc(1_780_000_000, 123_457_000));
+
+        // Option<DbTimestamp> through sea-query as well.
+        let query = Query::select()
+            .expr(Expr::val(Option::<DbTimestamp>::None))
+            .to_owned();
+        let (sql, values) = query.build_sqlx(QB);
+        let stored_none: Option<DbTimestamp> =
+            sqlx::query_scalar_with::<_, Option<DbTimestamp>, _>(
+                sqlx::AssertSqlSafe(sql.as_str()),
+                values,
+            )
+            .fetch_one(&pool)
+            .await
+            .expect("sea-query NULL round-trip");
+        assert_eq!(stored_none, None);
+    }
+}

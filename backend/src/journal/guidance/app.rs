@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use crate::shared::amount::Amount;
 use chrono::NaiveDate;
-use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use crate::journal::error::JournalError;
@@ -37,7 +37,7 @@ pub enum NutritionDetailsStatus {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NutritionDetailsEntry {
     pub guidance: NutrientGuidance,
-    pub known_amount: Option<Decimal>,
+    pub known_amount: Option<Amount>,
     pub items_with_data: usize,
     pub coverage: NutrientCoverage,
     pub status: NutritionDetailsStatus,
@@ -94,7 +94,7 @@ pub fn nutrition_details_from_logs(
 }
 
 fn detail_entry_from_logs(guidance: &NutrientGuidance, logs: &[FoodLog]) -> NutritionDetailsEntry {
-    let mut amount = Decimal::ZERO;
+    let mut amount = Amount::ZERO;
     let mut items_with_data = 0;
     for log in logs {
         let mut item_has_data = false;
@@ -118,7 +118,10 @@ fn detail_entry_from_logs(guidance: &NutrientGuidance, logs: &[FoodLog]) -> Nutr
         (count, items, false) if count == items => NutrientCoverage::Complete,
         _ => NutrientCoverage::Partial,
     };
-    let known_amount = (items_with_data > 0).then_some(amount);
+    // Day totals are compared (and reported) at canonical 6dp: f64
+    // summation can land an ulp under a threshold (27.999999999999996
+    // for a true 28) that decimal summation met exactly.
+    let known_amount = (items_with_data > 0).then_some(amount.round_dp(6));
     let status = status_for(guidance, known_amount, coverage);
     NutritionDetailsEntry {
         guidance: guidance.clone(),
@@ -131,7 +134,7 @@ fn detail_entry_from_logs(guidance: &NutrientGuidance, logs: &[FoodLog]) -> Nutr
 
 fn status_for(
     guidance: &NutrientGuidance,
-    known_amount: Option<Decimal>,
+    known_amount: Option<Amount>,
     coverage: NutrientCoverage,
 ) -> NutritionDetailsStatus {
     let Some(amount) = known_amount else {
@@ -143,7 +146,11 @@ fn status_for(
         }
         NutrientGuidanceKind::Informational => NutritionDetailsStatus::PartialData,
         NutrientGuidanceKind::Adequacy
-            if amount >= guidance.reference_amount().expect("validated guidance") =>
+            if amount.round_dp(6)
+                >= guidance
+                    .reference_amount()
+                    .expect("validated guidance")
+                    .round_dp(6) =>
         {
             NutritionDetailsStatus::MetReference
         }
@@ -152,7 +159,11 @@ fn status_for(
         }
         NutrientGuidanceKind::Adequacy => NutritionDetailsStatus::BelowReference,
         NutrientGuidanceKind::Maximum
-            if amount > guidance.reference_amount().expect("validated guidance") =>
+            if amount.round_dp(6)
+                > guidance
+                    .reference_amount()
+                    .expect("validated guidance")
+                    .round_dp(6) =>
         {
             NutritionDetailsStatus::OverLimit
         }
@@ -177,7 +188,7 @@ mod tests {
     fn date() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 8, 14).unwrap()
     }
-    fn log(snapshots: Vec<(&str, Decimal, &str)>) -> FoodLog {
+    fn log(snapshots: Vec<(&str, Amount, &str)>) -> FoodLog {
         log_with(
             Uuid::new_v4(),
             FoodLogItemSnapshot::Product {
@@ -192,7 +203,7 @@ mod tests {
     fn log_with(
         user_id: Uuid,
         item: FoodLogItemSnapshot,
-        snapshots: Vec<(&str, Decimal, &str)>,
+        snapshots: Vec<(&str, Amount, &str)>,
     ) -> FoodLog {
         let now = Utc::now();
         FoodLog::restore(
@@ -202,7 +213,7 @@ mod tests {
             None,
             None,
             item,
-            Decimal::ONE,
+            Amount::ONE,
             UnitCode("g".into()),
             snapshots
                 .into_iter()
@@ -235,10 +246,10 @@ mod tests {
         let report = nutrition_details_from_logs(
             date(),
             set(),
-            vec![log(vec![("SUGAR_G", Decimal::ZERO, "g")])],
+            vec![log(vec![("SUGAR_G", Amount::ZERO, "g")])],
         );
         let sugar = entry(&report, "SUGAR_G");
-        assert_eq!(sugar.known_amount, Some(Decimal::ZERO));
+        assert_eq!(sugar.known_amount, Some(Amount::ZERO));
         assert_eq!(sugar.coverage, NutrientCoverage::Complete);
         assert_eq!(sugar.status, NutritionDetailsStatus::Available);
     }
@@ -258,11 +269,11 @@ mod tests {
         let report = nutrition_details_from_logs(
             date(),
             set(),
-            vec![log(vec![("SUGAR_G", Decimal::from(5), "g")]), log(vec![])],
+            vec![log(vec![("SUGAR_G", Amount::from(5), "g")]), log(vec![])],
         );
 
         let sugar = entry(&report, "SUGAR_G");
-        assert_eq!(sugar.known_amount, Some(Decimal::from(5)));
+        assert_eq!(sugar.known_amount, Some(Amount::from(5)));
         assert_eq!(sugar.coverage, NutrientCoverage::Partial);
         assert_eq!(sugar.status, NutritionDetailsStatus::PartialData);
     }
@@ -272,13 +283,13 @@ mod tests {
         let below = nutrition_details_from_logs(
             date(),
             set(),
-            vec![log(vec![("FIBER_G", Decimal::from(27), "g")])],
+            vec![log(vec![("FIBER_G", Amount::from(27), "g")])],
         );
         let fiber = entry(&below, "FIBER_G");
         assert_eq!(fiber.coverage, NutrientCoverage::Complete);
         assert_eq!(fiber.status, NutritionDetailsStatus::BelowReference);
 
-        for amount in [Decimal::from(28), Decimal::from(30)] {
+        for amount in [Amount::from(28), Amount::from(30)] {
             let report = nutrition_details_from_logs(
                 date(),
                 set(),
@@ -296,18 +307,18 @@ mod tests {
         let below = nutrition_details_from_logs(
             date(),
             set(),
-            vec![log(vec![("FIBER_G", Decimal::from(10), "g")]), log(vec![])],
+            vec![log(vec![("FIBER_G", Amount::from(10), "g")]), log(vec![])],
         );
 
         let fiber = entry(&below, "FIBER_G");
-        assert_eq!(fiber.known_amount, Some(Decimal::from(10)));
+        assert_eq!(fiber.known_amount, Some(Amount::from(10)));
         assert_eq!(fiber.coverage, NutrientCoverage::Partial);
         assert_eq!(fiber.status, NutritionDetailsStatus::PartialData);
 
         let at_reference = nutrition_details_from_logs(
             date(),
             set(),
-            vec![log(vec![("FIBER_G", Decimal::from(28), "g")]), log(vec![])],
+            vec![log(vec![("FIBER_G", Amount::from(28), "g")]), log(vec![])],
         );
 
         let fiber = entry(&at_reference, "FIBER_G");
@@ -316,17 +327,66 @@ mod tests {
     }
 
     #[test]
+    fn adequacy_threshold_uses_canonical_6dp_for_ulp_below_totals() {
+        // A stored snapshot computed a hair under the 28g reference
+        // (27.999999999999996) is a true 28 at canonical precision and
+        // must meet the reference, not report BelowReference.
+        let artifact: Amount = "27.999999999999996".parse().unwrap();
+        let report =
+            nutrition_details_from_logs(date(), set(), vec![log(vec![("FIBER_G", artifact, "g")])]);
+        let fiber = entry(&report, "FIBER_G");
+        assert_eq!(
+            fiber.known_amount.map(|a| a.to_canonical_string()),
+            Some("28".to_string())
+        );
+        assert_eq!(fiber.status, NutritionDetailsStatus::MetReference);
+
+        // Genuinely below at canonical precision still reports below.
+        let below: Amount = "27.9999994".parse().unwrap();
+        let report =
+            nutrition_details_from_logs(date(), set(), vec![log(vec![("FIBER_G", below, "g")])]);
+        assert_eq!(
+            entry(&report, "FIBER_G").status,
+            NutritionDetailsStatus::BelowReference
+        );
+    }
+
+    #[test]
+    fn maximum_threshold_uses_canonical_6dp_for_ulp_over_totals() {
+        // 2300.0000004 canonicalizes to the 2300 limit (within limit);
+        // 2300.000001 is genuinely over at 6dp.
+        let at_limit: Amount = "2300.0000004".parse().unwrap();
+        let report = nutrition_details_from_logs(
+            date(),
+            set(),
+            vec![log(vec![("SODIUM_MG", at_limit, "mg")])],
+        );
+        assert_eq!(
+            entry(&report, "SODIUM_MG").status,
+            NutritionDetailsStatus::WithinLimit
+        );
+
+        let over: Amount = "2300.000001".parse().unwrap();
+        let report =
+            nutrition_details_from_logs(date(), set(), vec![log(vec![("SODIUM_MG", over, "mg")])]);
+        assert_eq!(
+            entry(&report, "SODIUM_MG").status,
+            NutritionDetailsStatus::OverLimit
+        );
+    }
+
+    #[test]
     fn maximum_status_tracks_reference_threshold_with_complete_coverage() {
         let over = nutrition_details_from_logs(
             date(),
             set(),
-            vec![log(vec![("SODIUM_MG", Decimal::from(2301), "mg")])],
+            vec![log(vec![("SODIUM_MG", Amount::from(2301), "mg")])],
         );
         let sodium = entry(&over, "SODIUM_MG");
         assert_eq!(sodium.coverage, NutrientCoverage::Complete);
         assert_eq!(sodium.status, NutritionDetailsStatus::OverLimit);
 
-        for amount in [Decimal::from(2300), Decimal::from(1000)] {
+        for amount in [Amount::from(2300), Amount::from(1000)] {
             let report = nutrition_details_from_logs(
                 date(),
                 set(),
@@ -345,13 +405,13 @@ mod tests {
             date(),
             set(),
             vec![
-                log(vec![("SODIUM_MG", Decimal::from(1000), "mg")]),
+                log(vec![("SODIUM_MG", Amount::from(1000), "mg")]),
                 log(vec![]),
             ],
         );
 
         let sodium = entry(&report, "SODIUM_MG");
-        assert_eq!(sodium.known_amount, Some(Decimal::from(1000)));
+        assert_eq!(sodium.known_amount, Some(Amount::from(1000)));
         assert_eq!(sodium.coverage, NutrientCoverage::Partial);
         assert_eq!(sodium.status, NutritionDetailsStatus::PartialData);
 
@@ -359,7 +419,7 @@ mod tests {
             date(),
             set(),
             vec![
-                log(vec![("SODIUM_MG", Decimal::from(2301), "mg")]),
+                log(vec![("SODIUM_MG", Amount::from(2301), "mg")]),
                 log(vec![]),
             ],
         );
@@ -377,12 +437,12 @@ mod tests {
                 id: MealId::new(),
                 name: "Test meal".into(),
             },
-            vec![("SUGAR_G", Decimal::from(5), "g")],
+            vec![("SUGAR_G", Amount::from(5), "g")],
         );
         let report = nutrition_details_from_logs(date(), set(), vec![meal_log]);
 
         let sugar = entry(&report, "SUGAR_G");
-        assert_eq!(sugar.known_amount, Some(Decimal::from(5)));
+        assert_eq!(sugar.known_amount, Some(Amount::from(5)));
         assert_eq!(sugar.coverage, NutrientCoverage::Partial);
         assert_eq!(sugar.status, NutritionDetailsStatus::PartialData);
     }

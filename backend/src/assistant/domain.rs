@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use rust_decimal::Decimal;
+use crate::shared::amount::Amount;
 
 pub const MAX_CONVERSATION_TURNS: usize = 20;
 pub const MAX_CONVERSATION_MESSAGE_CHARS: usize = 4_000;
@@ -15,12 +15,12 @@ pub const MAX_DRAFT_SERVINGS: usize = 20;
 pub const MAX_DRAFT_WARNINGS: usize = 20;
 pub const MAX_DRAFT_WARNING_CHARS: usize = 500;
 
-const MAX_NUTRIENT_G: Decimal = Decimal::from_parts(100, 0, 0, false, 0);
-const MAX_NUTRIENT_MG: Decimal = Decimal::from_parts(100_000, 0, 0, false, 0);
-const MAX_NUTRIENT_UG: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
-const MAX_NUTRIENT_KCAL: Decimal = Decimal::from_parts(1_000, 0, 0, false, 0);
-const MAX_NUTRIENT_OTHER: Decimal = Decimal::from_parts(100_000, 0, 0, false, 0);
-const MAX_SERVING_VALUE: Decimal = Decimal::from_parts(100_000, 0, 0, false, 0);
+const MAX_NUTRIENT_G: Amount = Amount::from_i64(100);
+const MAX_NUTRIENT_MG: Amount = Amount::from_i64(100_000);
+const MAX_NUTRIENT_UG: Amount = Amount::from_i64(100_000_000);
+const MAX_NUTRIENT_KCAL: Amount = Amount::from_i64(1_000);
+const MAX_NUTRIENT_OTHER: Amount = Amount::from_i64(100_000);
+const MAX_SERVING_VALUE: Amount = Amount::from_i64(100_000);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("assistant draft is invalid")]
@@ -242,7 +242,7 @@ impl FoodDraftPolicy {
                     suggested.amount * serving.grams_per_unit
                 }
             };
-            if grams.round_dp(6) != suggested.total_weight_grams {
+            if grams.round_dp(6) != suggested.total_weight_grams.round_dp(6) {
                 return Err(DraftValidationError);
             }
         }
@@ -252,20 +252,20 @@ impl FoodDraftPolicy {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SuggestedLog {
-    amount: Decimal,
+    amount: Amount,
     unit: String,
-    total_weight_grams: Decimal,
+    total_weight_grams: Amount,
 }
 
 impl SuggestedLog {
     pub fn new(
-        amount: Decimal,
+        amount: Amount,
         unit: String,
-        total_weight_grams: Decimal,
+        total_weight_grams: Amount,
     ) -> Result<Self, DraftValidationError> {
         let unit = bounded_text(unit, MAX_DRAFT_UNIT_CHARS)?;
-        if amount <= Decimal::ZERO
-            || total_weight_grams <= Decimal::ZERO
+        if amount <= Amount::ZERO
+            || total_weight_grams <= Amount::ZERO
             || amount > MAX_SERVING_VALUE
             || total_weight_grams > MAX_SERVING_VALUE
         {
@@ -278,7 +278,7 @@ impl SuggestedLog {
         })
     }
 
-    pub fn amount(&self) -> Decimal {
+    pub fn amount(&self) -> Amount {
         self.amount
     }
 
@@ -286,7 +286,7 @@ impl SuggestedLog {
         &self.unit
     }
 
-    pub fn total_weight_grams(&self) -> Decimal {
+    pub fn total_weight_grams(&self) -> Amount {
         self.total_weight_grams
     }
 }
@@ -296,7 +296,7 @@ pub struct FoodDraft {
     name: String,
     brand: Option<String>,
     categories: Vec<String>,
-    default_quantity: Option<Decimal>,
+    default_quantity: Option<Amount>,
     default_unit: Option<String>,
     nutrients: Vec<DraftNutrient>,
     servings: Vec<DraftServing>,
@@ -306,7 +306,7 @@ pub struct FoodDraftBuilder {
     name: String,
     brand: Option<String>,
     categories: Vec<String>,
-    default_quantity: Option<Decimal>,
+    default_quantity: Option<Amount>,
     default_unit: Option<String>,
     nutrients: Vec<DraftNutrient>,
     servings: Vec<DraftServing>,
@@ -344,7 +344,7 @@ impl FoodDraftBuilder {
         self
     }
 
-    pub fn default_quantity(mut self, quantity: Decimal, unit: impl Into<String>) -> Self {
+    pub fn default_quantity(mut self, quantity: Amount, unit: impl Into<String>) -> Self {
         self.default_quantity = Some(quantity);
         self.default_unit = Some(unit.into());
         self
@@ -352,7 +352,7 @@ impl FoodDraftBuilder {
 
     pub(crate) fn optional_default_quantity(
         mut self,
-        quantity: Option<Decimal>,
+        quantity: Option<Amount>,
         unit: Option<String>,
     ) -> Self {
         self.default_quantity = quantity;
@@ -392,7 +392,7 @@ impl FoodDraftBuilder {
         let name = bounded_text(name, MAX_DRAFT_NAME_CHARS)?;
         let brand = optional_bounded_text(brand, MAX_DRAFT_NAME_CHARS)?;
         let default_unit = optional_bounded_text(default_unit, MAX_DRAFT_UNIT_CHARS)?;
-        if default_quantity.is_some_and(|value| value <= Decimal::ZERO)
+        if default_quantity.is_some_and(|value| value <= Amount::ZERO)
             || default_quantity.is_some() != default_unit.is_some()
         {
             return Err(DraftValidationError);
@@ -449,7 +449,7 @@ impl FoodDraft {
         &self.categories
     }
 
-    pub fn default_quantity(&self) -> Option<Decimal> {
+    pub fn default_quantity(&self) -> Option<Amount> {
         self.default_quantity
     }
 
@@ -469,13 +469,13 @@ impl FoodDraft {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftNutrient {
     code: String,
-    amount_per_100g: Decimal,
+    amount_per_100g: Amount,
 }
 
 impl DraftNutrient {
-    pub fn new(code: String, amount_per_100g: Decimal) -> Result<Self, DraftValidationError> {
+    pub fn new(code: String, amount_per_100g: Amount) -> Result<Self, DraftValidationError> {
         let code = bounded_text(code, MAX_DRAFT_CODE_CHARS)?;
-        if amount_per_100g < Decimal::ZERO {
+        if amount_per_100g < Amount::ZERO {
             return Err(DraftValidationError);
         }
         Ok(Self {
@@ -488,7 +488,7 @@ impl DraftNutrient {
         &self.code
     }
 
-    pub fn amount_per_100g(&self) -> Decimal {
+    pub fn amount_per_100g(&self) -> Amount {
         self.amount_per_100g
     }
 }
@@ -496,13 +496,13 @@ impl DraftNutrient {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftServing {
     unit: String,
-    grams_per_unit: Decimal,
+    grams_per_unit: Amount,
 }
 
 impl DraftServing {
-    pub fn new(unit: String, grams_per_unit: Decimal) -> Result<Self, DraftValidationError> {
+    pub fn new(unit: String, grams_per_unit: Amount) -> Result<Self, DraftValidationError> {
         let unit = bounded_text(unit, MAX_DRAFT_UNIT_CHARS)?;
-        if grams_per_unit <= Decimal::ZERO || grams_per_unit > MAX_SERVING_VALUE {
+        if grams_per_unit <= Amount::ZERO || grams_per_unit > MAX_SERVING_VALUE {
             return Err(DraftValidationError);
         }
         Ok(Self {
@@ -515,12 +515,12 @@ impl DraftServing {
         &self.unit
     }
 
-    pub fn grams_per_unit(&self) -> Decimal {
+    pub fn grams_per_unit(&self) -> Amount {
         self.grams_per_unit
     }
 }
 
-fn maximum_nutrient(unit: &str) -> Decimal {
+fn maximum_nutrient(unit: &str) -> Amount {
     match unit.to_ascii_lowercase().as_str() {
         "g" => MAX_NUTRIENT_G,
         "mg" => MAX_NUTRIENT_MG,
@@ -571,15 +571,55 @@ mod tests {
     }
 
     #[test]
+    fn suggested_log_validation_uses_canonical_6dp_totals() {
+        // 37 pieces at 0.52345 g is 19.36765 g in decimal; f64
+        // multiplication lands a hair off, which canonical 6dp
+        // comparison absorbs. A genuinely different canonical total
+        // still fails validation.
+        let policy = FoodDraftPolicy::new(
+            [("ENERGY_KCAL".to_string(), "kcal".to_string())],
+            ["piece".to_string()],
+            Vec::<String>::new(),
+        );
+        let draft = FoodDraftBuilder::new("Dal")
+            .nutrients([DraftNutrient::new("ENERGY_KCAL".into(), Amount::from(100)).unwrap()])
+            .servings([DraftServing::new("piece".into(), "0.52345".parse().unwrap()).unwrap()])
+            .build()
+            .unwrap();
+
+        let artifact_total: Amount = "19.36765".parse().unwrap();
+        let suggested =
+            SuggestedLog::new("37".parse().unwrap(), "piece".to_string(), artifact_total).unwrap();
+        let turn =
+            FoodDraftTurn::ready_for_log("log it", draft.clone(), suggested, vec![]).unwrap();
+        assert!(
+            policy.validate(FoodDraftPurpose::AdHocLog, &turn).is_ok(),
+            "artifact total must validate at canonical precision"
+        );
+
+        let mismatched = SuggestedLog::new(
+            "37".parse().unwrap(),
+            "piece".to_string(),
+            "19.36766".parse().unwrap(),
+        )
+        .unwrap();
+        let turn = FoodDraftTurn::ready_for_log("log it", draft, mismatched, vec![]).unwrap();
+        assert!(
+            policy.validate(FoodDraftPurpose::AdHocLog, &turn).is_err(),
+            "genuinely mismatched canonical total must fail"
+        );
+    }
+
+    #[test]
     fn draft_builder_enforces_default_quantity_and_duplicate_code_invariants() {
         assert!(matches!(
             FoodDraftBuilder::new("Dal")
-                .optional_default_quantity(Some(Decimal::ONE), None)
+                .optional_default_quantity(Some(Amount::ONE), None)
                 .build(),
             Err(DraftValidationError)
         ));
 
-        let nutrient = DraftNutrient::new("PROTEIN_G".into(), Decimal::ONE).unwrap();
+        let nutrient = DraftNutrient::new("PROTEIN_G".into(), Amount::ONE).unwrap();
         assert!(matches!(
             FoodDraftBuilder::new("Dal")
                 .nutrients([nutrient.clone(), nutrient])

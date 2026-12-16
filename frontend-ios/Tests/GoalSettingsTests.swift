@@ -371,6 +371,48 @@ final class GoalSettingsTests: XCTestCase {
         XCTAssertNil(store.state.goalSave.errorMessage)
     }
 
+    func testSixDecimalGoalTargetsAreSupportedAndSevenRejected() throws {
+        XCTAssertEqual(DiaryGoalForm.maximumFractionDigits, 6)
+        XCTAssertNotNil(DiaryGoalForm.decimal("10.123456", locale: locale))
+        XCTAssertNil(DiaryGoalForm.decimal("10.1234567", locale: locale))
+        XCTAssertTrue(
+            try DiaryGoalForm.isSupportedDecimal(XCTUnwrap(Decimal(string: "1.123456", locale: locale))),
+        )
+        XCTAssertFalse(
+            try DiaryGoalForm.isSupportedDecimal(XCTUnwrap(Decimal(string: "1.1234567", locale: locale))),
+        )
+
+        let result = DiaryGoalForm.validate(
+            calories: "40.493824",
+            protein: "10.123456",
+            carbs: "0",
+            fat: "0",
+            locale: locale,
+        )
+        switch result {
+        case let .success(targets):
+            XCTAssertEqual(targets.calorieTarget, Decimal(string: "40.493824", locale: locale))
+            XCTAssertEqual(targets.proteinTargetG, Decimal(string: "10.123456", locale: locale))
+            XCTAssertEqual(
+                DiaryGoalForm.text(forDecimal: targets.proteinTargetG, locale: locale),
+                "10.123456",
+            )
+        case let .failure(error):
+            XCTFail("Six-decimal targets must validate, got \(error)")
+        }
+
+        let rejected = DiaryGoalForm.validate(
+            calories: "40.493824",
+            protein: "10.1234567",
+            carbs: "0",
+            fat: "0",
+            locale: locale,
+        )
+        guard case .failure(.invalidNumbers) = rejected else {
+            return XCTFail("Seven-decimal input must be rejected as invalid numbers")
+        }
+    }
+
     func testDayChangePreservesDraftAndGatesSaveUntilReview() async {
         let baseline = goalSnapshot()
         let changedDay = nextDay

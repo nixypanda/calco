@@ -1,4 +1,4 @@
-use rust_decimal::Decimal;
+use crate::shared::amount::Amount;
 use serde::Deserialize;
 
 use crate::assistant::app::AssistantError;
@@ -31,7 +31,7 @@ struct WireDraft {
     name: String,
     brand: Option<String>,
     categories: Vec<String>,
-    default_quantity: Option<Decimal>,
+    default_quantity: Option<Amount>,
     default_unit: Option<String>,
     nutrients: Vec<WireNutrient>,
     servings: Vec<WireServing>,
@@ -41,22 +41,22 @@ struct WireDraft {
 #[serde(deny_unknown_fields)]
 struct WireNutrient {
     code: String,
-    amount_per_100g: Decimal,
+    amount_per_100g: Amount,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WireServing {
     unit: String,
-    grams_per_unit: Decimal,
+    grams_per_unit: Amount,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WireSuggestedLog {
-    amount: Decimal,
+    amount: Amount,
     unit: String,
-    total_weight_grams: Decimal,
+    total_weight_grams: Amount,
 }
 
 pub(super) fn parse(
@@ -158,7 +158,7 @@ mod tests {
         assert_eq!(draft.categories(), &["indian"]);
         assert_eq!(
             draft.nutrients()[0].amount_per_100g(),
-            Decimal::new(120_123457, 6)
+            Amount::from_scaled(120_123457, 6)
         );
     }
 
@@ -172,7 +172,7 @@ mod tests {
             panic!("expected ready draft")
         };
         assert_eq!(draft.servings()[0].unit(), "cup");
-        assert_eq!(draft.default_quantity(), Some(Decimal::new(2, 0)));
+        assert_eq!(draft.default_quantity(), Some(Amount::from_scaled(2, 0)));
         assert_eq!(draft.default_unit(), Some("cup"));
     }
 

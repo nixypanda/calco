@@ -1,7 +1,7 @@
 use crate::common::*;
 use axum::http::StatusCode;
+use calco_backend::db::{DbPool, DbTimestamp};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 fn valid_payload() -> Value {
@@ -34,7 +34,7 @@ fn nutrient_amount<'a>(log: &'a Value, code: &str) -> &'a str {
 }
 
 #[sqlx::test]
-async fn ad_hoc_log_lifecycle_and_history_behavior(pool: PgPool) {
+async fn ad_hoc_log_lifecycle_and_history_behavior(pool: DbPool) {
     let database = pool.clone();
     let router = app(pool).await;
     let (_, user) = bootstrap_and_user(&router).await;
@@ -130,10 +130,11 @@ async fn ad_hoc_log_lifecycle_and_history_behavior(pool: PgPool) {
     let meal_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO meals (id, user_id, name, created_at, updated_at) \
-         VALUES ($1, $2, 'Constraint meal', now(), now())",
+         VALUES ($1, $2, 'Constraint meal', $3, $3)",
     )
     .bind(meal_id)
     .bind(user_id)
+    .bind(DbTimestamp::now())
     .execute(&database)
     .await
     .unwrap();

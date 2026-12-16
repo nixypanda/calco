@@ -1,23 +1,59 @@
 module View.NutrientsTest exposing (tests)
 
-{-| Laws for the generic fallback in `View.Nutrients.nutrientLabel`.
-
-The curated code-to-label table is data, so it is not asserted here. Rendered
-DOM structure is not asserted either.
-
+{-| Rendered laws for `View.Nutrients.nutritionCard` display precision
+(exact cell/legend text at 2dp) and fuzz laws for the generic fallback in
+`View.Nutrients.nutrientLabel`. The curated code-to-label table is data, so
+it is not asserted here.
 -}
 
+import Element
 import Expect
 import Fuzz exposing (Fuzzer)
-import Test exposing (Test, describe, fuzz)
-import Translations.Util as Util
+import Test exposing (Test, describe, fuzz, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
+import Translations.Util as Util exposing (Language(..))
+import Ui.Env exposing (Env, Viewport(..))
+import Ui.Theme as Theme
 import View.Nutrients as Nutrients
 
 
 tests : Test
 tests =
     describe "View.Nutrients"
-        [ describe "nutrientLabel generic fallback"
+        [ test "nutrition card displays amounts at 2dp and macro legend trimmed to 2dp" <|
+            \_ ->
+                let
+                    html : Query.Single ()
+                    html =
+                        Nutrients.nutritionCard env
+                            [ { code = "PROTEIN_G", amount = "10.123456", unit = "g" }
+                            , { code = "CARBS_G", amount = "2.567", unit = "g" }
+                            , { code = "FAT_G", amount = "0.000001", unit = "g" }
+                            , { code = "FIBER_G", amount = "0.000001", unit = "g" }
+                            , { code = "ENERGY_KCAL", amount = "19.36765", unit = "kcal" }
+                            ]
+                            |> Element.layout []
+                            |> Query.fromHtml
+                in
+                Expect.all
+                    [ \_ -> html |> Query.has [ Selector.exactText "10.12" ]
+                    , \_ -> html |> Query.has [ Selector.exactText "2.57" ]
+                    , \_ -> html |> Query.has [ Selector.exactText "0.00" ]
+                    , \_ -> html |> Query.has [ Selector.exactText "19.37" ]
+                    , \_ -> html |> Query.has [ Selector.exactText "Protein 10.12g" ]
+                    , \_ -> html |> Query.has [ Selector.exactText "Carbs 2.57g" ]
+                    , \_ -> html |> Query.has [ Selector.exactText "Fat 0g" ]
+                    , \_ -> html |> Query.hasNot [ Selector.exactText "10.123" ]
+                    , \_ -> html |> Query.hasNot [ Selector.exactText "10.1" ]
+                    , \_ -> html |> Query.hasNot [ Selector.exactText "2.567" ]
+                    , \_ -> html |> Query.hasNot [ Selector.exactText "2.5" ]
+                    , \_ -> html |> Query.hasNot [ Selector.exactText "19.368" ]
+                    , \_ -> html |> Query.hasNot [ Selector.exactText "0.000" ]
+                    , \_ -> html |> Query.hasNot [ Selector.exactText "0.000001" ]
+                    ]
+                    ()
+        , describe "nutrientLabel generic fallback"
             [ fuzz unitCode "a recognized unit suffix becomes a canonical parenthesized unit" <|
                 \generated ->
                     Nutrients.nutrientLabel Util.EN_US generated.code
@@ -115,6 +151,15 @@ plainCode =
             }
         )
         nameTokens
+
+
+env : Env
+env =
+    { theme = Theme.light
+    , device = { class = Element.Desktop, orientation = Element.Landscape }
+    , viewport = RegularViewport
+    , language = EN_US
+    }
 
 
 titleCase : String -> String

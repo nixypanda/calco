@@ -87,10 +87,14 @@ def _parse_decimal(value: str) -> Decimal | None:
     if not text:
         return None
     try:
-        return Decimal(text)
+        parsed = Decimal(text)
     except InvalidOperation as exc:
         message = f"Invalid decimal value: {value!r}"
         raise ValueError(message) from exc
+    if not parsed.is_finite():
+        message = f"Invalid decimal value: {value!r}"
+        raise ValueError(message)
+    return parsed
 
 
 def _required_serving_grams(row: dict[str, str]) -> Decimal:

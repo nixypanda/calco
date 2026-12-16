@@ -1,13 +1,13 @@
+use crate::db::{DbPool, DbTimestamp, DbTransaction, QB};
+use crate::shared::amount::Amount;
 use async_trait::async_trait;
-use chrono::{DateTime, NaiveDate, Utc};
-use rust_decimal::Decimal;
+use chrono::NaiveDate;
 use sea_query::extension::postgres::PgExpr;
 use sea_query::{
-    CaseStatement, Condition, DeleteStatement, Expr, ExprTrait, Iden, InsertStatement, JoinType,
-    Order, PostgresQueryBuilder, Query, SelectStatement, UpdateStatement,
+    CaseStatement, Condition, DeleteStatement, Expr, ExprTrait, Iden, JoinType, Order, Query,
+    SelectStatement, UpdateStatement,
 };
 use sea_query_sqlx::SqlxBinder;
-use sqlx::postgres::PgPool;
 use std::ops::Bound;
 use uuid::Uuid;
 
@@ -151,33 +151,6 @@ fn food_log_list_by_user_and_date_statement(user_id: Uuid, log_date: NaiveDate) 
         .to_owned()
 }
 
-fn food_log_insert_statement(log: &FoodLog) -> InsertStatement {
-    let (product_id, meal_id, item_name, item_brand) = item_to_columns(log.item());
-
-    Query::insert()
-        .into_table(FoodLogs::Table)
-        .columns(food_log_columns())
-        .values_panic([
-            log.id().0.into(),
-            log.user_id().into(),
-            log.log_date().into(),
-            log.meal_slot().map(|slot| slot.as_str()).into(),
-            log.device_timezone().into(),
-            product_id.into(),
-            meal_id.into(),
-            item_name.into(),
-            item_brand.into(),
-            log.quantity_amount().into(),
-            log.quantity_unit().0.as_str().into(),
-            log.notes().into(),
-            log.idempotency_key().into(),
-            log.request_fingerprint().into(),
-            log.created_at().into(),
-            log.updated_at().into(),
-        ])
-        .to_owned()
-}
-
 fn food_log_update_statement(log: &FoodLog) -> UpdateStatement {
     let (product_id, meal_id, item_name, item_brand) = item_to_columns(log.item());
 
@@ -196,7 +169,10 @@ fn food_log_update_statement(log: &FoodLog) -> UpdateStatement {
         .value(FoodLogs::Quantity, log.quantity_amount())
         .value(FoodLogs::Unit, log.quantity_unit().0.as_str())
         .value(FoodLogs::Notes, log.notes())
-        .value(FoodLogs::UpdatedAt, log.updated_at())
+        .value(
+            FoodLogs::UpdatedAt,
+            DbTimestamp::from_datetime(log.updated_at()),
+        )
         .and_where(Expr::col(FoodLogs::Id).eq(log.id().0))
         .to_owned()
 }
@@ -227,30 +203,19 @@ fn food_log_nutrient_delete_by_food_log_id_statement(food_log_id: Uuid) -> Delet
         .to_owned()
 }
 
-fn map_food_log_insert_error(error: sqlx::Error) -> JournalError {
-    if let sqlx::Error::Database(database_error) = &error
-        && database_error.code().as_deref() == Some("23505")
-        && database_error.constraint() == Some("food_logs_user_idempotency_key_idx")
-    {
-        return JournalError::DuplicateIdempotencyKey;
-    }
-
-    JournalError::Database(error)
-}
-
 #[derive(Clone)]
 pub struct PgFoodLogRepo {
-    pool: PgPool,
+    pool: DbPool,
 }
 
 impl PgFoodLogRepo {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
 
     async fn find_one(&self, statement: SelectStatement) -> Result<Option<FoodLog>, JournalError> {
         let mut tx = begin_read_snapshot(&self.pool).await?;
-        let (sql, values) = statement.build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = statement.build_sqlx(QB);
         let row =
             sqlx::query_as_with::<_, FoodLogRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_optional(&mut *tx)
@@ -267,9 +232,7 @@ impl PgFoodLogRepo {
     }
 }
 
-async fn begin_read_snapshot(
-    pool: &PgPool,
-) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, JournalError> {
+async fn begin_read_snapshot(pool: &DbPool) -> Result<DbTransaction<'_>, JournalError> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -278,11 +241,10 @@ async fn begin_read_snapshot(
 }
 
 async fn load_snapshots(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut DbTransaction<'_>,
     food_log_id: Uuid,
 ) -> Result<Vec<FoodLogNutrientSnapshot>, JournalError> {
-    let (sql, values) =
-        food_log_load_snapshots_statement(food_log_id).build_sqlx(PostgresQueryBuilder);
+    let (sql, values) = food_log_load_snapshots_statement(food_log_id).build_sqlx(QB);
     let rows =
         sqlx::query_as_with::<_, NutrientSnapshotRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .fetch_all(&mut **tx)
@@ -292,14 +254,14 @@ async fn load_snapshots(
         .into_iter()
         .map(|r| FoodLogNutrientSnapshot {
             nutrient_code: NutrientCode(r.code),
-            amount: r.amount.normalize(),
+            amount: r.amount,
             unit: UnitCode(r.unit),
         })
         .collect())
 }
 
 async fn rows_to_food_logs(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut DbTransaction<'_>,
     rows: Vec<FoodLogRow>,
 ) -> Result<Vec<FoodLog>, JournalError> {
     if rows.is_empty() {
@@ -307,7 +269,7 @@ async fn rows_to_food_logs(
     }
 
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
-    let (sql, values) = food_log_join_snapshots_statement(ids).build_sqlx(PostgresQueryBuilder);
+    let (sql, values) = food_log_join_snapshots_statement(ids).build_sqlx(QB);
     let snapshot_rows = sqlx::query_as_with::<_, FoodLogSnapshotJoinRow, _>(
         sqlx::AssertSqlSafe(sql.as_str()),
         values,
@@ -323,7 +285,7 @@ async fn rows_to_food_logs(
             .or_default()
             .push(FoodLogNutrientSnapshot {
                 nutrient_code: NutrientCode(s.code),
-                amount: s.amount.normalize(),
+                amount: s.amount,
                 unit: UnitCode(s.unit),
             });
     }
@@ -471,8 +433,8 @@ fn food_log_row_to_food_log(
         row.notes,
         row.idempotency_key,
         row.request_fingerprint,
-        row.created_at,
-        row.updated_at,
+        row.created_at.into(),
+        row.updated_at.into(),
     ))
 }
 
@@ -515,8 +477,8 @@ impl FoodLogRepo for PgFoodLogRepo {
         log_date: NaiveDate,
     ) -> Result<Vec<FoodLog>, JournalError> {
         let mut tx = begin_read_snapshot(&self.pool).await?;
-        let (sql, values) = food_log_list_by_user_and_date_statement(user_id, log_date)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) =
+            food_log_list_by_user_and_date_statement(user_id, log_date).build_sqlx(QB);
         let rows =
             sqlx::query_as_with::<_, FoodLogRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&mut *tx)
@@ -533,7 +495,7 @@ impl FoodLogRepo for PgFoodLogRepo {
     ) -> Result<Vec<FoodLog>, JournalError> {
         let mut tx = begin_read_snapshot(&self.pool).await?;
         let statement = food_log_list_by_filter_statement(filter);
-        let (sql, values) = statement.build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = statement.build_sqlx(QB);
         let rows =
             sqlx::query_as_with::<_, FoodLogRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&mut *tx)
@@ -546,7 +508,7 @@ impl FoodLogRepo for PgFoodLogRepo {
     async fn update(&self, log: &FoodLog) -> Result<(), JournalError> {
         let mut tx = self.pool.begin().await?;
 
-        let (sql, values) = food_log_update_statement(log).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = food_log_update_statement(log).build_sqlx(QB);
         let updated = sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&mut *tx)
             .await?;
@@ -554,8 +516,8 @@ impl FoodLogRepo for PgFoodLogRepo {
             return Err(JournalError::NotFound("food log not found".into()));
         }
 
-        let (sql, values) = food_log_nutrient_delete_by_food_log_id_statement(log.id().0)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) =
+            food_log_nutrient_delete_by_food_log_id_statement(log.id().0).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&mut *tx)
             .await?;
@@ -567,7 +529,7 @@ impl FoodLogRepo for PgFoodLogRepo {
     }
 
     async fn delete(&self, id: FoodLogId) -> Result<(), JournalError> {
-        let (sql, values) = food_log_delete_statement(id.0).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = food_log_delete_statement(id.0).build_sqlx(QB);
         let deleted = sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&self.pool)
             .await?;
@@ -589,18 +551,18 @@ struct FoodLogRow {
     item_meal_id: Option<Uuid>,
     item_name: String,
     item_brand: Option<String>,
-    quantity: Decimal,
+    quantity: Amount,
     unit: String,
     notes: Option<String>,
     idempotency_key: Option<String>,
     request_fingerprint: Option<String>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    created_at: DbTimestamp,
+    updated_at: DbTimestamp,
 }
 
 #[derive(sqlx::FromRow)]
 struct NutrientSnapshotRow {
-    amount: Decimal,
+    amount: Amount,
     unit: String,
     code: String,
 }
@@ -608,7 +570,7 @@ struct NutrientSnapshotRow {
 #[derive(sqlx::FromRow)]
 struct FoodLogSnapshotJoinRow {
     food_log_id: Uuid,
-    amount: Decimal,
+    amount: Amount,
     unit: String,
     code: String,
 }
@@ -623,21 +585,66 @@ fn item_to_columns(item: &FoodLogItemSnapshot) -> (Option<Uuid>, Option<Uuid>, &
     }
 }
 
-async fn insert_food_log(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    log: &FoodLog,
-) -> Result<(), JournalError> {
-    let (sql, values) = food_log_insert_statement(log).build_sqlx(PostgresQueryBuilder);
-    sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
-        .execute(&mut **tx)
-        .await
-        .map_err(map_food_log_insert_error)?;
+async fn insert_food_log(tx: &mut DbTransaction<'_>, log: &FoodLog) -> Result<(), JournalError> {
+    let (product_id, meal_id, item_name, item_brand) = item_to_columns(log.item());
+
+    // Raw SQL on purpose: the partial unique index on
+    // `(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL` is the
+    // arbiter. `DO NOTHING` + `RETURNING id` turns a duplicate key into
+    // "no row returned" on any engine, instead of discrimination by
+    // constraint name. Other database errors (for example a foreign-key
+    // violation for an unknown user) still surface as `Database`.
+    let inserted_id: Option<Uuid> = sqlx::query_scalar(
+        r#"INSERT INTO food_logs (
+               id, user_id, log_date, meal_slot, device_timezone,
+               item_product_id, item_meal_id, item_name, item_brand,
+               quantity, unit, notes, idempotency_key, request_fingerprint,
+               created_at, updated_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+           ON CONFLICT (user_id, idempotency_key)
+               WHERE idempotency_key IS NOT NULL
+           DO NOTHING
+           RETURNING id"#,
+    )
+    .bind(log.id().0)
+    .bind(log.user_id())
+    .bind(log.log_date())
+    .bind(log.meal_slot().map(|slot| slot.as_str()))
+    .bind(log.device_timezone())
+    .bind(product_id)
+    .bind(meal_id)
+    .bind(item_name)
+    .bind(item_brand)
+    .bind(log.quantity_amount())
+    .bind(log.quantity_unit().0.as_str())
+    .bind(log.notes())
+    .bind(log.idempotency_key())
+    .bind(log.request_fingerprint())
+    .bind(DbTimestamp::from_datetime(log.created_at()))
+    .bind(DbTimestamp::from_datetime(log.updated_at()))
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    match inserted_id {
+        None => {
+            // Duplicate idempotency key: write no nutrient snapshots for a
+            // row this call did not insert.
+            return Err(JournalError::DuplicateIdempotencyKey);
+        }
+        Some(id) if id != log.id().0 => {
+            return Err(JournalError::Internal(
+                "food log insert returned an unexpected id".into(),
+            ));
+        }
+        Some(_) => {}
+    }
 
     insert_food_log_nutrients(tx, log.id().0, log.nutrient_snapshots()).await
 }
 
 async fn insert_food_log_nutrients(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut DbTransaction<'_>,
     food_log_id: Uuid,
     snapshots: &[FoodLogNutrientSnapshot],
 ) -> Result<(), JournalError> {
@@ -645,7 +652,7 @@ async fn insert_food_log_nutrients(
         return Ok(());
     }
 
-    // Resolve nutrient IDs in Rust instead of relying on a Postgres JOIN/UNNEST.
+    // Resolve nutrient IDs in Rust instead of relying on a JOIN/UNNEST.
     let codes: Vec<String> = snapshots
         .iter()
         .map(|s| s.nutrient_code.0.clone())
@@ -689,7 +696,10 @@ async fn insert_food_log_nutrients(
 
 #[cfg(test)]
 mod tests {
+    use chrono::{DateTime, TimeZone, Utc};
+
     use super::*;
+    use crate::journal::error::JournalError;
     use std::collections::HashSet;
 
     fn date(year: i32, month: u32, day: u32) -> NaiveDate {
@@ -700,7 +710,7 @@ mod tests {
         day.and_hms_opt(hour, 0, 0).unwrap().and_utc()
     }
 
-    async fn seed_identity_and_profile(pool: &PgPool, label: &str) -> Uuid {
+    async fn seed_identity_and_profile(pool: &DbPool, label: &str) -> Uuid {
         let identity_id = Uuid::new_v4();
         let user_id = Uuid::new_v4();
 
@@ -710,12 +720,13 @@ mod tests {
                 id, username, password_hash, role, status, created_at, updated_at,
                 session_security_stamp
             )
-            VALUES ($1, $2, 'test-password-hash', 'user', 'active', now(), now(), $3)
+            VALUES ($1, $2, 'test-password-hash', 'user', 'active', $4, $4, $3)
             "#,
         )
         .bind(identity_id)
         .bind(format!("{label}-{identity_id}"))
         .bind(Uuid::new_v4())
+        .bind(DbTimestamp::now())
         .execute(pool)
         .await
         .expect("seed identity");
@@ -723,12 +734,13 @@ mod tests {
         sqlx::query(
             r#"
             INSERT INTO user_profiles (id, identity_id, display_name, created_at, updated_at)
-            VALUES ($1, $2, $3, now(), now())
+            VALUES ($1, $2, $3, $4, $4)
             "#,
         )
         .bind(user_id)
         .bind(identity_id)
         .bind(label)
+        .bind(DbTimestamp::now())
         .execute(pool)
         .await
         .expect("seed user profile");
@@ -736,34 +748,38 @@ mod tests {
         user_id
     }
 
-    async fn seed_product_row(pool: &PgPool, user_id: Uuid, name: &str) -> Uuid {
+    async fn seed_product_row(pool: &DbPool, user_id: Uuid, name: &str) -> Uuid {
         let product_id = Uuid::new_v4();
         sqlx::query(
             r#"
-            INSERT INTO products (id, source, user_id, visibility, name)
-            VALUES ($1, 'USER', $2, 'global', $3)
+            INSERT INTO products (
+                id, source, user_id, visibility, name, created_at, updated_at
+            )
+            VALUES ($1, 'USER', $2, 'global', $3, $4, $4)
             "#,
         )
         .bind(product_id)
         .bind(user_id)
         .bind(name)
+        .bind(DbTimestamp::now())
         .execute(pool)
         .await
         .expect("seed product");
         product_id
     }
 
-    async fn seed_meal_row(pool: &PgPool, user_id: Uuid, name: &str) -> Uuid {
+    async fn seed_meal_row(pool: &DbPool, user_id: Uuid, name: &str) -> Uuid {
         let meal_id = Uuid::new_v4();
         sqlx::query(
             r#"
-            INSERT INTO meals (id, user_id, name)
-            VALUES ($1, $2, $3)
+            INSERT INTO meals (id, user_id, name, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $4)
             "#,
         )
         .bind(meal_id)
         .bind(user_id)
         .bind(name)
+        .bind(DbTimestamp::now())
         .execute(pool)
         .await
         .expect("seed meal");
@@ -785,7 +801,7 @@ mod tests {
             meal_slot,
             Some("UTC".to_owned()),
             item,
-            Decimal::from(100),
+            Amount::from(100),
             UnitCode("g".to_owned()),
             Vec::new(),
             None,
@@ -837,7 +853,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn list_by_filter_applies_date_bounds_and_meal_slot(pool: PgPool) {
+    async fn list_by_filter_applies_date_bounds_and_meal_slot(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-filter-dates").await;
         let other_user_id = seed_identity_and_profile(&pool, "food-log-filter-dates-other").await;
         let repository = PgFoodLogRepo::new(pool.clone());
@@ -928,7 +944,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn list_by_filter_matches_product_or_meal_items(pool: PgPool) {
+    async fn list_by_filter_matches_product_or_meal_items(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-filter-items").await;
         let product_a = seed_product_row(&pool, user_id, "Product A").await;
         let product_c = seed_product_row(&pool, user_id, "Product C").await;
@@ -1010,6 +1026,320 @@ mod tests {
             ids(&meal_only),
             expected_ids(&[meal_b_log]),
             "meal item filter must not require a matching product filter"
+        );
+    }
+
+    fn sentinel_dt(year: i32, micros: i64) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(year, 1, 2, 3, 4, 5).unwrap() + chrono::Duration::microseconds(micros)
+    }
+
+    fn log_with_details(
+        id: Uuid,
+        user_id: Uuid,
+        created_at: DateTime<Utc>,
+        updated_at: DateTime<Utc>,
+        snapshots: Vec<FoodLogNutrientSnapshot>,
+        idempotency_key: Option<&str>,
+    ) -> FoodLog {
+        FoodLog::restore(
+            FoodLogId(id),
+            user_id,
+            date(2026, 6, 2),
+            Some(MealSlot::Breakfast),
+            Some("UTC".to_owned()),
+            FoodLogItemSnapshot::AdHoc {
+                name: format!("ad-hoc-{id}"),
+                brand: None,
+            },
+            Amount::from(100),
+            UnitCode("g".to_owned()),
+            snapshots,
+            None,
+            idempotency_key.map(str::to_owned),
+            idempotency_key.map(|_| "a".repeat(64)),
+            created_at,
+            updated_at,
+        )
+    }
+
+    fn energy_snapshot() -> Vec<FoodLogNutrientSnapshot> {
+        vec![FoodLogNutrientSnapshot {
+            nutrient_code: NutrientCode("ENERGY_KCAL".to_owned()),
+            amount: Amount::from(100),
+            unit: UnitCode("kcal".to_owned()),
+        }]
+    }
+
+    async fn count_for_user(pool: &DbPool, user_id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM food_logs WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn nutrient_count(pool: &DbPool, food_log_id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM food_log_nutrients WHERE food_log_id = $1")
+            .bind(food_log_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test]
+    async fn create_and_update_persist_supplied_timestamps(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-sentinel").await;
+        let repository = PgFoodLogRepo::new(pool.clone());
+        let created_at = sentinel_dt(2020, 123_456);
+        let updated_at = sentinel_dt(2021, 234_567);
+        let log_id = Uuid::new_v4();
+        let log = log_with_details(log_id, user_id, created_at, updated_at, vec![], None);
+        repository.create(&log).await.unwrap();
+
+        let found = repository
+            .find_by_id(FoodLogId(log_id))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.created_at(), created_at);
+        assert_eq!(found.updated_at(), updated_at);
+
+        let later = sentinel_dt(2022, 345_678);
+        let updated_log = FoodLog::restore(
+            FoodLogId(log_id),
+            user_id,
+            found.log_date(),
+            found.meal_slot(),
+            found.device_timezone().map(str::to_owned),
+            found.item().clone(),
+            found.quantity_amount(),
+            found.quantity_unit().clone(),
+            found.nutrient_snapshots().to_vec(),
+            Some("changed".to_owned()),
+            found.idempotency_key().map(str::to_owned),
+            found.request_fingerprint().map(str::to_owned),
+            found.created_at(),
+            later,
+        );
+        repository.update(&updated_log).await.unwrap();
+
+        let found = repository
+            .find_by_id(FoodLogId(log_id))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            found.created_at(),
+            created_at,
+            "created_at must be preserved"
+        );
+        assert_eq!(
+            found.updated_at(),
+            later,
+            "updated_at must be the supplied value"
+        );
+    }
+
+    #[sqlx::test]
+    async fn duplicate_key_maps_to_duplicate_and_writes_no_nutrients(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-duplicate").await;
+        let repository = PgFoodLogRepo::new(pool.clone());
+        let stamp = sentinel_dt(2026, 0);
+        let first_id = Uuid::new_v4();
+        let first = log_with_details(
+            first_id,
+            user_id,
+            stamp,
+            stamp,
+            energy_snapshot(),
+            Some("key-1"),
+        );
+        repository.create(&first).await.unwrap();
+        assert_eq!(nutrient_count(&pool, first_id).await, 1);
+
+        let second_id = Uuid::new_v4();
+        let second = log_with_details(
+            second_id,
+            user_id,
+            stamp,
+            stamp,
+            energy_snapshot(),
+            Some("key-1"),
+        );
+        let err = repository
+            .create(&second)
+            .await
+            .expect_err("duplicate idempotency key must be rejected");
+        assert!(
+            matches!(err, JournalError::DuplicateIdempotencyKey),
+            "expected DuplicateIdempotencyKey, got {err:?}"
+        );
+        assert_eq!(
+            nutrient_count(&pool, second_id).await,
+            0,
+            "a conflicting insert must not write nutrient snapshots"
+        );
+        assert_eq!(count_for_user(&pool, user_id).await, 1);
+
+        // The surviving row must be exactly the first insert, untouched by
+        // the conflicting attempt.
+        let survivor = repository
+            .find_by_id(FoodLogId(first_id))
+            .await
+            .unwrap()
+            .expect("first log survives");
+        assert_eq!(survivor.created_at(), stamp);
+        assert_eq!(survivor.updated_at(), stamp);
+        assert_eq!(survivor.nutrient_snapshots().len(), 1);
+        assert_eq!(
+            survivor.nutrient_snapshots()[0].nutrient_code.0,
+            "ENERGY_KCAL"
+        );
+        assert_eq!(survivor.nutrient_snapshots()[0].amount, Amount::from(100));
+        assert_eq!(survivor.idempotency_key(), Some("key-1"));
+    }
+
+    #[sqlx::test]
+    async fn same_primary_key_with_different_key_is_a_database_error(pool: DbPool) {
+        // Non-arbiter unique violation: the primary key collides while the
+        // idempotency key is new, so this must NOT map to
+        // DuplicateIdempotencyKey.
+        let user_id = seed_identity_and_profile(&pool, "food-log-pk-collision").await;
+        let repository = PgFoodLogRepo::new(pool.clone());
+        let stamp = sentinel_dt(2026, 0);
+        let log_id = Uuid::new_v4();
+        repository
+            .create(&log_with_details(
+                log_id,
+                user_id,
+                stamp,
+                stamp,
+                vec![],
+                Some("key-original"),
+            ))
+            .await
+            .unwrap();
+
+        let colliding =
+            log_with_details(log_id, user_id, stamp, stamp, vec![], Some("key-different"));
+        let err = repository
+            .create(&colliding)
+            .await
+            .expect_err("primary-key collision must be rejected");
+        assert!(
+            matches!(err, JournalError::Database(_)),
+            "expected Database error for PK collision, got {err:?}"
+        );
+        assert_eq!(count_for_user(&pool, user_id).await, 1);
+    }
+
+    #[sqlx::test]
+    async fn unkeyed_logs_never_duplicate(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-unkeyed").await;
+        let repository = PgFoodLogRepo::new(pool.clone());
+        let stamp = sentinel_dt(2026, 0);
+        repository
+            .create(&log_with_details(
+                Uuid::new_v4(),
+                user_id,
+                stamp,
+                stamp,
+                vec![],
+                None,
+            ))
+            .await
+            .unwrap();
+        repository
+            .create(&log_with_details(
+                Uuid::new_v4(),
+                user_id,
+                stamp,
+                stamp,
+                vec![],
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(count_for_user(&pool, user_id).await, 2);
+    }
+
+    #[sqlx::test]
+    async fn create_many_duplicate_rolls_back_entire_transaction(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-batch-rollback").await;
+        let repository = PgFoodLogRepo::new(pool.clone());
+        let stamp = sentinel_dt(2026, 0);
+
+        // Duplicate within the batch itself.
+        let first_id = Uuid::new_v4();
+        let batch = vec![
+            log_with_details(
+                first_id,
+                user_id,
+                stamp,
+                stamp,
+                energy_snapshot(),
+                Some("key-a"),
+            ),
+            log_with_details(Uuid::new_v4(), user_id, stamp, stamp, vec![], Some("key-a")),
+        ];
+        let err = repository
+            .create_many(&batch)
+            .await
+            .expect_err("batch with a duplicate key must be rejected");
+        assert!(matches!(err, JournalError::DuplicateIdempotencyKey));
+        assert_eq!(
+            count_for_user(&pool, user_id).await,
+            0,
+            "the whole batch transaction must roll back"
+        );
+        assert_eq!(nutrient_count(&pool, first_id).await, 0);
+
+        // Duplicate against an already-committed log: the new log in the
+        // same batch must not survive either.
+        repository
+            .create(&log_with_details(
+                Uuid::new_v4(),
+                user_id,
+                stamp,
+                stamp,
+                vec![],
+                Some("key-b"),
+            ))
+            .await
+            .unwrap();
+        let fresh_id = Uuid::new_v4();
+        let batch = vec![
+            log_with_details(fresh_id, user_id, stamp, stamp, energy_snapshot(), None),
+            log_with_details(Uuid::new_v4(), user_id, stamp, stamp, vec![], Some("key-b")),
+        ];
+        let err = repository
+            .create_many(&batch)
+            .await
+            .expect_err("batch duplicating a committed key must be rejected");
+        assert!(matches!(err, JournalError::DuplicateIdempotencyKey));
+        assert_eq!(count_for_user(&pool, user_id).await, 1);
+        assert_eq!(nutrient_count(&pool, fresh_id).await, 0);
+    }
+
+    #[sqlx::test]
+    async fn unknown_user_remains_a_database_error(pool: DbPool) {
+        let repository = PgFoodLogRepo::new(pool);
+        let stamp = sentinel_dt(2026, 0);
+        let log = log_with_details(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            stamp,
+            stamp,
+            vec![],
+            Some("key-unknown-user"),
+        );
+        let err = repository
+            .create(&log)
+            .await
+            .expect_err("unknown user must fail the foreign key");
+        assert!(
+            matches!(err, JournalError::Database(_)),
+            "expected Database error, got {err:?}"
         );
     }
 }

@@ -1,6 +1,6 @@
 use calco_backend::build_router;
 use calco_backend::config::AppConfig;
-use sqlx::postgres::PgPoolOptions;
+use calco_backend::db::DbPoolOptions;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -15,7 +15,7 @@ async fn main() {
     let addr = config.server.bind_addr;
 
     tracing::info!("connecting to database...");
-    let pool = PgPoolOptions::new()
+    let pool = DbPoolOptions::new()
         .max_connections(5)
         .connect(&config.database_url)
         .await

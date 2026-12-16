@@ -566,8 +566,8 @@ public struct FoodLogCreateAdHoc {
             case .retrySavedFoodLog:
                 guard let foodID = state.savedFoodID,
                       let intent = state.savedLogIntent,
-                      let intentID = state.savedFoodIntentID else { return .none }
-                guard case .failed = state.savedFoodLogState else { return .none }
+                      let intentID = state.savedFoodIntentID,
+                      case .failed = state.savedFoodLogState else { return .none }
                 state.savedFoodLogState = .logging
                 let requestID = uuid()
                 state.activeWriteRequestID = requestID
@@ -813,7 +813,7 @@ public struct FoodLogCreateAdHoc {
         }
         state.name = draft.name
         state.brand = draft.brand ?? ""
-        state.amount = normalizedLogAmountText(quantity.amount)
+        state.amount = quantity.amount
         state.unit = quantity.unit
         state.portionWeightText = draft.suggestedLog?.totalWeightGrams ?? ""
         state.nutrientEditor = NutrientEditorState(
@@ -862,7 +862,7 @@ public struct FoodLogCreateAdHoc {
             state.formError = String(localized: "library.adHoc.error.unitConversion")
             return
         }
-        state.amount = normalizedLogAmountText(CatalogDecimal.canonical(newAmount))
+        state.amount = CatalogDecimal.canonical(newAmount)
         state.portionWeightText = CatalogDecimal.canonical(weight)
         state.assistantQuantityNeedsReview = false
     }
@@ -887,7 +887,7 @@ public struct FoodLogCreateAdHoc {
             state.formError = String(localized: "library.adHoc.error.unitConversion")
             return
         }
-        state.amount = normalizedLogAmountText(CatalogDecimal.canonical(newAmount))
+        state.amount = CatalogDecimal.canonical(newAmount)
         state.assistantQuantityNeedsReview = false
     }
 
@@ -936,6 +936,8 @@ public extension FoodLogCreateAdHoc {
         @Bindable public var store: StoreOf<FoodLogCreateAdHoc>
         @Environment(\.dismiss) private var dismiss
         @SwiftUI.State private var isDiscardPresented = false
+        @FocusState private var isAmountFocused: Bool
+        @FocusState private var isPortionWeightFocused: Bool
         private let presentation: EditorPresentation
 
         public init(store: StoreOf<FoodLogCreateAdHoc>, presentation: EditorPresentation = .page) {
@@ -1001,14 +1003,7 @@ public extension FoodLogCreateAdHoc {
                 }
             } message: {
                 if let review = store.pendingReview {
-                    Text(
-                        String(
-                            format: String(localized: "library.adHoc.review.message"),
-                            review.name,
-                            review.amount,
-                            review.unit,
-                        ),
-                    )
+                    Text(Self.reviewMessageText(for: review))
                 }
             }
             .navigationBarBackButtonHidden(store.hasUnsavedChanges || store.isWriteDeliveryLocked)
@@ -1117,9 +1112,19 @@ public extension FoodLogCreateAdHoc {
 
             Section {
                 TextField(String(localized: "library.adHoc.amount"), text: Binding(
-                    get: { store.amount },
-                    set: { store.send(.amountChanged($0)) },
+                    get: {
+                        FocusAwareAmountText.display(store.amount, isFocused: isAmountFocused)
+                    },
+                    set: {
+                        if FocusAwareAmountText.shouldStore(
+                            incoming: $0, current: store.amount, isFocused: isAmountFocused,
+                        ) {
+                            store.send(.amountChanged($0))
+                        }
+                    },
                 ))
+                .focused($isAmountFocused)
+                .accessibilityIdentifier("library.adHoc.amount")
                 .keyboardType(.decimalPad)
                 .disabled(store.isFormDisabled)
                 Picker(String(localized: "library.adHoc.unit"), selection: Binding(
@@ -1132,9 +1137,23 @@ public extension FoodLogCreateAdHoc {
                 }
                 .disabled(store.isFormDisabled)
                 TextField(String(localized: "library.adHoc.portionWeight"), text: Binding(
-                    get: { store.portionWeightText },
-                    set: { store.send(.portionWeightChanged($0)) },
+                    get: {
+                        FocusAwareAmountText.display(
+                            store.portionWeightText,
+                            isFocused: isPortionWeightFocused,
+                        )
+                    },
+                    set: {
+                        if FocusAwareAmountText.shouldStore(
+                            incoming: $0, current: store.portionWeightText,
+                            isFocused: isPortionWeightFocused,
+                        ) {
+                            store.send(.portionWeightChanged($0))
+                        }
+                    },
                 ))
+                .focused($isPortionWeightFocused)
+                .accessibilityIdentifier("library.adHoc.portionWeight")
                 .keyboardType(.decimalPad)
                 .disabled(store.isFormDisabled)
                 TextField(String(localized: "library.adHoc.notes"), text: Binding(
@@ -1179,6 +1198,17 @@ public extension FoodLogCreateAdHoc {
                         .accessibilityIdentifier("library.adHoc.logged")
                 }
             }
+        }
+
+        /// Review-alert copy shows the amount at display precision (2dp);
+        /// the pending review itself keeps the raw wire amount for submit.
+        static func reviewMessageText(for review: AdHocReview) -> String {
+            String(
+                format: String(localized: "library.adHoc.review.message"),
+                review.name,
+                DisplayNumberFormat.decimal(review.amount),
+                review.unit,
+            )
         }
 
         private func fromDate(_ date: Date) -> LocalDiaryDate {

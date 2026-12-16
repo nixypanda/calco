@@ -14,32 +14,63 @@ func parsePositiveLogAmount(_ raw: String) -> Decimal? {
     guard let value = CatalogDecimal.parseNonNegative(raw),
           value > 0,
           value <= Decimal(1_000_000),
-          !hasMoreThanTwoFractionDigits(value)
+          !hasMoreThanSixFractionDigits(value)
     else {
         return nil
     }
     return value
 }
 
-/// Log amounts carry at most two fraction digits; longer inputs are shown
-/// rounded to two places, never submitted at full precision.
-func hasMoreThanTwoFractionDigits(_ value: Decimal) -> Bool {
-    var scaled = value * 100
+/// Log amounts carry at most six fraction digits (the wire precision);
+/// longer inputs are rejected so a save never silently rounds typed input.
+func hasMoreThanSixFractionDigits(_ value: Decimal) -> Bool {
+    var scaled = value * 1_000_000
     var integral = Decimal()
     NSDecimalRound(&integral, &scaled, 0, .plain)
     return scaled != integral
 }
 
-func hasMoreThanTwoFractionDigits(_ raw: String) -> Bool {
+func hasMoreThanSixFractionDigits(_ raw: String) -> Bool {
     guard let value = CatalogDecimal.parseNonNegative(raw) else { return false }
-    return hasMoreThanTwoFractionDigits(value)
+    return hasMoreThanSixFractionDigits(value)
 }
 
-/// Rounds a positive, parseable amount to at most two fraction digits for
-/// prefill/display; unparseable text passes through so validation can flag it.
+/// Shared focus-aware amount-field text. State always stores the raw wire
+/// string: while focused the field shows it verbatim, while unfocused it
+/// shows the two-decimal `DisplayNumberFormat` rendering. Unparseable text
+/// (where `DisplayNumberFormat` yields "—") and empty text pass through raw
+/// so validation can flag exactly what was typed. Negative values format
+/// safely (e.g. "-1.234" -> "-1.23"), matching the web `Lib.Number` contract.
+enum FocusAwareAmountText {
+    static func display(_ raw: String, isFocused: Bool) -> String {
+        guard !isFocused, !raw.isEmpty else { return raw }
+        let formatted = DisplayNumberFormat.decimal(raw)
+        return formatted == "—" ? raw : formatted
+    }
+
+    /// Whether a field-supplied value should replace stored state.
+    /// SwiftUI re-syncs the displayed (formatted) text through the setter
+    /// when editing ends (blur) even if the user changed nothing; storing
+    /// that unfocused artifact would overwrite the raw wire value with its
+    /// 2dp rendering, so it is ignored. While focused, every differing
+    /// value is a genuine edit — including ones that land exactly on the
+    /// formatted form (backspacing `33.333` to `33.33`, pasting `33.33`
+    /// over `33.333333`) — and must be stored.
+    static func shouldStore(incoming: String, current: String, isFocused: Bool) -> Bool {
+        if incoming == current {
+            return false
+        }
+        if !isFocused, incoming == display(current, isFocused: false) {
+            return false
+        }
+        return true
+    }
+}
+
+/// Display-only formatting for unfocused fields; never assign its result
+/// back into state (use `FocusAwareAmountText` bindings instead).
 func normalizedLogAmountText(_ raw: String) -> String {
-    guard let value = CatalogDecimal.parseNonNegative(raw), value > 0 else { return raw }
-    return DisplayNumberFormat.decimal(value)
+    FocusAwareAmountText.display(raw, isFocused: false)
 }
 
 extension LogFormValidationError {
@@ -75,6 +106,11 @@ struct FoodLogForm: View {
     @Binding var notes: String
 
     var focusedField: FocusState<LogFormField?>.Binding
+    /// Read from the owning parent's `@FocusState` in its body and passed
+    /// by value: reading `focusedField.wrappedValue` through the binding
+    /// alone does not re-render this field when focus changes, so the
+    /// raw-when-focused display would never appear.
+    var amountFocused = false
     var validationMessage: String?
     var isSubmitting = false
     var mealSlotIdentifier = "foodDetail.mealSlot.picker"
@@ -82,6 +118,24 @@ struct FoodLogForm: View {
     var unitIdentifier = "foodDetail.unit.picker"
     var validationIdentifier = "foodDetail.amount.error"
     var notesIdentifier = "foodDetail.notes.field"
+
+    /// Focused editing shows the raw stored string; unfocused shows the
+    /// two-decimal display formatting. The stored value is never mutated
+    /// by display formatting.
+    private var amountBinding: Binding<String> {
+        Binding(
+            get: {
+                FocusAwareAmountText.display(amount, isFocused: amountFocused)
+            },
+            set: {
+                if FocusAwareAmountText.shouldStore(
+                    incoming: $0, current: amount, isFocused: amountFocused,
+                ) {
+                    amount = $0
+                }
+            },
+        )
+    }
 
     var body: some View {
         mealSection
@@ -109,7 +163,7 @@ struct FoodLogForm: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                TextField(String(localized: "foodDetail.amount"), text: $amount)
+                TextField(String(localized: "foodDetail.amount"), text: amountBinding)
                     .keyboardType(.decimalPad)
                     // A decimal pad has no Return key; when a keyboard variant
                     // does offer one, finishing only clears focus. No binding

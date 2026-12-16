@@ -30,6 +30,22 @@ tests =
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal (FoodLogEntry.LogUpdated sampleDate)
                         )
+        , test "notes-only edit preserves full 6dp quantity on save" <|
+            \_ ->
+                preciseProductLoaded
+                    |> step (FoodLogEntry.FormMsg (FoodLogForm.NotesChanged "Updated notes"))
+                    |> step FoodLogEntry.SubmitClicked
+                    |> finish
+                        (\( _, outMsg ) ->
+                            outMsg
+                                |> Expect.equal
+                                    (FoodLogEntry.RequestUpdateLog "log-1"
+                                        { mealSlot = Just Lunch
+                                        , quantity = { amount = "33.333333", unit = "serving" }
+                                        , notes = Just "Updated notes"
+                                        }
+                                    )
+                        )
         , test "a user deletes a food log" <|
             \_ ->
                 mealLoaded
@@ -82,6 +98,25 @@ productLoaded =
                 ]
         , FoodLogEntry.NoOp
         )
+
+
+preciseProductLoaded : Journey
+preciseProductLoaded =
+    Story.start
+        ( FoodLogEntry.init "log-1"
+            |> Tuple.first
+            |> Story.runSteps stepModel
+                [ FoodLogEntry.UnitsLoaded (Ok { items = [ gram ] })
+                , FoodLogEntry.LogLoaded "log-1" (Ok preciseProductLog)
+                , FoodLogEntry.ProductDetailLoaded (Err Client.NetworkError)
+                ]
+        , FoodLogEntry.NoOp
+        )
+
+
+preciseProductLog : FoodLog
+preciseProductLog =
+    { productLog | quantity = { amount = "33.333333", unit = "serving" } }
 
 
 mealLoaded : Journey

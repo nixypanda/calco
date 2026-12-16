@@ -1,11 +1,11 @@
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
+use calco_backend::db::{DbPool, DbTimestamp};
+use calco_backend::shared::amount::Amount;
 use chrono::{DateTime, SecondsFormat, Utc};
-use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::{assert_status, post_json, send};
@@ -416,26 +416,26 @@ pub fn nutrient_amount(nutrients: &Value, code: &str) -> String {
         .to_owned()
 }
 
-/// Canonicalizes decimal `amount` strings so a value produced in memory (which
-/// may keep scale, for example `"7.50"`) compares with the same value read from
-/// PostgreSQL (for example `"7.5"`).
-pub fn normalize_decimal_amounts(value: &mut Value) {
+/// Canonicalizes `amount` strings to the canonical wire format (at most 6dp,
+/// trailing zeros trimmed) so a value produced in memory compares with the
+/// same value read back from the database.
+pub fn normalize_amount_values(value: &mut Value) {
     match value {
         Value::Object(object) => {
             for (key, inner) in object.iter_mut() {
                 if key == "amount"
                     && let Some(text) = inner.as_str()
-                    && let Ok(decimal) = text.parse::<Decimal>()
+                    && let Ok(amount) = text.parse::<Amount>()
                 {
-                    *inner = Value::String(decimal.normalize().to_string());
+                    *inner = Value::String(amount.to_canonical_string());
                     continue;
                 }
-                normalize_decimal_amounts(inner);
+                normalize_amount_values(inner);
             }
         }
         Value::Array(values) => {
             for inner in values {
-                normalize_decimal_amounts(inner);
+                normalize_amount_values(inner);
             }
         }
         _ => {}
@@ -534,7 +534,7 @@ pub async fn revoke_api_key(router: &Router, cookie: &str, key_id: &str) {
     assert_status(status, StatusCode::NO_CONTENT, &bytes);
 }
 
-pub async fn last_used_at(pool: &PgPool, key_id: &str) -> Option<DateTime<Utc>> {
+pub async fn last_used_at(pool: &DbPool, key_id: &str) -> Option<DbTimestamp> {
     sqlx::query_scalar("SELECT last_used_at FROM api_keys WHERE id = $1")
         .bind(uuid::Uuid::parse_str(key_id).expect("valid API key id"))
         .fetch_one(pool)
@@ -542,18 +542,22 @@ pub async fn last_used_at(pool: &PgPool, key_id: &str) -> Option<DateTime<Utc>> 
         .expect("read API key last_used_at")
 }
 
-pub async fn expire_api_key(pool: &PgPool, key_id: &str) {
+pub async fn expire_api_key(pool: &DbPool, key_id: &str) {
     // Backdate created_at too: api_keys_expiry_after_creation requires
     // expires_at > created_at, so a just-created key cannot be given a
     // past expires_at alone.
-    sqlx::query(
-        "UPDATE api_keys SET created_at = now() - interval '2 seconds', \
-         expires_at = now() - interval '1 second' WHERE id = $1",
-    )
-    .bind(uuid::Uuid::parse_str(key_id).expect("valid API key id"))
-    .execute(pool)
-    .await
-    .expect("expire API key");
+    let now = Utc::now();
+    sqlx::query("UPDATE api_keys SET created_at = $2, expires_at = $3 WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(key_id).expect("valid API key id"))
+        .bind(DbTimestamp::from_datetime(
+            now - chrono::Duration::seconds(2),
+        ))
+        .bind(DbTimestamp::from_datetime(
+            now - chrono::Duration::seconds(1),
+        ))
+        .execute(pool)
+        .await
+        .expect("expire API key");
 }
 
 pub async fn seed_product(router: &Router, cookie: &str, name: &str, energy_kcal: i64) -> String {
@@ -633,7 +637,7 @@ fn parse_uuid(value: &str) -> Uuid {
     Uuid::parse_str(value).expect("valid UUID")
 }
 
-pub async fn count_logs_for_user(pool: &PgPool, profile_id: &str) -> i64 {
+pub async fn count_logs_for_user(pool: &DbPool, profile_id: &str) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM food_logs WHERE user_id = $1")
         .bind(parse_uuid(profile_id))
         .fetch_one(pool)

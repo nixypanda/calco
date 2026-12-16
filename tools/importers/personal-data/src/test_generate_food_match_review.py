@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
 import os
 import tempfile
@@ -15,7 +16,9 @@ from steps.generate_food_match_review import (
     ProductCandidate,
     ProductServing,
     _normalize_description,
+    _parse_psql_candidates,
     _search_terms,
+    _to_decimal,
     run,
 )
 
@@ -773,6 +776,78 @@ class GenerateFoodMatchReviewTests(unittest.TestCase):
         assert result["auto_matched"] == 1
         assert rows[0]["matched_food_id"] == "breast-1"
 
+
+
+class Float8PsqlParsingTests(unittest.TestCase):
+    """psql renders double-precision amounts in shortest form, which may
+    use exponent notation; the candidate parser must accept it."""
+
+    def test_to_decimal_accepts_exponent_and_plain_forms(self) -> None:
+        assert _to_decimal("1e-06") == Decimal("0.000001")
+        assert _to_decimal("1e+20") == Decimal("1E+20")
+        assert _to_decimal("1E-3") == Decimal("0.001")
+        assert _to_decimal("2.5") == Decimal("2.5")
+        assert _to_decimal(" 52.345 ") == Decimal("52.345")
+
+    def test_to_decimal_rejects_non_finite_spellings(self) -> None:
+        assert _to_decimal("Infinity") is None
+        assert _to_decimal("-Infinity") is None
+        assert _to_decimal("NaN") is None
+        assert _to_decimal("") is None
+        assert _to_decimal(None) is None
+
+    def test_parse_psql_candidates_with_float8_exponent_output(self) -> None:
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+        writer.writerow(
+            [
+                "id",
+                "name",
+                "brand",
+                "default_quantity",
+                "default_unit",
+                "nutrients_json",
+                "servings_json",
+            ]
+        )
+        writer.writerow(
+            [
+                "11111111-1111-1111-1111-111111111111",
+                "Tiny Nutrient Food",
+                "",
+                "1e-06",
+                "g",
+                json.dumps(
+                    [
+                        {"code": "VITAMIN_B12_UG", "amount_per_100g": 1e-06},
+                        {"code": "ENERGY_KCAL", "amount_per_100g": 52.345},
+                    ]
+                ),
+                json.dumps([{"unit": "g", "grams_per_unit": 2.5}]),
+            ]
+        )
+        writer.writerow(
+            [
+                "22222222-2222-2222-2222-222222222222",
+                "Huge Serving Food",
+                "Brand",
+                "1e+20",
+                "g",
+                json.dumps([{"code": "ENERGY_KCAL", "amount_per_100g": 1e20}]),
+                json.dumps([{"unit": "cup", "grams_per_unit": 1e-06}]),
+            ]
+        )
+
+        candidates = _parse_psql_candidates(buffer.getvalue())
+
+        tiny, huge = candidates
+        assert tiny.default_quantity == Decimal("0.000001")
+        assert tiny.nutrients_per_100g["VITAMIN_B12_UG"] == Decimal("0.000001")
+        assert tiny.nutrients_per_100g["ENERGY_KCAL"] == Decimal("52.345")
+        assert tiny.servings[0].grams_per_unit == Decimal("2.5")
+        assert huge.default_quantity == Decimal("1E+20")
+        assert huge.nutrients_per_100g["ENERGY_KCAL"] == Decimal("1E+20")
+        assert huge.servings[0].grams_per_unit == Decimal("0.000001")
 
 if __name__ == "__main__":
     unittest.main()

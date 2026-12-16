@@ -3,6 +3,7 @@ module Page.Diary.CalendarTest exposing (tests)
 import Api.Client as Client
 import Data.LogSummary exposing (DaySummary)
 import Data.Route exposing (Route(..))
+import Element
 import Expect
 import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
@@ -10,13 +11,46 @@ import Page.Diary.Calendar as Calendar
 import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
 import Translations.Ids exposing (TranslationId(..))
+import Translations.Util exposing (Language(..))
+import Ui.Env exposing (Env, Viewport(..))
+import Ui.Theme as Theme
 
 
 tests : Test
 tests =
     describe "Page.Diary.Calendar"
-        [ test "a user loads the calendar and opens a day" <|
+        [ test "compactCalories displays at most 2dp in k form" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> Calendar.compactCalories 999 |> Expect.equal "999"
+                    , \_ -> Calendar.compactCalories 1000 |> Expect.equal "1k"
+                    , \_ -> Calendar.compactCalories 1234 |> Expect.equal "1.23k"
+                    , \_ -> Calendar.compactCalories 1250 |> Expect.equal "1.25k"
+                    ]
+                    ()
+        , test "rendered calendar shows compact calories at 2dp" <|
+            \_ ->
+                loadedCalendar
+                    |> finish
+                        (\( model, _ ) ->
+                            let
+                                html : Query.Single Calendar.Msg
+                                html =
+                                    Calendar.contentViewWithSelection env Nothing model
+                                        |> Element.layout []
+                                        |> Query.fromHtml
+                            in
+                            Expect.all
+                                [ \_ -> html |> Query.has [ Selector.exactText "1.31k" ]
+                                , \_ -> html |> Query.has [ Selector.exactText "500" ]
+                                , \_ -> html |> Query.hasNot [ Selector.exactText "1.3k" ]
+                                ]
+                                ()
+                        )
+        , test "a user loads the calendar and opens a day" <|
             \_ ->
                 loadedCalendar
                     |> step (Calendar.DayClicked "2026-07" (Fixtures.date "2026-07-20"))
@@ -51,7 +85,7 @@ tests =
                                         { labels =
                                             [ ( "2026-01-15", "300" )
                                             , ( "2026-07-20", "500" )
-                                            , ( "2026-07-21", "1.3k" )
+                                            , ( "2026-07-21", "1.31k" )
                                             ]
                                         , range = ( "2025-08", "2026-07" )
                                         , earlier = Just loadEarlierLabel
@@ -119,7 +153,7 @@ toScreen model =
 
 loadedScreen : Screen
 loadedScreen =
-    { labels = [ ( "2026-07-20", "500" ), ( "2026-07-21", "1.3k" ) ]
+    { labels = [ ( "2026-07-20", "500" ), ( "2026-07-21", "1.31k" ) ]
     , range = ( "2026-02", "2026-07" )
     , earlier = Just loadEarlierLabel
     , error = Nothing
@@ -133,6 +167,15 @@ summary raw energyKcal =
     , proteinG = 0
     , carbsG = 0
     , fatG = 0
+    }
+
+
+env : Env
+env =
+    { theme = Theme.light
+    , device = { class = Element.Desktop, orientation = Element.Landscape }
+    , viewport = RegularViewport
+    , language = EN_US
     }
 
 

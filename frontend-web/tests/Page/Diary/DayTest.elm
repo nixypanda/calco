@@ -51,6 +51,28 @@ tests =
                                     , finalOut = Day.LogsCopied today Day.DiaryUpdated
                                     }
                         )
+        , test "macro summary and log row display precise amounts at 2dp" <|
+            \_ ->
+                let
+                    html : Query.Single Day.Msg
+                    html =
+                        Day.contentView env preciseModel
+                            |> Element.layout []
+                            |> Query.fromHtml
+                in
+                Expect.all
+                    [ \_ ->
+                        html
+                            |> Query.has
+                                [ Selector.exactText "carbs 2.57g ⋅ protein 10.12g ⋅ fat 0g" ]
+                    , \_ -> html |> Query.has [ Selector.exactText "33.33 g" ]
+                    , \_ ->
+                        html
+                            |> Query.hasNot
+                                [ Selector.exactText "carbs 2.6g ⋅ protein 10.1g ⋅ fat 0.0g" ]
+                    , \_ -> html |> Query.hasNot [ Selector.exactText "33.333333 g" ]
+                    ]
+                    ()
         , test "a user adds food to lunch" <|
             \_ ->
                 loaded
@@ -510,6 +532,30 @@ loadedModel =
                     }
                 )
             ]
+
+
+preciseModel : Day.Model
+preciseModel =
+    Day.init { date = today, calendarMonth = Just month, today = today }
+        |> Tuple.first
+        |> Story.runSteps (Story.modelFromUpdate Day.update)
+            [ Day.LogsLoaded today (Ok [ preciseLog ])
+            , Day.GoalLoaded today (Ok goal)
+            , Day.PrefsReceived (Ok (enabledPrefs MealSlot.all))
+            ]
+
+
+preciseLog : FoodLog
+preciseLog =
+    { lunchLog
+        | quantity = { amount = "33.333333", unit = "g" }
+        , nutrients =
+            [ nutrient "ENERGY_KCAL" "247.5678" "kcal"
+            , nutrient "PROTEIN_G" "10.123456" "g"
+            , nutrient "CARBS_G" "2.567" "g"
+            , nutrient "FAT_G" "0.000001" "g"
+            ]
+    }
 
 
 goal : GoalSnapshot

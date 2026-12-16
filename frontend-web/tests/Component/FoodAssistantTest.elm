@@ -6,7 +6,9 @@ import Data.FoodAssistant as FoodAssistant
         ( ConversationRole(..)
         , ConversationTurn
         , FoodDraftPurpose(..)
+        , FoodDraftTurn(..)
         )
+import Element
 import Expect
 import Fuzz
 import I18n
@@ -14,7 +16,12 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Lib.ListExtra as ListExtra
 import Test exposing (Test, describe, fuzz, fuzz2, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
 import Translations.Ids exposing (TranslationId(..))
+import Translations.Util exposing (Language(..))
+import Ui.Env exposing (Env, Viewport(..))
+import Ui.Theme as Theme
 
 
 tests : Test
@@ -25,7 +32,65 @@ tests =
         , photoMetadataLimits
         , conversationEncoderBranches
         , strictObjectRejection
+        , precisePreviewDisplaysTwoDecimals
         ]
+
+
+precisePreviewDisplaysTwoDecimals : Test
+precisePreviewDisplaysTwoDecimals =
+    test "draft preview displays default quantity, nutrients, and servings at 2dp" <|
+        \_ ->
+            let
+                ( enabledModel, _, _ ) =
+                    Assistant.update
+                        (Assistant.StatusLoaded (Ok { enabled = True, supportsImages = False }))
+                        (Tuple.first Assistant.init)
+
+                ( model, _, _ ) =
+                    Assistant.update (Assistant.DraftCompleted (Ok preciseTurn)) enabledModel
+
+                html : Query.Single Assistant.Msg
+                html =
+                    Assistant.viewFor env CustomFood False model
+                        |> Element.layout []
+                        |> Query.fromHtml
+            in
+            Expect.all
+                [ \_ -> html |> Query.has [ Selector.exactText "28.35 oz" ]
+                , \_ -> html |> Query.has [ Selector.exactText "12.35 g" ]
+                , \_ -> html |> Query.has [ Selector.exactText "1 oz = 33.33 g" ]
+                , \_ -> html |> Query.hasNot [ Selector.exactText "28.349523 oz" ]
+                , \_ -> html |> Query.hasNot [ Selector.exactText "12.345678 g" ]
+                , \_ -> html |> Query.hasNot [ Selector.exactText "1 oz = 33.333333 g" ]
+                ]
+                ()
+
+
+preciseTurn : FoodDraftTurn
+preciseTurn =
+    DraftReady
+        { assistantMessage = "Here is a draft"
+        , draft =
+            { name = "Precise"
+            , brand = Nothing
+            , categories = []
+            , defaultQuantity = Just "28.349523"
+            , defaultUnit = Just "oz"
+            , nutrients = [ { code = "PROTEIN_G", amountPer100g = "12.345678" } ]
+            , servings = [ { unit = "oz", gramsPerUnit = "33.333333" } ]
+            }
+        , suggestedLog = Nothing
+        , warnings = []
+        }
+
+
+env : Env
+env =
+    { theme = Theme.light
+    , device = { class = Element.Desktop, orientation = Element.Landscape }
+    , viewport = RegularViewport
+    , language = EN_US
+    }
 
 
 {-| Pure request rule: turns trim their text and enforce the 4000-character

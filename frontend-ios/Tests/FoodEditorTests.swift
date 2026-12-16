@@ -64,7 +64,7 @@ final class FoodEditorTests: XCTestCase {
                     .init(
                         id: UUID($0.offset + servingStart).uuidString.lowercased(),
                         unit: $0.element.unit,
-                        gramsPerUnit: ServingAmountText.normalizedLoaded($0.element.gramsPerUnit),
+                        gramsPerUnit: ServingAmountText.preservedLoaded($0.element.gramsPerUnit),
                     )
                 }
             }
@@ -239,33 +239,46 @@ final class FoodEditorTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(requests.value.first).servings.isEmpty)
     }
 
-    func testServingAmountTextNormalizationAndSanitization() {
-        let normalized: [(String, String)] = [
-            (" 50.125 ", "50.13"),
-            ("50.124", "50.12"),
+    func testServingAmountTextPreservationAndSanitization() {
+        let preserved: [(String, String)] = [
+            (" 50.125 ", "50.125"),
+            ("50.124", "50.124"),
             ("50.50", "50.5"),
             ("50.00", "50"),
             (".5", "0.5"),
             ("1.", "1"),
-            ("50,125", "50.13"),
+            ("50,125", "50.125"),
             ("abc", "abc"),
             ("-1.234", "-1.234"),
             ("1.2.3", "1.2.3"),
-            ("1.005", "1.01"),
+            ("1.005", "1.005"),
+            ("28.349523", "28.349523"),
+            ("0.000001", "0.000001"),
+            ("33.3333333", "33.333333"),
+            ("", ""),
         ]
-        for (raw, expected) in normalized {
+        for (raw, expected) in preserved {
             XCTAssertEqual(
-                ServingAmountText.normalizedLoaded(raw), expected,
-                "normalizedLoaded(\(raw.debugDescription))",
+                ServingAmountText.preservedLoaded(raw), expected,
+                "preservedLoaded(\(raw.debugDescription))",
+            )
+            XCTAssertEqual(
+                DisplayNumberFormat.decimal(ServingAmountText.preservedLoaded(raw)),
+                DisplayNumberFormat.decimal(expected),
+                "display formatting must round preservedLoaded(\(raw.debugDescription)) to 2dp",
             )
         }
+        XCTAssertEqual(DisplayNumberFormat.decimal("28.349523"), "28.35")
+        XCTAssertEqual(DisplayNumberFormat.decimal("33.333333"), "33.33")
 
         let sanitized: [(String, String?)] = [
             ("", ""),
             ("12", "12"),
             ("12.", "12."),
             ("12,3", "12,3"),
-            ("12.345", "12.34"),
+            ("12.345", "12.345"),
+            ("12.345678", "12.345678"),
+            ("12.3456789", "12.345678"),
             (".5", ".5"),
             (" 12.34 ", "12.34"),
             ("12.3.4", nil),
@@ -309,19 +322,86 @@ final class FoodEditorTests: XCTestCase {
             }
         }
         await store.send(.servingUpdated(id: "row-1", unit: nil, gramsPerUnit: "50,125")) {
-            $0.servings[0].gramsPerUnit = "50,12"
+            $0.servings[0].gramsPerUnit = "50,125"
             $0.isDirty = true
             $0.submitError = nil
         }
+        // Typing a 7th fraction digit truncates it (the sanitized cap), it
+        // does not reject the whole edit.
+        await store.send(.servingUpdated(id: "row-1", unit: nil, gramsPerUnit: "50,1234567")) {
+            $0.servings[0].gramsPerUnit = "50,123456"
+        }
         let edited = store.state
-        for invalid in ["abc", "1.2.3", "-1", "50,123", "50,12x"] {
+        for invalid in ["abc", "1.2.3", "-1", "50.123456.7", "50,12x"] {
             await store.send(.servingUpdated(id: "row-1", unit: nil, gramsPerUnit: invalid))
             XCTAssertEqual(store.state, edited)
         }
         await submit(store, requestID: UUID(0))
         let request = try XCTUnwrap(requests.value.last)
-        let grams = try XCTUnwrap(Decimal(string: "50.12", locale: Locale(identifier: "en_US_POSIX")))
+        let grams = try XCTUnwrap(Decimal(string: "50.123456", locale: Locale(identifier: "en_US_POSIX")))
         XCTAssertEqual(request.servings.map(\.gramsPerUnit), [grams])
+    }
+
+    func testLoadedServingAndNutrientPreserveSixDecimalsOnUntouchedSave() async throws {
+        let preciseFood = CustomFood(
+            id: "food-1", name: "Oats", defaultQuantity: "1.234567", defaultUnit: "oz",
+            nutrients: [
+                CustomFoodNutrient(code: "ENERGY_KCAL", amountPer100g: "100", unit: "kcal"),
+                CustomFoodNutrient(code: "PROTEIN_G", amountPer100g: "12.345678", unit: "g"),
+                CustomFoodNutrient(code: "CARBS_G", amountPer100g: "10", unit: "g"),
+                CustomFoodNutrient(code: "FAT_G", amountPer100g: "2", unit: "g"),
+            ],
+            servings: [.init(unit: "oz", gramsPerUnit: "28.349523")],
+        )
+        let store = makeStore(food: preciseFood)
+        let requests = LockIsolated<[CustomFoodWriteRequest]>([])
+        store.dependencies.customFoodEditorClient.update = { _, id, request in
+            requests.withValue { $0.append(request) }
+            return id
+        }
+        await load(store, food: preciseFood)
+        XCTAssertEqual(store.state.servings.map(\.gramsPerUnit), ["28.349523"])
+        XCTAssertEqual(store.state.nutrientEditor.amount(for: "PROTEIN_G"), "12.345678")
+        XCTAssertEqual(store.state.defaultQuantity, "1.234567")
+
+        await submit(store, requestID: UUID(2))
+        let request = try XCTUnwrap(requests.value.first)
+        let locale = Locale(identifier: "en_US_POSIX")
+        XCTAssertEqual(
+            request.servings.map(\.gramsPerUnit),
+            try [XCTUnwrap(Decimal(string: "28.349523", locale: locale))],
+        )
+        XCTAssertEqual(request.defaultQuantity, Decimal(string: "1.234567", locale: locale))
+        let nutrients = Dictionary(uniqueKeysWithValues: request.nutrients.map { ($0.code, $0.amountPer100g) })
+        XCTAssertEqual(nutrients["PROTEIN_G"], Decimal(string: "12.345678", locale: locale))
+    }
+
+    func testDefaultQuantityTypingPreservesRawSixDecimals() async throws {
+        let preciseFood = CustomFood(
+            id: "food-1", name: "Oats", defaultQuantity: "1.234567", defaultUnit: "oz",
+            nutrients: LibraryTestFixtures.food(id: "food-1").nutrients,
+            servings: [.init(unit: "oz", gramsPerUnit: "28.349523")],
+        )
+        let store = makeStore(food: preciseFood)
+        let requests = LockIsolated<[CustomFoodWriteRequest]>([])
+        store.dependencies.customFoodEditorClient.update = { _, id, request in
+            requests.withValue { $0.append(request) }
+            return id
+        }
+        await load(store, food: preciseFood)
+        await store.send(.defaultQuantityChanged("33.333333")) {
+            $0.defaultQuantity = "33.333333"
+            $0.isDirty = true
+            $0.submitError = nil
+        }
+        XCTAssertEqual(store.state.defaultQuantity, "33.333333")
+
+        await submit(store, requestID: UUID(2))
+        let request = try XCTUnwrap(requests.value.first)
+        XCTAssertEqual(
+            request.defaultQuantity,
+            Decimal(string: "33.333333", locale: Locale(identifier: "en_US_POSIX")),
+        )
     }
 
     func testFieldServingAndNutrientEditsApplyWhenLoadedAndLoadFailureBlocksEdits() async {

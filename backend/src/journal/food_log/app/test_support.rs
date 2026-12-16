@@ -6,9 +6,9 @@ use crate::catalog::error::CatalogError;
 use crate::journal::food_log::domain::*;
 use crate::journal::meal::app::{MealReadPort, ResolvedMeal};
 use crate::journal::meal::domain::*;
+use crate::shared::amount::Amount;
 use async_trait::async_trait;
 use chrono::{NaiveDate, Utc};
-use rust_decimal::Decimal;
 use std::ops::Bound;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -254,11 +254,11 @@ pub(super) fn sample_product() -> Product {
         name: ProductName::new("Test Food").unwrap(),
         brand: None,
         categories: vec![],
-        default_quantity: Some(Decimal::new(100, 0)),
+        default_quantity: Some(Amount::from_scaled(100, 0)),
         default_unit: Some(UnitCode("g".to_string())),
         nutrients: vec![ProductNutrient {
             nutrient_code: NutrientCode("ENERGY_KCAL".to_string()),
-            amount_per_100g: AmountPer100g::new(Decimal::new(100, 0)).unwrap(),
+            amount_per_100g: AmountPer100g::new(Amount::from_scaled(100, 0)).unwrap(),
             unit: UnitCode("kcal".to_string()),
             source: None,
             confidence: None,
@@ -273,7 +273,7 @@ pub(super) fn sample_product_with_serving() -> Product {
     let mut product = sample_product();
     product.servings = vec![ProductServing {
         unit: UnitCode("slice".to_string()),
-        grams_per_unit: Decimal::new(30, 0),
+        grams_per_unit: Amount::from_scaled(30, 0),
     }];
     product
 }
@@ -289,7 +289,7 @@ pub(super) fn sample_meal() -> Meal {
         components: vec![MealComponent {
             id: Uuid::new_v4(),
             item: MealComponentItem::Product(ProductId(Uuid::nil())),
-            quantity_amount: Decimal::new(100, 0),
+            quantity_amount: Amount::from_scaled(100, 0),
             quantity_unit: UnitCode("g".to_string()),
         }],
         created_at: Utc::now(),
@@ -298,12 +298,11 @@ pub(super) fn sample_meal() -> Meal {
 }
 
 fn sample_unit_converter() -> Arc<UnitConverter> {
-    use std::str::FromStr;
     Arc::new(UnitConverter::from_entries([
-        ("g".to_string(), Decimal::from(1)),
-        ("kg".to_string(), Decimal::from(1000)),
-        ("mg".to_string(), Decimal::from_str("0.001").unwrap()),
-        ("ug".to_string(), Decimal::from_str("0.000001").unwrap()),
+        ("g".to_string(), Amount::from(1)),
+        ("kg".to_string(), Amount::from(1000)),
+        ("mg".to_string(), Amount::parse_str("0.001").unwrap()),
+        ("ug".to_string(), Amount::parse_str("0.000001").unwrap()),
     ]))
 }
 

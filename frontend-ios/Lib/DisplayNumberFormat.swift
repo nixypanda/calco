@@ -1,6 +1,9 @@
 import Foundation
 
-/// Presentation-only rounding. Never use these strings for calculations or requests.
+/// Presentation-only rounding to at most two decimals. Never use these
+/// strings for calculations or requests. Negative values format safely
+/// (e.g. -1.234 -> "-1.23", matching web `Lib.Number`); NaN, non-finite, and
+/// unparseable input render as "—".
 enum DisplayNumberFormat {
     static func decimal(_ value: Decimal, fixed: Bool = false) -> String {
         guard !value.isNaN else { return "—" }
@@ -21,14 +24,33 @@ enum DisplayNumberFormat {
 
     static func decimal(_ raw: String, fixed: Bool = false) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let value = Decimal(string: trimmed, locale: Locale(identifier: "en_US_POSIX")) else {
+        // Decimal(string:) silently stops at a second separator ("1.2.3"
+        // parses as 1.2), so require the whole trimmed text to be one plain
+        // decimal before parsing; anything else is unparseable here.
+        guard isPlainDecimalText(trimmed),
+              let value = Decimal(string: trimmed, locale: Locale(identifier: "en_US_POSIX"))
+        else {
             return "—"
         }
         return decimal(value, fixed: fixed)
     }
 
     static func decimal(_ value: Double, fixed: Bool = false) -> String {
-        guard value.isFinite else { return "—" }
-        return decimal(String(value), fixed: fixed)
+        guard value.isFinite,
+              let parsed = Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX"))
+        else { return "—" }
+        return decimal(parsed, fixed: fixed)
+    }
+
+    private static func isPlainDecimalText(_ text: String) -> Bool {
+        var body = text
+        if body.hasPrefix("-") || body.hasPrefix("+") {
+            body.removeFirst()
+        }
+        guard !body.isEmpty,
+              body.filter({ $0 == "." }).count <= 1,
+              body.contains(where: { $0.isASCII && $0.isNumber })
+        else { return false }
+        return body.allSatisfy { $0 == "." || ($0.isASCII && $0.isNumber) }
     }
 }

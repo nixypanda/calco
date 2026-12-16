@@ -1,3 +1,4 @@
+use crate::shared::amount::Amount;
 use axum::{
     Router,
     extract::{Path, Query, State},
@@ -6,7 +7,6 @@ use axum::{
     routing::{get, post},
 };
 use chrono::NaiveDate;
-use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use uuid::Uuid;
@@ -89,7 +89,7 @@ pub struct CreateAdHocLogRequest {
 #[derive(Deserialize)]
 pub struct NutrientSnapshotRequest {
     pub code: String,
-    pub amount: Decimal,
+    pub amount: Amount,
     pub unit: String,
 }
 

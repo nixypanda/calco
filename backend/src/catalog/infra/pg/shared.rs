@@ -1,4 +1,5 @@
-use sea_query::{Expr, ExprTrait, Iden, InsertStatement, PostgresQueryBuilder, Query};
+use crate::db::{DbTransaction, QB};
+use sea_query::{Expr, ExprTrait, Iden, InsertStatement, Query};
 use sea_query_sqlx::SqlxBinder;
 
 use std::collections::HashMap;
@@ -20,7 +21,7 @@ enum Nutrients {
 /// Returns a map from code to nutrient id. The `entity` label is used in the
 /// validation error message (e.g. `"food log snapshot"` / `"product"`).
 pub async fn resolve_nutrient_ids(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut DbTransaction<'_>,
     codes: &[String],
     entity: &str,
 ) -> Result<HashMap<String, Uuid>, CatalogError> {
@@ -38,7 +39,7 @@ pub async fn resolve_nutrient_ids(
         .from(Nutrients::Table)
         .and_where(Expr::col(Nutrients::Code).is_in(unique_codes.to_vec()))
         .to_owned()
-        .build_sqlx(PostgresQueryBuilder);
+        .build_sqlx(QB);
     let rows: Vec<(String, Uuid)> =
         sqlx::query_as_with::<_, (String, Uuid), _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .fetch_all(&mut **tx)
@@ -69,7 +70,7 @@ pub async fn resolve_nutrient_ids(
 /// `InsertStatement` for the slice `[start..end]` (it may capture the data
 /// and resolved id map by reference). `chunk_size` caps rows per statement.
 pub async fn insert_chunked<F>(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut DbTransaction<'_>,
     total: usize,
     chunk_size: usize,
     mut build: F,
@@ -86,7 +87,7 @@ where
     while start < total {
         let end = (start + chunk_size).min(total);
         let statement = build(start, end);
-        let (sql, values) = statement.build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = statement.build_sqlx(QB);
         let result = sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&mut **tx)
             .await?;

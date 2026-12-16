@@ -113,7 +113,7 @@ final class CustomFoodCreateTests: XCTestCase {
                     .init(
                         id: UUID($0.offset + servingStart).uuidString.lowercased(),
                         unit: $0.element.unit,
-                        gramsPerUnit: ServingAmountText.normalizedLoaded($0.element.gramsPerUnit),
+                        gramsPerUnit: ServingAmountText.preservedLoaded($0.element.gramsPerUnit),
                     )
                 }
                 $0.editor?.isDirty = true
@@ -159,7 +159,7 @@ final class CustomFoodCreateTests: XCTestCase {
         }
     }
 
-    func testAcceptedAssistantCustomFoodDraftOpensReviewEditorWithNormalizedServingsAndFinishes() async throws {
+    func testAcceptedAssistantCustomFoodDraftOpensReviewEditorWithPreservedServingsAndFinishes() async throws {
         let reviewed = try draft(servings: [
             .init(unit: "portion", gramsPerUnit: "12.345"),
             .init(unit: "cup", gramsPerUnit: "50.00"),
@@ -193,7 +193,7 @@ final class CustomFoodCreateTests: XCTestCase {
 
         await loadEditor(store)
         XCTAssertEqual(store.state.editor?.servings.map(\.unit), ["portion", "cup"])
-        XCTAssertEqual(store.state.editor?.servings.map(\.gramsPerUnit), ["12.35", "50"])
+        XCTAssertEqual(store.state.editor?.servings.map(\.gramsPerUnit), ["12.345", "50"])
         XCTAssertEqual(store.state.editor?.isDirty, true)
 
         await store.send(.editor(.delegate(.saved(

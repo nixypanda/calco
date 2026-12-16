@@ -38,6 +38,66 @@ tests =
                                     , finalOut = S.NoOp
                                     }
                         )
+        , test "6dp targets round-trip through the form on an untouched save" <|
+            \_ ->
+                preciseLoaded
+                    |> step S.SaveClicked
+                    |> step (S.LocalCtxReceived context)
+                    |> finish
+                        (\( model, outMsg ) ->
+                            Expect.all
+                                [ \_ ->
+                                    fieldsOf model
+                                        |> Expect.equal
+                                            [ "40.493824", "10.123456", "0", "0" ]
+                                , \_ ->
+                                    case outMsg of
+                                        S.RequestSaveGoal request ->
+                                            request.targets
+                                                |> Expect.equal
+                                                    { calorieTarget = 40.493824
+                                                    , proteinTargetG = 10.123456
+                                                    , carbsTargetG = 0
+                                                    , fatTargetG = 0
+                                                    }
+
+                                        _ ->
+                                            Expect.fail "expected a save request"
+                                ]
+                                ()
+                        )
+        , test "6dp targets with all macros nonzero round-trip on an untouched save" <|
+            \_ ->
+                allMacrosLoaded
+                    |> step S.SaveClicked
+                    |> step (S.LocalCtxReceived context)
+                    |> finish
+                        (\( model, outMsg ) ->
+                            Expect.all
+                                [ \_ ->
+                                    fieldsOf model
+                                        |> Expect.equal
+                                            [ "133.111107"
+                                            , "10.123456"
+                                            , "20.654321"
+                                            , "1.111111"
+                                            ]
+                                , \_ ->
+                                    case outMsg of
+                                        S.RequestSaveGoal request ->
+                                            request.targets
+                                                |> Expect.equal
+                                                    { calorieTarget = 133.111107
+                                                    , proteinTargetG = 10.123456
+                                                    , carbsTargetG = 20.654321
+                                                    , fatTargetG = 1.111111
+                                                    }
+
+                                        _ ->
+                                            Expect.fail "expected a save request"
+                                ]
+                                ()
+                        )
         , test "a failed save keeps edits, retries, and a 401 expires the session" <|
             \_ ->
                 loaded
@@ -88,6 +148,28 @@ finish =
 loaded : Journey
 loaded =
     Story.start ( S.init |> Tuple.first, S.NoOp ) |> step (S.GoalLoaded (Ok defaultSnapshot))
+
+
+preciseLoaded : Journey
+preciseLoaded =
+    Story.start ( S.init |> Tuple.first, S.NoOp )
+        |> step (S.GoalLoaded (Ok preciseSnapshot))
+
+
+preciseSnapshot : GoalSnapshot
+preciseSnapshot =
+    snapshot Default Nothing 40.493824 10.123456 0 0
+
+
+allMacrosLoaded : Journey
+allMacrosLoaded =
+    Story.start ( S.init |> Tuple.first, S.NoOp )
+        |> step (S.GoalLoaded (Ok allMacrosSnapshot))
+
+
+allMacrosSnapshot : GoalSnapshot
+allMacrosSnapshot =
+    snapshot Saved (Just today) 133.111107 10.123456 20.654321 1.111111
 
 
 fieldsOf : S.Model -> List String

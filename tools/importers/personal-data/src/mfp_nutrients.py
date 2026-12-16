@@ -100,10 +100,14 @@ def parse_mfp_decimal(value: str) -> Decimal | None:
     if text.endswith("%"):
         text = text[:-1].strip()
     try:
-        return Decimal(text)
+        parsed = Decimal(text)
     except InvalidOperation as exc:
         message = f"Invalid numeric value: {value!r}"
         raise ValueError(message) from exc
+    if not parsed.is_finite():
+        message = f"Invalid numeric value: {value!r}"
+        raise ValueError(message)
+    return parsed
 
 
 def parse_decimal(value: str | None) -> Decimal | None:

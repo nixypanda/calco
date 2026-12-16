@@ -1,7 +1,7 @@
 use crate::common::*;
 use axum::http::StatusCode;
+use calco_backend::db::DbPool;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 
 async fn seed_product(router: &axum::Router, user: &str, name: &str, kcal: i64) -> String {
     let payload = json!({
@@ -31,7 +31,7 @@ async fn seed_product(router: &axum::Router, user: &str, name: &str, kcal: i64) 
 }
 
 #[sqlx::test]
-async fn meal_lifecycle_create_read_list_update_nutrients_delete(pool: PgPool) {
+async fn meal_lifecycle_create_read_list_update_nutrients_delete(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 

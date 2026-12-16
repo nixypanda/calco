@@ -4,7 +4,7 @@ import Char
 import Expect
 import Fuzz exposing (Fuzzer)
 import Lib.Number as Number
-import Test exposing (Test, describe, fuzz, fuzz2)
+import Test exposing (Test, describe, fuzz, fuzz2, test)
 
 
 tests : Test
@@ -61,6 +61,89 @@ tests =
                             Expect.pass
                     ]
                     ()
+        , test "toFixedTrimmedFromString trims to precision for non-negative numbers" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        Number.toFixedTrimmedFromString 2 "33.333333"
+                            |> Expect.equal "33.33"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "28.349523"
+                            |> Expect.equal "28.35"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "2.50"
+                            |> Expect.equal "2.5"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "100"
+                            |> Expect.equal "100"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "0.000001"
+                            |> Expect.equal "0"
+                    ]
+                    ()
+        , test "toFixedTrimmedFromString formats negatives, passes unparseable through" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        Number.toFixedTrimmedFromString 2 "-1.234"
+                            |> Expect.equal "-1.23"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "-0.004"
+                            |> Expect.equal "0"
+                    , \_ ->
+                        Number.toFixed 2 -1.234 |> Expect.equal "-1.23"
+                    , \_ ->
+                        Number.toFixedTrimmed 2 -2.567 |> Expect.equal "-2.57"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "-2.567"
+                            |> Expect.equal "-2.57"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "abc"
+                            |> Expect.equal "abc"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 ""
+                            |> Expect.equal ""
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "Infinity"
+                            |> Expect.equal "Infinity"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "-Infinity"
+                            |> Expect.equal "-Infinity"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "NaN"
+                            |> Expect.equal "NaN"
+                    ]
+                    ()
+        , test "toFixedTrimmedFromString pins syntax edge cases" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        Number.toFixedTrimmedFromString 2 ".5"
+                            |> Expect.equal "0.5"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "1e3"
+                            |> Expect.equal "1000"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "1.5e-3"
+                            |> Expect.equal "0"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 " 2.567 "
+                            |> Expect.equal " 2.567 "
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "123456789.123456"
+                            |> Expect.equal "123456789.12"
+                    , \_ ->
+                        Number.toFixedTrimmedFromString 2 "1,5"
+                            |> Expect.equal "1,5"
+                    ]
+                    ()
+        , fuzz2 nonNegativeValue
+            precision
+            "toFixedTrimmedFromString matches toFixedTrimmed for finite non-negative input"
+          <|
+            \value digits ->
+                Number.toFixedTrimmedFromString digits (String.fromFloat value)
+                    |> Expect.equal (Number.toFixedTrimmed digits value)
         , fuzz normalizeInput
             "normalizeDecimalSeparator rewrites exactly one comma when no dot is present"
           <|
@@ -102,9 +185,10 @@ fractionalDigits digits formatted =
                 Expect.fail "expected a single decimal point"
 
 
-{-| `toFixed` is only specified for non-negative values here; its negative
-branch remains a separate production risk. The domain stops at one million so
-the scaled integer stays well below 2^53 and the half-unit law stays meaningful.
+{-| The fuzz domain stops at one million so the scaled integer stays well
+below 2^53 and the half-unit law stays meaningful. Negative formatting is
+pinned by the exact cases above (sign-magnitude, matching iOS
+`DisplayNumberFormat`).
 -}
 nonNegativeValue : Fuzzer Float
 nonNegativeValue =

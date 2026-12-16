@@ -3,8 +3,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use calco_backend::auth::domain::{MAX_ACTIVE_API_KEYS, hash_api_key_token};
+use calco_backend::db::DbPool;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 fn api_key_body(name: &str, scope: Option<&str>, expires_in_days: Option<i64>) -> Value {
@@ -104,7 +104,7 @@ async fn seed_log(router: &Router, cookie: &str, product_id: &str, log_date: &st
 }
 
 #[sqlx::test]
-async fn create_and_list_keys_store_only_hashes(pool: PgPool) {
+async fn create_and_list_keys_store_only_hashes(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 
@@ -157,7 +157,7 @@ async fn create_and_list_keys_store_only_hashes(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn api_key_validation_errors_map_to_bad_request(pool: PgPool) {
+async fn api_key_validation_errors_map_to_bad_request(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 
@@ -178,7 +178,7 @@ async fn api_key_validation_errors_map_to_bad_request(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn active_key_limit_maps_to_conflict(pool: PgPool) {
+async fn active_key_limit_maps_to_conflict(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 
@@ -208,7 +208,7 @@ async fn active_key_limit_maps_to_conflict(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn revoke_key_removes_it_and_rejects_token(pool: PgPool) {
+async fn revoke_key_removes_it_and_rejects_token(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let created = create_api_key(&router, &user, "Revocable", None, None).await;
@@ -225,7 +225,7 @@ async fn revoke_key_removes_it_and_rejects_token(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn read_key_can_read_user_data_but_cannot_write(pool: PgPool) {
+async fn read_key_can_read_user_data_but_cannot_write(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let product_id = seed_product(&router, &user, "Read Key Apple").await;
@@ -442,7 +442,7 @@ async fn read_key_can_read_user_data_but_cannot_write(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn write_key_can_create_and_mutate_own_logs(pool: PgPool) {
+async fn write_key_can_create_and_mutate_own_logs(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let product_id = seed_product(&router, &user, "Write Key Bread").await;
@@ -483,7 +483,7 @@ async fn write_key_can_create_and_mutate_own_logs(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn api_key_access_stays_within_the_owner(pool: PgPool) {
+async fn api_key_access_stays_within_the_owner(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user_a) = bootstrap_and_user(&router).await;
     let user_b = create_user_session(&router, &admin, "api-key-user-b", "testpassword").await;
@@ -556,7 +556,7 @@ async fn api_key_access_stays_within_the_owner(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn api_key_management_is_owner_scoped(pool: PgPool) {
+async fn api_key_management_is_owner_scoped(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user_a) = bootstrap_and_user(&router).await;
     let user_b = create_user_session(&router, &admin, "api-key-owner-b", "testpassword").await;
@@ -583,7 +583,7 @@ async fn api_key_management_is_owner_scoped(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn api_key_management_rejects_an_admin_cookie(pool: PgPool) {
+async fn api_key_management_rejects_an_admin_cookie(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
 
@@ -592,7 +592,7 @@ async fn api_key_management_rejects_an_admin_cookie(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn bearer_key_owner_wins_over_cookie_and_read_key_stays_read_only(pool: PgPool) {
+async fn bearer_key_owner_wins_over_cookie_and_read_key_stays_read_only(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user_a) = bootstrap_and_user(&router).await;
     let user_b = create_user_session(&router, &admin, "api-key-cookie-b", "testpassword").await;
@@ -643,7 +643,7 @@ async fn bearer_key_owner_wins_over_cookie_and_read_key_stays_read_only(pool: Pg
 }
 
 #[sqlx::test]
-async fn api_key_cannot_use_management_admin_import_or_assistant_routes(pool: PgPool) {
+async fn api_key_cannot_use_management_admin_import_or_assistant_routes(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;
     let token = create_api_key_token(&router, &user, "Restricted", Some("read_write")).await;
@@ -683,7 +683,7 @@ async fn api_key_cannot_use_management_admin_import_or_assistant_routes(pool: Pg
 }
 
 #[sqlx::test]
-async fn malformed_or_invalid_bearer_does_not_fall_back_to_the_cookie(pool: PgPool) {
+async fn malformed_or_invalid_bearer_does_not_fall_back_to_the_cookie(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 

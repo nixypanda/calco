@@ -1,10 +1,10 @@
 use crate::common::*;
 use axum::http::{Method, StatusCode, header};
+use calco_backend::db::DbPool;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 
 #[sqlx::test]
-async fn session_lifecycle_bootstrap_login_session_logout(pool: PgPool) {
+async fn session_lifecycle_bootstrap_login_session_logout(pool: DbPool) {
     let router = app(pool).await;
 
     let status: Value = get_json(&router, "/api/auth/bootstrap/status", "").await;
@@ -63,7 +63,7 @@ async fn session_lifecycle_bootstrap_login_session_logout(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn auth_validation_errors_map_to_bad_request(pool: PgPool) {
+async fn auth_validation_errors_map_to_bad_request(pool: DbPool) {
     let router = app(pool).await;
 
     let request = json_request(
@@ -124,7 +124,7 @@ async fn auth_validation_errors_map_to_bad_request(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn admin_user_workflows_disable_enable_reset_password(pool: PgPool) {
+async fn admin_user_workflows_disable_enable_reset_password(pool: DbPool) {
     let router = app(pool).await;
     let admin_cookie = bootstrap_admin(&router).await;
 

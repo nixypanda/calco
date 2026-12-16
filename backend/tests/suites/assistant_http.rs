@@ -1,3 +1,5 @@
+use calco_backend::db::DbPool;
+use calco_backend::shared::amount::Amount;
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
@@ -16,7 +18,6 @@ use calco_backend::assistant::domain::{
 use calco_backend::assistant::infra::{CatalogVocabularyAdapter, SafeImageSanitizer};
 use calco_backend::{build_app_state, build_router_from_state};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 
 struct FakeModel {
     result: Result<FoodDraftResult, AssistantError>,
@@ -79,14 +80,14 @@ fn fake_assistant(result: Result<FoodDraftResult, AssistantError>) -> AssistantC
     )))
 }
 
-async fn app_with_assistant(pool: PgPool, assistant: AssistantComponents) -> axum::Router {
+async fn app_with_assistant(pool: DbPool, assistant: AssistantComponents) -> axum::Router {
     let mut state = build_app_state(pool, test_config()).await.unwrap();
     state.assistant = assistant;
     build_router_from_state(state)
 }
 
 async fn app_with_model_result_and_real_vocabulary(
-    pool: PgPool,
+    pool: DbPool,
     result: FoodDraftResult,
 ) -> (axum::Router, Arc<Mutex<Option<FoodVocabulary>>>) {
     let mut state = build_app_state(pool, test_config()).await.unwrap();
@@ -151,7 +152,7 @@ fn draft_request(cookie: Option<&str>) -> Request<Body> {
 }
 
 #[sqlx::test]
-async fn routes_require_user_auth_and_expose_text_only_status(pool: PgPool) {
+async fn routes_require_user_auth_and_expose_text_only_status(pool: DbPool) {
     let router = app_with_assistant(
         pool,
         fake_assistant(Ok(FoodDraftResult {
@@ -187,7 +188,7 @@ async fn routes_require_user_auth_and_expose_text_only_status(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn disabled_malformed_and_provider_failures_are_safe(pool: PgPool) {
+async fn disabled_malformed_and_provider_failures_are_safe(pool: DbPool) {
     let disabled = app_with_assistant(pool.clone(), AssistantComponents::disabled()).await;
     let (_, user) = bootstrap_and_user(&disabled).await;
     let status: Value = get_json(&disabled, "/api/ai/food-assistant/status", &user).await;
@@ -228,7 +229,7 @@ async fn disabled_malformed_and_provider_failures_are_safe(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn multipart_limits_and_text_only_boundary_are_enforced(pool: PgPool) {
+async fn multipart_limits_and_text_only_boundary_are_enforced(pool: DbPool) {
     let router = app_with_assistant(
         pool,
         fake_assistant(Ok(FoodDraftResult {
@@ -275,7 +276,7 @@ async fn multipart_limits_and_text_only_boundary_are_enforced(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn valid_photo_is_sanitized_and_reaches_the_model(pool: PgPool) {
+async fn valid_photo_is_sanitized_and_reaches_the_model(pool: DbPool) {
     struct ImageObservingModel(Arc<Mutex<Vec<(usize, &'static str)>>>);
 
     #[async_trait]
@@ -339,7 +340,7 @@ async fn valid_photo_is_sanitized_and_reaches_the_model(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn image_transport_rejects_invalid_and_excess_photos(pool: PgPool) {
+async fn image_transport_rejects_invalid_and_excess_photos(pool: DbPool) {
     let router = app_with_assistant(
         pool,
         fake_assistant_with_images(Ok(FoodDraftResult {
@@ -401,20 +402,20 @@ async fn image_transport_rejects_invalid_and_excess_photos(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn real_catalog_vocabulary_reaches_model_and_trusted_draft_is_submittable(pool: PgPool) {
+async fn real_catalog_vocabulary_reaches_model_and_trusted_draft_is_submittable(pool: DbPool) {
     let nutrient = |code: &str, amount: i64| {
-        DraftNutrient::new(code.into(), rust_decimal::Decimal::new(amount, 0)).unwrap()
+        DraftNutrient::new(code.into(), Amount::from_scaled(amount, 0)).unwrap()
     };
     let draft = FoodDraftBuilder::new("Dal")
         .categories(["lentils"])
-        .default_quantity(rust_decimal::Decimal::ONE, "g")
+        .default_quantity(Amount::ONE, "g")
         .nutrients([
             nutrient("ENERGY_KCAL", 120),
             nutrient("PROTEIN_G", 7),
             nutrient("CARBS_G", 20),
             nutrient("FAT_G", 2),
         ])
-        .servings([DraftServing::new("cup".into(), rust_decimal::Decimal::new(240, 0)).unwrap()])
+        .servings([DraftServing::new("cup".into(), Amount::from_scaled(240, 0)).unwrap()])
         .build()
         .unwrap();
     let (router, observed_vocabulary) = app_with_model_result_and_real_vocabulary(
@@ -487,7 +488,7 @@ async fn real_catalog_vocabulary_reaches_model_and_trusted_draft_is_submittable(
 }
 
 #[sqlx::test]
-async fn per_user_rate_limit_returns_retry_after(pool: PgPool) {
+async fn per_user_rate_limit_returns_retry_after(pool: DbPool) {
     let router = app_with_assistant(
         pool,
         fake_assistant(Ok(FoodDraftResult {

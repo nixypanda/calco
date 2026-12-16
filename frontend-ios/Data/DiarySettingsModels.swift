@@ -109,7 +109,7 @@ enum DiaryGoalValidationError: Error, Equatable, Sendable {
 
 enum DiaryGoalForm {
     static let maximumMagnitude = Decimal(1_000_000_000)
-    static let maximumFractionDigits = 5
+    static let maximumFractionDigits = 6
 
     static func validate(
         calories: String,
@@ -173,16 +173,14 @@ enum DiaryGoalForm {
 
         let asciiDigits = CharacterSet(charactersIn: "0123456789")
         let parts = body.components(separatedBy: decimalSeparator)
-        guard parts.count <= 2 else { return nil }
-        guard parts.allSatisfy({ part in
+        guard parts.count <= 2, parts.allSatisfy({ part in
             part.unicodeScalars.allSatisfy { asciiDigits.contains($0) }
         }) else {
             return nil
         }
         if parts.count == 2 {
-            guard !parts[0].isEmpty || !parts[1].isEmpty else { return nil }
-            guard !parts[1].isEmpty else { return nil }
-            guard parts[1].count <= maximumFractionDigits else { return nil }
+            guard !parts[0].isEmpty || !parts[1].isEmpty, !parts[1].isEmpty,
+                  parts[1].count <= maximumFractionDigits else { return nil }
         } else {
             guard !parts[0].isEmpty else { return nil }
         }

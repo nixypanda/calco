@@ -1,7 +1,7 @@
+use crate::db::DbPool;
 use std::sync::Arc;
 
 use axum::extract::FromRef;
-use sqlx::PgPool;
 
 use crate::AppState;
 use crate::auth::api::SessionCookieConfig;
@@ -22,7 +22,7 @@ pub struct AuthModule {
 
 impl AuthModule {
     pub fn build(
-        pool: &PgPool,
+        pool: &DbPool,
         cookie_config: SessionCookieConfig,
         session_policy: SessionPolicy,
     ) -> Self {

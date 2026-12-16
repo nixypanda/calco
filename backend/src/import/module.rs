@@ -1,7 +1,7 @@
+use crate::db::DbPool;
 use std::sync::Arc;
 
 use axum::extract::FromRef;
-use sqlx::PgPool;
 
 use crate::AppState;
 use crate::catalog::app::{ExternalProductWritePort, NutrientCatalogReadPort};
@@ -17,7 +17,7 @@ pub struct ImportModule {
 
 impl ImportModule {
     pub fn build(
-        pool: &PgPool,
+        pool: &DbPool,
         external_product_writer: Arc<dyn ExternalProductWritePort>,
         nutrient_catalog_reader: Arc<dyn NutrientCatalogReadPort>,
     ) -> Self {

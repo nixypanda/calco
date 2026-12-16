@@ -2,12 +2,13 @@ pub mod assistant;
 pub mod auth;
 pub mod catalog;
 pub mod config;
+pub mod db;
 pub mod import;
 pub mod journal;
 pub mod mcp;
+pub mod shared;
 use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::{Router, routing::get};
-use sqlx::PgPool;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::assistant::api::http::assistant_routes;
@@ -19,6 +20,7 @@ use crate::auth::module::AuthModule;
 use crate::catalog::api::http::catalog_routes;
 use crate::catalog::module::CatalogModule;
 use crate::config::{AppConfig, ServerConfig};
+use crate::db::DbPool;
 use crate::import::api::http::import_routes;
 use crate::import::module::ImportModule;
 use crate::journal::diary_prefs::api::http::diary_prefs_routes;
@@ -44,7 +46,7 @@ pub struct AppState {
     pub mcp: McpConfig,
 }
 
-pub async fn build_app_state(pool: PgPool, config: AppConfig) -> Result<AppState, BoxError> {
+pub async fn build_app_state(pool: DbPool, config: AppConfig) -> Result<AppState, BoxError> {
     let mcp = McpConfig::from_server(&config.server);
     let auth = AuthModule::build(
         &pool,
@@ -69,7 +71,7 @@ pub async fn build_app_state(pool: PgPool, config: AppConfig) -> Result<AppState
     })
 }
 
-pub async fn build_router(pool: PgPool, config: AppConfig) -> Result<Router, BoxError> {
+pub async fn build_router(pool: DbPool, config: AppConfig) -> Result<Router, BoxError> {
     let cors = build_cors_layer(&config.server);
     let auth_state = build_app_state(pool, config).await?;
 
@@ -175,6 +177,246 @@ mod architecture_tests {
                 ));
             }
         }
+    }
+
+    /// Engine-specific *types* must only be named in `src/db.rs`.
+    ///
+    /// This scan covers `src/` and `tests/`. It does NOT claim all
+    /// engine-specific SQL is gone: table locking, row locking clauses,
+    /// row-value distinctness comparisons, and engine-specific expression
+    /// helpers remain in the repositories and are deferred to the later
+    /// engine-switch work. This test only keeps the type aliases (and the
+    /// query-builder constant) defined in one module.
+    #[test]
+    fn engine_alias_types_live_in_db_module() {
+        // Tokens are assembled so this test does not trip its own scan.
+        // The pool-options type is covered by the `DbPoolOptions` alias in
+        // `db.rs`, so `main.rs` needs no exception; the word-boundary
+        // check would also allow the long options name.
+        let forbidden = [
+            format!("Pg{}", "Pool"),
+            format!("Pg{}", "Row"),
+            format!("Pg{}", "Connection"),
+            format!("Post{}", "gres"),
+            format!("Post{}Query{}", "gres", "Builder"),
+            format!("sqlx::{}", "postgres"),
+        ];
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let allowed = root.join("src").join("db.rs");
+        let mut violations = Vec::new();
+        scan_for_engine_tokens(&root.join("src"), &allowed, &forbidden, &mut violations);
+        scan_for_engine_tokens(&root.join("tests"), &allowed, &forbidden, &mut violations);
+        violations.sort();
+        assert!(
+            violations.is_empty(),
+            "engine-specific type violations (use the aliases in src/db.rs):\n{}",
+            violations.join("\n")
+        );
+    }
+
+    /// Production code must not read the database-side clock: timestamps
+    /// are bound from Rust (`DbTimestamp`) so the same code runs on any
+    /// engine. Test modules are excluded (inline `#[cfg(test)]` modules
+    /// and `tests.rs`/`test_support.rs` files may seed with SQL clocks).
+    #[test]
+    fn production_code_has_no_sql_clocks() {
+        // Assembled so this test does not trip its own scan if the
+        // exclusion logic ever misses it.
+        let now_token = format!("{}()", "now");
+        let current_token = format!("current_{}", "timestamp");
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut violations = Vec::new();
+        scan_for_sql_clocks(&src, &now_token, &current_token, &mut violations);
+        violations.sort();
+        assert!(
+            violations.is_empty(),
+            "SQL clock violations in production code (bind DbTimestamp from Rust):\n{}",
+            violations.join("\n")
+        );
+    }
+
+    fn scan_for_engine_tokens(
+        dir: &Path,
+        allowed: &Path,
+        forbidden: &[String],
+        violations: &mut Vec<String>,
+    ) {
+        for entry in fs::read_dir(dir).expect("read tree") {
+            let path = entry.expect("read entry").path();
+            if path.is_dir() {
+                scan_for_engine_tokens(&path, allowed, forbidden, violations);
+            } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") && path != allowed
+            {
+                let text = fs::read_to_string(&path).expect("read source file");
+                for (line_no, line) in text.lines().enumerate() {
+                    // Comments may legitimately discuss engines; code may not
+                    // name the concrete types.
+                    let code = strip_line_comment(line);
+                    for token in forbidden {
+                        if contains_token(code, token) {
+                            violations.push(format!(
+                                "{}:{}: forbidden engine-specific token `{token}`",
+                                path.display(),
+                                line_no + 1
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn scan_for_sql_clocks(
+        dir: &Path,
+        now_token: &str,
+        current_token: &str,
+        violations: &mut Vec<String>,
+    ) {
+        for entry in fs::read_dir(dir).expect("read tree") {
+            let path = entry.expect("read entry").path();
+            if path.is_dir() {
+                scan_for_sql_clocks(&path, now_token, current_token, violations);
+            } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+                let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if file_name == "tests.rs" || file_name == "test_support.rs" {
+                    continue;
+                }
+                let text = fs::read_to_string(&path).expect("read source file");
+                for (line_no, line) in production_lines(&text) {
+                    let code = strip_line_comment(&line);
+                    let lower = code.to_ascii_lowercase();
+                    let mut found: Option<String> = None;
+                    if lower.contains(current_token) {
+                        found = Some(current_token.to_owned());
+                    } else if lower.contains("clock_timestamp") {
+                        found = Some(format!("clock_{}", "timestamp"));
+                    } else if contains_sql_now(code, now_token) {
+                        found = Some(now_token.to_owned());
+                    }
+                    if let Some(found) = found {
+                        violations.push(format!(
+                            "{}:{}: forbidden SQL clock `{found}` in production code",
+                            path.display(),
+                            line_no + 1
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Lines outside inline `#[cfg(test)] mod ... { ... }` blocks.
+    /// A `#[cfg(test)] mod tests;` declaration does not start a block.
+    fn production_lines(text: &str) -> Vec<(usize, String)> {
+        let lines: Vec<&str> = text.lines().collect();
+        let mut kept = Vec::new();
+        let mut skipping = false;
+        let mut depth: i32 = 0;
+        let mut index = 0;
+        while index < lines.len() {
+            let line = lines[index];
+            if skipping {
+                depth += brace_delta(line);
+                if depth <= 0 {
+                    skipping = false;
+                }
+                index += 1;
+                continue;
+            }
+            if line.contains("#[cfg(test)]") {
+                let next = lines.get(index + 1).copied().unwrap_or("");
+                if next.contains("mod ") && next.contains('{') {
+                    skipping = true;
+                    depth = brace_delta(line) + brace_delta(next);
+                    if depth <= 0 {
+                        skipping = false;
+                    }
+                    index += 2;
+                    continue;
+                }
+            }
+            kept.push((index + 1, line.to_owned()));
+            index += 1;
+        }
+        kept
+    }
+
+    fn brace_delta(line: &str) -> i32 {
+        let mut delta = 0;
+        for ch in line.chars() {
+            match ch {
+                '{' => delta += 1,
+                '}' => delta -= 1,
+                _ => {}
+            }
+        }
+        delta
+    }
+
+    /// Whether a line calls the SQL `now()` function, as opposed to a
+    /// Rust-side `::now()`/` .now()` clock read.
+    fn contains_sql_now(line: &str, now_token: &str) -> bool {
+        let lower = line.to_ascii_lowercase();
+        let mut start = 0;
+        while let Some(pos) = lower[start..].find(now_token) {
+            let pos = start + pos;
+            let before_ok = (pos == 0
+                || !matches!(
+                    line.as_bytes()[pos - 1],
+                    b':' | b'.' | b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'_'
+                ))
+                && !line[..pos].trim_end().ends_with("fn");
+            if before_ok {
+                return true;
+            }
+            start = pos + now_token.len();
+        }
+        false
+    }
+
+    /// Truncate a line at a `//` comment that starts outside a string
+    /// literal (simple per-line state; sufficient for this codebase).
+    fn strip_line_comment(line: &str) -> &str {
+        let bytes = line.as_bytes();
+        let mut in_string = false;
+        let mut escaped = false;
+        let mut i = 0;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if b == b'\\' {
+                    escaped = true;
+                } else if b == b'"' {
+                    in_string = false;
+                }
+            } else if b == b'"' {
+                in_string = true;
+            } else if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+                return &line[..i];
+            }
+            i += 1;
+        }
+        line
+    }
+
+    fn contains_token(line: &str, token: &str) -> bool {
+        let bytes = line.as_bytes();
+        let mut start = 0;
+        while let Some(pos) = line[start..].find(token) {
+            let pos = start + pos;
+            let before_ok =
+                pos == 0 || !(bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
+            let after = pos + token.len();
+            let after_ok = after >= bytes.len()
+                || !(bytes[after].is_ascii_alphanumeric() || bytes[after] == b'_');
+            if before_ok && after_ok {
+                return true;
+            }
+            start = pos + token.len();
+        }
+        false
     }
 
     fn check_api_dir(dir: &Path, violations: &mut Vec<String>) {

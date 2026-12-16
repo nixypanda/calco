@@ -47,6 +47,17 @@ tests =
                             }
                                 |> Expect.equal { request = Just lunchBowlRequest, disabled = True }
                         )
+        , test "untouched save preserves full 6dp total and component quantities" <|
+            \_ ->
+                MealEdit.init "meal-1"
+                    |> Story.start
+                    |> step (MealEdit.MealLoaded "meal-1" (Ok preciseMeal))
+                    |> step MealEdit.SubmitClicked
+                    |> finish
+                        (\( _, outMsg ) ->
+                            updateRequest outMsg
+                                |> Expect.equal (Just preciseMealRequest)
+                        )
         , test "a failed load can be retried" <|
             \_ ->
                 MealEdit.init "meal-1"
@@ -169,3 +180,30 @@ meal =
 updatedMeal : Meal
 updatedMeal =
     { meal | name = "Lunch bowl" }
+
+
+preciseMealRequest : Api.Meals.CreateMealRequest
+preciseMealRequest =
+    { name = "Lunch"
+    , notes = Nothing
+    , totalQuantity = Just { amount = "250.123456", unit = "g" }
+    , components =
+        [ { item = { itemType = ItemRef.Product, id = "food-1" }
+          , quantity = { amount = "33.333333", unit = "serving" }
+          }
+        ]
+    }
+
+
+preciseMeal : Meal
+preciseMeal =
+    { meal
+        | totalQuantity = Just { amount = "250.123456", unit = "g" }
+        , components =
+            [ { id = "component-1"
+              , item = { itemType = ItemRef.Product, id = "food-1" }
+              , quantity = { amount = "33.333333", unit = "serving" }
+              , nutritionSummary = Nothing
+              }
+            ]
+    }

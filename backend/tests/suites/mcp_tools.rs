@@ -1,6 +1,6 @@
 use axum::http::StatusCode;
+use calco_backend::db::DbPool;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 
 use crate::common::mcp::*;
 use crate::common::*;
@@ -23,7 +23,7 @@ fn canonical(value: &Value) -> Value {
 
     let mut value = value.clone();
     normalize_timestamps(&mut value);
-    normalize_decimal_amounts(&mut value);
+    normalize_amount_values(&mut value);
     sort_by_code(&mut value);
     value
 }
@@ -52,7 +52,7 @@ fn custom_food_args(name: &str, energy: i64) -> Value {
 }
 
 #[sqlx::test]
-async fn read_tools_match_rest_for_the_key_owner(pool: PgPool) {
+async fn read_tools_match_rest_for_the_key_owner(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user_a) = bootstrap_and_user(&router).await;
     let user_b = create_user_session(&router, &admin, "mcp-user-b", "testpassword").await;
@@ -140,7 +140,7 @@ async fn read_tools_match_rest_for_the_key_owner(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn food_log_tools_roundtrip_through_rest(pool: PgPool) {
+async fn food_log_tools_roundtrip_through_rest(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (admin, user) = bootstrap_and_user(&router).await;
     let other = create_user_session(&router, &admin, "mcp-other", "testpassword").await;
@@ -337,7 +337,7 @@ async fn food_log_tools_roundtrip_through_rest(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn history_tools_match_rest(pool: PgPool) {
+async fn history_tools_match_rest(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let product = seed_product(&router, &user, "MCP History Food", 100).await;
@@ -410,7 +410,7 @@ async fn history_tools_match_rest(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn custom_food_tools_roundtrip_and_are_creator_only(pool: PgPool) {
+async fn custom_food_tools_roundtrip_and_are_creator_only(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;
     let other = create_user_session(&router, &admin, "mcp-other", "testpassword").await;

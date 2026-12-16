@@ -74,6 +74,60 @@ class ImportPipelineE2E(unittest.TestCase):
             "WHERE p.source = 'USDA' AND p.source_id = '1001' ORDER BY ps.unit",
         ) == ["cup|150", "serving|100"]
 
+        # Global dual-write guard (Step B): for every table, the legacy
+        # arrays and the child tables must agree exactly (set equality
+        # both ways). Diary rows are expected to be empty in this
+        # pipeline, so that leg is vacuous today but stays guarded.
+        def _symmetric_diff(legacy_sql: str, child_sql: str) -> str:
+            return (
+                "SELECT "
+                f"(SELECT COUNT(*)::text FROM ({legacy_sql} EXCEPT {child_sql}) a) || '|' || "
+                f"(SELECT COUNT(*)::text FROM ({child_sql} EXCEPT {legacy_sql}) b)"
+            )
+
+        assert query(
+            database_url,
+            _symmetric_diff(
+                "SELECT DISTINCT p.id, c FROM products p, "
+                "unnest(p.categories) AS c WHERE btrim(c) <> ''",
+                "SELECT product_id, category FROM product_categories",
+            ),
+        ) == ["0|0"], "products legacy arrays diverged from product_categories"
+        assert query(
+            database_url,
+            _symmetric_diff(
+                "SELECT DISTINCT sp.import_id, sp.source, sp.source_id, c "
+                "FROM staging_products sp, unnest(sp.categories) AS c "
+                "WHERE btrim(c) <> ''",
+                "SELECT import_id, source, source_id, category "
+                "FROM staging_product_categories",
+            ),
+        ) == ["0|0"], "staging legacy arrays diverged from staging_product_categories"
+        assert query(
+            database_url,
+            _symmetric_diff(
+                "SELECT DISTINCT dp.user_id, slot FROM diary_preferences dp, "
+                "unnest(dp.enabled_meal_slots) AS slot "
+                "WHERE slot IN ('breakfast','lunch','dinner','snack','late_night_snack')",
+                "SELECT user_id, meal_slot FROM diary_preference_meal_slots",
+            ),
+        ) == ["0|0"], "diary legacy arrays diverged from diary_preference_meal_slots"
+
+        # Categories live in the child table (Step B): the OFF yogurt's
+        # child rows match its fixture category, and the dual-written
+        # legacy array agrees with them.
+        assert query(
+            database_url,
+            "SELECT string_agg(pc.category, ',' ORDER BY pc.category) "
+            "FROM product_categories pc JOIN products p ON p.id = pc.product_id "
+            "WHERE p.source = 'OFF' AND p.source_id = '8900002'",
+        ) == ["dairy"]
+        assert query(
+            database_url,
+            "SELECT array_to_string(p.categories, ',') FROM products p "
+            "WHERE p.source = 'OFF' AND p.source_id = '8900002'",
+        ) == ["dairy"]
+
         # Merge groups cross-source barcodes onto the canonical source.
         assert query(
             database_url,

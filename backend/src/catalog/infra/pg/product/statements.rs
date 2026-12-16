@@ -1,11 +1,15 @@
-use sea_query::extension::postgres::{PgBinOper, PgExpr};
+use std::collections::HashSet;
+
+use sea_query::extension::postgres::PgExpr;
 use sea_query::{
-    Alias, Asterisk, CommonTableExpression, Condition, DeleteStatement, Expr, ExprTrait, Func,
-    Iden, InsertStatement, JoinType, OnConflict, Order, Query, SelectStatement, UpdateStatement,
+    Alias, CommonTableExpression, DeleteStatement, Expr, ExprTrait, Func, Iden, InsertStatement,
+    JoinType, OnConflict, Order, Query, SelectStatement, UpdateStatement,
 };
 use uuid::Uuid;
 
-use crate::catalog::domain::{CatalogSearchScope, Product};
+use crate::db::DbTimestamp;
+
+use crate::catalog::domain::{CatalogSearchScope, Category, Product};
 
 use super::super::iden::Nutrients;
 
@@ -46,8 +50,9 @@ enum LatestLogs {
 }
 
 #[derive(Iden)]
-enum CategoryUnnest {
+enum ProductCategories {
     Table,
+    ProductId,
     Category,
 }
 
@@ -132,7 +137,6 @@ pub(super) fn product_search_history_candidates_statement(
         .column((Products::Table, Products::Name))
         .column((Products::Table, Products::Brand))
         .column((Products::Table, Products::Barcode))
-        .column((Products::Table, Products::Categories))
         .column((LatestLogs::Table, LatestLogs::LastLogDate))
         .column((LatestLogs::Table, LatestLogs::LastLoggedAt))
         .from(Products::Table)
@@ -150,57 +154,84 @@ pub(super) fn product_search_history_candidates_statement(
 }
 
 pub(super) fn product_category_counts_statement() -> SelectStatement {
-    // sea-query has no first-class UNNEST/BTRIM expressions; these custom
-    // function names are the only raw identifiers in this generated query.
-    let categories = Query::select()
-        .expr_as(
-            Func::cust(Alias::new("unnest"))
-                .arg(Expr::col((Products::Table, Products::Categories))),
-            Alias::new("category"),
-        )
-        .take();
-
     Query::select()
         .expr_as(
-            Expr::col((CategoryUnnest::Table, CategoryUnnest::Category)),
+            Expr::col((ProductCategories::Table, ProductCategories::Category)),
             Alias::new("value"),
         )
-        .expr_as(Func::count(Expr::col(Asterisk)), Alias::new("count"))
-        .from(Products::Table)
-        // `join_lateral` always emits an `ON` clause, so `CrossJoin` would
-        // render invalid SQL. `INNER JOIN LATERAL ... ON TRUE` is equivalent
-        // to `CROSS JOIN LATERAL` for this set-returning subquery.
-        .join_lateral(
-            JoinType::InnerJoin,
-            categories,
-            CategoryUnnest::Table,
-            Condition::all(),
+        .expr_as(
+            Func::count_distinct(Expr::col((
+                ProductCategories::Table,
+                ProductCategories::ProductId,
+            ))),
+            Alias::new("count"),
         )
-        .and_where(Expr::col(Products::DeletedAt).is_null())
+        .from(ProductCategories::Table)
+        .join(
+            JoinType::InnerJoin,
+            Products::Table,
+            Expr::col((Products::Table, Products::Id))
+                .equals((ProductCategories::Table, ProductCategories::ProductId)),
+        )
+        .and_where(Expr::col((Products::Table, Products::DeletedAt)).is_null())
         .and_where(
-            Func::cust(Alias::new("btrim"))
-                .arg(Expr::col(Products::Name))
+            Func::cust(Alias::new("trim"))
+                .arg(Expr::col((Products::Table, Products::Name)))
                 .ne(""),
         )
-        .group_by_col((CategoryUnnest::Table, CategoryUnnest::Category))
+        .group_by_col((ProductCategories::Table, ProductCategories::Category))
         .to_owned()
 }
 
-fn apply_category_filters(statement: &mut SelectStatement, include: &[String], exclude: &[String]) {
-    // Empty filters add no predicates, so they also add no array binds.
-    if !include.is_empty() {
-        statement.and_where(Expr::col(Products::Categories).contains(Expr::val(include.to_vec())));
+/// Normalize search-filter categories (trim/lowercase, drop blanks,
+/// dedupe) so the include-count comparison in `apply_category_filters`
+/// is robust against duplicate or case-variant input.
+fn normalize_filter_categories(input: &[String]) -> Vec<String> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    for value in input {
+        if let Some(category) = Category::new(value)
+            && seen.insert(category.0.clone())
+        {
+            out.push(category.0);
+        }
     }
+    out.sort_unstable();
+    out
+}
+
+fn apply_category_filters(statement: &mut SelectStatement, include: &[String], exclude: &[String]) {
+    // Empty (after normalization) filters add no predicates at all.
+    let include = normalize_filter_categories(include);
+    if !include.is_empty() {
+        let expected = include.len() as i64;
+        let mut matching = Query::select();
+        matching
+            .column(ProductCategories::ProductId)
+            .from(ProductCategories::Table)
+            .and_where(Expr::col(ProductCategories::Category).is_in(include))
+            .group_by_col(ProductCategories::ProductId)
+            .and_having(Func::count_distinct(Expr::col(ProductCategories::Category)).eq(expected));
+        statement
+            .and_where(Expr::col((Products::Table, Products::Id)).in_subquery(matching.to_owned()));
+    }
+
+    let exclude = normalize_filter_categories(exclude);
     if !exclude.is_empty() {
-        statement.and_where(
-            Expr::col(Products::Categories)
-                .binary(PgBinOper::Overlap, Expr::val(exclude.to_vec()))
-                .not(),
-        );
+        let mut excluded = Query::select();
+        excluded
+            .expr(Expr::val(1))
+            .from(ProductCategories::Table)
+            .and_where(
+                Expr::col((ProductCategories::Table, ProductCategories::ProductId))
+                    .equals((Products::Table, Products::Id)),
+            )
+            .and_where(Expr::col(ProductCategories::Category).is_in(exclude));
+        statement.and_where(Expr::exists(excluded.to_owned()).not());
     }
 }
 
-fn product_columns() -> [Products; 13] {
+fn product_columns() -> [Products; 12] {
     [
         Products::Id,
         Products::Source,
@@ -210,7 +241,6 @@ fn product_columns() -> [Products; 13] {
         Products::Barcode,
         Products::Name,
         Products::Brand,
-        Products::Categories,
         Products::DefaultQuantity,
         Products::DefaultUnit,
         Products::CreatedAt,
@@ -218,7 +248,7 @@ fn product_columns() -> [Products; 13] {
     ]
 }
 
-fn insert_product_columns() -> [Products; 11] {
+fn insert_product_columns() -> [Products; 12] {
     [
         Products::Id,
         Products::Source,
@@ -228,9 +258,10 @@ fn insert_product_columns() -> [Products; 11] {
         Products::Barcode,
         Products::Name,
         Products::Brand,
-        Products::Categories,
         Products::DefaultQuantity,
         Products::DefaultUnit,
+        Products::CreatedAt,
+        Products::UpdatedAt,
     ]
 }
 
@@ -394,18 +425,14 @@ pub(super) fn product_insert_statement(product: &Product) -> InsertStatement {
                 .into(),
             product.name.as_str().into(),
             product.brand.as_ref().map(|brand| brand.0.as_str()).into(),
-            product
-                .categories
-                .iter()
-                .map(|category| category.0.clone())
-                .collect::<Vec<_>>()
-                .into(),
             product.default_quantity.into(),
             product
                 .default_unit
                 .as_ref()
                 .map(|unit| unit.0.as_str())
                 .into(),
+            DbTimestamp::from_datetime(product.created_at).into(),
+            DbTimestamp::from_datetime(product.updated_at).into(),
         ])
         .to_owned()
 }
@@ -430,18 +457,14 @@ pub(super) fn product_insert_external_statement(chunk: &[&Product]) -> InsertSta
                 .into(),
             product.name.as_str().into(),
             product.brand.as_ref().map(|brand| brand.0.as_str()).into(),
-            product
-                .categories
-                .iter()
-                .map(|category| category.0.clone())
-                .collect::<Vec<_>>()
-                .into(),
             product.default_quantity.into(),
             product
                 .default_unit
                 .as_ref()
                 .map(|unit| unit.0.as_str())
                 .into(),
+            DbTimestamp::from_datetime(product.created_at).into(),
+            DbTimestamp::from_datetime(product.updated_at).into(),
         ]);
     }
 
@@ -495,20 +518,15 @@ pub(super) fn product_update_statement(product: &Product) -> UpdateStatement {
             Products::Brand,
             product.brand.as_ref().map(|brand| brand.0.as_str()),
         )
-        .value(
-            Products::Categories,
-            product
-                .categories
-                .iter()
-                .map(|category| category.0.clone())
-                .collect::<Vec<_>>(),
-        )
         .value(Products::DefaultQuantity, product.default_quantity)
         .value(
             Products::DefaultUnit,
             product.default_unit.as_ref().map(|unit| unit.0.as_str()),
         )
-        .value(Products::UpdatedAt, product.updated_at)
+        .value(
+            Products::UpdatedAt,
+            DbTimestamp::from_datetime(product.updated_at),
+        )
         .and_where(Expr::col(Products::Id).eq(product.id.0))
         .to_owned()
 }
@@ -527,10 +545,77 @@ pub(super) fn product_serving_delete_by_product_id_statement(product_id: Uuid) -
         .to_owned()
 }
 
-pub(super) fn product_soft_delete_statement(id: Uuid) -> UpdateStatement {
+pub(super) fn product_soft_delete_statement(id: Uuid, deleted_at: DbTimestamp) -> UpdateStatement {
     Query::update()
         .table(Products::Table)
-        .value(Products::DeletedAt, Expr::current_timestamp())
+        .value(Products::DeletedAt, deleted_at)
         .and_where(Expr::col(Products::Id).eq(id))
+        .to_owned()
+}
+
+/// Batch-load child-table categories for a set of products, ordered so
+/// each product's categories arrive sorted. Callers must not pass an
+/// empty slice (an empty IN list is never valid SQL); they short-circuit
+/// to an empty map instead.
+pub(super) fn product_categories_load_by_product_ids_statement(
+    product_ids: &[Uuid],
+) -> SelectStatement {
+    Query::select()
+        .columns([ProductCategories::ProductId, ProductCategories::Category])
+        .from(ProductCategories::Table)
+        .and_where(Expr::col(ProductCategories::ProductId).eq_any(product_ids.to_vec()))
+        .order_by(ProductCategories::ProductId, Order::Asc)
+        .order_by(ProductCategories::Category, Order::Asc)
+        .to_owned()
+}
+
+pub(super) fn product_categories_delete_by_product_id_statement(
+    product_id: Uuid,
+) -> DeleteStatement {
+    Query::delete()
+        .from_table(ProductCategories::Table)
+        .and_where(Expr::col(ProductCategories::ProductId).eq(product_id))
+        .to_owned()
+}
+
+/// Insert child rows for one product. `categories` must be non-empty,
+/// normalized and deduped (see `normalized_sorted_categories` in
+/// `children.rs`); the primary key rejects duplicates otherwise.
+pub(super) fn product_categories_insert_statement(
+    product_id: Uuid,
+    categories: &[String],
+) -> InsertStatement {
+    assert!(
+        !categories.is_empty(),
+        "category insert requires at least one category"
+    );
+    let mut statement = Query::insert();
+    statement
+        .into_table(ProductCategories::Table)
+        .columns([ProductCategories::ProductId, ProductCategories::Category]);
+    for category in categories {
+        statement.values_panic([product_id.into(), category.clone().into()]);
+    }
+    statement.to_owned()
+}
+
+/// Dual-write the legacy `products.categories` array (Migration 1
+/// window). `updated_at` is only set when the caller counts the row as
+/// changed (category-only upsert changes); brand-new rows and the
+/// single-product update path already carry their timestamp.
+pub(super) fn product_categories_dual_write_statement(
+    product_id: Uuid,
+    categories: &[String],
+    updated_at: Option<DbTimestamp>,
+) -> UpdateStatement {
+    let mut statement = Query::update();
+    statement
+        .table(Products::Table)
+        .value(Products::Categories, categories.to_vec());
+    if let Some(updated_at) = updated_at {
+        statement.value(Products::UpdatedAt, updated_at);
+    }
+    statement
+        .and_where(Expr::col(Products::Id).eq(product_id))
         .to_owned()
 }

@@ -58,10 +58,14 @@ def _parse_decimal(value: str, *, field: str) -> Decimal:
         msg = f"Missing decimal value for {field}"
         raise ImportError(msg)
     try:
-        return Decimal(text)
+        parsed = Decimal(text)
     except InvalidOperation as exc:
         msg = f"Invalid decimal value for {field}: {value!r}"
         raise ImportError(msg) from exc
+    if not parsed.is_finite():
+        msg = f"Invalid decimal value for {field}: {value!r}"
+        raise ImportError(msg)
+    return parsed
 
 
 def _parse_optional_positive_decimal(value: str) -> Decimal | None:
@@ -73,6 +77,9 @@ def _parse_optional_positive_decimal(value: str) -> Decimal | None:
     except InvalidOperation as exc:
         msg = f"Invalid decimal value: {value!r}"
         raise ImportError(msg) from exc
+    if not parsed.is_finite():
+        msg = f"Invalid decimal value: {value!r}"
+        raise ImportError(msg)
     if parsed <= 0:
         return None
     return parsed

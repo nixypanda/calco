@@ -1,8 +1,9 @@
 module Component.FoodLogFormTest exposing (tests)
 
 import Component.FoodLogForm as FoodLogForm
+import Data.FoodLog as FoodLog exposing (FoodLog)
 import Data.ItemRef as ItemRef
-import Data.MealSlot exposing (MealSlot)
+import Data.MealSlot exposing (MealSlot(..))
 import Expect
 import Fuzz
 import Support.Fixtures as Fixtures
@@ -12,7 +13,52 @@ import Test exposing (Test, describe, fuzz, test)
 
 tests : Test
 tests =
-    describe "Component.FoodLogForm" [ amountRequired, payloadBranches ]
+    describe "Component.FoodLogForm" [ amountRequired, payloadBranches, rawPreservation ]
+
+
+rawPreservation : Test
+rawPreservation =
+    test "log quantity keeps full 6dp wire precision through prefill and untouched save" <|
+        \_ ->
+            let
+                log : FoodLog
+                log =
+                    { id = "log-1"
+                    , logDate = Fixtures.today
+                    , deviceTimezone = Nothing
+                    , mealSlot = Just Lunch
+                    , item =
+                        FoodLog.ProductLogItem { id = "food-1", name = "Apple", brand = Nothing }
+                    , quantity = { amount = "33.333333", unit = "g" }
+                    , nutrients = []
+                    , notes = Just "Good"
+                    }
+
+                form : FoodLogForm.Model
+                form =
+                    FoodLogForm.initLogFormFromLog log
+
+                edited : FoodLogForm.Model
+                edited =
+                    FoodLogForm.update (FoodLogForm.NotesChanged "Updated") form
+
+                applied : FoodLogForm.Model
+                applied =
+                    FoodLogForm.applyQuantityDefault { amount = "28.349523", unit = "oz" } form
+            in
+            Expect.all
+                [ \_ -> form.amount |> Expect.equal "33.333333"
+                , \_ ->
+                    FoodLogForm.createUpdateLogRequest edited
+                        |> Result.map .quantity
+                        |> Expect.equal (Ok { amount = "33.333333", unit = "g" })
+                , \_ -> applied.amount |> Expect.equal "28.349523"
+                , \_ ->
+                    FoodLogForm.createUpdateLogRequest applied
+                        |> Result.map .quantity
+                        |> Expect.equal (Ok { amount = "28.349523", unit = "oz" })
+                ]
+                ()
 
 
 amountRequired : Test

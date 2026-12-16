@@ -76,9 +76,9 @@ impl GoalTargetService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared::amount::Amount;
     use async_trait::async_trait;
     use chrono::{Duration, NaiveDate};
-    use rust_decimal::Decimal;
     use std::sync::Mutex;
     use uuid::Uuid;
 
@@ -143,10 +143,10 @@ mod tests {
 
     fn sample_targets(calories: i64, protein: i64, carbs: i64, fat: i64) -> GoalTargets {
         GoalTargets::new(
-            Decimal::from(calories),
-            Decimal::from(protein),
-            Decimal::from(carbs),
-            Decimal::from(fat),
+            Amount::from(calories),
+            Amount::from(protein),
+            Amount::from(carbs),
+            Amount::from(fat),
         )
         .unwrap()
     }

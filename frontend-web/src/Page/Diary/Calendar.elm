@@ -579,7 +579,7 @@ summaryFor date summaries =
 compactCalories : Float -> String
 compactCalories calories =
     if calories >= 1000 then
-        Number.toFixedTrimmed 1 (calories / 1000) ++ "k"
+        Number.toFixedTrimmed 2 (calories / 1000) ++ "k"
 
     else
         String.fromInt (round calories)

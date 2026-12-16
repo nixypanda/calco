@@ -1,7 +1,7 @@
 use crate::common::*;
 use axum::http::{Method, StatusCode};
+use calco_backend::db::{DbPool, DbTimestamp};
 use serde_json::{Value, json};
-use sqlx::PgPool;
 use std::collections::HashSet;
 
 async fn seed_product(router: &axum::Router, user: &str) -> String {
@@ -71,7 +71,40 @@ async fn logs_on(router: &axum::Router, user: &str, log_date: &str) -> Vec<Value
 }
 
 #[sqlx::test]
-async fn diary_lifecycle_create_read_list_update_delete(pool: PgPool) {
+async fn diary_lifecycle_rejects_out_of_range_amount_with_422(pool: DbPool) {
+    // Amounts beyond the decimal-equivalent range are rejected at
+    // deserialization (axum's 422 rejection), never reaching arithmetic
+    // that could panic.
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let product_id = seed_product(&router, &user).await;
+
+    let mut bodies = Vec::new();
+    for amount in ["1e100", "8e28"] {
+        bodies.push(json!({
+            "log_date": "2026-06-01",
+            "meal_slot": "breakfast",
+            "item": { "type": "product", "id": product_id },
+            "quantity": { "amount": amount, "unit": "g" }
+        }));
+    }
+    // A JSON number in exponent form beyond the range also rejects.
+    bodies.push(json!({
+        "log_date": "2026-06-01",
+        "meal_slot": "breakfast",
+        "item": { "type": "product", "id": product_id },
+        "quantity": { "amount": 1e100, "unit": "g" }
+    }));
+
+    for payload in bodies {
+        let req = json_request(Method::POST, "/api/logs", Some(&user), &payload);
+        let (status, _headers, bytes) = send(&router, req).await;
+        assert_status(status, StatusCode::UNPROCESSABLE_ENTITY, &bytes);
+    }
+}
+
+#[sqlx::test]
+async fn diary_lifecycle_create_read_list_update_delete(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
 
@@ -106,7 +139,7 @@ async fn diary_lifecycle_create_read_list_update_delete(pool: PgPool) {
     assert_eq!(created["device_timezone"], "Asia/Kolkata");
     assert_eq!(nutrient_amount(&created["nutrients"], "ENERGY_KCAL"), "78");
     assert_eq!(nutrient_amount(&created["nutrients"], "CARBS_G"), "21");
-    assert_eq!(nutrient_amount(&created["nutrients"], "PROTEIN_G"), "1.50");
+    assert_eq!(nutrient_amount(&created["nutrients"], "PROTEIN_G"), "1.5");
     assert_eq!(nutrient_amount(&created["nutrients"], "FAT_G"), "0");
 
     // Nutrient snapshot should include kcal scaled to 150g
@@ -192,7 +225,7 @@ async fn diary_lifecycle_create_read_list_update_delete(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn log_list_orders_by_meal_slot_then_created_at(pool: PgPool) {
+async fn log_list_orders_by_meal_slot_then_created_at(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (admin, user) = bootstrap_and_user(&router).await;
     let other_user = create_user_session(&router, &admin, "other", "otherpassword").await;
@@ -231,11 +264,13 @@ async fn log_list_orders_by_meal_slot_then_created_at(pool: PgPool) {
     .await;
 
     for (log_id, created_at) in [
-        (&older_breakfast, "2026-06-01 08:00:00+00"),
-        (&newer_breakfast, "2026-06-01 09:00:00+00"),
+        (&older_breakfast, "2026-06-01T08:00:00Z"),
+        (&newer_breakfast, "2026-06-01T09:00:00Z"),
     ] {
-        sqlx::query("UPDATE food_logs SET created_at = $1::timestamptz WHERE id = $2")
-            .bind(created_at)
+        sqlx::query("UPDATE food_logs SET created_at = $1 WHERE id = $2")
+            .bind(DbTimestamp::from_datetime(
+                created_at.parse::<chrono::DateTime<chrono::Utc>>().unwrap(),
+            ))
             .bind(uuid::Uuid::parse_str(log_id).unwrap())
             .execute(&pool)
             .await
@@ -243,11 +278,13 @@ async fn log_list_orders_by_meal_slot_then_created_at(pool: PgPool) {
     }
 
     for (log_id, updated_at) in [
-        (&older_breakfast, "2026-06-01 10:00:00+00"),
-        (&newer_breakfast, "2026-06-01 07:00:00+00"),
+        (&older_breakfast, "2026-06-01T10:00:00Z"),
+        (&newer_breakfast, "2026-06-01T07:00:00Z"),
     ] {
-        sqlx::query("UPDATE food_logs SET updated_at = $1::timestamptz WHERE id = $2")
-            .bind(updated_at)
+        sqlx::query("UPDATE food_logs SET updated_at = $1 WHERE id = $2")
+            .bind(DbTimestamp::from_datetime(
+                updated_at.parse::<chrono::DateTime<chrono::Utc>>().unwrap(),
+            ))
             .bind(uuid::Uuid::parse_str(log_id).unwrap())
             .execute(&pool)
             .await
@@ -279,7 +316,7 @@ async fn log_list_orders_by_meal_slot_then_created_at(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn recent_latest_and_last_used_wire_shape(pool: PgPool) {
+async fn recent_latest_and_last_used_wire_shape(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let product_id = seed_product(&router, &user).await;
@@ -334,7 +371,7 @@ async fn recent_latest_and_last_used_wire_shape(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn keyed_log_replay_normalizes_and_keeps_the_original_fingerprint(pool: PgPool) {
+async fn keyed_log_replay_normalizes_and_keeps_the_original_fingerprint(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let product_id = seed_product(&router, &user).await;
@@ -424,7 +461,7 @@ async fn keyed_log_replay_normalizes_and_keeps_the_original_fingerprint(pool: Pg
 }
 
 #[sqlx::test]
-async fn deleted_keyed_log_frees_the_idempotency_key(pool: PgPool) {
+async fn deleted_keyed_log_frees_the_idempotency_key(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let product_id = seed_product(&router, &user).await;
@@ -457,7 +494,7 @@ async fn deleted_keyed_log_frees_the_idempotency_key(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn idempotency_keys_are_scoped_per_profile(pool: PgPool) {
+async fn idempotency_keys_are_scoped_per_profile(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;
     let other_user = create_user_session(&router, &admin, "other", "otherpassword").await;
@@ -516,7 +553,7 @@ async fn idempotency_keys_are_scoped_per_profile(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn concurrent_keyed_creates_yield_one_log(pool: PgPool) {
+async fn concurrent_keyed_creates_yield_one_log(pool: DbPool) {
     const REQUESTS: usize = 6;
 
     let router = app(pool).await;
@@ -599,7 +636,7 @@ async fn concurrent_keyed_creates_yield_one_log(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn batch_log_creation_rejects_item_idempotency_keys(pool: PgPool) {
+async fn batch_log_creation_rejects_item_idempotency_keys(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
     let product_id = seed_product(&router, &user).await;

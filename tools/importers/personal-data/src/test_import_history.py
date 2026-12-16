@@ -14,6 +14,8 @@ import history_import
 from history_import import (
     ReviewRow,
     _list_logs_by_date,
+    _parse_decimal,
+    _parse_optional_positive_decimal,
     build_log_payload,
     extract_import_fingerprint,
     fingerprint_for_food_row,
@@ -54,6 +56,36 @@ def _food_row(**overrides: str) -> dict[str, str]:
 
 
 class ImportHistoryTests(unittest.TestCase):
+    def test_parses_exponent_decimal_forms(self) -> None:
+        # Amounts may arrive in exponent form (float8 shortest rendering);
+        # Decimal accepts these spellings directly.
+        assert _parse_decimal("1e-06", field="x") == Decimal(
+            "0.000001"
+        )
+        assert _parse_decimal("1e+20", field="x") == Decimal(
+            "1E+20"
+        )
+        assert _parse_decimal("2.50", field="x") == Decimal("2.5")
+        assert _parse_optional_positive_decimal(
+            "1E-06"
+        ) == Decimal("0.000001")
+        assert _parse_optional_positive_decimal("0") is None
+        assert _parse_optional_positive_decimal("") is None
+
+    def test_rejects_non_finite_decimal_forms(self) -> None:
+        for spelling in ("Infinity", "-Infinity", "NaN", "inf"):
+            for parse in (
+                lambda value: _parse_decimal(value, field="x"),
+                _parse_optional_positive_decimal,
+            ):
+                try:
+                    parse(spelling)
+                except history_import.ImportError:
+                    pass
+                else:
+                    message = f"{spelling!r} must be rejected"
+                    raise AssertionError(message)
+
     def test_normalizes_snacks_and_supplements_to_snack(self) -> None:
         assert normalize_meal_slot("Snacks") == "snack"
         assert normalize_meal_slot("Supplements") == "snack"

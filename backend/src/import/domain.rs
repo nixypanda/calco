@@ -1,3 +1,4 @@
+use crate::shared::amount::Amount;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde_json;
@@ -100,7 +101,7 @@ pub struct StagedImportServing {
     pub source: String,
     pub source_id: String,
     pub unit: String,
-    pub grams_per_unit: rust_decimal::Decimal,
+    pub grams_per_unit: Amount,
     pub raw_payload: Option<serde_json::Value>,
     pub row_number: Option<i32>,
 }
@@ -110,7 +111,7 @@ pub struct StagedImportNutrient {
     pub source: String,
     pub source_id: String,
     pub nutrient_code: String,
-    pub amount_per_100g: rust_decimal::Decimal,
+    pub amount_per_100g: Amount,
     pub raw_payload: Option<serde_json::Value>,
     pub row_number: Option<i32>,
 }

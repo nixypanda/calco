@@ -1,4 +1,4 @@
-use rust_decimal::Decimal;
+use crate::shared::amount::Amount;
 
 use crate::catalog::domain::{NutrientCode, UnitCode};
 use crate::journal::error::JournalError;
@@ -27,7 +27,7 @@ pub struct NutrientGuidance {
     unit: UnitCode,
     section: NutrientDetailsSection,
     kind: NutrientGuidanceKind,
-    reference_amount: Option<Decimal>,
+    reference_amount: Option<Amount>,
 }
 
 impl NutrientGuidance {
@@ -38,7 +38,7 @@ impl NutrientGuidance {
         unit: UnitCode,
         section: NutrientDetailsSection,
         kind: NutrientGuidanceKind,
-        reference_amount: Option<Decimal>,
+        reference_amount: Option<Amount>,
     ) -> Result<Self, JournalError> {
         match (kind, reference_amount) {
             (NutrientGuidanceKind::Informational, None) => {}
@@ -47,7 +47,7 @@ impl NutrientGuidance {
                     "informational nutrient guidance cannot have a reference amount".into(),
                 ));
             }
-            (_, Some(amount)) if amount > Decimal::ZERO => {}
+            (_, Some(amount)) if amount > Amount::ZERO => {}
             _ => {
                 return Err(JournalError::Validation(
                     "adequacy and maximum nutrient guidance require a positive reference amount"
@@ -80,7 +80,7 @@ impl NutrientGuidance {
     pub fn kind(&self) -> NutrientGuidanceKind {
         self.kind
     }
-    pub fn reference_amount(&self) -> Option<Decimal> {
+    pub fn reference_amount(&self) -> Option<Amount> {
         self.reference_amount
     }
 }
@@ -174,7 +174,7 @@ mod tests {
                 unit.clone(),
                 NutrientDetailsSection::VitaminsMinerals,
                 NutrientGuidanceKind::Informational,
-                Some(Decimal::ONE)
+                Some(Amount::ONE)
             )
             .is_err()
         );
@@ -196,7 +196,7 @@ mod tests {
                 unit,
                 NutrientDetailsSection::VitaminsMinerals,
                 NutrientGuidanceKind::Maximum,
-                Some(Decimal::ZERO)
+                Some(Amount::ZERO)
             )
             .is_err()
         );

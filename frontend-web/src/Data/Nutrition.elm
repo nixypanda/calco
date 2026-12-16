@@ -7,6 +7,7 @@ module Data.Nutrition exposing
     , caloriesFrom
     , decoder
     , defaultCode
+    , displayQuantityText
     , dominantMacro
     , emptySummary
     , macroTotals
@@ -29,6 +30,7 @@ module Data.Nutrition exposing
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Lib.ListExtra as ListExtra
+import Lib.Number as Number
 
 
 type alias NutrientAmount =
@@ -382,6 +384,11 @@ uniqueCodes =
 quantityText : Quantity -> String
 quantityText quantity =
     quantity.amount ++ " " ++ quantity.unit
+
+
+displayQuantityText : Quantity -> String
+displayQuantityText quantity =
+    Number.toFixedTrimmedFromString 2 quantity.amount ++ " " ++ quantity.unit
 
 
 servingCaloriesText : { item | nutritionSummary : NutritionSummary } -> Maybe String

@@ -1,12 +1,8 @@
+use crate::db::{DbPool, DbTimestamp, QB};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use sea_query::extension::postgres::PgExpr;
-use sea_query::{
-    Expr, ExprTrait, Iden, InsertStatement, PostgresQueryBuilder, Query, SelectStatement,
-    UpdateStatement,
-};
+use sea_query::{Expr, ExprTrait, Iden, InsertStatement, Query, SelectStatement, UpdateStatement};
 use sea_query_sqlx::SqlxBinder;
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::auth::domain::*;
@@ -26,10 +22,10 @@ enum Identities {
 
 #[derive(Clone)]
 pub struct PgIdentityRepo {
-    pool: PgPool,
+    pool: DbPool,
 }
 impl PgIdentityRepo {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
 }
@@ -82,8 +78,8 @@ fn identity_create_statement(identity: &Identity) -> InsertStatement {
             identity.role.as_str().into(),
             identity.status.as_str().into(),
             identity.session_security_stamp.0.into(),
-            identity.created_at.into(),
-            identity.updated_at.into(),
+            DbTimestamp::from_datetime(identity.created_at).into(),
+            DbTimestamp::from_datetime(identity.updated_at).into(),
         ])
         .to_owned()
 }
@@ -101,7 +97,10 @@ fn identity_update_statement(identity: &Identity) -> UpdateStatement {
                 Identities::SessionSecurityStamp,
                 identity.session_security_stamp.0.into(),
             ),
-            (Identities::UpdatedAt, identity.updated_at.into()),
+            (
+                Identities::UpdatedAt,
+                DbTimestamp::from_datetime(identity.updated_at).into(),
+            ),
         ])
         .and_where(Expr::col(Identities::Id).eq(identity.id.0))
         .to_owned()
@@ -122,8 +121,7 @@ fn identity_exists_admin_statement() -> SelectStatement {
 #[async_trait]
 impl IdentityRepo for PgIdentityRepo {
     async fn find_by_username(&self, username: &str) -> Result<Option<Identity>, AuthError> {
-        let (sql, values) =
-            identity_find_by_username_statement(username).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = identity_find_by_username_statement(username).build_sqlx(QB);
         let row =
             sqlx::query_as_with::<_, IdentityRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_optional(&self.pool)
@@ -133,7 +131,7 @@ impl IdentityRepo for PgIdentityRepo {
     }
 
     async fn find_by_id(&self, id: IdentityId) -> Result<Option<Identity>, AuthError> {
-        let (sql, values) = identity_find_by_id_statement(id).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = identity_find_by_id_statement(id).build_sqlx(QB);
         let row =
             sqlx::query_as_with::<_, IdentityRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_optional(&self.pool)
@@ -144,7 +142,7 @@ impl IdentityRepo for PgIdentityRepo {
 
     async fn find_by_ids(&self, ids: &[IdentityId]) -> Result<Vec<Identity>, AuthError> {
         let ids: Vec<Uuid> = ids.iter().map(|id| id.0).collect();
-        let (sql, values) = identity_find_by_ids_statement(&ids).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = identity_find_by_ids_statement(&ids).build_sqlx(QB);
         let rows =
             sqlx::query_as_with::<_, IdentityRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&self.pool)
@@ -154,19 +152,22 @@ impl IdentityRepo for PgIdentityRepo {
     }
 
     async fn create(&self, identity: &Identity) -> Result<(), AuthError> {
-        let (sql, values) = identity_create_statement(identity).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = identity_create_statement(identity).build_sqlx(QB);
         let result = sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&self.pool)
             .await;
 
         match result {
             Ok(_) => Ok(()),
-            Err(e) => Err(map_identity_insert_error(e)),
+            // Portable mapping: engines do not all report which constraint
+            // fired, so re-read the conflicting state instead of inspecting
+            // a constraint name (see map_identity_insert_error).
+            Err(err) => Err(self.map_identity_insert_error(identity, err).await),
         }
     }
 
     async fn update(&self, identity: &Identity) -> Result<(), AuthError> {
-        let (sql, values) = identity_update_statement(identity).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = identity_update_statement(identity).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&self.pool)
             .await?;
@@ -175,7 +176,7 @@ impl IdentityRepo for PgIdentityRepo {
     }
 
     async fn exists_admin(&self) -> Result<bool, AuthError> {
-        let (sql, values) = identity_exists_admin_statement().build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = identity_exists_admin_statement().build_sqlx(QB);
         let row: (bool,) =
             sqlx::query_as_with::<_, (bool,), _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_one(&self.pool)
@@ -185,19 +186,32 @@ impl IdentityRepo for PgIdentityRepo {
     }
 }
 
-fn map_identity_insert_error(err: sqlx::Error) -> AuthError {
-    if let sqlx::Error::Database(db_err) = &err
-        && db_err.is_unique_violation()
-    {
-        let constraint = db_err.constraint().unwrap_or("");
-        if constraint.contains("username") {
-            return AuthError::UsernameTaken;
+impl PgIdentityRepo {
+    async fn map_identity_insert_error(&self, identity: &Identity, err: sqlx::Error) -> AuthError {
+        if let sqlx::Error::Database(db_err) = &err
+            && db_err.is_unique_violation()
+        {
+            // Deterministic precedence, independent of which index the
+            // engine happened to check first:
+            //   1. attempted id already exists  -> Database (PK collision,
+            //      never mis-reported as a username/admin conflict)
+            //   2. username already exists      -> UsernameTaken
+            //   3. admin insert with an admin present -> AdminAlreadyExists
+            //   4. anything else                -> Database
+            if matches!(self.find_by_id(identity.id).await, Ok(Some(_))) {
+                return AuthError::Database(err);
+            }
+            if let Ok(Some(_)) = self.find_by_username(identity.username.as_str()).await {
+                return AuthError::UsernameTaken;
+            }
+            if identity.role == IdentityRole::Admin
+                && let Ok(true) = self.exists_admin().await
+            {
+                return AuthError::AdminAlreadyExists;
+            }
         }
-        if constraint.contains("admin") {
-            return AuthError::AdminAlreadyExists;
-        }
+        AuthError::Database(err)
     }
-    AuthError::Database(err)
 }
 
 #[derive(sqlx::FromRow)]
@@ -208,8 +222,8 @@ struct IdentityRow {
     role: String,
     status: String,
     session_security_stamp: Uuid,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    created_at: DbTimestamp,
+    updated_at: DbTimestamp,
 }
 
 fn identity_row_to_identity(row: IdentityRow) -> Result<Identity, AuthError> {
@@ -220,7 +234,128 @@ fn identity_row_to_identity(row: IdentityRow) -> Result<Identity, AuthError> {
         role: row.role.parse::<IdentityRole>()?,
         status: row.status.parse::<IdentityStatus>()?,
         session_security_stamp: SessionSecurityStamp(row.session_security_stamp),
-        created_at: row.created_at,
-        updated_at: row.updated_at,
+        created_at: row.created_at.into(),
+        updated_at: row.updated_at.into(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{DateTime, Utc};
+
+    use super::*;
+
+    fn identity(username: &str, admin: bool) -> Identity {
+        let now = DateTime::from_timestamp(1_780_000_000, 0).expect("valid fixture time");
+        let username = Username::new(username).expect("valid username");
+        if admin {
+            Identity::new_admin(username, PasswordHash("hash".into()), now)
+        } else {
+            Identity::new_user(username, PasswordHash("hash".into()), now)
+        }
+    }
+
+    #[sqlx::test]
+    async fn duplicate_username_maps_to_username_taken(pool: DbPool) {
+        let repo = PgIdentityRepo::new(pool);
+        repo.create(&identity("taken-name", false)).await.unwrap();
+
+        let err = repo
+            .create(&identity("taken-name", false))
+            .await
+            .expect_err("duplicate username must be rejected");
+        assert!(
+            matches!(err, AuthError::UsernameTaken),
+            "expected UsernameTaken, got {err:?}"
+        );
+    }
+
+    #[sqlx::test]
+    async fn second_admin_maps_to_admin_already_exists(pool: DbPool) {
+        let repo = PgIdentityRepo::new(pool);
+        repo.create(&identity("first-admin", true)).await.unwrap();
+
+        let err = repo
+            .create(&identity("second-admin", true))
+            .await
+            .expect_err("second admin must be rejected");
+        assert!(
+            matches!(err, AuthError::AdminAlreadyExists),
+            "expected AdminAlreadyExists, got {err:?}"
+        );
+    }
+
+    fn sentinel(secs: i64, nanos: u32) -> DateTime<Utc> {
+        DateTime::from_timestamp(secs, nanos).expect("valid fixture time")
+    }
+
+    #[sqlx::test]
+    async fn create_and_update_persist_supplied_timestamps_exactly(pool: DbPool) {
+        let repo = PgIdentityRepo::new(pool);
+        let created_at = sentinel(1_700_000_000, 123_456_000);
+        let updated_at = sentinel(1_700_000_100, 654_321_000);
+        let mut identity = Identity::new_user(
+            Username::new("sentinel-user").expect("valid username"),
+            PasswordHash("hash".into()),
+            created_at,
+        );
+        identity.updated_at = updated_at;
+        repo.create(&identity).await.unwrap();
+
+        let found = repo
+            .find_by_id(identity.id)
+            .await
+            .unwrap()
+            .expect("identity exists");
+        assert_eq!(found.created_at, created_at);
+        assert_eq!(found.updated_at, updated_at);
+
+        let later = sentinel(1_700_000_200, 999_888_000);
+        let changed = found.change_password(PasswordHash("hash2".into()), later);
+        repo.update(&changed).await.unwrap();
+
+        let found = repo.find_by_id(identity.id).await.unwrap().unwrap();
+        assert_eq!(found.created_at, created_at, "created_at must be preserved");
+        assert_eq!(
+            found.updated_at, later,
+            "updated_at must be the supplied value"
+        );
+    }
+
+    #[sqlx::test]
+    async fn both_username_and_admin_duplicate_prefer_username_taken(pool: DbPool) {
+        let repo = PgIdentityRepo::new(pool);
+        repo.create(&identity("boss-admin", true)).await.unwrap();
+
+        // New id, but both the username and the single-admin slot collide:
+        // the deterministic precedence is UsernameTaken.
+        let err = repo
+            .create(&identity("boss-admin", true))
+            .await
+            .expect_err("duplicate admin username must be rejected");
+        assert!(
+            matches!(err, AuthError::UsernameTaken),
+            "expected UsernameTaken, got {err:?}"
+        );
+    }
+
+    #[sqlx::test]
+    async fn primary_key_collision_maps_to_database_even_with_admin_present(pool: DbPool) {
+        let repo = PgIdentityRepo::new(pool);
+        let first = identity("boss-admin", true);
+        repo.create(&first).await.unwrap();
+
+        // Same primary key, different username, admin role: this is a PK
+        // collision and must not be mis-reported via username/admin state.
+        let mut colliding = first.clone();
+        colliding.username = Username::new("other-admin").expect("valid username");
+        let err = repo
+            .create(&colliding)
+            .await
+            .expect_err("primary-key collision must be rejected");
+        assert!(
+            matches!(err, AuthError::Database(_)),
+            "expected Database error for PK collision, got {err:?}"
+        );
+    }
 }

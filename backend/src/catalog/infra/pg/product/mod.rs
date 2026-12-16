@@ -1,3 +1,4 @@
+use crate::db::{DbPool, DbQueryBuilder, DbTimestamp, DbTransaction, QB};
 mod children;
 mod rows;
 mod statements;
@@ -5,11 +6,9 @@ mod statements;
 mod tests;
 
 use async_trait::async_trait;
-use sea_query::PostgresQueryBuilder;
 use sea_query_sqlx::SqlxBinder;
-use sqlx::postgres::PgPool;
-use sqlx::{Postgres, QueryBuilder};
-use std::collections::{HashMap, HashSet};
+use sqlx::Row;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::catalog::domain::search_ranking::{
@@ -18,20 +17,21 @@ use crate::catalog::domain::search_ranking::{
 use crate::catalog::domain::*;
 
 use children::{
-    insert_product_nutrients, insert_product_servings, replace_product_nutrients,
-    replace_product_servings,
+    insert_product_nutrients, insert_product_servings, normalized_sorted_categories,
+    replace_product_categories, replace_product_nutrients, replace_product_servings,
 };
 use rows::{
-    CategoryCountRow, HistorySearchCandidateRow, ProductNutrientRow, ProductNutrientWithProductRow,
-    ProductRow, ProductSearchCandidateRow, ProductServingRow, ProductServingWithProductRow,
-    SearchNutrientRow, history_search_candidate_from_row, product_row_to_product,
-    product_search_fields_from_row,
+    CategoryCountRow, HistorySearchCandidateRow, ProductCategoryRow, ProductNutrientRow,
+    ProductNutrientWithProductRow, ProductRow, ProductSearchCandidateRow, ProductServingRow,
+    ProductServingWithProductRow, SearchNutrientRow, history_search_candidate_from_row,
+    product_row_to_product, product_search_fields_from_row, stored_categories_to_domain,
 };
 use statements::{
-    nutrient_ids_by_code_statement, product_category_counts_statement,
-    product_existing_ids_statement, product_find_by_barcode_statement,
-    product_find_by_id_statement, product_find_search_summaries_by_product_ids_statement,
-    product_insert_external_statement, product_insert_statement, product_list_custom_statement,
+    nutrient_ids_by_code_statement, product_categories_load_by_product_ids_statement,
+    product_category_counts_statement, product_existing_ids_statement,
+    product_find_by_barcode_statement, product_find_by_id_statement,
+    product_find_search_summaries_by_product_ids_statement, product_insert_external_statement,
+    product_insert_statement, product_list_custom_statement,
     product_nutrient_delete_by_product_id_statement, product_nutrient_load_by_product_id_statement,
     product_nutrient_load_by_product_ids_statement, product_resolve_external_ids_statement,
     product_search_catalog_candidates_statement, product_search_history_candidates_statement,
@@ -42,21 +42,37 @@ use statements::{
 
 // ─── Product Repo ────────────────────────────────────────
 
+/// Products per upsert chunk. Bind-parameter budget (Postgres limit
+/// 65535): the scalar UPDATE binds 10 values per product (one chunk =
+/// 10,000 binds) and the resolve queries bind 2 per product; category
+/// writes use their own smaller batches (see below).
+///
+/// Part 2 (SQLite) residual adaptations for this statement shape:
+/// the scalar bulk `UPDATE ... FROM (VALUES ...)` is NOT valid
+/// SQLite at any version (SQLite rejects a bare VALUES list as a
+/// FROM subquery) and must be rewritten, e.g. to
+/// `FROM (SELECT ... UNION ALL ...)` or a CTE. `RETURNING` needs
+/// SQLite >= 3.35 and scalar `IS DISTINCT FROM` >= 3.39. Bind
+/// budget: do not assume a 1,000-product chunk fits every engine —
+/// modern SQLite builds default to a 32,766 variable limit (10,000
+/// binds fits), but historical builds cap at 999 variables (chunk
+/// would need <= 99); `engine-sqlite` must assert the limit and
+/// derive the chunk size per engine.
 const PRODUCT_UPSERT_CHUNK_SIZE: usize = 1_000;
 
 #[derive(Clone)]
 pub struct PgProductRepo {
-    pool: PgPool,
+    pool: DbPool,
 }
 
 impl PgProductRepo {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
 
     async fn load_nutrients(&self, product_id: Uuid) -> Result<Vec<ProductNutrient>, CatalogError> {
-        let (sql, values) = product_nutrient_load_by_product_id_statement(product_id)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) =
+            product_nutrient_load_by_product_id_statement(product_id).build_sqlx(QB);
         let rows = sqlx::query_as_with::<_, ProductNutrientRow, _>(
             sqlx::AssertSqlSafe(sql.as_str()),
             values,
@@ -78,8 +94,7 @@ impl PgProductRepo {
     }
 
     async fn load_servings(&self, product_id: Uuid) -> Result<Vec<ProductServing>, CatalogError> {
-        let (sql, values) = product_serving_load_by_product_id_statement(product_id)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = product_serving_load_by_product_id_statement(product_id).build_sqlx(QB);
         let rows = sqlx::query_as_with::<_, ProductServingRow, _>(
             sqlx::AssertSqlSafe(sql.as_str()),
             values,
@@ -103,8 +118,8 @@ impl PgProductRepo {
         if product_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let (sql, values) = product_nutrient_load_by_product_ids_statement(product_ids)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) =
+            product_nutrient_load_by_product_ids_statement(product_ids).build_sqlx(QB);
         let rows = sqlx::query_as_with::<_, ProductNutrientWithProductRow, _>(
             sqlx::AssertSqlSafe(sql.as_str()),
             values,
@@ -135,8 +150,8 @@ impl PgProductRepo {
         if product_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let (sql, values) = product_serving_load_by_product_ids_statement(product_ids)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) =
+            product_serving_load_by_product_ids_statement(product_ids).build_sqlx(QB);
         let rows = sqlx::query_as_with::<_, ProductServingWithProductRow, _>(
             sqlx::AssertSqlSafe(sql.as_str()),
             values,
@@ -164,8 +179,7 @@ impl PgProductRepo {
         if product_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let (sql, values) = product_search_summary_nutrients_statement(product_ids)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = product_search_summary_nutrients_statement(product_ids).build_sqlx(QB);
         let summary_rows = sqlx::query_as_with::<_, SearchNutrientRow, _>(
             sqlx::AssertSqlSafe(sql.as_str()),
             values,
@@ -188,6 +202,40 @@ impl PgProductRepo {
         }
         Ok(by_product)
     }
+
+    /// Batch-load child-table categories for a set of products in one
+    /// query, grouped by product. Rows arrive ordered by
+    /// (product_id, category), so each group is sorted.
+    async fn load_categories(
+        &self,
+        product_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<Category>>, CatalogError> {
+        if product_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let (sql, values) =
+            product_categories_load_by_product_ids_statement(product_ids).build_sqlx(QB);
+        let rows = sqlx::query_as_with::<_, ProductCategoryRow, _>(
+            sqlx::AssertSqlSafe(sql.as_str()),
+            values,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut grouped: HashMap<Uuid, Vec<String>> = HashMap::new();
+        for row in rows {
+            grouped
+                .entry(row.product_id)
+                .or_default()
+                .push(row.category);
+        }
+        Ok(grouped
+            .into_iter()
+            .map(|(product_id, stored)| {
+                (product_id, stored_categories_to_domain(product_id, stored))
+            })
+            .collect())
+    }
 }
 
 #[async_trait]
@@ -207,8 +255,8 @@ impl ProductRepo for PgProductRepo {
             .iter()
             .map(|category| category.0.clone())
             .collect();
-        let (sql, values) = product_search_catalog_candidates_statement(scope, &include, &exclude)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) =
+            product_search_catalog_candidates_statement(scope, &include, &exclude).build_sqlx(QB);
         let rows = sqlx::query_as_with::<_, ProductSearchCandidateRow, _>(
             sqlx::AssertSqlSafe(sql.as_str()),
             values,
@@ -238,8 +286,7 @@ impl ProductRepo for PgProductRepo {
             .map(|category| category.0.clone())
             .collect();
         let (sql, values) =
-            product_search_history_candidates_statement(user_id, &include, &exclude)
-                .build_sqlx(PostgresQueryBuilder);
+            product_search_history_candidates_statement(user_id, &include, &exclude).build_sqlx(QB);
         let rows = sqlx::query_as_with::<_, HistorySearchCandidateRow, _>(
             sqlx::AssertSqlSafe(sql.as_str()),
             values,
@@ -247,16 +294,30 @@ impl ProductRepo for PgProductRepo {
         .fetch_all(&self.pool)
         .await?;
 
+        let product_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        let categories_by_product = self.load_categories(&product_ids).await?;
+
         Ok(rows
             .into_iter()
-            .filter_map(history_search_candidate_from_row)
+            .filter_map(|row| {
+                let stored: Vec<String> = categories_by_product
+                    .get(&row.id)
+                    .map(|categories| {
+                        categories
+                            .iter()
+                            .map(|category| category.0.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                history_search_candidate_from_row(row, stored)
+            })
             .collect())
     }
 
     async fn category_counts(&self) -> Result<Vec<CategoryCount>, CatalogError> {
         // Ranking lives in `domain/search_ranking.rs`; only storage aggregation
         // remains here.
-        let (sql, values) = product_category_counts_statement().build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = product_category_counts_statement().build_sqlx(QB);
         let rows = sqlx::query_as_with::<_, CategoryCountRow, _>(
             sqlx::AssertSqlSafe(sql.as_str()),
             values,
@@ -295,13 +356,14 @@ impl ProductRepo for PgProductRepo {
         let product_ids: Vec<Uuid> = ids.iter().map(|id| id.0).collect();
         let (sql, values) =
             product_find_search_summaries_by_product_ids_statement(product_ids.clone())
-                .build_sqlx(PostgresQueryBuilder);
+                .build_sqlx(QB);
         let rows =
             sqlx::query_as_with::<_, ProductRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&self.pool)
                 .await?;
 
         let summary_nutrients_by_product = self.load_summary_nutrients(&product_ids).await?;
+        let categories_by_product = self.load_categories(&product_ids).await?;
 
         rows.into_iter()
             .map(|row| {
@@ -309,13 +371,17 @@ impl ProductRepo for PgProductRepo {
                     .get(&row.id)
                     .cloned()
                     .unwrap_or_default();
-                product_row_to_product(row, nutrients, vec![])
+                let categories = categories_by_product
+                    .get(&row.id)
+                    .cloned()
+                    .unwrap_or_default();
+                product_row_to_product(row, categories, nutrients, vec![])
             })
             .collect()
     }
 
     async fn find_by_id(&self, id: ProductId) -> Result<Option<Product>, CatalogError> {
-        let (sql, values) = product_find_by_id_statement(id.0).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = product_find_by_id_statement(id.0).build_sqlx(QB);
         let row =
             sqlx::query_as_with::<_, ProductRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_optional(&self.pool)
@@ -323,9 +389,17 @@ impl ProductRepo for PgProductRepo {
 
         match row {
             Some(r) => {
-                let nutrients = self.load_nutrients(r.id).await?;
-                let servings = self.load_servings(r.id).await?;
-                Ok(Some(product_row_to_product(r, nutrients, servings)?))
+                let product_id = r.id;
+                let categories_by_product = self.load_categories(&[product_id]).await?;
+                let categories = categories_by_product
+                    .get(&product_id)
+                    .cloned()
+                    .unwrap_or_default();
+                let nutrients = self.load_nutrients(product_id).await?;
+                let servings = self.load_servings(product_id).await?;
+                Ok(Some(product_row_to_product(
+                    r, categories, nutrients, servings,
+                )?))
             }
             None => Ok(None),
         }
@@ -336,7 +410,7 @@ impl ProductRepo for PgProductRepo {
             return Ok(HashSet::new());
         }
         let raw: Vec<Uuid> = ids.iter().map(|p| p.0).collect();
-        let (sql, values) = product_existing_ids_statement(raw).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = product_existing_ids_statement(raw).build_sqlx(QB);
         let rows: Vec<(Uuid,)> =
             sqlx::query_as_with::<_, (Uuid,), _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&self.pool)
@@ -349,8 +423,7 @@ impl ProductRepo for PgProductRepo {
         barcode: &str,
         _user_id: Option<Uuid>,
     ) -> Result<Option<Product>, CatalogError> {
-        let (sql, values) =
-            product_find_by_barcode_statement(barcode).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = product_find_by_barcode_statement(barcode).build_sqlx(QB);
         let row =
             sqlx::query_as_with::<_, ProductRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_optional(&self.pool)
@@ -358,16 +431,24 @@ impl ProductRepo for PgProductRepo {
 
         match row {
             Some(r) => {
-                let nutrients = self.load_nutrients(r.id).await?;
-                let servings = self.load_servings(r.id).await?;
-                Ok(Some(product_row_to_product(r, nutrients, servings)?))
+                let product_id = r.id;
+                let categories_by_product = self.load_categories(&[product_id]).await?;
+                let categories = categories_by_product
+                    .get(&product_id)
+                    .cloned()
+                    .unwrap_or_default();
+                let nutrients = self.load_nutrients(product_id).await?;
+                let servings = self.load_servings(product_id).await?;
+                Ok(Some(product_row_to_product(
+                    r, categories, nutrients, servings,
+                )?))
             }
             None => Ok(None),
         }
     }
 
     async fn list_custom_foods(&self) -> Result<Vec<Product>, CatalogError> {
-        let (sql, values) = product_list_custom_statement().build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = product_list_custom_statement().build_sqlx(QB);
         let rows =
             sqlx::query_as_with::<_, ProductRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&self.pool)
@@ -380,12 +461,17 @@ impl ProductRepo for PgProductRepo {
         let product_ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
         let nutrients_by_product = self.load_nutrients_for_products(&product_ids).await?;
         let servings_by_product = self.load_servings_for_products(&product_ids).await?;
+        let categories_by_product = self.load_categories(&product_ids).await?;
 
         rows.into_iter()
             .map(|r| {
                 let nutrients = nutrients_by_product.get(&r.id).cloned().unwrap_or_default();
                 let servings = servings_by_product.get(&r.id).cloned().unwrap_or_default();
-                product_row_to_product(r, nutrients, servings)
+                let categories = categories_by_product
+                    .get(&r.id)
+                    .cloned()
+                    .unwrap_or_default();
+                product_row_to_product(r, categories, nutrients, servings)
             })
             .collect()
     }
@@ -393,13 +479,28 @@ impl ProductRepo for PgProductRepo {
     async fn create(&self, product: &Product) -> Result<(), CatalogError> {
         let mut tx = self.pool.begin().await?;
 
-        let (sql, values) = product_insert_statement(product).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = product_insert_statement(product).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&mut *tx)
             .await?;
 
-        insert_product_nutrients(&mut tx, product.id.0, &product.nutrients).await?;
-        insert_product_servings(&mut tx, product.id.0, &product.servings).await?;
+        insert_product_nutrients(
+            &mut tx,
+            product.id.0,
+            &product.nutrients,
+            DbTimestamp::from_datetime(product.created_at),
+        )
+        .await?;
+        insert_product_servings(
+            &mut tx,
+            product.id.0,
+            &product.servings,
+            DbTimestamp::from_datetime(product.created_at),
+        )
+        .await?;
+
+        let categories = normalized_sorted_categories(&product.categories);
+        replace_product_categories(&mut tx, product.id.0, &categories).await?;
 
         tx.commit().await?;
         Ok(())
@@ -415,12 +516,13 @@ impl ProductRepo for PgProductRepo {
         }
 
         let mut tx = self.pool.begin().await?;
-        // Intentionally raw boundary: LOCK TABLE and the bulk UPDATE below are
-        // Postgres-specific. Sea-query has no table-lock builder, and the
-        // UPDATE's ROW(...) IS DISTINCT FROM comparison is clearer and safer to
-        // keep in its proven Postgres form than to reassemble through sea-query.
+        // Intentionally raw boundary: LOCK TABLE and the bulk UPDATE below
+        // are engine-specific. Sea-query has no table-lock builder, and the
+        // column-wise scalar UPDATE is clearer and safer to keep in its
+        // proven form than to reassemble through sea-query. (The
+        // `IS DISTINCT FROM` comparisons themselves are portable to SQLite.)
         sqlx::query(
-            "LOCK TABLE products, product_nutrients, product_servings IN SHARE ROW EXCLUSIVE MODE",
+            "LOCK TABLE products, product_nutrients, product_servings, product_categories IN SHARE ROW EXCLUSIVE MODE",
         )
         .execute(&mut *tx)
         .await?;
@@ -442,8 +544,8 @@ impl ProductRepo for PgProductRepo {
         let nutrient_rows = if requested_nutrient_codes.is_empty() {
             Vec::new()
         } else {
-            let (sql, values) = nutrient_ids_by_code_statement(&requested_nutrient_codes)
-                .build_sqlx(PostgresQueryBuilder);
+            let (sql, values) =
+                nutrient_ids_by_code_statement(&requested_nutrient_codes).build_sqlx(QB);
             sqlx::query_as_with::<_, (String, Uuid), _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&mut *tx)
                 .await?
@@ -462,31 +564,51 @@ impl ProductRepo for PgProductRepo {
             )));
         }
 
+        // One timestamp for the whole transaction, matching the old SQL
+        // clock's transaction-constant semantics: every chunk update and
+        // every replaced child row below is stamped with this value, so a
+        // parent's `updated_at` and its children's timestamps cohere.
+        // Brand-new parent rows instead keep their domain
+        // created_at/updated_at from the insert above; unchanged existing
+        // rows keep their stored `updated_at` (the update only fires for
+        // rows the comparison deems changed).
+        let transaction_timestamp = DbTimestamp::now();
         let mut result = ProductUpsertResult::default();
         for chunk in products.chunks(PRODUCT_UPSERT_CHUNK_SIZE) {
-            let (sql, values) =
-                product_insert_external_statement(chunk).build_sqlx(PostgresQueryBuilder);
+            // Stored ids are authoritative: resolve identities before the
+            // insert so pre-existing products (whose category sets are
+            // diffed below) can be told apart from rows this chunk
+            // creates. Incoming replacement UUIDs never key category rows.
+            let existing_ids = resolve_external_ids_in_tx(&mut tx, chunk).await?;
+            let existing_id_set: HashSet<Uuid> = existing_ids.values().copied().collect();
+            let existing_product_ids: Vec<Uuid> = existing_ids.values().copied().collect();
+
+            let (sql, values) = product_insert_external_statement(chunk).build_sqlx(QB);
             result.created += sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .execute(&mut *tx)
                 .await?
                 .rows_affected() as i64;
 
-            // Intentionally raw; part of the same Postgres-specific boundary as
-            // the LOCK TABLE above. The bulk UPDATE ... FROM (VALUES ...) with a
-            // ROW(...) IS DISTINCT FROM comparison is clearer and safer to keep
-            // in its proven Postgres form than to reassemble through sea-query.
-            let mut query = QueryBuilder::<Postgres>::new(
+            let existing_categories =
+                load_category_strings_in_tx(&mut tx, &existing_product_ids).await?;
+
+            // Intentionally raw; part of the same engine-specific boundary as
+            // the LOCK TABLE above. Scalar columns only (categories are
+            // synced from child rows below), compared column-wise with
+            // IS DISTINCT FROM; RETURNING captures exactly the rows that
+            // changed, so a no-op replay neither counts nor bumps
+            // updated_at. Uses the hoisted transaction timestamp.
+            let mut query = DbQueryBuilder::new(
                 r#"UPDATE products AS product SET
                        user_id = incoming.user_id,
                        visibility = incoming.visibility,
                        barcode = incoming.barcode,
                        name = incoming.name,
                        brand = incoming.brand,
-                       categories = incoming.categories,
                        default_quantity = incoming.default_quantity,
                        default_unit = incoming.default_unit,
                        deleted_at = NULL,
-                       updated_at = NOW()
+                       updated_at = incoming.updated_at
                    FROM ("#,
             );
             query.push_values(chunk.iter().copied(), |mut row, product| {
@@ -497,40 +619,93 @@ impl ProductRepo for PgProductRepo {
                     .push_bind(product.origin.barcode().map(|barcode| barcode.0.as_str()))
                     .push_bind(product.name.as_str())
                     .push_bind(product.brand.as_ref().map(|brand| brand.0.as_str()))
-                    .push_bind(
-                        product
-                            .categories
-                            .iter()
-                            .map(|category| category.0.clone())
-                            .collect::<Vec<_>>(),
-                    )
                     .push_bind(product.default_quantity)
-                    .push_bind(product.default_unit.as_ref().map(|unit| unit.0.as_str()));
+                    .push_bind(product.default_unit.as_ref().map(|unit| unit.0.as_str()))
+                    .push_bind(transaction_timestamp);
             });
             query.push(
                 r#") AS incoming(
                        source, source_id, user_id, visibility, barcode, name, brand,
-                       categories, default_quantity, default_unit
+                       default_quantity, default_unit, updated_at
                    )
                    WHERE product.source = incoming.source
                      AND product.source_id = incoming.source_id
-                     AND ROW(
-                         product.user_id, product.visibility, product.barcode, product.name,
-                         product.brand, product.categories, product.default_quantity,
-                         product.default_unit, product.deleted_at
-                     ) IS DISTINCT FROM ROW(
-                         incoming.user_id, incoming.visibility, incoming.barcode, incoming.name,
-                         incoming.brand, incoming.categories, incoming.default_quantity,
-                         incoming.default_unit, NULL::timestamptz
-                     )"#,
+                     AND (product.user_id IS DISTINCT FROM incoming.user_id
+                       OR product.visibility IS DISTINCT FROM incoming.visibility
+                       OR product.barcode IS DISTINCT FROM incoming.barcode
+                       OR product.name IS DISTINCT FROM incoming.name
+                       OR product.brand IS DISTINCT FROM incoming.brand
+                       OR product.default_quantity IS DISTINCT FROM incoming.default_quantity
+                       OR product.default_unit IS DISTINCT FROM incoming.default_unit
+                       OR product.deleted_at IS NOT NULL)
+                   RETURNING id"#,
             );
-            result.updated += query.build().execute(&mut *tx).await?.rows_affected() as i64;
+            let scalar_rows = query.build().fetch_all(&mut *tx).await?;
+            let mut updated_ids: HashSet<Uuid> = HashSet::new();
+            for row in scalar_rows {
+                updated_ids.insert(row.try_get::<Uuid, _>("id")?);
+            }
+            // Newly inserted rows compare equal to themselves by
+            // construction; keep the count strictly to pre-existing rows.
+            updated_ids.retain(|id| existing_id_set.contains(id));
+
+            let stored_ids = resolve_external_ids_in_tx(&mut tx, chunk).await?;
+
+            // Diff each product's incoming category set against its stored
+            // child rows (sorted sets, exact strings).
+            let mut added_pairs: Vec<(Uuid, String)> = Vec::new();
+            let mut removed_pairs: Vec<(Uuid, String)> = Vec::new();
+            let mut dual_writes_new: Vec<(Uuid, Vec<String>)> = Vec::new();
+            let mut dual_writes_changed: Vec<(Uuid, Vec<String>)> = Vec::new();
+
+            for product in chunk {
+                let identity = (
+                    product.origin.source_code().to_owned(),
+                    product.origin.source_id().unwrap_or_default().to_owned(),
+                );
+                let stored_id = stored_ids.get(&identity).copied().ok_or_else(|| {
+                    CatalogError::Internal("external product identity missing after upsert".into())
+                })?;
+                let incoming = normalized_sorted_categories(&product.categories);
+
+                if existing_id_set.contains(&stored_id) {
+                    let existing: BTreeSet<String> = existing_categories
+                        .get(&stored_id)
+                        .cloned()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .collect();
+                    let incoming_set: BTreeSet<String> = incoming.iter().cloned().collect();
+                    if existing != incoming_set {
+                        updated_ids.insert(stored_id);
+                        for category in existing.difference(&incoming_set) {
+                            removed_pairs.push((stored_id, category.clone()));
+                        }
+                        for category in incoming_set.difference(&existing) {
+                            added_pairs.push((stored_id, category.clone()));
+                        }
+                        dual_writes_changed.push((stored_id, incoming));
+                    }
+                } else {
+                    for category in &incoming {
+                        added_pairs.push((stored_id, category.clone()));
+                    }
+                    dual_writes_new.push((stored_id, incoming));
+                }
+            }
+
+            delete_category_pairs(&mut tx, &removed_pairs).await?;
+            insert_category_pairs(&mut tx, &added_pairs).await?;
+            dual_write_category_arrays(&mut tx, &dual_writes_new, None).await?;
+            dual_write_category_arrays(&mut tx, &dual_writes_changed, Some(transaction_timestamp))
+                .await?;
+
+            result.updated += updated_ids.len() as i64;
         }
 
         let mut product_ids_by_source: HashMap<(String, String), Uuid> = HashMap::new();
         for chunk in products.chunks(PRODUCT_UPSERT_CHUNK_SIZE) {
-            let (sql, values) =
-                product_resolve_external_ids_statement(chunk).build_sqlx(PostgresQueryBuilder);
+            let (sql, values) = product_resolve_external_ids_statement(chunk).build_sqlx(QB);
             let rows = sqlx::query_as_with::<_, (Uuid, String, String), _>(
                 sqlx::AssertSqlSafe(sql.as_str()),
                 values,
@@ -565,10 +740,17 @@ impl ProductRepo for PgProductRepo {
             })
             .collect::<Result<_, _>>()?;
 
-        result.nutrients_written =
-            replace_product_nutrients(&mut tx, &products, &product_ids, &nutrient_ids).await?;
+        result.nutrients_written = replace_product_nutrients(
+            &mut tx,
+            &products,
+            &product_ids,
+            &nutrient_ids,
+            transaction_timestamp,
+        )
+        .await?;
         result.servings_written =
-            replace_product_servings(&mut tx, &products, &product_ids).await?;
+            replace_product_servings(&mut tx, &products, &product_ids, transaction_timestamp)
+                .await?;
 
         tx.commit().await?;
         Ok(result)
@@ -577,35 +759,203 @@ impl ProductRepo for PgProductRepo {
     async fn update(&self, product: &Product) -> Result<(), CatalogError> {
         let mut tx = self.pool.begin().await?;
 
-        let (sql, values) = product_update_statement(product).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = product_update_statement(product).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&mut *tx)
             .await?;
 
-        let (sql, values) = product_nutrient_delete_by_product_id_statement(product.id.0)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) =
+            product_nutrient_delete_by_product_id_statement(product.id.0).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&mut *tx)
             .await?;
 
-        let (sql, values) = product_serving_delete_by_product_id_statement(product.id.0)
-            .build_sqlx(PostgresQueryBuilder);
+        let (sql, values) =
+            product_serving_delete_by_product_id_statement(product.id.0).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&mut *tx)
             .await?;
 
-        insert_product_nutrients(&mut tx, product.id.0, &product.nutrients).await?;
-        insert_product_servings(&mut tx, product.id.0, &product.servings).await?;
+        insert_product_nutrients(
+            &mut tx,
+            product.id.0,
+            &product.nutrients,
+            DbTimestamp::from_datetime(product.updated_at),
+        )
+        .await?;
+        insert_product_servings(
+            &mut tx,
+            product.id.0,
+            &product.servings,
+            DbTimestamp::from_datetime(product.updated_at),
+        )
+        .await?;
+
+        let categories = normalized_sorted_categories(&product.categories);
+        replace_product_categories(&mut tx, product.id.0, &categories).await?;
 
         tx.commit().await?;
         Ok(())
     }
 
     async fn delete(&self, id: ProductId) -> Result<(), CatalogError> {
-        let (sql, values) = product_soft_delete_statement(id.0).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = product_soft_delete_statement(id.0, DbTimestamp::now()).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
             .execute(&self.pool)
             .await?;
         Ok(())
     }
+}
+
+// ─── Upsert category-sync helpers ──────────────────────────────
+
+/// Max (product_id, category) pairs per INSERT statement, well inside
+/// any engine's bind-parameter limit (2 binds per pair).
+const CATEGORY_PAIR_BATCH: usize = 500;
+
+/// Max products per dual-write UPDATE statement (one array bind each).
+const CATEGORY_DUAL_WRITE_BATCH: usize = 200;
+
+async fn resolve_external_ids_in_tx(
+    tx: &mut DbTransaction<'_>,
+    chunk: &[&Product],
+) -> Result<HashMap<(String, String), Uuid>, CatalogError> {
+    let (sql, values) = product_resolve_external_ids_statement(chunk).build_sqlx(QB);
+    let rows = sqlx::query_as_with::<_, (Uuid, String, String), _>(
+        sqlx::AssertSqlSafe(sql.as_str()),
+        values,
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, source, source_id)| ((source, source_id), id))
+        .collect())
+}
+
+async fn load_category_strings_in_tx(
+    tx: &mut DbTransaction<'_>,
+    product_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<String>>, CatalogError> {
+    if product_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let (sql, values) =
+        product_categories_load_by_product_ids_statement(product_ids).build_sqlx(QB);
+    let rows =
+        sqlx::query_as_with::<_, ProductCategoryRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+            .fetch_all(&mut **tx)
+            .await?;
+
+    let mut grouped: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for row in rows {
+        grouped
+            .entry(row.product_id)
+            .or_default()
+            .push(row.category);
+    }
+    Ok(grouped)
+}
+
+async fn insert_category_pairs(
+    tx: &mut DbTransaction<'_>,
+    pairs: &[(Uuid, String)],
+) -> Result<(), CatalogError> {
+    for batch in pairs.chunks(CATEGORY_PAIR_BATCH) {
+        let mut query =
+            DbQueryBuilder::new("INSERT INTO product_categories (product_id, category) ");
+        query.push_values(batch.iter(), |mut row, pair| {
+            row.push_bind(pair.0).push_bind(pair.1.clone());
+        });
+        query.build().execute(&mut **tx).await?;
+    }
+    Ok(())
+}
+
+/// Max categories per per-product DELETE statement (plus the product
+/// id bind), well inside any engine's bind-parameter limit.
+const CATEGORY_DELETE_BATCH: usize = 400;
+
+async fn delete_category_pairs(
+    tx: &mut DbTransaction<'_>,
+    pairs: &[(Uuid, String)],
+) -> Result<(), CatalogError> {
+    // Portable shape (no DELETE ... USING / tuple-IN): group by
+    // product, then `WHERE product_id = $1 AND category IN (...)` in
+    // bounded batches. Scalar IN lists behave identically on
+    // Postgres and SQLite.
+    let mut by_product: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for (product_id, category) in pairs {
+        by_product
+            .entry(*product_id)
+            .or_default()
+            .push(category.clone());
+    }
+
+    for (product_id, categories) in by_product {
+        for batch in categories.chunks(CATEGORY_DELETE_BATCH) {
+            let mut query =
+                DbQueryBuilder::new("DELETE FROM product_categories WHERE product_id = ");
+            query.push_bind(product_id);
+            query.push(" AND category IN (");
+            for (index, category) in batch.iter().enumerate() {
+                if index > 0 {
+                    query.push(", ");
+                }
+                query.push_bind(category.clone());
+            }
+            query.push(")");
+            query.build().execute(&mut **tx).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Dual-write the legacy `products.categories` arrays for a batch of
+/// products. With `updated_at`, the same timestamp is stamped too
+/// (category-only changes on existing products); newly created rows
+/// keep the timestamps from their INSERT.
+async fn dual_write_category_arrays(
+    tx: &mut DbTransaction<'_>,
+    writes: &[(Uuid, Vec<String>)],
+    updated_at: Option<DbTimestamp>,
+) -> Result<(), CatalogError> {
+    for batch in writes.chunks(CATEGORY_DUAL_WRITE_BATCH) {
+        match updated_at {
+            Some(timestamp) => {
+                let mut query = DbQueryBuilder::new(
+                    "UPDATE products AS product SET \
+                         categories = incoming.categories, \
+                         updated_at = incoming.updated_at \
+                     FROM (",
+                );
+                query.push_values(batch.iter(), |mut row, write| {
+                    row.push_bind(write.0)
+                        .push_bind(write.1.clone())
+                        .push_bind(timestamp);
+                });
+                query.push(
+                    ") AS incoming(id, categories, updated_at) \
+                     WHERE product.id = incoming.id",
+                );
+                query.build().execute(&mut **tx).await?;
+            }
+            None => {
+                let mut query = DbQueryBuilder::new(
+                    "UPDATE products AS product SET \
+                         categories = incoming.categories \
+                     FROM (",
+                );
+                query.push_values(batch.iter(), |mut row, write| {
+                    row.push_bind(write.0).push_bind(write.1.clone());
+                });
+                query.push(
+                    ") AS incoming(id, categories) \
+                     WHERE product.id = incoming.id",
+                );
+                query.build().execute(&mut **tx).await?;
+            }
+        }
+    }
+    Ok(())
 }

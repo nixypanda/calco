@@ -4,9 +4,10 @@ import csv
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 
-from mfp_nutrients import REQUIRED_REVIEW_REFERENCE_COLUMNS
-from steps.generate_serving_review import run
+from mfp_nutrients import REQUIRED_REVIEW_REFERENCE_COLUMNS, parse_decimal
+from steps.generate_serving_review import _to_decimal, run
 
 BASE = [
     "item_type", "date", "description", "value", "unit", "serving", "meal",
@@ -285,6 +286,17 @@ class GenerateServingReviewTests(unittest.TestCase):
         assert out[0]["confidence"] == "low"
         assert out[0]["notes"] == "one-third package dry-weight estimate"
 
+
+
+class ParseDecimalFiniteTests(unittest.TestCase):
+    def test_parse_decimal_and_to_decimal_guards(self) -> None:
+
+        assert parse_decimal("1e-06") == Decimal("0.000001")
+        assert parse_decimal("1e+20") == Decimal("1E+20")
+        assert parse_decimal("Infinity") is None
+        assert parse_decimal("NaN") is None
+        assert _to_decimal("1E-3") == Decimal("0.001")
+        assert _to_decimal("Infinity") is None
 
 if __name__ == "__main__":
     unittest.main()

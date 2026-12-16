@@ -1,5 +1,5 @@
+use crate::shared::amount::Amount;
 use chrono::{Duration, NaiveDate};
-use rust_decimal::Decimal;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -34,10 +34,10 @@ pub struct LatestSlotLogs {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoodLogDaySummary {
     pub log_date: NaiveDate,
-    pub energy_kcal: Decimal,
-    pub protein_g: Decimal,
-    pub carbs_g: Decimal,
-    pub fat_g: Decimal,
+    pub energy_kcal: Amount,
+    pub protein_g: Amount,
+    pub carbs_g: Amount,
+    pub fat_g: Amount,
 }
 
 impl FoodLogHistoryService {
@@ -196,10 +196,10 @@ fn summarize_logs_by_date(logs: Vec<FoodLog>) -> Vec<FoodLogDaySummary> {
             .entry(log.log_date())
             .or_insert_with(|| FoodLogDaySummary {
                 log_date: log.log_date(),
-                energy_kcal: Decimal::ZERO,
-                protein_g: Decimal::ZERO,
-                carbs_g: Decimal::ZERO,
-                fat_g: Decimal::ZERO,
+                energy_kcal: Amount::ZERO,
+                protein_g: Amount::ZERO,
+                carbs_g: Amount::ZERO,
+                fat_g: Amount::ZERO,
             });
 
         for snapshot in log.nutrient_snapshots() {
@@ -234,7 +234,7 @@ fn recent_items_from_logs(
         }
         let weight = recency_weight(log.log_date(), reference_date);
         let usage = QuantityUsage {
-            amount: log.quantity_amount().normalize(),
+            amount: log.quantity_amount().round_dp(6),
             unit: log.quantity_unit().clone(),
             log_count: 1,
             score: weight,
@@ -352,11 +352,10 @@ mod tests {
         FoodLogNutrientSnapshot, JournalError, MealSlot, QuantityUsage,
     };
     use crate::journal::meal::domain::MealId;
+    use crate::shared::amount::Amount;
     use chrono::{DateTime, Duration, NaiveDate};
     use proptest::prelude::*;
-    use rust_decimal::Decimal;
     use std::cmp::Reverse;
-    use std::str::FromStr;
     use uuid::Uuid;
 
     #[tokio::test]
@@ -387,7 +386,10 @@ mod tests {
                 (MealSlot::Lunch, sunday, 1),
             ]
         );
-        assert_eq!(slots[1].logs[0].quantity_amount(), Decimal::new(250, 0));
+        assert_eq!(
+            slots[1].logs[0].quantity_amount(),
+            Amount::from_scaled(250, 0)
+        );
     }
 
     #[tokio::test]
@@ -407,7 +409,10 @@ mod tests {
 
         assert_eq!(slots.len(), 1);
         assert_eq!(slots[0].source_date, sunday);
-        assert_eq!(slots[0].logs[0].quantity_amount(), Decimal::new(125, 0));
+        assert_eq!(
+            slots[0].logs[0].quantity_amount(),
+            Amount::from_scaled(125, 0)
+        );
     }
 
     #[tokio::test]
@@ -479,9 +484,9 @@ mod tests {
 
         assert_eq!(summaries.len(), 2);
         assert_eq!(summaries[0].log_date, friday);
-        assert_eq!(summaries[0].energy_kcal, Decimal::new(250, 0));
+        assert_eq!(summaries[0].energy_kcal, Amount::from_scaled(250, 0));
         assert_eq!(summaries[1].log_date, monday);
-        assert_eq!(summaries[1].energy_kcal, Decimal::new(200, 0));
+        assert_eq!(summaries[1].energy_kcal, Amount::from_scaled(200, 0));
     }
 
     #[tokio::test]
@@ -539,6 +544,23 @@ mod tests {
         assert_eq!(items[0].top_quantities.len(), 1);
         assert_eq!(items[0].top_quantities[0].log_count, 2);
         assert_eq!(items[0].top_quantities[0].amount.to_string(), "100");
+    }
+
+    #[test]
+    fn recent_items_collapse_top_quantities_with_computed_amounts() {
+        // 0.1 + 0.2 in f64 is 0.30000000000000004; grouping rounds to 6dp so
+        // it collapses with an intentional "0.3" log.
+        let computed = Amount::new(0.1).unwrap() + Amount::new(0.2).unwrap();
+        let logs = vec![
+            quantity_log_with_amount(1, computed),
+            quantity_log(0, "0.3"),
+        ];
+
+        let items = recent_items_from_logs(logs, reference_date());
+
+        assert_eq!(items[0].top_quantities.len(), 1);
+        assert_eq!(items[0].top_quantities[0].log_count, 2);
+        assert_eq!(items[0].top_quantities[0].amount.to_string(), "0.3");
     }
 
     #[test]
@@ -630,9 +652,9 @@ mod tests {
         // has to report the newest log's quantity.
         assert_eq!(
             items[0].top_quantities[0].amount,
-            Decimal::from_str("100").unwrap()
+            Amount::parse_str("100").unwrap()
         );
-        assert_eq!(items[0].quantity_amount, Decimal::from_str("250").unwrap());
+        assert_eq!(items[0].quantity_amount, Amount::parse_str("250").unwrap());
         assert_eq!(items[0].log_date, reference_date());
     }
 
@@ -654,7 +676,7 @@ mod tests {
         let items = recent_items_from_logs(logs, reference_date());
 
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].quantity_amount, Decimal::new(2, 0));
+        assert_eq!(items[0].quantity_amount, Amount::from_scaled(2, 0));
         assert_eq!(items[0].quantity_unit, UnitCode("serving".to_string()));
         assert_eq!(items[0].log_date, reference_date());
         assert_eq!(items[0].meal_slot, Some(MealSlot::Dinner));
@@ -682,7 +704,7 @@ mod tests {
         let items = recent_items_from_logs(logs, reference_date());
 
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].quantity_amount, Decimal::new(100, 0));
+        assert_eq!(items[0].quantity_amount, Amount::from_scaled(100, 0));
         assert_eq!(items[0].meal_slot, Some(MealSlot::Breakfast));
         assert_eq!(
             items[0].top_quantities,
@@ -763,7 +785,7 @@ mod tests {
 
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].item, new_item);
-        assert_eq!(items[0].quantity_amount, Decimal::new(100, 0));
+        assert_eq!(items[0].quantity_amount, Amount::from_scaled(100, 0));
         assert_eq!(items[0].quantity_unit, UnitCode("g".to_string()));
         assert_eq!(items[0].log_date, reference_date());
         assert_eq!(items[0].meal_slot, Some(MealSlot::Dinner));
@@ -810,7 +832,7 @@ mod tests {
 
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].item, newest_item);
-        assert_eq!(items[0].quantity_amount, Decimal::new(3, 0));
+        assert_eq!(items[0].quantity_amount, Amount::from_scaled(3, 0));
         assert_eq!(items[0].quantity_unit, UnitCode("serving".to_string()));
         assert_eq!(items[0].log_date, reference_date());
         assert_eq!(items[0].meal_slot, Some(MealSlot::Breakfast));
@@ -1099,12 +1121,12 @@ mod tests {
         vec![
             FoodLogNutrientSnapshot {
                 nutrient_code: NutrientCode("ENERGY_KCAL".to_string()),
-                amount: Decimal::new(amount * 4 + log_index as i64, 0),
+                amount: Amount::from_scaled(amount * 4 + log_index as i64, 0),
                 unit: UnitCode("kcal".to_string()),
             },
             FoodLogNutrientSnapshot {
                 nutrient_code: NutrientCode("PROTEIN_G".to_string()),
-                amount: Decimal::new(amount / 10 + log_index as i64, 0),
+                amount: Amount::from_scaled(amount / 10 + log_index as i64, 0),
                 unit: UnitCode("g".to_string()),
             },
         ]
@@ -1163,7 +1185,7 @@ mod tests {
             Some(meal_slot),
             None,
             item,
-            Decimal::new(amount, 0),
+            Amount::from_scaled(amount, 0),
             UnitCode(unit.to_string()),
             nutrient_snapshots,
             None,
@@ -1182,7 +1204,7 @@ mod tests {
             log_date,
             name.to_string(),
             None,
-            Quantity::new(Decimal::new(amount, 0), UnitCode("g".to_string())).unwrap(),
+            Quantity::new(Amount::from_scaled(amount, 0), UnitCode("g".to_string())).unwrap(),
             required_ad_hoc_snapshots(),
         )
         .expect("generated ad-hoc logs must be valid")
@@ -1209,10 +1231,10 @@ mod tests {
 
     fn required_ad_hoc_snapshots() -> Vec<FoodLogNutrientSnapshot> {
         [
-            ("ENERGY_KCAL", Decimal::new(100, 0), "kcal"),
-            ("PROTEIN_G", Decimal::new(10, 0), "g"),
-            ("CARBS_G", Decimal::new(20, 0), "g"),
-            ("FAT_G", Decimal::new(5, 0), "g"),
+            ("ENERGY_KCAL", Amount::from_scaled(100, 0), "kcal"),
+            ("PROTEIN_G", Amount::from_scaled(10, 0), "g"),
+            ("CARBS_G", Amount::from_scaled(20, 0), "g"),
+            ("FAT_G", Amount::from_scaled(5, 0), "g"),
         ]
         .into_iter()
         .map(|(code, amount, unit)| FoodLogNutrientSnapshot {
@@ -1239,7 +1261,7 @@ mod tests {
 
     fn nutrient_snapshot_fields(
         snapshots: &[FoodLogNutrientSnapshot],
-    ) -> Vec<(String, Decimal, String)> {
+    ) -> Vec<(String, Amount, String)> {
         snapshots
             .iter()
             .map(|snapshot| {
@@ -1257,6 +1279,10 @@ mod tests {
     }
 
     fn quantity_log(created_at_offset_secs: i64, amount: &str) -> FoodLog {
+        quantity_log_with_amount(created_at_offset_secs, Amount::parse_str(amount).unwrap())
+    }
+
+    fn quantity_log_with_amount(created_at_offset_secs: i64, amount: Amount) -> FoodLog {
         let created_at = DateTime::from_timestamp(created_at_offset_secs, 0).unwrap();
         FoodLog::restore(
             FoodLogId::new(),
@@ -1269,7 +1295,7 @@ mod tests {
                 name: "Test Food".to_string(),
                 brand: None,
             },
-            Decimal::from_str(amount).unwrap(),
+            amount,
             UnitCode("g".to_string()),
             Vec::new(),
             None,
@@ -1295,7 +1321,7 @@ mod tests {
                 name: name.to_string(),
                 brand: None,
             },
-            Decimal::from_str(amount).unwrap(),
+            Amount::parse_str(amount).unwrap(),
             UnitCode("g".to_string()),
             Vec::new(),
             None,
@@ -1308,7 +1334,7 @@ mod tests {
 
     fn usage(amount: &str, log_count: u32, score: u32) -> QuantityUsage {
         QuantityUsage {
-            amount: Decimal::from_str(amount).unwrap(),
+            amount: Amount::parse_str(amount).unwrap(),
             unit: UnitCode("g".to_string()),
             log_count,
             score,
@@ -1317,7 +1343,7 @@ mod tests {
 
     fn usage_in(amount: i64, unit: &str, log_count: u32, score: u32) -> QuantityUsage {
         QuantityUsage {
-            amount: Decimal::new(amount, 0),
+            amount: Amount::from_scaled(amount, 0),
             unit: UnitCode(unit.to_string()),
             log_count,
             score,
@@ -1339,8 +1365,11 @@ mod tests {
                     device_timezone: None,
                     meal_slot: Some(meal_slot),
                     item: FoodLogItemRef::Product(ProductId(Uuid::nil())),
-                    quantity: Quantity::new(Decimal::new(amount_g, 0), UnitCode("g".to_string()))
-                        .unwrap(),
+                    quantity: Quantity::new(
+                        Amount::from_scaled(amount_g, 0),
+                        UnitCode("g".to_string()),
+                    )
+                    .unwrap(),
                     notes: None,
                 },
             )

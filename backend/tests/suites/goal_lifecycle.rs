@@ -1,9 +1,9 @@
 use crate::common;
 use crate::common::*;
 use axum::http::StatusCode;
+use calco_backend::db::DbPool;
 use chrono_tz::Tz;
 use serde_json::{Value, json};
-use sqlx::PgPool;
 
 fn today_in_timezone(timezone: &str) -> String {
     let tz: Tz = timezone.parse().unwrap();
@@ -15,7 +15,7 @@ fn today_in_timezone(timezone: &str) -> String {
 }
 
 #[sqlx::test]
-async fn goal_defaults_and_save_flow(pool: PgPool) {
+async fn goal_defaults_and_save_flow(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;
     let timezone = "Asia/Kolkata";

@@ -1,20 +1,23 @@
 import ComposableArchitecture
 import Foundation
 import SwiftUI
+import UIKit
 
-/// Serving grams are shown and edited to two decimals, while the catalog keeps
-/// its own nutrient precision.
+/// Serving grams are stored at full wire precision (up to six decimals) and
+/// shown rounded to two decimals only while the field is unfocused.
 enum ServingAmountText {
-    /// Rounds stored or drafted grams for display. Invalid text is returned
-    /// trimmed but otherwise unchanged so validation still blocks the save.
-    static func normalizedLoaded(_ raw: String) -> String {
+    /// Preserves stored or drafted grams as canonical wire text for state.
+    /// Parseable values are canonicalized at six decimals; invalid text is
+    /// returned trimmed but otherwise unchanged so validation still blocks
+    /// the save. Display formatting never mutates this stored value.
+    static func preservedLoaded(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let value = CatalogDecimal.parseNonNegative(trimmed) else { return trimmed }
-        return DisplayNumberFormat.decimal(value)
+        return CatalogDecimal.canonical(value)
     }
 
     /// Validates a proposed serving-grams edit, keeping one typed decimal
-    /// separator and at most two fractional digits. Invalid characters or a
+    /// separator and at most six fractional digits. Invalid characters or a
     /// second separator reject the whole edit; separators such as ".5" and "1."
     /// are preserved. Empty text stays empty.
     static func sanitizedInput(_ raw: String) -> String? {
@@ -26,7 +29,7 @@ enum ServingAmountText {
         for character in trimmed {
             if character.isASCII, character.isNumber {
                 if hasSeparator {
-                    guard fractionDigits < 2 else { continue }
+                    guard fractionDigits < 6 else { continue }
                     fractionDigits += 1
                 }
                 result.append(character)
@@ -268,7 +271,7 @@ public struct FoodEditor {
                             ServingEditorRow(
                                 id: uuid().uuidString.lowercased(),
                                 unit: $0.unit,
-                                gramsPerUnit: ServingAmountText.normalizedLoaded($0.gramsPerUnit),
+                                gramsPerUnit: ServingAmountText.preservedLoaded($0.gramsPerUnit),
                             )
                         }
                         state.nutrientEditor = NutrientEditorState(
@@ -474,7 +477,7 @@ public struct FoodEditor {
             ServingEditorRow(
                 id: uuid().uuidString.lowercased(),
                 unit: $0.unit,
-                gramsPerUnit: ServingAmountText.normalizedLoaded($0.gramsPerUnit),
+                gramsPerUnit: ServingAmountText.preservedLoaded($0.gramsPerUnit),
             )
         }
         state.nutrientEditor = NutrientEditorState(
@@ -509,12 +512,12 @@ private enum CustomFoodEditorClientKey: DependencyKey {
     static let testValue = liveValue
 }
 
-import UIKit
-
 public extension FoodEditor {
     struct Content: View {
         @Bindable public var store: StoreOf<FoodEditor>
         @SwiftUI.State private var isDiscardPresented = false
+        @FocusState private var focusedServingID: String?
+        @FocusState private var isDefaultQuantityFocused: Bool
         private let presentation: EditorPresentation
 
         public init(store: StoreOf<FoodEditor>, presentation: EditorPresentation = .page) {
@@ -630,9 +633,24 @@ public extension FoodEditor {
 
             Section {
                 TextField(String(localized: "library.editor.quantity"), text: Binding(
-                    get: { store.defaultQuantity },
-                    set: { store.send(.defaultQuantityChanged($0)) },
+                    get: {
+                        FocusAwareAmountText.display(
+                            store.defaultQuantity,
+                            isFocused: isDefaultQuantityFocused,
+                        )
+                    },
+                    set: {
+                        if FocusAwareAmountText.shouldStore(
+                            incoming: $0, current: store.defaultQuantity,
+                            isFocused: isDefaultQuantityFocused,
+                        ) {
+                            store.send(.defaultQuantityChanged($0))
+                        }
+                    },
                 ))
+                .focused($isDefaultQuantityFocused)
+                .accessibilityIdentifier("library.editor.quantity")
+                .keyboardType(.decimalPad)
                 .disabled(!store.isFormEditable)
                 TextField(String(localized: "library.editor.unit"), text: Binding(
                     get: { store.defaultUnit },
@@ -681,6 +699,15 @@ public extension FoodEditor {
             }
         }
 
+        /// Focused editing shows the raw stored grams; unfocused shows the
+        /// two-decimal display formatting without mutating stored state.
+        private func servingGramsText(_ row: ServingEditorRow) -> String {
+            FocusAwareAmountText.display(
+                row.gramsPerUnit,
+                isFocused: focusedServingID == row.id,
+            )
+        }
+
         @ViewBuilder
         private func servingRow(_ row: ServingEditorRow) -> some View {
             let content = HStack {
@@ -689,9 +716,17 @@ public extension FoodEditor {
                     set: { store.send(.servingUpdated(id: row.id, unit: $0, gramsPerUnit: nil)) },
                 ))
                 TextField(String(localized: "library.editor.serving.grams"), text: Binding(
-                    get: { row.gramsPerUnit },
-                    set: { store.send(.servingUpdated(id: row.id, unit: nil, gramsPerUnit: $0)) },
+                    get: { servingGramsText(row) },
+                    set: {
+                        if FocusAwareAmountText.shouldStore(
+                            incoming: $0, current: row.gramsPerUnit,
+                            isFocused: focusedServingID == row.id,
+                        ) {
+                            store.send(.servingUpdated(id: row.id, unit: nil, gramsPerUnit: $0))
+                        }
+                    },
                 ))
+                .focused($focusedServingID, equals: row.id)
                 .keyboardType(.decimalPad)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {

@@ -61,7 +61,6 @@ import Element exposing (Element)
 import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
 import Lib.ListExtra as ListExtra
-import Lib.Number as Number
 import Lib.Text as Text
 import Lib.Ticket as Ticket exposing (Ticket)
 import Translations.Ids exposing (TranslationId(..))
@@ -650,15 +649,10 @@ fromProductDetail food =
         , servings =
             List.map
                 (\s ->
-                    { unit = s.unit, gramsPerUnit = formatServingGrams s.gramsPerUnit }
+                    { unit = s.unit, gramsPerUnit = s.gramsPerUnit }
                 )
                 food.servings
     }
-
-
-formatServingGrams : String -> String
-formatServingGrams value =
-    value |> String.toFloat |> Maybe.map (Number.toFixedTrimmed 3) |> Maybe.withDefault value
 
 
 withNutrientCatalog : List NutrientItem -> FormModel -> FormModel

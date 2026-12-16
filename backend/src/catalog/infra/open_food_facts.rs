@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use crate::shared::amount::Amount;
 use async_trait::async_trait;
 use reqwest::{Client, StatusCode, Url};
-use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -115,7 +115,7 @@ impl OffProduct {
         let serving_grams = self.serving_size.as_deref().and_then(parse_gram_serving);
         let (default_quantity, default_unit, servings) = match serving_grams {
             Some(grams) => (
-                Some(Decimal::ONE),
+                Some(Amount::ONE),
                 Some("serving".into()),
                 vec![ProductServingInput {
                     unit: "serving".into(),
@@ -173,12 +173,12 @@ fn map_nutrients(nutriments: &HashMap<String, Value>) -> Vec<ProductNutrientInpu
     NUTRIENT_MAPPINGS
         .iter()
         .filter_map(|(off_key, code, target_unit)| {
-            let value = decimal_value(nutriments.get(&format!("{off_key}_100g"))?)?;
+            let value = amount_value(nutriments.get(&format!("{off_key}_100g"))?)?;
             let source_unit = nutriments
                 .get(&format!("{off_key}_unit"))
                 .and_then(Value::as_str)?;
             let amount = convert_unit(value, source_unit, target_unit)?;
-            (amount >= Decimal::ZERO).then(|| ProductNutrientInput {
+            (amount >= Amount::ZERO).then(|| ProductNutrientInput {
                 code: (*code).into(),
                 amount_per_100g: amount,
                 source: Some("open_food_facts".into()),
@@ -188,7 +188,7 @@ fn map_nutrients(nutriments: &HashMap<String, Value>) -> Vec<ProductNutrientInpu
         .collect()
 }
 
-fn decimal_value(value: &Value) -> Option<Decimal> {
+fn amount_value(value: &Value) -> Option<Amount> {
     match value {
         Value::Number(number) => number.to_string().parse().ok(),
         Value::String(value) => value.parse().ok(),
@@ -196,30 +196,30 @@ fn decimal_value(value: &Value) -> Option<Decimal> {
     }
 }
 
-fn convert_unit(value: Decimal, source: &str, target: &str) -> Option<Decimal> {
+fn convert_unit(value: Amount, source: &str, target: &str) -> Option<Amount> {
     let source_grams = match source.trim().to_ascii_lowercase().as_str() {
         "g" => value,
-        "mg" => value / Decimal::from(1_000),
-        "µg" | "μg" | "ug" => value / Decimal::from(1_000_000),
+        "mg" => value / Amount::from(1_000),
+        "µg" | "μg" | "ug" => value / Amount::from(1_000_000),
         "kcal" if target == "kcal" => return Some(value),
         _ => return None,
     };
     match target {
         "g" => Some(source_grams),
-        "mg" => Some(source_grams * Decimal::from(1_000)),
-        "ug" => Some(source_grams * Decimal::from(1_000_000)),
+        "mg" => Some(source_grams * Amount::from(1_000)),
+        "ug" => Some(source_grams * Amount::from(1_000_000)),
         _ => None,
     }
 }
 
-fn parse_gram_serving(value: &str) -> Option<Decimal> {
+fn parse_gram_serving(value: &str) -> Option<Amount> {
     let normalized = value.trim().to_ascii_lowercase();
     let amount = normalized
         .strip_suffix('g')?
         .trim()
-        .parse::<Decimal>()
+        .parse::<Amount>()
         .ok()?;
-    (amount > Decimal::ZERO).then_some(amount)
+    (amount > Amount::ZERO).then_some(amount)
 }
 
 #[cfg(test)]
@@ -251,10 +251,10 @@ mod tests {
                 .amount_per_100g
         };
 
-        assert_eq!(amount("ENERGY_KCAL"), Decimal::from(539));
-        assert_eq!(amount("PROTEIN_G"), Decimal::new(63, 1));
-        assert_eq!(amount("SODIUM_MG"), Decimal::new(428, 1));
-        assert_eq!(amount("VITAMIN_B12_UG"), Decimal::new(25, 2));
+        assert_eq!(amount("ENERGY_KCAL"), Amount::from(539));
+        assert_eq!(amount("PROTEIN_G"), Amount::from_scaled(63, 1));
+        assert_eq!(amount("SODIUM_MG"), Amount::from_scaled(428, 1));
+        assert_eq!(amount("VITAMIN_B12_UG"), Amount::from_scaled(25, 2));
     }
 
     #[test]
@@ -277,6 +277,6 @@ mod tests {
             product.default_unit.as_ref().map(|unit| unit.0.as_str()),
             Some("serving")
         );
-        assert_eq!(product.servings[0].grams_per_unit, Decimal::from(15));
+        assert_eq!(product.servings[0].grams_per_unit, Amount::from(15));
     }
 }

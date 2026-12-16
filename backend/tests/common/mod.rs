@@ -9,11 +9,11 @@ use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header};
 use calco_backend::build_router;
 use calco_backend::config::{AppConfig, AssistantConfig, ServerConfig, SessionConfig};
+use calco_backend::db::DbPool;
 use http_body_util::BodyExt;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use sqlx::PgPool;
 use tower::ServiceExt;
 
 pub const COOKIE_NAME: &str = "calco_session";
@@ -48,14 +48,14 @@ pub fn test_config_with_mcp(cors_origins: &[&str], allowed_hosts: &[&str]) -> Ap
     config
 }
 
-pub async fn app_with_config(pool: PgPool, config: AppConfig) -> Router {
+pub async fn app_with_config(pool: DbPool, config: AppConfig) -> Router {
     init_tracing();
     build_router(pool, config)
         .await
         .expect("build_router failed in test harness")
 }
 
-pub async fn app(pool: PgPool) -> Router {
+pub async fn app(pool: DbPool) -> Router {
     app_with_config(pool, test_config()).await
 }
 

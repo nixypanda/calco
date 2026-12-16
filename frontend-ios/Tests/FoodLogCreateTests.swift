@@ -467,7 +467,8 @@ final class FoodLogCreateTests: XCTestCase {
 
     func testInvalidAmountBlocksSubmit() async {
         for (value, isValid) in [
-            ("1", true), ("1.5", true), ("1.23", true), ("1.234", false), ("33.3333333", false),
+            ("1", true), ("1.5", true), ("1.23", true), ("1.234", true), ("33.333333", true),
+            ("33.3333333", false), ("1.1234567", false),
             ("1.500", true), ("", false), ("0", false), ("-1", false),
             ("abc", false), ("1.2.3", false), ("NaN", false), ("Infinity", false),
         ] {
@@ -494,16 +495,25 @@ final class FoodLogCreateTests: XCTestCase {
         XCTAssertTrue(service.requests.isEmpty)
     }
 
-    func testLogAmountPrefillFormattingCapsTwoFractionDigits() {
+    func testLogAmountDisplayFormattingCapsTwoFractionDigitsButValidationAllowsSix() {
+        // Display-only formatting rounds to two decimals; stored state keeps
+        // the raw wire string and validation accepts up to six decimals.
         XCTAssertEqual(normalizedLogAmountText("33.3333333"), "33.33")
         XCTAssertEqual(normalizedLogAmountText("2.50"), "2.5")
         XCTAssertEqual(normalizedLogAmountText("100"), "100")
         XCTAssertEqual(normalizedLogAmountText("0.005"), "0.01")
         XCTAssertEqual(normalizedLogAmountText("abc"), "abc")
-        XCTAssertTrue(hasMoreThanTwoFractionDigits("1.234"))
-        XCTAssertFalse(hasMoreThanTwoFractionDigits("1.23"))
-        XCTAssertFalse(hasMoreThanTwoFractionDigits("1.500"))
+        XCTAssertFalse(hasMoreThanSixFractionDigits("1.234"))
+        XCTAssertFalse(hasMoreThanSixFractionDigits("1.23"))
+        XCTAssertFalse(hasMoreThanSixFractionDigits("1.500"))
+        XCTAssertFalse(hasMoreThanSixFractionDigits("33.333333"))
+        XCTAssertTrue(hasMoreThanSixFractionDigits("33.3333333"))
+        XCTAssertTrue(hasMoreThanSixFractionDigits("1.1234567"))
+        XCTAssertNotNil(parsePositiveLogAmount("33.333333"))
+        XCTAssertNil(parsePositiveLogAmount("33.3333333"))
         XCTAssertEqual(DisplayNumberFormat.decimal("33.3333333"), "33.33")
+        XCTAssertEqual(DisplayNumberFormat.decimal("28.349523"), "28.35")
+        XCTAssertEqual(DisplayNumberFormat.decimal("0.000001"), "0")
     }
 
     func testLoadResolvesDefaultsAcrossFoodShapes() async {
@@ -549,6 +559,66 @@ final class FoodLogCreateTests: XCTestCase {
             XCTAssertEqual(store.state.mealSlot, .lunch)
             XCTAssertEqual(store.state.availableUnits.map(\.code), expected.available)
         }
+    }
+
+    func testLoadAndShortcutPreserveSixDecimalAmounts() async {
+        let service = DetailServiceFake()
+        service.food = FoodDetail(
+            id: "food-1", name: "Food", defaultQuantity: "33.333333", defaultUnit: "g",
+            allowedUnits: [FoodUnit(code: "g", name: "Grams")],
+        )
+        service.units = [FoodUnit(code: "g", name: "Grams")]
+        let store = makeStore(service: service)
+        await load(store, service: service)
+        XCTAssertEqual(store.state.amount, "33.333333")
+
+        await store.send(.shortcutSelected(NutritionQuantity(amount: "28.349523", unit: "g"))) {
+            $0.quantityWasEdited = true
+            $0.formWasEdited = true
+            $0.amount = "28.349523"
+            $0.unit = "g"
+        }
+        XCTAssertEqual(store.state.amount, "28.349523")
+        XCTAssertNil(store.state.amountValidationMessage)
+    }
+
+    func testLastUsedPrefillPreservesSixDecimalAmount() async {
+        let service = DetailServiceFake()
+        service.food = FoodDetail(
+            id: "food-1", name: "Food", defaultQuantity: "100", defaultUnit: "g",
+            allowedUnits: [FoodUnit(code: "g", name: "Grams")],
+        )
+        service.units = [FoodUnit(code: "g", name: "Grams")]
+        service.lastUsed = RecentLogItem(
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Food")),
+            lastUsedDate: date,
+            mealSlot: .lunch,
+            quantity: NutritionQuantity(amount: "28.349523", unit: "g"),
+        )
+        let store = makeStore(service: service)
+        await sendLoad(store)
+        await store.receive(.loadCompleted(
+            requestID: loadRequestID,
+            context: expectedContext,
+            result: .success(FoodLogCreate.LoadPayload(food: service.food, units: service.units)),
+        )) {
+            $0.units = service.units
+            $0.amount = "100"
+            $0.unit = "g"
+            $0.loadedFood = service.food
+            $0.load = .loaded
+            $0.lastUsedRequestID = self.loadRequestID
+        }
+        await store.receive(.lastUsedCompleted(
+            requestID: loadRequestID,
+            context: expectedContext,
+            result: .success(service.lastUsed),
+        )) {
+            $0.amount = "28.349523"
+            $0.unit = "g"
+        }
+        XCTAssertEqual(store.state.amount, "28.349523")
+        XCTAssertNil(store.state.amountValidationMessage)
     }
 
     func testLoadAndSubmitFailuresSurfaceErrorsAndUnauthorizedExpiresSession() async {

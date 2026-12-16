@@ -4,8 +4,9 @@ import csv
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 
-from steps.fix_macro_mismatches import run
+from steps.fix_macro_mismatches import _dec, run
 
 EXPECTED_CANONICAL_FIXES = 2
 CALORIE_TOLERANCE_SMALL = 0.5
@@ -238,6 +239,17 @@ class FixMacroMismatchTests(unittest.TestCase):
         assert result["canonical"] == EXPECTED_CANONICAL_FIXES
         assert result["template"] == 1
 
+
+
+class DecParsingTests(unittest.TestCase):
+    def test_dec_accepts_exponent_and_rejects_non_finite(self) -> None:
+
+        assert _dec("1e-06") == Decimal("0.000001")
+        assert _dec("1E+20") == Decimal("1E+20")
+        assert _dec("2.5") == Decimal("2.5")
+        assert _dec("Infinity") is None
+        assert _dec("NaN") is None
+        assert _dec("") is None
 
 if __name__ == "__main__":
     unittest.main()

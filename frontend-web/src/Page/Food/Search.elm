@@ -1705,7 +1705,7 @@ quickAddChip env model item quantity =
 
         label : String
         label =
-            "+ " ++ Nutrition.quantityText quantity
+            "+ " ++ Nutrition.displayQuantityText quantity
 
         ( tone, submitState, submittingLabel ) =
             case state of

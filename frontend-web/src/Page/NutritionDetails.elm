@@ -709,7 +709,7 @@ amountLabel language nutrient =
         _ ->
             case ( nutrient.knownAmount, nutrient.referenceAmount ) of
                 ( Just amount, Just referenceAmount ) ->
-                    Number.toFixedTrimmed 1 amount
+                    Number.toFixedTrimmed 2 amount
                         ++ " / "
                         ++ formatAmount referenceAmount nutrient.unit
 
@@ -884,7 +884,7 @@ dailyAdvice language code =
 
 formatAmount : Float -> String -> String
 formatAmount amount unit =
-    Number.toFixedTrimmed 1 amount ++ " " ++ unit
+    Number.toFixedTrimmed 2 amount ++ " " ++ unit
 
 
 referenceSection : Env -> NutritionDetails -> Element msg

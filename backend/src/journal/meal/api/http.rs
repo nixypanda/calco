@@ -1,3 +1,4 @@
+use crate::shared::amount::Amount;
 use axum::{
     Router,
     extract::{Path, Query, State},
@@ -6,7 +7,6 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -59,7 +59,7 @@ pub struct ItemRefDto {
 
 #[derive(Deserialize, Serialize)]
 pub struct QuantityDto {
-    pub amount: Decimal,
+    pub amount: Amount,
     pub unit: String,
 }
 
@@ -106,13 +106,13 @@ pub struct MealNutritionResponse {
 #[derive(Serialize)]
 pub struct MealNutrientDto {
     pub code: String,
-    pub amount: Decimal,
+    pub amount: Amount,
     pub unit: String,
 }
 
 #[derive(Deserialize)]
 pub struct MealNutrientQuery {
-    pub amount: Decimal,
+    pub amount: Amount,
     pub unit: String,
 }
 
@@ -382,7 +382,7 @@ fn item_parts_to_dto(item_type: &str, id: Uuid) -> ItemDto {
     }
 }
 
-fn quantity_to_dto(amount: Decimal, unit: String) -> QuantityDto {
+fn quantity_to_dto(amount: Amount, unit: String) -> QuantityDto {
     QuantityDto { amount, unit }
 }
 

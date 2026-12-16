@@ -1,3 +1,4 @@
+use crate::shared::amount::Amount;
 use axum::{
     Router,
     extract::{Path, Query, State},
@@ -5,7 +6,6 @@ use axum::{
     response::{IntoResponse, Json},
     routing::{get, post, put},
 };
-use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -85,7 +85,7 @@ pub struct CreateCustomFoodRequest {
     #[serde(default)]
     pub categories: Vec<String>,
     /// Optional default portion amount. Must be sent together with `default_unit`.
-    pub default_quantity: Option<Decimal>,
+    pub default_quantity: Option<Amount>,
     /// Optional default portion unit. Must be sent together with `default_quantity`.
     pub default_unit: Option<String>,
     /// Per-100 g nutrient amounts.
@@ -99,7 +99,7 @@ pub struct CreateProductNutrientDto {
     /// Nutrient code, for example `ENERGY_KCAL` or `PROTEIN_G`.
     pub code: String,
     /// Amount per 100 g in the nutrient's catalog unit.
-    pub amount_per_100g: Decimal,
+    pub amount_per_100g: Amount,
     /// Optional provenance label for the amount.
     pub source: Option<String>,
     /// Optional confidence label: `approved`, `derived`, or `unknown`.
@@ -112,7 +112,7 @@ pub struct CreateProductServingDto {
     /// Serving unit code, for example `serving` or `slice`.
     pub unit: String,
     /// Grams per one of this serving.
-    pub grams_per_unit: Decimal,
+    pub grams_per_unit: Amount,
 }
 
 #[derive(Serialize)]

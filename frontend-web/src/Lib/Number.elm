@@ -1,9 +1,9 @@
-module Lib.Number exposing (normalizeDecimalSeparator, toFixed, toFixedOne, toFixedTrimmed)
-
-
-toFixedOne : Float -> String
-toFixedOne value =
-    toFixed 1 value
+module Lib.Number exposing
+    ( normalizeDecimalSeparator
+    , toFixed
+    , toFixedTrimmed
+    , toFixedTrimmedFromString
+    )
 
 
 toFixed : Int -> Float -> String
@@ -17,19 +17,48 @@ toFixed precision value =
         scaled =
             round (value * toFloat factor)
 
+        magnitude : Int
+        magnitude =
+            abs scaled
+
         whole : Int
         whole =
-            scaled // factor
+            magnitude // factor
 
         fractional : Int
         fractional =
-            abs (modBy factor scaled)
+            modBy factor magnitude
+
+        sign : String
+        sign =
+            if scaled < 0 then
+                "-"
+
+            else
+                ""
     in
     if precision <= 0 then
-        String.fromInt scaled
+        sign ++ String.fromInt whole
 
     else
-        String.fromInt whole ++ "." ++ String.padLeft precision '0' (String.fromInt fractional)
+        sign
+            ++ String.fromInt whole
+            ++ "."
+            ++ String.padLeft precision '0' (String.fromInt fractional)
+
+
+toFixedTrimmedFromString : Int -> String -> String
+toFixedTrimmedFromString precision raw =
+    case String.toFloat raw of
+        Just value ->
+            if isNaN value || isInfinite value then
+                raw
+
+            else
+                toFixedTrimmed precision value
+
+        Nothing ->
+            raw
 
 
 toFixedTrimmed : Int -> Float -> String

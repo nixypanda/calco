@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from create_foods import _custom_payload, _stage_import_rows
+from create_foods import _custom_payload, _normalize_serving, _stage_import_rows
 
 EXPECTED_GENERATED_NUTRIENTS = 5
 EXPECTED_GRAMS_PER_PIECE = 14.0
@@ -138,6 +138,21 @@ class CreateFoodsHelperTests(unittest.TestCase):
         assert servings[0]["unit"] == "piece"
         assert servings[0]["grams_per_unit"] == EXPECTED_GRAMS_PER_PIECE
 
+
+
+class NormalizeServingFiniteTests(unittest.TestCase):
+    def test_rejects_non_finite_serving_grams(self) -> None:
+        assert _normalize_serving({"unit": "g", "grams_per_unit": "inf"}) is None
+        assert _normalize_serving({"unit": "g", "grams_per_unit": float("nan")}) is None
+        assert _normalize_serving({"unit": "g", "grams": "inf", "quantity": 2}) is None
+        assert _normalize_serving({"unit": "g", "grams_per_unit": 2.5}) == {
+            "unit": "g",
+            "grams_per_unit": 2.5,
+        }
+        assert _normalize_serving({"unit": "g", "grams_per_unit": "1e-06"}) == {
+            "unit": "g",
+            "grams_per_unit": 1e-06,
+        }
 
 if __name__ == "__main__":
     unittest.main()

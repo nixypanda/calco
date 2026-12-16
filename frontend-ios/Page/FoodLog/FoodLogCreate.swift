@@ -309,7 +309,7 @@ public struct FoodLogCreate {
                         amount: defaults.amount,
                         unit: defaults.unit,
                     )
-                    state.amount = normalizedLogAmountText(quantity.amount)
+                    state.amount = quantity.amount
                     state.unit = quantity.unit
                     if state.mealSlot == nil {
                         state.mealSlot = state.originMealSlot
@@ -393,7 +393,7 @@ public struct FoodLogCreate {
                 guard state.isFormEditable else { return .none }
                 state.quantityWasEdited = true
                 formDidChange(&state)
-                state.amount = normalizedLogAmountText(quantity.amount)
+                state.amount = quantity.amount
                 state.unit = quantity.unit
                 return .none
 
@@ -547,7 +547,7 @@ public struct FoodLogCreate {
             state.lastUsedNotice = String(localized: "foodDetail.lastUsed.unavailableUnit")
             return
         }
-        state.amount = normalizedLogAmountText(quantity.amount)
+        state.amount = quantity.amount
         state.unit = quantity.unit
     }
 
@@ -818,6 +818,7 @@ public extension FoodLogCreate {
                             set: { store.send(.notesChanged($0)) },
                         ),
                         focusedField: $focusedField,
+                        amountFocused: focusedField == .amount,
                         validationMessage: store.amountValidationMessage,
                         isSubmitting: store.isSubmitting,
                     )

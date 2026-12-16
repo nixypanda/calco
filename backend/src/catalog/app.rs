@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use async_trait::async_trait;
 #[cfg(test)]
-use rust_decimal::Decimal;
+use crate::shared::amount::Amount;
+use async_trait::async_trait;
 use uuid::Uuid;
 
 #[cfg(test)]
@@ -502,7 +502,7 @@ mod tests {
             Ok(vec![])
         }
 
-        async fn list_mass_factors(&self) -> Result<Vec<(String, Decimal)>, CatalogError> {
+        async fn list_mass_factors(&self) -> Result<Vec<(String, Amount)>, CatalogError> {
             Ok(vec![])
         }
     }
@@ -539,7 +539,7 @@ mod tests {
             .categories(vec!["snacks".into()])
             .nutrients(vec![ProductNutrientInput {
                 code: "PROTEIN_G".into(),
-                amount_per_100g: Decimal::from(7),
+                amount_per_100g: Amount::from(7),
                 source: Some("open_food_facts".into()),
                 confidence: Some("unknown".into()),
             }])

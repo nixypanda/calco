@@ -1,3 +1,4 @@
+use crate::shared::amount::Amount;
 use axum::{
     Router,
     extract::{Json, Query, State},
@@ -5,7 +6,6 @@ use axum::{
     routing::get,
 };
 use chrono::NaiveDate;
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -29,10 +29,10 @@ pub struct GoalQuery {
 pub struct PutGoalRequest {
     pub local_date: String,
     pub device_timezone: String,
-    pub calorie_target: Decimal,
-    pub protein_target_g: Decimal,
-    pub carbs_target_g: Decimal,
-    pub fat_target_g: Decimal,
+    pub calorie_target: Amount,
+    pub protein_target_g: Amount,
+    pub carbs_target_g: Amount,
+    pub fat_target_g: Amount,
 }
 
 #[derive(Serialize)]
@@ -40,10 +40,10 @@ pub struct GoalResponse {
     pub requested_date: NaiveDate,
     pub effective_from: Option<NaiveDate>,
     pub source: GoalSourceDto,
-    pub calorie_target: Decimal,
-    pub protein_target_g: Decimal,
-    pub carbs_target_g: Decimal,
-    pub fat_target_g: Decimal,
+    pub calorie_target: Amount,
+    pub protein_target_g: Amount,
+    pub carbs_target_g: Amount,
+    pub fat_target_g: Amount,
 }
 
 #[derive(Serialize)]

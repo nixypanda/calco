@@ -659,7 +659,7 @@ componentView env loaded component =
 
         quantityText : String
         quantityText =
-            component.quantity.amount ++ " " ++ component.quantity.unit ++ summaryText
+            Nutrition.displayQuantityText component.quantity ++ summaryText
     in
     Element.row
         [ Element.width Element.fill

@@ -508,7 +508,7 @@ macroLegendItems env portions =
         , Element.el [ Typography.body ]
             (Element.text
                 (I18n.t env.language
-                    (TidNutrientLegendProtein (Number.toFixedOne portions.protein))
+                    (TidNutrientLegendProtein (Number.toFixedTrimmed 2 portions.protein))
                 )
             )
         ]
@@ -516,14 +516,16 @@ macroLegendItems env portions =
         [ legendDot env.theme.carbsAccent
         , Element.el [ Typography.body ]
             (Element.text
-                (I18n.t env.language (TidNutrientLegendCarbs (Number.toFixedOne portions.carbs)))
+                (I18n.t env.language
+                    (TidNutrientLegendCarbs (Number.toFixedTrimmed 2 portions.carbs))
+                )
             )
         ]
     , Element.row [ Element.spacing DesignTokens.space4 ]
         [ legendDot env.theme.fatAccent
         , Element.el [ Typography.body ]
             (Element.text
-                (I18n.t env.language (TidNutrientLegendFat (Number.toFixedOne portions.fat)))
+                (I18n.t env.language (TidNutrientLegendFat (Number.toFixedTrimmed 2 portions.fat)))
             )
         ]
     ]
@@ -649,7 +651,7 @@ formatAmount : String -> String
 formatAmount raw =
     case String.toFloat raw of
         Just value ->
-            Number.toFixed 3 value
+            Number.toFixed 2 value
 
         Nothing ->
             raw

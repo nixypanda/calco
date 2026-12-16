@@ -1,7 +1,7 @@
+use crate::db::{DbPool, QB};
 use async_trait::async_trait;
-use sea_query::{Expr, ExprTrait, Order, PostgresQueryBuilder, Query, SelectStatement};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use sea_query_sqlx::SqlxBinder;
-use sqlx::postgres::PgPool;
 
 use crate::catalog::domain::{CatalogError, Nutrient, NutrientCode, NutrientRepo, UnitCode};
 
@@ -37,11 +37,11 @@ fn nutrient_find_by_code_statement(code: &str) -> SelectStatement {
 
 #[derive(Clone)]
 pub struct PgNutrientRepo {
-    pool: PgPool,
+    pool: DbPool,
 }
 
 impl PgNutrientRepo {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
 }
@@ -49,7 +49,7 @@ impl PgNutrientRepo {
 #[async_trait]
 impl NutrientRepo for PgNutrientRepo {
     async fn list_all(&self) -> Result<Vec<Nutrient>, CatalogError> {
-        let (sql, values) = nutrient_list_all_statement().build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = nutrient_list_all_statement().build_sqlx(QB);
         let rows =
             sqlx::query_as_with::<_, NutrientRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&self.pool)
@@ -59,7 +59,7 @@ impl NutrientRepo for PgNutrientRepo {
     }
 
     async fn find_by_code(&self, code: &str) -> Result<Option<Nutrient>, CatalogError> {
-        let (sql, values) = nutrient_find_by_code_statement(code).build_sqlx(PostgresQueryBuilder);
+        let (sql, values) = nutrient_find_by_code_statement(code).build_sqlx(QB);
         let row =
             sqlx::query_as_with::<_, NutrientRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_optional(&self.pool)

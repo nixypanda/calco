@@ -8,6 +8,7 @@ import Data.LocalCtx exposing (LocalCtx)
 import Data.MealSlot exposing (MealSlot(..))
 import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
+import Element
 import Expect
 import Lib.Date exposing (LocalDate)
 import Lib.Loadable exposing (Loadable(..))
@@ -16,6 +17,11 @@ import Page.Food.Search as FoodSearch
 import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
+import Translations.Util exposing (Language(..))
+import Ui.Env exposing (Env, Viewport(..))
+import Ui.Theme as Theme
 
 
 tests : Test
@@ -90,6 +96,52 @@ tests =
                                     , added = [ recentProductKey ]
                                     , finalOut = FoodSearch.LogCreated productLog
                                     }
+                        )
+        , test "quick-add chips display precise quantities at 2dp" <|
+            \_ ->
+                recentsPrecisePage
+                    |> finish
+                        (\( model, _ ) ->
+                            let
+                                html : Query.Single FoodSearch.Msg
+                                html =
+                                    FoodSearch.contentView env model
+                                        |> Element.layout []
+                                        |> Query.fromHtml
+                            in
+                            Expect.all
+                                [ \_ ->
+                                    html
+                                        |> Query.has
+                                            [ Selector.exactText "+ 33.33 serving" ]
+                                , \_ ->
+                                    html
+                                        |> Query.has
+                                            [ Selector.exactText "+ 2.57 serving" ]
+                                , \_ ->
+                                    html
+                                        |> Query.hasNot
+                                            [ Selector.exactText "+ 33.333333 serving" ]
+                                , \_ ->
+                                    html
+                                        |> Query.hasNot
+                                            [ Selector.exactText "+ 2.567 serving" ]
+                                ]
+                                ()
+                        )
+        , test "quick-add identity key keeps the raw precise quantity" <|
+            \_ ->
+                recentsPrecisePage
+                    |> step
+                        (FoodSearch.RecentQuickAddClicked recentPreciseProduct
+                            recentPreciseProduct.quantity
+                        )
+                    |> step (FoodSearch.LocalCtxReceived context)
+                    |> step (FoodSearch.QuickAddCompleted (Ok preciseProductLog))
+                    |> finish
+                        (\( model, _ ) ->
+                            List.map .key model.addedItems
+                                |> Expect.equal [ "product:food-1:33.333333 serving" ]
                         )
         , test "a user looks up a barcode locally and opens the matching food" <|
             \_ ->
@@ -242,6 +294,41 @@ recentsPage =
                 (Just Lunch)
                 (Ok { items = [ recentProduct, recentMeal ] })
             )
+
+
+recentsPrecisePage : Journey
+recentsPrecisePage =
+    page
+        |> step
+            (FoodSearch.RecentItemsLoaded (Just day)
+                (Just Lunch)
+                (Ok { items = [ recentPreciseProduct ] })
+            )
+
+
+recentPreciseProduct : Logs.RecentItem
+recentPreciseProduct =
+    { recentProduct
+        | quantity = { amount = "33.333333", unit = "serving" }
+        , topQuantities =
+            [ { quantity = { amount = "33.333333", unit = "serving" }, logCount = 3 }
+            , { quantity = { amount = "2.567", unit = "serving" }, logCount = 1 }
+            ]
+    }
+
+
+preciseProductLog : FoodLog
+preciseProductLog =
+    { productLog | quantity = { amount = "33.333333", unit = "serving" } }
+
+
+env : Env
+env =
+    { theme = Theme.light
+    , device = { class = Element.Desktop, orientation = Element.Landscape }
+    , viewport = RegularViewport
+    , language = EN_US
+    }
 
 
 day : LocalDate

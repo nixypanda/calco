@@ -2596,7 +2596,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This goal uses a value the app cannot edit safely. Change the targets to values up to 1,000,000,000 with at most five decimal places."
+            "value" : "This goal uses a value the app cannot edit safely. Change the targets to values up to 1,000,000,000 with at most six decimal places."
           }
         }
       }

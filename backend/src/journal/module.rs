@@ -1,7 +1,7 @@
+use crate::db::DbPool;
 use std::sync::Arc;
 
 use axum::extract::FromRef;
-use sqlx::PgPool;
 
 use crate::AppState;
 use crate::BoxError;
@@ -97,7 +97,7 @@ pub struct JournalModule {
 }
 
 impl JournalModule {
-    pub async fn build(pool: &PgPool, catalog: &CatalogModule) -> Result<Self, BoxError> {
+    pub async fn build(pool: &DbPool, catalog: &CatalogModule) -> Result<Self, BoxError> {
         let meal_repo = Arc::new(PgMealRepo::new(pool.clone())) as Arc<dyn MealRepo>;
         let food_log_repo = Arc::new(PgFoodLogRepo::new(pool.clone())) as Arc<dyn FoodLogRepo>;
         let diary_prefs_repo =

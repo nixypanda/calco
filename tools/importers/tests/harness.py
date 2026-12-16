@@ -396,7 +396,9 @@ def run_personal_import(backend: Backend, work_dir: Path) -> None:
 
 _SNAPSHOT_QUERIES = (
     "SELECT source||'|'||source_id||'|'||name||'|'||coalesce(brand,'')||'|'||"
-    "coalesce(barcode,'')||'|'||array_to_string(categories,',')||'|'||"
+    "coalesce(barcode,'')||'|'||"
+    "coalesce((SELECT string_agg(pc.category, ',' ORDER BY pc.category) "
+    "FROM product_categories pc WHERE pc.product_id = products.id), '')||'|'||"
     "coalesce(default_quantity::text,'')||'|'||coalesce(default_unit,'') "
     "FROM products WHERE deleted_at IS NULL ORDER BY source, source_id",
     "SELECT p.source||'|'||p.source_id||'|'||n.code||'|'||pn.amount_per_100g::text "

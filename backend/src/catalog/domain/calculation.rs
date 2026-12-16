@@ -1,16 +1,16 @@
-use rust_decimal::Decimal;
+use crate::shared::amount::Amount;
 
 use super::{AmountPer100g, NutrientCode, UnitCode};
 use crate::catalog::error::CatalogError;
 #[derive(Debug, Clone)]
 pub struct Quantity {
-    amount: Decimal,
+    amount: Amount,
     unit: UnitCode,
 }
 
 impl Quantity {
-    pub fn new(amount: Decimal, unit: UnitCode) -> Result<Self, CatalogError> {
-        if amount <= Decimal::ZERO {
+    pub fn new(amount: Amount, unit: UnitCode) -> Result<Self, CatalogError> {
+        if amount <= Amount::ZERO {
             return Err(CatalogError::Validation(
                 "quantity amount must be positive".into(),
             ));
@@ -18,7 +18,7 @@ impl Quantity {
         Ok(Self { amount, unit })
     }
 
-    pub fn amount(&self) -> Decimal {
+    pub fn amount(&self) -> Amount {
         self.amount
     }
 
@@ -26,7 +26,7 @@ impl Quantity {
         &self.unit
     }
 
-    pub fn into_parts(self) -> (Decimal, UnitCode) {
+    pub fn into_parts(self) -> (Amount, UnitCode) {
         (self.amount, self.unit)
     }
 }
@@ -34,7 +34,7 @@ impl Quantity {
 #[derive(Debug, Clone)]
 pub struct NutrientAmount {
     pub nutrient_code: NutrientCode,
-    pub amount: Decimal,
+    pub amount: Amount,
     pub unit: UnitCode,
 }
 
@@ -47,13 +47,13 @@ pub struct NutritionCalculator;
 
 impl NutritionCalculator {
     pub fn calculate(
-        grams: Decimal,
+        grams: Amount,
         nutrients: &[(NutrientCode, AmountPer100g, UnitCode)],
     ) -> CalculatedNutrition {
         let amounts = nutrients
             .iter()
             .map(|(code, per_100g, unit)| {
-                let amount = per_100g.value() * grams / Decimal::new(100, 0);
+                let amount = per_100g.value() * grams / Amount::from_scaled(100, 0);
                 NutrientAmount {
                     nutrient_code: code.clone(),
                     amount,
@@ -70,39 +70,39 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    fn quantity_amounts() -> impl Strategy<Value = Decimal> {
+    fn quantity_amounts() -> impl Strategy<Value = Amount> {
         prop_oneof![
-            any::<i64>().prop_map(Decimal::from),
-            Just(Decimal::ZERO),
-            Just(Decimal::ONE),
-            Just(Decimal::from(-1i64)),
-            Just(Decimal::new(1, 6)),
-            Just(Decimal::new(-1, 6)),
-            Just(Decimal::new(25, 1)),
-            Just(Decimal::new(-25, 1)),
+            any::<i64>().prop_map(Amount::from),
+            Just(Amount::ZERO),
+            Just(Amount::ONE),
+            Just(Amount::from(-1i64)),
+            Just(Amount::from_scaled(1, 6)),
+            Just(Amount::from_scaled(-1, 6)),
+            Just(Amount::from_scaled(25, 1)),
+            Just(Amount::from_scaled(-25, 1)),
             (-1_000_000i64..=1_000_000i64, 1u32..=10)
-                .prop_map(|(mantissa, scale)| Decimal::new(mantissa, scale)),
+                .prop_map(|(mantissa, scale)| Amount::from_scaled(mantissa, scale)),
         ]
     }
 
     /// Non-negative decimals in `0..=1_000_000`, including real fractional values.
-    fn bounded_nutrient_amounts() -> impl Strategy<Value = Decimal> {
+    fn bounded_nutrient_amounts() -> impl Strategy<Value = Amount> {
         prop_oneof![
-            Just(Decimal::ZERO),
-            Just(Decimal::new(1, 6)),
-            Just(Decimal::new(25, 1)),
+            Just(Amount::ZERO),
+            Just(Amount::from_scaled(1, 6)),
+            Just(Amount::from_scaled(25, 1)),
             (0i64..=1_000_000i64, 0u32..=6)
-                .prop_map(|(mantissa, scale)| Decimal::new(mantissa, scale)),
+                .prop_map(|(mantissa, scale)| Amount::from_scaled(mantissa, scale)),
         ]
     }
 
     /// Positive grams in `0.000001..=1_000_000`, including real fractional values.
-    fn bounded_grams() -> impl Strategy<Value = Decimal> {
+    fn bounded_grams() -> impl Strategy<Value = Amount> {
         prop_oneof![
-            Just(Decimal::new(1, 6)),
-            Just(Decimal::new(25, 1)),
+            Just(Amount::from_scaled(1, 6)),
+            Just(Amount::from_scaled(25, 1)),
             (1i64..=1_000_000i64, 0u32..=3)
-                .prop_map(|(mantissa, scale)| Decimal::new(mantissa, scale)),
+                .prop_map(|(mantissa, scale)| Amount::from_scaled(mantissa, scale)),
         ]
     }
 
@@ -131,7 +131,7 @@ mod tests {
             let unit = UnitCode("g".into());
             let result = Quantity::new(amount, unit.clone());
 
-            if amount > Decimal::ZERO {
+            if amount > Amount::ZERO {
                 let quantity = result.expect("positive amount must be accepted");
                 prop_assert_eq!(quantity.amount(), amount);
                 prop_assert_eq!(quantity.unit(), &unit);
@@ -144,11 +144,11 @@ mod tests {
         // Why: An empty portion must not contribute nutrients or lose the nutrient mapping.
         #[test]
         fn calculate_with_zero_grams_yields_zero_amounts(nutrients in nutrient_entries()) {
-            let calculated = NutritionCalculator::calculate(Decimal::ZERO, &nutrients);
+            let calculated = NutritionCalculator::calculate(Amount::ZERO, &nutrients);
 
             prop_assert_eq!(calculated.amounts.len(), nutrients.len());
             for (amount, (code, _, unit)) in calculated.amounts.iter().zip(nutrients.iter()) {
-                prop_assert_eq!(amount.amount, Decimal::ZERO);
+                prop_assert_eq!(amount.amount, Amount::ZERO);
                 prop_assert_eq!(&amount.nutrient_code, code);
                 prop_assert_eq!(&amount.unit, unit);
             }
@@ -179,7 +179,7 @@ mod tests {
                 prop_assert_eq!(&amount.unit, unit);
                 prop_assert_eq!(
                     amount.amount,
-                    per_100g.value() * grams / Decimal::new(100, 0)
+                    per_100g.value() * grams / Amount::from_scaled(100, 0)
                 );
             }
         }
@@ -193,7 +193,7 @@ mod tests {
             multiplier in 1i64..=10i64,
             nutrients in nutrient_entries(),
         ) {
-            let factor = Decimal::from(multiplier);
+            let factor = Amount::from(multiplier);
             let scaled_grams = grams * factor;
             let base = NutritionCalculator::calculate(grams, &nutrients);
             let scaled = NutritionCalculator::calculate(scaled_grams, &nutrients);
@@ -210,7 +210,44 @@ mod tests {
                 prop_assert_eq!(&base_nutrient.nutrient_code, code);
                 prop_assert_eq!(&scaled_nutrient.unit, unit);
                 prop_assert_eq!(&base_nutrient.unit, unit);
-                prop_assert_eq!(scaled_nutrient.amount, base_nutrient.amount * factor);
+                // f64 scaling is not associative bit-for-bit
+                // ((x * (g*f)) / 100 vs (x*g/100) * f can differ by a few
+                // ulps), so linearity is asserted against a tight ulp
+                // bound, not exact equality and not a loose absolute
+                // epsilon (which would swallow real distortions at
+                // nutrient magnitudes). All quantities here are
+                // non-negative, so no cancellation inflates the bound;
+                // the subnormal floor only covers results too small to
+                // have ulps at the result's own scale from_bits.
+                let expected = base_nutrient.amount * factor;
+                let diff = (scaled_nutrient.amount.as_f64() - expected.as_f64()).abs();
+                let scale = scaled_nutrient
+                    .amount
+                    .as_f64()
+                    .abs()
+                    .max(expected.as_f64().abs());
+                let tolerance = scale * f64::EPSILON * 8.0 + f64::from_bits(8);
+                prop_assert!(
+                    diff <= tolerance,
+                    "scaled {} != expected {} within ulp tolerance {tolerance}",
+                    scaled_nutrient.amount,
+                    expected
+                );
+                // Canonical 6dp values may differ by at most one wire
+                // ulp beyond float noise: at the regression seed
+                // (per100g 1e-6, grams 6, factor 3) both sides are
+                // sub-wire-ulp and canonicalize to 0, so this bound is
+                // what keeps the canonical check honest at magnitudes
+                // where 1e-6 is representable.
+                let canonical_diff = (scaled_nutrient.amount.round_dp(6).as_f64()
+                    - expected.round_dp(6).as_f64())
+                .abs();
+                prop_assert!(
+                    canonical_diff <= tolerance + 1e-6,
+                    "canonical scaled {} vs expected {} differ by {canonical_diff}",
+                    scaled_nutrient.amount,
+                    expected
+                );
             }
         }
     }

@@ -78,9 +78,10 @@ def _dec(val: str) -> Decimal | None:
     if not v:
         return None
     try:
-        return Decimal(v)
+        parsed = Decimal(v)
     except InvalidOperation:
         return None
+    return parsed if parsed.is_finite() else None
 
 
 def _scale_macros_to_cal(fat: Decimal, carbs: Decimal, prot: Decimal,

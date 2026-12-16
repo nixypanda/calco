@@ -1,6 +1,6 @@
+use crate::shared::amount::Amount;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Json, Response};
-use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -11,11 +11,11 @@ pub const SUMMARY_NUTRIENT_CODES: [&str; 5] =
 
 #[derive(Serialize, Clone, Default, JsonSchema)]
 pub struct NutrientSummaryDto {
-    pub energy_kcal: Option<Decimal>,
-    pub protein_g: Option<Decimal>,
-    pub carbs_g: Option<Decimal>,
-    pub fat_g: Option<Decimal>,
-    pub fiber_g: Option<Decimal>,
+    pub energy_kcal: Option<Amount>,
+    pub protein_g: Option<Amount>,
+    pub carbs_g: Option<Amount>,
+    pub fat_g: Option<Amount>,
+    pub fiber_g: Option<Amount>,
 }
 
 pub fn is_summary_nutrient_code(code: &str) -> bool {
@@ -24,7 +24,7 @@ pub fn is_summary_nutrient_code(code: &str) -> bool {
 
 pub fn nutrient_summary_from_entries<I>(entries: I) -> NutrientSummaryDto
 where
-    I: IntoIterator<Item = (String, Decimal)>,
+    I: IntoIterator<Item = (String, Amount)>,
 {
     let mut summary = NutrientSummaryDto::default();
     for (code, amount) in entries {

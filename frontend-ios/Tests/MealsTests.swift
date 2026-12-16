@@ -164,8 +164,11 @@ final class MealsTests: XCTestCase {
         }
         XCTAssertTrue(store.state.isWriteInFlight)
         await store.receive { action in
-            guard case let .delegate(delegate) = action else { return false }
-            guard case let .saved(meal, receivedGeneration, receivedPresentationID) = delegate else { return false }
+            guard case let .delegate(delegate) = action, case let .saved(
+                meal,
+                receivedGeneration,
+                receivedPresentationID,
+            ) = delegate else { return false }
             return meal == created
                 && receivedGeneration == self.generation
                 && receivedPresentationID == self.presentationID
@@ -782,8 +785,10 @@ final class MealsTests: XCTestCase {
         XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.amountRequired"))
         probe.portionAmount = "abc"
         XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.amountInvalid"))
-        probe.portionAmount = "1.234"
+        probe.portionAmount = "1.1234567"
         XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.amountInvalid"))
+        probe.portionAmount = "33.333333"
+        XCTAssertNil(probe.amountValidationMessage)
         probe.portionAmount = "100"
         probe.portionUnit = "  "
         XCTAssertEqual(probe.amountValidationMessage, String(localized: "meals.error.unitRequired"))
@@ -1201,17 +1206,22 @@ final class MealsTests: XCTestCase {
         }
     }
 
-    func testMealFormRejectsAmountsOverTwoFractionDigits() {
+    func testMealFormRejectsAmountsOverSixFractionDigits() {
         var state = readyState()
-        state.components[0].amount = "1.2345"
+        state.components[0].amount = "1.1234567"
         XCTAssertTrue(state.validationErrors.contains(.quantityInvalid))
         XCTAssertNil(state.makeRequest())
+
+        state.components[0].amount = "33.333333"
+        XCTAssertFalse(state.validationErrors.contains(.quantityInvalid))
+        XCTAssertNotNil(state.makeRequest())
+        XCTAssertEqual(state.makeRequest()?.components.first?.quantity.amount, "33.333333")
 
         state.components[0].amount = "1.5"
         XCTAssertFalse(state.validationErrors.contains(.quantityInvalid))
         XCTAssertNotNil(state.makeRequest())
 
-        state.totalAmount = "1.2345"
+        state.totalAmount = "1.1234567"
         state.totalUnit = "g"
         XCTAssertTrue(state.validationErrors.contains(.totalQuantityInvalid))
         XCTAssertNotNil(state.totalQuantityHelperText)
@@ -1220,15 +1230,158 @@ final class MealsTests: XCTestCase {
         state.totalAmount = "1.50"
         XCTAssertFalse(state.validationErrors.contains(.totalQuantityInvalid))
         XCTAssertNotNil(state.makeRequest())
+
+        state.totalAmount = "250.123456"
+        XCTAssertFalse(state.validationErrors.contains(.totalQuantityInvalid))
+        XCTAssertEqual(state.makeRequest()?.totalQuantity?.amount, "250.123456")
+    }
+
+    func testMealFormEditLoadPreservesPreciseAmountsOnUntouchedSave() async throws {
+        let preciseMeal = makeMeal(
+            total: NutritionQuantity(amount: "250.123456", unit: "g"),
+            componentProducts: ["oats"],
+            componentAmounts: ["33.333333"],
+        )
+        var client = makeClient()
+        client.getMeal = { _, _ in preciseMeal }
+        let updates = LockIsolated<[MealWriteRequest]>([])
+        client.updateMeal = { _, request, _ in
+            updates.withValue { $0.append(request) }
+            return preciseMeal
+        }
+        let store = TestStore(
+            initialState: MealForm.State(context: context, mode: .edit(id: "meal-1")),
+        ) { MealForm() } withDependencies: {
+            $0.mealsClient = client
+            $0.uuid = .incrementing
+        }
+        let requestContext = context.requestContext(requestID: UUID(0))
+        await store.send(.load) {
+            $0.didStartLoad = true
+            $0.activeLoadRequestID = UUID(0)
+            $0.loadToken = 1
+        }
+        await store.receive { action in
+            guard case let .unitsReceived(received, token, units, fallback) = action
+            else { return false }
+            return received == requestContext && token == 1 && units == [self.gram] && !fallback
+        } assert: { $0.units = [self.gram] }
+        await store.receive { action in
+            guard case let .mealReceived(received, token, meal, units, fallback) = action
+            else { return false }
+            return received == requestContext && token == 1 && meal == preciseMeal
+                && units == [self.gram] && !fallback
+        } assert: {
+            $0.activeLoadRequestID = nil
+            $0.units = [self.gram]
+            $0.name = preciseMeal.name
+            $0.notes = preciseMeal.notes ?? ""
+            $0.totalAmount = "250.123456"
+            $0.totalUnit = "g"
+            $0.nextRowID = 2
+            $0.components = [MealComponentRow(
+                id: 1, productID: "oats", query: "", amount: "33.333333", unit: "g",
+                isMissing: false, isResolvingName: true,
+            )]
+            $0.resolutionTokens = [1: 1]
+            $0.baseline = $0.currentSnapshot
+            $0.loadState = .ready
+        }
+        await store.receive { action in
+            guard case let .nameResolved(received, rowID, productID, token, name) = action
+            else { return false }
+            return received == context.requestContext(requestID: UUID(1))
+                && rowID == 1 && productID == "oats" && token == 1 && name == "Base"
+        } assert: {
+            $0.components[0].productName = "Base"
+            $0.components[0].query = "Base"
+            $0.components[0].isMissing = false
+            $0.components[0].isResolvingName = false
+        }
+        XCTAssertEqual(store.state.totalAmount, "250.123456")
+        XCTAssertEqual(store.state.components.first?.amount, "33.333333")
+        XCTAssertFalse(store.state.hasUnsavedChanges)
+
+        await store.send(.save) {
+            $0.saveState = .saving
+            $0.pendingSaveRequestID = UUID(2)
+        }
+        await store.receive { action in
+            guard case let .saved(meal, received) = action else { return false }
+            return meal == preciseMeal
+                && received == context.requestContext(requestID: UUID(2))
+        } assert: {
+            $0.pendingSaveRequestID = nil
+            $0.baseline = $0.currentSnapshot
+        }
+        await store.receive { action in
+            guard case let .delegate(delegate) = action,
+                  case let .saved(meal, receivedGeneration, receivedPresentationID) = delegate
+            else { return false }
+            return meal == preciseMeal && receivedGeneration == self.generation
+                && receivedPresentationID == self.presentationID
+        } assert: { state in
+            state.saveState = .saved
+        }
+        let request = try XCTUnwrap(updates.value.first)
+        XCTAssertEqual(request.totalQuantity?.amount, "250.123456")
+        XCTAssertEqual(request.components.map(\.quantity.amount), ["33.333333"])
+        await store.finish()
+    }
+
+    func testMealShowPreferredPortionPreservesPreciseAmount() async {
+        let preciseMeal = Meal(
+            id: "meal-1", name: "Lunch",
+            totalQuantity: NutritionQuantity(amount: "250.123456", unit: "g"),
+            components: [MealComponent(
+                id: "component-1",
+                item: ItemReference(itemType: .product, id: "p-1"),
+                quantity: NutritionQuantity(amount: "33.333333", unit: "g"),
+                missing: true,
+            )],
+        )
+        var state = MealShow.State(
+            context: context, mealID: "meal-1",
+            initialPortion: NutritionQuantity(amount: "28.349523", unit: "g"),
+        )
+        state.loadToken = 1
+        state.activeLoadRequestID = UUID(0)
+        let store = TestStore(initialState: state) { MealShow() } withDependencies: {
+            $0.mealsClient = makeClient()
+            $0.uuid = .incrementing
+        }
+        await store.send(.mealReceived(
+            context: context.requestContext(requestID: UUID(0)),
+            token: 1,
+            meal: preciseMeal,
+            units: [gram],
+            unitsFallback: false,
+        )) {
+            $0.activeLoadRequestID = nil
+            $0.units = [self.gram]
+            $0.unitFallbackNotice = nil
+            $0.loadedMeal = preciseMeal
+            $0.missingComponentIDs = ["p-1"]
+            $0.componentNames["p-1"] = String(localized: "meals.editor.missingFood")
+            $0.portionAmount = "28.349523"
+            $0.portionUnit = "g"
+            $0.loadState = .loaded
+            $0.previewToken = 1
+            $0.previewState = .unavailable(String(localized: "meals.error.missingComponents"))
+        }
+        XCTAssertEqual(store.state.portionAmount, "28.349523")
+        XCTAssertNil(store.state.amountValidationMessage)
+        await store.finish()
     }
 
     func testMealQuantityRulesAndDefaultPortion() {
-        XCTAssertTrue(MealQuantityRules.isValidTwoDecimalAmount("1.5"))
-        XCTAssertTrue(MealQuantityRules.isValidTwoDecimalAmount("1.50"))
-        XCTAssertTrue(MealQuantityRules.isValidTwoDecimalAmount("100"))
-        XCTAssertFalse(MealQuantityRules.isValidTwoDecimalAmount("1.2345"))
-        XCTAssertFalse(MealQuantityRules.isValidTwoDecimalAmount("0.001"))
-        XCTAssertFalse(MealQuantityRules.isValidTwoDecimalAmount("abc"))
+        XCTAssertTrue(MealQuantityRules.isValidSixDecimalAmount("1.5"))
+        XCTAssertTrue(MealQuantityRules.isValidSixDecimalAmount("1.50"))
+        XCTAssertTrue(MealQuantityRules.isValidSixDecimalAmount("100"))
+        XCTAssertTrue(MealQuantityRules.isValidSixDecimalAmount("33.333333"))
+        XCTAssertTrue(MealQuantityRules.isValidSixDecimalAmount("0.001"))
+        XCTAssertFalse(MealQuantityRules.isValidSixDecimalAmount("1.1234567"))
+        XCTAssertFalse(MealQuantityRules.isValidSixDecimalAmount("abc"))
         XCTAssertEqual(MealQuantityRules.normalizedPositiveDecimal(" 2.50 "), "2.50")
         XCTAssertEqual(MealQuantityRules.normalizedPositiveDecimal(".5"), "0.5")
         XCTAssertNil(MealQuantityRules.normalizedPositiveDecimal("0"))

@@ -1,27 +1,27 @@
 use std::collections::HashMap;
 
-use rust_decimal::Decimal;
+use crate::shared::amount::Amount;
 
 use super::UnitCode;
 
 #[derive(Debug, Clone)]
 pub struct UnitConverter {
-    mass_factors: HashMap<String, Decimal>,
+    mass_factors: HashMap<String, Amount>,
 }
 
 impl UnitConverter {
-    pub fn new(mass_factors: HashMap<String, Decimal>) -> Self {
+    pub fn new(mass_factors: HashMap<String, Amount>) -> Self {
         Self { mass_factors }
     }
 
     pub fn from_entries<I>(entries: I) -> Self
     where
-        I: IntoIterator<Item = (String, Decimal)>,
+        I: IntoIterator<Item = (String, Amount)>,
     {
         Self::new(entries.into_iter().collect())
     }
 
-    pub fn mass_to_grams(&self, amount: Decimal, unit: &UnitCode) -> Option<Decimal> {
+    pub fn mass_to_grams(&self, amount: Amount, unit: &UnitCode) -> Option<Amount> {
         self.mass_factors
             .get(&unit.0)
             .map(|factor| amount * *factor)

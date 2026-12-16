@@ -1,5 +1,5 @@
+use crate::shared::amount::Amount;
 use chrono::{DateTime, Utc};
-use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::Serialize;
 use uuid::Uuid;
@@ -92,7 +92,7 @@ pub struct ProductDetailResponse {
     pub name: String,
     pub brand: Option<String>,
     pub categories: Vec<String>,
-    pub default_quantity: Option<Decimal>,
+    pub default_quantity: Option<Amount>,
     pub default_unit: Option<String>,
     pub nutrition_summary: ProductNutritionSummaryDto,
     pub nutrients: Vec<ProductNutrientDto>,
@@ -110,7 +110,7 @@ pub struct ProductNutritionSummaryDto {
 #[derive(Serialize, JsonSchema)]
 pub struct ProductNutrientDto {
     pub code: String,
-    pub amount_per_100g: Decimal,
+    pub amount_per_100g: Amount,
     pub unit: String,
     pub source: Option<String>,
     pub confidence: Option<NutrientConfidenceDto>,
@@ -119,7 +119,7 @@ pub struct ProductNutrientDto {
 #[derive(Serialize, JsonSchema)]
 pub struct ProductServingDto {
     pub unit: String,
-    pub grams_per_unit: Decimal,
+    pub grams_per_unit: Amount,
 }
 
 #[derive(Serialize, JsonSchema)]

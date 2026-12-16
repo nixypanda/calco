@@ -4,8 +4,9 @@ import csv
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 
-from steps.check_macro_calories import run
+from steps.check_macro_calories import _dec, run
 
 DIFF_PCT_TOLERANCE = 0.05
 
@@ -151,6 +152,16 @@ class MacroCheckTests(unittest.TestCase):
         diff = float(review[0]["diff_pct"])
         assert abs(diff - 144.6) < DIFF_PCT_TOLERANCE
 
+
+
+class DecParsingTests(unittest.TestCase):
+    def test_dec_accepts_exponent_and_rejects_non_finite(self) -> None:
+
+        assert _dec("1e-06") == Decimal("0.000001")
+        assert _dec("2.5") == Decimal("2.5")
+        assert _dec("Infinity") is None
+        assert _dec("-inf") is None
+        assert _dec("NaN") is None
 
 if __name__ == "__main__":
     unittest.main()

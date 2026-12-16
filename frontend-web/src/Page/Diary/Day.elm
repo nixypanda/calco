@@ -1792,9 +1792,9 @@ macroSummary language mode totals =
     case mode of
         Grams ->
             I18n.t language
-                (TidDiaryMacroSummaryGrams (Number.toFixedOne totals.carbs)
-                    (Number.toFixedOne totals.protein)
-                    (Number.toFixedOne totals.fat)
+                (TidDiaryMacroSummaryGrams (Number.toFixedTrimmed 2 totals.carbs)
+                    (Number.toFixedTrimmed 2 totals.protein)
+                    (Number.toFixedTrimmed 2 totals.fat)
                 )
 
         Percent ->
@@ -1816,7 +1816,7 @@ logRow env log =
                     (Typography.wrappedListItemTitle env.theme (FoodLog.itemName log.item))
                 , Element.row [ Element.alignRight, Element.spacing DesignTokens.space12 ]
                     [ Typography.mutedCaption env.theme
-                        (log.quantity.amount ++ " " ++ log.quantity.unit)
+                        (Nutrition.displayQuantityText log.quantity)
                     , Typography.mutedCaption env.theme
                         (I18n.t env.language
                             (TidDiaryKcal

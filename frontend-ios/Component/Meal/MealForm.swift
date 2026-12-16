@@ -98,7 +98,7 @@ public struct MealForm {
             guard !totalAmount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return nil
             }
-            guard MealQuantityRules.isValidTwoDecimalAmount(totalAmount) else {
+            guard MealQuantityRules.isValidSixDecimalAmount(totalAmount) else {
                 return String(localized: "meals.editor.error.totalInvalid")
             }
             if !MealQuantityRules.isMassUnit(totalUnit) {
@@ -124,7 +124,7 @@ public struct MealForm {
                 errors.append(.componentMissing)
             }
             if selected.contains(where: {
-                !MealQuantityRules.isValidTwoDecimalAmount($0.amount)
+                !MealQuantityRules.isValidSixDecimalAmount($0.amount)
             }) {
                 errors.append(.quantityInvalid)
             }
@@ -135,7 +135,7 @@ public struct MealForm {
             }
             let trimmedTotal = totalAmount.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmedTotal.isEmpty,
-               !MealQuantityRules.isValidTwoDecimalAmount(trimmedTotal)
+               !MealQuantityRules.isValidSixDecimalAmount(trimmedTotal)
             {
                 errors.append(.totalQuantityInvalid)
             }
@@ -204,7 +204,7 @@ public struct MealForm {
         func makeRequest() -> MealWriteRequest? {
             var writeComponents: [MealComponentWriteRequest] = []
             for row in components where row.hasSelection {
-                guard MealQuantityRules.isValidTwoDecimalAmount(row.amount),
+                guard MealQuantityRules.isValidSixDecimalAmount(row.amount),
                       let amount = MealQuantityRules.normalizedPositiveDecimal(row.amount)
                 else {
                     return nil
@@ -223,7 +223,7 @@ public struct MealForm {
             let trimmedTotal = totalAmount.trimmingCharacters(in: .whitespacesAndNewlines)
             var total: NutritionQuantity?
             if !trimmedTotal.isEmpty {
-                guard MealQuantityRules.isValidTwoDecimalAmount(trimmedTotal),
+                guard MealQuantityRules.isValidSixDecimalAmount(trimmedTotal),
                       let amount = MealQuantityRules.normalizedPositiveDecimal(trimmedTotal)
                 else {
                     return nil
@@ -850,7 +850,7 @@ public struct MealForm {
         if let total = meal.totalQuantity,
            !total.amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
-            state.totalAmount = normalizedLogAmountText(total.amount)
+            state.totalAmount = total.amount
             state.totalUnit = total.unit.isEmpty ? state.defaultUnitCode : total.unit
         } else {
             state.totalAmount = ""
@@ -873,7 +873,7 @@ public struct MealForm {
                 id: state.nextRowID,
                 productID: productID,
                 query: "",
-                amount: normalizedLogAmountText(component.quantity.amount),
+                amount: component.quantity.amount,
                 unit: unit,
                 isMissing: missing,
                 isResolvingName: !productID.isEmpty,
@@ -1444,7 +1444,22 @@ public extension MealForm {
         }
 
         private var totalAmountBinding: Binding<String> {
-            Binding(get: { store.totalAmount }, set: { store.send(.totalAmountChanged($0)) })
+            Binding(
+                get: {
+                    FocusAwareAmountText.display(
+                        store.totalAmount,
+                        isFocused: focusedField == .totalAmount,
+                    )
+                },
+                set: {
+                    if FocusAwareAmountText.shouldStore(
+                        incoming: $0, current: store.totalAmount,
+                        isFocused: focusedField == .totalAmount,
+                    ) {
+                        store.send(.totalAmountChanged($0))
+                    }
+                },
+            )
         }
 
         private var totalUnitBinding: Binding<String> {
@@ -1460,8 +1475,22 @@ public extension MealForm {
 
         private func componentAmountBinding(rowID: Int) -> Binding<String> {
             Binding(
-                get: { store.components.first(where: { $0.id == rowID })?.amount ?? "" },
-                set: { store.send(.componentAmountChanged(rowID: rowID, amount: $0)) },
+                get: {
+                    let raw = store.components.first(where: { $0.id == rowID })?.amount ?? ""
+                    return FocusAwareAmountText.display(
+                        raw,
+                        isFocused: focusedField == .componentAmount(rowID),
+                    )
+                },
+                set: {
+                    if FocusAwareAmountText.shouldStore(
+                        incoming: $0,
+                        current: store.components.first(where: { $0.id == rowID })?.amount ?? "",
+                        isFocused: focusedField == .componentAmount(rowID),
+                    ) {
+                        store.send(.componentAmountChanged(rowID: rowID, amount: $0))
+                    }
+                },
             )
         }
 

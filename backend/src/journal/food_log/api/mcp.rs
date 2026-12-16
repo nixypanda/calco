@@ -1,12 +1,12 @@
 use std::borrow::Cow;
 
+use crate::shared::amount::Amount;
 use axum::extract::FromRef;
 use chrono::NaiveDate;
 use rmcp::{
     Json, RoleServer, handler::server::wrapper::Parameters, model::CallToolResult,
     service::RequestContext, tool, tool_router,
 };
-use rust_decimal::Decimal;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -74,7 +74,7 @@ pub enum LogItemParam {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct LogQuantityParam {
     /// Positive decimal amount.
-    pub amount: Decimal,
+    pub amount: Amount,
     /// Unit code accepted by the logged item, for example `g`, `kg`, or a configured serving unit.
     pub unit: String,
 }
@@ -146,7 +146,7 @@ pub struct NutrientSnapshotParam {
     /// Nutrient code, for example `ENERGY_KCAL`.
     pub code: String,
     /// Nutrient amount for the logged quantity.
-    pub amount: Decimal,
+    pub amount: Amount,
     /// Nutrient unit code, for example `kcal` or `g`.
     pub unit: String,
 }

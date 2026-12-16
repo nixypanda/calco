@@ -362,7 +362,16 @@ fn food_log_create_fingerprint(input: &LogFoodInput) -> String {
         FoodLogItemRef::Product(id) => ("product", id.0),
         FoodLogItemRef::Meal(id) => ("meal", id.0),
     };
-    let quantity_amount = input.quantity.amount().normalize().to_string();
+    // Full-precision shortest round-trip spelling, NOT the 6dp wire
+    // canonical form: distinct stored quantities must fingerprint
+    // distinctly (0.0000003 vs 0.0000004 are different requests), while
+    // representation variants of one value (100, 100.0, 1e2) coincide.
+    // For ordinary ≤17-significant-digit decimal inputs this reproduces
+    // the pre-switch decimal normalize() string, so retries of
+    // already-stored requests keep replaying across the deploy; inputs
+    // with more significant digits than an f64 can round-trip may
+    // fingerprint differently and surface as an idempotency conflict.
+    let quantity_amount = input.quantity.amount().to_shortest_string();
     let canonical = CanonicalFoodLogCreateRequest {
         log_date: input.log_date,
         meal_slot: input.meal_slot.map(|slot| slot.as_str()),
@@ -423,8 +432,8 @@ mod tests {
         FoodLogItemRef, FoodLogItemSnapshot, FoodLogNutrientSnapshot, JournalError, MealSlot,
     };
     use crate::journal::meal::domain::MealId;
+    use crate::shared::amount::Amount;
     use rstest::rstest;
-    use rust_decimal::Decimal;
     use uuid::Uuid;
 
     #[tokio::test]
@@ -432,7 +441,7 @@ mod tests {
         let services = make_services(None);
         let snapshot = |code: &str, amount: i64, unit: &str| FoodLogNutrientSnapshot {
             nutrient_code: NutrientCode(code.into()),
-            amount: Decimal::from(amount),
+            amount: Amount::from(amount),
             unit: UnitCode(unit.into()),
         };
 
@@ -445,7 +454,7 @@ mod tests {
                     device_timezone: None,
                     name: "Mystery food".into(),
                     brand: None,
-                    quantity: Quantity::new(Decimal::ONE, UnitCode("serving".into())).unwrap(),
+                    quantity: Quantity::new(Amount::ONE, UnitCode("serving".into())).unwrap(),
                     nutrients: vec![
                         snapshot("ENERGY_KCAL", 100, "kcal"),
                         snapshot("PROTEIN_G", 1, "g"),
@@ -466,6 +475,83 @@ mod tests {
             Ok(_) => panic!("unknown nutrient must be rejected"),
             Err(other) => panic!("unexpected error: {other}"),
         }
+    }
+
+    fn fingerprint_input(amount: Amount) -> LogFoodInput {
+        LogFoodInput {
+            log_date: sample_log_date(),
+            meal_slot: Some(MealSlot::Lunch),
+            device_timezone: None,
+            item: FoodLogItemRef::Product(ProductId(Uuid::nil())),
+            quantity: Quantity::new(amount, UnitCode("g".to_string())).unwrap(),
+            notes: None,
+        }
+    }
+
+    #[test]
+    fn fingerprint_uses_shortest_amount_string() {
+        // Representation variants of one stored value share a fingerprint,
+        // so a retried create with "100.0" or 1e2 replays the log created
+        // with "100".
+        let whole: Amount = "100".parse().unwrap();
+        for variant in ["100.0", "1e2", "100.00"] {
+            let parsed: Amount = variant.parse().unwrap();
+            assert_eq!(
+                food_log_create_fingerprint(&fingerprint_input(whole)),
+                food_log_create_fingerprint(&fingerprint_input(parsed)),
+                "{variant} must replay"
+            );
+        }
+        // Distinct stored values conflict, including computed f64
+        // artifacts: 0.1 + 0.2 is a different f64 than literal 0.3 and
+        // must not silently replay as the same request.
+        let computed = Amount::new(0.1).unwrap() + Amount::new(0.2).unwrap();
+        let intentional: Amount = "0.3".parse().unwrap();
+        assert_ne!(
+            food_log_create_fingerprint(&fingerprint_input(computed)),
+            food_log_create_fingerprint(&fingerprint_input(intentional))
+        );
+        let other: Amount = "101".parse().unwrap();
+        assert_ne!(
+            food_log_create_fingerprint(&fingerprint_input(whole)),
+            food_log_create_fingerprint(&fingerprint_input(other))
+        );
+    }
+
+    #[test]
+    fn fingerprint_distinguishes_beyond_six_places() {
+        // Full precision: quantities differing only beyond 6dp are
+        // different requests and must conflict, not replay. (The earlier
+        // canonical-6dp fingerprint wrongly collapsed these.)
+        for (a, b) in [
+            ("0.3333333", "0.3333339"),
+            ("0.0000003", "0.0000004"),
+            ("1.23456789", "1.234568"),
+            ("1.23456789", "1.2345674"),
+        ] {
+            let left: Amount = a.parse().unwrap();
+            let right: Amount = b.parse().unwrap();
+            assert_ne!(
+                food_log_create_fingerprint(&fingerprint_input(left)),
+                food_log_create_fingerprint(&fingerprint_input(right)),
+                "{a} vs {b} must conflict"
+            );
+        }
+        // Rollout compatibility: for plain decimal inputs with at most
+        // ~17 significant digits, the shortest spelling reproduces the
+        // pre-switch decimal normalize() string (e.g. "28.349523125"),
+        // so retries of already-stored requests keep replaying. Inputs
+        // with more significant digits than an f64 round-trips may
+        // fingerprint differently across the deploy and surface as a
+        // conflict; that residual class is documented here rather than
+        // hidden behind a lossy canonicalization.
+        let spelled: Amount = "28.349523125".parse().unwrap();
+        assert_eq!(spelled.to_shortest_string(), "28.349523125");
+        let via_scaled = Amount::from_scaled(28_349_523_125, 9);
+        assert_eq!(
+            food_log_create_fingerprint(&fingerprint_input(spelled)),
+            food_log_create_fingerprint(&fingerprint_input(via_scaled))
+        );
     }
 
     #[derive(Clone, Copy, Debug)]
@@ -498,7 +584,7 @@ mod tests {
                     device_timezone: None,
                     meal_slot: Some(MealSlot::Lunch),
                     item,
-                    quantity: Quantity::new(Decimal::new(100, 0), UnitCode("g".to_string()))
+                    quantity: Quantity::new(Amount::from_scaled(100, 0), UnitCode("g".to_string()))
                         .unwrap(),
                     notes: None,
                 },
@@ -525,7 +611,7 @@ mod tests {
                     device_timezone: None,
                     meal_slot: Some(MealSlot::Breakfast),
                     item: FoodLogItemRef::Product(ProductId(Uuid::nil())),
-                    quantity: Quantity::new(Decimal::new(100, 0), UnitCode("g".to_string()))
+                    quantity: Quantity::new(Amount::from_scaled(100, 0), UnitCode("g".to_string()))
                         .unwrap(),
                     notes: None,
                 },
@@ -553,7 +639,7 @@ mod tests {
                     device_timezone: Some("Asia/Kolkata".to_string()),
                     meal_slot: Some(MealSlot::Lunch),
                     item: FoodLogItemRef::Product(ProductId(Uuid::nil())),
-                    quantity: Quantity::new(Decimal::new(100, 0), UnitCode("g".to_string()))
+                    quantity: Quantity::new(Amount::from_scaled(100, 0), UnitCode("g".to_string()))
                         .unwrap(),
                     notes: Some("clear me".to_string()),
                 },
@@ -616,7 +702,7 @@ mod tests {
                     device_timezone: None,
                     meal_slot: None,
                     item: FoodLogItemRef::Product(ProductId(Uuid::nil())),
-                    quantity: Quantity::new(Decimal::from(amount), UnitCode(unit.to_string()))
+                    quantity: Quantity::new(Amount::from(amount), UnitCode(unit.to_string()))
                         .unwrap(),
                     notes: None,
                 },
@@ -630,7 +716,7 @@ mod tests {
                 assert_eq!(log.nutrient_snapshots()[0].nutrient_code.0, "ENERGY_KCAL");
                 assert_eq!(
                     log.nutrient_snapshots()[0].amount,
-                    Decimal::from(expected_energy)
+                    Amount::from(expected_energy)
                 );
             }
             ExpectedLogOutcome::Validation => {
@@ -655,7 +741,7 @@ mod tests {
                     device_timezone: None,
                     meal_slot: Some(MealSlot::Dinner),
                     item: FoodLogItemRef::Meal(MealId(Uuid::nil())),
-                    quantity: Quantity::new(Decimal::new(100, 0), UnitCode("g".to_string()))
+                    quantity: Quantity::new(Amount::from_scaled(100, 0), UnitCode("g".to_string()))
                         .unwrap(),
                     notes: None,
                 },
@@ -673,7 +759,8 @@ mod tests {
                     meal_slot: None,
                     item: None,
                     quantity: Some(
-                        Quantity::new(Decimal::new(200, 0), UnitCode("g".to_string())).unwrap(),
+                        Quantity::new(Amount::from_scaled(200, 0), UnitCode("g".to_string()))
+                            .unwrap(),
                     ),
                     notes: None,
                 },
@@ -682,7 +769,10 @@ mod tests {
             .unwrap();
 
         assert!(matches!(updated.item(), FoodLogItemSnapshot::Meal { .. }));
-        assert_eq!(updated.quantity_amount(), Decimal::new(200, 0));
-        assert_eq!(updated.nutrient_snapshots()[0].amount, Decimal::new(200, 0));
+        assert_eq!(updated.quantity_amount(), Amount::from_scaled(200, 0));
+        assert_eq!(
+            updated.nutrient_snapshots()[0].amount,
+            Amount::from_scaled(200, 0)
+        );
     }
 }

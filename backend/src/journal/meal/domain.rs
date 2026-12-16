@@ -1,6 +1,6 @@
+use crate::shared::amount::Amount;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use crate::catalog::domain::calculation::{CalculatedNutrition, NutrientAmount, Quantity};
@@ -61,7 +61,7 @@ pub enum MealComponentItem {
 pub struct MealComponent {
     pub id: Uuid,
     pub item: MealComponentItem,
-    pub quantity_amount: Decimal,
+    pub quantity_amount: Amount,
     pub quantity_unit: UnitCode,
 }
 
@@ -83,7 +83,7 @@ pub struct Meal {
     pub user_id: Uuid,
     pub name: MealName,
     pub notes: Option<MealNotes>,
-    pub total_quantity_amount: Option<Decimal>,
+    pub total_quantity_amount: Option<Amount>,
     pub total_quantity_unit: Option<UnitCode>,
     pub components: Vec<MealComponent>,
     pub created_at: DateTime<Utc>,
@@ -95,7 +95,7 @@ impl Meal {
         user_id: Uuid,
         name: String,
         notes: Option<String>,
-        total_quantity_amount: Option<Decimal>,
+        total_quantity_amount: Option<Amount>,
         total_quantity_unit: Option<UnitCode>,
         components: Vec<MealComponent>,
         now: DateTime<Utc>,
@@ -120,7 +120,7 @@ impl Meal {
         &self,
         name: Option<String>,
         notes: Option<Option<String>>,
-        total_quantity_amount: Option<Option<Decimal>>,
+        total_quantity_amount: Option<Option<Amount>>,
         total_quantity_unit: Option<Option<UnitCode>>,
         components: Option<Vec<MealComponent>>,
         now: DateTime<Utc>,
@@ -159,7 +159,7 @@ impl Meal {
         &self,
         quantity: &Quantity,
         unit_converter: &UnitConverter,
-    ) -> Result<Decimal, String> {
+    ) -> Result<Amount, String> {
         let amount = quantity.amount();
         let unit = quantity.unit();
         if let Some(grams) = unit_converter.mass_to_grams(amount, unit) {
@@ -167,7 +167,7 @@ impl Meal {
         }
         match (&self.total_quantity_amount, &self.total_quantity_unit) {
             (Some(total_amount), Some(total_unit))
-                if total_unit.0 == unit.0 && *total_amount > Decimal::ZERO =>
+                if total_unit.0 == unit.0 && *total_amount > Amount::ZERO =>
             {
                 Ok(amount / *total_amount * self.declared_grams(unit_converter)?)
             }
@@ -178,9 +178,9 @@ impl Meal {
         }
     }
 
-    fn declared_grams(&self, unit_converter: &UnitConverter) -> Result<Decimal, String> {
+    fn declared_grams(&self, unit_converter: &UnitConverter) -> Result<Amount, String> {
         match (&self.total_quantity_amount, &self.total_quantity_unit) {
-            (Some(amount), Some(unit)) if *amount > Decimal::ZERO => {
+            (Some(amount), Some(unit)) if *amount > Amount::ZERO => {
                 unit_converter.mass_to_grams(*amount, unit).ok_or_else(|| {
                     "meal total quantity must be defined in a mass unit for non-mass logging".into()
                 })
@@ -199,8 +199,8 @@ impl Meal {
     ) -> Result<CalculatedNutrition, String> {
         let scale_grams = self.quantity_to_grams(scale_quantity, unit_converter)?;
 
-        let mut total_nutrients: Vec<(NutrientCode, Decimal, UnitCode)> = Vec::new();
-        let mut total_component_grams = Decimal::ZERO;
+        let mut total_nutrients: Vec<(NutrientCode, Amount, UnitCode)> = Vec::new();
+        let mut total_component_grams = Amount::ZERO;
 
         for component in &self.components {
             match &component.item {
@@ -220,7 +220,7 @@ impl Meal {
                         product.quantity_to_grams(&component_qty, unit_converter)?;
                     total_component_grams += component_grams;
 
-                    let contribution_ratio = component_grams / Decimal::new(100, 0);
+                    let contribution_ratio = component_grams / Amount::from_scaled(100, 0);
                     for pn in &product.nutrients {
                         let contributed_amount = pn.amount_per_100g.value() * contribution_ratio;
                         match total_nutrients
@@ -239,7 +239,7 @@ impl Meal {
             }
         }
 
-        if total_component_grams <= Decimal::ZERO {
+        if total_component_grams <= Amount::ZERO {
             return Err("meal total quantity must be positive".into());
         }
 
@@ -305,11 +305,11 @@ mod tests {
     fn sample_component() -> MealComponent {
         MealComponent::new(
             MealComponentItem::Product(ProductId(Uuid::nil())),
-            Quantity::new(Decimal::ONE, UnitCode("g".into())).unwrap(),
+            Quantity::new(Amount::ONE, UnitCode("g".into())).unwrap(),
         )
     }
 
-    fn make_meal(total_amount: Option<Decimal>, total_unit: Option<UnitCode>) -> Meal {
+    fn make_meal(total_amount: Option<Amount>, total_unit: Option<UnitCode>) -> Meal {
         Meal::create(
             Uuid::nil(),
             "Meal".into(),
@@ -324,8 +324,8 @@ mod tests {
 
     fn mass_converter() -> UnitConverter {
         UnitConverter::from_entries([
-            ("g".to_string(), Decimal::ONE),
-            ("kg".to_string(), Decimal::new(1000, 0)),
+            ("g".to_string(), Amount::ONE),
+            ("kg".to_string(), Amount::from_scaled(1000, 0)),
         ])
     }
 
@@ -340,8 +340,8 @@ mod tests {
             amount in 1i64..=1_000_000i64,
             total_amount in 1i64..=1_000_000i64,
         ) {
-            let amount = Decimal::new(amount, 0);
-            let total_amount = Decimal::new(total_amount, 0);
+            let amount = Amount::from_scaled(amount, 0);
+            let total_amount = Amount::from_scaled(total_amount, 0);
             let meal = make_meal(Some(total_amount), Some(UnitCode("serving".into())));
             let uc = mass_converter();
             let quantity = Quantity::new(amount, UnitCode("serving".into())).unwrap();
@@ -359,11 +359,11 @@ mod tests {
             let meal = make_meal(None, None);
             prop_assert!(meal.declared_grams(&uc).is_err());
 
-            let meal = make_meal(Some(Decimal::ZERO), Some(UnitCode("g".into())));
+            let meal = make_meal(Some(Amount::ZERO), Some(UnitCode("g".into())));
             prop_assert!(meal.declared_grams(&uc).is_err());
 
             let meal = make_meal(
-                Some(Decimal::new(total_amount.max(1), 0)),
+                Some(Amount::from_scaled(total_amount.max(1), 0)),
                 Some(UnitCode("serving".into())),
             );
             prop_assert!(meal.declared_grams(&uc).is_err());

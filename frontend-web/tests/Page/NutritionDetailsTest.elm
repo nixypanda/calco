@@ -2,12 +2,18 @@ module Page.NutritionDetailsTest exposing (tests)
 
 import Api.Client as Client
 import Data.NutritionDetails as Details
+import Element
 import Expect
 import Lib.Date as LocalDate exposing (LocalDate)
 import Page.NutritionDetails as N
 import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
+import Translations.Util exposing (Language(..))
+import Ui.Env exposing (Env, Viewport(..))
+import Ui.Theme as Theme
 
 
 tests : Test
@@ -31,6 +37,43 @@ tests =
                             , finalOut = outMsg
                             }
                                 |> Expect.equal { date = "2026-08-18", finalOut = N.NoOp }
+                        )
+        , test "amounts display at 2dp in the rendered report" <|
+            \_ ->
+                Story.start (N.init { date = today, today = today })
+                    |> step (N.NutritionDetailsLoaded today (Ok preciseReport))
+                    |> finish
+                        (\( model, _ ) ->
+                            let
+                                html : Query.Single N.Msg
+                                html =
+                                    N.view env model
+                                        |> Element.layout []
+                                        |> Query.fromHtml
+                            in
+                            Expect.all
+                                [ \_ ->
+                                    html
+                                        |> Query.has
+                                            [ Selector.exactText "18.12 / 30 g" ]
+                                , \_ ->
+                                    html
+                                        |> Query.has
+                                            [ Selector.exactText "2900.57 / 2300 mg" ]
+                                , \_ ->
+                                    html
+                                        |> Query.hasNot
+                                            [ Selector.exactText "18.1 / 30 g" ]
+                                , \_ ->
+                                    html
+                                        |> Query.hasNot
+                                            [ Selector.exactText "18.123456 / 30 g" ]
+                                , \_ ->
+                                    html
+                                        |> Query.hasNot
+                                            [ Selector.exactText "2900.6 / 2300 mg" ]
+                                ]
+                                ()
                         )
         , test "a failed load recovers and a 401 expires" <|
             \_ ->
@@ -86,6 +129,39 @@ dateOf model =
 
 
 -- FIXTURES (copied)
+
+
+env : Env
+env =
+    { theme = Theme.light
+    , device = { class = Element.Desktop, orientation = Element.Landscape }
+    , viewport = RegularViewport
+    , language = EN_US
+    }
+
+
+preciseReport : Details.NutritionDetails
+preciseReport =
+    { reportToday
+        | nutrients =
+            [ nutrient "FIBER_G"
+                "Fiber"
+                Details.Carbohydrates
+                (Just 18.123456)
+                "g"
+                (Just 30)
+                Details.Adequacy
+                Details.BelowReference
+            , nutrient "SODIUM_MG"
+                "Sodium"
+                Details.Limits
+                (Just 2900.5678)
+                "mg"
+                (Just 2300)
+                Details.Maximum
+                Details.OverLimit
+            ]
+    }
 
 
 today : LocalDate
