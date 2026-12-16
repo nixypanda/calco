@@ -5,7 +5,7 @@ pub mod units;
 use crate::shared::amount::Amount;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::str::FromStr;
 use uuid::Uuid;
 
@@ -362,7 +362,7 @@ impl ProductName {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Brand(pub String);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Category(pub String);
 
 impl Category {
@@ -375,20 +375,19 @@ impl Category {
         }
     }
 
+    /// Canonical category form: trimmed, lowercased, blanks dropped, deduped,
+    /// and sorted. This matches the order returned by storage reads.
     pub fn normalize_list<I, S>(values: I) -> Vec<Category>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        let mut out: Vec<Category> = Vec::new();
-        for value in values {
-            if let Some(category) = Category::new(value.as_ref())
-                && !out.contains(&category)
-            {
-                out.push(category);
-            }
-        }
-        out
+        values
+            .into_iter()
+            .filter_map(|value| Category::new(value.as_ref()))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
     }
 }
 
@@ -1493,8 +1492,9 @@ mod tests {
         #![proptest_config(ProptestConfig::with_cases(128))]
 
         // Property: Category normalization trims, lowercases, removes blanks and duplicates,
-        // preserves first-seen order, and is unchanged when repeated.
-        // Why: Case and spacing variations must not fragment category filters or reorder them.
+        // sorts into canonical order, and is unchanged when repeated.
+        // Why: Case and spacing variations must not fragment category filters, and responses
+        // must match the sorted order returned by storage reads.
         #[test]
         fn category_normalize_list_is_idempotent_and_normalized(
             generated_values in proptest::collection::vec(bounded_arbitrary_string(), 0..=12),
@@ -1513,15 +1513,13 @@ mod tests {
 
             prop_assert_eq!(&renormalized, &normalized);
 
-            let mut distinct_nonblank_inputs: Vec<String> = Vec::new();
-            for value in &values {
-                let normalized_input = value.trim().to_lowercase();
-                if !normalized_input.is_empty()
-                    && !distinct_nonblank_inputs.contains(&normalized_input)
-                {
-                    distinct_nonblank_inputs.push(normalized_input);
-                }
-            }
+            let mut distinct_nonblank_inputs: Vec<String> = values
+                .iter()
+                .map(|value| value.trim().to_lowercase())
+                .filter(|value| !value.is_empty())
+                .collect();
+            distinct_nonblank_inputs.sort();
+            distinct_nonblank_inputs.dedup();
 
             let actual: Vec<String> = normalized
                 .iter()

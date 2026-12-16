@@ -225,8 +225,9 @@ impl PgProductRepo {
     }
 
     /// Batch-load child-table categories for a set of products in batches
-    /// of `PRODUCT_LOAD_BATCH_SIZE`, grouped by product. Rows arrive ordered
-    /// by (product_id, category), so each group is sorted.
+    /// of `PRODUCT_LOAD_BATCH_SIZE`, grouped by product. Each group is
+    /// deduped and sorted in Rust byte order by `stored_categories_to_domain`;
+    /// SQL order is not relied on for ordering.
     async fn load_categories(
         &self,
         product_ids: &[Uuid],
@@ -247,7 +248,8 @@ impl PgProductRepo {
             .await?;
             rows.extend(chunk_rows);
         }
-        // Each product's rows come from exactly one chunk, so its `category ASC` order holds.
+        // Grouping is independent of SQL row order; `stored_categories_to_domain`
+        // sorts each product's categories in Rust byte order.
         let mut grouped: HashMap<Uuid, Vec<String>> = HashMap::new();
         for row in rows {
             grouped

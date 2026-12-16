@@ -258,9 +258,13 @@ impl ImportRepo for PgImportRepo {
                 let products = parent_rows
                     .into_iter()
                     .map(|row| {
-                        let categories = categories_by_food
+                        // Sort in Rust byte order rather than relying on the
+                        // database collation from the staging query's ORDER BY.
+                        let mut categories = categories_by_food
                             .remove(&(row.source.clone(), row.source_id.clone()))
                             .unwrap_or_default();
+                        categories.sort_unstable();
+                        categories.dedup();
                         StagedImportProduct {
                             source: row.source,
                             source_id: row.source_id,

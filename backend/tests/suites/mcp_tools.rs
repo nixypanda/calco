@@ -39,6 +39,14 @@ fn custom_food_args(name: &str, energy: i64) -> Value {
     json!({
         "name": name,
         "brand": "MCP Brand",
+        "categories": [
+            "  Snacks ",
+            "dairy",
+            "DAIRY",
+            "beta",
+            "whole-grain",
+            "whole milks"
+        ],
         "default_quantity": 1,
         "default_unit": "serving",
         "nutrients": [
@@ -426,7 +434,12 @@ async fn custom_food_tools_roundtrip_and_are_creator_only(pool: DbPool) {
     )
     .await;
     let food_id = id_of(&created);
+    assert_eq!(
+        created["categories"],
+        json!(["beta", "dairy", "snacks", "whole milks", "whole-grain"])
+    );
     let rest: Value = get_json(&router, &format!("/api/foods/{food_id}"), &user).await;
+    assert_eq!(rest["categories"], created["categories"]);
     // Product inserts take their timestamps from the database clock, so only
     // the update response is expected to echo the stored timestamps.
     let without_timestamps = |value: &Value| {

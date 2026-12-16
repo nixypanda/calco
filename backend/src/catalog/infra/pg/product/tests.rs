@@ -264,7 +264,7 @@ async fn serving_loads_return_position_order_without_normalizing(pool: DbPool) {
         "list_custom_foods must return servings in position order without normalization"
     );
 
-    // Categories attach sorted from the child table on both read paths.
+    // Categories attach sorted in Rust byte order on both read paths.
     let sorted_categories = vec![
         Category("alpha-serving".into()),
         Category("zeta-serving".into()),
@@ -335,7 +335,7 @@ async fn history_candidates_use_latest_same_day_creation_time(pool: DbPool) {
             Category("aaa-history".into()),
             Category("history-recency".into())
         ],
-        "history candidate categories must attach sorted from the child table"
+        "history candidate categories must attach sorted in Rust byte order"
     );
     let recency = candidates[0].recency();
     assert_eq!(recency.last_log_date(), log_date);
@@ -625,7 +625,7 @@ async fn create_persists_supplied_timestamps_exactly(pool: DbPool) {
             Category("alpha-sentinel".into()),
             Category("zeta-sentinel".into())
         ],
-        "create must persist categories in the child table (read back sorted)"
+        "create must persist categories in the child table (read back sorted in Rust byte order)"
     );
 
     // Child rows carry the sorted category set.
@@ -1100,7 +1100,7 @@ async fn update_persists_supplied_updated_at_and_preserves_created_at(pool: DbPo
     assert_eq!(
         found.categories,
         vec![Category("alpha-cat".into()), Category("updated-cat".into())],
-        "update must replace child category rows (read back sorted)"
+        "update must replace child category rows (read back sorted in Rust byte order)"
     );
 
     // Child rows carry exactly the new sorted set; the previously stored

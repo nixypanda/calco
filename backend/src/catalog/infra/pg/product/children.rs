@@ -13,8 +13,9 @@ use super::statements::{
 };
 
 /// Canonical write form for a product's categories: normalized
-/// (trimmed/lowercased, blanks dropped), deduped and sorted. Child rows
-/// always carry exactly this set, matching reads ordered by category.
+/// (trimmed/lowercased, blanks dropped), deduped and sorted in Rust byte
+/// order. Child rows carry exactly this set; reads re-sort in Rust so
+/// ordering never depends on the database collation.
 pub(super) fn normalized_sorted_categories(categories: &[Category]) -> Vec<String> {
     let mut set = BTreeSet::new();
     for category in categories {

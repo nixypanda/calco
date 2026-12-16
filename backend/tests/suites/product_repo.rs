@@ -686,7 +686,7 @@ async fn find_search_summaries_returns_requested_set_with_summary_children(pool:
     assert_eq!(
         category_strings(first_product),
         vec!["alpha-summary", "mid-summary", "zeta-summary"],
-        "summary categories must attach sorted from the child table"
+        "summary categories must attach sorted in Rust byte order"
     );
 
     let second_product = products

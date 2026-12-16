@@ -137,20 +137,7 @@ pub(super) fn history_search_candidate_from_row(
         barcode,
     })?;
     let product_id = fields.id().0;
-    let categories: Vec<Category> = stored_categories
-        .into_iter()
-        .filter_map(|value| match Category::new(&value) {
-            Some(category) => Some(category),
-            None => {
-                tracing::warn!(
-                    product_id = %product_id,
-                    category = %value,
-                    "skipping blank stored category on history candidate"
-                );
-                None
-            }
-        })
-        .collect();
+    let categories = stored_categories_to_domain(product_id, stored_categories);
 
     Some(HistorySearchCandidate::new(
         fields,
@@ -163,9 +150,10 @@ pub(super) fn history_search_candidate_from_row(
 ///
 /// Exact stored values are preserved (only blank-after-trim entries are
 /// skipped with a warning), matching the pre-switch product-row decode.
-/// Callers load rows ordered by category, so the result is sorted.
+/// The result is deduped and sorted in Rust byte order here, so callers'
+/// `ORDER BY category` (database collation) is not relied on for order.
 pub(super) fn stored_categories_to_domain(product_id: Uuid, stored: Vec<String>) -> Vec<Category> {
-    stored
+    let mut categories: Vec<Category> = stored
         .into_iter()
         .filter_map(|value| {
             if value.trim().is_empty() {
@@ -178,7 +166,10 @@ pub(super) fn stored_categories_to_domain(product_id: Uuid, stored: Vec<String>)
                 Some(Category(value))
             }
         })
-        .collect()
+        .collect();
+    categories.sort_unstable();
+    categories.dedup();
+    categories
 }
 
 pub(super) fn product_row_to_product(
@@ -240,4 +231,36 @@ pub(super) fn product_row_to_product(
         created_at: row.created_at.into(),
         updated_at: row.updated_at.into(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stored_categories_to_domain_sorts_byte_order_and_skips_blanks() {
+        let categories = stored_categories_to_domain(
+            Uuid::nil(),
+            vec![
+                "whole-grain".into(),
+                "whole milks".into(),
+                "  ".into(),
+                "beta".into(),
+            ],
+        );
+
+        assert_eq!(
+            categories,
+            vec![
+                Category("beta".into()),
+                Category("whole milks".into()),
+                Category("whole-grain".into()),
+            ]
+        );
+
+        assert_eq!(
+            stored_categories_to_domain(Uuid::nil(), vec!["beta".into(), "beta".into()]),
+            vec![Category("beta".into())]
+        );
+    }
 }

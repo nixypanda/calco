@@ -551,9 +551,11 @@ pub(super) fn product_soft_delete_statement(id: Uuid, deleted_at: DbTimestamp) -
         .to_owned()
 }
 
-/// Batch-load child-table categories for a set of products, ordered so
-/// each product's categories arrive sorted. Callers short-circuit an
-/// empty slice to an empty map instead of issuing a query.
+/// Batch-load child-table categories for a set of products. The SQL
+/// `ORDER BY` keeps row arrival deterministic, but callers must sort in
+/// Rust byte order (via `stored_categories_to_domain`) rather than rely
+/// on database collation. Callers short-circuit an empty slice to an
+/// empty map instead of issuing a query.
 pub(super) fn product_categories_load_by_product_ids_statement(
     product_ids: &[Uuid],
 ) -> SelectStatement {
