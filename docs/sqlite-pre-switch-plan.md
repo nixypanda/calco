@@ -240,20 +240,26 @@ CREATE TABLE diary_preference_meal_slots (
 
 ### Checklist
 
-- [ ] Migration 1: create tables, backfill, keep old columns.
-- [ ] Switch reads and writes to the child tables (catalog, import staging,
+- [x] Migration 1: create tables, backfill, keep old columns.
+- [x] Switch reads and writes to the child tables (catalog, import staging,
       diary prefs). Stop writing the array columns, or dual-write until
       migration 2 if you want a no-downtime rollback.
-- [ ] Rework the upsert category sync, keeping `created/updated` counts
+- [x] Rework the upsert category sync, keeping `created/updated` counts
       identical (`tests/suites/product_repo.rs`, `import_lifecycle.rs`).
-- [ ] Update `harness.py:399` (`array_to_string(categories, ',')`) to a
+- [x] Update `harness.py:399` (`array_to_string(categories, ',')`) to a
       `string_agg` over the child table, and any other importer SQL.
-- [ ] Verify on the restored dump: per-product category sets equal before and
+- [x] Verify on the restored dump: per-product category sets equal before and
       after, meal-slot sets equal, and search results (include/exclude/
       suggestions) identical for a fixed query list.
-- [ ] Backup → deploy → verify.
-- [ ] Migration 2 (later): drop `categories`, `enabled_meal_slots`, the GIN
+- [x] Backup → deploy → verify.
+- [x] Migration 2 (later): drop `categories`, `enabled_meal_slots`, the GIN
       index, and the now-unused `pg_trgm` indexes and extension.
+
+Step B landed as `backend/migrations/20261216000000_array_child_tables.sql`
+(Migration 1) and
+`backend/migrations/20261217000000_drop_legacy_array_columns.sql` (Migration
+2); `pg_trgm` and the trigram indexes were deliberately kept — see
+`docs/sqlite-switch-blockers.md`.
 
 ---
 

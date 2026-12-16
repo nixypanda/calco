@@ -1,9 +1,10 @@
 # SQLite Migration, Part 2: The Switch
 
 **Status:** Agreed (to execute after Part 1 is deployed and verified)
-**Prerequisite:** `docs/sqlite-pre-switch-plan.md` (Part 1) complete: `Amount(f64)`
-/ `double precision`, category and meal-slot child tables, no SQL clocks, no
-DB-generated ids, `DbTimestamp`, engine aliases in `src/db.rs`.
+**Prerequisite:** `docs/sqlite-pre-switch-plan.md` (Part 1) complete and the
+Postgres-first items in `docs/sqlite-switch-blockers.md` DONE (Migration 2
+dropped the legacy array columns, `pg_trgm` kept, `eq_any` replaced by
+`is_in`, portable CTE upsert, `db::begin_write` seam, JSON decision).
 **Goal:** run CalCo on SQLite everywhere (dev, tests, importers, production)
 with no Docker and no external database service, preserving all production
 data and the public API.
@@ -107,10 +108,17 @@ CREATE TABLE products (
 - **Rust:** a `DbTimestamp` newtype (or sqlx `Encode`/`Decode` impl) using
   `dt.timestamp_micros()` / `DateTime::from_timestamp_micros()`. sqlx-sqlite's
   default `DateTime` encoding is TEXT, so this custom impl is required.
+- **sea-query glue:** switching only the sqlx impls is not enough. The
+  sea-query glue in `backend/src/db.rs` (`From<DbTimestamp> for Value`,
+  `Nullable`, `ValueType`) currently maps to `Value::ChronoDateTimeUtc`, which
+  `sea-query-sqlx` binds through sqlx-sqlite's TEXT datetime encoding and
+  fails against `STRICT` INTEGER columns. Under `engine-sqlite` it must yield
+  `i64` microseconds (`Value::BigInt`) and decode matching integers; update
+  the `db.rs` sea-query tests for the engine-specific value variant.
 - **Schema:** `created_at INTEGER NOT NULL CHECK (created_at > 0)` in STRICT
   tables. No SQL-side clocks: no `DEFAULT`, no `unixepoch()` in queries. The
   app always binds `Utc::now()` (Part 1, C1). `DbTimestamp` already exists
-  (Part 1, C3); only its sqlx impl changes here.
+  (Part 1, C3); only its sqlx impls and the sea-query glue change here.
 - **Local time stays out of these columns.** "Today" for goals is computed in
   Rust (`journal/goals/app.rs`, `chrono_tz`). `log_date` (the user's calendar
   day) and `device_timezone` stay TEXT.
@@ -137,9 +145,16 @@ The canonical string format applies only on the wire.
 
 ### `jsonb` (5 `raw_payload` columns): `TEXT` via `sqlx::types::Json<T>`
 
-`CHECK (json_valid(raw_payload))`. Unlike `jsonb`, TEXT preserves key order
-and whitespace as written, so never compare payloads as strings. Only
-staging/import errors use these, so the risk is low.
+`CHECK (json_valid(raw_payload))`. `serde_json`'s `preserve_order` feature is
+off in the dependency tree, so app writes are already canonical (sorted keys,
+compact), and duplicate-error suppression in
+`backend/src/import/infra/pg.rs:417-431` is consistent among rows the app
+writes. The only risk is an import in flight across the cutover: its earlier
+rows come from Postgres `jsonb::text` (key order and whitespace preserved).
+Mitigation: the migrator re-serialises every `raw_payload` through
+`serde_json::Value` (and the runbook requires no running imports at cutover).
+Keep a regression test covering duplicate import errors with differently
+formatted but equivalent JSON payloads on SQLite.
 
 ### Integers, enums and text
 
@@ -160,15 +175,29 @@ staging/import errors use these, so the risk is low.
   `ON DELETE CASCADE / SET NULL` behave the same.
 - Partial unique indexes (`identities_single_admin_idx`, food-log idempotency)
   are supported as-is.
-- `SELECT … FOR UPDATE` (`import/infra/pg.rs:297,317`) and `LOCK TABLE` have
-  no SQLite equivalent. Use `BEGIN IMMEDIATE` (take the write lock up front).
-  See section 3.
+- Transactions: every write transaction already starts via `db::begin_write`
+  (`backend/src/db.rs`). Part 2 flips it to
+  `pool.begin_with("BEGIN IMMEDIATE")` so the write lock is taken up front (a
+  deferred transaction that reads then writes can fail with `SQLITE_BUSY` in
+  WAL mode even with `busy_timeout`). `db::begin_read_snapshot`
+  (`backend/src/db.rs`) needs a SQLite equivalent: a plain deferred `BEGIN`,
+  which gives snapshot isolation in WAL; drop the Postgres `SET TRANSACTION
+  ISOLATION LEVEL REPEATABLE READ, READ ONLY`. Drop `LOCK TABLE`
+  (`catalog/infra/pg/product/mod.rs`) and `SELECT ... FOR UPDATE`
+  (`import/infra/pg.rs:383,403`) rather than converting them, since
+  `BEGIN IMMEDIATE` already serialises writers. That is the chosen concurrency
+  model, not a dedicated writer connection. See section 3.
+- `PRAGMA foreign_keys = OFF` must be set on a dedicated connection before
+  `BEGIN` for the migrator load; setting it inside a transaction is a no-op.
 - `NOT VALID` / `VALIDATE CONSTRAINT` are irrelevant: the SQLite schema is
   written fresh with all constraints.
 
 ---
 
 ## 2. Schema
+
+Array columns, `eq_any` and the portable CTE upsert are already done on
+Postgres; see `docs/sqlite-switch-blockers.md`.
 
 - [ ] Move existing migrations to `backend/migrations/postgres/` (content
       unchanged, so sqlx checksums stay valid) and update Nix packaging
@@ -184,14 +213,26 @@ staging/import errors use these, so the risk is low.
     functions: `char_length` → `length`, `btrim` → `trim`,
     `cardinality`/`<@` gone with the Part 1 child tables. Partial unique
     indexes (`identities_single_admin_idx`, food-log idempotency) as-is.
+  - Translate the Postgres-only CHECK expressions:
+    `request_fingerprint ~ '^[0-9a-f]{64}$'` becomes
+    `length(request_fingerprint) = 64 AND request_fingerprint NOT GLOB
+    '*[^0-9a-f]*'`; `(item_product_id IS NOT NULL)::INT` in
+    `exactly_one_item` becomes SQLite boolean/integer arithmetic or `CASE`.
+  - Seed `units` and `nutrients` with explicit deterministic UUID BLOB rows
+    (or seed them at startup). Postgres
+    `backend/migrations/20260531000000_initial_schema.sql` seeds them and
+    nutrient ids rely on `gen_random_uuid()`; SQLite has no id defaults.
+    Verify `CatalogModule::build` and nutrient resolution work on a fresh
+    SQLite file.
   - FKs with the same `ON DELETE CASCADE / SET NULL` semantics. Don't tighten
     (lax FKs stay lax).
-  - Drop: `pg_trgm`, GIN indexes, `gen_random_uuid()`/`NOW()` defaults,
-    `NOT VALID` steps.
+  - Do not create on SQLite: `pg_trgm` and the trigram indexes (deliberately
+    kept on Postgres; see `docs/sqlite-switch-blockers.md`), GIN indexes,
+    `gen_random_uuid()`/`NOW()` defaults, `NOT VALID` steps.
 - [ ] A schema-parity test: list tables, columns, NOT NULLs, indexes and FKs
       from both engines (information_schema vs `pragma_table_info`/
       `pragma_index_list`/`pragma_foreign_key_list`) and diff them against an
-      allowlist of intended differences.
+      explicit allowlist of intended differences.
 
 ## 3. Backend: driver, encoders, engine-specific SQL
 
@@ -201,25 +242,38 @@ staging/import errors use these, so the risk is low.
       (Part 1, C4) picks the aliases by feature.
 - [ ] Encoders behind the feature:
   - `DbTimestamp` → `i64` µs (`timestamp_micros`/`from_timestamp_micros`).
+    Change the `backend/src/db.rs` sea-query glue too
+    (`From<DbTimestamp> for Value` → `Value::BigInt`, matching `Nullable`
+    and `ValueType` decode).
   - `Uuid` → native BLOB (no code). Assert in a test that the stored type is
     `blob` and the length is 16.
   - `Amount` → `REAL` (transparent `f64`, no change).
   - JSON → `TEXT` via `sqlx::types::Json<T>`.
   - `NaiveDate` → sqlx default `TEXT`.
-- [ ] Pool (`SqliteConnectOptions`): `create_if_missing(true)`,
+- [ ] Pool (`SqliteConnectOptions`): production uses
+      `connect_with(SqliteConnectOptions)` with `create_if_missing(true)`,
       `foreign_keys(true)`, `journal_mode(Wal)`, `synchronous(Normal)`,
-      `busy_timeout(5s)`. Test that `PRAGMA foreign_keys` is on for pooled
-      connections.
+      `busy_timeout(5s)` (`backend/src/main.rs:18-20` uses
+      `max_connections(5)`; under `#[sqlx::test]` SQLite allows up to 1000
+      connections). Test that `PRAGMA foreign_keys` is on for every pooled
+      connection.
 - [ ] Remaining engine-specific SQL:
-  - `LOCK TABLE ... SHARE ROW EXCLUSIVE` in the catalog upsert
-    (`catalog/infra/pg/product/mod.rs`) → start the transaction with
-    `BEGIN IMMEDIATE` (`pool.begin_with("BEGIN IMMEDIATE")`) on SQLite. That
-    takes the write lock up front.
-  - `SELECT ... FOR UPDATE` (`import/infra/pg.rs:297,317`) → same:
-    `BEGIN IMMEDIATE`, plain `SELECT`.
+  - Flip `db::begin_write` (`backend/src/db.rs`) to
+    `pool.begin_with("BEGIN IMMEDIATE")` on SQLite; every write transaction
+    (including the read-then-write import ones in `import/infra/pg.rs`)
+    already goes through it, so this covers all of them. Drop
+    `LOCK TABLE ... SHARE ROW EXCLUSIVE` in the catalog upsert
+    (`catalog/infra/pg/product/mod.rs`) and `SELECT ... FOR UPDATE`
+    (`import/infra/pg.rs:383,403`); `BEGIN IMMEDIATE` already serialises
+    writers.
+  - Give `db::begin_read_snapshot` (`backend/src/db.rs`) a SQLite equivalent:
+    a plain deferred `BEGIN`, which gives snapshot isolation in WAL mode.
   - `ON CONFLICT ... DO UPDATE` and `RETURNING`: supported by SQLite
     (≥3.24/3.35). Keep, but check `EXCLUDED.` usage compiles via
     sea-query/raw SQL on both.
+  - Assert `SQLITE_MAX_VARIABLE_NUMBER` under `engine-sqlite` and
+    derive/validate `PRODUCT_UPSERT_CHUNK_SIZE`
+    (`catalog/infra/pg/product/mod.rs`) against it.
   - Grep for any remaining `::type` casts, `btrim`, `NOW()` and Postgres-only
     functions. Make the grep a CI check under `engine-sqlite`.
 - [ ] Rename `infra/pg` modules → `infra/db` (mechanical, separate commit).
@@ -237,22 +291,45 @@ staging/import errors use these, so the risk is low.
 
 ## 4. Tests
 
-- [ ] `#[sqlx::test]` (87 uses) on SQLite: sqlx creates a fresh database per
-      test. Point `migrations = "migrations/sqlite"` by feature (wrapper
-      macro or `cfg_attr`).
+- [ ] Make every `#[sqlx::test]` (146 uses) work on SQLite: sqlx creates a
+      fresh database per test. Point `migrations = "migrations/sqlite"` (or
+      `migrations/postgres` under `engine-postgres`) by feature with a wrapper
+      macro or `cfg_attr`.
+- [ ] Make the Postgres-specific tests engine-aware (portable queries where
+      possible, `cfg`-gated engine-specific assertions where not):
+  - `backend/tests/suites/db_seams.rs` (`information_schema`, `ALTER TABLE
+    ... DROP DEFAULT`)
+  - inline tests in `backend/src/shared/amount.rs` (`information_schema`,
+    `$1::double precision`, `SELECT 'NaN'::double precision`)
+  - `backend/tests/suites/array_child_tables.rs` (`information_schema`
+    catalog queries asserting legacy columns/GIN index are absent; port to
+    SQLite `pragma_*`)
+  - `backend/tests/suites/product_repo.rs` (`LOCK TABLE`, `LIKE`)
+- [ ] Add a SQLite regression test for duplicate import-error suppression
+      with differently formatted but equivalent `raw_payload` JSON.
 - [ ] `tests/common/mod.rs` uses `DbPool` (already aliased in Part 1).
 - [ ] Redesign the Postgres-specific concurrency test in
-      `tests/suites/product_repo.rs` (`LOCK TABLE`) around the single-writer
-      model: concurrent upserts serialize and counts stay correct.
+      `tests/suites/product_repo.rs:381` (`LOCK TABLE`) around the
+      single-writer model (`BEGIN IMMEDIATE`, not a dedicated writer):
+      concurrent upserts serialize and counts stay correct. Add concurrency
+      tests proving concurrent HTTP writes serialize cleanly on SQLite (no
+      `SQLITE_BUSY` flakes) and keep write transactions free of network I/O
+      awaits.
 - [ ] CI runs the full backend suite twice: `--features engine-postgres` and
-      `--no-default-features --features engine-sqlite`. Both must be green
-      before cutover.
+      `--no-default-features --features engine-sqlite` (there is no CI
+      workflow configuration in the repo today). The full suite must pass on
+      both engines before cutover, not a reduced subset.
 - [ ] `just test-backend` on SQLite needs no running service.
 
 ## 5. Python tooling
 
-- [ ] Port the `psql`/`psycopg` users (2 files, plus `tests/harness.py`) to
-      stdlib `sqlite3`.
+- [ ] Port more than "2 files + harness": `tools/importers/tests/harness.py`
+      (`psql`, database creation/drop, snapshot SQL),
+      `tools/importers/tests/test_import_pipeline.py` (casts (`::text`,
+      `::int`), `string_agg`), and
+      `tools/importers/personal-data/src/steps/generate_food_match_review.py`
+      (`psql`, `similarity()`, `ILIKE`, `json_agg`) all need SQLite/rapidfuzz
+      rewrites.
 - [ ] One shared helper module: `to_db_id(str) -> bytes`,
       `from_db_id(bytes) -> str`, `to_db_ts(datetime) -> int`,
       `from_db_ts(int) -> datetime`. No inline conversions anywhere.
@@ -260,6 +337,10 @@ staging/import errors use these, so the risk is low.
       dependency); keep the documented thresholds (`>= 0.18` candidate, 0.3).
 - [ ] Harness: throwaway Postgres databases → temp SQLite files. Snapshots
       format ids/timestamps via the helpers so they stay human-readable.
+- [ ] Archive or remove the Part 1 Postgres verification scripts/tests
+      (`tools/verify_float8_migration.py`, `tools/tests/...`) when no longer
+      needed. (`tools/verify_array_backfill.py` and its test are already
+      deleted; recoverable at commit `d08bbabe`.)
 - [ ] `just test-importers-e2e` green.
 
 ## 6. Dev setup (no Docker)
@@ -297,16 +378,23 @@ staging/import errors use these, so the risk is low.
       predate later migrations (e.g. `calco-production-pre-off-*.dump` still
       has `products.serving_size_g`).
 - [ ] Output: a fresh SQLite file created from `migrations/sqlite`. Re-runnable
-      and deterministic (always a new file).
-- [ ] Per-table copy in FK order, inside one transaction, with
-      `PRAGMA foreign_keys=OFF` during load and then `PRAGMA
-      foreign_key_check` (must be empty) and `PRAGMA integrity_check`.
+      and deterministic (always a new file). Apply `migrations/sqlite` through
+      sqlx so the file carries a matching `_sqlx_migrations` table; otherwise
+      the production migrate oneshot tries to re-run `0001_baseline.sql`.
+- [ ] Per-table copy in FK order inside one transaction. Set `PRAGMA
+      foreign_keys=OFF` on a dedicated connection before `BEGIN` (setting it
+      inside a transaction is a no-op), then `PRAGMA foreign_key_check` (must
+      be empty) and `PRAGMA integrity_check`.
 - [ ] Conversions:
   - `uuid` → 16 bytes (`uuid_send(id)` or `UUID(...).bytes`). Ids are
     unchanged, so there's no remapping.
   - `timestamptz` → `(extract(epoch FROM ts) * 1000000)::bigint`.
   - `double precision` → REAL as is. `date` → `'YYYY-MM-DD'`. `jsonb` →
-    `::text`.
+    `::text`, then re-serialise every `raw_payload` through
+    `serde_json::Value` so stored JSON is canonical compact sorted-key text
+    (the in-flight-import mitigation for duplicate-error equality; see
+    `docs/sqlite-switch-blockers.md`). The runbook also requires no running
+    imports at cutover.
   - Child tables (Part 1) copy straight across.
 - [ ] Verification report: row counts per table; per-table checksum over a
       canonical rendering (ids hyphenated, timestamps RFC 3339, amounts ≤6 dp)
@@ -332,15 +420,16 @@ staging/import errors use these, so the risk is low.
     for continuous replication.
   - Remove `services.postgresql` from the module only in cleanup (section
     10). During the rollback window the host keeps Postgres data untouched.
-- [ ] Update the module's VM test (`nix/module-test.nix`): service starts,
-      migrates, serves, the backup timer produces a restorable file.
+- [ ] Extend the module's VM test (`nix/module-test.nix`) beyond evaluation:
+      service starts, migrates, serves, and the backup timer produces a
+      restorable file.
 - [ ] `docs/deployment.md`: SQLite setup, backup and restore (copy the file
       back, with the service stopped).
 
 ## 9. Cutover runbook
 
-1. Announce a short maintenance window. Stop `calco-backend` (freezes
-   writes).
+1. Announce a short maintenance window. Stop `calco-backend` (freezes writes
+   and stops any running imports).
 2. `pg_dump` production plus capture `_sqlx_migrations`. Keep the Postgres
    data directory as is.
 3. Run the migrator → `calco.db`; the verification report must be clean.
@@ -349,6 +438,14 @@ staging/import errors use these, so the risk is low.
 5. Start. Smoke test: login, search, log food, diary, history, goals, MCP
    tool call, iOS app.
 6. Take an immediate `.backup`, confirm the timer works.
+
+**Migration deploy order:** Migration 2
+(`backend/migrations/20261217000000_drop_legacy_array_columns.sql`) is
+irreversible and closes the Part 1 rollback window. The Nix migrate oneshot
+runs before the backend restarts, so the window should be nil, but note: if
+the old binary is still running after Migration 2 applies, its writes to the
+dropped columns fail until it restarts. Keep the migrate step and backend
+restart together.
 
 **Rollback** (any time during the window, e.g. 2–4 weeks): stop the backend,
 redeploy the Postgres build and module, start. Writes made on SQLite after
