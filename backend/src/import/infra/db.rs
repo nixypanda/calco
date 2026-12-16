@@ -8,6 +8,11 @@ use uuid::Uuid;
 
 use crate::import::domain::*;
 
+#[cfg(feature = "engine-postgres")]
+const LOCK_JOB_STATUS_SQL: &str = "SELECT status FROM imports WHERE id = $1 FOR UPDATE";
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+const LOCK_JOB_STATUS_SQL: &str = "SELECT status FROM imports WHERE id = $1";
+
 /// Canonical write form for staged categories (trim/lowercase, blanks
 /// dropped, deduped, sorted).
 fn normalized_staging_categories(categories: &[String]) -> Vec<String> {
@@ -383,11 +388,13 @@ impl PgImportRepo {
         tx: &mut DbTransaction<'_>,
         import_id: ImportId,
     ) -> Result<(), ImportError> {
-        let row: Option<(String,)> =
-            sqlx::query_as("SELECT status FROM imports WHERE id = $1 FOR UPDATE")
-                .bind(import_id.0)
-                .fetch_optional(&mut **tx)
-                .await?;
+        // Postgres takes a row lock; on SQLite the surrounding `begin_write`
+        // transaction is already BEGIN IMMEDIATE and holds the single-writer
+        // lock for this read check.
+        let row: Option<(String,)> = sqlx::query_as(LOCK_JOB_STATUS_SQL)
+            .bind(import_id.0)
+            .fetch_optional(&mut **tx)
+            .await?;
         let Some((status,)) = row else {
             return Err(ImportError::NotFound("import job not found".into()));
         };
@@ -404,7 +411,9 @@ impl PgImportRepo {
         tx: &mut DbTransaction<'_>,
         import_id: ImportId,
     ) -> Result<String, ImportError> {
-        sqlx::query_scalar("SELECT status FROM imports WHERE id = $1 FOR UPDATE")
+        // Postgres takes a row lock; SQLite's BEGIN IMMEDIATE transaction
+        // already serialises writers.
+        sqlx::query_scalar(LOCK_JOB_STATUS_SQL)
             .bind(import_id.0)
             .fetch_optional(&mut **tx)
             .await?

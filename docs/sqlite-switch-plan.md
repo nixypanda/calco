@@ -109,12 +109,12 @@ CREATE TABLE products (
   `dt.timestamp_micros()` / `DateTime::from_timestamp_micros()`. sqlx-sqlite's
   default `DateTime` encoding is TEXT, so this custom impl is required.
 - **sea-query glue:** switching only the sqlx impls is not enough. The
-  sea-query glue in `backend/src/db.rs` (`From<DbTimestamp> for Value`,
+  sea-query glue in `backend/src/db/mod.rs` (`From<DbTimestamp> for Value`,
   `Nullable`, `ValueType`) currently maps to `Value::ChronoDateTimeUtc`, which
   `sea-query-sqlx` binds through sqlx-sqlite's TEXT datetime encoding and
   fails against `STRICT` INTEGER columns. Under `engine-sqlite` it must yield
   `i64` microseconds (`Value::BigInt`) and decode matching integers; update
-  the `db.rs` sea-query tests for the engine-specific value variant.
+  the `db/mod.rs` and `db/sqlite_tests.rs` sea-query tests for the engine-specific value variant.
 - **Schema:** `created_at INTEGER NOT NULL CHECK (created_at > 0)` in STRICT
   tables. No SQL-side clocks: no `DEFAULT`, no `unixepoch()` in queries. The
   app always binds `Utc::now()` (Part 1, C1). `DbTimestamp` already exists
@@ -176,11 +176,11 @@ formatted but equivalent JSON payloads on SQLite.
 - Partial unique indexes (`identities_single_admin_idx`, food-log idempotency)
   are supported as-is.
 - Transactions: every write transaction already starts via `db::begin_write`
-  (`backend/src/db.rs`). Part 2 flips it to
+  (`backend/src/db/mod.rs`). Part 2 flips it to
   `pool.begin_with("BEGIN IMMEDIATE")` so the write lock is taken up front (a
   deferred transaction that reads then writes can fail with `SQLITE_BUSY` in
   WAL mode even with `busy_timeout`). `db::begin_read_snapshot`
-  (`backend/src/db.rs`) needs a SQLite equivalent: a plain deferred `BEGIN`,
+  (`backend/src/db/mod.rs`) needs a SQLite equivalent: a plain deferred `BEGIN`,
   which gives snapshot isolation in WAL; drop the Postgres `SET TRANSACTION
   ISOLATION LEVEL REPEATABLE READ, READ ONLY`. Drop `LOCK TABLE`
   (`catalog/infra/db/product/mod.rs`) and `SELECT ... FOR UPDATE`
@@ -238,11 +238,11 @@ Postgres; see `docs/sqlite-switch-blockers.md`.
 
 - [ ] Cargo features `engine-postgres` (default until cutover) and
       `engine-sqlite`: sqlx `postgres`/`sqlite`, sea-query
-      `backend-postgres`/`backend-sqlite`, `sea-query-sqlx` likewise. `src/db.rs`
+      `backend-postgres`/`backend-sqlite`, `sea-query-sqlx` likewise. `src/db/mod.rs`
       (Part 1, C4) picks the aliases by feature.
 - [ ] Encoders behind the feature:
   - `DbTimestamp` → `i64` µs (`timestamp_micros`/`from_timestamp_micros`).
-    Change the `backend/src/db.rs` sea-query glue too
+    Change the `backend/src/db/mod.rs` sea-query glue too
     (`From<DbTimestamp> for Value` → `Value::BigInt`, matching `Nullable`
     and `ValueType` decode).
   - `Uuid` → native BLOB (no code). Assert in a test that the stored type is
@@ -258,7 +258,7 @@ Postgres; see `docs/sqlite-switch-blockers.md`.
       connections). Test that `PRAGMA foreign_keys` is on for every pooled
       connection.
 - [ ] Remaining engine-specific SQL:
-  - Flip `db::begin_write` (`backend/src/db.rs`) to
+  - Flip `db::begin_write` (`backend/src/db/mod.rs`) to
     `pool.begin_with("BEGIN IMMEDIATE")` on SQLite; every write transaction
     (including the read-then-write import ones in `import/infra/db.rs`)
     already goes through it, so this covers all of them. Drop
@@ -266,7 +266,7 @@ Postgres; see `docs/sqlite-switch-blockers.md`.
     (`catalog/infra/db/product/mod.rs`) and `SELECT ... FOR UPDATE`
     (`import/infra/db.rs:383,403`); `BEGIN IMMEDIATE` already serialises
     writers.
-  - Give `db::begin_read_snapshot` (`backend/src/db.rs`) a SQLite equivalent:
+  - Give `db::begin_read_snapshot` (`backend/src/db/mod.rs`) a SQLite equivalent:
     a plain deferred `BEGIN`, which gives snapshot isolation in WAL mode.
   - `ON CONFLICT ... DO UPDATE` and `RETURNING`: supported by SQLite
     (≥3.24/3.35). Keep, but check `EXCLUDED.` usage compiles via

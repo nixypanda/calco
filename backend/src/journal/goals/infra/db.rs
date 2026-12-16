@@ -161,7 +161,7 @@ struct GoalTargetRow {
     updated_at: DbTimestamp,
 }
 
-#[cfg(test)]
+#[cfg(all(feature = "engine-postgres", test))]
 mod tests {
     use chrono::{DateTime, Utc};
 

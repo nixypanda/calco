@@ -1,8 +1,8 @@
 use crate::db::{DbPool, DbQueryBuilder, DbTimestamp, DbTransaction, QB};
-mod children;
+pub(crate) mod children;
 mod rows;
-mod statements;
-#[cfg(test)]
+pub(crate) mod statements;
+#[cfg(all(feature = "engine-postgres", test))]
 mod tests;
 
 use async_trait::async_trait;
@@ -44,24 +44,25 @@ use statements::{
 // ─── Product Repo ────────────────────────────────────────
 
 /// Products per upsert chunk. Bind-parameter budget (Postgres limit
-/// 65535): the scalar bulk upsert binds 10 values per product (one chunk =
-/// 10,000 binds) and the resolve queries bind 2 per product; category
-/// writes use their own smaller batches (see below).
+/// 65535; modern bundled SQLite limit 32,766): the scalar bulk upsert binds
+/// 10 values per product, the external insert 12, and the resolve queries
+/// bind 2 per product; category writes use their own smaller batches (see
+/// below). `db::sqlite_tests::upsert_bind_budget_fits_sqlite_variable_limit`
+/// asserts every batch fits the SQLite runtime limit.
 ///
 /// The scalar bulk upsert uses the portable CTE form
 /// `WITH incoming(...) AS (VALUES ...) UPDATE ... FROM incoming`, which both
 /// Postgres and SQLite accept. `RETURNING` needs SQLite >= 3.35 and scalar
-/// `IS DISTINCT FROM` >= 3.39. Bind budget: do not assume a 1,000-product
-/// chunk fits every engine — modern SQLite builds default to a 32,766
-/// variable limit (10,000 binds fits), but historical builds cap at 999
-/// variables (chunk would need <= 99); `engine-sqlite` must assert the limit
-/// and derive the chunk size per engine.
-const PRODUCT_UPSERT_CHUNK_SIZE: usize = 1_000;
+/// `IS DISTINCT FROM` >= 3.39.
+pub(crate) const PRODUCT_UPSERT_CHUNK_SIZE: usize = 1_000;
 
 /// Max product ids per `IN (...)` batch-load statement. `is_in` binds one
 /// parameter per id, so batching keeps every statement well inside both
 /// Postgres and SQLite bind limits.
-const PRODUCT_LOAD_BATCH_SIZE: usize = 500;
+pub(crate) const PRODUCT_LOAD_BATCH_SIZE: usize = 500;
+
+#[cfg(feature = "engine-postgres")]
+const LOCK_PRODUCT_TABLES_SQL: &str = "LOCK TABLE products, product_nutrients, product_servings, product_categories IN SHARE ROW EXCLUSIVE MODE";
 
 fn unique_product_ids(product_ids: &[Uuid]) -> Vec<Uuid> {
     let mut seen = HashSet::new();
@@ -565,15 +566,17 @@ impl ProductRepo for PgProductRepo {
 
         let mut tx = crate::db::begin_write(&self.pool).await?;
         // Intentionally raw boundary: LOCK TABLE is Postgres-specific (sea-query
-        // has no table-lock builder; the engine switch handles it). The
-        // column-wise scalar bulk upsert below stays raw in its proven form;
-        // its CTE shape and `IS DISTINCT FROM` comparisons are portable to
-        // SQLite.
-        sqlx::query(
-            "LOCK TABLE products, product_nutrients, product_servings, product_categories IN SHARE ROW EXCLUSIVE MODE",
-        )
-        .execute(&mut *tx)
-        .await?;
+        // has no table-lock builder). On SQLite `begin_write` already holds the
+        // single-writer lock via BEGIN IMMEDIATE, so no table lock is needed.
+        // The column-wise scalar bulk upsert below stays raw in its proven
+        // form; its CTE shape and `IS DISTINCT FROM` comparisons are portable
+        // to SQLite.
+        #[cfg(feature = "engine-postgres")]
+        {
+            sqlx::query(LOCK_PRODUCT_TABLES_SQL)
+                .execute(&mut *tx)
+                .await?;
+        }
 
         let mut products: Vec<&Product> = products.iter().collect();
         products.sort_by_key(|product| {
@@ -862,7 +865,19 @@ impl ProductRepo for PgProductRepo {
 
 /// Max (product_id, category) pairs per INSERT statement, well inside
 /// any engine's bind-parameter limit (2 binds per pair).
-const CATEGORY_PAIR_BATCH: usize = 500;
+pub(crate) const CATEGORY_PAIR_BATCH: usize = 500;
+
+/// Max category rows per per-product child-table INSERT statement (2 binds
+/// per row: repeated product id + category).
+pub(crate) const CATEGORY_INSERT_BATCH: usize = 500;
+
+/// Max nutrient rows per product child-table INSERT statement (7 binds per
+/// row).
+pub(crate) const PRODUCT_NUTRIENT_INSERT_BATCH_SIZE: usize = 100;
+
+/// Max serving rows per product child-table INSERT statement (6 binds per
+/// row).
+pub(crate) const PRODUCT_SERVING_INSERT_BATCH_SIZE: usize = 100;
 
 async fn resolve_external_ids_in_tx(
     tx: &mut DbTransaction<'_>,
@@ -922,7 +937,7 @@ async fn insert_category_pairs(
 
 /// Max categories per per-product DELETE statement (plus the product
 /// id bind), well inside any engine's bind-parameter limit.
-const CATEGORY_DELETE_BATCH: usize = 400;
+pub(crate) const CATEGORY_DELETE_BATCH: usize = 400;
 
 async fn delete_category_pairs(
     tx: &mut DbTransaction<'_>,
@@ -960,7 +975,7 @@ async fn delete_category_pairs(
 }
 
 /// Max product ids per category-change `updated_at` UPDATE statement.
-const CATEGORY_CHANGED_UPDATE_BATCH_SIZE: usize = 500;
+pub(crate) const CATEGORY_CHANGED_UPDATE_BATCH_SIZE: usize = 500;
 
 /// Stamp `updated_at` on pre-existing products whose category set changed.
 /// Rows created by the same upsert are never in `product_ids` and keep

@@ -290,7 +290,7 @@ changes (to `INTEGER` µs since epoch).
 
 ### C4. Engine aliases
 
-Add one module (e.g. `src/db.rs`) with `pub type Db = Postgres;`,
+Add one module (e.g. `src/db/mod.rs`) with `pub type Db = Postgres;`,
 `pub type DbPool = Pool<Db>;`, `pub type DbRow`, and the sea-query builder
 (`pub const QB: PostgresQueryBuilder`). Replace the direct uses: `PgPool`/
 `Postgres`/`PgRow` (21 files, ~89 hits), `PostgresQueryBuilder` (13 files,

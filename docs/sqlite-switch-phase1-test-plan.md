@@ -21,9 +21,9 @@ git diff -M --stat && git diff -M --summary
 just check-backend-format
 ```
 
-- Grep: no output. The seven excluded files are historical plans plus this test plan; live docs `backend/AGENTS.md`, `docs/backend.md`, `docs/architecture.md` must be updated. Allowed: `Pg*` Rust type names (`PgProductRepo`, `PgImportRepo`, …), `sqlx::postgres`/`Postgres`/`PgPoolOptions` in `backend/src/db.rs`, engine names in Cargo features/`Cargo.lock`, prose/SQL like `pg_trgm`.
+- Grep: no output. The seven excluded files are historical plans plus this test plan; live docs `backend/AGENTS.md`, `docs/backend.md`, `docs/architecture.md` must be updated. Allowed: `Pg*` Rust type names (`PgProductRepo`, `PgImportRepo`, …), `sqlx::postgres`/`Postgres`/`PgPoolOptions` in `backend/src/db/mod.rs`, engine names in Cargo features/`Cargo.lock`, prose/SQL like `pg_trgm`.
 - New tree: `auth/infra/db/{mod,api_key_repo,identity_repo,session_repo,user_profile_repo}.rs`, `catalog/infra/db/{mod,iden,unit_repo,nutrient_repo,shared}.rs` + `product/{mod,rows,statements,children,tests}.rs`, and `{import,journal/{diary_prefs,food_log,goals,meal}}/infra/db.rs`.
-- `--summary`: pure renames, `(100%)` except files with an internal `use crate::...::infra::pg` line (`catalog/.../children.rs`, `food_log/db.rs`, `user_profile_repo.rs`, `api_key_repo.rs`), which may show small similarity loss; no delete+add pairs for renamed files. Non-rename diff is only `Cargo.toml`/`Cargo.lock`, `src/db.rs`, `infra/mod.rs`, `module.rs`/test import paths, live docs. Format exits 0 (`pg`→`db` is 2→2 chars, no reflow).
+- `--summary`: pure renames, `(100%)` except files with an internal `use crate::...::infra::pg` line (`catalog/.../children.rs`, `food_log/db.rs`, `user_profile_repo.rs`, `api_key_repo.rs`), which may show small similarity loss; no delete+add pairs for renamed files. Non-rename diff is only `Cargo.toml`/`Cargo.lock`, `src/db/mod.rs`, `infra/mod.rs`, `module.rs`/test import paths, live docs. Format exits 0 (`pg`→`db` is 2→2 chars, no reflow).
 
 ## Feature matrix (run from `backend/`)
 
@@ -66,8 +66,8 @@ just validation-load
 ## Adversarial Hazards
 
 - **Over-broad rename:** never blanket `pg`→`db`; corrupts `pg_trgm`, `pg_dump`, postgres URLs, `Pg*` type names. Rename modules/paths/`mod pg`/`pg::` imports only, including inline test imports and `use crate::catalog::infra::pg as nutrient_batch;` aliases.
-- **CFG typos:** typos in `cfg(feature = "engine-...")` only warn; the default build can silently skip an engine. Grep exact feature strings in `src/db.rs` and run the matrix; neither/both must hit their own `compile_error!`.
+- **CFG typos:** typos in `cfg(feature = "engine-...")` only warn; the default build can silently skip an engine. Grep exact feature strings in `src/db/mod.rs` and run the matrix; neither/both must hit their own `compile_error!`.
 - **Feature unification:** dev-deps, `tests/`, or unconditional `sqlx`/`sea-query` features re-enabling postgres mask no-default/sqlite failures. `--all-targets --no-default-features --features engine-postgres` and the inverse `cargo tree` checks must show no sqlite leakage; if deps are optional, enable via `dep:sqlx` and forward features deliberately.
 - **`.sqlx/` cache:** none exists (runtime queries only, `nix/backend.nix`); do not create or commit it.
-- **Architecture tests:** `backend/src/lib.rs` forbids `sqlx::postgres`/`PgPool`/`PgRow`/`Postgres` outside `src/db.rs`; keep aliases there and leave test assertions untouched (only `is_in_batching.rs` path changes).
+- **Architecture tests:** `backend/src/lib.rs` forbids `sqlx::postgres`/`PgPool`/`PgRow`/`Postgres` outside `src/db/mod.rs`; keep aliases there and leave test assertions untouched (only `is_in_batching.rs` path changes).
 - **Snapshot side effects:** capture into a temp dir only, diff against `data/validation/golden`, then reload; never overwrite golden, point tools at dev DB `calco`, or commit `data/validation/` artifacts.

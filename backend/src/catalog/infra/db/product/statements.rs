@@ -441,7 +441,7 @@ pub(super) fn product_insert_statement(product: &Product) -> InsertStatement {
         .to_owned()
 }
 
-pub(super) fn product_insert_external_statement(chunk: &[&Product]) -> InsertStatement {
+pub(crate) fn product_insert_external_statement(chunk: &[&Product]) -> InsertStatement {
     let mut statement = Query::insert();
     statement
         .into_table(Products::Table)
@@ -494,7 +494,7 @@ pub(super) fn nutrient_ids_by_code_statement(nutrient_codes: &[String]) -> Selec
     statement.to_owned()
 }
 
-pub(super) fn product_resolve_external_ids_statement(chunk: &[&Product]) -> SelectStatement {
+pub(crate) fn product_resolve_external_ids_statement(chunk: &[&Product]) -> SelectStatement {
     let identities = chunk.iter().map(|product| {
         (
             product.origin.source_code().to_owned(),
@@ -562,7 +562,7 @@ pub(super) fn product_soft_delete_statement(id: Uuid, deleted_at: DbTimestamp) -
 /// Rust byte order (via `stored_categories_to_domain`) rather than rely
 /// on database collation. Callers short-circuit an empty slice to an
 /// empty map instead of issuing a query.
-pub(super) fn product_categories_load_by_product_ids_statement(
+pub(crate) fn product_categories_load_by_product_ids_statement(
     product_ids: &[Uuid],
 ) -> SelectStatement {
     Query::select()
@@ -586,7 +586,7 @@ pub(super) fn product_categories_delete_by_product_id_statement(
 /// Insert child rows for one product. `categories` must be non-empty,
 /// normalized and deduped (see `normalized_sorted_categories` in
 /// `children.rs`); the primary key rejects duplicates otherwise.
-pub(super) fn product_categories_insert_statement(
+pub(crate) fn product_categories_insert_statement(
     product_id: Uuid,
     categories: &[String],
 ) -> InsertStatement {
@@ -608,7 +608,7 @@ pub(super) fn product_categories_insert_statement(
 /// external upsert (category-only changes on existing products). Rows
 /// created by the same upsert are excluded by the caller and keep their
 /// INSERT timestamps.
-pub(super) fn product_update_updated_at_by_ids_statement(
+pub(crate) fn product_update_updated_at_by_ids_statement(
     ids: Vec<Uuid>,
     updated_at: DbTimestamp,
 ) -> UpdateStatement {

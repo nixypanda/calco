@@ -245,7 +245,7 @@ fn api_key_row_to_api_key(row: ApiKeyRow) -> Result<ApiKey, AuthError> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(feature = "engine-postgres", test))]
 mod tests {
     use chrono::{DateTime, Utc};
 

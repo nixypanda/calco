@@ -354,7 +354,7 @@ struct MealComponentRow {
     unit: String,
 }
 
-#[cfg(test)]
+#[cfg(all(feature = "engine-postgres", test))]
 mod tests {
     use chrono::{DateTime, Duration, TimeZone, Utc};
 

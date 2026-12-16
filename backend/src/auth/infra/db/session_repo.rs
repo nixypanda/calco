@@ -165,7 +165,7 @@ fn session_row_to_session(row: SessionRow) -> Session {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(feature = "engine-postgres", test))]
 mod tests {
     use chrono::{DateTime, Utc};
 

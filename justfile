@@ -84,7 +84,7 @@ format-backend:
     cargo fmt --manifest-path backend/Cargo.toml --all
 
 # Run all backend checks.
-check-backend: check-backend-format test-backend
+check-backend: check-backend-format check-backend-sqlite-sql test-backend
 
 check-backend-format:
     cargo fmt --manifest-path backend/Cargo.toml --all --check
@@ -276,3 +276,7 @@ test-importers-e2e:
 # Run the migration verification script test (tools/verify_float8_migration.py).
 test-verify-tools:
     python3 -m unittest tools.tests.test_verify_float8_migration
+
+# Check backend production SQL/encoders for Postgres-only usage under engine-sqlite.
+check-backend-sqlite-sql:
+    cargo test --manifest-path backend/Cargo.toml --no-default-features --features engine-sqlite --lib architecture_tests::sqlite_sql_scan::

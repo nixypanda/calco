@@ -6,9 +6,6 @@ compile_error!(
     "no database engine feature enabled; enable exactly one of engine-postgres or engine-sqlite"
 );
 
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
-compile_error!("engine-sqlite not implemented yet (Phase 3)");
-
 pub mod assistant;
 pub mod auth;
 pub mod catalog;
@@ -191,7 +188,7 @@ mod architecture_tests {
         }
     }
 
-    /// Engine-specific *types* must only be named in `src/db.rs`.
+    /// Engine-specific *types* must only be named in `src/db/mod.rs`.
     ///
     /// This scan covers `src/` and `tests/`. It does NOT claim all
     /// engine-specific SQL is gone: table locking, row locking clauses,
@@ -203,7 +200,7 @@ mod architecture_tests {
     fn engine_alias_types_live_in_db_module() {
         // Tokens are assembled so this test does not trip its own scan.
         // The pool-options type is covered by the `DbPoolOptions` alias in
-        // `db.rs`, so `main.rs` needs no exception; the word-boundary
+        // `db/mod.rs`, so `main.rs` needs no exception; the word-boundary
         // check would also allow the long options name.
         let forbidden = [
             format!("Pg{}", "Pool"),
@@ -214,14 +211,14 @@ mod architecture_tests {
             format!("sqlx::{}", "postgres"),
         ];
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let allowed = root.join("src").join("db.rs");
+        let allowed = root.join("src").join("db").join("mod.rs");
         let mut violations = Vec::new();
         scan_for_engine_tokens(&root.join("src"), &allowed, &forbidden, &mut violations);
         scan_for_engine_tokens(&root.join("tests"), &allowed, &forbidden, &mut violations);
         violations.sort();
         assert!(
             violations.is_empty(),
-            "engine-specific type violations (use the aliases in src/db.rs):\n{}",
+            "engine-specific type violations (use the aliases in src/db/mod.rs):\n{}",
             violations.join("\n")
         );
     }
@@ -448,4 +445,7 @@ mod architecture_tests {
             ));
         }
     }
+
+    #[path = "sqlite_sql_scan/tests.rs"]
+    mod sqlite_sql_scan;
 }

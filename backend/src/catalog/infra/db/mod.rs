@@ -1,6 +1,6 @@
 mod iden;
 mod nutrient_repo;
-mod product;
+pub(crate) mod product;
 mod shared;
 mod unit_repo;
 

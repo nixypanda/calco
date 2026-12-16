@@ -42,11 +42,11 @@ EXPECTED_SHA256 = {
 # Phase 4 wires migrations per engine (cfg_attr or wrapper macro).
 BARE_SQLX_TEST_ALLOWLIST: dict[tuple[str, str], str] = {
     (
-        "backend/src/db.rs",
+        "backend/src/db/mod.rs",
         "postgres_round_trip_is_exact_after_truncation",
     ): "Phase 3 engine-only test; no tables touched; Phase 4 wires migrations",
     (
-        "backend/src/db.rs",
+        "backend/src/db/mod.rs",
         "sea_query_path_truncates_sub_microsecond_input",
     ): "Phase 3 engine-only test; no tables touched; Phase 4 wires migrations",
 }

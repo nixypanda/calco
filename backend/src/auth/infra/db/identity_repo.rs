@@ -251,7 +251,7 @@ fn identity_row_to_identity(row: IdentityRow) -> Result<Identity, AuthError> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(feature = "engine-postgres", test))]
 mod tests {
     use chrono::{DateTime, Utc};
 

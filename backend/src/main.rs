@@ -1,6 +1,6 @@
 use calco_backend::build_router;
 use calco_backend::config::AppConfig;
-use calco_backend::db::DbPoolOptions;
+use calco_backend::db::connect_pool;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -15,9 +15,7 @@ async fn main() {
     let addr = config.server.bind_addr;
 
     tracing::info!("connecting to database...");
-    let pool = DbPoolOptions::new()
-        .max_connections(5)
-        .connect(&config.database_url)
+    let pool = connect_pool(&config.database_url)
         .await
         .expect("failed to connect to database");
 

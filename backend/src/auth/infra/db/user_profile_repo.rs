@@ -139,7 +139,7 @@ fn profile_row_to_user_profile(row: ProfileRow) -> UserProfile {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(feature = "engine-postgres", test))]
 mod tests {
     use chrono::{DateTime, Utc};
 

@@ -746,7 +746,7 @@ async fn insert_food_log_nutrients(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(feature = "engine-postgres", test))]
 mod tests {
     use chrono::{DateTime, TimeZone, Utc};
 

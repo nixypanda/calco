@@ -276,6 +276,18 @@ Standard:
 cd backend && cargo test
 ```
 
+Backend quality checks:
+
+```bash
+just check-backend             # format + engine-sqlite scan + full PG suite
+just check-backend-sqlite-sql  # cheap engine-sqlite SQL/encoder scan only
+```
+
+`check-backend-sqlite-sql` is a cheap tripwire for Postgres-only SQL tokens
+and raw chrono values bypassing `DbTimestamp`. It is heuristic, not proof of
+portability: the full suite on SQLite (Phase 4) and snapshot equality on
+migrated data (Phase 6) are the real oracles.
+
 Single integration suite while iterating (all suites compile into the `all`
 target, so filter by module name):
 

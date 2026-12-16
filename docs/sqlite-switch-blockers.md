@@ -51,8 +51,8 @@ rejected by SQLite, so it stays `RETURNING id`.
 ## DONE: Single write-transaction entry point
 
 Every write transaction starts through `db::begin_write`, and read snapshots
-through `db::begin_read_snapshot` (`backend/src/db.rs`); a guard test enforces
-no bare `.begin()` outside `db.rs`. Part 2 flips `begin_write` to
+through `db::begin_read_snapshot` (`backend/src/db/mod.rs`); a guard test enforces
+no bare `.begin()` outside `db/mod.rs`. Part 2 flips `begin_write` to
 `BEGIN IMMEDIATE` and gives `begin_read_snapshot` a plain deferred `BEGIN`.
 That is the chosen concurrency model, not a dedicated writer connection.
 

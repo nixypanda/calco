@@ -17,14 +17,12 @@
 
 use chrono::{DateTime, Utc};
 use sea_query::{ArrayType, ColumnType, Nullable, Value, ValueType, ValueTypeErr};
-#[cfg(feature = "engine-postgres")]
-use sqlx::encode::IsNull;
-#[cfg(feature = "engine-postgres")]
+use sqlx::decode::Decode;
+use sqlx::encode::{Encode, IsNull};
 use sqlx::error::BoxDynError;
 #[cfg(feature = "engine-postgres")]
 use sqlx::postgres::{PgArgumentBuffer, PgTypeInfo, PgValueRef};
-#[cfg(feature = "engine-postgres")]
-use sqlx::{Decode, Encode, Type};
+use sqlx::types::Type;
 
 #[cfg(feature = "engine-postgres")]
 pub type Db = sqlx::Postgres;
@@ -47,29 +45,77 @@ pub const QB: sea_query::PostgresQueryBuilder = sea_query::PostgresQueryBuilder;
 #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
 pub const QB: sea_query::SqliteQueryBuilder = sea_query::SqliteQueryBuilder;
 
+/// Construct the production database pool for the selected engine.
+///
+/// Both engines use a small pool. SQLite opens/creates the database file with
+/// foreign keys enforced on every connection, WAL journaling, NORMAL
+/// synchronous mode, and a 5 second busy timeout.
+pub async fn connect_pool(database_url: &str) -> Result<DbPool, sqlx::Error> {
+    #[cfg(feature = "engine-postgres")]
+    {
+        DbPoolOptions::new()
+            .max_connections(5)
+            .connect(database_url)
+            .await
+    }
+    #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+    {
+        use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
+        use std::str::FromStr;
+        use std::time::Duration;
+
+        let options = SqliteConnectOptions::from_str(database_url)?
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Normal)
+            .busy_timeout(Duration::from_secs(5));
+        DbPoolOptions::new()
+            .max_connections(5)
+            .connect_with(options)
+            .await
+    }
+}
+
 /// Begin a transaction that may write.
 ///
-/// Every write transaction in the app must start here. On Postgres this
-/// is a plain `BEGIN`. On SQLite (Part 2) it becomes
-/// `pool.begin_with("BEGIN IMMEDIATE")` so the write lock is taken up front:
-/// a deferred transaction that reads and then writes can fail with
+/// Every write transaction in the app must start here. On Postgres this is a
+/// plain `BEGIN`. On SQLite it is `BEGIN IMMEDIATE` so the write lock is taken
+/// up front: a deferred transaction that reads and then writes can fail with
 /// `SQLITE_BUSY` in WAL mode, even with a busy timeout.
 pub async fn begin_write(pool: &DbPool) -> Result<DbTransaction<'static>, sqlx::Error> {
-    pool.begin().await
+    #[cfg(feature = "engine-postgres")]
+    {
+        pool.begin().await
+    }
+    #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+    {
+        pool.begin_with("BEGIN IMMEDIATE").await
+    }
 }
+
+#[cfg(feature = "engine-postgres")]
+const BEGIN_READ_SNAPSHOT_SQL: &str = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY";
 
 /// Begin a read-only repeatable-read snapshot transaction.
 ///
 /// This is the read-only counterpart used by multi-query read paths; it is
 /// not a write transaction entry point and must not be swapped for
-/// [`begin_write`]. Part 2 (SQLite) will need an equivalent read-snapshot
-/// form once the isolation statement below is ported.
+/// [`begin_write`]. Postgres pins a repeatable-read read-only snapshot; on
+/// SQLite in WAL mode a plain deferred `BEGIN` gives snapshot isolation.
 pub async fn begin_read_snapshot(pool: &DbPool) -> Result<DbTransaction<'static>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        .execute(&mut *tx)
-        .await?;
-    Ok(tx)
+    #[cfg(feature = "engine-postgres")]
+    {
+        let mut tx = pool.begin().await?;
+        sqlx::query(BEGIN_READ_SNAPSHOT_SQL)
+            .execute(&mut *tx)
+            .await?;
+        Ok(tx)
+    }
+    #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+    {
+        pool.begin().await
+    }
 }
 
 /// A timestamp as stored in the database.
@@ -176,25 +222,84 @@ impl<'r> Decode<'r, Db> for DbTimestamp {
     }
 }
 
+// SQLite stores timestamps as INTEGER microseconds since the Unix epoch.
+// sqlx's built-in `DateTime<Utc>` impl speaks TEXT on SQLite, so the custom
+// encoding above/below is mandatory. Negative/pre-epoch values round-trip
+// exactly (the schema's CHECK constraints may still reject them).
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+impl Type<Db> for DbTimestamp {
+    fn type_info() -> <Db as sqlx::Database>::TypeInfo {
+        <i64 as Type<Db>>::type_info()
+    }
+
+    fn compatible(ty: &<Db as sqlx::Database>::TypeInfo) -> bool {
+        <i64 as Type<Db>>::compatible(ty)
+    }
+}
+
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+impl<'q> Encode<'q, Db> for DbTimestamp {
+    fn encode_by_ref(
+        &self,
+        buf: &mut <Db as sqlx::Database>::ArgumentBuffer,
+    ) -> Result<IsNull, BoxDynError> {
+        <i64 as Encode<'q, Db>>::encode(self.timestamp_micros(), buf)
+    }
+
+    fn produces(&self) -> Option<<Db as sqlx::Database>::TypeInfo> {
+        <i64 as Encode<'q, Db>>::produces(&self.timestamp_micros())
+    }
+
+    fn size_hint(&self) -> usize {
+        <i64 as Encode<'q, Db>>::size_hint(&self.timestamp_micros())
+    }
+}
+
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+impl<'r> Decode<'r, Db> for DbTimestamp {
+    fn decode(value: <Db as sqlx::Database>::ValueRef<'r>) -> Result<Self, BoxDynError> {
+        let micros = <i64 as Decode<'r, Db>>::decode(value)?;
+        Self::from_timestamp_micros(micros)
+            .ok_or_else(|| "DbTimestamp microseconds out of range".into())
+    }
+}
+
 // sea-query glue: a `DbTimestamp` binds through sea-query as a
-// `timestamptz` value, so statement builders can use it directly.
-// Part 2 must change these impls together with the sqlx impls above: on
-// SQLite `Value`/`Nullable`/`ValueType` have to yield INTEGER µs values,
+// `timestamptz` value on Postgres and as INTEGER microseconds on SQLite.
+// Both the value and type conversions must match the engine's sqlx encoding,
 // otherwise sea-query-bound timestamps bypass the µs encoding entirely.
+#[cfg(feature = "engine-postgres")]
 impl From<DbTimestamp> for Value {
     fn from(ts: DbTimestamp) -> Self {
         Value::ChronoDateTimeUtc(Some(ts.0))
     }
 }
 
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+impl From<DbTimestamp> for Value {
+    fn from(ts: DbTimestamp) -> Self {
+        Value::BigInt(Some(ts.timestamp_micros()))
+    }
+}
+
+#[cfg(feature = "engine-postgres")]
 impl Nullable for DbTimestamp {
     fn null() -> Value {
         Value::ChronoDateTimeUtc(None)
     }
 }
 
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+impl Nullable for DbTimestamp {
+    fn null() -> Value {
+        Value::BigInt(None)
+    }
+}
+
+#[cfg(feature = "engine-postgres")]
 impl sea_query::DateTimeLikeValue for DbTimestamp {}
 
+#[cfg(feature = "engine-postgres")]
 impl ValueType for DbTimestamp {
     fn try_from(v: Value) -> Result<Self, ValueTypeErr> {
         match v {
@@ -213,6 +318,28 @@ impl ValueType for DbTimestamp {
 
     fn column_type() -> ColumnType {
         ColumnType::TimestampWithTimeZone
+    }
+}
+
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+impl ValueType for DbTimestamp {
+    fn try_from(v: Value) -> Result<Self, ValueTypeErr> {
+        match v {
+            Value::BigInt(Some(x)) => Self::from_timestamp_micros(x).ok_or(ValueTypeErr),
+            _ => Err(ValueTypeErr),
+        }
+    }
+
+    fn type_name() -> String {
+        "DbTimestamp".to_owned()
+    }
+
+    fn array_type() -> ArrayType {
+        ArrayType::BigInt
+    }
+
+    fn column_type() -> ColumnType {
+        ColumnType::BigInteger
     }
 }
 
@@ -274,7 +401,7 @@ mod tests {
         for allowed in [
             "let mut tx = crate::db::begin_write(&self.pool).await?;",
             "let mut tx = crate::db::begin_read_snapshot(&self.pool).await?;",
-            "// pool.begin() is banned outside db.rs",
+            "// pool.begin() is banned outside db/mod.rs",
         ] {
             assert!(
                 !bare_begin_offender(allowed),
@@ -284,12 +411,12 @@ mod tests {
 
         let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
         let src_dir = manifest_dir.join("src");
-        let db_rs = src_dir.join("db.rs");
+        let db_rs = src_dir.join("db").join("mod.rs");
         let mut offenders = Vec::new();
         collect_bare_begin_offenders(&src_dir, &db_rs, manifest_dir, &mut offenders);
         assert!(
             offenders.is_empty(),
-            "bare .begin() outside src/db.rs; use db::begin_write instead:\n{}",
+            "bare .begin() outside src/db/mod.rs; use db::begin_write instead:\n{}",
             offenders.join("\n")
         );
     }
@@ -345,7 +472,8 @@ mod tests {
         assert_eq!(DbTimestamp::to_option(None), None);
     }
 
-    #[sqlx::test]
+    #[cfg(feature = "engine-postgres")]
+    #[sqlx::test(migrations = false)]
     async fn postgres_round_trip_is_exact_after_truncation(pool: DbPool) {
         let dt = utc(1_780_000_000, 123_456_789);
         let ts = DbTimestamp::from_datetime(dt);
@@ -393,23 +521,51 @@ mod tests {
     #[test]
     fn sea_query_value_type_try_from_truncates() {
         let sub_us = utc(1_780_000_000, 123_456_999);
-        let decoded = <DbTimestamp as ValueType>::try_from(Value::ChronoDateTimeUtc(Some(sub_us)))
-            .expect("sea-query value should convert");
-        assert_eq!(decoded, DbTimestamp::from_datetime(sub_us));
-        assert_eq!(decoded.to_datetime(), utc(1_780_000_000, 123_456_000));
-        assert!(<DbTimestamp as ValueType>::try_from(Value::ChronoDateTimeUtc(None)).is_err());
-        assert!(<DbTimestamp as ValueType>::try_from(Value::Int(Some(1))).is_err());
-        // Nullable glue: Option<DbTimestamp> converts through Value/None.
-        let none_value: Value = Option::<DbTimestamp>::None.into();
-        assert_eq!(none_value, Value::ChronoDateTimeUtc(None));
-        let some_value: Value = Some(decoded).into();
-        assert_eq!(
-            <DbTimestamp as ValueType>::try_from(some_value).expect("some value converts"),
-            decoded
-        );
+        #[cfg(feature = "engine-postgres")]
+        {
+            let decoded =
+                <DbTimestamp as ValueType>::try_from(Value::ChronoDateTimeUtc(Some(sub_us)))
+                    .expect("sea-query value should convert");
+            assert_eq!(decoded, DbTimestamp::from_datetime(sub_us));
+            assert_eq!(decoded.to_datetime(), utc(1_780_000_000, 123_456_000));
+            assert!(<DbTimestamp as ValueType>::try_from(Value::ChronoDateTimeUtc(None)).is_err());
+            assert!(<DbTimestamp as ValueType>::try_from(Value::Int(Some(1))).is_err());
+            // Nullable glue: Option<DbTimestamp> converts through Value/None.
+            let none_value: Value = Option::<DbTimestamp>::None.into();
+            assert_eq!(none_value, Value::ChronoDateTimeUtc(None));
+            let some_value: Value = Some(decoded).into();
+            assert_eq!(
+                <DbTimestamp as ValueType>::try_from(some_value).expect("some value converts"),
+                decoded
+            );
+        }
+        #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+        {
+            let ts = DbTimestamp::from_datetime(sub_us);
+            assert_eq!(ts.to_datetime(), utc(1_780_000_000, 123_456_000));
+            let decoded =
+                <DbTimestamp as ValueType>::try_from(Value::BigInt(Some(ts.timestamp_micros())))
+                    .expect("sea-query value should convert");
+            assert_eq!(decoded, ts);
+            assert!(<DbTimestamp as ValueType>::try_from(Value::BigInt(None)).is_err());
+            assert!(
+                <DbTimestamp as ValueType>::try_from(Value::ChronoDateTimeUtc(Some(sub_us)))
+                    .is_err()
+            );
+            assert!(<DbTimestamp as ValueType>::try_from(Value::Int(Some(1))).is_err());
+            // Nullable glue: Option<DbTimestamp> converts through Value/None.
+            let none_value: Value = Option::<DbTimestamp>::None.into();
+            assert_eq!(none_value, Value::BigInt(None));
+            let some_value: Value = Some(decoded).into();
+            assert_eq!(
+                <DbTimestamp as ValueType>::try_from(some_value).expect("some value converts"),
+                decoded
+            );
+        }
     }
 
-    #[sqlx::test]
+    #[cfg(feature = "engine-postgres")]
+    #[sqlx::test(migrations = false)]
     async fn sea_query_path_truncates_sub_microsecond_input(pool: DbPool) {
         use sea_query::{Expr, Query};
         use sea_query_sqlx::SqlxBinder;
@@ -447,3 +603,6 @@ mod tests {
         assert_eq!(stored_none, None);
     }
 }
+
+#[cfg(all(feature = "engine-sqlite", test))]
+mod sqlite_tests;

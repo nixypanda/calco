@@ -312,6 +312,7 @@ async fn external_upsert_replaces_children_in_incoming_order(pool: DbPool) {
     assert_eq!(remaining_children, (0, 0));
 }
 
+#[cfg(feature = "engine-postgres")]
 #[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_rolls_back_all_parent_writes_on_persistence_errors(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
@@ -542,6 +543,7 @@ async fn concurrent_overlapping_upserts_leave_one_complete_aggregate(pool: DbPoo
     }
 }
 
+#[cfg(feature = "engine-postgres")]
 #[sqlx::test(migrations = "migrations/postgres")]
 async fn external_upsert_handles_more_than_one_chunk(pool: DbPool) {
     let repository = PgProductRepo::new(pool.clone());
