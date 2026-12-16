@@ -25,12 +25,12 @@ async fn stored_slot_rows(pool: &DbPool, user_id: Uuid) -> Vec<String> {
     .expect("stored meal slot rows")
 }
 
-async fn stored_legacy_slots(pool: &DbPool, user_id: Uuid) -> Vec<String> {
-    sqlx::query_scalar("SELECT enabled_meal_slots FROM diary_preferences WHERE user_id = $1")
+async fn stored_diary_stamps(pool: &DbPool, user_id: Uuid) -> (DbTimestamp, DbTimestamp) {
+    sqlx::query_as("SELECT created_at, updated_at FROM diary_preferences WHERE user_id = $1")
         .bind(user_id)
         .fetch_one(pool)
         .await
-        .expect("stored legacy meal slots array")
+        .expect("stored diary preference timestamps")
 }
 
 #[sqlx::test]
@@ -64,11 +64,11 @@ async fn diary_prefs_canonical_order_dedupe_and_raw_children(pool: DbPool) {
     let (_admin, user) = bootstrap_and_user(&router).await;
     let user_id = profile_id(&pool, "tester").await;
 
-    // All five slots shuffled (plus a duplicate): response and the
-    // legacy array are canonical order
-    // (breakfast, lunch, dinner, snack, late_night_snack) — which
-    // differs from alphabetical (breakfast, dinner, late_night_snack,
-    // lunch, snack) — proving domain canonical sorting, not SQL order.
+    // All five slots shuffled (plus a duplicate): the response is
+    // canonical order (breakfast, lunch, dinner, snack, late_night_snack)
+    // — which differs from alphabetical (breakfast, dinner,
+    // late_night_snack, lunch, snack) — proving domain canonical
+    // sorting, not SQL order.
     let saved: Value = put_json(
         &router,
         "/api/diary-preferences",
@@ -81,19 +81,16 @@ async fn diary_prefs_canonical_order_dedupe_and_raw_children(pool: DbPool) {
         saved["enabled_meal_slots"],
         json!(["breakfast", "lunch", "dinner", "snack", "late_night_snack"])
     );
+    let (created_first, updated_first) = stored_diary_stamps(&pool, user_id).await;
 
-    // Raw child rows hold exactly that set (queried alphabetically);
-    // the dual-written legacy array holds canonical order.
+    // Raw child rows hold exactly that set (queried alphabetically).
     assert_eq!(
         stored_slot_rows(&pool, user_id).await,
         vec!["breakfast", "dinner", "late_night_snack", "lunch", "snack"]
     );
-    assert_eq!(
-        stored_legacy_slots(&pool, user_id).await,
-        vec!["breakfast", "lunch", "dinner", "snack", "late_night_snack"]
-    );
 
     // Replace-all: a second PUT swaps the whole set.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     let replaced: Value = put_json(
         &router,
         "/api/diary-preferences",
@@ -104,7 +101,15 @@ async fn diary_prefs_canonical_order_dedupe_and_raw_children(pool: DbPool) {
     .await;
     assert_eq!(replaced["enabled_meal_slots"], json!(["lunch"]));
     assert_eq!(stored_slot_rows(&pool, user_id).await, vec!["lunch"]);
-    assert_eq!(stored_legacy_slots(&pool, user_id).await, vec!["lunch"]);
+    let (created_second, updated_second) = stored_diary_stamps(&pool, user_id).await;
+    assert_eq!(
+        created_second, created_first,
+        "created_at must be preserved across PUTs"
+    );
+    assert!(
+        updated_second > updated_first,
+        "updated_at must advance on the second PUT"
+    );
 
     let fetched: Value = get_json(&router, "/api/diary-preferences", &user).await;
     assert_eq!(fetched["enabled_meal_slots"], json!(["lunch"]));
@@ -126,8 +131,7 @@ async fn diary_prefs_reject_empty_and_unknown_slots_without_touching_stored(pool
     .await;
 
     // Empty and unknown slots are rejected at the boundary; the
-    // previously stored prefs (parent, children and legacy array)
-    // are untouched.
+    // previously stored prefs (parent and children) are untouched.
     let _: Value = put_json(
         &router,
         "/api/diary-preferences",
@@ -146,7 +150,6 @@ async fn diary_prefs_reject_empty_and_unknown_slots_without_touching_stored(pool
     .await;
 
     assert_eq!(stored_slot_rows(&pool, user_id).await, vec!["breakfast"]);
-    assert_eq!(stored_legacy_slots(&pool, user_id).await, vec!["breakfast"]);
     let fetched: Value = get_json(&router, "/api/diary-preferences", &user).await;
     assert_eq!(fetched["enabled_meal_slots"], json!(["breakfast"]));
 }
@@ -164,13 +167,12 @@ async fn diary_prefs_corrupt_parent_without_children_is_error_not_defaults(pool:
         json!(["breakfast", "lunch", "dinner", "snack"])
     );
 
-    // Corrupt state reachable only by raw SQL after Migration 1: a
-    // parent row (legacy array satisfying its CHECK) with zero child
+    // Corrupt state reachable by raw SQL: a parent row with zero child
     // rows. The repo must surface a defined internal error, never
     // silently fall back to defaults or an empty slot set.
     sqlx::query(
-        "INSERT INTO diary_preferences (user_id, enabled_meal_slots, created_at, updated_at) \
-         VALUES ($1, ARRAY['dinner'], $2, $2)",
+        "INSERT INTO diary_preferences (user_id, created_at, updated_at) \
+         VALUES ($1, $2, $2)",
     )
     .bind(user_id)
     .bind(DbTimestamp::now())

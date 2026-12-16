@@ -9,8 +9,7 @@ use uuid::Uuid;
 use crate::import::domain::*;
 
 /// Canonical write form for staged categories (trim/lowercase, blanks
-/// dropped, deduped, sorted), shared by child rows and the dual-written
-/// legacy staging array.
+/// dropped, deduped, sorted).
 fn normalized_staging_categories(categories: &[String]) -> Vec<String> {
     let mut set = BTreeSet::new();
     for category in categories {
@@ -66,7 +65,7 @@ impl ImportRepo for PgImportRepo {
         foods: &[StagedImportProduct],
         errors: &[ImportErrorRecord],
     ) -> Result<(), ImportError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::db::begin_write(&self.pool).await?;
         self.lock_pending_job(&mut tx, import_id).await?;
 
         // Keyed by food identity so a duplicated key later in this same
@@ -93,8 +92,7 @@ impl ImportRepo for PgImportRepo {
             .await?;
 
             // Replace child rows wholesale so re-staging never leaves
-            // stale categories behind; the legacy array is dual-written
-            // to the same sorted set (Migration 1 window).
+            // stale categories behind.
             sqlx::query(
                 "DELETE FROM staging_product_categories \
                  WHERE import_id = $1 AND source = $2 AND source_id = $3",
@@ -102,17 +100,6 @@ impl ImportRepo for PgImportRepo {
             .bind(import_id.0)
             .bind(&food.source)
             .bind(&food.source_id)
-            .execute(&mut *tx)
-            .await?;
-
-            sqlx::query(
-                "UPDATE staging_products SET categories = $4 \
-                 WHERE import_id = $1 AND source = $2 AND source_id = $3",
-            )
-            .bind(import_id.0)
-            .bind(&food.source)
-            .bind(&food.source_id)
-            .bind(&categories)
             .execute(&mut *tx)
             .await?;
 
@@ -155,7 +142,7 @@ impl ImportRepo for PgImportRepo {
         nutrients: &[StagedImportNutrient],
         errors: &[ImportErrorRecord],
     ) -> Result<(), ImportError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::db::begin_write(&self.pool).await?;
         self.lock_pending_job(&mut tx, import_id).await?;
 
         for nutrient in nutrients {
@@ -190,7 +177,7 @@ impl ImportRepo for PgImportRepo {
         servings: &[StagedImportServing],
         errors: &[ImportErrorRecord],
     ) -> Result<(), ImportError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::db::begin_write(&self.pool).await?;
         self.lock_pending_job(&mut tx, import_id).await?;
 
         for s in servings {
@@ -221,7 +208,7 @@ impl ImportRepo for PgImportRepo {
     }
 
     async fn prepare_commit(&self, import_id: ImportId) -> Result<StagedImportBatch, ImportError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::db::begin_write(&self.pool).await?;
         let status = self.lock_job_status(&mut tx, import_id).await?;
         match status.parse().unwrap_or(ImportStatus::Failed) {
             ImportStatus::Pending | ImportStatus::Running => {
@@ -330,7 +317,7 @@ impl ImportRepo for PgImportRepo {
         import_id: ImportId,
         outcome: ImportCommitOutcome,
     ) -> Result<(), ImportError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::db::begin_write(&self.pool).await?;
         let status = self.lock_job_status(&mut tx, import_id).await?;
         if status != ImportStatus::Running.as_str() {
             return Err(ImportError::InvalidStatus(

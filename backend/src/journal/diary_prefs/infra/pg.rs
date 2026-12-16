@@ -16,7 +16,6 @@ use crate::journal::food_log::domain::MealSlot;
 enum DiaryPrefs {
     Table,
     UserId,
-    EnabledMealSlots,
     CreatedAt,
     UpdatedAt,
 }
@@ -61,22 +60,20 @@ fn canonical_slots(prefs: &DomainDiaryPrefs) -> Vec<String> {
 }
 
 fn diary_prefs_upsert_statement(prefs: &DomainDiaryPrefs, now: DbTimestamp) -> InsertStatement {
-    // The legacy array is dual-written (Migration 1 window); the child
-    // table is the source of truth and is replaced in the same
-    // transaction by `upsert` below.
-    let slots = canonical_slots(prefs);
+    // Parent rows carry only timestamps; enabled slots live in the child
+    // table replaced in the same transaction by `upsert` below. On
+    // conflict only `updated_at` changes.
     Query::insert()
         .into_table(DiaryPrefs::Table)
         .columns([
             DiaryPrefs::UserId,
-            DiaryPrefs::EnabledMealSlots,
             DiaryPrefs::CreatedAt,
             DiaryPrefs::UpdatedAt,
         ])
-        .values_panic([prefs.user_id.into(), slots.into(), now.into(), now.into()])
+        .values_panic([prefs.user_id.into(), now.into(), now.into()])
         .on_conflict(
             OnConflict::column(DiaryPrefs::UserId)
-                .update_columns([DiaryPrefs::EnabledMealSlots, DiaryPrefs::UpdatedAt])
+                .update_columns([DiaryPrefs::UpdatedAt])
                 .to_owned(),
         )
         .to_owned()
@@ -106,7 +103,7 @@ impl DiaryPrefsRepo for PgDiaryPrefsRepo {
         let now = DbTimestamp::now();
         let slots = canonical_slots(prefs);
 
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::db::begin_write(&self.pool).await?;
 
         let (sql, values) = diary_prefs_upsert_statement(prefs, now).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
@@ -146,10 +143,9 @@ fn row_to_domain(
     user_id: Uuid,
     stored_slots: Vec<String>,
 ) -> Result<DomainDiaryPrefs, JournalError> {
-    // A parent row with no child slots is corruption: the legacy array
-    // constraint guaranteed at least one slot before child tables, and
-    // `upsert` always writes both together. Fail loudly with a defined
-    // internal error instead of silently returning defaults or
+    // A parent row with no child slots is corruption: `upsert` always
+    // writes the parent and its child rows together. Fail loudly with a
+    // defined internal error instead of silently returning defaults or
     // constructing an empty EnabledMealSlots.
     if stored_slots.is_empty() {
         return Err(JournalError::Internal(format!(

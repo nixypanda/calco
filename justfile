@@ -247,7 +247,6 @@ test-personal-data:
 test-importers-e2e:
     python3 tools/importers/tests/test_import_pipeline.py
 
-# Run the migration verification script tests (tools/verify_float8_migration.py,
-# tools/verify_array_backfill.py).
+# Run the migration verification script test (tools/verify_float8_migration.py).
 test-verify-tools:
-    python3 -m unittest tools.tests.test_verify_float8_migration tools.tests.test_verify_array_backfill
+    python3 -m unittest tools.tests.test_verify_float8_migration

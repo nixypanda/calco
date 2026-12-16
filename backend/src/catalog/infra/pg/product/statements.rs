@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use sea_query::extension::postgres::PgExpr;
 use sea_query::{
     Alias, CommonTableExpression, DeleteStatement, Expr, ExprTrait, Func, Iden, InsertStatement,
     JoinType, OnConflict, Order, Query, SelectStatement, UpdateStatement,
@@ -24,7 +23,6 @@ enum Products {
     Barcode,
     Name,
     Brand,
-    Categories,
     DefaultQuantity,
     DefaultUnit,
     DeletedAt,
@@ -311,7 +309,7 @@ pub(super) fn product_nutrient_load_by_product_ids_statement(
         )
         .and_where(
             Expr::col((ProductNutrients::Table, ProductNutrients::ProductId))
-                .eq_any(product_ids.to_vec()),
+                .is_in(product_ids.to_vec()),
         )
         .to_owned()
 }
@@ -326,7 +324,7 @@ pub(super) fn product_serving_load_by_product_ids_statement(
             ProductServings::GramsPerUnit,
         ])
         .from(ProductServings::Table)
-        .and_where(Expr::col(ProductServings::ProductId).eq_any(product_ids.to_vec()))
+        .and_where(Expr::col(ProductServings::ProductId).is_in(product_ids.to_vec()))
         .order_by(ProductServings::ProductId, Order::Asc)
         .order_by(ProductServings::Position, Order::Asc)
         .to_owned()
@@ -354,9 +352,9 @@ pub(super) fn product_search_summary_nutrients_statement(product_ids: &[Uuid]) -
         )
         .and_where(
             Expr::col((ProductNutrients::Table, ProductNutrients::ProductId))
-                .eq_any(product_ids.to_vec()),
+                .is_in(product_ids.to_vec()),
         )
-        .and_where(Expr::col((Nutrients::Table, Nutrients::Code)).eq_any(nutrient_codes))
+        .and_where(Expr::col((Nutrients::Table, Nutrients::Code)).is_in(nutrient_codes))
         .to_owned()
 }
 
@@ -375,7 +373,7 @@ pub(super) fn product_find_search_summaries_by_product_ids_statement(
     Query::select()
         .columns(product_columns())
         .from(Products::Table)
-        .and_where(Expr::col(Products::Id).eq_any(product_ids))
+        .and_where(Expr::col(Products::Id).is_in(product_ids))
         .and_where(Expr::col(Products::DeletedAt).is_null())
         .to_owned()
 }
@@ -403,7 +401,7 @@ pub(super) fn product_existing_ids_statement(ids: Vec<Uuid>) -> SelectStatement 
     Query::select()
         .column(Products::Id)
         .from(Products::Table)
-        .and_where(Expr::col(Products::Id).eq_any(ids))
+        .and_where(Expr::col(Products::Id).is_in(ids))
         .and_where(Expr::col(Products::DeletedAt).is_null())
         .to_owned()
 }
@@ -554,16 +552,15 @@ pub(super) fn product_soft_delete_statement(id: Uuid, deleted_at: DbTimestamp) -
 }
 
 /// Batch-load child-table categories for a set of products, ordered so
-/// each product's categories arrive sorted. Callers must not pass an
-/// empty slice (an empty IN list is never valid SQL); they short-circuit
-/// to an empty map instead.
+/// each product's categories arrive sorted. Callers short-circuit an
+/// empty slice to an empty map instead of issuing a query.
 pub(super) fn product_categories_load_by_product_ids_statement(
     product_ids: &[Uuid],
 ) -> SelectStatement {
     Query::select()
         .columns([ProductCategories::ProductId, ProductCategories::Category])
         .from(ProductCategories::Table)
-        .and_where(Expr::col(ProductCategories::ProductId).eq_any(product_ids.to_vec()))
+        .and_where(Expr::col(ProductCategories::ProductId).is_in(product_ids.to_vec()))
         .order_by(ProductCategories::ProductId, Order::Asc)
         .order_by(ProductCategories::Category, Order::Asc)
         .to_owned()
@@ -599,23 +596,17 @@ pub(super) fn product_categories_insert_statement(
     statement.to_owned()
 }
 
-/// Dual-write the legacy `products.categories` array (Migration 1
-/// window). `updated_at` is only set when the caller counts the row as
-/// changed (category-only upsert changes); brand-new rows and the
-/// single-product update path already carry their timestamp.
-pub(super) fn product_categories_dual_write_statement(
-    product_id: Uuid,
-    categories: &[String],
-    updated_at: Option<DbTimestamp>,
+/// Stamp `updated_at` on products whose category set changed during an
+/// external upsert (category-only changes on existing products). Rows
+/// created by the same upsert are excluded by the caller and keep their
+/// INSERT timestamps.
+pub(super) fn product_update_updated_at_by_ids_statement(
+    ids: Vec<Uuid>,
+    updated_at: DbTimestamp,
 ) -> UpdateStatement {
-    let mut statement = Query::update();
-    statement
+    Query::update()
         .table(Products::Table)
-        .value(Products::Categories, categories.to_vec());
-    if let Some(updated_at) = updated_at {
-        statement.value(Products::UpdatedAt, updated_at);
-    }
-    statement
-        .and_where(Expr::col(Products::Id).eq(product_id))
+        .value(Products::UpdatedAt, updated_at)
+        .and_where(Expr::col(Products::Id).is_in(ids))
         .to_owned()
 }

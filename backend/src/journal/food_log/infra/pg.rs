@@ -2,7 +2,6 @@ use crate::db::{DbPool, DbTimestamp, DbTransaction, QB};
 use crate::shared::amount::Amount;
 use async_trait::async_trait;
 use chrono::NaiveDate;
-use sea_query::extension::postgres::PgExpr;
 use sea_query::{
     CaseStatement, Condition, DeleteStatement, Expr, ExprTrait, Iden, JoinType, Order, Query,
     SelectStatement, UpdateStatement,
@@ -92,7 +91,9 @@ fn food_log_load_snapshots_statement(food_log_id: Uuid) -> SelectStatement {
         .to_owned()
 }
 
-fn food_log_join_snapshots_statement(ids: Vec<Uuid>) -> SelectStatement {
+const FOOD_LOG_LOAD_BATCH_SIZE: usize = 500;
+
+fn food_log_join_snapshots_statement(ids: &[Uuid]) -> SelectStatement {
     Query::select()
         .column((FoodLogNutrients::Table, FoodLogNutrients::FoodLogId))
         .column((FoodLogNutrients::Table, FoodLogNutrients::Amount))
@@ -105,7 +106,9 @@ fn food_log_join_snapshots_statement(ids: Vec<Uuid>) -> SelectStatement {
             Expr::col((Nutrients::Table, Nutrients::Id))
                 .equals((FoodLogNutrients::Table, FoodLogNutrients::NutrientId)),
         )
-        .and_where(Expr::col((FoodLogNutrients::Table, FoodLogNutrients::FoodLogId)).eq_any(ids))
+        .and_where(
+            Expr::col((FoodLogNutrients::Table, FoodLogNutrients::FoodLogId)).is_in(ids.to_vec()),
+        )
         .to_owned()
 }
 
@@ -214,7 +217,7 @@ impl PgFoodLogRepo {
     }
 
     async fn find_one(&self, statement: SelectStatement) -> Result<Option<FoodLog>, JournalError> {
-        let mut tx = begin_read_snapshot(&self.pool).await?;
+        let mut tx = crate::db::begin_read_snapshot(&self.pool).await?;
         let (sql, values) = statement.build_sqlx(QB);
         let row =
             sqlx::query_as_with::<_, FoodLogRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
@@ -230,14 +233,6 @@ impl PgFoodLogRepo {
         tx.commit().await?;
         Ok(result)
     }
-}
-
-async fn begin_read_snapshot(pool: &DbPool) -> Result<DbTransaction<'_>, JournalError> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        .execute(&mut *tx)
-        .await?;
-    Ok(tx)
 }
 
 async fn load_snapshots(
@@ -268,14 +263,20 @@ async fn rows_to_food_logs(
         return Ok(Vec::new());
     }
 
-    let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
-    let (sql, values) = food_log_join_snapshots_statement(ids).build_sqlx(QB);
-    let snapshot_rows = sqlx::query_as_with::<_, FoodLogSnapshotJoinRow, _>(
-        sqlx::AssertSqlSafe(sql.as_str()),
-        values,
-    )
-    .fetch_all(&mut **tx)
-    .await?;
+    let mut ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut snapshot_rows = Vec::new();
+    for chunk in ids.chunks(FOOD_LOG_LOAD_BATCH_SIZE) {
+        let (sql, values) = food_log_join_snapshots_statement(chunk).build_sqlx(QB);
+        let chunk_rows = sqlx::query_as_with::<_, FoodLogSnapshotJoinRow, _>(
+            sqlx::AssertSqlSafe(sql.as_str()),
+            values,
+        )
+        .fetch_all(&mut **tx)
+        .await?;
+        snapshot_rows.extend(chunk_rows);
+    }
 
     let mut snapshots_by_log: std::collections::HashMap<Uuid, Vec<FoodLogNutrientSnapshot>> =
         std::collections::HashMap::new();
@@ -356,11 +357,11 @@ fn food_log_list_by_filter_statement(filter: FoodLogListFilter) -> SelectStateme
 
         if !product_ids.is_empty() {
             item_condition =
-                item_condition.add(Expr::col(FoodLogs::ItemProductId).eq_any(product_ids));
+                item_condition.add(Expr::col(FoodLogs::ItemProductId).is_in(product_ids));
         }
 
         if !meal_ids.is_empty() {
-            item_condition = item_condition.add(Expr::col(FoodLogs::ItemMealId).eq_any(meal_ids));
+            item_condition = item_condition.add(Expr::col(FoodLogs::ItemMealId).is_in(meal_ids));
         }
 
         query.cond_where(item_condition);
@@ -368,9 +369,22 @@ fn food_log_list_by_filter_statement(filter: FoodLogListFilter) -> SelectStateme
 
     query
         .order_by(FoodLogs::LogDate, Order::Desc)
-        .order_by(FoodLogs::CreatedAt, Order::Desc);
+        .order_by(FoodLogs::CreatedAt, Order::Desc)
+        .order_by(FoodLogs::Id, Order::Desc);
 
     query
+}
+
+async fn fetch_food_log_filter_rows(
+    tx: &mut DbTransaction<'_>,
+    filter: FoodLogListFilter,
+) -> Result<Vec<FoodLogRow>, JournalError> {
+    let statement = food_log_list_by_filter_statement(filter);
+    let (sql, values) = statement.build_sqlx(QB);
+    let rows = sqlx::query_as_with::<_, FoodLogRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(rows)
 }
 
 fn push_date_bound(query: &mut SelectStatement, bound: &Bound<NaiveDate>, is_start: bool) {
@@ -445,7 +459,7 @@ impl FoodLogRepo for PgFoodLogRepo {
     }
 
     async fn create_many(&self, logs: &[FoodLog]) -> Result<(), JournalError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::db::begin_write(&self.pool).await?;
 
         for log in logs {
             insert_food_log(&mut tx, log).await?;
@@ -476,7 +490,7 @@ impl FoodLogRepo for PgFoodLogRepo {
         user_id: Uuid,
         log_date: NaiveDate,
     ) -> Result<Vec<FoodLog>, JournalError> {
-        let mut tx = begin_read_snapshot(&self.pool).await?;
+        let mut tx = crate::db::begin_read_snapshot(&self.pool).await?;
         let (sql, values) =
             food_log_list_by_user_and_date_statement(user_id, log_date).build_sqlx(QB);
         let rows =
@@ -493,20 +507,47 @@ impl FoodLogRepo for PgFoodLogRepo {
         &self,
         filter: FoodLogListFilter,
     ) -> Result<Vec<FoodLog>, JournalError> {
-        let mut tx = begin_read_snapshot(&self.pool).await?;
-        let statement = food_log_list_by_filter_statement(filter);
-        let (sql, values) = statement.build_sqlx(QB);
-        let rows =
-            sqlx::query_as_with::<_, FoodLogRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
-                .fetch_all(&mut *tx)
-                .await?;
+        let mut tx = crate::db::begin_read_snapshot(&self.pool).await?;
+        let rows = if filter.items.len() <= FOOD_LOG_LOAD_BATCH_SIZE {
+            fetch_food_log_filter_rows(&mut tx, filter).await?
+        } else {
+            let FoodLogListFilter {
+                user_id,
+                date_range,
+                meal_slot,
+                items,
+            } = filter;
+            let mut seen_ids = std::collections::HashSet::new();
+            let mut rows = Vec::new();
+            for item_batch in items.chunks(FOOD_LOG_LOAD_BATCH_SIZE) {
+                let chunk_filter = FoodLogListFilter {
+                    user_id,
+                    date_range: date_range.clone(),
+                    meal_slot,
+                    items: item_batch.to_vec(),
+                };
+                for row in fetch_food_log_filter_rows(&mut tx, chunk_filter).await? {
+                    if seen_ids.insert(row.id) {
+                        rows.push(row);
+                    }
+                }
+            }
+            rows.sort_by_key(|row| {
+                (
+                    std::cmp::Reverse(row.log_date),
+                    std::cmp::Reverse(row.created_at),
+                    std::cmp::Reverse(row.id),
+                )
+            });
+            rows
+        };
         let result = rows_to_food_logs(&mut tx, rows).await?;
         tx.commit().await?;
         Ok(result)
     }
 
     async fn update(&self, log: &FoodLog) -> Result<(), JournalError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::db::begin_write(&self.pool).await?;
 
         let (sql, values) = food_log_update_statement(log).build_sqlx(QB);
         let updated = sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)

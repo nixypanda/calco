@@ -54,10 +54,10 @@ async fn insert_external_product(
     sqlx::query(
         r#"
         INSERT INTO products (
-            id, source, source_id, visibility, name, brand, barcode, categories,
+            id, source, source_id, visibility, name, brand, barcode,
             created_at, updated_at
         )
-        VALUES ($1, 'OFF', $2, 'global', $3, $4, $5, $6, $7, $7)
+        VALUES ($1, 'OFF', $2, 'global', $3, $4, $5, $6, $6)
         "#,
     )
     .bind(id)
@@ -65,14 +65,12 @@ async fn insert_external_product(
     .bind(name)
     .bind(brand)
     .bind(barcode)
-    .bind(categories.clone())
     .bind(now)
     .execute(pool)
     .await
     .expect("insert external product");
 
-    // Child rows mirror the legacy array exactly (distinct nonblank),
-    // as the Migration 1 backfill would produce.
+    // Seed child category rows (distinct nonblank exact strings).
     let mut seen_categories = std::collections::BTreeSet::new();
     for category in &categories {
         if category.trim().is_empty() || !seen_categories.insert(category.clone()) {

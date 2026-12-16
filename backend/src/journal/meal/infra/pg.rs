@@ -233,7 +233,7 @@ fn meal_component_row_to_component(row: MealComponentRow) -> Result<MealComponen
 #[async_trait]
 impl MealRepo for PgMealRepo {
     async fn create(&self, meal: &Meal) -> Result<(), JournalError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::db::begin_write(&self.pool).await?;
 
         let (sql, values) = meal_insert_statement(meal).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
@@ -291,7 +291,7 @@ impl MealRepo for PgMealRepo {
     }
 
     async fn update(&self, meal: &Meal) -> Result<(), JournalError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = crate::db::begin_write(&self.pool).await?;
 
         let (sql, values) = meal_update_statement(meal).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)

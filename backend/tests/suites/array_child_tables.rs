@@ -1,9 +1,7 @@
-//! Step B, Migration 1 schema oracle on a fresh migrated database:
-//! child tables/indexes/FKs/checks exist, the legacy array columns are
-//! still present (they drop only in Migration 2), and the constraints
-//! behave. Backfill set-equality against seeded legacy arrays lives in
-//! `tools/verify_array_backfill.py` (its scratch-DB test), because a
-//! fresh sqlx test database has no pre-migration legacy data.
+//! Step B, Migration 2 schema oracle on a fresh migrated database:
+//! the child tables/indexes/FKs/checks survive and behave, while the
+//! legacy array columns, their constraints, and the categories GIN
+//! index are gone.
 
 use calco_backend::db::{DbPool, DbTimestamp};
 use uuid::Uuid;
@@ -40,8 +38,8 @@ async fn seed_product(pool: &DbPool) -> Uuid {
     let product_id = Uuid::new_v4();
     let now = DbTimestamp::now();
     sqlx::query(
-        "INSERT INTO products (id, source, source_id, visibility, name, categories, created_at, updated_at) \
-         VALUES ($1, 'OFF', 'array-child-product', 'global', 'Array Child Product', ARRAY['dairy'], $2, $2)",
+        "INSERT INTO products (id, source, source_id, visibility, name, created_at, updated_at) \
+         VALUES ($1, 'OFF', 'array-child-product', 'global', 'Array Child Product', $2, $2)",
     )
     .bind(product_id)
     .bind(now)
@@ -52,7 +50,7 @@ async fn seed_product(pool: &DbPool) -> Uuid {
 }
 
 #[sqlx::test]
-async fn migration1_child_tables_exist_and_legacy_columns_remain(pool: DbPool) {
+async fn migration2_child_tables_exist_and_legacy_columns_are_absent(pool: DbPool) {
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT table_name FROM information_schema.tables \
          WHERE table_schema = 'public' AND table_name IN \
@@ -71,7 +69,7 @@ async fn migration1_child_tables_exist_and_legacy_columns_remain(pool: DbPool) {
         ]
     );
 
-    // Legacy array columns survive Migration 1 (dropped in Migration 2).
+    // Migration 2 dropped all three legacy array columns.
     let legacy_columns: Vec<String> = sqlx::query_scalar(
         "SELECT table_name || '.' || column_name FROM information_schema.columns \
          WHERE table_schema = 'public' AND ( \
@@ -83,13 +81,9 @@ async fn migration1_child_tables_exist_and_legacy_columns_remain(pool: DbPool) {
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(
-        legacy_columns,
-        vec![
-            "diary_preferences.enabled_meal_slots",
-            "products.categories",
-            "staging_products.categories"
-        ]
+    assert!(
+        legacy_columns.is_empty(),
+        "legacy columns remain: {legacy_columns:?}"
     );
 
     let category_index_count: i64 = sqlx::query_scalar(
@@ -100,10 +94,19 @@ async fn migration1_child_tables_exist_and_legacy_columns_remain(pool: DbPool) {
     .await
     .unwrap();
     assert_eq!(category_index_count, 1);
+
+    let legacy_index_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pg_indexes \
+         WHERE schemaname = 'public' AND indexname = 'products_categories_gin_idx'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(legacy_index_count, 0);
 }
 
 #[sqlx::test]
-async fn migration1_child_constraints_and_cascades(pool: DbPool) {
+async fn migration2_child_constraints_and_cascades(pool: DbPool) {
     let user_id = seed_profile(&pool).await;
     let product_id = seed_product(&pool).await;
     let now = DbTimestamp::now();
@@ -115,8 +118,8 @@ async fn migration1_child_constraints_and_cascades(pool: DbPool) {
         .await
         .unwrap();
     sqlx::query(
-        "INSERT INTO diary_preferences (user_id, enabled_meal_slots, created_at, updated_at) \
-         VALUES ($1, ARRAY['lunch'], $2, $2)",
+        "INSERT INTO diary_preferences (user_id, created_at, updated_at) \
+         VALUES ($1, $2, $2)",
     )
     .bind(user_id)
     .bind(now)
@@ -196,7 +199,7 @@ async fn migration1_child_constraints_and_cascades(pool: DbPool) {
 }
 
 #[sqlx::test]
-async fn migration1_staging_constraints_cascade_and_orphan_fks(pool: DbPool) {
+async fn migration2_staging_constraints_cascade_and_orphan_fks(pool: DbPool) {
     let now = DbTimestamp::now();
     let import_id = Uuid::new_v4();
 

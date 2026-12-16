@@ -99,10 +99,10 @@ async fn seed_product(pool: &DbPool, product: &Product) {
     sqlx::query(
         r#"
         INSERT INTO products (
-            id, source, source_id, user_id, visibility, barcode, name, brand, categories,
+            id, source, source_id, user_id, visibility, barcode, name, brand,
             default_quantity, default_unit, created_at, updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         "#,
     )
     .bind(product.id.0)
@@ -113,13 +113,6 @@ async fn seed_product(pool: &DbPool, product: &Product) {
     .bind(product.origin.barcode().map(|barcode| barcode.0.as_str()))
     .bind(product.name.as_str())
     .bind(product.brand.as_ref().map(|brand| brand.0.as_str()))
-    .bind(
-        product
-            .categories
-            .iter()
-            .map(|category| category.0.clone())
-            .collect::<Vec<_>>(),
-    )
     .bind(product.default_quantity)
     .bind(product.default_unit.as_ref().map(|unit| unit.0.as_str()))
     .bind(DbTimestamp::from_datetime(product.created_at))
@@ -128,8 +121,7 @@ async fn seed_product(pool: &DbPool, product: &Product) {
     .await
     .expect("seed product");
 
-    // Child rows mirror the legacy array exactly (distinct nonblank),
-    // as the Migration 1 backfill would produce.
+    // Seed child category rows (distinct nonblank exact strings).
     let mut seen_categories = std::collections::BTreeSet::new();
     for category in &product.categories {
         let value = &category.0;
@@ -350,23 +342,20 @@ async fn history_candidates_use_latest_same_day_creation_time(pool: DbPool) {
     assert_eq!(recency.last_logged_at(), newer);
 }
 
-/// B1 divergence oracle: with the legacy array saying `legacy-cat`
-/// and the child table saying `child-cat`, every read path (including
-/// search filters, history candidates and category counts) must
-/// follow the CHILD set. This catches any path still reading the
-/// dual-written legacy array.
+/// Reads, search filters, history candidates and category counts follow
+/// the child-table category set.
 #[sqlx::test]
-async fn reads_search_and_counts_source_from_child_categories_not_legacy_array(pool: DbPool) {
-    let user_id = seed_identity_and_profile(&pool, "divergent-categories").await;
+async fn reads_search_and_counts_source_from_child_categories(pool: DbPool) {
+    let user_id = seed_identity_and_profile(&pool, "child-categories").await;
     let created_at = timestamp(3, 8);
     let repository = PgProductRepo::new(pool.clone());
 
     let custom = product_fixture(
         Uuid::new_v4(),
         custom_origin(user_id),
-        "Divergent Custom",
+        "Child-Cat Custom",
         None,
-        &["legacy-cat"],
+        &["child-cat"],
         None,
         None,
         vec![],
@@ -380,12 +369,12 @@ async fn reads_search_and_counts_source_from_child_categories_not_legacy_array(p
         Uuid::new_v4(),
         ProductOrigin::External {
             source: ExternalSource::Off,
-            source_id: ExternalProductId::new("divergence-external").unwrap(),
-            barcode: Some(Barcode("divergence-barcode".into())),
+            source_id: ExternalProductId::new("child-cat-external").unwrap(),
+            barcode: Some(Barcode("child-cat-barcode".into())),
         },
-        "Divergent External",
+        "Child-Cat External",
         None,
-        &["legacy-cat"],
+        &["child-cat"],
         None,
         None,
         vec![],
@@ -395,40 +384,31 @@ async fn reads_search_and_counts_source_from_child_categories_not_legacy_array(p
     );
     seed_product(&pool, &external).await;
 
-    // Diverge: child rows say child-cat; legacy arrays still say legacy-cat.
-    for product_id in [custom.id.0, external.id.0] {
-        sqlx::query(
-            "DELETE FROM product_categories WHERE product_id = $1 AND category = 'legacy-cat'",
-        )
-        .bind(product_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO product_categories (product_id, category) VALUES ($1, 'child-cat')",
-        )
-        .bind(product_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-    let legacy: Vec<String> = sqlx::query_scalar("SELECT categories FROM products WHERE id = $1")
-        .bind(custom.id.0)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        legacy,
-        vec!["legacy-cat"],
-        "fixture divergence precondition"
+    let other = product_fixture(
+        Uuid::new_v4(),
+        ProductOrigin::External {
+            source: ExternalSource::Off,
+            source_id: ExternalProductId::new("other-cat-external").unwrap(),
+            barcode: None,
+        },
+        "Other-Cat External",
+        None,
+        &["other-cat"],
+        None,
+        None,
+        vec![],
+        vec![],
+        created_at,
+        created_at,
     );
+    seed_product(&pool, &other).await;
 
     // Blank-named product WITH child rows: counts must skip it on the
     // name filter, not because it lacks categories (non-vacuous).
     let blank_id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO products (id, source, source_id, visibility, name, categories, created_at, updated_at) \
-         VALUES ($1, 'OFF', 'divergence-blank', 'global', '   ', ARRAY['blank-divergent-cat'], $2, $2)",
+        "INSERT INTO products (id, source, source_id, visibility, name, created_at, updated_at) \
+         VALUES ($1, 'OFF', 'child-cat-blank', 'global', '   ', $2, $2)",
     )
     .bind(blank_id)
     .bind(DbTimestamp::from_datetime(created_at))
@@ -436,7 +416,7 @@ async fn reads_search_and_counts_source_from_child_categories_not_legacy_array(p
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO product_categories (product_id, category) VALUES ($1, 'blank-divergent-cat')",
+        "INSERT INTO product_categories (product_id, category) VALUES ($1, 'blank-child-cat')",
     )
     .bind(blank_id)
     .execute(&pool)
@@ -452,7 +432,7 @@ async fn reads_search_and_counts_source_from_child_categories_not_legacy_array(p
     assert_eq!(by_id.categories, vec![Category("child-cat".into())]);
 
     let by_barcode = repository
-        .find_by_barcode("divergence-barcode", None)
+        .find_by_barcode("child-cat-barcode", None)
         .await
         .unwrap()
         .expect("external by barcode");
@@ -498,56 +478,65 @@ async fn reads_search_and_counts_source_from_child_categories_not_legacy_array(p
             .into_iter()
             .collect::<std::collections::HashSet<_>>(),
         std::collections::HashSet::from([custom.id, external.id]),
-        "include child-cat must match both divergent products"
+        "include child-cat must match both products"
     );
 
-    let legacy_included = repository
-        .search_catalog_candidates(&spec(&["legacy-cat"], &[]), CatalogSearchScope::All)
+    let other_included = repository
+        .search_catalog_candidates(&spec(&["other-cat"], &[]), CatalogSearchScope::All)
         .await
         .unwrap();
-    assert!(
-        ids_of(&legacy_included)
-            .iter()
-            .all(|id| *id != custom.id && *id != external.id),
-        "include legacy-cat must match neither divergent product"
+    assert_eq!(
+        ids_of(&other_included)
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>(),
+        std::collections::HashSet::from([other.id]),
+        "include other-cat must match exactly the other-cat product"
     );
 
     let excluded_child = repository
         .search_catalog_candidates(&spec(&[], &["child-cat"]), CatalogSearchScope::All)
         .await
         .unwrap();
-    assert!(
+    assert_eq!(
         ids_of(&excluded_child)
-            .iter()
-            .all(|id| *id != custom.id && *id != external.id),
-        "exclude child-cat must remove both divergent products"
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>(),
+        std::collections::HashSet::from([other.id]),
+        "exclude child-cat must remove both products"
     );
 
-    let excluded_legacy = repository
-        .search_catalog_candidates(&spec(&[], &["legacy-cat"]), CatalogSearchScope::All)
+    let excluded_other = repository
+        .search_catalog_candidates(&spec(&[], &["other-cat"]), CatalogSearchScope::All)
         .await
         .unwrap();
-    assert!(
-        ids_of(&excluded_legacy).contains(&custom.id)
-            && ids_of(&excluded_legacy).contains(&external.id),
-        "exclude legacy-cat must keep both divergent products"
+    assert_eq!(
+        ids_of(&excluded_other)
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>(),
+        std::collections::HashSet::from([custom.id, external.id]),
+        "exclude other-cat must drop exactly the other-cat product"
     );
 
     // History candidates follow the child set too.
     let log_date = timestamp(11, 0).date_naive();
-    sqlx::query(
-        "INSERT INTO food_logs (id, user_id, log_date, meal_slot, device_timezone, item_product_id, item_name, quantity, unit, created_at, updated_at) \
-         VALUES ($1, $2, $3, 'breakfast', 'UTC', $4, $5, 100, 'g', $6, $6)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(user_id)
-    .bind(log_date)
-    .bind(custom.id.0)
-    .bind(custom.name.as_str())
-    .bind(DbTimestamp::from_datetime(timestamp(11, 9)))
-    .execute(&pool)
-    .await
-    .unwrap();
+    for (product_id, name, hour, minute) in [
+        (custom.id.0, custom.name.as_str(), 11, 9),
+        (other.id.0, other.name.as_str(), 11, 10),
+    ] {
+        sqlx::query(
+            "INSERT INTO food_logs (id, user_id, log_date, meal_slot, device_timezone, item_product_id, item_name, quantity, unit, created_at, updated_at) \
+             VALUES ($1, $2, $3, 'breakfast', 'UTC', $4, $5, 100, 'g', $6, $6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(log_date)
+        .bind(product_id)
+        .bind(name)
+        .bind(DbTimestamp::from_datetime(timestamp(hour, minute)))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
 
     let history_child = repository
         .search_history_candidates(&spec(&["child-cat"], &[]), user_id)
@@ -560,13 +549,15 @@ async fn reads_search_and_counts_source_from_child_categories_not_legacy_array(p
         &[Category("child-cat".into())]
     );
 
-    let history_legacy = repository
-        .search_history_candidates(&spec(&["legacy-cat"], &[]), user_id)
+    let history_other = repository
+        .search_history_candidates(&spec(&["other-cat"], &[]), user_id)
         .await
         .unwrap();
-    assert!(
-        history_legacy.is_empty(),
-        "history legacy-cat include must match nothing"
+    assert_eq!(history_other.len(), 1);
+    assert_eq!(history_other[0].fields().id(), other.id);
+    assert_eq!(
+        history_other[0].categories(),
+        &[Category("other-cat".into())]
     );
 
     // Category counts follow the child set (and still skip blank names).
@@ -576,12 +567,9 @@ async fn reads_search_and_counts_source_from_child_categories_not_legacy_array(p
         .map(|count| (count.value().0.clone(), count.count()))
         .collect();
     assert_eq!(by_value.get("child-cat"), Some(&2));
+    assert_eq!(by_value.get("other-cat"), Some(&1));
     assert!(
-        !by_value.contains_key("legacy-cat"),
-        "counts must not see legacy arrays"
-    );
-    assert!(
-        !by_value.contains_key("blank-divergent-cat"),
+        !by_value.contains_key("blank-child-cat"),
         "blank-named product with child rows must not be counted"
     );
 }
@@ -640,14 +628,7 @@ async fn create_persists_supplied_timestamps_exactly(pool: DbPool) {
         "create must persist categories in the child table (read back sorted)"
     );
 
-    // The legacy array is dual-written to the same sorted set.
-    let legacy_categories: Vec<String> =
-        sqlx::query_scalar("SELECT categories FROM products WHERE id = $1")
-            .bind(product.id.0)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(legacy_categories, vec!["alpha-sentinel", "zeta-sentinel"]);
+    // Child rows carry the sorted category set.
     let child_categories: Vec<String> = sqlx::query_scalar(
         "SELECT category FROM product_categories WHERE product_id = $1 ORDER BY category",
     )
@@ -832,6 +813,237 @@ async fn external_upsert_preserves_created_at_and_advances_updated_at_only_when_
     assert_eq!(serving_created, stamps.1);
 }
 
+async fn upsert_probe(
+    pool: &DbPool,
+    barcode: Option<&str>,
+    brand: Option<&str>,
+    qty: Option<i64>,
+    unit: Option<&str>,
+) -> ProductUpsertResult {
+    let product = product_fixture(
+        Uuid::new_v4(),
+        ProductOrigin::External {
+            source: ExternalSource::Off,
+            source_id: ExternalProductId::new("null-probe").unwrap(),
+            barcode: barcode.map(|value| Barcode(value.to_owned())),
+        },
+        "Null probe",
+        brand,
+        &[],
+        qty,
+        unit,
+        vec![],
+        vec![],
+        sentinel(2019, 1),
+        sentinel(2019, 1),
+    );
+    PgProductRepo::new(pool.clone())
+        .upsert_external_many(&ExternalProductBatch::new(vec![product]).unwrap())
+        .await
+        .unwrap()
+}
+
+#[sqlx::test]
+async fn upsert_detects_null_transitions_on_nullable_scalars(pool: DbPool) {
+    let initial = product_fixture(
+        Uuid::new_v4(),
+        ProductOrigin::External {
+            source: ExternalSource::Off,
+            source_id: ExternalProductId::new("null-probe").unwrap(),
+            barcode: Some(Barcode("111".to_owned())),
+        },
+        "Null probe",
+        Some("BrandCo"),
+        &[],
+        Some(100),
+        Some("g"),
+        vec![],
+        vec![],
+        sentinel(2020, 111_111),
+        sentinel(2021, 222_222),
+    );
+    seed_product(&pool, &initial).await;
+
+    type StoredRow = (Option<String>, Option<String>, Option<f64>, Option<String>);
+    let read_row = || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, StoredRow>(
+                "SELECT barcode, brand, default_quantity, default_unit FROM products \
+                 WHERE source = 'OFF' AND source_id = 'null-probe'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+
+    type ProbeStep<'a> = (
+        Option<&'a str>,
+        Option<&'a str>,
+        Option<i64>,
+        Option<&'a str>,
+        StoredRow,
+    );
+    let steps: [ProbeStep<'_>; 6] = [
+        (
+            None,
+            Some("BrandCo"),
+            Some(100),
+            Some("g"),
+            (None, Some("BrandCo".into()), Some(100.0), Some("g".into())),
+        ),
+        (
+            Some("222"),
+            Some("BrandCo"),
+            Some(100),
+            Some("g"),
+            (
+                Some("222".into()),
+                Some("BrandCo".into()),
+                Some(100.0),
+                Some("g".into()),
+            ),
+        ),
+        (
+            Some("222"),
+            None,
+            Some(100),
+            Some("g"),
+            (Some("222".into()), None, Some(100.0), Some("g".into())),
+        ),
+        (
+            Some("222"),
+            Some("Brand2"),
+            Some(100),
+            Some("g"),
+            (
+                Some("222".into()),
+                Some("Brand2".into()),
+                Some(100.0),
+                Some("g".into()),
+            ),
+        ),
+        (
+            Some("222"),
+            Some("Brand2"),
+            None,
+            None,
+            (Some("222".into()), Some("Brand2".into()), None, None),
+        ),
+        (
+            Some("222"),
+            Some("Brand2"),
+            Some(50),
+            Some("ml"),
+            (
+                Some("222".into()),
+                Some("Brand2".into()),
+                Some(50.0),
+                Some("ml".into()),
+            ),
+        ),
+    ];
+
+    for (step, (barcode, brand, qty, unit, expected)) in steps.into_iter().enumerate() {
+        let result = upsert_probe(&pool, barcode, brand, qty, unit).await;
+        assert_eq!(result.created, 0, "step {}", step + 1);
+        assert_eq!(result.updated, 1, "step {}", step + 1);
+        assert_eq!(read_row().await, expected, "step {}", step + 1);
+    }
+}
+
+#[sqlx::test]
+async fn category_only_change_stamps_transaction_time_and_leaves_new_rows_alone(pool: DbPool) {
+    let repository = PgProductRepo::new(pool.clone());
+    let external_origin = |source_id: &str| ProductOrigin::External {
+        source: ExternalSource::Off,
+        source_id: ExternalProductId::new(source_id).unwrap(),
+        barcode: None,
+    };
+    let existing = product_fixture(
+        Uuid::new_v4(),
+        external_origin("stamp-probe"),
+        "Stamp probe",
+        None,
+        &["alpha"],
+        None,
+        None,
+        vec![],
+        vec![],
+        sentinel(2020, 111_111),
+        sentinel(2021, 222_222),
+    );
+    let existing_id = existing.id.0;
+    seed_product(&pool, &existing).await;
+
+    let changed = product_fixture(
+        Uuid::new_v4(),
+        external_origin("stamp-probe"),
+        "Stamp probe",
+        None,
+        &["beta"],
+        None,
+        None,
+        vec![],
+        vec![],
+        sentinel(2019, 1),
+        sentinel(2019, 1),
+    );
+    let new_product = product_fixture(
+        Uuid::new_v4(),
+        external_origin("stamp-new"),
+        "Stamp new",
+        None,
+        &["newcat"],
+        None,
+        None,
+        vec![],
+        vec![],
+        sentinel(2018, 1),
+        sentinel(2018, 2),
+    );
+    let new_id = new_product.id.0;
+
+    let result = repository
+        .upsert_external_many(&ExternalProductBatch::new(vec![changed, new_product]).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(result.created, 1);
+    assert_eq!(result.updated, 1);
+
+    let existing_updated_at: DbTimestamp =
+        sqlx::query_scalar("SELECT updated_at FROM products WHERE id = $1")
+            .bind(existing_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(
+        existing_updated_at > DbTimestamp::from_datetime(sentinel(2025, 0)),
+        "category-only change must stamp the hoisted transaction clock, not the incoming timestamp"
+    );
+    let existing_categories: Vec<String> = sqlx::query_scalar(
+        "SELECT category FROM product_categories WHERE product_id = $1 ORDER BY category",
+    )
+    .bind(existing_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(existing_categories, vec!["beta"]);
+
+    let new_updated_at: DbTimestamp =
+        sqlx::query_scalar("SELECT updated_at FROM products WHERE id = $1")
+            .bind(new_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        new_updated_at,
+        DbTimestamp::from_datetime(sentinel(2018, 2)),
+        "new rows must keep their INSERT timestamp"
+    );
+}
+
 #[sqlx::test]
 async fn update_persists_supplied_updated_at_and_preserves_created_at(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-sentinel-update").await;
@@ -891,8 +1103,8 @@ async fn update_persists_supplied_updated_at_and_preserves_created_at(pool: DbPo
         "update must replace child category rows (read back sorted)"
     );
 
-    // Child rows and the dual-written legacy array carry exactly the
-    // new sorted set; the previously stored "sentinel" category is gone.
+    // Child rows carry exactly the new sorted set; the previously stored
+    // "sentinel" category is gone.
     let child_categories: Vec<String> = sqlx::query_scalar(
         "SELECT category FROM product_categories WHERE product_id = $1 ORDER BY category",
     )
@@ -901,13 +1113,6 @@ async fn update_persists_supplied_updated_at_and_preserves_created_at(pool: DbPo
     .await
     .unwrap();
     assert_eq!(child_categories, vec!["alpha-cat", "updated-cat"]);
-    let legacy_categories: Vec<String> =
-        sqlx::query_scalar("SELECT categories FROM products WHERE id = $1")
-            .bind(product.id.0)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(legacy_categories, vec!["alpha-cat", "updated-cat"]);
 
     // Reinserted children carry the supplied updated_at, and the serving
     // gets a freshly minted id (the old row is gone).

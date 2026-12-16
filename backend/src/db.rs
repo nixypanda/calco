@@ -31,6 +31,31 @@ pub type DbPoolOptions = sqlx::postgres::PgPoolOptions;
 
 pub const QB: sea_query::PostgresQueryBuilder = sea_query::PostgresQueryBuilder;
 
+/// Begin a transaction that may write.
+///
+/// Every write transaction in the app must start here. On Postgres this
+/// is a plain `BEGIN`. On SQLite (Part 2) it becomes
+/// `pool.begin_with("BEGIN IMMEDIATE")` so the write lock is taken up front:
+/// a deferred transaction that reads and then writes can fail with
+/// `SQLITE_BUSY` in WAL mode, even with a busy timeout.
+pub async fn begin_write(pool: &DbPool) -> Result<DbTransaction<'static>, sqlx::Error> {
+    pool.begin().await
+}
+
+/// Begin a read-only repeatable-read snapshot transaction.
+///
+/// This is the read-only counterpart used by multi-query read paths; it is
+/// not a write transaction entry point and must not be swapped for
+/// [`begin_write`]. Part 2 (SQLite) will need an equivalent read-snapshot
+/// form once the isolation statement below is ported.
+pub async fn begin_read_snapshot(pool: &DbPool) -> Result<DbTransaction<'static>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
 /// A timestamp as stored in the database.
 ///
 /// Postgres `timestamptz` stores microsecond precision and rounds to it,
@@ -176,6 +201,79 @@ impl ValueType for DbTimestamp {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use std::path::{Path, PathBuf};
+
+    fn bare_begin_offender(line: &str) -> bool {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("//") {
+            return false;
+        }
+        line.contains(".begin()")
+            || line.contains(".begin_with(")
+            || line.contains("Transaction::begin(")
+    }
+
+    fn collect_bare_begin_offenders(
+        dir: &Path,
+        db_rs: &Path,
+        manifest_dir: &Path,
+        offenders: &mut Vec<String>,
+    ) {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+            .expect("read src directory")
+            .map(|entry| entry.expect("read src entry").path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                collect_bare_begin_offenders(&path, db_rs, manifest_dir, offenders);
+            } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") && path != db_rs {
+                let contents = std::fs::read_to_string(&path).expect("read source file");
+                let display = path.strip_prefix(manifest_dir).unwrap_or(&path);
+                for (index, line) in contents.lines().enumerate() {
+                    if bare_begin_offender(line) {
+                        offenders.push(format!("{}:{}", display.display(), index + 1));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn write_transactions_start_through_db_begin_write() {
+        for offender in [
+            "let mut tx = self.pool.begin().await?;",
+            "pool.begin();",
+            "pool.begin_with(\"BEGIN IMMEDIATE\").await?;",
+            "let tx = Transaction::begin(conn).await;",
+        ] {
+            assert!(
+                bare_begin_offender(offender),
+                "expected bare begin offender: {offender}"
+            );
+        }
+        for allowed in [
+            "let mut tx = crate::db::begin_write(&self.pool).await?;",
+            "let mut tx = crate::db::begin_read_snapshot(&self.pool).await?;",
+            "// pool.begin() is banned outside db.rs",
+        ] {
+            assert!(
+                !bare_begin_offender(allowed),
+                "expected allowed line: {allowed}"
+            );
+        }
+
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let src_dir = manifest_dir.join("src");
+        let db_rs = src_dir.join("db.rs");
+        let mut offenders = Vec::new();
+        collect_bare_begin_offenders(&src_dir, &db_rs, manifest_dir, &mut offenders);
+        assert!(
+            offenders.is_empty(),
+            "bare .begin() outside src/db.rs; use db::begin_write instead:\n{}",
+            offenders.join("\n")
+        );
+    }
 
     fn utc(secs: i64, nanos: u32) -> DateTime<Utc> {
         DateTime::from_timestamp(secs, nanos).expect("valid timestamp fixture")

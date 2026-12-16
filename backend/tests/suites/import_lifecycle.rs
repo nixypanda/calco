@@ -443,17 +443,6 @@ async fn staged_child_categories(pool: &DbPool, import_uuid: uuid::Uuid) -> Vec<
     .expect("staged child rows")
 }
 
-async fn staged_legacy_categories(pool: &DbPool, import_uuid: uuid::Uuid) -> Vec<String> {
-    sqlx::query_scalar::<_, Vec<String>>(
-        "SELECT categories FROM staging_products \
-         WHERE import_id = $1 AND source = 'OFF' AND source_id = 'stage-cats-1'",
-    )
-    .bind(import_uuid)
-    .fetch_one(pool)
-    .await
-    .expect("staged legacy array")
-}
-
 #[sqlx::test]
 async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) {
     let router = app(pool.clone()).await;
@@ -472,7 +461,7 @@ async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) 
     let import_uuid = uuid::Uuid::parse_str(&import_id).unwrap();
 
     // First stage (mixed case + duplicate input): child rows are the
-    // normalized set, and the legacy array is dual-written sorted.
+    // normalized set.
     stage_import_food(
         &router,
         &admin,
@@ -484,19 +473,11 @@ async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) 
         staged_child_categories(&pool, import_uuid).await,
         vec!["dairy", "snacks"]
     );
-    assert_eq!(
-        staged_legacy_categories(&pool, import_uuid).await,
-        vec!["dairy", "snacks"]
-    );
 
     // Re-staging different categories replaces stale child rows.
     stage_import_food(&router, &admin, &import_id, vec!["Replacement".into()]).await;
     assert_eq!(
         staged_child_categories(&pool, import_uuid).await,
-        vec!["replacement"]
-    );
-    assert_eq!(
-        staged_legacy_categories(&pool, import_uuid).await,
         vec!["replacement"]
     );
 
@@ -510,11 +491,6 @@ async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) 
     // Re-staging an empty set leaves zero child rows.
     stage_import_food(&router, &admin, &import_id, vec![]).await;
     assert!(staged_child_categories(&pool, import_uuid).await.is_empty());
-    assert!(
-        staged_legacy_categories(&pool, import_uuid)
-            .await
-            .is_empty()
-    );
 
     // Final categories, a nutrient, then commit.
     stage_import_food(&router, &admin, &import_id, vec!["final-cat".into()]).await;
@@ -545,8 +521,8 @@ async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) 
     assert_eq!(commit["status"], "committed");
     assert_eq!(commit["products_created"], 1);
 
-    // Committed product carries the staged categories in child rows,
-    // the dual-written array matches, and API reads/search see them.
+    // Committed product carries the staged categories in child rows and
+    // API reads/search see them.
     let product: Value = get_json(&router, "/api/foods/barcode/stage-cats-barcode", &user).await;
     assert_eq!(product["categories"], json!(["final-cat"]));
     let product_uuid = uuid::Uuid::parse_str(product["id"].as_str().unwrap()).unwrap();
@@ -558,13 +534,6 @@ async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) 
     .await
     .unwrap();
     assert_eq!(committed_child_rows, vec!["final-cat"]);
-    let committed_legacy: Vec<String> =
-        sqlx::query_scalar("SELECT categories FROM products WHERE id = $1")
-            .bind(product_uuid)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(committed_legacy, vec!["final-cat"]);
 
     let search: Value = get_json(
         &router,
@@ -631,8 +600,8 @@ async fn import_staging_same_call_duplicate_identity_keeps_last_categories(pool:
     .await;
     assert_eq!(staged["accepted"], 2);
 
-    // Exactly one staging row, carrying the LAST category set in both
-    // the child table and the dual-written legacy array.
+    // Exactly one staging row, carrying the LAST category set in the
+    // child table.
     let parent_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM staging_products WHERE import_id = $1 AND source_id = 'dup-staging-1'",
     )
@@ -650,14 +619,6 @@ async fn import_staging_same_call_duplicate_identity_keeps_last_categories(pool:
     .await
     .unwrap();
     assert_eq!(child_rows, vec!["second-cat"]);
-    let legacy: Vec<String> = sqlx::query_scalar(
-        "SELECT categories FROM staging_products WHERE import_id = $1 AND source_id = 'dup-staging-1'",
-    )
-    .bind(import_uuid)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(legacy, vec!["second-cat"]);
 
     // Commit (with a nutrient so the catalog aggregate is complete)
     // surfaces only the last category set.
@@ -694,7 +655,7 @@ async fn import_staging_same_call_duplicate_identity_keeps_last_categories(pool:
 }
 
 #[sqlx::test]
-async fn import_staging_commit_reads_child_categories_not_legacy_array(pool: DbPool) {
+async fn import_staging_commit_reads_child_categories(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
     let user = create_user_session(&router, &admin, "stage-div-user", "testpassword").await;
@@ -718,9 +679,9 @@ async fn import_staging_commit_reads_child_categories_not_legacy_array(pool: DbP
             "rows": [{
                 "row_number": 1,
                 "source": "OFF",
-                "source_id": "stage-divergence-1",
-                "barcode": "staging-divergence-barcode",
-                "name": "Staging Divergence Food",
+                "source_id": "stage-div-1",
+                "barcode": "staging-div-barcode",
+                "name": "Staging Child Food",
                 "categories": ["child-cat"],
             }]
         }),
@@ -728,11 +689,11 @@ async fn import_staging_commit_reads_child_categories_not_legacy_array(pool: DbP
     )
     .await;
 
-    // Diverge: legacy staging array says legacy-cat; child rows still
-    // say child-cat. prepare_commit must read the child table.
+    // Tamper the staged child row: prepare_commit must read
+    // staging_product_categories.
     sqlx::query(
-        "UPDATE staging_products SET categories = ARRAY['legacy-cat'] \
-         WHERE import_id = $1 AND source_id = 'stage-divergence-1'",
+        "UPDATE staging_product_categories SET category = 'tampered-child-cat' \
+         WHERE import_id = $1 AND source_id = 'stage-div-1'",
     )
     .bind(import_uuid)
     .execute(&pool)
@@ -747,7 +708,7 @@ async fn import_staging_commit_reads_child_categories_not_legacy_array(pool: DbP
             "rows": [{
                 "row_number": 1,
                 "source": "OFF",
-                "source_id": "stage-divergence-1",
+                "source_id": "stage-div-1",
                 "nutrient_code": "ENERGY_KCAL",
                 "amount_per_100g": 10
             }]
@@ -765,27 +726,11 @@ async fn import_staging_commit_reads_child_categories_not_legacy_array(pool: DbP
     .await;
     assert_eq!(commit["status"], "committed");
 
-    let product: Value = get_json(
-        &router,
-        "/api/foods/barcode/staging-divergence-barcode",
-        &user,
-    )
-    .await;
+    let product: Value = get_json(&router, "/api/foods/barcode/staging-div-barcode", &user).await;
     assert_eq!(
         product["categories"],
-        json!(["child-cat"]),
-        "committed product must carry the staged CHILD category, not the tampered legacy array"
-    );
-    let product_uuid = uuid::Uuid::parse_str(product["id"].as_str().unwrap()).unwrap();
-    let legacy: Vec<String> = sqlx::query_scalar("SELECT categories FROM products WHERE id = $1")
-        .bind(product_uuid)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        legacy,
-        vec!["child-cat"],
-        "upsert dual-write must overwrite the product legacy array from the child-sourced set"
+        json!(["tampered-child-cat"]),
+        "committed product must carry the staged child category"
     );
 }
 
@@ -880,15 +825,5 @@ async fn running_import_reapplies_catalog_after_pre_finalize_crash(pool: DbPool)
         child_rows,
         vec!["crashcat"],
         "no stale category rows after replay"
-    );
-    let legacy: Vec<String> = sqlx::query_scalar("SELECT categories FROM products WHERE id = $1")
-        .bind(found.id.0)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        legacy,
-        vec!["crashcat"],
-        "dual-written legacy array must match the replayed child set"
     );
 }

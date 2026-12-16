@@ -28,9 +28,7 @@ fn expected_benign_default_columns() -> BTreeSet<(String, String)> {
     [
         ("auth_audit_events", "metadata"),
         ("imports", "status"),
-        ("products", "categories"),
         ("products", "visibility"),
-        ("staging_products", "categories"),
     ]
     .into_iter()
     .map(|(table, column)| (table.to_owned(), column.to_owned()))

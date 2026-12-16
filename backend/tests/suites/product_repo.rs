@@ -136,14 +136,6 @@ async fn stored_category_rows(pool: &DbPool, product_id: Uuid) -> Vec<String> {
     .expect("stored category rows")
 }
 
-async fn stored_legacy_categories(pool: &DbPool, product_id: Uuid) -> Vec<String> {
-    sqlx::query_scalar("SELECT categories FROM products WHERE id = $1")
-        .bind(product_id)
-        .fetch_one(pool)
-        .await
-        .expect("stored legacy categories array")
-}
-
 fn category_strings(product: &Product) -> Vec<String> {
     product
         .categories
@@ -732,11 +724,6 @@ async fn external_upsert_category_only_change_counts_updated_and_syncs_children(
         stored_category_rows(&pool, stored_id).await,
         vec!["alpha", "beta"]
     );
-    assert_eq!(
-        stored_legacy_categories(&pool, stored_id).await,
-        vec!["alpha", "beta"],
-        "dual-written legacy array must equal the sorted child set"
-    );
     let created_stamp = stored_updated_at(&pool, stored_id).await;
 
     // Identical replay (fresh incoming UUID, same identity/scalars/cats):
@@ -770,7 +757,7 @@ async fn external_upsert_category_only_change_counts_updated_and_syncs_children(
     );
 
     // Category-only change: counts updated, bumps updated_at, syncs
-    // add/remove and the dual-written array.
+    // add/remove child rows.
     let changed = external_product_with_categories(
         "category-sync",
         None,
@@ -794,12 +781,8 @@ async fn external_upsert_category_only_change_counts_updated_and_syncs_children(
         stored_category_rows(&pool, stored_id).await,
         vec!["beta", "gamma"]
     );
-    assert_eq!(
-        stored_legacy_categories(&pool, stored_id).await,
-        vec!["beta", "gamma"]
-    );
 
-    // Removal to empty clears child rows and the dual-written array.
+    // Removal to empty clears child rows.
     let cleared = external_product_with_categories(
         "category-sync",
         None,
@@ -814,7 +797,6 @@ async fn external_upsert_category_only_change_counts_updated_and_syncs_children(
         .unwrap();
     assert_eq!(cleared_result.updated, 1);
     assert!(stored_category_rows(&pool, stored_id).await.is_empty());
-    assert!(stored_legacy_categories(&pool, stored_id).await.is_empty());
     let cleared_stamp = stored_updated_at(&pool, stored_id).await;
     assert!(cleared_stamp > changed_stamp);
 
@@ -873,10 +855,6 @@ async fn external_upsert_scalar_and_category_change_counts_once(pool: DbPool) {
         "scalar+category change must bump updated_at (stored-stamp comparison, no wall clock)"
     );
     assert_eq!(stored_category_rows(&pool, stored_id).await, vec!["beta"]);
-    assert_eq!(
-        stored_legacy_categories(&pool, stored_id).await,
-        vec!["beta"]
-    );
 }
 
 #[sqlx::test]
@@ -939,11 +917,6 @@ async fn external_upsert_soft_deleted_restore_counts_updated(pool: DbPool) {
         "restore must advance updated_at"
     );
     assert_eq!(stored_category_rows(&pool, stored_id).await, vec!["alpha"]);
-    assert_eq!(
-        stored_legacy_categories(&pool, stored_id).await,
-        vec!["alpha"],
-        "dual-written legacy array must survive delete/restore"
-    );
 
     // Restore with a category change also counts exactly once.
     repository.delete(ProductId(stored_id)).await.unwrap();
@@ -961,10 +934,6 @@ async fn external_upsert_soft_deleted_restore_counts_updated(pool: DbPool) {
         .unwrap();
     assert_eq!(restored_changed.updated, 1);
     assert_eq!(stored_category_rows(&pool, stored_id).await, vec!["beta"]);
-    assert_eq!(
-        stored_legacy_categories(&pool, stored_id).await,
-        vec!["beta"]
-    );
 }
 
 #[sqlx::test]
@@ -1009,12 +978,6 @@ async fn external_upsert_keys_categories_to_stored_id_not_incoming_uuid(pool: Db
     assert!(
         stored_category_rows(&pool, incoming_id).await.is_empty(),
         "no category rows may key to the incoming replacement UUID"
-    );
-
-    assert_eq!(
-        stored_legacy_categories(&pool, stored_id).await,
-        vec!["beta", "gamma"],
-        "dual-written legacy array must key to the stored id too"
     );
 
     let found = repository
@@ -1114,10 +1077,6 @@ async fn external_upsert_multi_chunk_category_only_changes_on_first_and_last(poo
             stored_category_rows(&pool, id).await,
             vec!["changedcat"],
             "{label} chunk product categories must be replaced"
-        );
-        assert_eq!(
-            stored_legacy_categories(&pool, id).await,
-            vec!["changedcat"]
         );
     }
     let middle_id = stored_product_id(&pool, &source_ids[500]).await;
@@ -1403,11 +1362,6 @@ async fn concurrent_overlapping_upserts_keep_categories_with_final_aggregate(poo
         other => panic!("unexpected final product version: {other}"),
     }
     assert_eq!(
-        stored_legacy_categories(&pool, stored_id).await,
-        categories,
-        "dual-written array must match the winning aggregate's categories"
-    );
-    assert_eq!(
         stored_category_rows(&pool, stored_id).await,
         categories,
         "child rows must match the winning aggregate's categories"
@@ -1485,17 +1439,12 @@ async fn external_upsert_failure_in_later_chunk_rolls_back_earlier_category_writ
         "colliding chunk must fail the whole upsert, got {failed:?}"
     );
 
-    // Chunk 1's category change never landed: child rows AND the
-    // dual-written legacy array still hold the pre-batch set.
+    // Chunk 1's category change never landed: child rows still hold the
+    // pre-batch set.
     assert_eq!(
         stored_category_rows(&pool, victim_id).await,
         vec!["alpha"],
         "chunk-1 category rewrite must roll back"
-    );
-    assert_eq!(
-        stored_legacy_categories(&pool, victim_id).await,
-        vec!["alpha"],
-        "chunk-1 dual-write must roll back with the child rows"
     );
 
     // No filler/collider product or category row survived either.
@@ -1557,10 +1506,6 @@ async fn external_upsert_clearing_over_500_category_pairs_in_batches(pool: DbPoo
         assert!(
             stored_category_rows(&pool, id).await.is_empty(),
             "{source_id} child rows must be fully cleared across delete batches"
-        );
-        assert!(
-            stored_legacy_categories(&pool, id).await.is_empty(),
-            "{source_id} legacy array must be cleared too"
         );
     }
 }

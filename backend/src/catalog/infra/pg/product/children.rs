@@ -9,14 +9,12 @@ use crate::catalog::domain::{CatalogError, Category, Product, ProductNutrient, P
 use crate::catalog::infra::pg as nutrient_batch;
 
 use super::statements::{
-    product_categories_delete_by_product_id_statement, product_categories_dual_write_statement,
-    product_categories_insert_statement,
+    product_categories_delete_by_product_id_statement, product_categories_insert_statement,
 };
 
 /// Canonical write form for a product's categories: normalized
 /// (trimmed/lowercased, blanks dropped), deduped and sorted. Child rows
-/// and the dual-written legacy array always carry exactly this set, so
-/// reads ordering by category and the legacy array agree after a write.
+/// always carry exactly this set, matching reads ordered by category.
 pub(super) fn normalized_sorted_categories(categories: &[Category]) -> Vec<String> {
     let mut set = BTreeSet::new();
     for category in categories {
@@ -43,9 +41,9 @@ pub(super) async fn insert_product_categories(
     Ok(())
 }
 
-/// Replace a product's child category rows and dual-write the legacy
-/// array in the same transaction. `updated_at` is left to the caller's
-/// scalar update (single-product create/update paths).
+/// Replace a product's child category rows in the caller's transaction.
+/// `updated_at` is left to the caller's scalar update (single-product
+/// create/update paths).
 pub(super) async fn replace_product_categories(
     tx: &mut DbTransaction<'_>,
     product_id: Uuid,
@@ -58,12 +56,6 @@ pub(super) async fn replace_product_categories(
         .await?;
 
     insert_product_categories(tx, product_id, categories).await?;
-
-    let (sql, values) =
-        product_categories_dual_write_statement(product_id, categories, None).build_sqlx(QB);
-    sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
-        .execute(&mut **tx)
-        .await?;
     Ok(())
 }
 #[derive(Iden)]

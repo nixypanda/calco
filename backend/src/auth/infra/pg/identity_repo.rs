@@ -1,8 +1,8 @@
 use crate::db::{DbPool, DbTimestamp, QB};
 use async_trait::async_trait;
-use sea_query::extension::postgres::PgExpr;
 use sea_query::{Expr, ExprTrait, Iden, InsertStatement, Query, SelectStatement, UpdateStatement};
 use sea_query_sqlx::SqlxBinder;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 use crate::auth::domain::*;
@@ -59,11 +59,13 @@ fn identity_find_by_id_statement(id: IdentityId) -> SelectStatement {
         .to_owned()
 }
 
+const IDENTITY_FIND_BY_IDS_BATCH_SIZE: usize = 500;
+
 fn identity_find_by_ids_statement(ids: &[Uuid]) -> SelectStatement {
     Query::select()
         .columns(identity_columns())
         .from(Identities::Table)
-        .and_where(Expr::col(Identities::Id).eq_any(ids.to_vec()))
+        .and_where(Expr::col(Identities::Id).is_in(ids.to_vec()))
         .to_owned()
 }
 
@@ -141,14 +143,24 @@ impl IdentityRepo for PgIdentityRepo {
     }
 
     async fn find_by_ids(&self, ids: &[IdentityId]) -> Result<Vec<Identity>, AuthError> {
-        let ids: Vec<Uuid> = ids.iter().map(|id| id.0).collect();
-        let (sql, values) = identity_find_by_ids_statement(&ids).build_sqlx(QB);
-        let rows =
-            sqlx::query_as_with::<_, IdentityRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
-                .fetch_all(&self.pool)
-                .await?;
-
-        rows.into_iter().map(identity_row_to_identity).collect()
+        let mut seen = HashSet::new();
+        let ids: Vec<Uuid> = ids
+            .iter()
+            .map(|id| id.0)
+            .filter(|id| seen.insert(*id))
+            .collect();
+        let mut identities = Vec::new();
+        for chunk in ids.chunks(IDENTITY_FIND_BY_IDS_BATCH_SIZE) {
+            let (sql, values) = identity_find_by_ids_statement(chunk).build_sqlx(QB);
+            let rows =
+                sqlx::query_as_with::<_, IdentityRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+                    .fetch_all(&self.pool)
+                    .await?;
+            for row in rows {
+                identities.push(identity_row_to_identity(row)?);
+            }
+        }
+        Ok(identities)
     }
 
     async fn create(&self, identity: &Identity) -> Result<(), AuthError> {
