@@ -13,13 +13,16 @@ import urllib.parse
 
 __all__ = [
     "DbGuardError",
+    "DEV_DATABASE",
     "maintenance_url",
     "require_dev_source",
+    "require_migration_source",
     "require_validation_backend",
     "require_validation_target",
 ]
 
 VALIDATION_DATABASE = "calco_validation"
+DEV_DATABASE = "calco"
 _SAFE_DB_NAME = re.compile(r"^[a-z0-9_]+$")
 _ALLOWED_SCHEMES = ("postgres", "postgresql")
 
@@ -86,6 +89,45 @@ def require_dev_source(url: str) -> str:
     """Validate the read-only catalog source URL with the same strict parsing."""
     _parts, db_name = _parse_strict(url)
     return db_name
+
+
+def require_migration_source(
+    url: str, *, allow_source_database: str | None = None
+) -> str:
+    """Validate a read-only Postgres migration source URL.
+
+    Only ``calco_validation`` is allowed by default. Production/cutover restores
+    must opt in explicitly with ``allow_source_database=<name>``. The developer
+    database ``calco`` is never accepted, even if someone tries to allowlist it.
+    """
+    _parts, db_name = _parse_strict(url)
+    if db_name == DEV_DATABASE:
+        raise DbGuardError(
+            "db_guard: refusing dev database 'calco' as a migration source"
+        )
+    if allow_source_database is not None:
+        if (
+            not isinstance(allow_source_database, str)
+            or not _SAFE_DB_NAME.fullmatch(allow_source_database)
+        ):
+            raise DbGuardError(
+                "db_guard: --allow-source-database must be a lowercase "
+                "[a-z0-9_]+ database name"
+            )
+        if allow_source_database == DEV_DATABASE:
+            raise DbGuardError(
+                "db_guard: dev database 'calco' may never be an allowed "
+                "migration source"
+            )
+    if db_name == VALIDATION_DATABASE:
+        return db_name
+    if allow_source_database is not None and db_name == allow_source_database:
+        return db_name
+    raise DbGuardError(
+        f"db_guard: refusing migration source database {db_name!r}; only "
+        f"{VALIDATION_DATABASE!r} is allowed by default (pass "
+        "--allow-source-database=<name> for an explicit cutover source)"
+    )
 
 
 def maintenance_url(url: str) -> str:

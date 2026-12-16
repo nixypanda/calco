@@ -135,6 +135,20 @@ validation-snapshot:
 validation-check *ARGS:
     cd tools/sqlite_switch && uv run python checks/phase0_acceptance.py {{ARGS}}
 
+# Migrate a restored, fully migrated Postgres database into a fresh SQLite
+# file. SOURCE may be a postgres:// URL or a database name (for example
+# calco_validation); TARGET must not exist yet. Production/cutover sources also
+# need --allow-source-database=<name> in ARGS.
+sqlite-migrate SOURCE TARGET *ARGS:
+    source_arg="{{ SOURCE }}"; \
+        [[ "$source_arg" == *://* ]] || source_arg="postgres://calco:calco@localhost:5432/$source_arg"; \
+        cd tools/sqlite_switch && uv run python migrate.py migrate --source-url "$source_arg" --target "{{ TARGET }}" {{ARGS}}
+
+# Migrate calco_validation (restore with `just validation-load` first) into a
+# fresh SQLite file and verify it against data/validation/manifest.json.
+validation-migrate TARGET="/tmp/calco-validation-migrated.db" *ARGS:
+    cd tools/sqlite_switch && uv run python migrate.py migrate --source-url "${CALCO_VALIDATION_DB_URL:-{{ default_validation_database_url }}}" --target "{{ TARGET }}" --manifest "${CALCO_VALIDATION_MANIFEST:-{{ validation_dir }}/manifest.json}" {{ARGS}}
+
 # Start the web frontend development server.
 [working-directory("frontend-web")]
 dev-frontend-web:

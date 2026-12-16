@@ -92,3 +92,105 @@ loopback/port guard plus the validated `--db-url` preflight, not an HTTP probe.
   `search:category`) and edge product refs (`product:edge-zero`,
   `product:edge-tiny`, `product:edge-large`). Active sessions/keys expire in
   2036 (far beyond the validation year) so later phases can still use them.
+
+## Phase 5 migrator (Postgres → SQLite)
+
+`migrate.py` is the one-off migrator (included until cleanup; see
+`docs/sqlite-switch-plan.md` §7). It reads a restored, fully migrated Postgres
+through read-only psql sessions and writes a brand-new SQLite file created from
+`backend/migrations/sqlite` through `sqlx migrate run`.
+
+```bash
+# Restore golden calco_validation first, then migrate to a fresh path.
+just validation-load
+just validation-migrate /tmp/calco-validation.sqlite
+
+# Generic invocation (SOURCE is a postgres:// URL or a database name).
+just sqlite-migrate calco_validation /tmp/calco-validation.sqlite
+just sqlite-migrate postgres://calco:calco@localhost:5432/calco_validation \
+    /tmp/out.sqlite --report /tmp/migrate-report.json
+```
+
+From `tools/sqlite_switch` directly:
+
+```bash
+uv run python migrate.py migrate --source-url <postgres-url> --target <new.db> \
+    [--manifest manifest.json] [--report report.json]
+uv run python migrate.py verify --sqlite <db> \
+    (--source-url <postgres-url> | --manifest manifest.json)
+
+# Production/cutover restore requires an explicit source-database allowlist:
+uv run python migrate.py migrate --allow-source-database=calco_prod \
+    --source-url postgres://.../calco_prod --target /var/lib/calco/calco.db
+```
+
+Safety rules:
+
+- **Source guard:** only `calco_validation` is allowed by default. A
+  production/cutover source needs `--allow-source-database=<name>`; the dev
+  database `calco` is never accepted, even if allowlisted. Every source psql
+  call carries `PGOPTIONS=-c default_transaction_read_only=on`, and COPY
+  sessions start with `SET default_transaction_read_only=on;`.
+- **Snapshot:** all source reads (schema, seed codes, copy, independent oracle
+  and raw-encoding queries) run in transactions pinned to one exported
+  `REPEATABLE READ READ ONLY` snapshot (`pg_export_snapshot` +
+  `SET TRANSACTION SNAPSHOT`); reports record `checks.source_snapshot`. Snapshot
+  startup waits up to `--snapshot-timeout` seconds (or
+  `CALCO_SNAPSHOT_TIMEOUT`, default 15s) using binary unbuffered pipes and an
+  owned line buffer.
+- **Target:** the target path must not exist (empty or not); refusal happens
+  before connecting to Postgres or opening SQLite, and never creates WAL
+  sidecars. Data is built in a temporary file and placed with no-clobber
+  `os.link` → unlink (fails if the target appeared meanwhile); the success
+  report is written only after placement.
+- **Lossless copy:** read-only `COPY (SELECT …) TO STDOUT` projections encode
+  UUIDs with `uuid_send` hex, timestamps as exact integer microseconds from
+  `extract(epoch)*1000000`, `float8` as `float8send` hex (binary64 bit exact,
+  no text rounding), dates as `YYYY-MM-DD`, and JSONB as text that is
+  re-serialised to compact sorted-key canonical text. TEXT uses COPY escaping;
+  NUL is rejected rather than truncated.
+- **Independent oracle:** expected counts/checksums are always read from the
+  same Postgres snapshot via PostgreSQL `row_to_json` and `freeze.py`'s typed
+  row adapter, never from the migration COPY/converter output. `--manifest` is
+  an additional check. Raw-encoding digests compare every UUID/timestamp column
+  against independent Postgres `uuid_send`/`extract(epoch)*1000000` queries.
+  Oracle lines, COPY rows, and raw-digest tokens are streamed incrementally;
+  checksums retain only encoded row bytes for sorting and raw digests fold
+  tokens into an order-independent streaming digest.
+- **Setup failures:** source/oracle/baseline/conversion setup exceptions
+  (`FileNotFoundError`, `ValueError`, `TypeError`, sqlite/psql errors) are
+  reported as structured `migration_setup` failures (failure report written
+  when `--report` is given, target absent, nonzero exit).
+- **Seed rows:** the baseline's deterministic `nutrients`/`units` seed rows are
+  cleared and replaced with the source rows, preserving source UUIDs and
+  timestamps. Missing baseline seed codes fail with structured
+  `seed_missing_code` failures; extra source seed codes are listed explicitly
+  in `checks.seed_validation`.
+- **sqlx bookkeeping:** migrations are applied with
+  `sqlx migrate run --source backend/migrations/sqlite`, so
+  `_sqlx_migrations` has version `1`, description `baseline`, `success=1`,
+  and the 48-byte SHA-384 of the exact baseline bytes. `sqlx migrate info`
+  reports installed/zero pending; `_sqlx_migrations` is excluded from app-table
+  checksums and determinism comparisons.
+- **Load and verify:** tables are copied in FK order inside one transaction on
+  a connection with `PRAGMA foreign_keys=OFF` set before `BEGIN`; batched
+  `executemany` inserts are bounded by `BATCH_SIZE`. Verification checks row
+  counts, exact type-aware canonical table checksums (`canonical.py`),
+  raw UUID/timestamp digests, `sqlite_master`/column-order/`STRICT`/
+  `foreign_key_list` parity against a fresh in-memory baseline,
+  `PRAGMA foreign_key_check`, `PRAGMA integrity_check`, canonical JSON text,
+  float min/max spot checks, and the sqlx bookkeeping row. Setup
+  `ValueError`s become structured `verification_setup` failures; `verify`
+  always includes `checks.manifest` (`verify --manifest` marks it checked).
+  Reports include per-table counts/checksums, elapsed time, and `migrated_at`;
+  excluding those two metadata fields the report is deterministic across runs.
+  Failure reports are written when `--report` is given, with the target absent.
+
+Tests: `tests/test_migrate_converters.py` (pure converters/guards/mocked
+safety), `tests/test_migrate_integration.py` (restored `calco_validation` +
+manifest, determinism, synthetic 250k-row insert performance, verifier mutation
+tests), and `tests/test_migrate_*.py` generally run with:
+
+```bash
+cd tools/sqlite_switch && uv run pytest -q tests
+```

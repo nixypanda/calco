@@ -432,7 +432,10 @@ Postgres; see `docs/sqlite-switch-blockers.md`.
    and stops any running imports).
 2. `pg_dump` production plus capture `_sqlx_migrations`. Keep the Postgres
    data directory as is.
-3. Run the migrator → `calco.db`; the verification report must be clean.
+3. Restore the dump into a separately named database (e.g.
+   `calco_prod_restore`; the migrator refuses any source named `calco`) and
+   run `tools/sqlite_switch/migrate.py migrate --allow-source-database
+   calco_prod_restore` → `calco.db`; the verification report must be clean.
 4. Deploy the SQLite build and module, and place `calco.db` in
    `/var/lib/calco/`.
 5. Start. Smoke test: login, search, log food, diary, history, goals, MCP
