@@ -270,23 +270,56 @@ just db-wait
 
 ## Running
 
-Standard:
+Standard (both engines sequentially; Postgres must be up first):
 
 ```bash
-cd backend && cargo test
+just db-up && just db-wait
+just test-backend
 ```
+
+Or run one engine at a time:
+
+```bash
+just test-backend-pg       # default engine-postgres; needs Postgres
+just test-backend-sqlite   # --no-default-features --features engine-sqlite; no DB service needed
+```
+
+The SQLite backend suite needs no running database service and no
+`DATABASE_URL` (you can run it after `just db-down`). `just test-backend` runs
+Postgres then SQLite sequentially because concurrent `cargo test` processes
+cannot share the Postgres cluster (see Gotchas).
 
 Backend quality checks:
 
 ```bash
-just check-backend             # format + engine-sqlite scan + full PG suite
+just check-backend             # format + engine-sqlite scan + full suite on both engines
 just check-backend-sqlite-sql  # cheap engine-sqlite SQL/encoder scan only
+just check-engine-test-parity  # --list PG vs SQLite diff + #[ignore]/cfg(engine-*) gates
 ```
 
 `check-backend-sqlite-sql` is a cheap tripwire for Postgres-only SQL tokens
 and raw chrono values bypassing `DbTimestamp`. It is heuristic, not proof of
-portability: the full suite on SQLite (Phase 4) and snapshot equality on
-migrated data (Phase 6) are the real oracles.
+portability: the full suite on SQLite and snapshot equality on migrated data
+(Phase 6) are the real oracles.
+
+`check-engine-test-parity` lists all three test targets (`--lib`, `--test all`,
+`--test journal_error_http`) under both feature sets, diffs the sorted test
+names, and fails on unallowlisted differences or stale entries in
+`backend/engine-test-allowlist.tsv`. Each engine/target list is also frozen in
+`backend/engine-test-baseline.tsv`; deleting or adding tests requires updating
+that baseline deliberately (`--write-baseline`). It cross-checks
+`--ignored --list`, rejects any new `#[ignore]` form (including whitespace,
+multiple attributes per line, and `cfg_attr(..., ignore)`), and scans all of
+`backend/tests/**` plus every `#[cfg(test)]` region in `backend/src` (including
+helper functions, `macro_rules!` bodies, and nested modules) for
+`cfg!`/`#[cfg(...)]`/`#[cfg_attr(...)]` mentioning engine features, failing
+unless the item is in the explicit test/helper allowlists. Environment lookups
+(`env::var`, `env::var_os`, `option_env!`) in test code are rejected unless
+allowlisted; sqlx reads `DATABASE_URL` inside macro expansion, not test code.
+Behavioral runtime skips (for example a helper that inspects external state
+and returns early without cfg/env tokens) cannot be fully proven statically;
+the parity check is a strong tripwire, not a proof against arbitrary runtime
+logic.
 
 Single integration suite while iterating (all suites compile into the `all`
 target, so filter by module name):

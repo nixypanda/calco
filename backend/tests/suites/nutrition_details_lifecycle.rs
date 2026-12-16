@@ -44,7 +44,14 @@ async fn log_product(router: &axum::Router, cookie: &str, product_id: &str, date
     let _: Value = post_json(router, "/api/logs", cookie, &payload, StatusCode::CREATED).await;
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn nutrition_details_uses_snapshots_and_user_scoped_logs(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;

@@ -245,14 +245,21 @@ fn api_key_row_to_api_key(row: ApiKeyRow) -> Result<ApiKey, AuthError> {
     })
 }
 
-#[cfg(all(feature = "engine-postgres", test))]
+#[cfg(test)]
 mod tests {
     use chrono::{DateTime, Utc};
 
     use super::*;
     use crate::auth::infra::db::{PgIdentityRepo, PgUserProfileRepo};
 
-    #[sqlx::test(migrations = "migrations/postgres")]
+    #[cfg_attr(
+        feature = "engine-postgres",
+        sqlx::test(migrations = "migrations/postgres")
+    )]
+    #[cfg_attr(
+        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+        sqlx::test(migrations = "migrations/sqlite")
+    )]
     async fn stale_record_used_does_not_unrevoke_an_api_key(pool: DbPool) {
         // Microsecond-aligned so the timestamptz round trip is exact.
         let now = DateTime::from_timestamp(1_780_000_000, 0).unwrap();
@@ -319,7 +326,14 @@ mod tests {
         DateTime::from_timestamp(secs, nanos).expect("valid fixture time")
     }
 
-    #[sqlx::test(migrations = "migrations/postgres")]
+    #[cfg_attr(
+        feature = "engine-postgres",
+        sqlx::test(migrations = "migrations/postgres")
+    )]
+    #[cfg_attr(
+        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+        sqlx::test(migrations = "migrations/sqlite")
+    )]
     async fn create_and_update_persist_supplied_timestamps_exactly(pool: DbPool) {
         let identity = Identity::new_user(
             Username::new("api-key-sentinel").unwrap(),

@@ -75,9 +75,23 @@ dev-backend:
 build-backend:
     cargo build --manifest-path backend/Cargo.toml
 
-# Run backend tests.
+# Run backend tests on both engines sequentially (Postgres, then SQLite).
 test-backend:
-    cargo test --manifest-path backend/Cargo.toml
+    just test-backend-pg
+    just test-backend-sqlite
+
+# Run backend tests on the default engine-postgres feature set (needs `just db-up`).
+test-backend-pg:
+    cargo test --manifest-path backend/Cargo.toml --locked
+
+# Run backend tests on engine-sqlite with no database service or DATABASE_URL.
+test-backend-sqlite:
+    cargo test --manifest-path backend/Cargo.toml --locked --no-default-features --features engine-sqlite
+
+# Verify the Postgres and SQLite test lists match apart from allowlisted tests and
+# that no new #[ignore] or engine-gated test items hide tests.
+check-engine-test-parity:
+    python3 backend/scripts/check_engine_test_parity.py
 
 # Format backend Rust sources.
 format-backend:

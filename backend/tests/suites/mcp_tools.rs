@@ -59,7 +59,14 @@ fn custom_food_args(name: &str, energy: i64) -> Value {
     })
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn read_tools_match_rest_for_the_key_owner(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user_a) = bootstrap_and_user(&router).await;
@@ -147,7 +154,14 @@ async fn read_tools_match_rest_for_the_key_owner(pool: DbPool) {
     .await;
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn food_log_tools_roundtrip_through_rest(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (admin, user) = bootstrap_and_user(&router).await;
@@ -344,7 +358,14 @@ async fn food_log_tools_roundtrip_through_rest(pool: DbPool) {
     .await;
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn history_tools_match_rest(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -417,7 +438,14 @@ async fn history_tools_match_rest(pool: DbPool) {
     assert_eq!(none["items"], json!([]));
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn custom_food_tools_roundtrip_and_are_creator_only(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;

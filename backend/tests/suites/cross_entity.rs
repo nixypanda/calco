@@ -6,7 +6,14 @@ use serde_json::{Value, json};
 /// Exercises the wiring between catalog → meal → food log:
 /// builds a meal from a product, logs both the meal and the bare product
 /// on the same day, and asserts the returned log snapshots can be summed.
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn product_to_meal_to_log(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -132,7 +139,14 @@ async fn product_to_meal_to_log(pool: DbPool) {
     );
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn shared_content_keeps_creator_writes_and_food_logs_private(pool: DbPool) {
     let router = app(pool).await;
     let (admin, creator) = bootstrap_and_user(&router).await;

@@ -161,7 +161,7 @@ struct GoalTargetRow {
     updated_at: DbTimestamp,
 }
 
-#[cfg(all(feature = "engine-postgres", test))]
+#[cfg(test)]
 mod tests {
     use chrono::{DateTime, Utc};
 
@@ -213,7 +213,14 @@ mod tests {
         user_id
     }
 
-    #[sqlx::test(migrations = "migrations/postgres")]
+    #[cfg_attr(
+        feature = "engine-postgres",
+        sqlx::test(migrations = "migrations/postgres")
+    )]
+    #[cfg_attr(
+        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+        sqlx::test(migrations = "migrations/sqlite")
+    )]
     async fn finds_latest_effective_goal_on_or_before_date(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "goals-effective-date").await;
         let other_user_id = seed_identity_and_profile(&pool, "goals-effective-date-other").await;
@@ -331,7 +338,14 @@ mod tests {
         Utc.with_ymd_and_hms(year, 1, 2, 3, 4, 5).unwrap() + Duration::microseconds(micros)
     }
 
-    #[sqlx::test(migrations = "migrations/postgres")]
+    #[cfg_attr(
+        feature = "engine-postgres",
+        sqlx::test(migrations = "migrations/postgres")
+    )]
+    #[cfg_attr(
+        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+        sqlx::test(migrations = "migrations/sqlite")
+    )]
     async fn upsert_persists_supplied_timestamps_and_preserves_created(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "goals-sentinel").await;
         let repository = PgGoalTargetRepo::new(pool);

@@ -216,6 +216,9 @@ impl<'q> Encode<'q, Db> for DbTimestamp {
 #[cfg(feature = "engine-postgres")]
 impl<'r> Decode<'r, Db> for DbTimestamp {
     fn decode(value: PgValueRef<'r>) -> Result<Self, BoxDynError> {
+        if sqlx::ValueRef::is_null(&value) {
+            return Err("DbTimestamp cannot decode SQL NULL".into());
+        }
         Ok(Self::from_datetime(<DateTime<Utc> as Decode<Db>>::decode(
             value,
         )?))
@@ -258,6 +261,12 @@ impl<'q> Encode<'q, Db> for DbTimestamp {
 #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
 impl<'r> Decode<'r, Db> for DbTimestamp {
     fn decode(value: <Db as sqlx::Database>::ValueRef<'r>) -> Result<Self, BoxDynError> {
+        // sqlx-sqlite's raw i64 decode coerces SQL NULL to 0; reject NULL
+        // explicitly so non-optional DbTimestamp decodes fail on both engines
+        // (Option<DbTimestamp> still handles NULL via sqlx's Option wrapper).
+        if sqlx::ValueRef::is_null(&value) {
+            return Err("DbTimestamp cannot decode SQL NULL".into());
+        }
         let micros = <i64 as Decode<'r, Db>>::decode(value)?;
         Self::from_timestamp_micros(micros)
             .ok_or_else(|| "DbTimestamp microseconds out of range".into())
@@ -472,50 +481,98 @@ mod tests {
         assert_eq!(DbTimestamp::to_option(None), None);
     }
 
-    #[cfg(feature = "engine-postgres")]
     #[sqlx::test(migrations = false)]
     async fn postgres_round_trip_is_exact_after_truncation(pool: DbPool) {
         let dt = utc(1_780_000_000, 123_456_789);
         let ts = DbTimestamp::from_datetime(dt);
         let expected = utc(1_780_000_000, 123_456_000);
 
-        let stored: DbTimestamp = sqlx::query_scalar("SELECT $1::timestamptz")
-            .bind(ts)
-            .fetch_one(&pool)
-            .await
-            .expect("round-trip DbTimestamp");
-        assert_eq!(stored, ts);
-        assert_eq!(stored.to_datetime(), expected);
+        #[cfg(feature = "engine-postgres")]
+        {
+            let stored: DbTimestamp = sqlx::query_scalar("SELECT $1::timestamptz")
+                .bind(ts)
+                .fetch_one(&pool)
+                .await
+                .expect("round-trip DbTimestamp");
+            assert_eq!(stored, ts);
+            assert_eq!(stored.to_datetime(), expected);
 
-        // Binding through `Option` preserves both Some and None.
-        let stored_some: Option<DbTimestamp> = sqlx::query_scalar("SELECT $1::timestamptz")
-            .bind(Some(ts))
-            .fetch_one(&pool)
-            .await
-            .expect("round-trip Option Some");
-        assert_eq!(stored_some, Some(ts));
-        let stored_none: Option<DbTimestamp> = sqlx::query_scalar("SELECT $1::timestamptz")
-            .bind(Option::<DbTimestamp>::None)
-            .fetch_one(&pool)
-            .await
-            .expect("round-trip Option None bind");
-        assert_eq!(stored_none, None);
+            // Binding through `Option` preserves both Some and None.
+            let stored_some: Option<DbTimestamp> = sqlx::query_scalar("SELECT $1::timestamptz")
+                .bind(Some(ts))
+                .fetch_one(&pool)
+                .await
+                .expect("round-trip Option Some");
+            assert_eq!(stored_some, Some(ts));
+            let stored_none: Option<DbTimestamp> = sqlx::query_scalar("SELECT $1::timestamptz")
+                .bind(Option::<DbTimestamp>::None)
+                .fetch_one(&pool)
+                .await
+                .expect("round-trip Option None bind");
+            assert_eq!(stored_none, None);
 
-        // Pre-epoch value round-trips exactly too.
-        let pre = DbTimestamp::from_datetime(DateTime::from_timestamp_nanos(-876_543_211));
-        let stored_pre: DbTimestamp = sqlx::query_scalar("SELECT $1::timestamptz")
-            .bind(pre)
-            .fetch_one(&pool)
-            .await
-            .expect("round-trip pre-epoch");
-        assert_eq!(stored_pre, pre);
+            // Pre-epoch value round-trips exactly too.
+            let pre = DbTimestamp::from_datetime(DateTime::from_timestamp_nanos(-876_543_211));
+            let stored_pre: DbTimestamp = sqlx::query_scalar("SELECT $1::timestamptz")
+                .bind(pre)
+                .fetch_one(&pool)
+                .await
+                .expect("round-trip pre-epoch");
+            assert_eq!(stored_pre, pre);
 
-        // NULL stays NULL through Option.
-        let none: Option<DbTimestamp> = sqlx::query_scalar("SELECT NULL::timestamptz")
-            .fetch_one(&pool)
-            .await
-            .expect("round-trip NULL");
-        assert_eq!(none, None);
+            // NULL stays NULL through Option.
+            let none: Option<DbTimestamp> = sqlx::query_scalar("SELECT NULL::timestamptz")
+                .fetch_one(&pool)
+                .await
+                .expect("round-trip NULL");
+            assert_eq!(none, None);
+        }
+
+        #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+        {
+            // SQLite stores timestamps as INTEGER microseconds; check both
+            // the decoded value and the storage type through a bound SELECT.
+            let (stored_type, stored): (String, DbTimestamp) =
+                sqlx::query_as("SELECT typeof($1), $1")
+                    .bind(ts)
+                    .fetch_one(&pool)
+                    .await
+                    .expect("round-trip DbTimestamp");
+            assert_eq!(stored_type, "integer");
+            assert_eq!(stored, ts);
+            assert_eq!(stored.to_datetime(), expected);
+
+            let (some_type, stored_some): (String, Option<DbTimestamp>) =
+                sqlx::query_as("SELECT typeof($1), $1")
+                    .bind(Some(ts))
+                    .fetch_one(&pool)
+                    .await
+                    .expect("round-trip Option Some");
+            assert_eq!(some_type, "integer");
+            assert_eq!(stored_some, Some(ts));
+            let stored_none: Option<DbTimestamp> = sqlx::query_scalar("SELECT $1")
+                .bind(Option::<DbTimestamp>::None)
+                .fetch_one(&pool)
+                .await
+                .expect("round-trip Option None bind");
+            assert_eq!(stored_none, None);
+
+            let pre = DbTimestamp::from_datetime(DateTime::from_timestamp_nanos(-876_543_211));
+            let (pre_type, stored_pre): (String, DbTimestamp) =
+                sqlx::query_as("SELECT typeof($1), $1")
+                    .bind(pre)
+                    .fetch_one(&pool)
+                    .await
+                    .expect("round-trip pre-epoch");
+            assert_eq!(pre_type, "integer");
+            assert_eq!(stored_pre, pre);
+
+            let none: Option<DbTimestamp> = sqlx::query_scalar("SELECT NULL")
+                .fetch_one(&pool)
+                .await
+                .expect("round-trip NULL");
+            assert_eq!(none, None);
+        }
     }
 
     #[test]
@@ -565,6 +622,26 @@ mod tests {
     }
 
     #[cfg(feature = "engine-postgres")]
+    fn null_timestamp_sql() -> &'static str {
+        "SELECT NULL::timestamptz"
+    }
+
+    #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+    fn null_timestamp_sql() -> &'static str {
+        "SELECT NULL"
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn non_optional_timestamp_rejects_sql_null(pool: DbPool) {
+        let result: Result<DbTimestamp, _> = sqlx::query_scalar(null_timestamp_sql())
+            .fetch_one(&pool)
+            .await;
+        assert!(
+            result.is_err(),
+            "non-optional DbTimestamp must reject SQL NULL on both engines"
+        );
+    }
+
     #[sqlx::test(migrations = false)]
     async fn sea_query_path_truncates_sub_microsecond_input(pool: DbPool) {
         use sea_query::{Expr, Query};

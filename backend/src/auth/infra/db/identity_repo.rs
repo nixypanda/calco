@@ -251,7 +251,7 @@ fn identity_row_to_identity(row: IdentityRow) -> Result<Identity, AuthError> {
     })
 }
 
-#[cfg(all(feature = "engine-postgres", test))]
+#[cfg(test)]
 mod tests {
     use chrono::{DateTime, Utc};
 
@@ -267,7 +267,14 @@ mod tests {
         }
     }
 
-    #[sqlx::test(migrations = "migrations/postgres")]
+    #[cfg_attr(
+        feature = "engine-postgres",
+        sqlx::test(migrations = "migrations/postgres")
+    )]
+    #[cfg_attr(
+        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+        sqlx::test(migrations = "migrations/sqlite")
+    )]
     async fn duplicate_username_maps_to_username_taken(pool: DbPool) {
         let repo = PgIdentityRepo::new(pool);
         repo.create(&identity("taken-name", false)).await.unwrap();
@@ -282,7 +289,14 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/postgres")]
+    #[cfg_attr(
+        feature = "engine-postgres",
+        sqlx::test(migrations = "migrations/postgres")
+    )]
+    #[cfg_attr(
+        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+        sqlx::test(migrations = "migrations/sqlite")
+    )]
     async fn second_admin_maps_to_admin_already_exists(pool: DbPool) {
         let repo = PgIdentityRepo::new(pool);
         repo.create(&identity("first-admin", true)).await.unwrap();
@@ -301,7 +315,14 @@ mod tests {
         DateTime::from_timestamp(secs, nanos).expect("valid fixture time")
     }
 
-    #[sqlx::test(migrations = "migrations/postgres")]
+    #[cfg_attr(
+        feature = "engine-postgres",
+        sqlx::test(migrations = "migrations/postgres")
+    )]
+    #[cfg_attr(
+        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+        sqlx::test(migrations = "migrations/sqlite")
+    )]
     async fn create_and_update_persist_supplied_timestamps_exactly(pool: DbPool) {
         let repo = PgIdentityRepo::new(pool);
         let created_at = sentinel(1_700_000_000, 123_456_000);
@@ -334,7 +355,14 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/postgres")]
+    #[cfg_attr(
+        feature = "engine-postgres",
+        sqlx::test(migrations = "migrations/postgres")
+    )]
+    #[cfg_attr(
+        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+        sqlx::test(migrations = "migrations/sqlite")
+    )]
     async fn both_username_and_admin_duplicate_prefer_username_taken(pool: DbPool) {
         let repo = PgIdentityRepo::new(pool);
         repo.create(&identity("boss-admin", true)).await.unwrap();
@@ -351,7 +379,14 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrations = "migrations/postgres")]
+    #[cfg_attr(
+        feature = "engine-postgres",
+        sqlx::test(migrations = "migrations/postgres")
+    )]
+    #[cfg_attr(
+        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+        sqlx::test(migrations = "migrations/sqlite")
+    )]
     async fn primary_key_collision_maps_to_database_even_with_admin_present(pool: DbPool) {
         let repo = PgIdentityRepo::new(pool);
         let first = identity("boss-admin", true);

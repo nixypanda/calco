@@ -1,8 +1,9 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::catalog::domain::Category;
 use crate::db::{DbPool, DbQueryBuilder, DbTimestamp, DbTransaction};
 use crate::shared::amount::Amount;
+use crate::shared::json_canonical::canonicalize_json_text;
 use async_trait::async_trait;
 use uuid::Uuid;
 
@@ -12,6 +13,81 @@ use crate::import::domain::*;
 const LOCK_JOB_STATUS_SQL: &str = "SELECT status FROM imports WHERE id = $1 FOR UPDATE";
 #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
 const LOCK_JOB_STATUS_SQL: &str = "SELECT status FROM imports WHERE id = $1";
+#[cfg(feature = "engine-postgres")]
+const IMPORT_ERROR_RAW_PAYLOAD_SQL: &str = "SELECT row_number, error, raw_payload::text, created_at FROM import_errors WHERE import_id = $1";
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+const IMPORT_ERROR_RAW_PAYLOAD_SQL: &str =
+    "SELECT row_number, error, raw_payload, created_at FROM import_errors WHERE import_id = $1";
+
+type ImportErrorDedupKey = (Option<i32>, String, Option<String>);
+
+fn canonicalize_payload_text(raw_text: &str) -> Result<String, ImportError> {
+    canonicalize_json_text(raw_text)
+        .map_err(|error| ImportError::Validation(format!("invalid raw_payload JSON: {error}")))
+}
+
+/// Validate raw JSON payload text with the same exact constraints Postgres
+/// `jsonb` enforces on persistence (valid JSON, depth <= 1000, no `\u0000`,
+/// numbers within the `numeric` range). Used by every raw_payload write path.
+pub fn validate_raw_payload_text(raw_text: &str) -> Result<(), ImportError> {
+    canonicalize_payload_text(raw_text).map(|_| ())
+}
+
+fn canonical_stored_payload(raw_payload: Option<String>) -> Result<Option<String>, ImportError> {
+    match raw_payload {
+        None => Ok(None),
+        Some(text) => canonicalize_payload_text(&text).map(Some),
+    }
+}
+
+fn canonical_incoming_payload(
+    raw_payload: Option<&serde_json::Value>,
+) -> Result<Option<String>, ImportError> {
+    match raw_payload {
+        None => Ok(None),
+        Some(value) => {
+            let text = serde_json::to_string(value).map_err(|error| {
+                ImportError::Validation(format!(
+                    "import error raw_payload cannot be serialized: {error}"
+                ))
+            })?;
+            canonicalize_payload_text(&text).map(Some)
+        }
+    }
+}
+
+async fn load_import_error_keys(
+    tx: &mut DbTransaction<'_>,
+    import_id: ImportId,
+) -> Result<(HashSet<ImportErrorDedupKey>, Option<DbTimestamp>), ImportError> {
+    let rows: Vec<(Option<i32>, String, Option<String>, DbTimestamp)> =
+        sqlx::query_as(IMPORT_ERROR_RAW_PAYLOAD_SQL)
+            .bind(import_id.0)
+            .fetch_all(&mut **tx)
+            .await?;
+    let mut keys = HashSet::with_capacity(rows.len());
+    let mut last_created_at: Option<DbTimestamp> = None;
+    for (row_number, error, raw_payload, created_at) in rows {
+        let canonical = canonical_stored_payload(raw_payload)?;
+        keys.insert((row_number, error, canonical));
+        last_created_at = Some(match last_created_at {
+            Some(previous) if previous >= created_at => previous,
+            _ => created_at,
+        });
+    }
+    Ok((keys, last_created_at))
+}
+
+fn staged_row_number_key(row_number: Option<i32>) -> (bool, i32) {
+    // Match SQL `ORDER BY row_number NULLS LAST` with ascending integers.
+    (row_number.is_none(), row_number.unwrap_or(0))
+}
+
+fn error_timestamp(base: DbTimestamp, index: usize) -> DbTimestamp {
+    let offset = i64::try_from(index).expect("import error index fits in i64");
+    DbTimestamp::from_timestamp_micros(base.timestamp_micros() + offset)
+        .expect("import error timestamp stays in range")
+}
 
 /// Canonical write form for staged categories (trim/lowercase, blanks
 /// dropped, deduped, sorted).
@@ -77,6 +153,7 @@ impl ImportRepo for PgImportRepo {
         // call replaces (never duplicates) the earlier entry's pairs.
         let mut categories_by_food: HashMap<(String, String), Vec<String>> = HashMap::new();
         for food in foods {
+            let _ = canonical_incoming_payload(food.raw_payload.as_ref())?;
             let categories = normalized_staging_categories(&food.categories);
             sqlx::query(
                 r#"INSERT INTO staging_products (import_id, source, source_id, barcode, name, brand, raw_payload, row_number)
@@ -133,9 +210,7 @@ impl ImportRepo for PgImportRepo {
             });
             query.build().execute(&mut *tx).await?;
         }
-        for error in errors {
-            self.add_error_in_tx(&mut tx, import_id, error).await?;
-        }
+        self.add_errors_in_tx(&mut tx, import_id, errors).await?;
 
         tx.commit().await?;
         Ok(())
@@ -151,6 +226,7 @@ impl ImportRepo for PgImportRepo {
         self.lock_pending_job(&mut tx, import_id).await?;
 
         for nutrient in nutrients {
+            let _ = canonical_incoming_payload(nutrient.raw_payload.as_ref())?;
             sqlx::query(
                 r#"INSERT INTO staging_product_nutrients (import_id, source, source_id, nutrient_code, amount_per_100g, raw_payload, row_number)
                    VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -168,9 +244,7 @@ impl ImportRepo for PgImportRepo {
             .execute(&mut *tx)
             .await?;
         }
-        for error in errors {
-            self.add_error_in_tx(&mut tx, import_id, error).await?;
-        }
+        self.add_errors_in_tx(&mut tx, import_id, errors).await?;
 
         tx.commit().await?;
         Ok(())
@@ -186,6 +260,7 @@ impl ImportRepo for PgImportRepo {
         self.lock_pending_job(&mut tx, import_id).await?;
 
         for s in servings {
+            let _ = canonical_incoming_payload(s.raw_payload.as_ref())?;
             sqlx::query(
                 r#"INSERT INTO staging_product_servings (import_id, source, source_id, unit, grams_per_unit, raw_payload, row_number)
                    VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -204,9 +279,7 @@ impl ImportRepo for PgImportRepo {
             .execute(&mut *tx)
             .await?;
         }
-        for error in errors {
-            self.add_error_in_tx(&mut tx, import_id, error).await?;
-        }
+        self.add_errors_in_tx(&mut tx, import_id, errors).await?;
 
         tx.commit().await?;
         Ok(())
@@ -234,7 +307,12 @@ impl ImportRepo for PgImportRepo {
                         .await?;
                 }
 
-                let parent_rows = sqlx::query_as::<_, StagedProductRow>(
+                // The SQL ORDER BY clauses below are only a convenient fetch
+                // order: Postgres collation (locale-dependent) and SQLite
+                // BINARY ordering differ. Every text ordering below is
+                // re-established in Rust with explicit UTF-8 byte-order keys
+                // so commit output is identical on both engines.
+                let mut parent_rows = sqlx::query_as::<_, StagedProductRow>(
                     r#"SELECT source, source_id, barcode, name, brand, raw_payload, row_number
                        FROM staging_products WHERE import_id = $1
                        ORDER BY source, source_id"#,
@@ -242,8 +320,11 @@ impl ImportRepo for PgImportRepo {
                 .bind(import_id.0)
                 .fetch_all(&mut *tx)
                 .await?;
+                parent_rows.sort_by(|left, right| {
+                    (&left.source, &left.source_id).cmp(&(&right.source, &right.source_id))
+                });
 
-                let category_rows: Vec<(String, String, String)> = sqlx::query_as(
+                let mut category_rows: Vec<(String, String, String)> = sqlx::query_as(
                     r#"SELECT source, source_id, category
                        FROM staging_product_categories WHERE import_id = $1
                        ORDER BY source, source_id, category"#,
@@ -251,6 +332,9 @@ impl ImportRepo for PgImportRepo {
                 .bind(import_id.0)
                 .fetch_all(&mut *tx)
                 .await?;
+                category_rows.sort_by(|left, right| {
+                    (&left.0, &left.1, &left.2).cmp(&(&right.0, &right.1, &right.2))
+                });
 
                 let mut categories_by_food: HashMap<(String, String), Vec<String>> = HashMap::new();
                 for (source, source_id, category) in category_rows {
@@ -263,8 +347,6 @@ impl ImportRepo for PgImportRepo {
                 let products = parent_rows
                     .into_iter()
                     .map(|row| {
-                        // Sort in Rust byte order rather than relying on the
-                        // database collation from the staging query's ORDER BY.
                         let mut categories = categories_by_food
                             .remove(&(row.source.clone(), row.source_id.clone()))
                             .unwrap_or_default();
@@ -282,28 +364,54 @@ impl ImportRepo for PgImportRepo {
                         }
                     })
                     .collect();
-                let nutrients = sqlx::query_as::<_, StagedNutrientRow>(
+
+                let mut nutrient_rows = sqlx::query_as::<_, StagedNutrientRow>(
                     r#"SELECT source, source_id, nutrient_code, amount_per_100g, raw_payload, row_number
                        FROM staging_product_nutrients WHERE import_id = $1
                        ORDER BY source, source_id, row_number NULLS LAST, nutrient_code"#,
                 )
                 .bind(import_id.0)
                 .fetch_all(&mut *tx)
-                .await?
-                .into_iter()
-                .map(Into::into)
-                .collect();
-                let servings = sqlx::query_as::<_, StagedServingRow>(
+                .await?;
+                nutrient_rows.sort_by(|left, right| {
+                    (
+                        &left.source,
+                        &left.source_id,
+                        staged_row_number_key(left.row_number),
+                        &left.nutrient_code,
+                    )
+                        .cmp(&(
+                            &right.source,
+                            &right.source_id,
+                            staged_row_number_key(right.row_number),
+                            &right.nutrient_code,
+                        ))
+                });
+                let nutrients = nutrient_rows.into_iter().map(Into::into).collect();
+
+                let mut serving_rows = sqlx::query_as::<_, StagedServingRow>(
                     r#"SELECT source, source_id, unit, grams_per_unit, raw_payload, row_number
                        FROM staging_product_servings WHERE import_id = $1
                        ORDER BY source, source_id, row_number NULLS LAST, unit"#,
                 )
                 .bind(import_id.0)
                 .fetch_all(&mut *tx)
-                .await?
-                .into_iter()
-                .map(Into::into)
-                .collect();
+                .await?;
+                serving_rows.sort_by(|left, right| {
+                    (
+                        &left.source,
+                        &left.source_id,
+                        staged_row_number_key(left.row_number),
+                        &left.unit,
+                    )
+                        .cmp(&(
+                            &right.source,
+                            &right.source_id,
+                            staged_row_number_key(right.row_number),
+                            &right.unit,
+                        ))
+                });
+                let servings = serving_rows.into_iter().map(Into::into).collect();
 
                 tx.commit().await?;
                 Ok(StagedImportBatch {
@@ -336,9 +444,7 @@ impl ImportRepo for PgImportRepo {
 
         match outcome {
             ImportCommitOutcome::Committed { result, errors } => {
-                for error in errors {
-                    self.add_error_in_tx(&mut tx, import_id, &error).await?;
-                }
+                self.add_errors_in_tx(&mut tx, import_id, &errors).await?;
                 sqlx::query(
                     r#"UPDATE imports
                        SET status = 'committed', committed_at = $2,
@@ -420,31 +526,56 @@ impl PgImportRepo {
             .ok_or_else(|| ImportError::NotFound("import job not found".into()))
     }
 
-    async fn add_error_in_tx(
+    async fn add_errors_in_tx(
         &self,
         tx: &mut DbTransaction<'_>,
         import_id: ImportId,
-        error: &ImportErrorRecord,
+        errors: &[ImportErrorRecord],
     ) -> Result<(), ImportError> {
-        sqlx::query(
-            r#"INSERT INTO import_errors (id, import_id, row_number, error, raw_payload, created_at)
-               SELECT $1, $2, $3, $4, $5, $6
-               WHERE NOT EXISTS (
-                   SELECT 1 FROM import_errors
-                   WHERE import_id = $2
-                     AND row_number IS NOT DISTINCT FROM $3
-                     AND error = $4
-                     AND raw_payload IS NOT DISTINCT FROM $5
-               )"#,
-        )
-        .bind(Uuid::new_v4())
-        .bind(import_id.0)
-        .bind(error.row_number)
-        .bind(&error.error)
-        .bind(&error.raw_payload)
-        .bind(DbTimestamp::now())
-        .execute(&mut **tx)
-        .await?;
+        if errors.is_empty() {
+            return Ok(());
+        }
+        // Load the existing error set once per transaction, then dedup new
+        // errors against it as we insert them. Keys use the exact JSON
+        // canonical form (matching Postgres jsonb equality) plus the
+        // row_number/error fields. Timestamps continue strictly after the
+        // newest existing error for this import so consecutive staging
+        // transactions preserve insertion order.
+        let (mut seen, last_created_at) = load_import_error_keys(tx, import_id).await?;
+        let now = DbTimestamp::now();
+        let base = match last_created_at {
+            Some(last) if last >= now => {
+                let next_micros = last
+                    .timestamp_micros()
+                    .checked_add(1)
+                    .expect("import error timestamp overflow");
+                DbTimestamp::from_timestamp_micros(next_micros)
+                    .expect("import error timestamp stays in range")
+            }
+            _ => now,
+        };
+        let mut inserted = 0usize;
+        for error in errors {
+            let canonical = canonical_incoming_payload(error.raw_payload.as_ref())?;
+            let key = (error.row_number, error.error.clone(), canonical);
+            if !seen.insert(key) {
+                continue;
+            }
+            let created_at = error_timestamp(base, inserted);
+            sqlx::query(
+                r#"INSERT INTO import_errors (id, import_id, row_number, error, raw_payload, created_at)
+                   VALUES ($1, $2, $3, $4, $5, $6)"#,
+            )
+            .bind(Uuid::new_v4())
+            .bind(import_id.0)
+            .bind(error.row_number)
+            .bind(&error.error)
+            .bind(&error.raw_payload)
+            .bind(created_at)
+            .execute(&mut **tx)
+            .await?;
+            inserted += 1;
+        }
         Ok(())
     }
 }

@@ -3,7 +3,14 @@ use axum::http::{Method, StatusCode, header};
 use calco_backend::db::DbPool;
 use serde_json::{Value, json};
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn session_lifecycle_bootstrap_login_session_logout(pool: DbPool) {
     let router = app(pool).await;
 
@@ -62,7 +69,14 @@ async fn session_lifecycle_bootstrap_login_session_logout(pool: DbPool) {
     assert!(login_response["profile"].is_null());
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn auth_validation_errors_map_to_bad_request(pool: DbPool) {
     let router = app(pool).await;
 
@@ -123,7 +137,14 @@ async fn auth_validation_errors_map_to_bad_request(pool: DbPool) {
     assert_eq!(body["error"]["code"], "invalid_password");
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn admin_user_workflows_disable_enable_reset_password(pool: DbPool) {
     let router = app(pool).await;
     let admin_cookie = bootstrap_admin(&router).await;

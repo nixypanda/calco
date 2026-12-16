@@ -2,7 +2,7 @@ use crate::db::{DbPool, DbQueryBuilder, DbTimestamp, DbTransaction, QB};
 pub(crate) mod children;
 mod rows;
 pub(crate) mod statements;
-#[cfg(all(feature = "engine-postgres", test))]
+#[cfg(test)]
 mod tests;
 
 use async_trait::async_trait;

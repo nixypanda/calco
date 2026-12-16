@@ -354,7 +354,7 @@ struct MealComponentRow {
     unit: String,
 }
 
-#[cfg(all(feature = "engine-postgres", test))]
+#[cfg(test)]
 mod tests {
     use chrono::{DateTime, Duration, TimeZone, Utc};
 
@@ -429,7 +429,14 @@ mod tests {
         )
     }
 
-    #[sqlx::test(migrations = "migrations/postgres")]
+    #[cfg_attr(
+        feature = "engine-postgres",
+        sqlx::test(migrations = "migrations/postgres")
+    )]
+    #[cfg_attr(
+        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+        sqlx::test(migrations = "migrations/sqlite")
+    )]
     async fn create_and_update_persist_supplied_timestamps_and_component_order(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "meal-sentinel").await;
         let first_product = seed_product(&pool, user_id, "First").await;

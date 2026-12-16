@@ -39,7 +39,14 @@ async fn create_custom_product(
     created["id"].as_str().expect("id missing").to_string()
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn product_lifecycle_create_read_update_search_delete(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -189,7 +196,14 @@ async fn product_lifecycle_create_read_update_search_delete(pool: DbPool) {
     );
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn database_rejects_barcodes_on_custom_foods(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -210,13 +224,30 @@ async fn database_rejects_barcodes_on_custom_foods(pool: DbPool) {
         .await;
 
     let error = result.expect_err("custom products must not acquire external identity fields");
-    assert_eq!(
-        error.as_database_error().and_then(|error| error.code()),
-        Some("23514".into())
+    let database_error = error
+        .as_database_error()
+        .unwrap_or_else(|| panic!("expected a database error, got: {error}"));
+    assert!(
+        database_error.is_check_violation(),
+        "expected a CHECK constraint violation, got: {error}"
     );
+    let surviving_barcode: Option<String> =
+        sqlx::query_scalar("SELECT barcode FROM products WHERE id = $1")
+            .bind(uuid::Uuid::parse_str(&product_id).expect("product id uuid"))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(surviving_barcode, None);
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn product_endpoints_require_auth(pool: DbPool) {
     let router = app(pool).await;
 

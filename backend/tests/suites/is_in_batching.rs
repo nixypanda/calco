@@ -41,50 +41,69 @@ async fn seed_identity_and_profile(pool: &DbPool) -> Uuid {
     user_id
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn product_child_loads_span_more_than_one_batch(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool).await;
     let now = DbTimestamp::now();
+    let nutrient_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM nutrients WHERE code = 'ENERGY_KCAL'")
+            .fetch_one(&pool)
+            .await
+            .expect("seeded nutrient id");
 
-    sqlx::query(
-        "INSERT INTO products (id, source, source_id, user_id, visibility, name, created_at, updated_at) \
-         SELECT gen_random_uuid(), 'USER', NULL, $1, 'global', 'Batch Food ' || i, $2, $2 \
-         FROM generate_series(1, 501) AS i",
-    )
-    .bind(user_id)
-    .bind(now)
-    .execute(&pool)
-    .await
-    .expect("seed products");
+    for n in 1..=501i64 {
+        let product_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO products (id, source, source_id, user_id, visibility, name, created_at, updated_at) \
+             VALUES ($1, 'USER', NULL, $2, 'global', $3, $4, $4)",
+        )
+        .bind(product_id)
+        .bind(user_id)
+        .bind(format!("Batch Food {n}"))
+        .bind(now)
+        .execute(&pool)
+        .await
+        .expect("seed product");
 
-    sqlx::query(
-        "INSERT INTO product_categories (product_id, category) \
-         SELECT id, 'batch-cat-' || split_part(name, ' ', 3) FROM products",
-    )
-    .execute(&pool)
-    .await
-    .expect("seed product categories");
+        sqlx::query("INSERT INTO product_categories (product_id, category) VALUES ($1, $2)")
+            .bind(product_id)
+            .bind(format!("batch-cat-{n}"))
+            .execute(&pool)
+            .await
+            .expect("seed product category");
 
-    sqlx::query(
-        "INSERT INTO product_nutrients (product_id, nutrient_id, amount_per_100g, created_at, updated_at) \
-         SELECT p.id, n.id, split_part(p.name, ' ', 3)::int, $1, $1 \
-         FROM products p JOIN nutrients n ON n.code = 'ENERGY_KCAL'",
-    )
-    .bind(now)
-    .execute(&pool)
-    .await
-    .expect("seed product nutrients");
+        sqlx::query(
+            "INSERT INTO product_nutrients (product_id, nutrient_id, amount_per_100g, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $4)",
+        )
+        .bind(product_id)
+        .bind(nutrient_id)
+        .bind(Amount::from(n))
+        .bind(now)
+        .execute(&pool)
+        .await
+        .expect("seed product nutrient");
 
-    sqlx::query(
-        "INSERT INTO product_servings (id, product_id, unit, grams_per_unit, position, created_at) \
-         SELECT gen_random_uuid(), id, 'unit-' || split_part(name, ' ', 3), \
-                split_part(name, ' ', 3)::int, 0, $1 \
-         FROM products",
-    )
-    .bind(now)
-    .execute(&pool)
-    .await
-    .expect("seed product servings");
+        sqlx::query(
+            "INSERT INTO product_servings (id, product_id, unit, grams_per_unit, position, created_at) \
+             VALUES ($1, $2, $3, $4, 0, $5)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(product_id)
+        .bind(format!("unit-{n}"))
+        .bind(Amount::from(n))
+        .bind(now)
+        .execute(&pool)
+        .await
+        .expect("seed product serving");
+    }
 
     let foods = PgProductRepo::new(pool.clone())
         .list_custom_foods()
@@ -123,20 +142,30 @@ async fn product_child_loads_span_more_than_one_batch(pool: DbPool) {
     }
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn identity_lookup_spans_more_than_one_batch(pool: DbPool) {
     let now = DbTimestamp::now();
-    sqlx::query(
-        "INSERT INTO identities (id, username, password_hash, role, status, \
-                                 created_at, updated_at, session_security_stamp) \
-         SELECT gen_random_uuid(), 'batch-user-' || i, 'test-password-hash', 'user', \
-                'active', $1, $1, gen_random_uuid() \
-         FROM generate_series(1, 501) AS i",
-    )
-    .bind(now)
-    .execute(&pool)
-    .await
-    .expect("seed identities");
+    for n in 1..=501i64 {
+        sqlx::query(
+            "INSERT INTO identities (id, username, password_hash, role, status, \
+                                     created_at, updated_at, session_security_stamp) \
+             VALUES ($1, $2, 'test-password-hash', 'user', 'active', $3, $3, $4)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(format!("batch-user-{n}"))
+        .bind(now)
+        .bind(Uuid::new_v4())
+        .execute(&pool)
+        .await
+        .expect("seed identity");
+    }
 
     let ids: Vec<IdentityId> =
         sqlx::query_scalar::<_, Uuid>("SELECT id FROM identities ORDER BY username")
@@ -158,42 +187,69 @@ async fn identity_lookup_spans_more_than_one_batch(pool: DbPool) {
     assert_eq!(found_ids, expected_ids);
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn food_log_list_loads_snapshots_across_batches(pool: DbPool) {
     let profile_id = seed_identity_and_profile(&pool).await;
     let now = DbTimestamp::now();
     let product_id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO products (id, source, source_id, visibility, name) \
-         VALUES ($1, 'OFF', 'snapshot-batch', 'global', 'Snapshot product')",
+        "INSERT INTO products (id, source, source_id, visibility, name, created_at, updated_at) \
+         VALUES ($1, 'OFF', 'snapshot-batch', 'global', 'Snapshot product', $2, $2)",
     )
-    .bind(product_id)
-    .execute(&pool)
-    .await
-    .expect("seed product");
-
-    sqlx::query(
-        "INSERT INTO food_logs (id, user_id, log_date, meal_slot, device_timezone, \
-                                item_product_id, item_name, quantity, unit, created_at, updated_at) \
-         SELECT gen_random_uuid(), $1, DATE '2026-06-01', 'breakfast', 'UTC', \
-                $2, 'Batch log', 100, 'g', $3, $3 \
-         FROM generate_series(1, 501)",
-    )
-    .bind(profile_id)
     .bind(product_id)
     .bind(now)
     .execute(&pool)
     .await
-    .expect("seed food logs");
+    .expect("seed product");
 
-    sqlx::query(
-        "INSERT INTO food_log_nutrients (food_log_id, nutrient_id, amount, unit) \
-         SELECT fl.id, n.id, 10, n.unit \
-         FROM food_logs fl JOIN nutrients n ON n.code = 'ENERGY_KCAL'",
-    )
-    .execute(&pool)
-    .await
-    .expect("seed food log nutrients");
+    let log_date = NaiveDate::from_ymd_opt(2026, 6, 1).expect("valid log date");
+    let nutrient_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM nutrients WHERE code = 'ENERGY_KCAL'")
+            .fetch_one(&pool)
+            .await
+            .expect("seeded nutrient id");
+    let nutrient_unit: String = sqlx::query_scalar("SELECT unit FROM nutrients WHERE id = $1")
+        .bind(nutrient_id)
+        .fetch_one(&pool)
+        .await
+        .expect("seeded nutrient unit");
+
+    for _ in 0..501 {
+        let log_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO food_logs (id, user_id, log_date, meal_slot, device_timezone, \
+                                    item_product_id, item_name, quantity, unit, created_at, updated_at) \
+             VALUES ($1, $2, $3, 'breakfast', 'UTC', $4, 'Batch log', $5, 'g', $6, $6)",
+        )
+        .bind(log_id)
+        .bind(profile_id)
+        .bind(log_date)
+        .bind(product_id)
+        .bind(Amount::from(100))
+        .bind(now)
+        .execute(&pool)
+        .await
+        .expect("seed food log");
+
+        sqlx::query(
+            "INSERT INTO food_log_nutrients (food_log_id, nutrient_id, amount, unit) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(log_id)
+        .bind(nutrient_id)
+        .bind(Amount::from(10))
+        .bind(&nutrient_unit)
+        .execute(&pool)
+        .await
+        .expect("seed food log nutrient");
+    }
 
     let logs = PgFoodLogRepo::new(pool.clone())
         .list_by_user_and_date(profile_id, NaiveDate::from_ymd_opt(2026, 6, 1).unwrap())
@@ -207,7 +263,14 @@ async fn food_log_list_loads_snapshots_across_batches(pool: DbPool) {
     }
 }
 
-#[sqlx::test(migrations = "migrations/postgres")]
+#[cfg_attr(
+    feature = "engine-postgres",
+    sqlx::test(migrations = "migrations/postgres")
+)]
+#[cfg_attr(
+    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+    sqlx::test(migrations = "migrations/sqlite")
+)]
 async fn food_log_filter_merges_item_batches_by_or(pool: DbPool) {
     let profile_id = seed_identity_and_profile(&pool).await;
     let now = DbTimestamp::now();
@@ -217,12 +280,13 @@ async fn food_log_filter_merges_item_batches_by_or(pool: DbPool) {
 
     for (id, source_id, name) in [(a, "filter-a", "Filter A"), (b, "filter-b", "Filter B")] {
         sqlx::query(
-            "INSERT INTO products (id, source, source_id, visibility, name) \
-             VALUES ($1, 'OFF', $2, 'global', $3)",
+            "INSERT INTO products (id, source, source_id, visibility, name, created_at, updated_at) \
+             VALUES ($1, 'OFF', $2, 'global', $3, $4, $4)",
         )
         .bind(id)
         .bind(source_id)
         .bind(name)
+        .bind(now)
         .execute(&pool)
         .await
         .expect("seed product");
@@ -253,7 +317,7 @@ async fn food_log_filter_merges_item_batches_by_or(pool: DbPool) {
             "INSERT INTO food_logs (id, user_id, log_date, meal_slot, device_timezone, \
                                     item_product_id, item_meal_id, item_name, quantity, unit, \
                                     created_at, updated_at) \
-             VALUES ($1, $2, $3, 'breakfast', 'UTC', $4, $5, $6, 100, 'g', $7, $7)",
+             VALUES ($1, $2, $3, 'breakfast', 'UTC', $4, $5, $6, $7, 'g', $8, $8)",
         )
         .bind(id)
         .bind(profile_id)
@@ -261,6 +325,7 @@ async fn food_log_filter_merges_item_batches_by_or(pool: DbPool) {
         .bind(product_id)
         .bind(meal_id)
         .bind(item_name)
+        .bind(Amount::from(100))
         .bind(DbTimestamp::from_datetime(created_at))
         .execute(&pool)
         .await

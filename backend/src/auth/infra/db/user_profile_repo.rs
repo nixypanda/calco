@@ -139,7 +139,7 @@ fn profile_row_to_user_profile(row: ProfileRow) -> UserProfile {
     }
 }
 
-#[cfg(all(feature = "engine-postgres", test))]
+#[cfg(test)]
 mod tests {
     use chrono::{DateTime, Utc};
 
@@ -150,7 +150,14 @@ mod tests {
         DateTime::from_timestamp(secs, nanos).expect("valid fixture time")
     }
 
-    #[sqlx::test(migrations = "migrations/postgres")]
+    #[cfg_attr(
+        feature = "engine-postgres",
+        sqlx::test(migrations = "migrations/postgres")
+    )]
+    #[cfg_attr(
+        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
+        sqlx::test(migrations = "migrations/sqlite")
+    )]
     async fn create_persists_supplied_timestamps_exactly(pool: DbPool) {
         let identity = Identity::new_user(
             Username::new("profile-sentinel").unwrap(),
