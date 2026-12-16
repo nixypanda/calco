@@ -278,6 +278,7 @@ pub(super) fn product_nutrient_load_by_product_id_statement(product_id: Uuid) ->
                 .equals((ProductNutrients::Table, ProductNutrients::NutrientId)),
         )
         .and_where(Expr::col((ProductNutrients::Table, ProductNutrients::ProductId)).eq(product_id))
+        .order_by(Nutrients::Code, Order::Asc)
         .to_owned()
 }
 
@@ -311,6 +312,8 @@ pub(super) fn product_nutrient_load_by_product_ids_statement(
             Expr::col((ProductNutrients::Table, ProductNutrients::ProductId))
                 .is_in(product_ids.to_vec()),
         )
+        .order_by(ProductNutrients::ProductId, Order::Asc)
+        .order_by(Nutrients::Code, Order::Asc)
         .to_owned()
 }
 
@@ -355,6 +358,8 @@ pub(super) fn product_search_summary_nutrients_statement(product_ids: &[Uuid]) -
                 .is_in(product_ids.to_vec()),
         )
         .and_where(Expr::col((Nutrients::Table, Nutrients::Code)).is_in(nutrient_codes))
+        .order_by(ProductNutrients::ProductId, Order::Asc)
+        .order_by(Nutrients::Code, Order::Asc)
         .to_owned()
 }
 
@@ -394,6 +399,7 @@ pub(super) fn product_list_custom_statement() -> SelectStatement {
         .and_where(Expr::col(Products::Source).eq("USER"))
         .and_where(Expr::col(Products::DeletedAt).is_null())
         .order_by(Products::CreatedAt, Order::Desc)
+        .order_by(Products::Id, Order::Desc)
         .to_owned()
 }
 

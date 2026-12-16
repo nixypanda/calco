@@ -367,7 +367,7 @@ impl ImportRepo for PgImportRepo {
 
     async fn get_errors(&self, import_id: ImportId) -> Result<Vec<ImportErrorRecord>, ImportError> {
         let rows = sqlx::query_as::<_, ImportErrorRow>(
-            r#"SELECT row_number, error, raw_payload FROM import_errors WHERE import_id = $1 ORDER BY created_at"#,
+            r#"SELECT row_number, error, raw_payload FROM import_errors WHERE import_id = $1 ORDER BY created_at, id"#,
         )
         .bind(import_id.0)
         .fetch_all(&self.pool)

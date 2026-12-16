@@ -48,7 +48,8 @@ const DIARY_PREFS_LOAD_SQL: &str = "\
     SELECT dp.user_id, s.meal_slot \
     FROM diary_preferences dp \
     LEFT JOIN diary_preference_meal_slots s ON s.user_id = dp.user_id \
-    WHERE dp.user_id = $1";
+    WHERE dp.user_id = $1 \
+    ORDER BY s.meal_slot";
 
 fn canonical_slots(prefs: &DomainDiaryPrefs) -> Vec<String> {
     prefs

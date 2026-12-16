@@ -62,6 +62,7 @@ fn meal_component_load_by_meal_id_statement(meal_id: Uuid) -> SelectStatement {
         .from(MealComponents::Table)
         .and_where(Expr::col(MealComponents::MealId).eq(meal_id))
         .order_by(MealComponents::CreatedAt, Order::Asc)
+        .order_by(MealComponents::Id, Order::Asc)
         .to_owned()
 }
 
@@ -78,6 +79,7 @@ fn meal_list_all_statement() -> SelectStatement {
         .columns(meal_columns())
         .from(Meals::Table)
         .order_by(Meals::CreatedAt, Order::Desc)
+        .order_by(Meals::Id, Order::Desc)
         .to_owned()
 }
 
@@ -240,9 +242,10 @@ impl MealRepo for PgMealRepo {
             .execute(&mut *tx)
             .await?;
 
-        // Components load ordered by `created_at` alone, so each component
-        // gets a distinct timestamp (base + position microseconds) rather
-        // than one shared value that would leave their order undefined.
+        // Components load ordered by `created_at`, then `id`, so each
+        // component gets a distinct timestamp (base + position microseconds)
+        // rather than one shared value whose id tie-break would not preserve
+        // the supplied order.
         for (index, component) in meal.components.iter().enumerate() {
             let created_at =
                 meal.created_at + Duration::microseconds(i64::try_from(index).unwrap_or(i64::MAX));

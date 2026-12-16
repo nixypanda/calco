@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::auth::api::http::{ReadUser, WriteUser};
 use crate::catalog::domain::calculation::Quantity;
-use crate::catalog::domain::{Product, ProductId, UnitCode};
+use crate::catalog::domain::{Product, ProductId, UnitCode, compare_nutrient_codes};
 use crate::journal::error::JournalError;
 use crate::journal::meal::app::*;
 use crate::journal::meal::domain::*;
@@ -388,16 +388,18 @@ fn quantity_to_dto(amount: Amount, unit: String) -> QuantityDto {
 
 fn meal_nutrition_to_response(nutrition: MealNutritionOutput) -> MealNutritionResponse {
     let nutrition_summary = meal_nutrient_entries_summary(&nutrition.nutrients);
+    let mut nutrients: Vec<MealNutrientDto> = nutrition
+        .nutrients
+        .into_iter()
+        .filter(|nutrient| is_summary_nutrient_code(&nutrient.code))
+        .map(meal_nutrient_to_dto)
+        .collect();
+    nutrients.sort_by(|left, right| compare_nutrient_codes(&left.code, &right.code));
     MealNutritionResponse {
         meal_id: nutrition.meal_id,
         quantity: quantity_to_dto(nutrition.quantity_amount, nutrition.quantity_unit),
         nutrition_summary,
-        nutrients: nutrition
-            .nutrients
-            .into_iter()
-            .filter(|nutrient| is_summary_nutrient_code(&nutrient.code))
-            .map(meal_nutrient_to_dto)
-            .collect(),
+        nutrients,
     }
 }
 

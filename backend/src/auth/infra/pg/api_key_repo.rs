@@ -106,6 +106,7 @@ fn api_key_list_by_identity_id_statement(identity_id: IdentityId) -> SelectState
         .from(ApiKeys::Table)
         .and_where(Expr::col(ApiKeys::IdentityId).eq(identity_id.0))
         .order_by(ApiKeys::CreatedAt, Order::Desc)
+        .order_by(ApiKeys::Id, Order::Desc)
         .to_owned()
 }
 

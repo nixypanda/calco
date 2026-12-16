@@ -159,6 +159,12 @@ pub(crate) fn product_to_detail_response(
     product: &Product,
     allowed_units: Vec<(UnitCode, String, String)>,
 ) -> ProductDetailResponse {
+    let mut nutrients: Vec<ProductNutrientDto> = product
+        .nutrients
+        .iter()
+        .map(product_nutrient_to_dto)
+        .collect();
+    nutrients.sort_by(|left, right| compare_nutrient_codes(&left.code, &right.code));
     ProductDetailResponse {
         id: product.id.0,
         source: (&product.origin).into(),
@@ -171,11 +177,7 @@ pub(crate) fn product_to_detail_response(
         default_quantity: product.default_quantity,
         default_unit: product.default_unit.as_ref().map(|u| u.0.clone()),
         nutrition_summary: product_nutrition_summary(product),
-        nutrients: product
-            .nutrients
-            .iter()
-            .map(product_nutrient_to_dto)
-            .collect(),
+        nutrients,
         servings: product
             .servings
             .iter()

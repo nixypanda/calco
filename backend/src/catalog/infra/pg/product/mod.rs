@@ -92,7 +92,8 @@ impl PgProductRepo {
         .fetch_all(&self.pool)
         .await?;
 
-        rows.into_iter()
+        let mut nutrients: Vec<ProductNutrient> = rows
+            .into_iter()
             .map(|r| {
                 Ok(ProductNutrient {
                     nutrient_code: NutrientCode(r.code),
@@ -102,7 +103,11 @@ impl PgProductRepo {
                     confidence: r.confidence.and_then(|c| c.parse().ok()),
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, CatalogError>>()?;
+        nutrients.sort_by(|left, right| {
+            compare_nutrient_codes(&left.nutrient_code.0, &right.nutrient_code.0)
+        });
+        Ok(nutrients)
     }
 
     async fn load_servings(&self, product_id: Uuid) -> Result<Vec<ProductServing>, CatalogError> {
@@ -156,6 +161,11 @@ impl PgProductRepo {
                     source: r.source,
                     confidence: r.confidence.and_then(|c| c.parse().ok()),
                 });
+        }
+        for nutrients in by_product.values_mut() {
+            nutrients.sort_by(|left, right| {
+                compare_nutrient_codes(&left.nutrient_code.0, &right.nutrient_code.0)
+            });
         }
         Ok(by_product)
     }
@@ -220,6 +230,11 @@ impl PgProductRepo {
                     source: r.source,
                     confidence: r.confidence.and_then(|c| c.parse().ok()),
                 });
+        }
+        for nutrients in by_product.values_mut() {
+            nutrients.sort_by(|left, right| {
+                compare_nutrient_codes(&left.nutrient_code.0, &right.nutrient_code.0)
+            });
         }
         Ok(by_product)
     }

@@ -5,6 +5,7 @@ mod assistant_http;
 mod auth_lifecycle;
 mod cross_entity;
 mod db_seams;
+mod deterministic_ordering;
 mod diary_lifecycle;
 mod diary_prefs_lifecycle;
 mod goal_lifecycle;

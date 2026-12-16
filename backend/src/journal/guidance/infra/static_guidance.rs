@@ -63,3 +63,24 @@ fn guidance(
     )
     .expect("static FDA nutrient guidance must be valid")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::domain::NUTRIENT_DISPLAY_ORDER;
+
+    #[test]
+    fn guidance_codes_match_canonical_nutrient_display_order() {
+        let set = StaticGuidanceRepo::new().current();
+        let codes: Vec<&str> = set
+            .guidance()
+            .iter()
+            .map(|entry| entry.nutrient_code().0.as_str())
+            .collect();
+        assert_eq!(
+            codes.as_slice(),
+            NUTRIENT_DISPLAY_ORDER,
+            "static guidance codes must stay in canonical nutrient display order"
+        );
+    }
+}

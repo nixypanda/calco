@@ -88,6 +88,7 @@ fn food_log_load_snapshots_statement(food_log_id: Uuid) -> SelectStatement {
         .and_where(
             Expr::col((FoodLogNutrients::Table, FoodLogNutrients::FoodLogId)).eq(food_log_id),
         )
+        .order_by(Nutrients::Code, Order::Asc)
         .to_owned()
 }
 
@@ -109,6 +110,8 @@ fn food_log_join_snapshots_statement(ids: &[Uuid]) -> SelectStatement {
         .and_where(
             Expr::col((FoodLogNutrients::Table, FoodLogNutrients::FoodLogId)).is_in(ids.to_vec()),
         )
+        .order_by(FoodLogNutrients::FoodLogId, Order::Asc)
+        .order_by(Nutrients::Code, Order::Asc)
         .to_owned()
 }
 
@@ -151,6 +154,7 @@ fn food_log_list_by_user_and_date_statement(user_id: Uuid, log_date: NaiveDate) 
         .and_where(Expr::col(FoodLogs::LogDate).eq(log_date))
         .order_by_expr(slot_rank.into(), Order::Asc)
         .order_by(FoodLogs::CreatedAt, Order::Desc)
+        .order_by(FoodLogs::Id, Order::Desc)
         .to_owned()
 }
 
@@ -245,14 +249,18 @@ async fn load_snapshots(
             .fetch_all(&mut **tx)
             .await?;
 
-    Ok(rows
+    let mut snapshots: Vec<FoodLogNutrientSnapshot> = rows
         .into_iter()
         .map(|r| FoodLogNutrientSnapshot {
             nutrient_code: NutrientCode(r.code),
             amount: r.amount,
             unit: UnitCode(r.unit),
         })
-        .collect())
+        .collect();
+    snapshots.sort_by(|left, right| {
+        compare_nutrient_codes(&left.nutrient_code.0, &right.nutrient_code.0)
+    });
+    Ok(snapshots)
 }
 
 async fn rows_to_food_logs(
@@ -293,7 +301,10 @@ async fn rows_to_food_logs(
 
     let mut results = Vec::with_capacity(rows.len());
     for r in rows {
-        let snapshots = snapshots_by_log.remove(&r.id).unwrap_or_default();
+        let mut snapshots = snapshots_by_log.remove(&r.id).unwrap_or_default();
+        snapshots.sort_by(|left, right| {
+            compare_nutrient_codes(&left.nutrient_code.0, &right.nutrient_code.0)
+        });
         results.push(food_log_row_to_food_log(r, snapshots)?);
     }
     Ok(results)

@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::catalog::domain::calculation::{CalculatedNutrition, NutrientAmount, Quantity};
 use crate::catalog::domain::units::UnitConverter;
-use crate::catalog::domain::{NutrientCode, Product, ProductId, UnitCode};
+use crate::catalog::domain::{NutrientCode, Product, ProductId, UnitCode, compare_nutrient_codes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MealId(pub Uuid);
@@ -242,6 +242,8 @@ impl Meal {
         if total_component_grams <= Amount::ZERO {
             return Err("meal total quantity must be positive".into());
         }
+
+        total_nutrients.sort_by(|left, right| compare_nutrient_codes(&left.0.0, &right.0.0));
 
         let scale_factor = scale_grams / total_component_grams;
         Ok(CalculatedNutrition {

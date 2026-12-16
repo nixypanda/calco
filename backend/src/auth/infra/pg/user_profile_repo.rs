@@ -71,6 +71,7 @@ fn user_profile_list_all_statement() -> SelectStatement {
         .columns(profile_columns())
         .from(UserProfiles::Table)
         .order_by(UserProfiles::CreatedAt, Order::Desc)
+        .order_by(UserProfiles::Id, Order::Desc)
         .to_owned()
 }
 

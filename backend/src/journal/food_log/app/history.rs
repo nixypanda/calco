@@ -181,8 +181,12 @@ fn latest_slots_from_logs(logs: Vec<FoodLog>) -> Vec<LatestSlotLogs> {
     }
 
     for slot in by_slot.values_mut() {
-        slot.logs
-            .sort_by_key(|log| std::cmp::Reverse(log.created_at()));
+        slot.logs.sort_by_key(|log| {
+            (
+                std::cmp::Reverse(log.created_at()),
+                std::cmp::Reverse(log.id().0),
+            )
+        });
     }
 
     by_slot.into_values().collect()
@@ -271,8 +275,20 @@ fn recent_items_from_logs(
             .cmp(&left.score)
             .then_with(|| right.log_date.cmp(&left.log_date))
             .then_with(|| item_name(&left.item).cmp(item_name(&right.item)))
+            .then_with(|| item_identity_order(&left.item, &right.item))
     });
     items
+}
+
+fn item_identity_order(left: &FoodLogItemSnapshot, right: &FoodLogItemSnapshot) -> Ordering {
+    fn key(item: &FoodLogItemSnapshot) -> (u8, Uuid) {
+        match item {
+            FoodLogItemSnapshot::Product { id, .. } => (0, id.0),
+            FoodLogItemSnapshot::Meal { id, .. } => (1, id.0),
+            FoodLogItemSnapshot::AdHoc { .. } => (2, Uuid::nil()),
+        }
+    }
+    key(left).cmp(&key(right))
 }
 
 /// Recency buckets as `(minimum age in days, weight)`, oldest first. Halving the
@@ -344,7 +360,7 @@ fn item_name(item: &FoodLogItemSnapshot) -> &str {
 mod tests {
     use super::super::test_support::*;
     use super::super::{FoodLogService, LogFoodInput};
-    use super::{MAX_TOP_QUANTITIES, item_name, recent_items_from_logs};
+    use super::{MAX_TOP_QUANTITIES, item_name, latest_slots_from_logs, recent_items_from_logs};
     use crate::catalog::domain::calculation::Quantity;
     use crate::catalog::domain::{NutrientCode, ProductId, UnitCode};
     use crate::journal::food_log::domain::{
@@ -389,6 +405,43 @@ mod tests {
         assert_eq!(
             slots[1].logs[0].quantity_amount(),
             Amount::from_scaled(250, 0)
+        );
+    }
+
+    #[test]
+    fn latest_slots_tie_created_at_orders_logs_by_id_desc() {
+        let created_at = DateTime::from_timestamp(1_780_000_000, 0).unwrap();
+        let make_log = |log_id: u128, amount: i64| {
+            FoodLog::restore(
+                FoodLogId(Uuid::from_u128(log_id)),
+                Uuid::nil(),
+                reference_date(),
+                Some(MealSlot::Breakfast),
+                None,
+                product_snapshot("Tie Food", 50),
+                Amount::from_scaled(amount, 0),
+                UnitCode("g".to_string()),
+                Vec::new(),
+                None,
+                None,
+                None,
+                created_at,
+                created_at,
+            )
+        };
+        let logs = vec![make_log(10, 100), make_log(20, 200), make_log(30, 300)];
+
+        let slots = latest_slots_from_logs(logs);
+
+        assert_eq!(slots.len(), 1);
+        let ids: Vec<Uuid> = slots[0].logs.iter().map(|log| log.id().0).collect();
+        assert_eq!(
+            ids,
+            vec![
+                Uuid::from_u128(30),
+                Uuid::from_u128(20),
+                Uuid::from_u128(10)
+            ]
         );
     }
 
@@ -709,6 +762,49 @@ mod tests {
         assert_eq!(
             items[0].top_quantities,
             vec![usage_in(100, "g", 1, 8), usage_in(200, "g", 1, 8)]
+        );
+    }
+
+    #[test]
+    fn recent_items_break_equal_score_date_name_ties_by_identity() {
+        let logs = vec![
+            item_log(
+                meal_snapshot("Identity Tie", 5),
+                reference_date(),
+                MealSlot::Lunch,
+                100,
+                "g",
+                10,
+            ),
+            item_log(
+                product_snapshot("Identity Tie", 9),
+                reference_date(),
+                MealSlot::Breakfast,
+                100,
+                "g",
+                10,
+            ),
+            item_log(
+                product_snapshot("Identity Tie", 3),
+                reference_date(),
+                MealSlot::Dinner,
+                100,
+                "g",
+                10,
+            ),
+        ];
+
+        let items = recent_items_from_logs(logs, reference_date());
+
+        assert_eq!(items.len(), 3);
+        let order: Vec<FoodLogItemSnapshot> = items.into_iter().map(|item| item.item).collect();
+        assert_eq!(
+            order,
+            vec![
+                product_snapshot("Identity Tie", 3),
+                product_snapshot("Identity Tie", 9),
+                meal_snapshot("Identity Tie", 5),
+            ]
         );
     }
 

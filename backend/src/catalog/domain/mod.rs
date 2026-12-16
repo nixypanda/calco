@@ -1,6 +1,9 @@
 pub mod calculation;
+pub mod nutrient_order;
 pub mod search_ranking;
 pub mod units;
+
+pub use nutrient_order::{NUTRIENT_DISPLAY_ORDER, compare_nutrient_codes, nutrient_display_rank};
 
 use crate::shared::amount::Amount;
 use async_trait::async_trait;
@@ -865,7 +868,7 @@ fn build_product_nutrients(
     catalog: &NutrientCatalog,
 ) -> Result<Vec<ProductNutrient>, CatalogError> {
     let mut seen: HashSet<String> = HashSet::new();
-    nutrients
+    let mut built: Vec<ProductNutrient> = nutrients
         .into_iter()
         .map(|nutrient| {
             let amount_per_100g = AmountPer100g::new(nutrient.amount_per_100g)?;
@@ -888,7 +891,11 @@ fn build_product_nutrients(
                     .and_then(|confidence| confidence.parse().ok()),
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, CatalogError>>()?;
+    built.sort_by(|left, right| {
+        compare_nutrient_codes(&left.nutrient_code.0, &right.nutrient_code.0)
+    });
+    Ok(built)
 }
 
 fn build_product_servings(

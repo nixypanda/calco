@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::catalog::api::shared::{
     NutrientSummaryDto, is_summary_nutrient_code, nutrient_summary_from_entries,
 };
+use crate::catalog::domain::compare_nutrient_codes;
 use crate::journal::error::JournalError;
 use crate::journal::food_log::app::{FoodLogDaySummary, LatestSlotLogs};
 use crate::journal::food_log::domain::{
@@ -161,6 +162,13 @@ pub(crate) fn food_logs_to_list_response(
 }
 
 pub(crate) fn food_log_to_response(log: &FoodLog) -> LogResponse {
+    let mut nutrients: Vec<NutrientSnapshotDto> = log
+        .nutrient_snapshots()
+        .iter()
+        .filter(|snapshot| is_summary_nutrient_code(&snapshot.nutrient_code.0))
+        .map(nutrient_snapshot_to_dto)
+        .collect();
+    nutrients.sort_by(|left, right| compare_nutrient_codes(&left.code, &right.code));
     LogResponse {
         id: log.id().0,
         log_date: log.log_date(),
@@ -168,12 +176,7 @@ pub(crate) fn food_log_to_response(log: &FoodLog) -> LogResponse {
         device_timezone: log.device_timezone().map(str::to_owned),
         item: item_to_dto(log.item()),
         quantity: quantity_to_dto(log.quantity_amount(), log.quantity_unit().0.clone()),
-        nutrients: log
-            .nutrient_snapshots()
-            .iter()
-            .filter(|snapshot| is_summary_nutrient_code(&snapshot.nutrient_code.0))
-            .map(nutrient_snapshot_to_dto)
-            .collect(),
+        nutrients,
         notes: log.notes().map(str::to_owned),
         created_at: log.created_at(),
         updated_at: log.updated_at(),
