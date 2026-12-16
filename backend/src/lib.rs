@@ -1,3 +1,14 @@
+#[cfg(all(feature = "engine-postgres", feature = "engine-sqlite"))]
+compile_error!("database engine features engine-postgres and engine-sqlite are mutually exclusive");
+
+#[cfg(not(any(feature = "engine-postgres", feature = "engine-sqlite")))]
+compile_error!(
+    "no database engine feature enabled; enable exactly one of engine-postgres or engine-sqlite"
+);
+
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+compile_error!("engine-sqlite not implemented yet (Phase 3)");
+
 pub mod assistant;
 pub mod auth;
 pub mod catalog;
@@ -7,6 +18,7 @@ pub mod import;
 pub mod journal;
 pub mod mcp;
 pub mod shared;
+
 use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::{Router, routing::get};
 use tower_http::cors::{AllowOrigin, CorsLayer};

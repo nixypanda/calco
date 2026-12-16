@@ -8,7 +8,7 @@ use crate::auth::api::SessionCookieConfig;
 use crate::auth::app::{AdminUserService, ApiKeyService, AuthBootstrapService, AuthSessionService};
 use crate::auth::domain::{ApiKeyRepo, IdentityRepo, SessionPolicy, SessionRepo, UserProfileRepo};
 use crate::auth::infra::argon2_credentials::Argon2Credentials;
-use crate::auth::infra::pg::{PgApiKeyRepo, PgIdentityRepo, PgSessionRepo, PgUserProfileRepo};
+use crate::auth::infra::db::{PgApiKeyRepo, PgIdentityRepo, PgSessionRepo, PgUserProfileRepo};
 
 #[derive(Clone)]
 pub struct AuthModule {

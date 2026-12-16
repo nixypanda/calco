@@ -1,3 +1,3 @@
-mod pg;
+mod db;
 
-pub use pg::PgDiaryPrefsRepo;
+pub use db::PgDiaryPrefsRepo;

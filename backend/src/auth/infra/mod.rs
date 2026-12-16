@@ -1,2 +1,2 @@
 pub mod argon2_credentials;
-pub mod pg;
+pub mod db;

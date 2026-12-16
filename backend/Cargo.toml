@@ -4,6 +4,19 @@ version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 
+[features]
+default = ["engine-postgres"]
+engine-postgres = [
+    "sqlx/postgres",
+    "sea-query/backend-postgres",
+    "sea-query-sqlx/sqlx-postgres",
+]
+engine-sqlite = [
+    "sqlx/sqlite",
+    "sea-query/backend-sqlite",
+    "sea-query-sqlx/sqlx-sqlite",
+]
+
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["full"] }
@@ -13,9 +26,9 @@ thiserror = "2"
 tower-http = { version = "0.6", features = ["cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-sqlx = { version = "0.9", features = ["postgres", "runtime-tokio", "uuid", "chrono", "macros", "migrate"] }
-sea-query = { version = "1.0", default-features = false, features = ["derive", "backend-postgres", "with-uuid", "with-chrono"] }
-sea-query-sqlx = { version = "0.9", features = ["sqlx-postgres", "runtime-tokio", "with-uuid", "with-chrono"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "uuid", "chrono", "macros", "migrate", "json"] }
+sea-query = { version = "1.0", default-features = false, features = ["derive", "with-uuid", "with-chrono"] }
+sea-query-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "with-uuid", "with-chrono"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 argon2 = "0.5"
 rand = "0.8"

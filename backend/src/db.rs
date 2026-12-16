@@ -17,19 +17,35 @@
 
 use chrono::{DateTime, Utc};
 use sea_query::{ArrayType, ColumnType, Nullable, Value, ValueType, ValueTypeErr};
+#[cfg(feature = "engine-postgres")]
 use sqlx::encode::IsNull;
+#[cfg(feature = "engine-postgres")]
 use sqlx::error::BoxDynError;
+#[cfg(feature = "engine-postgres")]
 use sqlx::postgres::{PgArgumentBuffer, PgTypeInfo, PgValueRef};
-use sqlx::{Decode, Encode, Pool, Postgres, QueryBuilder, Type};
+#[cfg(feature = "engine-postgres")]
+use sqlx::{Decode, Encode, Type};
 
-pub type Db = Postgres;
-pub type DbPool = Pool<Db>;
+#[cfg(feature = "engine-postgres")]
+pub type Db = sqlx::Postgres;
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+pub type Db = sqlx::Sqlite;
+pub type DbPool = sqlx::Pool<Db>;
+#[cfg(feature = "engine-postgres")]
 pub type DbRow = sqlx::postgres::PgRow;
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+pub type DbRow = sqlx::sqlite::SqliteRow;
 pub type DbTransaction<'a> = sqlx::Transaction<'a, Db>;
-pub type DbQueryBuilder = QueryBuilder<Db>;
+pub type DbQueryBuilder = sqlx::QueryBuilder<Db>;
+#[cfg(feature = "engine-postgres")]
 pub type DbPoolOptions = sqlx::postgres::PgPoolOptions;
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+pub type DbPoolOptions = sqlx::sqlite::SqlitePoolOptions;
 
+#[cfg(feature = "engine-postgres")]
 pub const QB: sea_query::PostgresQueryBuilder = sea_query::PostgresQueryBuilder;
+#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+pub const QB: sea_query::SqliteQueryBuilder = sea_query::SqliteQueryBuilder;
 
 /// Begin a transaction that may write.
 ///
@@ -121,6 +137,7 @@ impl From<DbTimestamp> for DateTime<Utc> {
 // speak `timestamptz`. Truncation on decode is a no-op for values Postgres
 // stored (already µs), and keeps the invariant if a value arrives with
 // finer precision from elsewhere.
+#[cfg(feature = "engine-postgres")]
 impl Type<Db> for DbTimestamp {
     fn type_info() -> PgTypeInfo {
         <DateTime<Utc> as Type<Db>>::type_info()
@@ -131,24 +148,26 @@ impl Type<Db> for DbTimestamp {
     }
 }
 
+#[cfg(feature = "engine-postgres")]
 impl<'q> Encode<'q, Db> for DbTimestamp {
     fn encode(self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
-        self.0.encode(buf)
+        <DateTime<Utc> as Encode<'q, Db>>::encode(self.0, buf)
     }
 
     fn encode_by_ref(&self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
-        self.0.encode_by_ref(buf)
+        <DateTime<Utc> as Encode<'q, Db>>::encode_by_ref(&self.0, buf)
     }
 
     fn produces(&self) -> Option<PgTypeInfo> {
-        self.0.produces()
+        <DateTime<Utc> as Encode<'q, Db>>::produces(&self.0)
     }
 
     fn size_hint(&self) -> usize {
-        self.0.size_hint()
+        <DateTime<Utc> as Encode<'q, Db>>::size_hint(&self.0)
     }
 }
 
+#[cfg(feature = "engine-postgres")]
 impl<'r> Decode<'r, Db> for DbTimestamp {
     fn decode(value: PgValueRef<'r>) -> Result<Self, BoxDynError> {
         Ok(Self::from_datetime(<DateTime<Utc> as Decode<Db>>::decode(

@@ -1,3 +1,3 @@
-mod pg;
+mod db;
 
-pub use pg::PgFoodLogRepo;
+pub use db::PgFoodLogRepo;

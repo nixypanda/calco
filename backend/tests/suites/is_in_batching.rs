@@ -1,5 +1,5 @@
 use calco_backend::auth::domain::{IdentityId, IdentityRepo};
-use calco_backend::auth::infra::pg::PgIdentityRepo;
+use calco_backend::auth::infra::db::PgIdentityRepo;
 use calco_backend::catalog::domain::{Category, ProductId, ProductRepo};
 use calco_backend::catalog::infra::PgProductRepo;
 use calco_backend::db::{DbPool, DbTimestamp};

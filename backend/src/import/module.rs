@@ -7,7 +7,7 @@ use crate::AppState;
 use crate::catalog::app::{ExternalProductWritePort, NutrientCatalogReadPort};
 use crate::import::app::ImportService;
 use crate::import::domain::ImportRepo;
-use crate::import::infra::pg::PgImportRepo;
+use crate::import::infra::db::PgImportRepo;
 
 #[derive(Clone)]
 pub struct ImportModule {

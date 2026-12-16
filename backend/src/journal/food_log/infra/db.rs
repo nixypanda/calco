@@ -11,7 +11,7 @@ use std::ops::Bound;
 use uuid::Uuid;
 
 use crate::catalog::domain::*;
-use crate::catalog::infra::pg as nutrient_batch;
+use crate::catalog::infra::db as nutrient_batch;
 use crate::journal::food_log::domain::*;
 use crate::journal::meal::domain::MealId;
 

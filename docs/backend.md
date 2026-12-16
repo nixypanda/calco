@@ -11,13 +11,13 @@ nesting its own layers:
 backend/src/
   lib.rs              # AppState, build_app_state, build_router
   config/             # env/TOML configuration loading
-  auth/               # domain.rs, app/, infra/{argon2_credentials.rs, pg/}, api/, module.rs
+  auth/               # domain.rs, app/, infra/{argon2_credentials.rs, db/}, api/, module.rs
   catalog/            # error.rs, module.rs, domain/ (shared kernel + search_ranking),
-                      # app.rs, infra/{open_food_facts.rs, pg/}, api/{http,mcp,shared}.rs
+                      # app.rs, infra/{open_food_facts.rs, db/}, api/{http,mcp,shared}.rs
   journal/            # error.rs, module.rs, api/http.rs, plus one folder per
                       # sub-context: meal/, food_log/ (api/mcp.rs), goals/,
                       # guidance/, diary_prefs/, each with domain/app/infra/api
-  import/             # domain.rs, app.rs, infra/pg.rs, api/http.rs, module.rs
+  import/             # domain.rs, app.rs, infra/db.rs, api/http.rs, module.rs
   assistant/          # domain.rs, app/, infra/{admission,catalog,images,food_draft/,llm/},
                       # api/http.rs, composition.rs
   mcp/                # MCP transport only (not a bounded context):

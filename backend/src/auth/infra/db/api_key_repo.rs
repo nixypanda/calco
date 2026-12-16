@@ -250,7 +250,7 @@ mod tests {
     use chrono::{DateTime, Utc};
 
     use super::*;
-    use crate::auth::infra::pg::{PgIdentityRepo, PgUserProfileRepo};
+    use crate::auth::infra::db::{PgIdentityRepo, PgUserProfileRepo};
 
     #[sqlx::test]
     async fn stale_record_used_does_not_unrevoke_an_api_key(pool: DbPool) {

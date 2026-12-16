@@ -43,7 +43,7 @@ Dependency direction:
 
 ```text
 api/http -> app -> domain
-infra/pg -> domain ports
+infra/db -> domain ports
 ```
 
 The domain layer owns business concepts, invariants, and repository ports. It

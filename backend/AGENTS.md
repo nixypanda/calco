@@ -10,9 +10,9 @@ This directory contains the Rust backend. Also read the repository root
   `build_router`).
 - Code is organized by bounded context first, then layer:
   `auth/`, `catalog/`, `journal/`, `import/`, and `assistant/`.
-- `infra` is always a directory with `mod.rs`. One PostgreSQL repository uses
-  `infra/pg.rs`; multiple repositories use `infra/pg/` with one module per
-  repository. Non-Postgres adapters live under `infra/`.
+- `infra` is always a directory with `mod.rs`. One database repository uses
+  `infra/db.rs`; multiple repositories use `infra/db/` with one module per
+  repository. Non-database adapters live under `infra/`.
 - `api` is always a directory with `mod.rs`. A single HTTP surface uses
   `api/http.rs`; a split surface uses `api/http/` with a `mod.rs`. Bare
   `api.rs` files are not allowed.
@@ -20,13 +20,13 @@ This directory contains the Rust backend. Also read the repository root
 
 ```text
 api/http -> app -> domain
-infra/pg -> domain ports
+infra/db -> domain ports
 ```
 
 ## Domain Rules
 
-- Keep repository traits in `domain`; PostgreSQL implementations belong under
-  `infra/pg.rs` or `infra/pg/`.
+- Keep repository traits in `domain`; database repository implementations
+  belong under `infra/db.rs` or `infra/db/`.
 - Repositories are persistence/query ports, not business-action services. Use
   storage-shaped names such as `create`, `find_by_*`, `list_by_*`, `update`,
   and `delete`.

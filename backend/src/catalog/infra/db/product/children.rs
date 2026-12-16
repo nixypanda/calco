@@ -6,7 +6,7 @@ use sea_query_sqlx::SqlxBinder;
 use uuid::Uuid;
 
 use crate::catalog::domain::{CatalogError, Category, Product, ProductNutrient, ProductServing};
-use crate::catalog::infra::pg as nutrient_batch;
+use crate::catalog::infra::db as nutrient_batch;
 
 use super::statements::{
     product_categories_delete_by_product_id_statement, product_categories_insert_statement,

@@ -144,7 +144,7 @@ mod tests {
     use chrono::{DateTime, Utc};
 
     use super::*;
-    use crate::auth::infra::pg::PgIdentityRepo;
+    use crate::auth::infra::db::PgIdentityRepo;
 
     fn sentinel(secs: i64, nanos: u32) -> DateTime<Utc> {
         DateTime::from_timestamp(secs, nanos).expect("valid fixture time")

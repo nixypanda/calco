@@ -1,3 +1,3 @@
-mod pg;
+mod db;
 
-pub use pg::PgGoalTargetRepo;
+pub use db::PgGoalTargetRepo;

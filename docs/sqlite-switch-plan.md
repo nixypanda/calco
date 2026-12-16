@@ -148,7 +148,7 @@ The canonical string format applies only on the wire.
 `CHECK (json_valid(raw_payload))`. `serde_json`'s `preserve_order` feature is
 off in the dependency tree, so app writes are already canonical (sorted keys,
 compact), and duplicate-error suppression in
-`backend/src/import/infra/pg.rs:417-431` is consistent among rows the app
+`backend/src/import/infra/db.rs:417-431` is consistent among rows the app
 writes. The only risk is an import in flight across the cutover: its earlier
 rows come from Postgres `jsonb::text` (key order and whitespace preserved).
 Mitigation: the migrator re-serialises every `raw_payload` through
@@ -183,8 +183,8 @@ formatted but equivalent JSON payloads on SQLite.
   (`backend/src/db.rs`) needs a SQLite equivalent: a plain deferred `BEGIN`,
   which gives snapshot isolation in WAL; drop the Postgres `SET TRANSACTION
   ISOLATION LEVEL REPEATABLE READ, READ ONLY`. Drop `LOCK TABLE`
-  (`catalog/infra/pg/product/mod.rs`) and `SELECT ... FOR UPDATE`
-  (`import/infra/pg.rs:383,403`) rather than converting them, since
+  (`catalog/infra/db/product/mod.rs`) and `SELECT ... FOR UPDATE`
+  (`import/infra/db.rs:383,403`) rather than converting them, since
   `BEGIN IMMEDIATE` already serialises writers. That is the chosen concurrency
   model, not a dedicated writer connection. See section 3.
 - `PRAGMA foreign_keys = OFF` must be set on a dedicated connection before
@@ -260,11 +260,11 @@ Postgres; see `docs/sqlite-switch-blockers.md`.
 - [ ] Remaining engine-specific SQL:
   - Flip `db::begin_write` (`backend/src/db.rs`) to
     `pool.begin_with("BEGIN IMMEDIATE")` on SQLite; every write transaction
-    (including the read-then-write import ones in `import/infra/pg.rs`)
+    (including the read-then-write import ones in `import/infra/db.rs`)
     already goes through it, so this covers all of them. Drop
     `LOCK TABLE ... SHARE ROW EXCLUSIVE` in the catalog upsert
-    (`catalog/infra/pg/product/mod.rs`) and `SELECT ... FOR UPDATE`
-    (`import/infra/pg.rs:383,403`); `BEGIN IMMEDIATE` already serialises
+    (`catalog/infra/db/product/mod.rs`) and `SELECT ... FOR UPDATE`
+    (`import/infra/db.rs:383,403`); `BEGIN IMMEDIATE` already serialises
     writers.
   - Give `db::begin_read_snapshot` (`backend/src/db.rs`) a SQLite equivalent:
     a plain deferred `BEGIN`, which gives snapshot isolation in WAL mode.
@@ -273,12 +273,12 @@ Postgres; see `docs/sqlite-switch-blockers.md`.
     sea-query/raw SQL on both.
   - Assert `SQLITE_MAX_VARIABLE_NUMBER` under `engine-sqlite` and
     derive/validate `PRODUCT_UPSERT_CHUNK_SIZE`
-    (`catalog/infra/pg/product/mod.rs`) against it.
+    (`catalog/infra/db/product/mod.rs`) against it.
   - Grep for any remaining `::type` casts, `btrim`, `NOW()` and Postgres-only
     functions. Make the grep a CI check under `engine-sqlite`.
-- [ ] Rename `infra/pg` modules → `infra/db` (mechanical, separate commit).
+- [x] Rename `infra/pg` modules → `infra/db` (mechanical, separate commit).
 - [ ] Error mapping: food-log idempotency
-      (`journal/food_log/infra/pg.rs:232`) detects a duplicate via SQLSTATE
+      (`journal/food_log/infra/db.rs:232`) detects a duplicate via SQLSTATE
       `23505` **and** `constraint() == "food_logs_user_idempotency_key_idx"`.
       SQLite reports `SQLITE_CONSTRAINT_UNIQUE` (2067) but **no constraint
       name**; the message lists columns instead (`UNIQUE constraint failed:
