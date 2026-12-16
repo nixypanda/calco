@@ -48,3 +48,7 @@ __pycache__/
 
 **/apps/*.csv
 **/apps/*.md
+
+# Local Python venv/test cache for sqlite_switch tooling
+tools/sqlite_switch/.venv/
+tools/sqlite_switch/.pytest_cache/

@@ -5,7 +5,9 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 default_database_url := "postgres://calco:calco@localhost:5432/calco"
+default_validation_database_url := "postgres://calco:calco@localhost:5432/calco_validation"
 default_calco_config_file := justfile_directory() + "/assistant-config/opencode-go.toml"
+validation_dir := justfile_directory() + "/data/validation"
 
 default:
     @just --list
@@ -94,6 +96,23 @@ coverage-backend:
 # Run backend migrations.
 migrate-backend:
     cd backend && DATABASE_URL="${DATABASE_URL:-{{ default_database_url }}}" sqlx migrate run --ignore-missing
+
+# Phase 0 validation: build seeded calco_validation DB + golden dump/manifest.
+validation-build:
+    cd tools/sqlite_switch && uv run python seed_fake_year.py build --database-url "${CALCO_VALIDATION_DB_URL:-{{ default_validation_database_url }}}" --output-dir "${CALCO_VALIDATION_OUTPUT_DIR:-{{ validation_dir }}}"
+    cd tools/sqlite_switch && uv run python freeze.py --database-url "${CALCO_VALIDATION_DB_URL:-{{ default_validation_database_url }}}" --dump "${CALCO_VALIDATION_DUMP:-{{ validation_dir }}/golden.dump}" --manifest "${CALCO_VALIDATION_MANIFEST:-{{ validation_dir }}/manifest.json}"
+
+# Restore calco_validation from data/validation/golden.dump (drops/recreates it).
+validation-load:
+    cd tools/sqlite_switch && uv run python load.py --database-url "${CALCO_VALIDATION_DB_URL:-{{ default_validation_database_url }}}" --dump "${CALCO_VALIDATION_DUMP:-{{ validation_dir }}/golden.dump}"
+
+# Capture the golden API snapshot from a backend on 127.0.0.1:3101.
+validation-snapshot:
+    cd tools/sqlite_switch && uv run python api_snapshot.py capture --base-url "${CALCO_VALIDATION_URL:-http://127.0.0.1:3101}" --refs "${CALCO_VALIDATION_REFS:-{{ validation_dir }}/seed_refs.json}" --out "${CALCO_VALIDATION_GOLDEN_DIR:-{{ validation_dir }}/golden}" --db-url "${CALCO_VALIDATION_DB_URL:-{{ default_validation_database_url }}}"
+
+# Run Phase 0 acceptance checks (pass --only <check> to run one).
+validation-check *ARGS:
+    cd tools/sqlite_switch && uv run python checks/phase0_acceptance.py {{ARGS}}
 
 # Start the web frontend development server.
 [working-directory("frontend-web")]
