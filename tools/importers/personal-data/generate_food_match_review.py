@@ -33,7 +33,10 @@ def main() -> None:
     parser.add_argument(
         "--database-url",
         default=default_database_url(),
-        help="Postgres connection string for the CalCo catalog",
+        help=(
+            "SQLite database path or sqlite:// URL for the CalCo catalog "
+            "(defaults to DATABASE_URL or repo data/calco.db)"
+        ),
     )
     parser.add_argument(
         "--no-barcode-hints",

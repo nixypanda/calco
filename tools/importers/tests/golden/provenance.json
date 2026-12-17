@@ -1,0 +1,22 @@
+{
+  "description": "Golden PostgreSQL baseline captured with the unchanged pre-SQLite-port importer code and existing PG harness before porting.",
+  "captured_from_commit": "02db7cb063bb2d80819e96875f1d86686a1a83dc",
+  "capture_method": "FreshDatabase('golden') + Backend on PostgreSQL; run_catalog_import + run_personal_import; snapshot() output saved verbatim; final step-10 review CSV and existing_food_matches.jsonl canonicalized by replacing every product UUID with its deterministic source:source_id (or source:name when source_id is NULL).",
+  "oracle_database": "calco_validation",
+  "postgres_server_version": "16.15",
+  "pg_trgm_version": "1.6",
+  "files": {
+    "pipeline_snapshot.txt": {
+      "sha256": "c824c013706bb85c5bbd06bcdda155a559bd6bf7ebe7d15bf8ed345ae1d77dde",
+      "snapshot_digest": "ab9f0974abed7cf66cbd917294ed63a93cea1b8b1a3e1f287c676c2d8085105a"
+    },
+    "food_match_review.jsonl": {
+      "sha256": "925e76b6cc4c91b3acfe9a35e38bf63095f438134a4d22aa17bf540f05911fd4"
+    },
+    "existing_food_matches.jsonl": {
+      "sha256": "1c1c1c624dd55893c2969834467c00c61b080f54079210a34b008814db51bedd"
+    }
+  },
+  "calibration_target": "local docker postgres:16-alpine (musl) PostgreSQL 16.15 with extra_float_digits=1; this is the local PostgreSQL the importer previously ran against",
+  "glibc_note": "Production glibc PostgreSQL builds (e.g. rivendell, glibc 2.44) may report different Unicode word/lowercase mappings for version-skewed code points."
+}

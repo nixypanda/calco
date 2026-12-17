@@ -4,22 +4,28 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import os
 import re
-import subprocess
+import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
 from pathlib import Path
-from urllib.parse import urlparse
 
+from calco_db import (
+    from_db_id,
+    pg_float8_text,
+    pg_ilike,
+    pg_lower,
+    pg_similarity,
+)
 from mfp_nutrients import (
     MACRO_NUTRIENT_SPECS,
     REQUIRED_REVIEW_REFERENCE_COLUMNS,
 )
 
 MACRO_CODES = ("ENERGY_KCAL", "PROTEIN_G", "CARBS_G", "FAT_G")
-NUTRIENT_CODE_SQL = "', '".join(MACRO_CODES)
 MATCH_COLUMNS = [
     "matched_food_id",
     "matched_food_name",
@@ -44,7 +50,9 @@ STOPWORDS = {
 VOLUME_UNITS = {"cup", "cups", "ml", "l", "tbsp", "tablespoon", "tsp"}
 COUNT_UNITS = {"egg", "eggs", "piece", "pieces", "slice", "slices", "serving"}
 MASS_UNITS = {"g", "gm", "gms", "gram", "grams", "kg"}
-DEFAULT_DATABASE_URL = "postgresql://calco:calco@localhost:5432/calco"
+REPO_ROOT = Path(__file__).resolve().parents[5]
+DEFAULT_DATABASE_PATH = REPO_ROOT / "data" / "calco.db"
+DEFAULT_DATABASE_URL = f"sqlite://{DEFAULT_DATABASE_PATH}"
 DEFAULT_BARCODE_HINTS_PATH = (
     Path(__file__).resolve().parents[2] / "data" / "step-10-barcode-hints.json"
 )
@@ -59,6 +67,8 @@ SERVING_GRAMS_FALLBACK_TOLERANCE = Decimal(5)
 LIQUID_RELATIVE_TOLERANCE = Decimal("0.15")
 SEARCH_LIMIT = 25
 MAX_CANDIDATES = 40
+CANDIDATE_SIMILARITY_THRESHOLD = 0.18
+PERCENT_SIMILARITY_THRESHOLD = 0.3
 TOP_UNMATCHED_CANDIDATES = 3
 TERM_ALIAS_MAP = {
     "baingan": "eggplant",
@@ -138,9 +148,161 @@ class CatalogRepository:
         raise NotImplementedError
 
 
-class PsqlCatalogRepository(CatalogRepository):
+def sqlite_path_from_url(database_url: str) -> Path:
+    """Resolve a SQLite path or sqlite:// URL without creating the file."""
+    if not isinstance(database_url, str) or not database_url:
+        message = "SQLite database URL must be a path or sqlite:// URL"
+        raise ValueError(message)
+    unsupported_postgres = (
+        "PostgreSQL database URLs are not supported; "
+        "use a SQLite database path or sqlite:// URL"
+    )
+    lowered = database_url.lower()
+    if "://" in database_url:
+        scheme = database_url.split("://", 1)[0]
+        if scheme.lower() in {"postgres", "postgresql"}:
+            raise ValueError(unsupported_postgres)
+        if scheme.lower() != "sqlite":
+            message = (
+                f"Unsupported database URL scheme {scheme!r}; "
+                "use a SQLite database path or sqlite:// URL"
+            )
+            raise ValueError(message)
+        rest = database_url[len(scheme) + 3 :]
+    elif lowered.startswith("sqlite:"):
+        rest = database_url[len("sqlite:") :]
+    elif ":" in database_url and lowered.split(":", 1)[0] in {
+        "postgres",
+        "postgresql",
+    }:
+        raise ValueError(unsupported_postgres)
+    else:
+        rest = database_url
+    rest = rest.split("?", 1)[0].split("#", 1)[0]
+    if not rest or rest == ":memory:":
+        message = "SQLite database path must name a file"
+        raise ValueError(message)
+    path = Path(rest).expanduser()
+    if not path.is_file():
+        message = f"SQLite database file not found: {path}"
+        raise FileNotFoundError(message)
+    return path
+
+
+def sqlite_database_name(database_url: str) -> str:
+    path = sqlite_path_from_url(database_url)
+    return path.name or str(path)
+
+
+@dataclass(frozen=True)
+class _CatalogProduct:
+    id_bytes: bytes
+    id: str
+    name: str
+    brand: str | None
+    default_quantity: float | int | None
+    default_unit: str | None
+
+
+class SqliteCatalogRepository(CatalogRepository):
     def __init__(self, database_url: str) -> None:
         self.database_url = database_url
+        self.path = sqlite_path_from_url(database_url)
+        self._database_label = self.path.name or str(self.path)
+        self._readonly_uri = f"{self.path.resolve().as_uri()}?mode=ro"
+        self._products: list[_CatalogProduct] | None = None
+
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(self._readonly_uri, uri=True, timeout=5.0)
+
+    def _load_products(self) -> list[_CatalogProduct]:
+        if self._products is not None:
+            return self._products
+        try:
+            connection = self._connect()
+            try:
+                rows = connection.execute(
+                    "SELECT id, name, brand, default_quantity, default_unit "
+                    "FROM products "
+                    "WHERE deleted_at IS NULL AND visibility = 'global'",
+                ).fetchall()
+            finally:
+                connection.close()
+        except sqlite3.Error as exc:
+            message = f"sqlite query failed for {self._database_label}: {exc}"
+            raise RuntimeError(message) from exc
+        products: list[_CatalogProduct] = []
+        for row in rows:
+            product_id, name, brand, default_quantity, default_unit = row
+            products.append(
+                _CatalogProduct(
+                    id_bytes=product_id,
+                    id=from_db_id(product_id),
+                    name=name,
+                    brand=brand,
+                    default_quantity=default_quantity,
+                    default_unit=default_unit,
+                ),
+            )
+        self._products = products
+        return products
+
+    def _build_candidate(
+        self,
+        product: _CatalogProduct,
+        connection: sqlite3.Connection,
+    ) -> ProductCandidate:
+        nutrients: dict[str, Decimal] = {}
+        placeholders = ", ".join("?" for _ in MACRO_CODES)
+        nutrient_rows = connection.execute(
+            "SELECT n.code, pn.amount_per_100g "
+            "FROM product_nutrients pn "
+            "JOIN nutrients n ON n.id = pn.nutrient_id "
+            "WHERE pn.product_id = ? "
+            f"AND n.code IN ({placeholders}) "
+            "ORDER BY n.code",
+            (product.id_bytes, *MACRO_CODES),
+        ).fetchall()
+        for code, amount in nutrient_rows:
+            if not code or amount is None:
+                continue
+            parsed_amount = _to_decimal_from_json_real(amount)
+            if parsed_amount is not None:
+                nutrients[str(code)] = parsed_amount
+
+        servings: list[ProductServing] = []
+        serving_rows = connection.execute(
+            "SELECT unit, grams_per_unit FROM product_servings "
+            "WHERE product_id = ? ORDER BY unit",
+            (product.id_bytes,),
+        ).fetchall()
+        for unit, grams in serving_rows:
+            if unit is None or grams is None:
+                continue
+            parsed_grams = _to_decimal_from_json_real(grams)
+            if parsed_grams is None:
+                continue
+            servings.append(
+                ProductServing(
+                    unit=str(unit or ""),
+                    grams_per_unit=parsed_grams,
+                ),
+            )
+
+        default_quantity = (
+            _to_decimal(pg_float8_text(product.default_quantity))
+            if product.default_quantity is not None
+            else None
+        )
+        return ProductCandidate(
+            id=product.id,
+            name=product.name,
+            brand=product.brand or None,
+            default_quantity=default_quantity,
+            default_unit=product.default_unit or None,
+            nutrients_per_100g=nutrients,
+            servings=servings,
+        )
 
     def search_global_products(self, search_terms: list[str]) -> list[ProductCandidate]:
         candidates_by_id: dict[str, ProductCandidate] = {}
@@ -156,210 +318,116 @@ class PsqlCatalogRepository(CatalogRepository):
         return list(candidates_by_id.values())
 
     def find_global_product_by_barcode(self, barcode: str) -> ProductCandidate | None:
-        sql = f"""
-        SELECT
-            p.id::text AS id,
-            p.name,
-            p.brand,
-            p.default_quantity,
-            p.default_unit,
-            COALESCE((
-                SELECT json_agg(
-                    json_build_object(
-                        'code', n.code,
-                        'amount_per_100g', pn.amount_per_100g
-                    )
-                    ORDER BY n.code
-                )
-                FROM product_nutrients pn
-                JOIN nutrients n ON n.id = pn.nutrient_id
-                WHERE pn.product_id = p.id
-                  AND n.code = ANY(ARRAY['{NUTRIENT_CODE_SQL}'])
-            ), '[]'::json) AS nutrients_json,
-            COALESCE((
-                SELECT json_agg(
-                    json_build_object(
-                        'unit', ps.unit,
-                        'grams_per_unit', ps.grams_per_unit
-                    )
-                    ORDER BY ps.unit
-                )
-                FROM product_servings ps
-                WHERE ps.product_id = p.id
-            ), '[]'::json) AS servings_json
-        FROM products p
-        WHERE p.deleted_at IS NULL
-          AND p.visibility = 'global'
-          AND p.barcode = :'barcode'
-        LIMIT 1
-        """
         try:
-            completed = subprocess.run(
-                [
-                    "psql",
-                    self.database_url,
-                    "--csv",
-                    "--no-psqlrc",
-                    "-v",
-                    "ON_ERROR_STOP=1",
-                    "-v",
-                    f"barcode={barcode}",
-                    "-f",
-                    "-",
-                ],
-                input=sql,
-                text=True,
-                capture_output=True,
-                check=True,
+            connection = self._connect()
+            try:
+                # Duplicate barcodes are resolved deterministically by stored id;
+                # the validation catalog currently has no duplicates.
+                row = connection.execute(
+                    "SELECT id, name, brand, default_quantity, default_unit "
+                    "FROM products "
+                    "WHERE deleted_at IS NULL AND visibility = 'global' "
+                    "AND barcode = ? "
+                    "ORDER BY id LIMIT 1",
+                    (barcode,),
+                ).fetchone()
+                if row is None:
+                    return None
+                product_id, name, brand, default_quantity, default_unit = row
+                product = _CatalogProduct(
+                    id_bytes=product_id,
+                    id=from_db_id(product_id),
+                    name=name,
+                    brand=brand,
+                    default_quantity=default_quantity,
+                    default_unit=default_unit,
+                )
+                return self._build_candidate(product, connection)
+            finally:
+                connection.close()
+        except sqlite3.Error as exc:
+            message = (
+                f"sqlite barcode lookup failed for {self._database_label}: {exc}"
             )
-        except subprocess.CalledProcessError as exc:
-            message = exc.stderr.strip() or exc.stdout.strip() or str(exc)
-            db_name = database_url_db_name(self.database_url) or "database"
-            error_message = f"psql barcode lookup failed for {db_name}: {message}"
-            raise RuntimeError(error_message) from exc
-        candidates = _parse_psql_candidates(completed.stdout)
-        return candidates[0] if candidates else None
+            raise RuntimeError(message) from exc
 
     def _search_once(
         self,
         query: str,
         normalized: str,
     ) -> list[ProductCandidate]:
-        sql = f"""
-        WITH candidates AS (
-            SELECT
-                p.id,
-                p.name,
-                p.brand,
-                p.default_quantity,
-                p.default_unit,
-                GREATEST(
-                    similarity(lower(p.name), lower(:'normalized_query')),
-                    similarity(lower(COALESCE(p.brand, '')), lower(:'query'))
-                ) AS sim
-            FROM products p
-            WHERE p.deleted_at IS NULL
-              AND p.visibility = 'global'
-              AND (
-                    lower(p.name) % lower(:'normalized_query')
-                 OR p.name ILIKE '%' || :'query' || '%'
-                 OR p.name ILIKE '%' || :'normalized_query' || '%'
-                 OR similarity(lower(p.name), lower(:'normalized_query')) >= 0.18
-              )
-            ORDER BY
-                CASE
-                    WHEN lower(p.name) = lower(:'query') THEN 0
-                    WHEN lower(p.name) = lower(:'normalized_query') THEN 1
-                    WHEN p.name ILIKE :'query' || '%' THEN 2
-                    WHEN p.name ILIKE '%' || :'query' || '%' THEN 3
-                    ELSE 4
-                END,
-                sim DESC,
-                lower(p.name)
-            LIMIT {SEARCH_LIMIT}
-        )
-        SELECT
-            c.id::text AS id,
-            c.name,
-            c.brand,
-            c.default_quantity,
-            c.default_unit,
-            COALESCE((
-                SELECT json_agg(
-                    json_build_object(
-                        'code', n.code,
-                        'amount_per_100g', pn.amount_per_100g
-                    )
-                    ORDER BY n.code
-                )
-                FROM product_nutrients pn
-                JOIN nutrients n ON n.id = pn.nutrient_id
-                WHERE pn.product_id = c.id
-                  AND n.code = ANY(ARRAY['{NUTRIENT_CODE_SQL}'])
-            ), '[]'::json) AS nutrients_json,
-            COALESCE((
-                SELECT json_agg(
-                    json_build_object(
-                        'unit', ps.unit,
-                        'grams_per_unit', ps.grams_per_unit
-                    )
-                    ORDER BY ps.unit
-                )
-                FROM product_servings ps
-                WHERE ps.product_id = c.id
-            ), '[]'::json) AS servings_json
-        FROM candidates c
-        ORDER BY c.sim DESC, lower(c.name)
-        """
+        products = self._load_products()
+        lower_query = pg_lower(query)
+        lower_normalized = pg_lower(normalized)
+        query_contains = "%" + query + "%"
+        query_prefix = query + "%"
+        normalized_contains = "%" + normalized + "%"
+
+        ranked: list[tuple[int, float, str, bytes, _CatalogProduct]] = []
+        for product in products:
+            name = product.name
+            brand = product.brand or ""
+            sim_name = pg_similarity(name, normalized)
+            sim_brand = pg_similarity(brand, query)
+            sim = max(sim_name, sim_brand)
+            like_query_contains = pg_ilike(name, query_contains)
+            like_normalized_contains = pg_ilike(name, normalized_contains)
+            if not (
+                sim_name >= PERCENT_SIMILARITY_THRESHOLD
+                or like_query_contains
+                or like_normalized_contains
+                or sim_name >= CANDIDATE_SIMILARITY_THRESHOLD
+            ):
+                continue
+            lower_name = pg_lower(name)
+            if lower_name == lower_query:
+                rank = 0
+            elif lower_name == lower_normalized:
+                rank = 1
+            elif pg_ilike(name, query_prefix):
+                rank = 2
+            elif like_query_contains:
+                rank = 3
+            else:
+                rank = 4
+            ranked.append((rank, sim, lower_name, product.id_bytes, product))
+
+        ranked.sort(key=lambda item: (item[0], -item[1], item[2], item[3]))
+        top = ranked[:SEARCH_LIMIT]
+        top.sort(key=lambda item: (-item[1], item[2], item[3]))
+
         try:
-            completed = subprocess.run(
-                [
-                    "psql",
-                    self.database_url,
-                    "--csv",
-                    "--no-psqlrc",
-                    "-v",
-                    "ON_ERROR_STOP=1",
-                    "-v",
-                    f"query={query}",
-                    "-v",
-                    f"normalized_query={normalized}",
-                    "-f",
-                    "-",
-                ],
-                input=sql,
-                text=True,
-                capture_output=True,
-                check=True,
-            )
-        except subprocess.CalledProcessError as exc:
-            message = exc.stderr.strip() or exc.stdout.strip() or str(exc)
-            db_name = database_url_db_name(self.database_url) or "database"
-            error_message = f"psql query failed for {db_name}: {message}"
-            raise RuntimeError(error_message) from exc
-        return _parse_psql_candidates(completed.stdout)
+            connection = self._connect()
+            try:
+                return [
+                    self._build_candidate(item[4], connection)
+                    for item in top
+                ]
+            finally:
+                connection.close()
+        except sqlite3.Error as exc:
+            message = f"sqlite query failed for {self._database_label}: {exc}"
+            raise RuntimeError(message) from exc
 
 
-def _parse_psql_candidates(output: str) -> list[ProductCandidate]:
-    reader = csv.DictReader(output.splitlines())
-    candidates: list[ProductCandidate] = []
-    for row in reader:
-        # Unparseable/non-finite amounts are skipped, never silently
-        # coerced to zero: a missing nutrient must stay missing so
-        # scoring treats it as unknown rather than a true zero.
-        nutrients = {}
-        for item in json.loads(row["nutrients_json"] or "[]"):
-            if not item.get("code"):
-                continue
-            amount = _to_decimal(str(item["amount_per_100g"])) if (
-                item.get("amount_per_100g") is not None
-            ) else None
-            if amount is not None:
-                nutrients[item["code"]] = amount
-        servings = []
-        for item in json.loads(row["servings_json"] or "[]"):
-            if item.get("unit") is None:
-                continue
-            grams = _to_decimal(str(item.get("grams_per_unit"))) if (
-                item.get("grams_per_unit") is not None
-            ) else None
-            if grams is None:
-                continue
-            servings.append(
-                ProductServing(unit=str(item.get("unit") or ""), grams_per_unit=grams)
-            )
-        candidates.append(
-            ProductCandidate(
-                id=row["id"],
-                name=row["name"],
-                brand=row.get("brand") or None,
-                default_quantity=_to_decimal(row.get("default_quantity")),
-                default_unit=row.get("default_unit") or None,
-                nutrients_per_100g=nutrients,
-                servings=servings,
-            )
-        )
-    return candidates
+def _to_decimal_from_json_real(value: float | int) -> Decimal | None:
+    """Emulate the old PostgreSQL JSON number path for SQLite REAL values.
+
+    PostgreSQL's json_build_object rendered float8 using float8out; Python
+    json.loads then produced an int for integral tokens (e.g. "150" -> 150 ->
+    "150") or a float for others (str(float) shortest repr). Preserve that
+    parse exactly so Decimal scale and match notes match the PG pipeline.
+    """
+    number = float(value)
+    if not math.isfinite(number):
+        return None
+    try:
+        decoded = json.loads(pg_float8_text(number))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
+    if isinstance(decoded, bool):
+        return None
+    return _to_decimal(str(decoded))
 
 
 def _to_decimal(value: str | None) -> Decimal | None:
@@ -372,10 +440,10 @@ def _to_decimal(value: str | None) -> Decimal | None:
         parsed = Decimal(text)
     except (InvalidOperation, ValueError):
         return None
-    # psql renders double-precision values in shortest form, which may use
-    # exponent notation (accepted by Decimal) or the non-finite spellings
-    # below. Amounts are finite by construction in the backend, so reject
-    # non-finite spellings instead of propagating them into scoring.
+    # PostgreSQL float8 text (and Python str(float)) uses shortest form,
+    # which may use exponent notation (accepted by Decimal) or non-finite
+    # spellings. Amounts are finite by construction in the backend, so
+    # reject non-finite spellings instead of propagating them into scoring.
     if not parsed.is_finite():
         return None
     return parsed
@@ -901,7 +969,9 @@ def run(
 
     input_rows = _load_review_rows(input_path)
     existing_matches = _load_existing_matches(existing_path)
-    catalog_repo = repo or PsqlCatalogRepository(database_url or default_database_url())
+    catalog_repo = repo or SqliteCatalogRepository(
+        database_url or default_database_url(),
+    )
     effective_barcode_hints = (
         barcode_hints if barcode_hints is not None else _load_barcode_hints()
     )
@@ -973,8 +1043,3 @@ def run(
         "output_path": str(output_path),
         "matches_jsonl_path": str(matches_jsonl),
     }
-
-
-def database_url_db_name(database_url: str) -> str:
-    parsed = urlparse(database_url)
-    return parsed.path.lstrip("/")

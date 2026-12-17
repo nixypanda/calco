@@ -1,0 +1,1 @@
+{"description": "Test Yogurt", "matched_food_id": "OFF:8900002", "matched_food_name": "Test Yogurt", "reference_basis": "per_100g", "match_confidence": "high", "match_basis": "exact normalized name + macro agreement", "match_notes": "exact normalized name; per_100g; ENERGY_KCAL 80 vs 80 (0%); PROTEIN_G 4 vs 4 (0%); CARBS_G 9 vs 9 (0%); FAT_G 3 vs 3 (0%)"}

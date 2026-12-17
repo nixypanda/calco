@@ -305,13 +305,15 @@ check-personal-data-static:
 test-personal-data:
     uv run python -m unittest discover -s src -p 'test_*.py'
 
-# Run the end-to-end importer pipeline test (requires Postgres and the Rust build).
+# Run the SQLite end-to-end importer pipeline and Python tooling hygiene tests.
+# Uses temporary SQLite files; requires the Rust toolchain and uv (no PostgreSQL/Docker).
 test-importers-e2e:
     python3 tools/importers/tests/test_import_pipeline.py
+    python3 tools/importers/tests/test_tooling_hygiene.py
 
-# Run the migration verification script test (tools/verify_float8_migration.py).
-test-verify-tools:
-    python3 -m unittest tools.tests.test_verify_float8_migration
+# Run read-only PostgreSQL validation oracle parity tests (calco_validation only; no writes).
+test-importers-oracle:
+    python3 tools/importers/tests/test_pg_oracle_parity.py
 
 # Check backend production SQL/encoders for Postgres-only usage under engine-sqlite.
 check-backend-sqlite-sql:

@@ -1,0 +1,66 @@
+ab9f0974abed7cf66cbd917294ed63a93cea1b8b1a3e1f287c676c2d8085105a
+-- SELECT source||'|'||source_id||'|'||name||'|'||coalesce(brand,'')||'|'||coalesce(barcode,'')||'|'||coalesce((SELECT string_agg(pc.category, ',' ORDER BY pc.category) FROM product_categories pc WHERE pc.product_id = products.id), '')||'|'||coalesce(default_quantity::text,'')||'|'||coalesce(default_unit,'') FROM products WHERE deleted_at IS NULL ORDER BY source, source_id
+IFCT|I1|Test Rice|||grain||
+INDB|N1|Test Tea|||||
+OFF|8900002|Test Yogurt|OffBrand|8900002|dairy||
+USDA|1001|Test Apple|||fruits||
+USDA|1002|Shared Barcode Food||11111111|||
+-- SELECT p.source||'|'||p.source_id||'|'||n.code||'|'||pn.amount_per_100g::text FROM product_nutrients pn JOIN products p ON p.id = pn.product_id JOIN nutrients n ON n.id = pn.nutrient_id ORDER BY p.source, p.source_id, n.code
+IFCT|I1|CARBS_G|78
+IFCT|I1|ENERGY_KCAL|365
+IFCT|I1|FAT_G|0.6
+IFCT|I1|PROTEIN_G|7
+INDB|N1|CARBS_G|0
+INDB|N1|ENERGY_KCAL|1
+INDB|N1|FAT_G|0
+INDB|N1|PROTEIN_G|0
+OFF|8900002|CARBS_G|9
+OFF|8900002|ENERGY_KCAL|80
+OFF|8900002|FAT_G|3
+OFF|8900002|PROTEIN_G|4
+USDA|1001|CARBS_G|14
+USDA|1001|ENERGY_KCAL|52
+USDA|1001|FAT_G|0.2
+USDA|1001|PROTEIN_G|0.3
+USDA|1002|CARBS_G|20
+USDA|1002|ENERGY_KCAL|120
+USDA|1002|FAT_G|3
+USDA|1002|PROTEIN_G|2
+-- SELECT p.source||'|'||p.source_id||'|'||ps.unit||'|'||ps.grams_per_unit::text FROM product_servings ps JOIN products p ON p.id = ps.product_id ORDER BY p.source, p.source_id, ps.unit
+INDB|N1|serving|200
+OFF|8900002|serving|100
+USDA|1001|cup|150
+USDA|1001|serving|100
+-- SELECT log_date::text||'|'||coalesce(meal_slot,'')||'|'||item_name||'|'||coalesce(item_brand,'')||'|'||quantity::text||'|'||unit||'|'||coalesce(notes,'') FROM food_logs ORDER BY log_date, meal_slot, item_name, quantity, unit, notes
+2024-01-01|lunch|Test Apple|MyFitnessPal|120|g|imported_from=myfitnesspal mfp_import_fingerprint=93194449144109491121f5bf1f9322164c9022ef491a8d05cc2b2aa3174495b9
+2024-01-03|dinner|Mystery Custom Food|MyFitnessPal|200|g|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0
+2024-01-04|breakfast|Test Yogurt|OffBrand|150|g|imported_from=myfitnesspal mfp_import_fingerprint=7926160af7f7c2f7b63c0635b2e1a41d5ce9838468bedf16538317b9d3bc20c7
+-- SELECT l.log_date::text||'|'||l.item_name||'|'||coalesce(l.notes,'')||'|'||n.code||'|'||ln.amount::text||'|'||ln.unit FROM food_log_nutrients ln JOIN food_logs l ON l.id = ln.food_log_id JOIN nutrients n ON n.id = ln.nutrient_id ORDER BY l.log_date, l.item_name, l.notes, n.code
+2024-01-01|Test Apple|imported_from=myfitnesspal mfp_import_fingerprint=93194449144109491121f5bf1f9322164c9022ef491a8d05cc2b2aa3174495b9|CARBS_G|14.000040000000002|g
+2024-01-01|Test Apple|imported_from=myfitnesspal mfp_import_fingerprint=93194449144109491121f5bf1f9322164c9022ef491a8d05cc2b2aa3174495b9|ENERGY_KCAL|51.99996|kcal
+2024-01-01|Test Apple|imported_from=myfitnesspal mfp_import_fingerprint=93194449144109491121f5bf1f9322164c9022ef491a8d05cc2b2aa3174495b9|FAT_G|0.20003999999999997|g
+2024-01-01|Test Apple|imported_from=myfitnesspal mfp_import_fingerprint=93194449144109491121f5bf1f9322164c9022ef491a8d05cc2b2aa3174495b9|FIBER_G|2.4|g
+2024-01-01|Test Apple|imported_from=myfitnesspal mfp_import_fingerprint=93194449144109491121f5bf1f9322164c9022ef491a8d05cc2b2aa3174495b9|PROTEIN_G|0.3|g
+2024-01-01|Test Apple|imported_from=myfitnesspal mfp_import_fingerprint=93194449144109491121f5bf1f9322164c9022ef491a8d05cc2b2aa3174495b9|SUGAR_G|9.99996|g
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|CALCIUM_MG|100|mg
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|CARBS_G|10|g
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|CHOLESTEROL_MG|0|mg
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|ENERGY_KCAL|900|kcal
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|FAT_G|70|g
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|FIBER_G|2.5|g
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|IRON_MG|1.8|mg
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|MONOUNSATURATED_FAT_G|20|g
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|POLYUNSATURATED_FAT_G|25|g
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|POTASSIUM_MG|250|mg
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|PROTEIN_G|50|g
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|SATURATED_FAT_G|10|g
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|SODIUM_MG|450|mg
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|SUGAR_G|1.5|g
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|TRANS_FAT_G|0|g
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|VITAMIN_A_UG|67.5|ug
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|VITAMIN_C_MG|3.6|mg
+2024-01-03|Mystery Custom Food|imported_from=myfitnesspal mfp_import_fingerprint=0061c6a49af03f11913a3e54c3d1d2810512abc6b3cc21f2b5a637ae649790b0|VITAMIN_D_UG|1|ug
+2024-01-04|Test Yogurt|imported_from=myfitnesspal mfp_import_fingerprint=7926160af7f7c2f7b63c0635b2e1a41d5ce9838468bedf16538317b9d3bc20c7|CARBS_G|13.5|g
+2024-01-04|Test Yogurt|imported_from=myfitnesspal mfp_import_fingerprint=7926160af7f7c2f7b63c0635b2e1a41d5ce9838468bedf16538317b9d3bc20c7|ENERGY_KCAL|120|kcal
+2024-01-04|Test Yogurt|imported_from=myfitnesspal mfp_import_fingerprint=7926160af7f7c2f7b63c0635b2e1a41d5ce9838468bedf16538317b9d3bc20c7|FAT_G|4.5|g
+2024-01-04|Test Yogurt|imported_from=myfitnesspal mfp_import_fingerprint=7926160af7f7c2f7b63c0635b2e1a41d5ce9838468bedf16538317b9d3bc20c7|PROTEIN_G|6|g

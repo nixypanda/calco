@@ -3,23 +3,35 @@
 from __future__ import annotations
 
 import csv
-import io
+import hashlib
 import json
 import os
+import re
+import sqlite3
 import tempfile
 import unittest
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+from calco_db import pg_float8_text, to_db_id, to_db_ts
 from mfp_nutrients import REQUIRED_REVIEW_REFERENCE_COLUMNS
 from steps.generate_food_match_review import (
     CatalogRepository,
     ProductCandidate,
     ProductServing,
+    SqliteCatalogRepository,
     _normalize_description,
-    _parse_psql_candidates,
     _search_terms,
     _to_decimal,
     run,
+    sqlite_database_name,
+    sqlite_path_from_url,
 )
 
 BASE_FIELDS = [
@@ -777,10 +789,143 @@ class GenerateFoodMatchReviewTests(unittest.TestCase):
         assert rows[0]["matched_food_id"] == "breast-1"
 
 
+@contextmanager
+def _raises(
+    exception_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exception_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            message = (
+                f"expected {exception_type.__name__} matching {match!r}, "
+                f"got {exc!r}"
+            )
+            raise AssertionError(message) from exc
+        return
+    message = f"expected {exception_type.__name__} to be raised"
+    raise AssertionError(message)
 
-class Float8PsqlParsingTests(unittest.TestCase):
-    """psql renders double-precision amounts in shortest form, which may
-    use exponent notation; the candidate parser must accept it."""
+
+BASELINE_SQL = (
+    Path(__file__).resolve().parents[4]
+    / "backend"
+    / "migrations"
+    / "sqlite"
+    / "0001_baseline.sql"
+)
+FIXED_TS = to_db_ts(datetime(2026, 1, 1, tzinfo=UTC))
+PRODUCT_IDS = [
+    "11111111-1111-4111-8111-111111111111",
+    "22222222-2222-4222-8222-222222222222",
+    "33333333-3333-4333-8333-333333333333",
+]
+
+
+def _seed_sqlite_catalog(
+    path: Path,
+    products: list[dict[str, object]],
+) -> None:
+    connection = sqlite3.connect(path)
+    try:
+        connection.executescript(BASELINE_SQL.read_text(encoding="utf-8"))
+        nutrient_ids = {
+            code: row[0]
+            for code, row in (
+                (
+                    code,
+                    connection.execute(
+                        "SELECT id FROM nutrients WHERE code = ?",
+                        (code,),
+                    ).fetchone(),
+                )
+                for code in (
+                    "ENERGY_KCAL",
+                    "PROTEIN_G",
+                    "CARBS_G",
+                    "FAT_G",
+                    "VITAMIN_C_MG",
+                )
+            )
+        }
+        serving_index = 0
+        for index, product in enumerate(products):
+            source_id = f"fixture-{index}"
+            connection.execute(
+                "INSERT INTO products (id, source, source_id, user_id, visibility, "
+                "barcode, name, brand, default_quantity, default_unit, deleted_at, "
+                "created_at, updated_at) VALUES (?, 'OFF', ?, NULL, 'global', ?, ?, ?, "
+                "?, ?, NULL, ?, ?)",
+                (
+                    to_db_id(str(product["id"])),
+                    source_id,
+                    product.get("barcode"),
+                    product["name"],
+                    product.get("brand"),
+                    product.get("default_quantity"),
+                    product.get("default_unit"),
+                    FIXED_TS,
+                    FIXED_TS,
+                ),
+            )
+            nutrients = cast("dict[str, float]", product.get("nutrients", {}))
+            for code, amount in nutrients.items():
+                connection.execute(
+                    "INSERT INTO product_nutrients (product_id, nutrient_id, "
+                    "amount_per_100g, source, confidence, created_at, updated_at) "
+                    "VALUES (?, ?, ?, NULL, NULL, ?, ?)",
+                    (
+                        to_db_id(str(product["id"])),
+                        nutrient_ids[code],
+                        amount,
+                        FIXED_TS,
+                        FIXED_TS,
+                    ),
+                )
+            servings = cast(
+                "list[tuple[str, float]]",
+                product.get("servings", []),
+            )
+            for position, (unit, grams) in enumerate(servings):
+                connection.execute(
+                    "INSERT INTO product_servings (id, product_id, unit, "
+                    "grams_per_unit, created_at, position) VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        to_db_id(
+                            hashlib.sha256(
+                                f"serving-{serving_index}".encode(),
+                            ).hexdigest()[:32],
+                        ),
+                        to_db_id(str(product["id"])),
+                        unit,
+                        grams,
+                        FIXED_TS,
+                        position,
+                    ),
+                )
+                serving_index += 1
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def _macro_nutrients(
+    energy: float,
+    protein: float,
+    carbs: float,
+    fat: float,
+) -> dict[str, float]:
+    return {
+        "ENERGY_KCAL": energy,
+        "PROTEIN_G": protein,
+        "CARBS_G": carbs,
+        "FAT_G": fat,
+    }
+
+
+class Float8TextAndShippedAmountTests(unittest.TestCase):
+    """float8 text and SQLite REAL conversions match PostgreSQL."""
 
     def test_to_decimal_accepts_exponent_and_plain_forms(self) -> None:
         assert _to_decimal("1e-06") == Decimal("0.000001")
@@ -796,58 +941,302 @@ class Float8PsqlParsingTests(unittest.TestCase):
         assert _to_decimal("") is None
         assert _to_decimal(None) is None
 
-    def test_parse_psql_candidates_with_float8_exponent_output(self) -> None:
-        buffer = io.StringIO()
-        writer = csv.writer(buffer)
-        writer.writerow(
-            [
-                "id",
-                "name",
-                "brand",
-                "default_quantity",
-                "default_unit",
-                "nutrients_json",
-                "servings_json",
-            ]
-        )
-        writer.writerow(
-            [
-                "11111111-1111-1111-1111-111111111111",
-                "Tiny Nutrient Food",
-                "",
-                "1e-06",
-                "g",
-                json.dumps(
-                    [
-                        {"code": "VITAMIN_B12_UG", "amount_per_100g": 1e-06},
-                        {"code": "ENERGY_KCAL", "amount_per_100g": 52.345},
-                    ]
-                ),
-                json.dumps([{"unit": "g", "grams_per_unit": 2.5}]),
-            ]
-        )
-        writer.writerow(
-            [
-                "22222222-2222-2222-2222-222222222222",
-                "Huge Serving Food",
-                "Brand",
-                "1e+20",
-                "g",
-                json.dumps([{"code": "ENERGY_KCAL", "amount_per_100g": 1e20}]),
-                json.dumps([{"unit": "cup", "grams_per_unit": 1e-06}]),
-            ]
-        )
+    def test_pg_float8_text_matches_postgres_vectors(self) -> None:
+        assert pg_float8_text(150.0) == "150"
+        assert pg_float8_text(130.0) == "130"
+        assert pg_float8_text(0.0) == "0"
+        assert pg_float8_text(-0.0) == "-0"
+        assert pg_float8_text(1e15) == "1e+15"
+        assert pg_float8_text(1e-06) == "1e-06"
+        assert pg_float8_text(1e20) == "1e+20"
+        assert pg_float8_text(6.703525801968763e14) == "670352580196876.2"
+        for bad in (True, False, float("nan"), float("inf"), float("-inf")):
+            with _raises(ValueError):
+                pg_float8_text(bad)
 
-        candidates = _parse_psql_candidates(buffer.getvalue())
+    def test_sqlite_repository_converts_real_amounts_like_postgres(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "catalog.db"
+            _seed_sqlite_catalog(
+                db_path,
+                [
+                    {
+                        "id": PRODUCT_IDS[0],
+                        "name": "Exponent Food",
+                        "brand": "Brand",
+                        "default_quantity": 3.0,
+                        "default_unit": "piece",
+                        "barcode": "123456",
+                        "nutrients": _macro_nutrients(1e-06, 2.5, 1e20, 130.0),
+                        "servings": [("piece", 50.0), ("cup", 150.0)],
+                    },
+                ],
+            )
+            repo = SqliteCatalogRepository(f"sqlite://{db_path}")
+            candidates = repo.search_global_products(["Exponent Food"])
+            assert len(candidates) == 1
+            candidate = candidates[0]
+            assert candidate.id == PRODUCT_IDS[0]
+            assert candidate.brand == "Brand"
+            assert candidate.default_quantity == Decimal(3)
+            assert candidate.default_unit == "piece"
+            assert candidate.nutrients_per_100g == {
+                "ENERGY_KCAL": Decimal("0.000001"),
+                "PROTEIN_G": Decimal("2.5"),
+                "CARBS_G": Decimal("1E+20"),
+                "FAT_G": Decimal(130),
+            }
+            assert str(candidate.nutrients_per_100g["FAT_G"]) == "130"
+            assert [(s.unit, s.grams_per_unit) for s in candidate.servings] == [
+                ("cup", Decimal(150)),
+                ("piece", Decimal(50)),
+            ]
+            assert [str(s.grams_per_unit) for s in candidate.servings] == [
+                "150",
+                "50",
+            ]
+            by_barcode = repo.find_global_product_by_barcode("123456")
+            assert by_barcode == candidate
+            assert repo.find_global_product_by_barcode("missing") is None
 
-        tiny, huge = candidates
-        assert tiny.default_quantity == Decimal("0.000001")
-        assert tiny.nutrients_per_100g["VITAMIN_B12_UG"] == Decimal("0.000001")
-        assert tiny.nutrients_per_100g["ENERGY_KCAL"] == Decimal("52.345")
-        assert tiny.servings[0].grams_per_unit == Decimal("2.5")
-        assert huge.default_quantity == Decimal("1E+20")
-        assert huge.nutrients_per_100g["ENERGY_KCAL"] == Decimal("1E+20")
-        assert huge.servings[0].grams_per_unit == Decimal("0.000001")
+
+class SqliteCatalogRepositoryFixtureTests(unittest.TestCase):
+    def _repo(
+        self,
+        tmp: str,
+        products: list[dict[str, object]],
+    ) -> SqliteCatalogRepository:
+        db_path = Path(tmp) / "catalog.db"
+        _seed_sqlite_catalog(db_path, products)
+        return SqliteCatalogRepository(str(db_path))
+
+    def test_search_filters_macros_orders_ties_and_unicode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._repo(
+                tmp,
+                [
+                    {
+                        "id": PRODUCT_IDS[1],
+                        "name": "Café Bowl",
+                        "brand": "Crème Co",
+                        "nutrients": {
+                            **_macro_nutrients(120.0, 4.0, 20.0, 3.0),
+                            "VITAMIN_C_MG": 50.0,
+                        },
+                        "servings": [("serving", 100.0), ("bowl", 200.0)],
+                    },
+                    {
+                        "id": PRODUCT_IDS[0],
+                        "name": "Café Bowl",
+                        "brand": "Crème Co",
+                        "nutrients": _macro_nutrients(120.0, 4.0, 20.0, 3.0),
+                        "servings": [("serving", 100.0)],
+                    },
+                    {
+                        "id": PRODUCT_IDS[2],
+                        "name": "2% Milk",
+                        "brand": None,
+                        "barcode": "duplicate-barcode",
+                        "nutrients": _macro_nutrients(50.0, 3.0, 5.0, 2.0),
+                        "servings": [("ml", 240.0)],
+                    },
+                ],
+            )
+            candidates = repo.search_global_products(["Café Bowl"])
+            assert [candidate.id for candidate in candidates] == [
+                PRODUCT_IDS[0],
+                PRODUCT_IDS[1],
+            ]
+            assert set(candidates[1].nutrients_per_100g) == {
+                "ENERGY_KCAL",
+                "PROTEIN_G",
+                "CARBS_G",
+                "FAT_G",
+            }
+            assert [s.unit for s in candidates[1].servings] == ["bowl", "serving"]
+            milk_candidates = repo.search_global_products(["2% Milk"])
+            assert [candidate.id for candidate in milk_candidates] == [PRODUCT_IDS[2]]
+            assert repo.search_global_products(["Café Bowl"]) == candidates
+
+    def test_run_writes_review_csv_and_jsonl_with_exact_notes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._repo(
+                tmp,
+                [
+                    {
+                        "id": PRODUCT_IDS[0],
+                        "name": "Test Yogurt",
+                        "brand": "OffBrand",
+                        "nutrients": _macro_nutrients(80.0, 4.0, 9.0, 3.0),
+                        "servings": [("serving", 100.0)],
+                    },
+                ],
+            )
+            row = _base_row(
+                description="Test Yogurt",
+                reference_basis="per_100g",
+                reference_calories="80",
+                reference_protein_g="4",
+                reference_carbs_g="9",
+                reference_fat_g="3",
+            )
+            input_path = _write_csv([row])
+            output_path = Path(tmp) / "out.csv"
+            jsonl_path = Path(tmp) / "matches.jsonl"
+            try:
+                result = run(
+                    input_path,
+                    output_path,
+                    existing_review_path=Path(tmp) / "existing.csv",
+                    matches_jsonl_path=jsonl_path,
+                    repo=repo,
+                    barcode_hints={},
+                )
+                with output_path.open(newline="", encoding="utf-8") as handle:
+                    rows = list(csv.DictReader(handle))
+                assert result["auto_matched"] == 1
+                assert rows[0]["matched_food_id"] == PRODUCT_IDS[0]
+                assert rows[0]["matched_food_name"] == "Test Yogurt"
+                assert rows[0]["match_confidence"] == "high"
+                assert rows[0]["match_basis"] == (
+                    "exact normalized name + macro agreement"
+                )
+                assert rows[0]["match_notes"] == (
+                    "exact normalized name; per_100g; "
+                    "ENERGY_KCAL 80 vs 80 (0%); PROTEIN_G 4 vs 4 (0%); "
+                    "CARBS_G 9 vs 9 (0%); FAT_G 3 vs 3 (0%)"
+                )
+                jsonl_rows = [
+                    json.loads(line)
+                    for line in jsonl_path.read_text(encoding="utf-8").splitlines()
+                    if line
+                ]
+                assert jsonl_rows == [
+                    {
+                        "description": "Test Yogurt",
+                        "matched_food_id": PRODUCT_IDS[0],
+                        "matched_food_name": "Test Yogurt",
+                        "reference_basis": "per_100g",
+                        "match_confidence": "high",
+                        "match_basis": "exact normalized name + macro agreement",
+                        "match_notes": rows[0]["match_notes"],
+                    },
+                ]
+            finally:
+                for path in (input_path, output_path, jsonl_path):
+                    if os.path.exists(path):
+                        os.unlink(path)
+
+    def test_default_quantity_three_formats_without_decimal_point(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._repo(
+                tmp,
+                [
+                    {
+                        "id": PRODUCT_IDS[0],
+                        "name": "Stuffed Paratha",
+                        "brand": None,
+                        "default_quantity": 3.0,
+                        "default_unit": "piece",
+                        "nutrients": _macro_nutrients(200.0, 4.0, 26.0, 8.0),
+                        "servings": [("piece", 50.0)],
+                    },
+                ],
+            )
+            row = _base_row(
+                description="Stuffed Paratha",
+                serving_mode="serving_unit",
+                reference_basis="per_serving",
+                reference_calories="300",
+                reference_protein_g="6",
+                reference_carbs_g="39",
+                reference_fat_g="12",
+                example_value="3",
+                example_unit="piece",
+                example_serving="3.0 piece",
+                current_serving_grams="150",
+            )
+            candidates = repo.search_global_products(_search_terms("Stuffed Paratha"))
+            assert candidates[0].default_quantity == Decimal(3)
+            assert str(candidates[0].default_quantity) == "3"
+            input_path = _write_csv([row])
+            output_path = Path(tmp) / "out.csv"
+            jsonl_path = Path(tmp) / "matches.jsonl"
+            try:
+                result = run(
+                    input_path,
+                    output_path,
+                    existing_review_path=Path(tmp) / "existing.csv",
+                    matches_jsonl_path=jsonl_path,
+                    repo=repo,
+                    barcode_hints={},
+                )
+                with output_path.open(newline="", encoding="utf-8") as handle:
+                    output_row = next(iter(csv.DictReader(handle)))
+                assert result["auto_matched"] == 1
+                assert output_row["match_notes"].startswith(
+                    "exact normalized name; per_100g via derived from serving "
+                    "grams 150g; candidate default portion '3 piece' 150g; ",
+                )
+            finally:
+                for path in (input_path, output_path, jsonl_path):
+                    if os.path.exists(path):
+                        os.unlink(path)
+
+    def test_barcode_duplicate_tie_breaks_by_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._repo(
+                tmp,
+                [
+                    {
+                        "id": PRODUCT_IDS[1],
+                        "name": "Dup Barcode B",
+                        "barcode": "shared",
+                        "nutrients": _macro_nutrients(10.0, 1.0, 1.0, 1.0),
+                        "servings": [("g", 1.0)],
+                    },
+                    {
+                        "id": PRODUCT_IDS[0],
+                        "name": "Dup Barcode A",
+                        "barcode": "shared",
+                        "nutrients": _macro_nutrients(10.0, 1.0, 1.0, 1.0),
+                        "servings": [("g", 1.0)],
+                    },
+                ],
+            )
+            candidate = repo.find_global_product_by_barcode("shared")
+            assert candidate is not None
+            assert candidate.id == PRODUCT_IDS[0]
+
+    def test_missing_file_invalid_url_and_missing_schema_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "missing.db"
+            with _raises(FileNotFoundError):
+                SqliteCatalogRepository(f"sqlite://{missing}")
+            assert not missing.exists()
+            postgres_url = "postgres" + "://calco:calco@localhost:5432/calco"
+            postgresql_url = "postgresql" + "://calco:calco@localhost:5432/calco"
+            for bad_url in (postgres_url, postgresql_url, "mysql://localhost/db"):
+                with _raises(ValueError):
+                    sqlite_path_from_url(bad_url)
+            with _raises(ValueError):
+                sqlite_path_from_url("sqlite://")
+            db_path = Path(tmp) / "empty.db"
+            db_path.touch()
+            assert sqlite_path_from_url(str(db_path)) == db_path
+            assert sqlite_database_name(str(db_path)) == "empty.db"
+            repo = SqliteCatalogRepository(f"sqlite://{db_path}")
+            with _raises(
+                RuntimeError,
+                r"sqlite query failed.*no such table: products",
+            ):
+                repo.search_global_products(["apple"])
+            with _raises(
+                RuntimeError,
+                r"sqlite barcode lookup failed.*no such table: products",
+            ):
+                repo.find_global_product_by_barcode("123")
+
 
 if __name__ == "__main__":
     unittest.main()

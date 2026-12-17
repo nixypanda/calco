@@ -292,23 +292,30 @@ specific importer directory so paths and package roots match the local project.
 ### End-To-End Pipeline Test
 
 `tools/importers/tests/test_import_pipeline.py` is the large integration test
-for both importers. It creates two throwaway databases, boots the backend
-against each, runs the real catalog and MyFitnessPal CLIs on committed fixtures,
-and asserts that the import is idempotent and that both databases end up with
-identical logical state.
+for both importers. It creates throwaway SQLite database files under temporary
+directories, boots the backend against each with the SQLite engine, runs the
+real catalog and MyFitnessPal CLIs on committed fixtures, and asserts that the
+import is idempotent, that two fresh databases end up with identical logical
+state and canonical review decisions, and that snapshots and reviews match the
+committed PostgreSQL golden baseline. `tools/importers/tests/test_tooling_hygiene.py`
+runs alongside it as static checks against PostgreSQL-era SQL and conversions.
 
-Prerequisites: a reachable PostgreSQL (the `docker-compose.yml` database) —
-start the local Postgres service manually, for example `docker compose up -d`,
-until cleanup — the Rust toolchain, and the project dev shell so `psql`,
-`sqlx`, `cargo`, and `uv` are on `PATH`.
+Prerequisites: the Rust toolchain and the project dev shell so `sqlx`, `cargo`,
+`python3`, and `uv` are on `PATH`; no PostgreSQL or Docker service is required.
 
 ```bash
 nix develop
 just test-importers-e2e
 ```
 
-The databases are created as `calco_e2e_*` and dropped afterward. Override the
-maintenance connection with `CALCO_TEST_PG_URL` if needed.
+The throwaway SQLite files (including any `-wal`/`-shm` files) live under
+temporary directories and are removed afterward; `data/calco.db` is never used.
+Read-only PostgreSQL validation oracle parity tests run with
+`just test-importers-oracle` against `calco_validation`. Python importer
+parity targets the local PostgreSQL 16.15 validation instance (docker
+`postgres:16-alpine`, musl, `extra_float_digits=1`); production glibc builds
+such as rivendell (glibc 2.44) may report different Unicode word/lowercase
+mappings for version-skewed code points.
 
 ## Personal Data Import
 

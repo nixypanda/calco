@@ -201,13 +201,10 @@ def test_all_references_updated():
         REPO_ROOT / "tools" / "importers" / "tests" / "harness.py"
     ).read_text()
     assert (
-        'str(REPO_ROOT / "backend" / "migrations" / "postgres")' in harness_text
+        'SQLITE_MIGRATIONS_DIR = REPO_ROOT / "backend" / "migrations" / "sqlite"'
+        in harness_text
     )
-
-    verify_text = (
-        REPO_ROOT / "tools" / "tests" / "test_verify_float8_migration.py"
-    ).read_text()
-    assert '/ "migrations"\n    / "postgres"' in verify_text
+    assert 'str(REPO_ROOT / "backend" / "migrations" / "postgres")' not in harness_text
 
     migration2_guard = (
         REPO_ROOT

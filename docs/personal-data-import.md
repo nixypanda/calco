@@ -56,10 +56,15 @@ values, and editable serving-gram fields.
 uv run python generate_food_match_review.py
 ```
 
-This writes a food match review CSV and machine-readable JSONL. Reuse an
-existing CalCo food only when name, serving semantics, and nutrition are all
-compatible. If matcher logic changes, write a fresh output and compare it
-before merging decisions into an existing finalized review CSV.
+This writes a food match review CSV and machine-readable JSONL. It reads the
+SQLite catalog at the repository's `data/calco.db` by default, or uses
+`--database-url` / `DATABASE_URL` (a SQLite path or `sqlite://` URL; PostgreSQL
+URLs are rejected). Override the database explicitly with
+`uv run python generate_food_match_review.py --database-url sqlite:///path/to/calco.db`
+and pass `--no-barcode-hints` for hermetic runs. Reuse an existing CalCo food
+only when name, serving semantics, and nutrition are all compatible. If matcher
+logic changes, write a fresh output and compare it before merging decisions into
+an existing finalized review CSV.
 
 ### 4. Generate private foods for unresolved rows
 
