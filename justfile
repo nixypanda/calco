@@ -135,6 +135,11 @@ validation-snapshot:
 validation-check *ARGS:
     cd tools/sqlite_switch && uv run python checks/phase0_acceptance.py {{ARGS}}
 
+# Run Phase 6 after-checks: golden SQLite snapshot parity/determinism, write
+# round API+DB parity, and empty generator parity (pass --only <check>).
+phase6-check *ARGS:
+    cd tools/sqlite_switch && uv run python checks/phase6_after.py {{ARGS}}
+
 # Migrate a restored, fully migrated Postgres database into a fresh SQLite
 # file. SOURCE may be a postgres:// URL or a database name (for example
 # calco_validation); TARGET must not exist yet. Production/cutover sources also

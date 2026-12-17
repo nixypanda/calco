@@ -56,6 +56,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
 import urllib.error
@@ -90,7 +91,9 @@ __all__ = [
     "normalize_for_request",
     "normalize_response",
     "preflight_barcode_local",
+    "preflight_barcode_local_sqlite",
     "run_diff",
+    "validate_sqlite_db_path",
 ]
 
 MASKED_VALUE = "<masked>"
@@ -1508,6 +1511,123 @@ def preflight_barcode_local(db_url: str, barcode: str) -> None:
         )
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_GOLDEN_DIR = _REPO_ROOT / "data" / "validation" / "golden"
+
+
+def validate_sqlite_db_path(path: str | os.PathLike[str]) -> Path:
+    """Validate a SQLite validation database path.
+
+    The path must be absolute, must not contain query/fragment characters or
+    ``:memory:``, and must live under ``/tmp`` (or ``/private/tmp`` on macOS) or
+    the gitignored ``data/validation/`` tree. The frozen golden snapshot tree is
+    never an allowed target. The file must already exist before launch/capture
+    so ``create_if_missing`` cannot silently create an empty database.
+    """
+    if not isinstance(path, (str, os.PathLike)):
+        raise SnapshotError("SQLite database path must be a filesystem path")
+    raw = os.fspath(path)
+    if not isinstance(raw, str) or not raw:
+        raise SnapshotError("SQLite database path must be a non-empty string")
+    if "\x00" in raw:
+        raise SnapshotError("SQLite database path must not contain NUL")
+    if raw.strip() != raw:
+        raise SnapshotError("SQLite database path must not contain surrounding whitespace")
+    if raw == ":memory:" or raw.startswith("file:"):
+        raise SnapshotError(
+            f"SQLite database path must be a plain absolute path, got {raw!r}"
+        )
+    if "?" in raw or "#" in raw:
+        raise SnapshotError(
+            "SQLite database path must not include a query string or fragment"
+        )
+    candidate = Path(raw)
+    if not candidate.is_absolute():
+        raise SnapshotError(
+            f"SQLite database path must be absolute, got {raw!r}"
+        )
+    resolved = Path(os.path.realpath(candidate))
+    allowed_roots = [Path("/tmp"), Path("/private/tmp")]
+    validation_dir = Path(os.path.realpath(_REPO_ROOT / "data" / "validation"))
+    golden_dir = Path(os.path.realpath(_GOLDEN_DIR))
+    allowed_roots.append(validation_dir)
+    if resolved == golden_dir or golden_dir in resolved.parents:
+        raise SnapshotError(
+            f"SQLite database path must not target the golden snapshot tree: {raw}"
+        )
+    if not any(
+        resolved == root or root in resolved.parents for root in allowed_roots
+    ):
+        raise SnapshotError(
+            "SQLite database path must live under /tmp or data/validation/, "
+            f"got {raw!r}"
+        )
+    if not resolved.is_file():
+        raise SnapshotError(f"SQLite database file does not exist: {raw}")
+    return resolved
+
+
+def _sqlite_ro_uri(path: Path) -> str:
+    quoted = urllib.parse.quote(str(path), safe="/")
+    return f"file:{quoted}?mode=ro"
+
+
+def _require_sqlite_migrations_v1(conn: sqlite3.Connection, path: Path) -> None:
+    try:
+        rows = conn.execute(
+            "SELECT version, success FROM _sqlx_migrations ORDER BY version"
+        ).fetchall()
+    except sqlite3.Error as exc:
+        raise SnapshotError(
+            f"SQLite database {path} is missing a readable _sqlx_migrations table: {exc}"
+        ) from exc
+    versions = [(int(row[0]), int(row[1])) for row in rows]
+    if versions != [(1, 1)]:
+        raise SnapshotError(
+            "SQLite database must carry _sqlx_migrations version 1 (baseline) "
+            f"with success=1; got {versions!r}"
+        )
+
+
+def _lookup_barcode_readonly_sqlite(path: Path, barcode: str) -> bool:
+    if "\x00" in barcode:
+        raise SnapshotError("barcode contains NUL")
+    try:
+        conn = sqlite3.connect(_sqlite_ro_uri(path), uri=True)
+    except sqlite3.Error as exc:
+        raise SnapshotError(f"cannot open SQLite database {path} read-only: {exc}") from exc
+    try:
+        try:
+            conn.execute("PRAGMA query_only = ON")
+            _require_sqlite_migrations_v1(conn, path)
+            row = conn.execute(
+                "SELECT 1 FROM products WHERE barcode = ? AND deleted_at IS NULL LIMIT 1",
+                (barcode,),
+            ).fetchone()
+        except sqlite3.Error as exc:
+            raise SnapshotError(f"SQLite barcode preflight query failed: {exc}") from exc
+        return row is not None
+    finally:
+        conn.close()
+
+
+def preflight_barcode_local_sqlite(
+    sqlite_db: str | os.PathLike[str], barcode: str
+) -> None:
+    """Refuse unless ``barcode`` exists in local non-deleted SQLite products.
+
+    Validates the path, opens it with a read-only Python sqlite3 URI
+    (``file:<quoted path>?mode=ro``), requires the sqlx baseline bookkeeping row
+    (version 1), and runs a parameterized lookup before any HTTP request.
+    """
+    path = validate_sqlite_db_path(sqlite_db)
+    if not _lookup_barcode_readonly_sqlite(path, barcode):
+        raise SnapshotError(
+            f"barcode {barcode!r} not found locally in products; refusing "
+            "to request it (an unknown barcode would trigger an Open Food Facts write)"
+        )
+
+
 def _write_snapshot_atomically(
     destination: Path,
     output_files: Mapping[str, str],
@@ -1602,16 +1722,21 @@ def capture(
     out_dir: str | Path,
     *,
     db_url: str | None = None,
+    sqlite_db: str | os.PathLike[str] | None = None,
     transport: Callable[..., tuple[int, Any, bytes]] | None = None,
 ) -> None:
     """Capture the fixed request list into ``out_dir``."""
     base = _require_validation_backend(base_url)
+    if db_url is not None and sqlite_db is not None:
+        raise SnapshotError("--db-url and --sqlite-db are mutually exclusive")
     if not isinstance(refs, SeedRefs):
         refs = SeedRefs(refs)
 
     specs = build_request_specs(refs)
     if db_url is not None:
         preflight_barcode_local(db_url, refs.known_barcode())
+    elif sqlite_db is not None:
+        preflight_barcode_local_sqlite(sqlite_db, refs.known_barcode())
     http = _http_request if transport is None else transport
     mask_map = {spec.id: spec.masks for spec in specs if spec.masks}
     context = CaptureContext(refs=refs)
@@ -1730,6 +1855,7 @@ def capture_from_files(
     out_dir: str | Path,
     *,
     db_url: str | None = None,
+    sqlite_db: str | os.PathLike[str] | None = None,
     transport: Callable[..., tuple[int, Any, bytes]] | None = None,
 ) -> None:
     capture(
@@ -1737,6 +1863,7 @@ def capture_from_files(
         SeedRefs.from_file(refs_path),
         out_dir,
         db_url=db_url,
+        sqlite_db=sqlite_db,
         transport=transport,
     )
 
@@ -1919,10 +2046,16 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     capture_parser.add_argument("--base-url", required=True)
     capture_parser.add_argument("--refs", required=True)
     capture_parser.add_argument("--out", required=True)
-    capture_parser.add_argument(
+    preflight_group = capture_parser.add_mutually_exclusive_group()
+    preflight_group.add_argument(
         "--db-url",
         default=None,
         help="validation Postgres URL for read-only known-barcode preflight",
+    )
+    preflight_group.add_argument(
+        "--sqlite-db",
+        default=None,
+        help="SQLite validation database path for read-only known-barcode preflight",
     )
 
     diff_parser = subparsers.add_parser("diff", help="diff two snapshot directories")
@@ -1941,7 +2074,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "capture":
             capture_from_files(
-                args.base_url, args.refs, args.out, db_url=args.db_url
+                args.base_url,
+                args.refs,
+                args.out,
+                db_url=args.db_url,
+                sqlite_db=args.sqlite_db,
             )
             return 0
         if args.command == "diff":

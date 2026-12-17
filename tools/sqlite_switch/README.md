@@ -194,3 +194,59 @@ tests), and `tests/test_migrate_*.py` generally run with:
 ```bash
 cd tools/sqlite_switch && uv run pytest -q tests
 ```
+
+## Phase 6 after-checks (a/b/c)
+
+Run `just phase6-check [--only <check>]` (or
+`uv run python checks/phase6_after.py` in `tools/sqlite_switch`) for end-to-end
+Postgres/SQLite parity after-checks:
+
+- **(a)** SQLite backend on a freshly migrated restored golden copy must serve
+  the fixed API snapshot identically to `data/validation/golden/`; two fresh
+  captures must be byte-identical. `api_snapshot.py capture --sqlite-db PATH`
+  runs the read-only known-barcode preflight against the SQLite file before HTTP.
+- **(b)** A deterministic write round (idempotent logs, edits/deletes, ad-hoc
+  logs, custom food CRUD + MCP writes, meals, goal, diary prefs, import staging
+  rejections + commit, API keys/TTLs, scratch-user admin disable/enable, API key
+  and logged-out session auth, required GETs, and validation/conflict/404/401/
+  403/MCP error paths; `/api/ai/*` is intentionally excluded because it depends
+  on an external provider) runs on both engines. API snapshots are diffed after
+  ledger UUID remapping, API-key secret masking, and masking timestamps only on
+  round-minted objects (plus the documented two fixed capture-side-effect
+  `last_used_at` masks). Golden ids/timestamps stay raw. DB parity compares
+  canonical typed checksums with the minimal allowlist of minted timestamps/
+  secrets on new rows (including the scratch user's argon2 `password_hash` and
+  `session_security_stamp`, and `sessions.last_seen_at`) plus the two documented
+  golden changes (`diary_preferences.updated_at` for alex, seed
+  `api_keys.last_used_at` from MCP), validating per-step timestamp intervals,
+  intra-step creation order (non-decreasing in expected order for per-row
+  `Utc::now()` log batches/external import products — equal timestamps may pass,
+  but swapping distinct timestamps fails; strictly increasing for
+  `meal_components` and `import_errors` which stamp `base + index µs`; one shared
+  instant required for transaction-stamped child rows; all copied into
+  `__creation_ordinal` canonical rows; new `product_nutrients` child rows must
+  have `updated_at == created_at`; import-error order comes from recorded
+  input/commit insertion order, not `(row_number, error)` sorting), exact
+  session 7-day TTL, exact requested API-key expiry TTLs (default keys have no
+  expiry), latest eligible heartbeat step for `last_used_at` (either previous or
+  current step when a key-use interval straddles the 60s boundary), null-vs-
+  value timestamp sentinel semantics, masked API timestamps equal to each
+  engine's stored DB microseconds (catching precision truncation), and
+  serialization format signatures (`Z` vs `+00:00`, seconds vs fractional) even
+  when timestamp values are masked.
+- **(c)** An HTTP-only `seed_fake_year` plan runs from empty databases on both
+  engines. Row counts, logical typed checksums, create/update response bodies
+  (normalized with the same ledger/secret/timestamp rules), and token hint/hash
+  matches are compared. All minted timestamps are validated for window, order,
+  step interval, and TTL before masking; `nutrients` seed rows compare by `code`
+  over domain columns (`code`, `name`, `unit`, `category`) because their UUIDs
+  and `created_at` are fixed engine seed values; `units` seed rows have no
+  volatile columns.
+
+Safety: checks only write `calco_validation` (never `calco`), bind backends on
+127.0.0.1:3101/:3102 after a free-port precheck, stop backends in `finally`
+(including SIGINT/SIGTERM handling), restore `calco_validation` with
+`just validation-load` and verify the manifest at the end (if restore fails the
+message tells you to run `just validation-load` manually), and delete temporary
+files. Integration mutation tests fail loudly when the validation environment is
+unavailable unless `CALCO_SKIP_PHASE6_INTEGRATION=1` is explicitly set.

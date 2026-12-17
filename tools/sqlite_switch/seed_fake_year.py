@@ -2054,20 +2054,100 @@ def _http_request(
     return status, response_headers, set_cookies, parsed
 
 
-def execute_plan(
+@dataclass
+class HttpExecutionResult:
+    """Result of executing the HTTP portion of a seed plan."""
+
+    refs: dict[str, str]
+    ledger: dict[str, str]
+    executed_steps: list[str]
+    statuses: dict[str, int]
+    skipped_sql_steps: list[str]
+    step_intervals: dict[str, tuple[datetime, datetime]] = field(default_factory=dict)
+    uuid_actions: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    natural_actions: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    api_key_info: dict[str, dict[str, Any]] = field(default_factory=dict)
+    login_steps_by_identity: dict[str, list[str]] = field(default_factory=dict)
+    session_revoked_steps: list[str] = field(default_factory=list)
+    response_bodies: dict[str, Any] = field(default_factory=dict)
+    row_step_hints: dict[tuple[str, str], str] = field(default_factory=dict)
+    step_creation_order: dict[str, list[str]] = field(default_factory=dict)
+    import_error_order: dict[tuple[str, str], list[int | None]] = field(
+        default_factory=dict
+    )
+
+
+def _response_id_paths(value: Any, path: str = "$") -> list[tuple[str, str]]:
+    """Collect every string ``id`` field in a response as (JSON path, value)."""
+    found: list[tuple[str, str]] = []
+    if isinstance(value, dict):
+        for key, child in value.items():
+            child_path = f"{path}.{key}"
+            if key == "id" and isinstance(child, str) and child:
+                found.append((child_path, child))
+            else:
+                found.extend(_response_id_paths(child, child_path))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            found.extend(_response_id_paths(child, f"{path}[{index}]"))
+    return found
+
+
+def _execute_steps(
     plan: Sequence[Step],
     *,
-    database_url: str,
-    backend_url: str = DEFAULT_BACKEND_URL,
-    refs: dict[str, str] | None = None,
-) -> dict[str, str]:
-    """Execute a plan against a running backend + validation database."""
-    require_validation_target(database_url)
+    backend_url: str,
+    refs: dict[str, str] | None,
+    database_url: str | None,
+    http_only: bool,
+) -> HttpExecutionResult:
     refs = dict(refs or {})
     sessions: dict[str, str] = {}
+    ledger: dict[str, str] = {}
+    executed_steps: list[str] = []
+    statuses: dict[str, int] = {}
+    skipped_sql_steps: list[str] = []
+    step_intervals: dict[str, tuple[datetime, datetime]] = {}
+    uuid_actions: dict[str, dict[str, list[str]]] = {}
+    natural_actions: dict[str, dict[str, list[str]]] = {}
+    api_key_info: dict[str, dict[str, Any]] = {}
+    login_steps_by_identity: dict[str, list[str]] = {}
+    session_revoked_steps: list[str] = []
+    response_bodies: dict[str, Any] = {}
+    row_step_hints: dict[tuple[str, str], str] = {}
+    step_creation_order: dict[str, list[str]] = {}
+    import_error_order: dict[tuple[str, str], list[int | None]] = {}
+    staged_nutrients_by_import: dict[str, list[dict[str, Any]]] = {}
+    seen_uuids: set[str] = set()
+
+    def mark_uuid_action(raw_uuid: str, action: str, step_name: str) -> None:
+        actions = uuid_actions.setdefault(raw_uuid, {})
+        steps = actions.setdefault(action, [])
+        if step_name not in steps:
+            steps.append(step_name)
+
+    def canonical_uuid_text(value: str) -> str:
+        import uuid as _uuid
+
+        return str(_uuid.UUID(value))
+
+    def refs_profile_identity_map() -> dict[str, str]:
+        mapping: dict[str, str] = {}
+        for key, value in refs.items():
+            if not key.startswith("user:"):
+                continue
+            suffix = key.split(":", 1)[1]
+            identity = refs.get(f"identity:{suffix}")
+            if identity is not None:
+                mapping[canonical_uuid_text(value)] = canonical_uuid_text(identity)
+        return mapping
 
     for step in plan:
         if step.is_sql:
+            if http_only:
+                skipped_sql_steps.append(step.name)
+                continue
+            assert database_url is not None
             substituted = [
                 _substitute_sql(statement, refs, sessions) for statement in step.sql
             ]
@@ -2093,9 +2173,12 @@ def execute_plan(
                         f"HTTP step {step.name!r} uses missing session {step.auth!r}"
                     )
                 headers["Cookie"] = f"calco_session={sessions[session_key]}"
+        step_started = datetime.now(timezone.utc)
         status, _headers, set_cookies, parsed = _http_request(
             backend_url, step.method, path, body, headers
         )
+        step_finished = datetime.now(timezone.utc)
+        step_intervals[step.name] = (step_started, step_finished)
         if step.expect_status is not None and status != step.expect_status:
             raise SeedError(
                 f"HTTP step {step.name!r} ({step.method} {path}) expected "
@@ -2106,6 +2189,160 @@ def execute_plan(
                 f"HTTP step {step.name!r} ({step.method} {path}) failed with "
                 f"{status}: {parsed!r}"
             )
+        executed_steps.append(step.name)
+        statuses[step.name] = status
+        import_stage_match = re.match(
+            r"^/api/imports/([0-9a-fA-F-]{36})/(foods|nutrients|servings)$", path
+        )
+        if step.method == "POST" and import_stage_match:
+            import_uuid = str(__import__("uuid").UUID(import_stage_match.group(1)))
+            kind = import_stage_match.group(2)
+            rows = body.get("rows", []) if isinstance(body, dict) else []
+            import_error_order[(import_uuid, step.name)] = [
+                row.get("row_number") if isinstance(row, dict) else None
+                for row in rows
+            ]
+            if kind == "nutrients":
+                staged_nutrients_by_import[import_uuid] = [
+                    dict(row) for row in rows if isinstance(row, dict)
+                ]
+        import_commit_match = re.match(
+            r"^/api/imports/([0-9a-fA-F-]{36})/commit$", path
+        )
+        if step.method == "POST" and import_commit_match:
+            import_uuid = str(__import__("uuid").UUID(import_commit_match.group(1)))
+            rows = staged_nutrients_by_import.get(import_uuid, [])
+
+            def row_number_key(row: Mapping[str, Any]) -> tuple[int, int]:
+                raw_number = row.get("row_number")
+                if raw_number is None:
+                    return (1, 0)
+                return (0, int(raw_number))
+
+            ordered_commit_rows = sorted(
+                rows,
+                key=lambda row: (
+                    str(row.get("source", "")).encode("utf-8"),
+                    str(row.get("source_id", "")).encode("utf-8"),
+                    row_number_key(row),
+                    str(row.get("nutrient_code", "")).encode("utf-8"),
+                ),
+            )
+            import_error_order[(import_uuid, step.name)] = [
+                row.get("row_number") for row in ordered_commit_rows
+            ]
+        if step.method in ("POST", "PUT", "PATCH") and isinstance(parsed, (dict, list)):
+            response_bodies[step.name] = parsed
+        new_ids_this_step: list[str] = []
+        for id_path, id_value in _response_id_paths(parsed):
+            ledger_key = f"{step.name}#{id_path}"
+            if ledger_key in ledger:
+                raise SeedError(f"duplicate response id ledger key {ledger_key!r}")
+            ledger[ledger_key] = id_value
+            if isinstance(id_value, str):
+                import uuid as _uuid
+
+                try:
+                    normalized_id = str(_uuid.UUID(id_value))
+                except ValueError:
+                    normalized_id = ""
+                if normalized_id and normalized_id not in seen_uuids:
+                    seen_uuids.add(normalized_id)
+                    mark_uuid_action(normalized_id, "created", step.name)
+                    new_ids_this_step.append(normalized_id)
+        step_creation_order[step.name] = new_ids_this_step
+        # Record login-created session provenance (bootstrap also sets a cookie).
+        if step.method == "POST" and path in ("/api/auth/login", "/api/auth/bootstrap/admin"):
+            identity = parsed.get("identity") if isinstance(parsed, dict) else None
+            if isinstance(identity, dict) and isinstance(identity.get("id"), str):
+                import uuid as _uuid
+
+                try:
+                    identity_uuid = str(_uuid.UUID(identity["id"]))
+                except ValueError:
+                    identity_uuid = ""
+                if identity_uuid:
+                    login_steps_by_identity.setdefault(identity_uuid, []).append(step.name)
+        if step.method == "POST" and path == "/api/auth/logout":
+            session_revoked_steps.append(step.name)
+        # API key creation response metadata (issued token/prefix/TTL request).
+        if (
+            step.method == "POST"
+            and path == "/api/auth/api-keys"
+            and isinstance(parsed, dict)
+            and isinstance(parsed.get("id"), str)
+            and isinstance(parsed.get("token"), str)
+        ):
+            import uuid as _uuid
+
+            raw_id = str(_uuid.UUID(parsed["id"]))
+            api_key_info[raw_id] = {
+                "token": parsed["token"],
+                "token_hint": parsed.get("token_hint"),
+                "ttl_days": step.body.get("expires_in_days") if isinstance(step.body, dict) else None,
+            }
+        if step.method == "POST" and isinstance(parsed, dict) and isinstance(parsed.get("id"), str):
+            response_id = canonical_uuid_text(parsed["id"])
+            if path.endswith("/commit") and path.startswith("/api/imports/"):
+                mark_uuid_action(response_id, "committed", step.name)
+                # Import id is the path segment, not necessarily response id.
+                segment = path.split("/")[3] if len(path.split("/")) > 3 else ""
+                try:
+                    import_uuid = canonical_uuid_text(segment)
+                except ValueError:
+                    import_uuid = ""
+                if import_uuid:
+                    mark_uuid_action(import_uuid, "committed", step.name)
+        if step.method == "PUT" and path.startswith("/api/logs/"):
+            segment = path.rstrip("/").split("/")[-1]
+            try:
+                mark_uuid_action(canonical_uuid_text(segment), "updated", step.name)
+            except ValueError:
+                pass
+        if step.method == "DELETE" and path.startswith("/api/"):
+            segment = path.rstrip("/").split("/")[-1]
+            try:
+                delete_uuid = canonical_uuid_text(segment)
+            except ValueError:
+                delete_uuid = ""
+            if delete_uuid:
+                if path.startswith("/api/auth/api-keys/"):
+                    mark_uuid_action(delete_uuid, "revoked", step.name)
+                elif path.startswith("/api/foods/custom/"):
+                    mark_uuid_action(delete_uuid, "deleted", step.name)
+                elif path.startswith("/api/logs/"):
+                    mark_uuid_action(delete_uuid, "deleted", step.name)
+                elif path.startswith("/api/meals/"):
+                    mark_uuid_action(delete_uuid, "deleted", step.name)
+        if step.method == "POST" and path.startswith("/api/admin/users/"):
+            parts = path.rstrip("/").split("/")
+            if len(parts) >= 4 and parts[-1] in ("reset-password", "disable", "enable"):
+                try:
+                    profile_uuid = canonical_uuid_text(parts[4])
+                except (ValueError, IndexError):
+                    profile_uuid = ""
+                identity_uuid = refs_profile_identity_map().get(profile_uuid)
+                if identity_uuid:
+                    mark_uuid_action(identity_uuid, "updated", step.name)
+        if step.method == "PUT" and path == "/api/diary-preferences":
+            auth_label = step.auth or ""
+            profile_ref = refs.get(f"user:{auth_label}")
+            if profile_ref:
+                key = f"diary_preferences:{canonical_uuid_text(profile_ref)}"
+                actions = natural_actions.setdefault(key, {})
+                for action in ("created", "updated"):
+                    steps = actions.setdefault(action, [])
+                    if step.name not in steps:
+                        steps.append(step.name)
+        if step.method == "POST" and isinstance(parsed, dict) and path.endswith("/commit"):
+            segment = path.split("/")[3] if len(path.split("/")) > 3 else ""
+            try:
+                import_uuid = canonical_uuid_text(segment)
+            except ValueError:
+                import_uuid = ""
+            if import_uuid:
+                mark_uuid_action(import_uuid, "committed", step.name)
+                mark_uuid_action(import_uuid, "updated", step.name)
         for capture_key, capture_path in step.captures.items():
             if capture_path == "cookie":
                 token = None
@@ -2130,9 +2367,66 @@ def execute_plan(
                         f"step {step.name!r} capture {capture_key!r} got {value!r}"
                     )
                 refs[capture_key] = str(value)
+    return HttpExecutionResult(
+        refs=refs,
+        ledger=ledger,
+        executed_steps=executed_steps,
+        statuses=statuses,
+        skipped_sql_steps=skipped_sql_steps,
+        step_intervals=step_intervals,
+        uuid_actions=uuid_actions,
+        natural_actions=natural_actions,
+        api_key_info=api_key_info,
+        login_steps_by_identity=login_steps_by_identity,
+        session_revoked_steps=session_revoked_steps,
+        response_bodies=response_bodies,
+        row_step_hints=row_step_hints,
+        step_creation_order=step_creation_order,
+        import_error_order=import_error_order,
+    )
+
+
+def execute_http_plan(
+    plan: Sequence[Step],
+    *,
+    backend_url: str = DEFAULT_BACKEND_URL,
+    refs: dict[str, str] | None = None,
+) -> HttpExecutionResult:
+    """Execute only HTTP steps of a plan and record every response id.
+
+    SQL fixture steps are skipped (they are Postgres-only seed decoration).
+    Every string ``id`` field in every response is recorded in ``ledger`` under
+    a deterministic ``<step-name>#<json-path>`` logical name. Explicit capture
+    refs continue to resolve from ``refs``.
+    """
+    return _execute_steps(
+        plan,
+        backend_url=backend_url,
+        refs=refs,
+        database_url=None,
+        http_only=True,
+    )
+
+
+def execute_plan(
+    plan: Sequence[Step],
+    *,
+    database_url: str,
+    backend_url: str = DEFAULT_BACKEND_URL,
+    refs: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Execute a plan against a running backend + validation database."""
+    require_validation_target(database_url)
+    result = _execute_steps(
+        plan,
+        backend_url=backend_url,
+        refs=refs,
+        database_url=database_url,
+        http_only=False,
+    )
     # Keep sessions local but expose a synthetic ref for callers that want to
     # inspect hashes (not part of seed_refs.json).
-    return refs
+    return result.refs
 
 
 def write_seed_refs(
