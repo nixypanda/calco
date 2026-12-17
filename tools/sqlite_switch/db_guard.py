@@ -12,13 +12,20 @@ import re
 import urllib.parse
 
 __all__ = [
+    "CUTOVER_MAINTENANCE_DATABASE",
+    "CUTOVER_PARITY_DATABASES",
+    "CUTOVER_RESTORE_DATABASE",
     "DbGuardError",
     "DEV_DATABASE",
     "maintenance_url",
+    "require_cutover_database_name",
+    "require_cutover_readonly_prod_url",
+    "require_cutover_target_url",
     "require_dev_source",
     "require_migration_source",
     "require_validation_backend",
     "require_validation_target",
+    "url_with_database",
 ]
 
 VALIDATION_DATABASE = "calco_validation"
@@ -183,3 +190,68 @@ def require_validation_backend(url: str) -> str:
     if port == 3001:
         raise DbGuardError("db_guard: refusing port 3001 (developer backend)")
     return f"http://{host}:{port}"
+
+
+# ─── Cutover (Phase 9) guards ───────────────────────────────────────────────
+
+CUTOVER_RESTORE_DATABASE = "calco_prod_restore"
+CUTOVER_PARITY_DATABASES = ("calco_parity_pg", "calco_parity_sqlite")
+CUTOVER_MAINTENANCE_DATABASE = "postgres"
+
+
+def require_cutover_database_name(
+    name: str, *, allowed: tuple[str, ...], role: str = "cutover target"
+) -> str:
+    """Validate a cutover database name against an explicit allowlist.
+
+    ``calco`` (the production/dev database) is never accepted as a write,
+    restore, drop, or target database, even if a caller mistakenly allowlists
+    it. Only lowercase ``[a-z0-9_]+`` names are accepted.
+    """
+    if not isinstance(name, str) or not name:
+        raise DbGuardError(f"db_guard: {role} database name must be a non-empty string")
+    if name == DEV_DATABASE:
+        raise DbGuardError(
+            f"db_guard: refusing production/dev database 'calco' as a {role}"
+        )
+    if not _SAFE_DB_NAME.fullmatch(name):
+        raise DbGuardError(
+            f"db_guard: {role} database name must match [a-z0-9_]+, got {name!r}"
+        )
+    if name not in allowed:
+        raise DbGuardError(
+            f"db_guard: refusing {role} database {name!r}; allowed: "
+            f"{', '.join(sorted(allowed))}"
+        )
+    return name
+
+
+def require_cutover_target_url(
+    url: str, *, allowed: tuple[str, ...], role: str = "cutover target"
+) -> str:
+    """Strictly parse a Postgres URL and check its database against an allowlist."""
+    _parts, db_name = _parse_strict(url)
+    return require_cutover_database_name(db_name, allowed=allowed, role=role)
+
+
+def require_cutover_readonly_prod_url(url: str) -> str:
+    """Validate a read-only production source URL (must be database ``calco``).
+
+    Only ``snapshot``/read-only verification use this; write targets never use
+    this guard and reject ``calco``.
+    """
+    _parts, db_name = _parse_strict(url)
+    if db_name != DEV_DATABASE:
+        raise DbGuardError(
+            f"db_guard: read-only production source must be database 'calco', "
+            f"got {db_name!r}"
+        )
+    return db_name
+
+
+def url_with_database(url: str, database: str) -> str:
+    """Return a strictly-shaped Postgres URL with its database path replaced."""
+    parts, _db_name = _parse_strict(url)
+    if not isinstance(database, str) or not _SAFE_DB_NAME.fullmatch(database):
+        raise DbGuardError(f"db_guard: invalid replacement database name {database!r}")
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, "/" + database, "", ""))

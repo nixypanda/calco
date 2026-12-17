@@ -45,17 +45,23 @@
             rustToolchain = toolchain;
           };
 
+          packages.backend-sqlite = pkgs.callPackage ./nix/backend.nix {
+            inherit rustPlatform;
+            rustToolchain = toolchain;
+            engine = "sqlite";
+          };
+
           packages.frontend = pkgs.callPackage ./nix/frontend.nix {
             inherit frontendVersion;
           };
 
           packages.default = self.packages.${system}.backend;
 
-          checks = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
-            calco-nixos-module-evaluation = import ./nix/module-test.nix {
+          checks = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
+            import ./nix/module-test.nix {
               inherit self nixpkgs pkgs;
-            };
-          };
+            }
+          );
 
           devShells.default = pkgs.mkShell {
             buildInputs = with pkgs; [
@@ -84,6 +90,7 @@
               docker-compose
               uv
               zstd
+              postgresql_16
 
               # i18n code generation (i18n2elm escript build only)
               beam29Packages.elixir_1_20

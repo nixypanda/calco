@@ -4,9 +4,15 @@
   rustToolchain,
   pkg-config,
   openssl,
+  engine ? "postgres",
 }:
 
-rustPlatform.buildRustPackage {
+assert lib.elem engine [
+  "postgres"
+  "sqlite"
+];
+
+rustPlatform.buildRustPackage ({
   pname = "calco-backend";
   version = "0.1.0";
 
@@ -17,7 +23,7 @@ rustPlatform.buildRustPackage {
       let
         base = baseNameOf name;
       in
-      !(builtins.elem base [ "target" ]);
+      !(builtins.elem base [ "target" "__pycache__" ".env" ]);
   };
 
   cargoLock.lockFile = ../backend/Cargo.lock;
@@ -77,4 +83,15 @@ rustPlatform.buildRustPackage {
     license = lib.licenses.agpl3Only;
     mainProgram = "calco-backend";
   };
-}
+
+  passthru = {
+    inherit engine;
+    buildNoDefaultFeatures = engine == "sqlite";
+    buildFeatures = lib.optionals (engine == "sqlite") [ "engine-sqlite" ];
+  };
+} // lib.optionalAttrs (engine == "sqlite") {
+  # The default build is the Postgres engine (identical derivation to before
+  # the SQLite switch); the SQLite package selects sqlite-only features.
+  buildNoDefaultFeatures = true;
+  buildFeatures = [ "engine-sqlite" ];
+})

@@ -1,4 +1,4 @@
-# SQLite switch — Phase 0 validation dataset
+# SQLite switch — validation, migrator, parity, and cutover tooling
 
 Local-only artifacts live under gitignored `data/validation/`:
 `golden.dump`, `manifest.json`, `golden/` (API snapshots), `seed_refs.json`
@@ -250,3 +250,85 @@ Safety: checks only write `calco_validation` (never `calco`), bind backends on
 message tells you to run `just validation-load` manually), and delete temporary
 files. Integration mutation tests fail loudly when the validation environment is
 unavailable unless `CALCO_SKIP_PHASE6_INTEGRATION=1` is explicitly set.
+
+## Phase 9 cutover tooling
+
+`cutover.sh` (with `cutover.py` / `cutover_parity.py`) implements the
+Mac-driven production cutover and rollback runbook; see
+[`docs/sqlite-cutover-runbook.md`](../../docs/sqlite-cutover-runbook.md) and
+[`docs/deployment.md`](../../docs/deployment.md). The Mac runs all local
+tooling and drives remote rivendell steps over `ssh
+nixypanda@srt-n01-rivendell`; every privileged remote command uses
+`sudo -S -p ''` fed on stdin from `--sudo-password-file` (default
+`~/.dotfiles/passes/rivendell`, mode must be 0600-ish, never
+echoed/logged/argv/stored). Subcommands: `prestage`, `preflight`, `snapshot`,
+`restore`, `migrate`, `parity`, `install`, `deploy`, `abort`, `verify-deploy`,
+`smoke`, `backup`, `rollback`, `all`, and `rehearse` (local fake-remote
+rehearsal). Ordering: `prestage` -> `preflight` -> `snapshot` -> ... ->
+`deploy` (switch only). `prestage`/`deploy` refuse a dirty tree (printing
+allowed noise `frontend-web/public/version.json` and `.playwright-mcp/`),
+verify HEAD `nix/module.nix` has `database.engine`/sqlite and the pushed
+remote branch contains HEAD, stream `nix flake update calco` and
+`just build`/`just apply rivendell`, and restore the dotfiles edit on failure. Common options (before or after the step): `--pg-url`,
+`--restore-db`, `--replace-scratch`, `--remote-host` (default
+`srt-n01-rivendell`), `--remote-user` (default `nixypanda`), `--remote-port`
+(default `3002`), `--ssh-identity`, `--sudo-password-file`, `--dotfiles-dir`
+(default `~/.dotfiles`); global `--dry-run` and `--work-dir DIR` (default
+`data/cutover/work`). Dry-run executes no external commands and makes no
+writes; guards reuse `db_guard.py`/`migrate.py` and reject `calco` as a
+write/restore/target/source everywhere.
+
+```bash
+# Dry-run any step (no commands executed, no writes, no password printed):
+nix develop -c tools/sqlite_switch/cutover.sh --dry-run \
+  --work-dir data/cutover/work preflight
+
+# Local full rehearsal with a fake remote directory (no sudo/systemd/rivendell):
+nix develop -c tools/sqlite_switch/cutover.sh --work-dir data/cutover/rehearse-work \
+  rehearse --replace-scratch \
+  --pg-url postgres://calco:calco@localhost:5432/postgres \
+  --pg-backend data/cutover/build-pg/debug/calco-backend \
+  --sqlite-backend data/cutover/build-sqlite/debug/calco-backend \
+  --fake-remote data/cutover/rehearse-remote \
+  --fake-remote-dump data/backups/calco-prod-20261217-150808.dump
+
+# Production steps on the Mac (runbook has full ordering/operator actions):
+COMMON=(--work-dir data/cutover/work \
+  --pg-url postgres://calco:calco@localhost:5432/postgres \
+  --replace-scratch --sudo-password-file ~/.dotfiles/passes/rivendell)
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" prestage
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" preflight
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" snapshot
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" restore
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" migrate
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" parity \
+  --pg-backend data/cutover/build-pg/debug/calco-backend \
+  --sqlite-backend data/cutover/build-sqlite/debug/calco-backend
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" install
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" deploy
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" verify-deploy
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" smoke --manual-smoke-ack
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" backup
+# Pre-deploy abort: start Postgres backend on :3002 and verify effective URL.
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" abort
+# Rollback after deploy failure / rollback window:
+nix develop -c tools/sqlite_switch/cutover.sh "${COMMON[@]}" rollback
+```
+
+`all` refuses to re-run pre-deploy steps if the remote effective
+`DATABASE_URL` is already SQLite. `deploy` is switch only after `prestage`
+(push, dotfiles engine sqlite, flake lock update, `just build rivendell`
+before snapshot); `deploy --apply` requires interactive confirmation and
+streams `nix flake update calco`/`just apply rivendell`. Parity uses the
+committed data-derived request builder (seed `20261217`; 653 requests on the
+prod restore; scratch fixtures still injected only into disposable copies).
+Tests: `tests/test_cutover_dryrun.py` (fake PATH shims,
+zero-mutation dry-run/redaction), `tests/test_cutover_unit.py` (guards,
+report-validator mutations, provenance invalidation, host-mode fake SSH/sudo
+runner assertions, cleanup failures, deploy confirmation, `all` refusal), and
+the gated `tests/test_cutover_integration.py` (`CALCO_CUTOVER_PROD_DUMP` +
+`CALCO_CUTOVER_LOCAL_PG_URL`, fake remote directory). Run with:
+
+```bash
+nix develop -c bash -c 'cd tools/sqlite_switch && uv run pytest -q tests/test_cutover*.py'
+```
