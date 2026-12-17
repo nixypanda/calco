@@ -3,7 +3,8 @@
 // Browser-level layout-stability harness for the skeleton-loader contract.
 //
 // Prerequisites:
-//   - PostgreSQL and the backend running (`just dev` or `just dev-backend`).
+//   - The backend running against the SQLite dev database (`just dev` or
+//     `just migrate-backend && just dev-backend`).
 //   - The Vite frontend running at --base-url (default http://localhost:1234).
 //   - Chrome/Chromium installed; set CHROME to override discovery.
 //   - CALCO_ADMIN_USER, CALCO_ADMIN_PASSWORD, CALCO_LAYOUT_USER and

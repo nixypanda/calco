@@ -2,31 +2,38 @@
 
 ## Codebase Shape
 
-- Backend: Rust 2024, axum, sqlx, PostgreSQL (`backend/`, see `backend/AGENTS.md`).
+- Backend: Rust 2024, axum, sqlx, dual-engine SQLite/PostgreSQL (`backend/`, see
+  `backend/AGENTS.md`).
 - Web frontend: Elm 0.19.2, elm-ui, elm-test (`frontend-web/`, see
   `frontend-web/AGENTS.md`).
 - Native frontend: SwiftUI + TCA for iOS/iPadOS (`frontend-ios/`, see
   `frontend-ios/AGENTS.md`).
-- Database: PostgreSQL via `docker-compose.yml`; Postgres migrations in
-  `backend/migrations/postgres/` (SQLite baseline in `backend/migrations/sqlite/`),
-  applied explicitly with `just migrate-backend`.
+- Database: SQLite dev file at `data/calco.db`
+  (`DATABASE_URL=sqlite://data/calco.db?mode=rwc`); SQLite baseline migrations
+  in `backend/migrations/sqlite/`, applied with `just migrate-backend`.
+  Postgres migrations remain in `backend/migrations/postgres/` for the default
+  Postgres engine, validation tooling, and production until cleanup; legacy
+  Postgres recipes still need a manually started local PostgreSQL.
 - Commands are `just` recipes. Enter `nix develop` once and run `just ...`
   inside that persistent development shell.
 
 ## Common Commands
 
 ```bash
-just db-up && just db-wait          # PostgreSQL for dev and backend tests
-just dev                            # DB + backend + web frontend
+just migrate-backend                # create/apply the SQLite dev DB (no Docker)
+just dev                            # SQLite backend + web frontend (no Docker)
 just test                           # backend + web frontend tests
-just test-backend                   # or: cd backend && cargo test
+just test-backend                   # both engines sequentially until cleanup
+just test-backend-sqlite            # SQLite suite, no database service needed
 just test-frontend                  # or: cd frontend-web && elm-test
 just build
 ```
 
-The backend requires `DATABASE_URL` and connects to PostgreSQL before serving.
-See `docs/testing.md` for test layout and the keep/delete bar, and
-`docs/local-development.md` for environment setup.
+Dev recipes run the backend on SQLite explicitly
+(`--no-default-features --features engine-sqlite`) against
+`sqlite://data/calco.db?mode=rwc`; the Cargo default feature stays
+`engine-postgres` until cleanup. See `docs/testing.md` for test layout and the
+keep/delete bar, and `docs/local-development.md` for environment setup.
 
 ## Frontend Quality Gates
 

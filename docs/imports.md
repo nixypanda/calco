@@ -297,13 +297,14 @@ against each, runs the real catalog and MyFitnessPal CLIs on committed fixtures,
 and asserts that the import is idempotent and that both databases end up with
 identical logical state.
 
-Prerequisites: a reachable PostgreSQL (the `docker-compose.yml` database), the
-Rust toolchain, and the project dev shell so `psql`, `sqlx`, `cargo`, and `uv`
-are on `PATH`.
+Prerequisites: a reachable PostgreSQL (the `docker-compose.yml` database) —
+start the local Postgres service manually, for example `docker compose up -d`,
+until cleanup — the Rust toolchain, and the project dev shell so `psql`,
+`sqlx`, `cargo`, and `uv` are on `PATH`.
 
 ```bash
-just db-up db-wait
-nix develop -c just test-importers-e2e
+nix develop
+just test-importers-e2e
 ```
 
 The databases are created as `calco_e2e_*` and dropped afterward. Override the

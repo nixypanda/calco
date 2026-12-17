@@ -720,18 +720,34 @@ Bearer API key only. See [MCP Transport](#mcp-transport) and
 
 ## Database
 
+Dev setup uses the SQLite file `data/calco.db`:
+
+```bash
+DATABASE_URL=sqlite://data/calco.db?mode=rwc just migrate-backend
+```
+
 Migrations live in:
 
 ```text
-backend/migrations/postgres
-backend/migrations/sqlite
+backend/migrations/sqlite    # SQLite baseline used by dev recipes
+backend/migrations/postgres  # Postgres engine / validation until cleanup
 ```
 
-Run migrations explicitly with:
+The SQLite baseline is `backend/migrations/sqlite/0001_baseline.sql`, applied
+from the repository root by `just migrate-backend` and recorded in
+`_sqlx_migrations`. `just db-reset` recreates the dev file and `just db-shell`
+opens it with session-local helper views. Dev recipes select the SQLite engine
+explicitly (`--no-default-features --features engine-sqlite`); the Cargo
+default feature stays `engine-postgres` until cleanup, and the Postgres
+migration tree remains for the Postgres engine and validation tooling.
 
-```bash
-DATABASE_URL=postgres://calco:calco@localhost:5432/calco just migrate-backend
-```
+SQLite storage rules for agents and humans (see `../backend/AGENTS.md` for the
+full rules): ids are 16-byte BLOBs (use `X'…'` literals or `just db-id`);
+timestamps are integer microseconds since epoch (read with
+`datetime(x/1e6,'unixepoch','subsec')`, filter with
+`unixepoch('2026-12-01','subsec')*1000000`); single writer
+(single-writer/no-network-await rule): never hold a write transaction across
+an `await` on network I/O.
 
 Important tables:
 
@@ -856,4 +872,4 @@ Function naming rules:
 
 Unit tests are inline in domain and app modules with mocked repositories;
 integration suites in `backend/tests/suites/` drive the real router against a
-per-test PostgreSQL database. See [testing.md](testing.md).
+per-test PostgreSQL or SQLite database. See [testing.md](testing.md).

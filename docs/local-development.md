@@ -10,44 +10,91 @@ just <recipe>
 
 For production/host setup, see [deployment.md](deployment.md).
 
-For a first run, start PostgreSQL under [Local Services](#local-services),
-apply migrations and start the backend under [Backend](#backend), then start
-the frontend under [Frontend](#frontend).
+For a first run, apply the SQLite dev migrations and start both servers:
+
+```bash
+nix develop
+just migrate-backend    # or: just db-reset
+just dev
+```
+
+No Docker or database service is needed for local development. The dev
+database is the gitignored SQLite file `data/calco.db` (with `-wal`/`-shm`
+sidecars).
 
 ## Local Services
 
-Start PostgreSQL:
+The dev database is the local SQLite file. Apply migrations:
 
 ```bash
-just db-up
-just db-wait
+just migrate-backend
 ```
 
-Stop PostgreSQL:
-
-```bash
-just db-down
-```
-
-Reset PostgreSQL data:
+Reset the SQLite dev data (deletes only `data/calco.db`, its sidecars, then
+re-applies migrations):
 
 ```bash
 just db-reset
 ```
 
-Open psql:
+Open the SQLite shell with readable headers and session-local helper views:
 
 ```bash
 just db-shell
 ```
 
+Convert a UUID to a SQLite BLOB literal (or reverse with `--reverse`):
+
+```bash
+just db-id 0198c2e4-7a1b-7c3d-9e2f-112233445566
+just db-id --reverse "X'0198C2E47A1B7C3D9E2F112233445566'"
+```
+
+Convert an RFC 3339 timestamp to integer UTC microseconds (or reverse):
+
+```bash
+just db-ts 2026-12-15T09:30:05.123456Z
+just db-ts --reverse 1797327005123456
+```
+
+`db-ts` matches the backend's chrono RFC 3339 parser for lowercase `t`/`z`
+and `T`/`Z`/space separators, and normalizes `:60` leap seconds like chrono;
+fractional seconds are 1-6 digits and supported years are 0001-9999.
+
+Move personal dev Postgres data into a fresh `data/calco.db`:
+
+```bash
+just import-dev-db
+```
+
+`import-dev-db` reads the Postgres `calco` database only through a read-only
+`pg_dump`, restores into a temporary scratch database `calco_dev_restore`
+(always dropped afterward), and writes a fresh `data/calco.db`. It refuses to
+overwrite an existing target or scratch database. Never write to the Postgres
+`calco` database (no migrations, restores, `psql` writes, or test fixtures):
+only read-only dumps and read-only count queries may touch it.
+
+Legacy Postgres validation and test recipes (`validation-*`, `phase6-check`,
+`test-backend-pg`, `test-importers-e2e`) still need a manually started local
+PostgreSQL until cleanup, for example `docker compose up -d`; they do not use
+the SQLite dev database.
+
 ## Environment
 
-Required environment:
+Required environment (the dev recipes supply this default explicitly):
 
 ```text
-DATABASE_URL=postgres://calco:calco@localhost:5432/calco
+DATABASE_URL=sqlite://data/calco.db?mode=rwc
 ```
+
+Untracked `.env` and `backend/.env` files may still contain the old
+Postgres `DATABASE_URL` lines; those are obsolete for development
+(`just dev`, `just migrate-backend`, `just db-reset`, and `just dev-backend`
+use SQLite). Remove those lines or update them to
+`DATABASE_URL=sqlite://data/calco.db?mode=rwc`. Dev recipes explicitly refuse
+any non-`sqlite:` `DATABASE_URL` exported by your shell, direnv, or IDE before
+running `sqlx` or `cargo`, so a stale exported Postgres URL cannot redirect
+them to `calco`.
 
 Optional environment:
 
@@ -73,18 +120,20 @@ backend; no API key or additional environment variable is required. Requests
 use a 3-second connection timeout, an 8-second overall timeout, and accept at
 most a 1 MiB response. Local barcode hits do not make an OFF request.
 
-`.env` sets `DATABASE_URL` for `cargo run`/`cargo test`.
+Untracked `.env` files should not be needed for the SQLite dev recipes; update
+or remove them if they still point at Postgres.
 
 ## Backend
 
 Run:
 
 ```bash
-DATABASE_URL=postgres://calco:calco@localhost:5432/calco just migrate-backend
-DATABASE_URL=postgres://calco:calco@localhost:5432/calco just dev-backend
+just migrate-backend
+just dev-backend
 ```
 
-The backend listens on port `3001` by default.
+The backend listens on port `3001` by default and uses
+`sqlite://data/calco.db?mode=rwc` unless `DATABASE_URL` is overridden.
 
 Build:
 
@@ -95,7 +144,9 @@ just build-backend
 Test:
 
 ```bash
-just test-backend
+just test-backend-sqlite   # no database service needed
+just test-backend-pg       # needs a manually started local PostgreSQL until cleanup
+just test-backend          # runs both engines sequentially until cleanup
 ```
 
 Unauthenticated probe of the MCP endpoint against a running backend. With no
@@ -185,20 +236,22 @@ address and `CALCO_SCREENSHOT_DATE` to choose the diary date used in the shots.
 Migrations live in:
 
 ```text
-backend/migrations/postgres
-backend/migrations/sqlite
+backend/migrations/sqlite    # SQLite baseline used by dev
+backend/migrations/postgres  # Postgres engine / validation recipes until cleanup
 ```
 
-Run migrations separately from app startup:
+Run dev migrations separately from app startup:
 
 ```bash
-DATABASE_URL=postgres://calco:calco@localhost:5432/calco just migrate-backend
+just migrate-backend
 ```
 
-The current migration set is a squashed baseline. `just migrate-backend`
-uses `sqlx migrate run --ignore-missing` and the baseline SQL is written to
-tolerate local databases that already have the previous embedded schema, so
-running it records the new baseline without recreating existing tables.
+The SQLite migration set is the baseline in
+`backend/migrations/sqlite/0001_baseline.sql`, applied by `sqlx migrate run
+--source backend/migrations/sqlite` from the repository root and recorded in
+`_sqlx_migrations`. The Postgres migration tree remains for the Postgres engine
+and validation tooling until cleanup; those recipes still require a manually
+started local PostgreSQL service.
 
 ## Internationalization
 

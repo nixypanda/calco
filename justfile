@@ -4,7 +4,6 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-default_database_url := "postgres://calco:calco@localhost:5432/calco"
 default_validation_database_url := "postgres://calco:calco@localhost:5432/calco_validation"
 default_calco_config_file := justfile_directory() + "/assistant-config/opencode-go.toml"
 validation_dir := justfile_directory() + "/data/validation"
@@ -16,13 +15,13 @@ default:
 shell:
     nix develop
 
-# Start the database, backend, and frontend development servers.
+# Start the backend and frontend development servers.
 dev:
-    (just db-up) &
-    db-wait
-    @echo "Starting backend and frontend..."
-    (just dev-backend) &
-    (just dev-frontend) &
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo "Starting backend and frontend..."
+    just dev-backend &
+    just dev-frontend &
     wait
 
 # Build all projects.
@@ -40,36 +39,34 @@ check: check-backend check-frontend check-frontend-ios-format
 # Run all coverage reports.
 coverage: coverage-backend coverage-frontend
 
-# Start PostgreSQL.
-db-up:
-    docker compose up
+# Reset the SQLite dev database (delete the dev DB files and re-run migrations).
+db-reset:
+    if [[ "${DATABASE_URL:-sqlite://data/calco.db?mode=rwc}" != sqlite:* ]]; then echo "error: DATABASE_URL must start with sqlite: for dev recipes (refusing non-SQLite URL)" >&2; exit 1; fi
+    rm -f data/calco.db data/calco.db-wal data/calco.db-shm data/calco.db-journal
+    mkdir -p data
+    just migrate-backend
 
-# Stop PostgreSQL.
-db-down:
-    docker compose down
-
-# Reset the database (destroy and recreate it).
-db-reset: db-down
-    docker compose down -v
-    docker compose up -d
-    @echo "Waiting for PostgreSQL to be ready..."
-    @until docker compose exec -T postgres pg_isready -U calco > /dev/null 2>&1; do sleep 1; done
-    @echo "PostgreSQL is ready."
-
-# Wait for PostgreSQL to accept connections.
-db-wait:
-    @until docker compose exec -T postgres pg_isready -U calco > /dev/null 2>&1; do sleep 1; done
-    @echo "PostgreSQL is ready."
-
-# Open a PostgreSQL shell.
+# Open a readable SQLite shell with helper views for the dev database.
 db-shell:
-    docker compose exec postgres psql -U calco -d calco
+    sqlite3 -init tools/sqlite/shell-init.sql data/calco.db
 
-# Run the backend in development mode.
+# Convert a UUID to a SQLite BLOB literal (or reverse with --reverse).
+[positional-arguments]
+db-id *ARGS:
+    @python3 tools/sqlite/db_helpers.py id "$@"
+
+# Convert an RFC 3339 timestamp to Unix microseconds (or reverse with --reverse).
+[positional-arguments]
+db-ts *ARGS:
+    @python3 tools/sqlite/db_helpers.py ts "$@"
+
+# Run the backend in development mode against the SQLite dev database.
 dev-backend:
-    DATABASE_URL="${DATABASE_URL:-{{ default_database_url }}}" \
+    if [[ "${DATABASE_URL:-sqlite://data/calco.db?mode=rwc}" != sqlite:* ]]; then echo "error: DATABASE_URL must start with sqlite: for dev recipes (refusing non-SQLite URL)" >&2; exit 1; fi
+    mkdir -p data
+    DATABASE_URL="${DATABASE_URL:-sqlite://data/calco.db?mode=rwc}" \
         CALCO_CONFIG_FILE="${CALCO_CONFIG_FILE:-{{ default_calco_config_file }}}" \
-        cargo run --manifest-path backend/Cargo.toml
+        cargo run --no-default-features --features engine-sqlite --manifest-path backend/Cargo.toml
 
 # Build the backend.
 build-backend:
@@ -80,7 +77,7 @@ test-backend:
     just test-backend-pg
     just test-backend-sqlite
 
-# Run backend tests on the default engine-postgres feature set (needs `just db-up`).
+# Run backend tests on the default engine-postgres feature set (needs local PostgreSQL).
 test-backend-pg:
     cargo test --manifest-path backend/Cargo.toml --locked
 
@@ -107,9 +104,15 @@ check-backend-format:
 coverage-backend:
     cargo llvm-cov --manifest-path backend/Cargo.toml
 
-# Run backend migrations.
+# Run backend SQLite migrations against the dev database file.
 migrate-backend:
-    cd backend && DATABASE_URL="${DATABASE_URL:-{{ default_database_url }}}" sqlx migrate run --source migrations/postgres --ignore-missing
+    if [[ "${DATABASE_URL:-sqlite://data/calco.db?mode=rwc}" != sqlite:* ]]; then echo "error: DATABASE_URL must start with sqlite: for dev recipes (refusing non-SQLite URL)" >&2; exit 1; fi
+    mkdir -p data
+    sqlx migrate run --source backend/migrations/sqlite --no-dotenv --database-url "${DATABASE_URL:-sqlite://data/calco.db?mode=rwc}"
+
+# Move the real dev Postgres data into a fresh data/calco.db (read-only on calco).
+import-dev-db:
+    @python3 tools/sqlite/import_dev_db.py
 
 # Validate the SQLite baseline schema against the Postgres validation schema.
 check-schema-parity:

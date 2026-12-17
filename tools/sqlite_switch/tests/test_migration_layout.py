@@ -258,7 +258,10 @@ def test_all_references_updated():
     migrate_line = next(
         line for line in justfile.splitlines() if "sqlx migrate run" in line
     )
-    assert "--source migrations/postgres" in migrate_line
+    assert "--source backend/migrations/sqlite" in migrate_line
+    assert "--database-url" in migrate_line
+    assert "sqlite://data/calco.db?mode=rwc" in migrate_line
+    assert "migrations/postgres" not in migrate_line
     assert "check-schema-parity:" in justfile
     assert "checks/schema_parity.py" in justfile
 

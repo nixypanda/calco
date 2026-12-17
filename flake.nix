@@ -63,7 +63,10 @@
               toolchain
               cargo-nextest
               cargo-llvm-cov
-              sqlx-cli
+              sqlite
+              (sqlx-cli.overrideAttrs (old: {
+                buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.sqlite ];
+              }))
 
               # Frontend
               nodejs_22
@@ -80,6 +83,7 @@
               just
               docker-compose
               uv
+              zstd
 
               # i18n code generation (i18n2elm escript build only)
               beam29Packages.elixir_1_20
@@ -99,9 +103,9 @@
               fi
               echo ""
               echo "  Commands:"
-              echo "    just db-up        — start PostgreSQL"
-              echo "    just dev-backend  — run backend"
-              echo "    just dev-frontend — run frontend"
+              echo "    just migrate-backend — apply SQLite dev migrations"
+              echo "    just dev-backend     — run backend (SQLite)"
+              echo "    just dev-frontend    — run frontend"
             '';
           };
         }

@@ -7,7 +7,7 @@ Two kinds of backend tests:
 ```text
 backend/src/**/*.rs        inline #[cfg(test)] unit tests (domain + app, mocked repos)
 backend/tests/all.rs       integration test target (`--test all`)
-backend/tests/suites/*.rs  integration suites (real HTTP router, real Postgres)
+backend/tests/suites/*.rs  integration suites (real HTTP router, PostgreSQL or SQLite)
 backend/tests/common/      shared harness (see below)
 frontend-web/tests/**/*.elm Elm frontend unit tests
 ```
@@ -240,7 +240,7 @@ If a mutation passes, the property or story is not testing what it claims.
 ## How Integration Tests Work
 
 - The crate exposes a library (`backend/src/lib.rs`) with `build_router(pool, config)`. `main.rs` is a thin shim that calls it; tests call the same function.
-- Each test is annotated `#[sqlx::test]`. sqlx provisions a fresh database per test from a migrated template, hands the test a `PgPool`, and drops the database when the test passes.
+- Each test is annotated `#[sqlx::test]`. sqlx provisions a fresh database per test from a migrated template, hands the test the engine's pool, and drops the database when the test passes. The Postgres leg uses PostgreSQL; the SQLite leg uses per-test SQLite databases with the SQLite baseline migrations.
 - The router is driven in-process via `tower::ServiceExt::oneshot` — no socket, no port binding.
 - The shared harness (`tests/common/mod.rs`) provides `app(pool)`, `bootstrap_admin`, `create_user_session`, and JSON request/response helpers.
 - MCP suites additionally use `tests/common/mcp.rs`: an `McpRequest` builder
@@ -253,41 +253,44 @@ If a mutation passes, the property or story is not testing what it claims.
 
 ## Required Environment
 
-A Postgres reachable as `DATABASE_URL` whose user has `CREATEDB` privilege.
+The SQLite backend suite (`just test-backend-sqlite`) needs no running
+database service and no `DATABASE_URL`. It runs against per-test SQLite files
+and can run with the Postgres service stopped and `DATABASE_URL` unset.
 
-Project default (matches `docker-compose.yml`):
+The Postgres leg (`just test-backend-pg`) and the first leg of
+`just test-backend` still require a reachable local PostgreSQL whose user has
+`CREATEDB` privilege until cleanup. Start local PostgreSQL manually (for
+example with `docker compose up -d`, as configured in `docker-compose.yml`)
+before those commands, or point `DATABASE_URL` at your local Postgres
+service. The legacy Postgres validation/phase6 recipes also need that manually
+started service.
+
+Project Postgres connection (used by the Postgres test leg until cleanup):
 
 ```text
 DATABASE_URL=postgres://calco:calco@localhost:5432/calco
 ```
 
-Bring it up with:
-
-```bash
-just db-up
-just db-wait
-```
-
 ## Running
 
-Standard (both engines sequentially; Postgres must be up first):
+Standard (both engines sequentially; Postgres must be up first until cleanup):
 
 ```bash
-just db-up && just db-wait
+# Start local PostgreSQL manually first (e.g. `docker compose up -d`).
 just test-backend
 ```
 
 Or run one engine at a time:
 
 ```bash
-just test-backend-pg       # default engine-postgres; needs Postgres
+just test-backend-pg       # default engine-postgres; needs local PostgreSQL
 just test-backend-sqlite   # --no-default-features --features engine-sqlite; no DB service needed
 ```
 
 The SQLite backend suite needs no running database service and no
-`DATABASE_URL` (you can run it after `just db-down`). `just test-backend` runs
-Postgres then SQLite sequentially because concurrent `cargo test` processes
-cannot share the Postgres cluster (see Gotchas).
+`DATABASE_URL` (it can run with the Postgres service stopped). `just
+test-backend` runs Postgres then SQLite sequentially because concurrent
+`cargo test` processes cannot share the Postgres cluster (see Gotchas).
 
 Backend quality checks:
 
@@ -373,7 +376,8 @@ deferred warnings.
 
 ### Prerequisites
 
-- PostgreSQL and the backend running (`just dev` or `just dev-backend`).
+- The backend running against the SQLite dev database (`just dev`, or
+  `just migrate-backend` then `just dev-backend`).
 - The Vite frontend at `--base-url` (default `http://localhost:1234`).
 - Chrome/Chromium installed; set `CHROME` to override discovery.
 - Test accounts through `CALCO_ADMIN_USER`, `CALCO_ADMIN_PASSWORD`,
@@ -492,6 +496,15 @@ Instrumented builds use a separate `target/llvm-cov-target/` directory, so the f
   time. `#[sqlx::test]` database names are cluster-global, so concurrent
   cargo-test processes can collide even when using separate target directories.
   This is an environment limitation, not a code bug.
-- `.env` sets `DATABASE_URL` for `cargo run`/`cargo test`; if another Postgres is bound to port 5432 with different credentials, integration tests fail to connect. Either stop the conflicting container or override `DATABASE_URL` per command.
+- SQLite dev recipes pass `DATABASE_URL=sqlite://data/calco.db?mode=rwc`
+  explicitly and `sqlx` runs with `--no-dotenv`, so stale untracked `.env` or
+  `backend/.env` files do not redirect them. Update or remove those files if
+  they still point at Postgres.
+- For Postgres-only commands (`just test-backend-pg`, `just test-backend`'s
+  first leg, validation/phase6), `DATABASE_URL` defaults to
+  `postgres://calco:calco@localhost:5432/calco`; if another Postgres is bound
+  to port 5432 with different credentials, integration tests fail to connect.
+  Either stop the conflicting container or override `DATABASE_URL` per
+  command.
 - Catalog `Source` values are uppercase enums (`OFF`, `USDA`, `IFCT`, `INDB`, `USER`). Tests that stage imports must use those exact codes.
 - `GET /meals/{id}/nutrients?amount=X` scales by the meal's `total_quantity`. For predictable assertions, set `total_quantity` to match the sum of component weights.
