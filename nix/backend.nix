@@ -4,6 +4,7 @@
   rustToolchain,
   pkg-config,
   openssl,
+  sqlite,
   engine ? "postgres",
 }:
 
@@ -91,7 +92,9 @@ rustPlatform.buildRustPackage ({
   };
 } // lib.optionalAttrs (engine == "sqlite") {
   # The default build is the Postgres engine (identical derivation to before
-  # the SQLite switch); the SQLite package selects sqlite-only features.
+  # the SQLite switch); the SQLite package selects sqlite-only features and
+  # links against the nixpkgs SQLite library.
   buildNoDefaultFeatures = true;
   buildFeatures = [ "engine-sqlite" ];
+  buildInputs = [ openssl sqlite ];
 })
