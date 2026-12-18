@@ -47,7 +47,7 @@ final class FoodAssistantCreationTests: XCTestCase {
         } withDependencies: {
             $0.assistantClient = FoodAssistant.Client(
                 status: { AssistantStatus(enabled: true, supportsImages: false) },
-                requestDraft: { _, _ in .needsClarification(assistantMessage: "unused") },
+                requestDraft: { _, _, _ in .needsClarification(assistantMessage: "unused") },
             )
         }
     }
@@ -113,8 +113,9 @@ final class FoodAssistantCreationTests: XCTestCase {
             $0.uuid = .incrementing
             $0.assistantClient = FoodAssistant.Client(
                 status: { AssistantStatus(enabled: true, supportsImages: false) },
-                requestDraft: { purpose, conversation in
+                requestDraft: { purpose, conversation, photos in
                     XCTAssertEqual(purpose, .customFood)
+                    XCTAssertEqual(photos, [])
                     conversations.withValue { $0.append(conversation) }
                     return .needsClarification(assistantMessage: "Which brand?")
                 },
@@ -215,7 +216,7 @@ final class FoodAssistantCreationTests: XCTestCase {
             $0.uuid = .incrementing
             $0.assistantClient = FoodAssistant.Client(
                 status: { AssistantStatus(enabled: true, supportsImages: false) },
-                requestDraft: { _, _ in .needsClarification(assistantMessage: "") },
+                requestDraft: { _, _, _ in .needsClarification(assistantMessage: "") },
             )
         }
 

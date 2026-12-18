@@ -5,6 +5,7 @@ public protocol AssistantServicing: Sendable {
     func requestDraft(
         purpose: AssistantDraftPurpose,
         conversation: AssistantConversation,
+        photos: [AssistantPhoto],
     ) async throws -> AssistantDraftTurn
 }
 

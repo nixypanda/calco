@@ -4217,6 +4217,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         failBatchOnce: Bool = false,
         holdBatchPost: Bool = false,
         assistantEnabled: Bool = false,
+        assistantSupportsImages: Bool = false,
         trackNutritionReads: Bool = false,
         failLogDeleteOnce: Bool = false,
         failLogPutOnce: Bool = false,
@@ -4226,6 +4227,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             "log_post": "success",
             "seed_logs": true,
             "assistant_enabled": assistantEnabled,
+            "assistant_supports_images": assistantSupportsImages,
         ]
         if failBatchOnce {
             body["fail_batch_once"] = true
@@ -7661,6 +7663,61 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                           "Choosing \(name) did not finish loading its detail.\n\(app.debugDescription)")
             assertVisibleLibraryDetailName(name)
         }
+    }
+
+    func testAssistantPhotoControlsHiddenWhenImagesUnsupported() throws {
+        try resetFixture(assistantEnabled: true, assistantSupportsImages: false)
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
+        selectLibrarySegment(0)
+        try tapFanoutButton("library.add")
+        XCTAssertTrue(tap("library.createWithAI"), "Create with AI is not reachable.")
+        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
+            .waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(app.buttons["assistant.send"].waitForExistence(timeout: Timeout.normal))
+        XCTAssertFalse(app.descendants(matching: .any)["assistant.photos.optional"].exists)
+        XCTAssertFalse(app.buttons["assistant.photos.choose"].exists)
+        XCTAssertFalse(app.buttons["assistant.photos.take"].exists)
+        XCTAssertFalse(app.staticTexts["Photos (optional)"].exists)
+        XCTAssertFalse(app.staticTexts["Four photos attached (maximum)."].exists)
+        sendAssistantPrompt("Draft a 100 g oat food with four macros for review.")
+        XCTAssertTrue(app.descendants(matching: .any)["assistant.draft"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["assistant.photos.optional"].exists)
+        XCTAssertFalse(app.buttons["assistant.photos.choose"].exists)
+        XCTAssertFalse(app.buttons["assistant.photos.take"].exists)
+    }
+
+    func testAssistantPhotoControlsVisibleWhenImagesSupported() throws {
+        try resetFixture(assistantEnabled: true, assistantSupportsImages: true)
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
+        selectLibrarySegment(0)
+        try tapFanoutButton("library.add")
+        XCTAssertTrue(tap("library.createWithAI"), "Create with AI is not reachable.")
+        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
+            .waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(app.buttons["assistant.send"].waitForExistence(timeout: Timeout.normal))
+        let caption = app.descendants(matching: .any)["assistant.photos.optional"]
+        XCTAssertTrue(caption.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(caption.label, "Photos (optional)")
+        let choose = app.buttons["assistant.photos.choose"]
+        XCTAssertTrue(choose.waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(choose.isHittable && choose.isEnabled)
+        XCTAssertEqual(choose.label, "Choose photos")
+        XCTAssertFalse(app.buttons["assistant.photos.take"].exists,
+                       "The simulator has no camera, so Take photo must not render.")
+        XCTAssertFalse(app.buttons["assistant.photos.remove.0"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["assistant.photos.processing"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["assistant.photos.error"].exists)
+        captureVisual("assistant-photos-input")
+        let baseline = try mockCounts()
+        sendAssistantPrompt("Draft a 100 g oat food with four macros for review.")
+        XCTAssertTrue(app.buttons["assistant.draft.accept"].waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"].isHittable)
+        XCTAssertTrue(app.buttons["assistant.send"].isHittable)
+        XCTAssertTrue(caption.exists && choose.exists && choose.isHittable)
+        XCTAssertFalse(app.buttons["assistant.photos.remove.0"].exists)
+        XCTAssertEqual(try mockCounts().draftRequests, baseline.draftRequests + 1)
     }
 
     func testLibraryAssistantDraftSurvivesLeavingOnIPad() throws {

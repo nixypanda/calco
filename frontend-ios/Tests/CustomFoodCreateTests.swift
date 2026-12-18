@@ -40,7 +40,7 @@ final class CustomFoodCreateTests: XCTestCase {
         } withDependencies: {
             $0.assistantClient = FoodAssistant.Client(
                 status: { AssistantStatus(enabled: true, supportsImages: false) },
-                requestDraft: { _, _ in
+                requestDraft: { _, _, _ in
                     XCTFail("assistant network must not run in this suite")
                     throw AssistantServiceError.disabled
                 },
@@ -332,7 +332,8 @@ final class CustomFoodCreateTests: XCTestCase {
         let purposeCalls = LockIsolated<[AssistantDraftPurpose]>([])
         let prompts = LockIsolated<[String]>([])
         let store = makeStore(state: state)
-        store.dependencies.assistantClient.requestDraft = { purpose, conversation in
+        store.dependencies.assistantClient.requestDraft = { purpose, conversation, photos in
+            XCTAssertEqual(photos, [])
             purposeCalls.withValue { $0.append(purpose) }
             prompts.withValue { $0.append(contentsOf: conversation.turns.map(\.text)) }
             return turn

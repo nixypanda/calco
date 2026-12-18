@@ -16,11 +16,13 @@ struct CalCoAssistantServiceAdapter: AssistantServicing {
     func requestDraft(
         purpose: AssistantDraftPurpose,
         conversation: AssistantConversation,
+        photos: [AssistantPhoto],
     ) async throws -> AssistantDraftTurn {
         do {
             return try await client.requestAssistantDraft(
                 purpose: purpose,
                 conversation: conversation,
+                photos: photos,
             )
         } catch let error as CalCoAPIError {
             throw Self.map(error)
@@ -31,7 +33,7 @@ struct CalCoAssistantServiceAdapter: AssistantServicing {
         }
     }
 
-    private static func map(_ error: CalCoAPIError) -> AssistantServiceError {
+    static func map(_ error: CalCoAPIError) -> AssistantServiceError {
         switch error {
         case .cancelled:
             .cancelled
@@ -46,7 +48,11 @@ struct CalCoAssistantServiceAdapter: AssistantServicing {
         case let .badStatus(statusCode, payload):
             switch statusCode {
             case 400, 413:
-                .invalidInput(payload.message)
+                if payload.code.hasPrefix("photo") || payload.code == "too_many_photos" {
+                    .photosRejected(payload.message)
+                } else {
+                    .invalidInput(payload.message)
+                }
             case 502:
                 .providerUnavailable
             case 503 where payload.code == "assistant_disabled":

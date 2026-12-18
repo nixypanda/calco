@@ -3131,6 +3131,16 @@
         }
       }
     },
+    "assistant.error.photos" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These photos couldn't be used. Remove them or try different photos."
+          }
+        }
+      }
+    },
     "assistant.error.provider" : {
       "localizations" : {
         "en" : {
@@ -3227,6 +3237,126 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New response"
+          }
+        }
+      }
+    },
+    "assistant.photos.choose" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose photos"
+          }
+        }
+      }
+    },
+    "assistant.photos.chooseMore" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose more photos"
+          }
+        }
+      }
+    },
+    "assistant.photos.error.tooLarge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each photo must be 15 MiB or smaller."
+          }
+        }
+      }
+    },
+    "assistant.photos.error.tooMany" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only four photos can be attached."
+          }
+        }
+      }
+    },
+    "assistant.photos.error.totalTooLarge" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos together must be 40 MiB or smaller."
+          }
+        }
+      }
+    },
+    "assistant.photos.error.unreadable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That photo couldn't be read. Try a different one."
+          }
+        }
+      }
+    },
+    "assistant.photos.item" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo %lld of %lld"
+          }
+        }
+      }
+    },
+    "assistant.photos.max" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Four photos attached (maximum)."
+          }
+        }
+      }
+    },
+    "assistant.photos.optional" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos (optional)"
+          }
+        }
+      }
+    },
+    "assistant.photos.processing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing photos…"
+          }
+        }
+      }
+    },
+    "assistant.photos.remove" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove photo"
+          }
+        }
+      }
+    },
+    "assistant.photos.take" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take photo"
           }
         }
       }

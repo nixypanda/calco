@@ -15,6 +15,54 @@ public struct AssistantStatus: Decodable, Equatable, Sendable {
     }
 }
 
+public struct AssistantPhoto: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let jpegData: Data
+    public let thumbnail: Data
+
+    public init(id: UUID = UUID(), jpegData: Data, thumbnail: Data) {
+        self.id = id
+        self.jpegData = jpegData
+        self.thumbnail = thumbnail
+    }
+
+    public var byteCount: Int {
+        jpegData.count
+    }
+}
+
+public enum AssistantPhotoLimits {
+    public static let maxCount = 4
+    public static let maxBytesPerPhoto = 15 * 1024 * 1024
+    public static let maxTotalBytes = 40 * 1024 * 1024
+}
+
+public enum AssistantPhotoError: Error, Equatable, Sendable {
+    case tooMany
+    case unreadable
+    case tooLarge
+    case totalTooLarge
+
+    public var message: String {
+        switch self {
+        case .tooMany:
+            String(localized: "assistant.photos.error.tooMany")
+        case .unreadable:
+            String(localized: "assistant.photos.error.unreadable")
+        case .tooLarge:
+            String(localized: "assistant.photos.error.tooLarge")
+        case .totalTooLarge:
+            String(localized: "assistant.photos.error.totalTooLarge")
+        }
+    }
+}
+
+public enum AssistantPhotoProcessingOutcome: Equatable, Sendable {
+    case success([AssistantPhoto])
+    case partial([AssistantPhoto])
+    case failure(AssistantPhotoError)
+}
+
 public enum AssistantConversationRole: String, Codable, Equatable, Sendable {
     case user
     case assistant
@@ -579,6 +627,7 @@ public enum AssistantServiceError: Error, Equatable, Sendable {
     case disabled
     case rateLimited(retryAfterSeconds: Int?)
     case invalidInput(String)
+    case photosRejected(String)
     case providerUnavailable
     case sessionExpired
     case networkUnavailable
@@ -601,6 +650,8 @@ public enum AssistantServiceError: Error, Equatable, Sendable {
             return String(localized: "assistant.error.rateLimitedShort")
         case .invalidInput:
             return String(localized: "assistant.error.invalid")
+        case .photosRejected:
+            return String(localized: "assistant.error.photos")
         case .providerUnavailable:
             return String(localized: "assistant.error.provider")
         case .sessionExpired:

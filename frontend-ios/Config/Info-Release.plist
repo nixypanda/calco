@@ -30,7 +30,7 @@
 		<false/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>CalCo uses the camera to scan food barcodes.</string>
+	<string>CalCo uses the camera to scan food barcodes and to take food photos for the AI assistant.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

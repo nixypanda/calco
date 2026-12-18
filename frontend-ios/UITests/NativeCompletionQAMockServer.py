@@ -622,8 +622,11 @@ class FixtureState:
             self.custom_food_delete_attempts = 0
             self.last_custom_food_create = None
             self.assistant_enabled = body.get("assistant_enabled") is True
+            self.assistant_supports_images = body.get("assistant_supports_images") is True
             self.assistant_draft_request_count = 0
             self.assistant_last_purpose: str | None = None
+            self.assistant_photo_parts = 0
+            self.assistant_photo_bytes: list[str] = []
             self.meal_create_count = 0
             self.meal_update_count = 0
             self.meal_delete_count = 0
@@ -913,7 +916,7 @@ class Handler(BaseHTTPRequestHandler):
     def _query(self) -> dict[str, list[str]]:
         return parse_qs(urlparse(self.path).query)
 
-    def _multipart_conversation(self) -> dict | None:
+    def _multipart_conversation(self) -> tuple[dict, list[dict]] | None:
         content_type = self.headers.get("Content-Type", "")
         if not content_type.lower().startswith("multipart/form-data"):
             return None
@@ -925,15 +928,48 @@ class Handler(BaseHTTPRequestHandler):
         if not boundary:
             return None
         raw = self._body()
+        conversation: dict | None = None
+        photos: list[dict] = []
         for part in raw.split(("--" + boundary).encode("utf-8")):
-            headers, _, data = part.partition(b"\r\n\r\n")
-            if b'name="conversation"' not in headers:
+            if part.startswith(b"--"):
+                break
+            if part.startswith(b"\r\n"):
+                part = part[2:]
+            headers, separator, data = part.partition(b"\r\n\r\n")
+            if not separator:
                 continue
-            try:
-                return json.loads(data.strip().decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                return None
-        return None
+            if data.endswith(b"\r\n"):
+                data = data[:-2]
+            header_lines = headers.split(b"\r\n")
+            if b'name="conversation"' in headers:
+                try:
+                    conversation = json.loads(data.strip().decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    return None
+                continue
+            if b'name="photos"' not in headers:
+                continue
+            disposition = ""
+            content_type_value: str | None = None
+            for line in header_lines:
+                name, sep, value = line.decode("utf-8", errors="replace").partition(":")
+                if not sep:
+                    continue
+                header_name = name.strip().lower()
+                if header_name == "content-disposition":
+                    disposition = value.strip()
+                elif header_name == "content-type":
+                    content_type_value = value.strip()
+            photos.append(
+                {
+                    "filename": "filename=" in disposition.lower(),
+                    "content_type": content_type_value,
+                    "data": data,
+                }
+            )
+        if conversation is None:
+            return None
+        return conversation, photos
 
     def do_GET(self) -> None:  # noqa: N802
         if self._reject_legacy_account_header():
@@ -989,8 +1025,11 @@ class Handler(BaseHTTPRequestHandler):
                     "custom_food_delete_attempts": self.state.custom_food_delete_attempts,
                     "last_custom_food_create": copy.deepcopy(self.state.last_custom_food_create),
                     "assistant_enabled": self.state.assistant_enabled,
+                    "assistant_supports_images": self.state.assistant_supports_images,
                     "assistant_draft_request_count": self.state.assistant_draft_request_count,
                     "assistant_last_purpose": self.state.assistant_last_purpose,
+                    "assistant_photo_parts": self.state.assistant_photo_parts,
+                    "assistant_photo_bytes": list(self.state.assistant_photo_bytes),
                     "meal_count": len(self.state.meals),
                     "meals": self.state.meals,
                     "meal_create_count": self.state.meal_create_count,
@@ -1178,7 +1217,7 @@ class Handler(BaseHTTPRequestHandler):
                 200,
                 {
                     "enabled": self.state.assistant_enabled,
-                    "supports_images": False,
+                    "supports_images": self.state.assistant_supports_images,
                 },
             )
             return
@@ -1525,10 +1564,11 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/ai/custom-food/draft":
-            conversation = self._multipart_conversation()
-            if conversation is None:
+            parsed = self._multipart_conversation()
+            if parsed is None:
                 self._error(400, "invalid_multipart", "Missing conversation multipart field.")
                 return
+            conversation, photos = parsed
             purpose = str(conversation.get("purpose") or "")
             if purpose not in {"custom_food", "ad_hoc_log"}:
                 self._error(400, "invalid_purpose", "Unsupported assistant purpose.")
@@ -1536,9 +1576,57 @@ class Handler(BaseHTTPRequestHandler):
             if not self.state.assistant_enabled:
                 self._error(503, "assistant_disabled", "The assistant is disabled.")
                 return
+            if photos:
+                if not self.state.assistant_supports_images:
+                    self._error(
+                        400,
+                        "photos_not_supported",
+                        "this assistant does not support photos",
+                    )
+                    return
+                accepted_photos = 0
+                for photo in photos:
+                    if not photo["filename"]:
+                        self._error(
+                            400,
+                            "photo_file_required",
+                            "each photo must be uploaded as a file",
+                        )
+                        return
+                    if accepted_photos >= 4:
+                        self._error(
+                            400,
+                            "too_many_photos",
+                            "only four photos can be attached",
+                        )
+                        return
+                    content_type = photo["content_type"]
+                    if content_type is None:
+                        self._error(
+                            400,
+                            "photo_type_required",
+                            "each photo must include a file type",
+                        )
+                        return
+                    if not photo["data"]:
+                        self._error(400, "photo_empty", "photos cannot be empty")
+                        return
+                    mime_type = content_type.split(";", 1)[0].strip().lower()
+                    if mime_type not in {"image/jpeg", "image/png", "image/webp"}:
+                        self._error(
+                            400,
+                            "photo_unsupported_type",
+                            "photos must be JPEG, PNG, or WebP",
+                        )
+                        return
+                    accepted_photos += 1
             with self.state.lock:
                 self.state.assistant_draft_request_count += 1
                 self.state.assistant_last_purpose = purpose
+                self.state.assistant_photo_parts = len(photos)
+                self.state.assistant_photo_bytes = [
+                    photo["data"].hex() for photo in photos
+                ]
             draft = {
                 "name": "Native QA AI Oats",
                 "brand": "Native QA",

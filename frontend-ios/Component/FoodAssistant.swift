@@ -1,6 +1,8 @@
 import ComposableArchitecture
 import Foundation
+import PhotosUI
 import SwiftUI
+import UIKit
 
 @Reducer
 public struct FoodAssistant {
@@ -48,6 +50,9 @@ public struct FoodAssistant {
         public var composerError: String?
         public var startOverConfirmation: StartOverConfirmation?
         public var nextMessageID: Int
+        public var photos: [AssistantPhoto] = []
+        public var photoError: String?
+        public var photoProcessingID: UUID?
 
         public init(
             purpose: AssistantDraftPurpose,
@@ -60,6 +65,9 @@ public struct FoodAssistant {
             composerError: String? = nil,
             startOverConfirmation: StartOverConfirmation? = nil,
             nextMessageID: Int = 0,
+            photos: [AssistantPhoto] = [],
+            photoError: String? = nil,
+            photoProcessingID: UUID? = nil,
         ) {
             self.purpose = purpose
             self.sessionGeneration = sessionGeneration
@@ -71,6 +79,9 @@ public struct FoodAssistant {
             self.composerError = composerError
             self.startOverConfirmation = startOverConfirmation
             self.nextMessageID = nextMessageID
+            self.photos = photos
+            self.photoError = photoError
+            self.photoProcessingID = photoProcessingID
         }
 
         public var isSending: Bool {
@@ -87,6 +98,21 @@ public struct FoodAssistant {
             } else {
                 false
             }
+        }
+
+        public var supportsImages: Bool {
+            if case let .enabled(enabledStatus) = status {
+                enabledStatus.supportsImages
+            } else {
+                false
+            }
+        }
+
+        public var canAddPhotos: Bool {
+            supportsImages
+                && !isSending
+                && photoProcessingID == nil
+                && photos.count < AssistantPhotoLimits.maxCount
         }
 
         public var reviewedDraft: AssistantReviewedDraft? {
@@ -112,11 +138,12 @@ public struct FoodAssistant {
         public var canSend: Bool {
             isEnabled
                 && !isSending
+                && photoProcessingID == nil
                 && !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
 
         public var canStartOver: Bool {
-            !messages.isEmpty || reviewedDraft != nil || !composerText.isEmpty
+            !messages.isEmpty || reviewedDraft != nil || !composerText.isEmpty || !photos.isEmpty
         }
 
         public var canRetryRequest: Bool {
@@ -124,7 +151,7 @@ public struct FoodAssistant {
             switch error {
             case .rateLimited, .providerUnavailable, .networkUnavailable, .timedOut, .server:
                 return true
-            case .disabled, .invalidInput, .sessionExpired, .invalidResponse, .cancelled:
+            case .photosRejected, .disabled, .invalidInput, .sessionExpired, .invalidResponse, .cancelled:
                 return false
             }
         }
@@ -134,6 +161,10 @@ public struct FoodAssistant {
         case loadStatus
         case retryStatus
         case composerChanged(String)
+        case photoDataSelected([Data])
+        case photoPickerItemsSelected([PhotosPickerItem])
+        case photosProcessed(UUID, AssistantPhotoProcessingOutcome)
+        case photoRemoved(UUID)
         case send
         case cancelRequest
         case retryRequest
@@ -163,6 +194,7 @@ public struct FoodAssistant {
         public var requestDraft: @Sendable (
             _ purpose: AssistantDraftPurpose,
             _ conversation: AssistantConversation,
+            _ photos: [AssistantPhoto],
         ) async throws -> AssistantDraftTurn
 
         public init(
@@ -170,6 +202,7 @@ public struct FoodAssistant {
             requestDraft: @escaping @Sendable (
                 _ purpose: AssistantDraftPurpose,
                 _ conversation: AssistantConversation,
+                _ photos: [AssistantPhoto],
             ) async throws -> AssistantDraftTurn,
         ) {
             self.status = status
@@ -179,14 +212,19 @@ public struct FoodAssistant {
         public static func live(service: any AssistantServicing) -> Self {
             Self(
                 status: { try await service.assistantStatus() },
-                requestDraft: { purpose, conversation in
-                    try await service.requestDraft(purpose: purpose, conversation: conversation)
+                requestDraft: { purpose, conversation, photos in
+                    try await service.requestDraft(
+                        purpose: purpose,
+                        conversation: conversation,
+                        photos: photos,
+                    )
                 },
             )
         }
     }
 
     @Dependency(\.assistantClient) private var assistantClient
+    @Dependency(\.assistantPhotoProcessor) private var assistantPhotoProcessor
     @Dependency(\.uuid) private var uuid
 
     public init() {}
@@ -227,6 +265,90 @@ public struct FoodAssistant {
         case let .composerChanged(value):
             state.composerText = value
             state.composerError = nil
+            return .none
+
+        case let .photoDataSelected(input):
+            guard state.canAddPhotos, !input.isEmpty else { return .none }
+            if state.photos.count + input.count > AssistantPhotoLimits.maxCount {
+                state.photoError = AssistantPhotoError.tooMany.message
+                return .none
+            }
+            let processingID = uuid()
+            state.photoProcessingID = processingID
+            state.photoError = nil
+            return .run { send in
+                let outcome: AssistantPhotoProcessingOutcome
+                do {
+                    let photos = try await assistantPhotoProcessor.process(input)
+                    outcome = .success(photos)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    outcome = .failure(error as? AssistantPhotoError ?? .unreadable)
+                }
+                await send(.photosProcessed(processingID, outcome))
+            }
+            .cancellable(id: CancelID.photos, cancelInFlight: true)
+
+        case let .photoPickerItemsSelected(items):
+            guard state.canAddPhotos, !items.isEmpty else { return .none }
+            if state.photos.count + items.count > AssistantPhotoLimits.maxCount {
+                state.photoError = AssistantPhotoError.tooMany.message
+                return .none
+            }
+            let processingID = uuid()
+            state.photoProcessingID = processingID
+            state.photoError = nil
+            return .run { send in
+                let outcome: AssistantPhotoProcessingOutcome
+                do {
+                    var loaded: [Data] = []
+                    var hadLoadFailure = false
+                    for item in items {
+                        try Task.checkCancellation()
+                        do {
+                            try await loaded.append(
+                                assistantPhotoProcessor.loadPickerItem(item),
+                            )
+                        } catch is CancellationError {
+                            throw CancellationError()
+                        } catch {
+                            hadLoadFailure = true
+                        }
+                    }
+                    try Task.checkCancellation()
+                    if loaded.isEmpty {
+                        outcome = .failure(.unreadable)
+                    } else {
+                        let photos = try await assistantPhotoProcessor.process(loaded)
+                        outcome = hadLoadFailure ? .partial(photos) : .success(photos)
+                    }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    outcome = .failure(error as? AssistantPhotoError ?? .unreadable)
+                }
+                await send(.photosProcessed(processingID, outcome))
+            }
+            .cancellable(id: CancelID.photos, cancelInFlight: true)
+
+        case let .photosProcessed(id, outcome):
+            guard id == state.photoProcessingID else { return .none }
+            state.photoProcessingID = nil
+            switch outcome {
+            case let .success(newPhotos):
+                Self.applyProcessedPhotos(newPhotos, partial: false, state: &state)
+            case let .partial(newPhotos):
+                Self.applyProcessedPhotos(newPhotos, partial: true, state: &state)
+            case let .failure(error):
+                state.photoError = error.message
+            }
+            return .none
+
+        case let .photoRemoved(id):
+            guard !state.isSending else { return .none }
+            state.photos.removeAll { $0.id == id }
+            state.photoError = nil
             return .none
 
         case .send:
@@ -282,6 +404,7 @@ public struct FoodAssistant {
 
             let requestID = uuid()
             let purpose = state.purpose
+            let photos = state.photos
             state.request = .sending(
                 requestID: requestID,
                 conversation: conversation,
@@ -294,6 +417,7 @@ public struct FoodAssistant {
                     let turn = try await assistantClient.requestDraft(
                         purpose,
                         conversation,
+                        photos,
                     )
                     await send(.requestCompleted(requestID, .success(turn)))
                 } catch {
@@ -332,6 +456,7 @@ public struct FoodAssistant {
             }
             let requestID = uuid()
             let purpose = state.purpose
+            let photos = state.photos
             state.request = .sending(
                 requestID: requestID,
                 conversation: conversation,
@@ -343,6 +468,7 @@ public struct FoodAssistant {
                     let turn = try await assistantClient.requestDraft(
                         purpose,
                         conversation,
+                        photos,
                     )
                     await send(.requestCompleted(requestID, .success(turn)))
                 } catch {
@@ -505,8 +631,15 @@ public struct FoodAssistant {
             state.composerError = nil
             state.draft = .none
             state.nextMessageID = 0
+            state.photos = []
+            state.photoError = nil
+            state.photoProcessingID = nil
 
-            return cancelRequest ? .cancel(id: CancelID.request) : .none
+            let cancel = Effect<Action>.merge(
+                .cancel(id: CancelID.request),
+                .cancel(id: CancelID.photos),
+            )
+            return cancelRequest ? cancel : .cancel(id: CancelID.photos)
 
         case .resetForSessionChange:
             state.startOverConfirmation = nil
@@ -537,18 +670,44 @@ public struct FoodAssistant {
             state.composerText = ""
             state.composerError = nil
             state.nextMessageID = 0
+            state.photos = []
+            state.photoError = nil
+            state.photoProcessingID = nil
 
             if cancelStatus {
                 return .merge(
                     .cancel(id: CancelID.request),
+                    .cancel(id: CancelID.photos),
                     .cancel(id: CancelID.status),
                 )
             }
-            return .cancel(id: CancelID.request)
+            return .merge(
+                .cancel(id: CancelID.request),
+                .cancel(id: CancelID.photos),
+            )
 
         case .delegate:
             return .none
         }
+    }
+
+    private static func applyProcessedPhotos(
+        _ newPhotos: [AssistantPhoto],
+        partial: Bool,
+        state: inout State,
+    ) {
+        if state.photos.count + newPhotos.count > AssistantPhotoLimits.maxCount {
+            state.photoError = AssistantPhotoError.tooMany.message
+            return
+        }
+        let existingBytes = state.photos.reduce(0) { $0 + $1.byteCount }
+        let newBytes = newPhotos.reduce(0) { $0 + $1.byteCount }
+        if existingBytes + newBytes > AssistantPhotoLimits.maxTotalBytes {
+            state.photoError = AssistantPhotoError.totalTooLarge.message
+            return
+        }
+        state.photos.append(contentsOf: newPhotos)
+        state.photoError = partial ? AssistantPhotoError.unreadable.message : nil
     }
 
     private static func handleTurn(
@@ -571,6 +730,8 @@ public struct FoodAssistant {
                 )
                 appendAssistant(assistantMessage, state: &state)
                 state.draft = .ready(reviewed, accepted: false)
+                state.photos = []
+                state.photoError = nil
             } catch let error as AssistantDraftValidationError {
                 state.request = .failed(.invalidInput(error.message))
             } catch {
@@ -630,31 +791,7 @@ public struct FoodAssistant {
             return serviceError
         }
         if let apiError = error as? CalCoAPIError {
-            switch apiError {
-            case .cancelled:
-                return .cancelled
-            case .unauthorized:
-                return .sessionExpired
-            case .timeout:
-                return .timedOut
-            case .network:
-                return .networkUnavailable
-            case let .rateLimited(seconds):
-                return .rateLimited(retryAfterSeconds: seconds)
-            case let .badStatus(statusCode, payload):
-                switch statusCode {
-                case 400, 413:
-                    return .invalidInput(payload.message)
-                case 502:
-                    return .providerUnavailable
-                case 503 where payload.code == "assistant_disabled":
-                    return .disabled
-                default:
-                    return .server(payload.message)
-                }
-            case .invalidURL, .invalidResponse, .decoding, .encoding:
-                return .invalidResponse
-            }
+            return CalCoAssistantServiceAdapter.map(apiError)
         }
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
@@ -666,6 +803,7 @@ public struct FoodAssistant {
     private enum CancelID: Hashable {
         case status
         case request
+        case photos
     }
 }
 
@@ -679,11 +817,11 @@ public extension DependencyValues {
 private enum AssistantClientKey: DependencyKey {
     static let liveValue: FoodAssistant.Client = .init(
         status: { throw AssistantServiceError.disabled },
-        requestDraft: { _, _ in throw AssistantServiceError.disabled },
+        requestDraft: { _, _, _ in throw AssistantServiceError.disabled },
     )
     static let testValue: FoodAssistant.Client = .init(
         status: { throw AssistantServiceError.disabled },
-        requestDraft: { _, _ in throw AssistantServiceError.disabled },
+        requestDraft: { _, _, _ in throw AssistantServiceError.disabled },
     )
 }
 
@@ -696,6 +834,8 @@ public extension FoodAssistant {
         @SwiftUI.State private var isNearBottom = true
         @SwiftUI.State private var followsNextResponse = false
         @SwiftUI.State private var hasUnreadResponse = false
+        @SwiftUI.State private var selectedPhotoItems: [PhotosPickerItem] = []
+        @SwiftUI.State private var isCameraPresented = false
 
         public init(store: StoreOf<FoodAssistant>) {
             self.store = store
@@ -1069,6 +1209,9 @@ public extension FoodAssistant {
 
         private var composer: some View {
             VStack(alignment: .leading, spacing: 8) {
+                if store.supportsImages {
+                    photoSection
+                }
                 if let composerError = store.composerError {
                     Notice(
                         message: composerError,
@@ -1099,6 +1242,145 @@ public extension FoodAssistant {
             .padding()
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
+        }
+
+        private var photoSection: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(String(localized: "assistant.photos.optional"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("assistant.photos.optional")
+
+                if store.photos.count >= AssistantPhotoLimits.maxCount {
+                    Text(String(localized: "assistant.photos.max"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    photoActions
+                }
+
+                if store.photoProcessingID != nil {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(String(localized: "assistant.photos.processing"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("assistant.photos.processing")
+                }
+
+                if let photoError = store.photoError {
+                    Notice(
+                        message: photoError,
+                        tone: .error,
+                        font: .caption,
+                        messageIdentifier: "assistant.photos.error",
+                    )
+                }
+
+                if !store.photos.isEmpty {
+                    photoThumbnails
+                }
+            }
+            .fullScreenCover(isPresented: $isCameraPresented) {
+                CameraCapture(
+                    onCapture: { data in
+                        isCameraPresented = false
+                        store.send(.photoDataSelected([data]))
+                    },
+                    onCancel: { isCameraPresented = false },
+                )
+                .ignoresSafeArea()
+            }
+        }
+
+        private var photoActions: some View {
+            HStack(spacing: 8) {
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button {
+                        isCameraPresented = true
+                    } label: {
+                        Label(String(localized: "assistant.photos.take"), systemImage: "camera")
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!store.canAddPhotos)
+                    .accessibilityIdentifier("assistant.photos.take")
+                }
+
+                PhotosPicker(
+                    selection: $selectedPhotoItems,
+                    maxSelectionCount: AssistantPhotoLimits.maxCount - store.photos.count,
+                    selectionBehavior: .ordered,
+                    matching: .images,
+                ) {
+                    Text(
+                        store.photos.isEmpty
+                            ? String(localized: "assistant.photos.choose")
+                            : String(localized: "assistant.photos.chooseMore"),
+                    )
+                    .frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!store.canAddPhotos)
+                .accessibilityIdentifier("assistant.photos.choose")
+                .onChange(of: selectedPhotoItems) { _, items in
+                    guard !items.isEmpty else { return }
+                    selectedPhotoItems = []
+                    store.send(.photoPickerItemsSelected(items))
+                }
+            }
+        }
+
+        private var photoThumbnails: some View {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(Array(store.photos.enumerated()), id: \.element.id) { index, photo in
+                        photoThumbnail(photo, index: index)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+
+        private func photoThumbnail(_ photo: AssistantPhoto, index: Int) -> some View {
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if let image = UIImage(data: photo.thumbnail) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        Color.secondary.opacity(0.2)
+                    }
+                }
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(String(
+                    format: String(localized: "assistant.photos.item"),
+                    index + 1,
+                    store.photos.count,
+                ))
+                .accessibilityAddTraits(.isImage)
+
+                Button {
+                    store.send(.photoRemoved(photo.id))
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .black.opacity(0.7))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(store.isSending)
+                .accessibilityLabel(String(localized: "assistant.photos.remove"))
+                .accessibilityIdentifier("assistant.photos.remove.\(index)")
+            }
         }
 
         private func revealResponse(using proxy: ScrollViewProxy) {

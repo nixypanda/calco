@@ -1,4 +1,4 @@
-// The text-only client still uses multipart because the endpoint also serves the web photo flow.
+// The draft client uses multipart so text conversations and optional photos share the web endpoint.
 
 import Foundation
 
@@ -18,8 +18,13 @@ public extension CalCoAPIClient {
     func requestAssistantDraft(
         purpose: AssistantDraftPurpose,
         conversation: AssistantConversation,
+        photos: [AssistantPhoto],
     ) async throws -> AssistantDraftTurn {
-        let body = try AssistantMultipartBody(conversation: conversation, purpose: purpose)
+        let body = try AssistantMultipartBody(
+            conversation: conversation,
+            purpose: purpose,
+            photos: photos,
+        )
         var request = try makeRequest(
             method: .post,
             path: ["api", "ai", "custom-food", "draft"],
@@ -42,6 +47,7 @@ struct AssistantMultipartBody {
     init(
         conversation: AssistantConversation,
         purpose: AssistantDraftPurpose,
+        photos: [AssistantPhoto] = [],
         boundary: String = "calco-boundary-\(UUID().uuidString)",
     ) throws {
         self.boundary = boundary
@@ -66,6 +72,15 @@ struct AssistantMultipartBody {
         body.appendUTF8("Content-Type: application/json\r\n")
         body.appendUTF8("\r\n")
         body.append(json)
+        for (index, photo) in photos.enumerated() {
+            body.appendUTF8("\r\n--\(boundary)\r\n")
+            body.appendUTF8(
+                "Content-Disposition: form-data; name=\"photos\"; filename=\"photo-\(index + 1).jpg\"\r\n",
+            )
+            body.appendUTF8("Content-Type: image/jpeg\r\n")
+            body.appendUTF8("\r\n")
+            body.append(photo.jpegData)
+        }
         body.appendUTF8("\r\n--\(boundary)--\r\n")
         data = body
     }
