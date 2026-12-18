@@ -1,10 +1,6 @@
-#![cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
-
-//! Cheap tripwire for obvious `engine-sqlite` regressions (Postgres-only
-//! SQL tokens, raw chrono values bypassing `DbTimestamp`). This scan is
-//! intentionally heuristic and is NOT proof of portability: the real
-//! oracles are the full backend suite on SQLite (Phase 4) and snapshot
-//! equality on migrated data (Phase 6).
+//! Cheap tripwire for obvious SQLite regressions (Postgres-only SQL tokens,
+//! raw chrono values bypassing `DbTimestamp`). This scan is intentionally
+//! heuristic; the real oracle is the full backend test suite.
 //!
 //! Known limits: SQL assembled through `format!`/`concat!`, identifiers
 //! hidden behind aliases/constants, and cfg gates on non-item expressions
@@ -15,7 +11,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const PG_ONLY_TEST_FILES: &[&str] = &[
+const SCAN_EXCLUDED_TEST_FILES: &[&str] = &[
     "architecture_tests/sqlite_sql_scan/tests.rs",
     "catalog/infra/db/product/tests.rs",
     "db/sqlite_tests.rs",
@@ -447,8 +443,6 @@ fn eval_cfg(pred: &CfgPred) -> CfgValue {
     match pred {
         CfgPred::Atom(name, value) => match (name.as_str(), value.as_deref()) {
             ("test", None) => CfgValue::False,
-            ("feature", Some("engine-sqlite")) => CfgValue::True,
-            ("feature", Some("engine-postgres")) => CfgValue::False,
             _ => CfgValue::Unknown,
         },
         CfgPred::All(items) => {
@@ -489,8 +483,8 @@ fn eval_cfg(pred: &CfgPred) -> CfgValue {
     }
 }
 
-/// Whether this attribute definitely disables its item under
-/// `engine-sqlite` production (test code off, PG feature off). Only
+/// Whether this attribute definitely disables its item in production
+/// builds (test code off). Only
 /// definitely-false predicates skip; unknown/any(test, ...) items are
 /// scanned conservatively.
 fn cfg_skips_item(content: &str) -> bool {
@@ -545,7 +539,7 @@ fn attribute_end(chars: &[char], open_bracket: usize) -> Option<(String, usize)>
 /// spaces while keeping string literals and line numbers intact.
 /// Only item declarations are skipped; cfg on an expression or match
 /// arm leaves the following tokens visible to the scan.
-fn blank_non_sqlite_production_regions(src: &str) -> String {
+fn blank_non_production_regions(src: &str) -> String {
     let chars: Vec<char> = src.chars().collect();
     let mut out = chars.clone();
     let mut i = 0usize;
@@ -894,7 +888,7 @@ fn compact_code(line: &str) -> String {
 }
 
 fn sql_violations_in_source(relative: &str, text: &str) -> Vec<String> {
-    let stripped = blank_non_sqlite_production_regions(text);
+    let stripped = blank_non_production_regions(text);
     let mut lines_tokens: BTreeSet<(usize, String)> = BTreeSet::new();
     for (start_line, content) in extract_string_literals(&stripped) {
         for (offset, token) in sql_tokens_in_literal(&content) {
@@ -904,14 +898,12 @@ fn sql_violations_in_source(relative: &str, text: &str) -> Vec<String> {
     }
     lines_tokens
         .into_iter()
-        .map(|(line, token)| {
-            format!("src/{relative}:{line}: PG-only SQL token `{token}` under engine-sqlite")
-        })
+        .map(|(line, token)| format!("src/{relative}:{line}: Postgres-only SQL token `{token}`"))
         .collect()
 }
 
 fn datetime_violations_in_source(relative: &str, text: &str) -> Vec<String> {
-    let stripped = blank_non_sqlite_production_regions(text);
+    let stripped = blank_non_production_regions(text);
     let lines: Vec<&str> = stripped.lines().collect();
     let mut violations = Vec::new();
     let timestamp_fields = [
@@ -1001,7 +993,7 @@ fn sqlite_production_code_has_no_postgres_only_sql() {
     let mut violations = Vec::new();
     for path in files {
         let relative = relative_path(&src, &path);
-        if PG_ONLY_TEST_FILES.contains(&relative.as_str()) {
+        if SCAN_EXCLUDED_TEST_FILES.contains(&relative.as_str()) {
             continue;
         }
         let text = fs::read_to_string(&path).expect("read source file");
@@ -1010,8 +1002,7 @@ fn sqlite_production_code_has_no_postgres_only_sql() {
     violations.sort();
     assert!(
         violations.is_empty(),
-        "PG-only SQL found in production code (use portable SQL or gate \
-         with #[cfg(feature = \"engine-postgres\")]):\n{}",
+        "Postgres-only SQL found in production code (use SQLite SQL):\n{}",
         violations.join("\n")
     );
 }
@@ -1025,7 +1016,7 @@ fn sqlite_production_code_avoids_raw_datetime_bindings() {
     let mut violations = Vec::new();
     for path in files {
         let relative = relative_path(&src, &path);
-        if PG_ONLY_TEST_FILES.contains(&relative.as_str()) {
+        if SCAN_EXCLUDED_TEST_FILES.contains(&relative.as_str()) {
             continue;
         }
         let text = fs::read_to_string(&path).expect("read source file");
@@ -1034,7 +1025,7 @@ fn sqlite_production_code_avoids_raw_datetime_bindings() {
     violations.sort();
     assert!(
         violations.is_empty(),
-        "raw datetime/PG sea-query timestamp usage under engine-sqlite:\n{}",
+        "raw datetime binding in production code:\n{}",
         violations.join("\n")
     );
 }
@@ -1057,8 +1048,8 @@ fn fixture_match_arm_cfg_does_not_hide_following_ungated_arm() {
     let source = r##"
 fn probe(value: i64) {
     let _ = match value {
-#[cfg(feature = "engine-postgres")]
-1 => ("pg", value),
+#[cfg(test)]
+1 => ("test", value),
 _ => "SELECT NOW()",
     };
 }
@@ -1091,20 +1082,20 @@ fn fixture_expr_cust_argument_is_scanned() {
 }
 
 #[test]
-fn fixture_equivalent_pg_cfg_forms_are_skipped() {
+fn fixture_equivalent_test_cfg_forms_are_skipped() {
     let source = r##"
-#[cfg( all( feature = "engine-postgres" , unix ) )]
-fn pg_only() {
+#[cfg( all( test , unix ) )]
+fn test_only() {
     let _ = "SELECT NOW()";
 }
 
-#[cfg(feature="engine-postgres")]
-impl PgThing {
+#[cfg(test)]
+impl TestThing {
     fn value() -> Value { Value::ChronoDateTimeUtc(None) }
 }
 
-#[cfg(not(feature = "engine-sqlite"))]
-fn also_pg_only() {
+#[cfg(any(test))]
+fn also_test_only() {
     let _ = "SELECT date_trunc('day', created_at)";
 }
 "##;

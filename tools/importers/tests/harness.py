@@ -194,7 +194,7 @@ def _session_from_headers(headers: list[str]) -> str | None:
 
 
 class Backend:
-    """Builds once with the SQLite engine, then runs against a fresh database."""
+    """Builds the backend once, then runs against a fresh database."""
 
     def __init__(self, database_url: str) -> None:
         self.database_url = database_url
@@ -216,9 +216,6 @@ class Backend:
                 "--locked",
                 "--manifest-path",
                 str(REPO_ROOT / "backend" / "Cargo.toml"),
-                "--no-default-features",
-                "--features",
-                "engine-sqlite",
             ]
         )
         fd, log_name = tempfile.mkstemp(prefix="calco-e2e-backend-", suffix=".log")

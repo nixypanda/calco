@@ -3,7 +3,7 @@ use calco_backend::catalog::domain::{
     ExternalSource, Nutrient, NutrientCatalog, NutrientCode, Product, ProductId,
     ProductNutrientInput, ProductRepo, ProductSearchSpec, ProductServingInput, UnitCode,
 };
-use calco_backend::catalog::infra::PgProductRepo;
+use calco_backend::catalog::infra::SqliteProductRepo;
 use calco_backend::db::{DbPool, DbQueryBuilder, DbTimestamp};
 use calco_backend::shared::amount::Amount;
 use std::collections::HashSet;
@@ -165,18 +165,11 @@ fn category_strings(product: &Product) -> Vec<String> {
         .collect()
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_applies_each_authoritative_payload_and_accepts_missing_barcode(
     pool: DbPool,
 ) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
     let product = external_product(
         "authoritative-replacement",
         None,
@@ -240,16 +233,9 @@ async fn external_upsert_applies_each_authoritative_payload_and_accepts_missing_
     assert_eq!(remaining_children, (0, 0));
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_replaces_children_in_incoming_order(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
     let original = external_product(
         "authoritative-children",
         Some("123456"),
@@ -347,16 +333,9 @@ async fn external_upsert_replaces_children_in_incoming_order(pool: DbPool) {
     assert_eq!(remaining_children, (0, 0));
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_rolls_back_all_parent_writes_on_persistence_errors(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     let mut valid = external_product("rolled-back-first", None, "Valid", &[], &[]);
     let mut primary_key_collision =
@@ -409,19 +388,10 @@ async fn external_upsert_rolls_back_all_parent_writes_on_persistence_errors(pool
     assert_eq!(category_row_count, 0);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_serializes_with_competing_writer_and_allows_reads(pool: DbPool) {
-    // Postgres: the upsert takes SHARE ROW EXCLUSIVE on the products tables,
-    // which conflicts with the blocker's ROW EXCLUSIVE insert lock.
-    // SQLite: `begin_write` is BEGIN IMMEDIATE and takes the single-writer
-    // lock up front. Either way ordinary reads continue while the upsert waits.
+    // `begin_write` is BEGIN IMMEDIATE and takes the single-writer lock up
+    // front. Ordinary reads continue while the upsert waits.
     let mut blocker = calco_backend::db::begin_write(&pool).await.unwrap();
     let blocker_id = Uuid::new_v4();
     let now = DbTimestamp::now();
@@ -435,7 +405,7 @@ async fn external_upsert_serializes_with_competing_writer_and_allows_reads(pool:
     .await
     .expect("blocker writes products");
 
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
     let product = external_product(
         "blocked-by-competing-writer",
         None,
@@ -481,16 +451,9 @@ async fn external_upsert_serializes_with_competing_writer_and_allows_reads(pool:
     assert_eq!(stored_count, 1, "only the completed upsert row persists");
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn concurrent_same_payload_upserts_serialize_complete_aggregate(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
     let product = external_product(
         "concurrent-same-payload",
         None,
@@ -523,16 +486,9 @@ async fn concurrent_same_payload_upserts_serialize_complete_aggregate(pool: DbPo
     assert_eq!(product_count, 1);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn concurrent_overlapping_upserts_leave_one_complete_aggregate(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
     let original = external_product(
         "concurrent-overlap",
         None,
@@ -623,16 +579,9 @@ async fn concurrent_overlapping_upserts_leave_one_complete_aggregate(pool: DbPoo
     }
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_handles_more_than_one_chunk(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
     let source_ids: Vec<String> = (0..=1_000)
         .map(|index| format!("chunk-{index:04}"))
         .collect();
@@ -693,16 +642,9 @@ async fn external_upsert_handles_more_than_one_chunk(pool: DbPool) {
     assert_eq!(last_name, "Renamed last chunk product");
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn find_search_summaries_returns_requested_set_with_summary_children(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     assert!(
         repository
@@ -788,16 +730,9 @@ async fn find_search_summaries_returns_requested_set_with_summary_children(pool:
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_category_only_change_counts_updated_and_syncs_children(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     let initial = external_product_with_categories(
         "category-sync",
@@ -913,16 +848,9 @@ async fn external_upsert_category_only_change_counts_updated_and_syncs_children(
     assert_eq!(stored_updated_at(&pool, stored_id).await, cleared_stamp);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_scalar_and_category_change_counts_once(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     let initial = external_product_with_categories(
         "scalar-and-category",
@@ -960,16 +888,9 @@ async fn external_upsert_scalar_and_category_change_counts_once(pool: DbPool) {
     assert_eq!(stored_category_rows(&pool, stored_id).await, vec!["beta"]);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_soft_deleted_restore_counts_updated(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     let initial = external_product_with_categories(
         "restore-probe",
@@ -1046,16 +967,9 @@ async fn external_upsert_soft_deleted_restore_counts_updated(pool: DbPool) {
     assert_eq!(stored_category_rows(&pool, stored_id).await, vec!["beta"]);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_keys_categories_to_stored_id_not_incoming_uuid(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     let initial = external_product_with_categories(
         "stored-id-probe",
@@ -1105,16 +1019,9 @@ async fn external_upsert_keys_categories_to_stored_id_not_incoming_uuid(pool: Db
     assert_eq!(category_strings(&found), vec!["beta", "gamma"]);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_multi_chunk_category_only_changes_on_first_and_last(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
     let source_ids: Vec<String> = (0..=1_000)
         .map(|index| format!("chunk-cats-{index:04}"))
         .collect();
@@ -1210,16 +1117,9 @@ async fn external_upsert_multi_chunk_category_only_changes_on_first_and_last(poo
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn product_reads_attach_categories_sorted_by_id_barcode_and_summaries(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     let multi = external_product_with_categories(
         "read-multi",
@@ -1282,16 +1182,9 @@ async fn product_reads_attach_categories_sorted_by_id_barcode_and_summaries(pool
     assert!(empty_summary.categories.is_empty());
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn search_candidate_filters_normalize_and_dedupe_categories(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     let probe =
         external_product_with_categories("filter-probe", None, "Filter probe", &["test"], &[], &[]);
@@ -1372,16 +1265,9 @@ async fn search_candidate_filters_normalize_and_dedupe_categories(pool: DbPool) 
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn category_counts_count_shared_and_skip_deleted_and_blank_names(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     let first = external_product_with_categories(
         "count-first",
@@ -1453,16 +1339,9 @@ async fn category_counts_count_shared_and_skip_deleted_and_blank_names(pool: DbP
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn concurrent_overlapping_upserts_keep_categories_with_final_aggregate(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     let base =
         external_product_with_categories("concurrent-cats", None, "Base", &["base-cat"], &[], &[]);
@@ -1520,16 +1399,9 @@ async fn concurrent_overlapping_upserts_keep_categories_with_final_aggregate(poo
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_failure_in_later_chunk_rolls_back_earlier_category_writes(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     // Pre-existing product whose categories chunk 1 will try to change.
     let existing = external_product_with_categories(
@@ -1631,16 +1503,9 @@ async fn external_upsert_failure_in_later_chunk_rolls_back_earlier_category_writ
     assert_eq!(stray_categories, 0);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_clearing_over_500_category_pairs_in_batches(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     // Two products with 501 categories each: clearing them removes
     // 1,002 pairs, exercising multi-batch delete (and insert) paths.

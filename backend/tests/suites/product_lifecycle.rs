@@ -39,14 +39,7 @@ async fn create_custom_product(
     created["id"].as_str().expect("id missing").to_string()
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn product_lifecycle_create_read_update_search_delete(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -196,14 +189,7 @@ async fn product_lifecycle_create_read_update_search_delete(pool: DbPool) {
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn database_rejects_barcodes_on_custom_foods(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -240,14 +226,7 @@ async fn database_rejects_barcodes_on_custom_foods(pool: DbPool) {
     assert_eq!(surviving_barcode, None);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn product_endpoints_require_auth(pool: DbPool) {
     let router = app(pool).await;
 

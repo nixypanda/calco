@@ -173,11 +173,11 @@ fn meal_delete_statement(id: Uuid) -> DeleteStatement {
 }
 
 #[derive(Clone)]
-pub struct PgMealRepo {
+pub struct SqliteMealRepo {
     pool: DbPool,
 }
 
-impl PgMealRepo {
+impl SqliteMealRepo {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
@@ -233,7 +233,7 @@ fn meal_component_row_to_component(row: MealComponentRow) -> Result<MealComponen
 }
 
 #[async_trait]
-impl MealRepo for PgMealRepo {
+impl MealRepo for SqliteMealRepo {
     async fn create(&self, meal: &Meal) -> Result<(), JournalError> {
         let mut tx = crate::db::begin_write(&self.pool).await?;
 
@@ -429,14 +429,7 @@ mod tests {
         )
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn create_and_update_persist_supplied_timestamps_and_component_order(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "meal-sentinel").await;
         let first_product = seed_product(&pool, user_id, "First").await;
@@ -456,7 +449,7 @@ mod tests {
         .unwrap();
         meal.updated_at = updated_at;
 
-        let repository = PgMealRepo::new(pool.clone());
+        let repository = SqliteMealRepo::new(pool.clone());
         repository.create(&meal).await.unwrap();
 
         let found = repository.find_by_id(meal.id).await.unwrap().unwrap();

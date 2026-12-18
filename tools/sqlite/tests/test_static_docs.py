@@ -1,4 +1,4 @@
-"""Static documentation, flake, and toolchain tests for Phase 8."""
+"""Static documentation, flake, and SQLite toolchain tests."""
 
 from __future__ import annotations
 
@@ -125,116 +125,57 @@ class DocsStaticTests(unittest.TestCase):
         "docs/imports.md",
         "docs/scripts/check-skeleton-stability.mjs",
     )
+    # Recipes, flags and phrases removed with the PostgreSQL engine.
+    REMOVED_TOKENS = (
+        *(_forbidden(name) for name in ("up", "wait", "down")),
+        "import-dev-db",
+        "test-backend-pg",
+        "test-backend-sqlite",
+        "check-backend-sqlite-sql",
+        "check-engine-test-parity",
+        "check-schema-parity",
+        "test-importers-oracle",
+        "validation-build",
+        "sqlite-migrate",
+        "engine-postgres",
+        "engine-sqlite",
+        "until cleanup",
+        "postgres://",
+    )
 
-    def test_agent_rules_and_required_doc_text(self) -> None:
-        backend_agents = (
-            support.REPO_ROOT / "backend" / "AGENTS.md"
-        ).read_text(encoding="utf-8")
-        for required in (
-            "ids are 16-byte BLOBs. Never compare them to text; use `X'…'` literals or `just db-id`. An empty result for a pasted id is a query bug until proven otherwise.",
-            "datetime(x/1e6,'unixepoch','subsec')",
-            "unixepoch('2026-12-01','subsec')*1000000",
-            "Never compare timestamp columns to date strings.",
-            "single writer: never hold a write transaction across an `await` on network I/O.",
-            "just test-backend-pg",
-            "just test-backend-sqlite",
-            "just test-backend",
-        ):
-            self.assertIn(required, backend_agents)
+    def test_required_sqlite_doc_text(self) -> None:
+        required = {
+            "AGENTS.md": (
+                "DATABASE_URL=sqlite://data/calco.db?mode=rwc",
+                "just migrate-backend",
+            ),
+            "docs/local-development.md": (
+                "DATABASE_URL=sqlite://data/calco.db?mode=rwc",
+                "just db-shell",
+                "just migrate-backend",
+            ),
+        }
+        for relative, needles in required.items():
+            text = (support.REPO_ROOT / relative).read_text(encoding="utf-8")
+            for needle in needles:
+                self.assertIn(needle, text, f"{relative} is missing {needle!r}")
 
-        local_dev = (
-            support.REPO_ROOT / "docs" / "local-development.md"
-        ).read_text(encoding="utf-8")
-        for required in (
-            "DATABASE_URL=sqlite://data/calco.db?mode=rwc",
-            "just db-shell",
-            "just db-reset",
-            "just import-dev-db",
-            "backend/migrations/sqlite",
-            "just migrate-backend",
-            "just dev",
-            "until cleanup",
-        ):
-            self.assertIn(required, local_dev)
-        self.assertNotIn("DATABASE_URL=postgres://", local_dev)
-
-        testing = (
-            support.REPO_ROOT / "docs" / "testing.md"
-        ).read_text(encoding="utf-8")
-        for required in (
-            "just test-backend-sqlite",
-            "just test-backend-pg",
-            "just test-backend",
-            "docker compose up -d",
-            "until cleanup",
-            "stopped",
-            "DATABASE_URL` unset",
-        ):
-            self.assertIn(required, testing)
-        self.assertNotIn("DATABASE_URL=postgres://calco:calco@localhost:5432/calco just migrate-backend", testing)
-
-        backend_doc = (
-            support.REPO_ROOT / "docs" / "backend.md"
-        ).read_text(encoding="utf-8")
-        for required in (
-            "DATABASE_URL=sqlite://data/calco.db?mode=rwc just migrate-backend",
-            "backend/migrations/sqlite",
-            "engine-postgres",
-            "engine-sqlite",
-            "just db-id",
-            "datetime(x/1e6,'unixepoch','subsec')",
-            "single-writer/no-network-await",
-        ):
-            self.assertIn(required, backend_doc)
-
-        imports_doc = (
-            support.REPO_ROOT / "docs" / "imports.md"
-        ).read_text(encoding="utf-8")
-        for required in (
-            "test-importers-e2e",
-            "reachable PostgreSQL",
-            "docker compose up -d",
-            "until cleanup",
-        ):
-            self.assertIn(required, imports_doc)
-
-        root_agents = (support.REPO_ROOT / "AGENTS.md").read_text(
-            encoding="utf-8"
-        )
-        for required in (
-            "DATABASE_URL=sqlite://data/calco.db?mode=rwc",
-            "just dev",
-            "just migrate-backend",
-            "just test-backend-sqlite",
-            "until cleanup",
-        ):
-            self.assertIn(required, root_agents)
-
-    def test_active_docs_and_scripts_have_no_removed_recipe_references(self) -> None:
-        forbidden_tokens = [_forbidden(name) for name in ("up", "wait", "down")]
+    def test_active_docs_and_scripts_have_no_removed_references(self) -> None:
         for relative in self.ACTIVE_DOCS:
             text = (support.REPO_ROOT / relative).read_text(encoding="utf-8")
-            for token in forbidden_tokens:
+            for token in self.REMOVED_TOKENS:
                 self.assertNotIn(
                     token, text, f"{relative} still references {token}"
                 )
         flake = (support.REPO_ROOT / "flake.nix").read_text(encoding="utf-8")
-        hook_start = flake.index("shellHook")
-        shell_hook = flake[hook_start:]
-        for token in forbidden_tokens:
-            self.assertNotIn(token, shell_hook)
+        shell_hook = flake[flake.index("shellHook") :]
         justfile = (support.REPO_ROOT / "justfile").read_text(encoding="utf-8")
-        for token in forbidden_tokens:
+        for token in self.REMOVED_TOKENS:
+            self.assertNotIn(token, shell_hook)
             self.assertNotIn(token, justfile)
-        # just dev must not claim to require Docker/Postgres in active docs.
-        local_dev = (
-            support.REPO_ROOT / "docs" / "local-development.md"
-        ).read_text(encoding="utf-8")
-        self.assertIn("No Docker or database service is needed", local_dev)
         skeleton_script = (
             support.REPO_ROOT / "docs" / "scripts" / "check-skeleton-stability.mjs"
         ).read_text(encoding="utf-8")
-        self.assertNotIn("PostgreSQL and the backend running", skeleton_script)
         self.assertNotIn("PostgreSQL", skeleton_script)
 
 

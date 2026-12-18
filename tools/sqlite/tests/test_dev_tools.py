@@ -1,8 +1,7 @@
-"""Tests for Phase 8 dev DB lifecycle recipes and literal helpers."""
+"""Tests for dev DB lifecycle recipes and literal helpers."""
 
 from __future__ import annotations
 
-import os
 import sqlite3
 import tempfile
 import unittest
@@ -51,61 +50,6 @@ class DevDbTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertTrue((wt / "data" / "calco.db").is_file())
             self.assertFalse((wt / "backend" / "data" / "calco.db").exists())
-
-    def test_non_sqlite_database_url_refused(self) -> None:
-        with support.fresh_worktree() as wt, tempfile.TemporaryDirectory(
-            prefix="calco-dev-guard-"
-        ) as tmp:
-            base = Path(tmp)
-            stub_dir = base / "bin"
-            stub_dir.mkdir()
-            marker = base / "invoked"
-            for name in ("sqlx", "cargo"):
-                stub = stub_dir / name
-                stub.write_text(
-                    '#!/bin/sh\ntouch "$MARKER"\nexit 0\n', encoding="utf-8"
-                )
-                stub.chmod(0o755)
-            env = support.clean_env(
-                {
-                    "DATABASE_URL": (
-                        "postgres://calco:calco@127.0.0.1:1/calco"
-                    ),
-                    "PATH": f"{stub_dir}:{os.environ['PATH']}",
-                    "MARKER": str(marker),
-                }
-            )
-            migrate = support.run_just("migrate-backend", cwd=wt, env=env)
-            self.assertNotEqual(migrate.returncode, 0)
-            self.assertIn("sqlite:", migrate.stderr)
-            self.assertFalse(marker.exists(), "sqlx was invoked")
-            self.assertFalse((wt / "data" / "calco.db").exists())
-
-            data_dir = wt / "data"
-            data_dir.mkdir(parents=True, exist_ok=True)
-            sentinel = data_dir / "calco.db"
-            sentinel.write_bytes(b"keep")
-            reset = support.run_just("db-reset", cwd=wt, env=env)
-            self.assertNotEqual(reset.returncode, 0)
-            self.assertIn("sqlite:", reset.stderr)
-            self.assertFalse(marker.exists(), "sqlx was invoked by db-reset")
-            self.assertEqual(sentinel.read_bytes(), b"keep")
-
-            dev_backend = support.run_just("dev-backend", cwd=wt, env=env)
-            self.assertNotEqual(dev_backend.returncode, 0)
-            self.assertIn("sqlite:", dev_backend.stderr)
-            self.assertFalse(marker.exists(), "cargo was invoked")
-
-            ok_db = base / "ok.db"
-            env_ok = support.clean_env(
-                {"DATABASE_URL": f"sqlite://{ok_db}?mode=rwc"}
-            )
-            ok = support.run_just("migrate-backend", cwd=wt, env=env_ok)
-            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
-            self.assertEqual(
-                support.sqlite_scalar(ok_db, "SELECT count(*) FROM units"), 12
-            )
-            self.assertEqual(sentinel.read_bytes(), b"keep")
 
     def test_stale_dotenv_does_not_redirect_dev(self) -> None:
         with support.fresh_worktree() as wt:
@@ -454,6 +398,24 @@ class DbHelperTests(unittest.TestCase):
                 self.assertNotEqual(proc.stderr.strip(), "", args)
 
 
+REMOVED_RECIPES = (
+    "import-dev-db",
+    "check-schema-parity",
+    "validation-build",
+    "validation-load",
+    "validation-snapshot",
+    "validation-check",
+    "phase6-check",
+    "sqlite-migrate",
+    "validation-migrate",
+    "test-importers-oracle",
+    "check-engine-test-parity",
+    "test-backend-pg",
+    "test-backend-sqlite",
+    "check-backend-sqlite-sql",
+)
+
+
 class StaticContractTests(unittest.TestCase):
     def test_recipe_static_contract(self) -> None:
         dev_up = _dialect_forbidden("db-", "up")
@@ -464,153 +426,45 @@ class StaticContractTests(unittest.TestCase):
         for forbidden in (dev_up, dev_wait, dev_down, "docker compose"):
             self.assertNotIn(forbidden, shown_dev.stdout)
         shown_backend = support.run(["just", "--show", "dev-backend"])
-        self.assertIn(
-            "--no-default-features --features engine-sqlite",
-            shown_backend.stdout,
-        )
+        self.assertEqual(shown_backend.returncode, 0, shown_backend.stderr)
         self.assertIn(
             "sqlite://data/calco.db?mode=rwc", shown_backend.stdout
         )
+        self.assertNotIn("--no-default-features", shown_backend.stdout)
+        self.assertNotIn("engine-", shown_backend.stdout)
         listed = support.run(["just", "--list"])
         for removed in (dev_up, dev_wait, dev_down):
             self.assertNotRegex(
                 listed.stdout, rf"(?m)^\s*{removed}\b"
             )
 
-    def test_preserved_recipes_and_default_engine(self) -> None:
+    def test_sqlite_only_recipes_and_build(self) -> None:
         justfile = (support.REPO_ROOT / "justfile").read_text(encoding="utf-8")
         cargo_toml = (
             support.REPO_ROOT / "backend" / "Cargo.toml"
         ).read_text(encoding="utf-8")
-        self.assertIn('default = ["engine-postgres"]', cargo_toml)
-        preserved = [
-            "test-backend-pg",
-            "test-backend-sqlite",
+        for feature in ("engine-postgres", "engine-sqlite"):
+            self.assertNotIn(feature, cargo_toml)
+            self.assertNotIn(feature, justfile)
+        self.assertNotIn("--no-default-features", justfile)
+        listed = support.run(["just", "--list"])
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        recipes = {
+            line.split()[0]
+            for line in listed.stdout.splitlines()[1:]
+            if line.strip()
+        }
+        for kept in (
+            "migrate-backend",
             "test-backend",
-            "check-engine-test-parity",
-            "check-schema-parity",
-            "validation-build",
-            "validation-load",
-            "validation-snapshot",
-            "validation-check",
-            "validation-migrate",
-            "phase6-check",
-            "sqlite-migrate",
             "test-importers-e2e",
-        ]
-        listed = support.run(["just", "--list"]).stdout
-        for recipe in preserved:
-            self.assertIn(recipe, listed)
-        self.assertIn(
-            "cargo test --manifest-path backend/Cargo.toml --locked\n",
-            justfile,
-        )
-        self.assertIn(
-            "cargo test --manifest-path backend/Cargo.toml --locked "
-            "--no-default-features --features engine-sqlite",
-            justfile,
-        )
-        self.assertRegex(
-            justfile,
-            r"(?m)^test-backend:\n\s+just test-backend-pg\n\s+just test-backend-sqlite$",
-        )
-        self.assertIn(
-            "python3 backend/scripts/check_engine_test_parity.py", justfile
-        )
-        for value in (
-            "calco_validation",
-            "migrations/sqlite",
-            "data/validation",
-            "3101",
+            "db-shell",
+            "db-id",
+            "db-ts",
         ):
-            self.assertIn(value, justfile)
-        # Only the validation database URL may appear in recipe bodies.
-        self.assertNotIn("postgres://calco:calco@localhost:5432/calco\"", justfile)
-        self.assertTrue((support.REPO_ROOT / "docker-compose.yml").is_file())
-        # Parallel Phase 9 may change packaging; the default build recipe stays
-        # the default-feature build.
-        build_line = next(
-            line
-            for line in justfile.splitlines()
-            if "cargo build --manifest-path backend/Cargo.toml" in line
-        )
-        self.assertNotIn("--no-default-features", build_line)
-
-    def test_preserved_recipe_bodies_match_head(self) -> None:
-        def parse_recipes(text: str) -> dict[str, str]:
-            recipes: dict[str, str] = {}
-            lines = text.splitlines()
-            index = 0
-            while index < len(lines):
-                line = lines[index]
-                if (
-                    not line.startswith((" ", "\t", "#", "["))
-                    and ":" in line
-                    and not line.startswith("set ")
-                ):
-                    name = line.split(":", 1)[0].split()[0]
-                    body: list[str] = []
-                    cursor = index + 1
-                    while cursor < len(lines) and lines[cursor].startswith(
-                        (" ", "\t")
-                    ):
-                        body.append(lines[cursor])
-                        cursor += 1
-                    recipes[name] = "\n".join(body)
-                    index = cursor
-                else:
-                    index += 1
-            return recipes
-
-        head = support.run(
-            ["git", "show", "HEAD:justfile"], cwd=support.REPO_ROOT
-        )
-        self.assertEqual(head.returncode, 0, head.stderr)
-        head_recipes = parse_recipes(head.stdout)
-        current = (support.REPO_ROOT / "justfile").read_text(encoding="utf-8")
-        current_recipes = parse_recipes(current)
-        preserved = (
-            "test-backend-pg",
-            "test-backend-sqlite",
-            "test-backend",
-            "check-engine-test-parity",
-            "check-schema-parity",
-            "validation-build",
-            "validation-load",
-            "validation-snapshot",
-            "validation-check",
-            "validation-migrate",
-            "phase6-check",
-            "sqlite-migrate",
-            "test-importers-e2e",
-        )
-        for name in preserved:
-            self.assertIn(name, head_recipes)
-            self.assertIn(name, current_recipes)
-            self.assertEqual(
-                current_recipes[name],
-                head_recipes[name],
-                f"preserved recipe body changed: {name}",
-            )
-
-    def test_preserved_recipe_dry_runs(self) -> None:
-        commands = [
-            ["just", "--dry-run", "validation-build"],
-            ["just", "--dry-run", "validation-load"],
-            ["just", "--dry-run", "validation-snapshot"],
-            ["just", "--dry-run", "validation-check"],
-            ["just", "--dry-run", "validation-migrate"],
-            ["just", "--dry-run", "phase6-check"],
-            ["just", "--dry-run", "check-schema-parity"],
-            ["just", "--dry-run", "sqlite-migrate", "calco_validation", "/tmp/dummy.db"],
-        ]
-        for command in commands:
-            proc = support.run(command)
-            self.assertEqual(
-                proc.returncode,
-                0,
-                f"{command}: {proc.stdout}{proc.stderr}",
-            )
+            self.assertIn(kept, recipes)
+        for removed in REMOVED_RECIPES:
+            self.assertNotIn(removed, recipes)
 
 
 if __name__ == "__main__":

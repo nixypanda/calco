@@ -157,14 +157,7 @@ fn assert_ids_unordered(mut actual: Vec<String>, mut expected: Vec<String>) {
     assert_eq!(actual, expected);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn catalog_search_hydrates_brand_barcode_source_and_categories(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -207,14 +200,7 @@ async fn catalog_search_hydrates_brand_barcode_source_and_categories(pool: DbPoo
     assert_eq!(custom_item["categories"], json!(["hydration custom"]));
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn catalog_search_applies_include_and_exclude_category_filters(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -290,14 +276,7 @@ async fn catalog_search_applies_include_and_exclude_category_filters(pool: DbPoo
     assert_eq!(history_breakfast_without_grain, vec![yogurt]);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn catalog_search_dedupes_include_categories_and_handles_unknown_and_blank(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -374,14 +353,7 @@ async fn catalog_search_dedupes_include_categories_and_handles_unknown_and_blank
     assert_ids_unordered(history, vec![oats, yogurt]);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn category_counts_count_products_sharing_a_category(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -412,14 +384,7 @@ async fn category_counts_count_products_sharing_a_category(pool: DbPool) {
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn category_suggestions_http_limit_contract(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -448,14 +413,7 @@ async fn category_suggestions_http_limit_contract(pool: DbPool) {
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn catalog_search_skips_products_with_blank_stored_names(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -480,14 +438,7 @@ async fn catalog_search_skips_products_with_blank_stored_names(pool: DbPool) {
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn catalog_search_scopes_filter_catalog_and_history_by_source_and_user(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -523,14 +474,7 @@ async fn catalog_search_scopes_filter_catalog_and_history_by_source_and_user(poo
     assert!(!history_a.contains(&custom_b));
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn deleted_products_disappear_from_search_and_category_counts(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -575,14 +519,7 @@ async fn deleted_products_disappear_from_search_and_category_counts(pool: DbPool
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn category_counts_ignore_space_only_product_names(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;

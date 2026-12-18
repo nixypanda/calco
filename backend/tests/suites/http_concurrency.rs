@@ -1,7 +1,6 @@
 //! Concurrency proofs over the real HTTP router and database pool.
 //!
-//! On Postgres these run against the `#[sqlx::test]` injected pool. On SQLite
-//! they use the production `connect_pool` options on a unique temp file (WAL,
+//! These use the production `connect_pool` options on a unique temp file (WAL,
 //! NORMAL, 5s busy timeout, max_connections=5) because the `#[sqlx::test]`
 //! SQLite pool intentionally uses sqlx defaults (DELETE journal mode).
 
@@ -16,12 +15,10 @@ use tokio::sync::Barrier;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
 struct TempDbFile {
     path: std::path::PathBuf,
 }
 
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
 impl TempDbFile {
     fn new(label: &str) -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
@@ -44,7 +41,6 @@ impl TempDbFile {
     }
 }
 
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
 impl Drop for TempDbFile {
     fn drop(&mut self) {
         for suffix in ["", "-wal", "-shm"] {
@@ -53,7 +49,6 @@ impl Drop for TempDbFile {
     }
 }
 
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
 async fn setup_sqlite(label: &str) -> (TempDbFile, DbPool, Router) {
     let file = TempDbFile::new(label);
     let pool = calco_backend::db::connect_pool(&file.url())
@@ -472,19 +467,9 @@ async fn concurrent_reads_succeed_while_writer_holds_lock_body(router: Router, p
     );
 }
 
-// sqlx::test 0.9.1 has no runtime-flavor option: its generated #[test] calls
-// sqlx_core::rt::test_block_on, which builds a current-thread Tokio runtime
-// (sqlx-macros-core test_attr.rs). The barrier + JoinSet still interleave the
-// concurrent DB awaits on that runtime; the production-pool SQLite tests below
-// explicitly use `#[tokio::test(flavor = "multi_thread", worker_threads = 4)]`.
-#[cfg(feature = "engine-postgres")]
-#[sqlx::test(migrations = "migrations/postgres")]
-async fn concurrent_http_keyed_log_writes_serialize_without_busy_errors(pool: DbPool) {
-    let router = app(pool.clone()).await;
-    concurrent_keyed_log_writes_body(router, pool).await;
-}
-
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+// sqlx::test 0.9.1 has no runtime-flavor option (its generated #[test]
+// builds a current-thread Tokio runtime), so these production-pool tests use
+// `#[tokio::test(flavor = "multi_thread", worker_threads = 4)]` instead.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_http_keyed_log_writes_serialize_without_busy_errors() {
     let (file, pool, router) = setup_sqlite("keyed").await;
@@ -493,14 +478,6 @@ async fn concurrent_http_keyed_log_writes_serialize_without_busy_errors() {
     drop(file);
 }
 
-#[cfg(feature = "engine-postgres")]
-#[sqlx::test(migrations = "migrations/postgres")]
-async fn concurrent_http_distinct_writes_all_persist(pool: DbPool) {
-    let router = app(pool.clone()).await;
-    concurrent_distinct_writes_body(router, pool).await;
-}
-
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_http_distinct_writes_all_persist() {
     let (file, pool, router) = setup_sqlite("distinct").await;
@@ -509,14 +486,6 @@ async fn concurrent_http_distinct_writes_all_persist() {
     drop(file);
 }
 
-#[cfg(feature = "engine-postgres")]
-#[sqlx::test(migrations = "migrations/postgres")]
-async fn concurrent_http_reads_succeed_while_writer_holds_lock(pool: DbPool) {
-    let router = app(pool.clone()).await;
-    concurrent_reads_succeed_while_writer_holds_lock_body(router, pool).await;
-}
-
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_http_reads_succeed_while_writer_holds_lock() {
     let (file, pool, router) = setup_sqlite("reads").await;

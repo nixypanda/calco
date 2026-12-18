@@ -5,15 +5,9 @@
   pkg-config,
   openssl,
   sqlite,
-  engine ? "postgres",
 }:
 
-assert lib.elem engine [
-  "postgres"
-  "sqlite"
-];
-
-rustPlatform.buildRustPackage ({
+rustPlatform.buildRustPackage {
   pname = "calco-backend";
   version = "0.1.0";
 
@@ -30,7 +24,13 @@ rustPlatform.buildRustPackage ({
   cargoLock.lockFile = ../backend/Cargo.lock;
 
   nativeBuildInputs = [ pkg-config ];
-  buildInputs = [ openssl ];
+  # Newer nixpkgs cargo hooks export LIBSQLITE3_SYS_USE_PKG_CONFIG=1, so
+  # libsqlite3-sys (via sqlx's sqlite driver) links the system libsqlite3
+  # instead of bundling it; provide it from nixpkgs.
+  buildInputs = [
+    openssl
+    sqlite
+  ];
 
   # The backend uses only runtime sqlx queries (no `query!` macros), so no
   # offline metadata is required and SQLX_OFFLINE is unnecessary.
@@ -69,32 +69,17 @@ rustPlatform.buildRustPackage ({
     EOF
   '';
 
-  # Ship both migration trees next to the binary so the migrate oneshot can
-  # find the engine-specific migrations directory.
+  # Ship the migrations next to the binary for the module's migrate oneshot.
   postInstall = ''
-    mkdir -p $out/share/calco/migrations
-    cp -r ${../backend/migrations/postgres} $out/share/calco/migrations/postgres
-    cp -r ${../backend/migrations/sqlite} $out/share/calco/migrations/sqlite
+    mkdir -p $out/share/calco
+    cp -r ${../backend/migrations/sqlite} $out/share/calco/migrations
   '';
 
   doCheck = false;
 
   meta = {
-    description = "CalCo backend (axum + sqlx)";
+    description = "CalCo backend (axum + sqlx, SQLite)";
     license = lib.licenses.agpl3Only;
     mainProgram = "calco-backend";
   };
-
-  passthru = {
-    inherit engine;
-    buildNoDefaultFeatures = engine == "sqlite";
-    buildFeatures = lib.optionals (engine == "sqlite") [ "engine-sqlite" ];
-  };
-} // lib.optionalAttrs (engine == "sqlite") {
-  # The default build is the Postgres engine (identical derivation to before
-  # the SQLite switch); the SQLite package selects sqlite-only features and
-  # links against the nixpkgs SQLite library.
-  buildNoDefaultFeatures = true;
-  buildFeatures = [ "engine-sqlite" ];
-  buildInputs = [ openssl sqlite ];
-})
+}

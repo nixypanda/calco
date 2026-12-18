@@ -1,15 +1,12 @@
-//! Step C oracle: every production insert path supplies its own ids and
-//! timestamps. This suite first pins the exact set of columns that still
-//! carry a `now()`/`gen_random_uuid()` schema default in this schema, then
-//! drops those defaults in this test's fresh database and exercises the
-//! main flows against the real router. If any code path still relies on a
-//! database-generated value, its insert fails with a NOT NULL violation.
+//! Every production insert path supplies its own ids and timestamps. This
+//! suite first asserts the schema carries no clock/uuid column defaults
+//! (and only the pinned benign ones), then exercises the main flows against
+//! the real router. If any code path relied on a database-generated value,
+//! its insert would fail with a NOT NULL violation.
 //!
-//! The allowlist test is the point: adding a new defaulted column (or a
+//! The allowlist is the point: adding a new defaulted column (or a
 //! migration gaining one) breaks this suite until the expectation is
-//! updated deliberately. The list is the complete 21 columns at the time
-//! of writing; the schema defaults themselves stay in place in
-//! production migrations.
+//! updated deliberately.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -21,8 +18,8 @@ use chrono_tz::Tz;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-/// The only non-clock defaults allowed to exist alongside the pinned
-/// clock/uuid subset below. Anything else with a default fails this suite
+/// The only column defaults allowed to exist (none may be clock/uuid
+/// shaped). Anything else with a default fails this suite
 /// until it is classified deliberately. Keyed by (table, column).
 fn expected_benign_default_columns() -> BTreeSet<(String, String)> {
     [
@@ -32,44 +29,6 @@ fn expected_benign_default_columns() -> BTreeSet<(String, String)> {
     ]
     .into_iter()
     .map(|(table, column)| (table.to_owned(), column.to_owned()))
-    .collect()
-}
-
-#[cfg(feature = "engine-postgres")]
-fn expected_defaulted_columns() -> BTreeSet<(String, String, String)> {
-    // Exception recorded explicitly: `nutrients.id`/`created_at` are in
-    // this list only because the nutrients catalog is seeded by the
-    // initial migration itself (its INSERT relies on those defaults
-    // before this test drops them). There is no production insert path
-    // for nutrients; every other entry must be supplied by Rust code,
-    // which the drop-defaults phase below proves.
-    let gen_kind = "gen_random_uuid";
-    let now = "now";
-    [
-        ("diary_preferences", "created_at", now),
-        ("diary_preferences", "updated_at", now),
-        ("food_logs", "created_at", now),
-        ("food_logs", "updated_at", now),
-        ("goal_target_versions", "created_at", now),
-        ("goal_target_versions", "updated_at", now),
-        ("import_errors", "created_at", now),
-        ("import_errors", "id", gen_kind),
-        ("imports", "created_at", now),
-        ("meal_components", "created_at", now),
-        ("meals", "created_at", now),
-        ("meals", "updated_at", now),
-        ("nutrients", "created_at", now),
-        ("nutrients", "id", gen_kind),
-        ("product_nutrients", "created_at", now),
-        ("product_nutrients", "updated_at", now),
-        ("product_servings", "created_at", now),
-        ("product_servings", "id", gen_kind),
-        ("products", "created_at", now),
-        ("products", "id", gen_kind),
-        ("products", "updated_at", now),
-    ]
-    .into_iter()
-    .map(|(table, column, kind)| (table.to_owned(), column.to_owned(), kind.to_owned()))
     .collect()
 }
 
@@ -93,72 +52,10 @@ fn classify_default(default: &str) -> &'static str {
     }
 }
 
-/// Every non-null column default in the public schema (sqlx's own
-/// migrations table excluded), so differently-spelled clock defaults
-/// cannot slip past the allowlist by evading a SQL filter.
-#[cfg(feature = "engine-postgres")]
-async fn all_column_defaults(pool: &DbPool) -> Vec<(String, String, String)> {
-    sqlx::query_as(
-        "SELECT table_name, column_name, column_default \
-         FROM information_schema.columns \
-         WHERE table_schema = 'public' AND column_default IS NOT NULL \
-           AND table_name <> '_sqlx_migrations'",
-    )
-    .fetch_all(pool)
-    .await
-    .expect("query column defaults")
-}
-
-#[cfg(feature = "engine-postgres")]
-fn clock_defaulted_columns(
-    defaults: &[(String, String, String)],
-) -> BTreeSet<(String, String, String)> {
-    defaults
-        .iter()
-        .filter_map(|(table, column, default)| {
-            let kind = classify_default(default);
-            (kind != "other").then(|| (table.clone(), column.clone(), kind.to_owned()))
-        })
-        .collect()
-}
-
-#[cfg(feature = "engine-postgres")]
-async fn assert_and_remove_schema_defaults(pool: &DbPool) {
-    // Pin the exact defaulted-column allowlist, then drop every default.
-    let expected = expected_defaulted_columns();
-    assert_eq!(expected.len(), 21, "allowlist must stay exhaustive");
-    let all_defaults = all_column_defaults(pool).await;
-    let actual = clock_defaulted_columns(&all_defaults);
-    assert_eq!(
-        actual, expected,
-        "columns with clock/uuid defaults changed; update the allowlist deliberately.\nall defaults: {all_defaults:?}"
-    );
-    let benign_actual: BTreeSet<(String, String)> = all_defaults
-        .iter()
-        .filter(|(_, _, default)| classify_default(default) == "other")
-        .map(|(table, column, _)| (table.clone(), column.clone()))
-        .collect();
-    assert_eq!(
-        benign_actual,
-        expected_benign_default_columns(),
-        "non-clock column defaults changed; classify deliberately.\nall defaults: {all_defaults:?}"
-    );
-    for (table, column, _kind) in &actual {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "ALTER TABLE \"{table}\" ALTER COLUMN \"{column}\" DROP DEFAULT"
-        )))
-        .execute(pool)
-        .await
-        .expect("drop column default");
-    }
-    assert!(
-        clock_defaulted_columns(&all_column_defaults(pool).await).is_empty(),
-        "all clock/uuid defaults should be dropped"
-    );
-}
-
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
-async fn assert_and_remove_schema_defaults(pool: &DbPool) {
+/// Every non-null column default in the schema (sqlx's own migrations
+/// table excluded), so differently-spelled clock defaults cannot slip past
+/// the allowlist by evading a SQL filter.
+async fn assert_schema_defaults(pool: &DbPool) {
     // The SQLite baseline deliberately has no clock/uuid defaults and no
     // DROP DEFAULT syntax; the app must bind every id and timestamp itself.
     let tables: Vec<String> = sqlx::query_scalar(
@@ -257,16 +154,9 @@ fn component_product_ids(meal: &Value) -> Vec<String> {
         .collect()
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn no_database_defaults_are_relied_on(pool: DbPool) {
-    assert_and_remove_schema_defaults(&pool).await;
+    assert_schema_defaults(&pool).await;
 
     let router = app(pool.clone()).await;
     let (admin, user) = bootstrap_and_user(&router).await;

@@ -4,18 +4,11 @@ use calco_backend::catalog::domain::{
     ExternalProductBatch, ExternalProductBuilder, ExternalSource, NutrientCatalog, Product,
     ProductRepo,
 };
-use calco_backend::catalog::infra::PgProductRepo;
+use calco_backend::catalog::infra::SqliteProductRepo;
 use calco_backend::db::{DbPool, DbTimestamp};
 use serde_json::{Value, json};
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn import_lifecycle_happy_path(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -152,14 +145,7 @@ async fn import_lifecycle_happy_path(pool: DbPool) {
     assert_eq!(yogurt["visibility"], "global");
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn import_commit_records_errors_for_unknown_nutrient(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -235,30 +221,6 @@ async fn import_commit_records_errors_for_unknown_nutrient(pool: DbPool) {
     assert_eq!(items.len(), 1, "retry must not duplicate the import error");
 }
 
-#[cfg(feature = "engine-postgres")]
-async fn seed_stored_import_error(
-    pool: &DbPool,
-    import_id: uuid::Uuid,
-    row_number: i32,
-    error_message: &str,
-    raw_json: &str,
-) {
-    sqlx::query(
-        "INSERT INTO import_errors (id, import_id, row_number, error, raw_payload, created_at) \
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6)",
-    )
-    .bind(uuid::Uuid::new_v4())
-    .bind(import_id)
-    .bind(Some(row_number))
-    .bind(error_message)
-    .bind(raw_json)
-    .bind(DbTimestamp::now())
-    .execute(pool)
-    .await
-    .expect("seed stored import_errors row");
-}
-
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
 async fn seed_stored_import_error(
     pool: &DbPool,
     import_id: uuid::Uuid,
@@ -299,26 +261,19 @@ async fn count_import_errors_for(
     .expect("count import errors")
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn duplicate_import_errors_suppressed_for_equivalent_raw_payload_json(pool: DbPool) {
     use calco_backend::import::domain::{ImportErrorRecord, ImportJob, ImportRepo};
-    use calco_backend::import::infra::db::PgImportRepo;
+    use calco_backend::import::infra::db::SqliteImportRepo;
 
-    let repo = PgImportRepo::new(pool.clone());
+    let repo = SqliteImportRepo::new(pool.clone());
     let job = ImportJob::new("OFF".into(), None);
     let import_id = job.id;
     repo.create_job(&job).await.expect("create import job");
 
     // Seed stored errors with raw SQL and non-canonical JSON text:
     // whitespace, key order, and numeric spelling differ from serde_json's
-    // canonical compact output. SQLite stores TEXT; Postgres stores jsonb.
+    // canonical compact output. SQLite stores the payload as TEXT.
     let stored_row = 7i32;
     let stored_error = "name is required";
     seed_stored_import_error(
@@ -378,7 +333,7 @@ async fn duplicate_import_errors_suppressed_for_equivalent_raw_payload_json(pool
         "different JSON payload must insert a new error row"
     );
 
-    // Numeric-equivalent payloads follow jsonb equality: 1 == 1.0,
+    // Numeric-equivalent payloads compare semantically: 1 == 1.0,
     // 1e2 == 100, and -0 == 0.0, while a different number inserts a second row.
     let int_row = 8i32;
     let int_error = "numeric int equivalence";
@@ -424,14 +379,7 @@ async fn duplicate_import_errors_suppressed_for_equivalent_raw_payload_json(pool
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn large_batch_of_identical_validation_errors_dedups_to_one_row(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -482,19 +430,12 @@ async fn large_batch_of_identical_validation_errors_dedups_to_one_row(pool: DbPo
     assert_eq!(items[0]["row_number"], 1);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn import_errors_keep_transaction_then_insertion_order(pool: DbPool) {
     use calco_backend::import::domain::{ImportErrorRecord, ImportJob, ImportRepo};
-    use calco_backend::import::infra::db::PgImportRepo;
+    use calco_backend::import::infra::db::SqliteImportRepo;
 
-    let repo = PgImportRepo::new(pool.clone());
+    let repo = SqliteImportRepo::new(pool.clone());
     let job = ImportJob::new("OFF".into(), None);
     let import_id = job.id;
     repo.create_job(&job).await.expect("create import job");
@@ -619,14 +560,7 @@ async fn import_errors_keep_transaction_then_insertion_order(pool: DbPool) {
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn import_commit_orders_servings_and_errors_in_rust_byte_order(pool: DbPool) {
     const DIVERGENT: [&str; 8] = ["Z", "a", "a-b", "a_b", "ab", "B", "b", "é"];
     const EXPECTED: [&str; 8] = ["B", "Z", "a", "a-b", "a_b", "ab", "b", "é"];
@@ -784,14 +718,7 @@ async fn import_commit_orders_servings_and_errors_in_rust_byte_order(pool: DbPoo
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn running_import_can_be_committed(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -838,14 +765,7 @@ async fn running_import_can_be_committed(pool: DbPool) {
     assert_eq!(committed["status"], "committed");
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn retrying_invalid_staging_does_not_duplicate_errors(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -888,14 +808,7 @@ async fn retrying_invalid_staging_does_not_duplicate_errors(pool: DbPool) {
     assert!(items[0]["row_number"].is_null());
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn validation_failure_marks_import_failed(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
@@ -958,14 +871,7 @@ async fn validation_failure_marks_import_failed(pool: DbPool) {
     .await;
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn committed_import_is_not_replayed(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -1034,14 +940,7 @@ async fn staged_child_categories(pool: &DbPool, import_uuid: uuid::Uuid) -> Vec<
     .expect("staged child rows")
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -1151,14 +1050,7 @@ async fn import_staging_categories_roundtrip_and_restage_replaces(pool: DbPool) 
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn import_staging_same_call_duplicate_identity_keeps_last_categories(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -1259,14 +1151,7 @@ async fn import_staging_same_call_duplicate_identity_keeps_last_categories(pool:
     assert_eq!(product["categories"], json!(["second-cat"]));
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn import_staging_commit_reads_child_categories(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -1346,14 +1231,7 @@ async fn import_staging_commit_reads_child_categories(pool: DbPool) {
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn running_import_reapplies_catalog_after_pre_finalize_crash(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -1401,7 +1279,7 @@ async fn running_import_reapplies_catalog_after_pre_finalize_crash(pool: DbPool)
     )
     .unwrap();
     let batch = ExternalProductBatch::new(vec![product]).unwrap();
-    let catalog_result = PgProductRepo::new(pool.clone())
+    let catalog_result = SqliteProductRepo::new(pool.clone())
         .upsert_external_many(&batch)
         .await
         .unwrap();
@@ -1418,7 +1296,7 @@ async fn running_import_reapplies_catalog_after_pre_finalize_crash(pool: DbPool)
     assert_eq!(committed["products_created"], 0);
     assert_eq!(committed["status"], "committed");
 
-    let found = PgProductRepo::new(pool.clone())
+    let found = SqliteProductRepo::new(pool.clone())
         .find_by_barcode("crash-window-barcode", None)
         .await
         .unwrap()

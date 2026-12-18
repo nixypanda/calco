@@ -1,4 +1,4 @@
-"""Shared stdlib-only helpers for Phase 8 dev-setup tests."""
+"""Shared stdlib-only helpers for SQLite dev-setup tests."""
 
 from __future__ import annotations
 

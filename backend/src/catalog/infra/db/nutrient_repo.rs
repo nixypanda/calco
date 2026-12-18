@@ -36,18 +36,18 @@ fn nutrient_find_by_code_statement(code: &str) -> SelectStatement {
 }
 
 #[derive(Clone)]
-pub struct PgNutrientRepo {
+pub struct SqliteNutrientRepo {
     pool: DbPool,
 }
 
-impl PgNutrientRepo {
+impl SqliteNutrientRepo {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
 }
 
 #[async_trait]
-impl NutrientRepo for PgNutrientRepo {
+impl NutrientRepo for SqliteNutrientRepo {
     async fn list_all(&self) -> Result<Vec<Nutrient>, CatalogError> {
         let (sql, values) = nutrient_list_all_statement().build_sqlx(QB);
         let rows =

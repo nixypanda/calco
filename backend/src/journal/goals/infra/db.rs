@@ -25,11 +25,11 @@ enum GoalTargetVersions {
 }
 
 #[derive(Clone)]
-pub struct PgGoalTargetRepo {
+pub struct SqliteGoalTargetRepo {
     pool: DbPool,
 }
 
-impl PgGoalTargetRepo {
+impl SqliteGoalTargetRepo {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
@@ -102,7 +102,7 @@ fn goal_target_upsert_statement(goal_target: &GoalTarget) -> InsertStatement {
 }
 
 #[async_trait]
-impl GoalTargetRepo for PgGoalTargetRepo {
+impl GoalTargetRepo for SqliteGoalTargetRepo {
     async fn find_effective_for_date(
         &self,
         user_id: Uuid,
@@ -213,18 +213,11 @@ mod tests {
         user_id
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn finds_latest_effective_goal_on_or_before_date(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "goals-effective-date").await;
         let other_user_id = seed_identity_and_profile(&pool, "goals-effective-date-other").await;
-        let repository = PgGoalTargetRepo::new(pool.clone());
+        let repository = SqliteGoalTargetRepo::new(pool.clone());
 
         let february = GoalTarget::create(
             user_id,
@@ -338,17 +331,10 @@ mod tests {
         Utc.with_ymd_and_hms(year, 1, 2, 3, 4, 5).unwrap() + Duration::microseconds(micros)
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn upsert_persists_supplied_timestamps_and_preserves_created(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "goals-sentinel").await;
-        let repository = PgGoalTargetRepo::new(pool);
+        let repository = SqliteGoalTargetRepo::new(pool);
 
         let created_at = sentinel_dt(2020, 123_456);
         let first = GoalTarget::create(

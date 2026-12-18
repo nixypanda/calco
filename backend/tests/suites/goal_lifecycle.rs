@@ -14,14 +14,7 @@ fn today_in_timezone(timezone: &str) -> String {
         .to_string()
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn goal_defaults_and_save_flow(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;

@@ -7,7 +7,7 @@ Two kinds of backend tests:
 ```text
 backend/src/**/*.rs        inline #[cfg(test)] unit tests (domain + app, mocked repos)
 backend/tests/all.rs       integration test target (`--test all`)
-backend/tests/suites/*.rs  integration suites (real HTTP router, PostgreSQL or SQLite)
+backend/tests/suites/*.rs  integration suites (real HTTP router, per-test SQLite)
 backend/tests/common/      shared harness (see below)
 frontend-web/tests/**/*.elm Elm frontend unit tests
 ```
@@ -83,7 +83,7 @@ Do not add tests that:
 
 Backend lifecycle suites under `backend/tests/suites/` are smoke-level
 end-to-end tests: they prove the router, auth, handler, app, repository, and
-Postgres wiring works and that the wire shape survives the round trip. Pure
+SQLite wiring works and that the wire shape survives the round trip. Pure
 validation, ranking, state transitions, and security-stamp rules belong in
 inline unit tests. Constant/default assertions are only kept where they prove
 an external contract; do not add a unit test that merely restates a literal.
@@ -240,7 +240,7 @@ If a mutation passes, the property or story is not testing what it claims.
 ## How Integration Tests Work
 
 - The crate exposes a library (`backend/src/lib.rs`) with `build_router(pool, config)`. `main.rs` is a thin shim that calls it; tests call the same function.
-- Each test is annotated `#[sqlx::test]`. sqlx provisions a fresh database per test from a migrated template, hands the test the engine's pool, and drops the database when the test passes. The Postgres leg uses PostgreSQL; the SQLite leg uses per-test SQLite databases with the SQLite baseline migrations.
+- Each test is annotated `#[sqlx::test]`. sqlx provisions a fresh per-test SQLite database with the migrations from `backend/migrations/sqlite/`, hands the test the pool, and drops the database when the test passes.
 - The router is driven in-process via `tower::ServiceExt::oneshot` — no socket, no port binding.
 - The shared harness (`tests/common/mod.rs`) provides `app(pool)`, `bootstrap_admin`, `create_user_session`, and JSON request/response helpers.
 - MCP suites additionally use `tests/common/mcp.rs`: an `McpRequest` builder
@@ -253,76 +253,20 @@ If a mutation passes, the property or story is not testing what it claims.
 
 ## Required Environment
 
-The SQLite backend suite (`just test-backend-sqlite`) needs no running
-database service and no `DATABASE_URL`. It runs against per-test SQLite files
-and can run with the Postgres service stopped and `DATABASE_URL` unset.
-
-The Postgres leg (`just test-backend-pg`) and the first leg of
-`just test-backend` still require a reachable local PostgreSQL whose user has
-`CREATEDB` privilege until cleanup. Start local PostgreSQL manually (for
-example with `docker compose up -d`, as configured in `docker-compose.yml`)
-before those commands, or point `DATABASE_URL` at your local Postgres
-service. The legacy Postgres validation/phase6 recipes also need that manually
-started service.
-
-Project Postgres connection (used by the Postgres test leg until cleanup):
-
-```text
-DATABASE_URL=postgres://calco:calco@localhost:5432/calco
-```
+The backend suite needs no running database service and no `DATABASE_URL`.
+It runs against per-test SQLite databases.
 
 ## Running
 
-Standard (both engines sequentially; Postgres must be up first until cleanup):
-
 ```bash
-# Start local PostgreSQL manually first (e.g. `docker compose up -d`).
-just test-backend
+just test-backend    # cargo test --manifest-path backend/Cargo.toml --locked
 ```
-
-Or run one engine at a time:
-
-```bash
-just test-backend-pg       # default engine-postgres; needs local PostgreSQL
-just test-backend-sqlite   # --no-default-features --features engine-sqlite; no DB service needed
-```
-
-The SQLite backend suite needs no running database service and no
-`DATABASE_URL` (it can run with the Postgres service stopped). `just
-test-backend` runs Postgres then SQLite sequentially because concurrent
-`cargo test` processes cannot share the Postgres cluster (see Gotchas).
 
 Backend quality checks:
 
 ```bash
-just check-backend             # format + engine-sqlite scan + full suite on both engines
-just check-backend-sqlite-sql  # cheap engine-sqlite SQL/encoder scan only
-just check-engine-test-parity  # --list PG vs SQLite diff + #[ignore]/cfg(engine-*) gates
+just check-backend   # format check + test-backend
 ```
-
-`check-backend-sqlite-sql` is a cheap tripwire for Postgres-only SQL tokens
-and raw chrono values bypassing `DbTimestamp`. It is heuristic, not proof of
-portability: the full suite on SQLite and snapshot equality on migrated data
-(Phase 6) are the real oracles.
-
-`check-engine-test-parity` lists all three test targets (`--lib`, `--test all`,
-`--test journal_error_http`) under both feature sets, diffs the sorted test
-names, and fails on unallowlisted differences or stale entries in
-`backend/engine-test-allowlist.tsv`. Each engine/target list is also frozen in
-`backend/engine-test-baseline.tsv`; deleting or adding tests requires updating
-that baseline deliberately (`--write-baseline`). It cross-checks
-`--ignored --list`, rejects any new `#[ignore]` form (including whitespace,
-multiple attributes per line, and `cfg_attr(..., ignore)`), and scans all of
-`backend/tests/**` plus every `#[cfg(test)]` region in `backend/src` (including
-helper functions, `macro_rules!` bodies, and nested modules) for
-`cfg!`/`#[cfg(...)]`/`#[cfg_attr(...)]` mentioning engine features, failing
-unless the item is in the explicit test/helper allowlists. Environment lookups
-(`env::var`, `env::var_os`, `option_env!`) in test code are rejected unless
-allowlisted; sqlx reads `DATABASE_URL` inside macro expansion, not test code.
-Behavioral runtime skips (for example a helper that inspects external state
-and returns early without cfg/env tokens) cannot be fully proven statically;
-the parity check is a strong tripwire, not a proof against arbitrary runtime
-logic.
 
 Single integration suite while iterating (all suites compile into the `all`
 target, so filter by module name):
@@ -492,19 +436,8 @@ Instrumented builds use a separate `target/llvm-cov-target/` directory, so the f
 
 ## Gotchas
 
-- Run only one `cargo test` process against a given PostgreSQL cluster at a
-  time. `#[sqlx::test]` database names are cluster-global, so concurrent
-  cargo-test processes can collide even when using separate target directories.
-  This is an environment limitation, not a code bug.
-- SQLite dev recipes pass `DATABASE_URL=sqlite://data/calco.db?mode=rwc`
-  explicitly and `sqlx` runs with `--no-dotenv`, so stale untracked `.env` or
-  `backend/.env` files do not redirect them. Update or remove those files if
-  they still point at Postgres.
-- For Postgres-only commands (`just test-backend-pg`, `just test-backend`'s
-  first leg, validation/phase6), `DATABASE_URL` defaults to
-  `postgres://calco:calco@localhost:5432/calco`; if another Postgres is bound
-  to port 5432 with different credentials, integration tests fail to connect.
-  Either stop the conflicting container or override `DATABASE_URL` per
-  command.
+- Dev recipes default `DATABASE_URL` to `sqlite://data/calco.db?mode=rwc` and
+  `just migrate-backend` runs `sqlx` with `--no-dotenv`, so stale untracked
+  `.env` or `backend/.env` files do not redirect migrations.
 - Catalog `Source` values are uppercase enums (`OFF`, `USDA`, `IFCT`, `INDB`, `USER`). Tests that stage imports must use those exact codes.
 - `GET /meals/{id}/nutrients?amount=X` scales by the meal's `total_quantity`. For predictable assertions, set `total_quantity` to match the sum of component weights.

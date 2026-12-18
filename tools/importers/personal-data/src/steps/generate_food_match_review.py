@@ -153,15 +153,9 @@ def sqlite_path_from_url(database_url: str) -> Path:
     if not isinstance(database_url, str) or not database_url:
         message = "SQLite database URL must be a path or sqlite:// URL"
         raise ValueError(message)
-    unsupported_postgres = (
-        "PostgreSQL database URLs are not supported; "
-        "use a SQLite database path or sqlite:// URL"
-    )
     lowered = database_url.lower()
     if "://" in database_url:
         scheme = database_url.split("://", 1)[0]
-        if scheme.lower() in {"postgres", "postgresql"}:
-            raise ValueError(unsupported_postgres)
         if scheme.lower() != "sqlite":
             message = (
                 f"Unsupported database URL scheme {scheme!r}; "
@@ -171,11 +165,6 @@ def sqlite_path_from_url(database_url: str) -> Path:
         rest = database_url[len(scheme) + 3 :]
     elif lowered.startswith("sqlite:"):
         rest = database_url[len("sqlite:") :]
-    elif ":" in database_url and lowered.split(":", 1)[0] in {
-        "postgres",
-        "postgresql",
-    }:
-        raise ValueError(unsupported_postgres)
     else:
         rest = database_url
     rest = rest.split("?", 1)[0].split("#", 1)[0]

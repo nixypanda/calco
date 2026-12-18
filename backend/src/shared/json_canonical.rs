@@ -1,10 +1,11 @@
-//! Exact JSON canonicalization for cross-engine dedup.
+//! Exact JSON canonicalization for import payload dedup.
 //!
-//! Postgres `jsonb` equality is semantic: object key order and duplicate keys
-//! collapse (last duplicate wins), strings compare after unescaping, and
-//! numbers compare as arbitrary-precision decimals (`1 = 1.0 = 1.00`,
-//! `1e2 = 100`, `-0 = 0`, while `1.0000000000000000001 != 1`). SQLite stores
-//! JSON as TEXT, so we parse the JSON text ourselves rather than going through
+//! Payload equality is semantic (the rules the app inherited from its former
+//! Postgres `jsonb` storage): object key order and duplicate keys collapse
+//! (last duplicate wins), strings compare after unescaping, and numbers
+//! compare as arbitrary-precision decimals (`1 = 1.0 = 1.00`, `1e2 = 100`,
+//! `-0 = 0`, while `1.0000000000000000001 != 1`). SQLite stores JSON as
+//! TEXT, so we parse the JSON text ourselves rather than going through
 //! `serde_json::Value` (which would collapse large integers and high-precision
 //! decimals into `f64`).
 //!
@@ -21,8 +22,8 @@ use std::fmt;
 
 /// Maximum JSON nesting depth, matching SQLite's `json_valid()` limit.
 pub const MAX_JSON_DEPTH: usize = 1000;
-const POSTGRES_MAX_INTEGER_DIGITS: i64 = 131_072;
-const POSTGRES_MAX_FRACTION_DIGITS: i64 = 16_383;
+const MAX_INTEGER_DIGITS: i64 = 131_072;
+const MAX_FRACTION_DIGITS: i64 = 16_383;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JsonCanonicalError {
@@ -167,8 +168,7 @@ impl<'a> Parser<'a> {
     fn parse_object(&mut self, depth: usize) -> Result<String, JsonCanonicalError> {
         self.pos += 1; // '{'
         // BTreeMap iterates keys in Rust string (UTF-8 byte) order and insert
-        // overwrites earlier duplicates, matching Postgres jsonb's last-wins
-        // duplicate key handling.
+        // overwrites earlier duplicates (last-wins duplicate key handling).
         let mut entries: BTreeMap<String, String> = BTreeMap::new();
         self.skip_whitespace();
         if self.peek() == Some(b'}') {
@@ -260,8 +260,7 @@ impl<'a> Parser<'a> {
                             let ch = char::from_u32(scalar)
                                 .ok_or_else(|| self.error("invalid unicode scalar"))?;
                             if ch == '\0' {
-                                return Err(self
-                                    .error("NUL character is not supported by PostgreSQL jsonb"));
+                                return Err(self.error("NUL character is not supported"));
                             }
                             out.push(ch);
                         }
@@ -417,10 +416,8 @@ impl<'a> Parser<'a> {
         } else {
             0
         };
-        if integer_digits > POSTGRES_MAX_INTEGER_DIGITS
-            || fraction_digits > POSTGRES_MAX_FRACTION_DIGITS
-        {
-            return Err(self.error("number out of range for PostgreSQL jsonb numeric"));
+        if integer_digits > MAX_INTEGER_DIGITS || fraction_digits > MAX_FRACTION_DIGITS {
+            return Err(self.error("number out of range"));
         }
         let sign = if negative { "-" } else { "" };
         Ok(format!("n:{sign}{significant}e{decimal_exponent}"))

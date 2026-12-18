@@ -1,14 +1,18 @@
-"""Shared SQLite/PostgreSQL codec and text-compatibility helpers.
+"""Shared SQLite codec and text-compatibility helpers.
 
 This module is stdlib-only and is the single place allowed to perform
-database id/timestamp/float formatting and PostgreSQL-compatible text
+database id/timestamp/float formatting and the importer's text matching
 operations (lowercasing, word characters, trigram similarity and ILIKE).
 
-Calibration target: local docker postgres:16-alpine (musl) PostgreSQL 16.15
-with extra_float_digits=1, which is the local PostgreSQL the importer
-previously ran against. Production glibc builds such as rivendell (glibc 2.44)
-may report different Unicode word/lowercase mappings for version-skewed code
-points.
+The text and float helpers are deliberate reimplementations of PostgreSQL
+16 semantics (pg_trgm 1.6 similarity, per-character lower(), ILIKE and
+float8out with extra_float_digits=1). The food-match review keeps those
+semantics so its ranking and notes stay identical to the committed golden
+baselines. ``pg_oracle_tables.json`` and ``pg_float8_tables.json`` are frozen
+behavior-defining data captured once from PostgreSQL 16.15 (docker
+postgres:16-alpine, musl); they are no longer regenerated. The hermetic
+tests in ``test_text_compat_oracle.py`` and ``test_calco_db.py`` pin this
+behavior against ``tools/importers/tests/golden/pg_trgm_oracle.json``.
 """
 
 from __future__ import annotations

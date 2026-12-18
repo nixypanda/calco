@@ -70,14 +70,7 @@ async fn logs_on(router: &axum::Router, user: &str, log_date: &str) -> Vec<Value
     listed["items"].as_array().unwrap().clone()
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn diary_lifecycle_rejects_out_of_range_amount_with_422(pool: DbPool) {
     // Amounts beyond the decimal-equivalent range are rejected at
     // deserialization (axum's 422 rejection), never reaching arithmetic
@@ -110,14 +103,7 @@ async fn diary_lifecycle_rejects_out_of_range_amount_with_422(pool: DbPool) {
     }
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn diary_lifecycle_create_read_list_update_delete(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -238,14 +224,7 @@ async fn diary_lifecycle_create_read_list_update_delete(pool: DbPool) {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn log_list_orders_by_meal_slot_then_created_at(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (admin, user) = bootstrap_and_user(&router).await;
@@ -336,14 +315,7 @@ async fn log_list_orders_by_meal_slot_then_created_at(pool: DbPool) {
     assert!(!listed_ids.contains(&other_user_log));
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn recent_latest_and_last_used_wire_shape(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -398,14 +370,7 @@ async fn recent_latest_and_last_used_wire_shape(pool: DbPool) {
     assert_eq!(slot_items[0]["id"], log_id);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn keyed_log_replay_normalizes_and_keeps_the_original_fingerprint(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -495,14 +460,7 @@ async fn keyed_log_replay_normalizes_and_keeps_the_original_fingerprint(pool: Db
     assert_eq!(listed[0]["quantity"]["amount"], "220");
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn deleted_keyed_log_frees_the_idempotency_key(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -535,14 +493,7 @@ async fn deleted_keyed_log_frees_the_idempotency_key(pool: DbPool) {
     assert_eq!(listed[0]["id"], recreated_id);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn idempotency_keys_are_scoped_per_profile(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;
@@ -601,14 +552,7 @@ async fn idempotency_keys_are_scoped_per_profile(pool: DbPool) {
     assert_eq!(other_replay["id"], other_id);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn concurrent_keyed_creates_yield_one_log(pool: DbPool) {
     const REQUESTS: usize = 6;
 
@@ -691,14 +635,7 @@ async fn concurrent_keyed_creates_yield_one_log(pool: DbPool) {
     assert_eq!(logs_on(&router, &user, "2026-06-06").await.len(), 2);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn batch_log_creation_rejects_item_idempotency_keys(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;

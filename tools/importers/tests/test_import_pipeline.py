@@ -7,11 +7,12 @@ drives the real catalog and MyFitnessPal importer CLIs, and asserts:
 * the import is idempotent — rerunning leaves the logical snapshot unchanged,
 * two independent fresh databases produce identical logical state and
   canonical review decisions,
-* snapshots and canonical review decisions match the committed PostgreSQL
-  golden baseline byte-for-byte,
+* snapshots and canonical review decisions match the committed golden
+  baseline byte-for-byte (captured before the SQLite port; see
+  golden/provenance.json),
 * the specific importer regressions this suite guards against stay fixed.
 
-Review non-idempotence is intentional pre-existing PostgreSQL behaviour
+Review non-idempotence is intentional pre-existing behaviour
 (verified on 02db7cb0): the first run creates private USER foods with
 visibility='global', and a rerun's step-10 search matches those created foods,
 so created_new review rows become matched_existing while the DB snapshot stays
@@ -148,13 +149,13 @@ class ImportPipelineE2E(unittest.TestCase):
             "two fresh databases produced different existing-food matches"
         )
         assert snapshots["a"] == golden_snapshot, (
-            "live SQLite snapshot differs from the PostgreSQL golden baseline"
+            "live SQLite snapshot differs from the committed golden baseline"
         )
         assert reviews["a"] == golden_review, (
-            "live canonical review differs from the PostgreSQL golden baseline"
+            "live canonical review differs from the committed golden baseline"
         )
         assert existing_matches["a"] == golden_existing, (
-            "live existing-food matches differ from the PostgreSQL golden baseline"
+            "live existing-food matches differ from the committed golden baseline"
         )
         self._assert_documented_rerun_review(golden_review, rerun_reviews["a"])
         # The golden snapshot text is byte-identical including its digest and

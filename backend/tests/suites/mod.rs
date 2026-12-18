@@ -17,8 +17,6 @@ mod json_dedup;
 mod mcp_lifecycle;
 mod mcp_tools;
 mod meal_lifecycle;
-#[cfg(feature = "engine-postgres")]
-mod migration2_guard;
 mod nutrition_details_lifecycle;
 mod product_lifecycle;
 mod product_repo;

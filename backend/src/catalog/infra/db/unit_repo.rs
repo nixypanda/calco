@@ -34,18 +34,18 @@ fn mass_factor_list_all_statement() -> SelectStatement {
 }
 
 #[derive(Clone)]
-pub struct PgUnitRepo {
+pub struct SqliteUnitRepo {
     pool: DbPool,
 }
 
-impl PgUnitRepo {
+impl SqliteUnitRepo {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
 }
 
 #[async_trait]
-impl UnitRepo for PgUnitRepo {
+impl UnitRepo for SqliteUnitRepo {
     async fn list_all(&self) -> Result<Vec<(UnitCode, String, String)>, CatalogError> {
         let (sql, values) = unit_list_all_statement().build_sqlx(QB);
         let rows = sqlx::query_as_with::<_, UnitRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)

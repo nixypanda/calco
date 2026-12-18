@@ -1,3 +1,3 @@
 mod db;
 
-pub use db::PgGoalTargetRepo;
+pub use db::SqliteGoalTargetRepo;

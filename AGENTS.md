@@ -2,38 +2,31 @@
 
 ## Codebase Shape
 
-- Backend: Rust 2024, axum, sqlx, dual-engine SQLite/PostgreSQL (`backend/`, see
-  `backend/AGENTS.md`).
+- Backend: Rust 2024, axum, sqlx, SQLite (`backend/`, see `backend/AGENTS.md`).
 - Web frontend: Elm 0.19.2, elm-ui, elm-test (`frontend-web/`, see
   `frontend-web/AGENTS.md`).
 - Native frontend: SwiftUI + TCA for iOS/iPadOS (`frontend-ios/`, see
   `frontend-ios/AGENTS.md`).
-- Database: SQLite dev file at `data/calco.db`
-  (`DATABASE_URL=sqlite://data/calco.db?mode=rwc`); SQLite baseline migrations
-  in `backend/migrations/sqlite/`, applied with `just migrate-backend`.
-  Postgres migrations remain in `backend/migrations/postgres/` for the default
-  Postgres engine, validation tooling, and production until cleanup; legacy
-  Postgres recipes still need a manually started local PostgreSQL.
+- Database: SQLite file at `data/calco.db`
+  (`DATABASE_URL=sqlite://data/calco.db?mode=rwc`); migrations in
+  `backend/migrations/sqlite/`, applied with `just migrate-backend`. No Docker
+  or database service.
 - Commands are `just` recipes. Enter `nix develop` once and run `just ...`
   inside that persistent development shell.
 
 ## Common Commands
 
 ```bash
-just migrate-backend                # create/apply the SQLite dev DB (no Docker)
-just dev                            # SQLite backend + web frontend (no Docker)
+just migrate-backend                # create/apply the SQLite dev DB
+just dev                            # backend + web frontend
 just test                           # backend + web frontend tests
-just test-backend                   # both engines sequentially until cleanup
-just test-backend-sqlite            # SQLite suite, no database service needed
+just test-backend                   # cargo test, no database service needed
 just test-frontend                  # or: cd frontend-web && elm-test
 just build
 ```
 
-Dev recipes run the backend on SQLite explicitly
-(`--no-default-features --features engine-sqlite`) against
-`sqlite://data/calco.db?mode=rwc`; the Cargo default feature stays
-`engine-postgres` until cleanup. See `docs/testing.md` for test layout and the
-keep/delete bar, and `docs/local-development.md` for environment setup.
+See `docs/testing.md` for test layout and the keep/delete bar, and
+`docs/local-development.md` for environment setup.
 
 ## Frontend Quality Gates
 

@@ -17,10 +17,10 @@ enum UserProfiles {
 }
 
 #[derive(Clone)]
-pub struct PgUserProfileRepo {
+pub struct SqliteUserProfileRepo {
     pool: DbPool,
 }
-impl PgUserProfileRepo {
+impl SqliteUserProfileRepo {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
@@ -76,7 +76,7 @@ fn user_profile_list_all_statement() -> SelectStatement {
 }
 
 #[async_trait]
-impl UserProfileRepo for PgUserProfileRepo {
+impl UserProfileRepo for SqliteUserProfileRepo {
     async fn find_by_identity_id(
         &self,
         identity_id: IdentityId,
@@ -144,27 +144,20 @@ mod tests {
     use chrono::{DateTime, Utc};
 
     use super::*;
-    use crate::auth::infra::db::PgIdentityRepo;
+    use crate::auth::infra::db::SqliteIdentityRepo;
 
     fn sentinel(secs: i64, nanos: u32) -> DateTime<Utc> {
         DateTime::from_timestamp(secs, nanos).expect("valid fixture time")
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn create_persists_supplied_timestamps_exactly(pool: DbPool) {
         let identity = Identity::new_user(
             Username::new("profile-sentinel").unwrap(),
             PasswordHash("hash".into()),
             sentinel(1_700_000_000, 111_111_000),
         );
-        PgIdentityRepo::new(pool.clone())
+        SqliteIdentityRepo::new(pool.clone())
             .create(&identity)
             .await
             .unwrap();
@@ -174,7 +167,7 @@ mod tests {
         let mut profile = UserProfile::new(identity.id, "Sentinel", created_at);
         profile.updated_at = updated_at;
 
-        let repo = PgUserProfileRepo::new(pool);
+        let repo = SqliteUserProfileRepo::new(pool);
         repo.create(&profile).await.unwrap();
 
         let found = repo

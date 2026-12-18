@@ -442,7 +442,7 @@ pub fn normalize_amount_values(value: &mut Value) {
     }
 }
 
-/// Truncates a timestamp to microseconds, matching sqlx's PostgreSQL encoding
+/// Truncates a timestamp to microseconds, matching `DbTimestamp` storage
 /// (chrono nanoseconds are floored, not rounded, when bound as a parameter).
 fn truncate_timestamp_to_micros(text: &str) -> Option<String> {
     let parsed = DateTime::parse_from_rfc3339(text).ok()?;
@@ -453,8 +453,8 @@ fn truncate_timestamp_to_micros(text: &str) -> Option<String> {
 }
 
 /// Truncates `created_at`/`updated_at` timestamps to microseconds so responses
-/// built in memory compare with values read back from PostgreSQL, which stores
-/// timestamps at microsecond precision.
+/// built in memory compare with values read back from the database, which
+/// stores timestamps at microsecond precision.
 pub fn normalize_timestamps(value: &mut Value) {
     match value {
         Value::Object(object) => {

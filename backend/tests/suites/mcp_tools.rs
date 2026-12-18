@@ -6,7 +6,7 @@ use crate::common::mcp::*;
 use crate::common::*;
 
 /// Normalizes a document built in memory so it compares with the same
-/// document read back from PostgreSQL.
+/// document read back from the database.
 fn canonical(value: &Value) -> Value {
     fn sort_by_code(value: &mut Value) {
         match value {
@@ -59,14 +59,7 @@ fn custom_food_args(name: &str, energy: i64) -> Value {
     })
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn read_tools_match_rest_for_the_key_owner(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user_a) = bootstrap_and_user(&router).await;
@@ -154,14 +147,7 @@ async fn read_tools_match_rest_for_the_key_owner(pool: DbPool) {
     .await;
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn food_log_tools_roundtrip_through_rest(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (admin, user) = bootstrap_and_user(&router).await;
@@ -358,14 +344,7 @@ async fn food_log_tools_roundtrip_through_rest(pool: DbPool) {
     .await;
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn history_tools_match_rest(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -438,14 +417,7 @@ async fn history_tools_match_rest(pool: DbPool) {
     assert_eq!(none["items"], json!([]));
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn custom_food_tools_roundtrip_and_are_creator_only(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;

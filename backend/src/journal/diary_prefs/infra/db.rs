@@ -28,11 +28,11 @@ enum DiaryPreferenceMealSlots {
 }
 
 #[derive(Clone)]
-pub struct PgDiaryPrefsRepo {
+pub struct SqliteDiaryPrefsRepo {
     pool: DbPool,
 }
 
-impl PgDiaryPrefsRepo {
+impl SqliteDiaryPrefsRepo {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
@@ -81,7 +81,7 @@ fn diary_prefs_upsert_statement(prefs: &DomainDiaryPrefs, now: DbTimestamp) -> I
 }
 
 #[async_trait]
-impl DiaryPrefsRepo for PgDiaryPrefsRepo {
+impl DiaryPrefsRepo for SqliteDiaryPrefsRepo {
     async fn find_by_user_id(
         &self,
         user_id: Uuid,

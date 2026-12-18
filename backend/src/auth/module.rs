@@ -8,7 +8,9 @@ use crate::auth::api::SessionCookieConfig;
 use crate::auth::app::{AdminUserService, ApiKeyService, AuthBootstrapService, AuthSessionService};
 use crate::auth::domain::{ApiKeyRepo, IdentityRepo, SessionPolicy, SessionRepo, UserProfileRepo};
 use crate::auth::infra::argon2_credentials::Argon2Credentials;
-use crate::auth::infra::db::{PgApiKeyRepo, PgIdentityRepo, PgSessionRepo, PgUserProfileRepo};
+use crate::auth::infra::db::{
+    SqliteApiKeyRepo, SqliteIdentityRepo, SqliteSessionRepo, SqliteUserProfileRepo,
+};
 
 #[derive(Clone)]
 pub struct AuthModule {
@@ -26,11 +28,12 @@ impl AuthModule {
         cookie_config: SessionCookieConfig,
         session_policy: SessionPolicy,
     ) -> Self {
-        let identity_repo = Arc::new(PgIdentityRepo::new(pool.clone())) as Arc<dyn IdentityRepo>;
-        let session_repo = Arc::new(PgSessionRepo::new(pool.clone())) as Arc<dyn SessionRepo>;
+        let identity_repo =
+            Arc::new(SqliteIdentityRepo::new(pool.clone())) as Arc<dyn IdentityRepo>;
+        let session_repo = Arc::new(SqliteSessionRepo::new(pool.clone())) as Arc<dyn SessionRepo>;
         let profile_repo =
-            Arc::new(PgUserProfileRepo::new(pool.clone())) as Arc<dyn UserProfileRepo>;
-        let api_key_repo = Arc::new(PgApiKeyRepo::new(pool.clone())) as Arc<dyn ApiKeyRepo>;
+            Arc::new(SqliteUserProfileRepo::new(pool.clone())) as Arc<dyn UserProfileRepo>;
+        let api_key_repo = Arc::new(SqliteApiKeyRepo::new(pool.clone())) as Arc<dyn ApiKeyRepo>;
         let credentials = Arc::new(Argon2Credentials);
 
         let bootstrap = AuthBootstrapService::new(

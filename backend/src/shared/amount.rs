@@ -625,7 +625,7 @@ impl<'r> Decode<'r, Db> for Amount {
     fn decode(value: <Db as Database>::ValueRef<'r>) -> Result<Self, BoxDynError> {
         // sqlx-sqlite's raw f64 decode coerces SQL NULL to 0.0 instead of
         // rejecting it. Reject NULL explicitly so a non-optional Amount decode
-        // has the same error behavior on both engines (Option<Amount> still
+        // fails (Option<Amount> still
         // handles NULL through sqlx's Option wrapper before reaching here).
         if sqlx::ValueRef::is_null(&value) {
             return Err("Amount cannot decode SQL NULL".into());
@@ -1407,126 +1407,70 @@ mod tests {
         );
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn sqlx_round_trip_and_non_finite_decode_fails(pool: crate::db::DbPool) {
-        #[cfg(feature = "engine-postgres")]
-        {
-            let stored: Amount = sqlx::query_scalar("SELECT $1::double precision")
-                .bind(amount(19.36765))
-                .fetch_one(&pool)
-                .await
-                .expect("round-trip Amount");
-            assert_eq!(stored, amount(19.36765));
+        let stored: Amount = sqlx::query_scalar("SELECT $1")
+            .bind(amount(19.36765))
+            .fetch_one(&pool)
+            .await
+            .expect("round-trip Amount");
+        assert_eq!(stored, amount(19.36765));
 
-            let stored_some: Option<Amount> = sqlx::query_scalar("SELECT $1::double precision")
-                .bind(Some(amount(-2.5)))
-                .fetch_one(&pool)
-                .await
-                .expect("round-trip Option Some");
-            assert_eq!(stored_some, Some(amount(-2.5)));
+        let stored_some: Option<Amount> = sqlx::query_scalar("SELECT $1")
+            .bind(Some(amount(-2.5)))
+            .fetch_one(&pool)
+            .await
+            .expect("round-trip Option Some");
+        assert_eq!(stored_some, Some(amount(-2.5)));
 
-            let stored_none: Option<Amount> = sqlx::query_scalar("SELECT NULL::double precision")
-                .fetch_one(&pool)
-                .await
-                .expect("round-trip NULL");
-            assert_eq!(stored_none, None);
+        let stored_none: Option<Amount> = sqlx::query_scalar("SELECT $1")
+            .bind(Option::<Amount>::None)
+            .fetch_one(&pool)
+            .await
+            .expect("round-trip Option None bind");
+        assert_eq!(stored_none, None);
 
-            // Raw non-finite doubles in the database must fail to decode.
-            for sql in [
-                "SELECT 'NaN'::double precision",
-                "SELECT 'Infinity'::double precision",
-                "SELECT '-Infinity'::double precision",
-            ] {
-                let result: Result<Amount, _> = sqlx::query_scalar(sql).fetch_one(&pool).await;
-                assert!(result.is_err(), "{sql} must reject non-finite decode");
-            }
-
-            // A raw negative zero decodes to canonical positive zero bits.
-            let neg_zero: Amount = sqlx::query_scalar("SELECT '-0'::double precision")
+        // SQLite stores a bound NaN as NULL (so Amount decode sees SQL
+        // NULL and fails); positive/negative infinity are stored as REAL
+        // and must fail Amount's finite-decode guard.
+        let nan_is_null: bool = sqlx::query_scalar("SELECT $1 IS NULL")
+            .bind(f64::NAN)
+            .fetch_one(&pool)
+            .await
+            .expect("probe NaN storage");
+        assert!(nan_is_null, "SQLite must store NaN as NULL");
+        let nan_result: Result<Amount, _> = sqlx::query_scalar("SELECT $1")
+            .bind(f64::NAN)
+            .fetch_one(&pool)
+            .await;
+        assert!(
+            nan_result.is_err(),
+            "stored NaN-as-NULL must reject Amount decode"
+        );
+        for value in [f64::INFINITY, f64::NEG_INFINITY] {
+            let raw: f64 = sqlx::query_scalar("SELECT $1")
+                .bind(value)
                 .fetch_one(&pool)
                 .await
-                .expect("decode -0");
-            assert_eq!(neg_zero.as_f64().to_bits(), 0.0f64.to_bits());
-        }
-        #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
-        {
-            let stored: Amount = sqlx::query_scalar("SELECT $1")
-                .bind(amount(19.36765))
-                .fetch_one(&pool)
-                .await
-                .expect("round-trip Amount");
-            assert_eq!(stored, amount(19.36765));
-
-            let stored_some: Option<Amount> = sqlx::query_scalar("SELECT $1")
-                .bind(Some(amount(-2.5)))
-                .fetch_one(&pool)
-                .await
-                .expect("round-trip Option Some");
-            assert_eq!(stored_some, Some(amount(-2.5)));
-
-            let stored_none: Option<Amount> = sqlx::query_scalar("SELECT $1")
-                .bind(Option::<Amount>::None)
-                .fetch_one(&pool)
-                .await
-                .expect("round-trip Option None bind");
-            assert_eq!(stored_none, None);
-
-            // SQLite stores a bound NaN as NULL (so Amount decode sees SQL
-            // NULL and fails); positive/negative infinity are stored as REAL
-            // and must fail Amount's finite-decode guard.
-            let nan_is_null: bool = sqlx::query_scalar("SELECT $1 IS NULL")
-                .bind(f64::NAN)
-                .fetch_one(&pool)
-                .await
-                .expect("probe NaN storage");
-            assert!(nan_is_null, "SQLite must store NaN as NULL");
-            let nan_result: Result<Amount, _> = sqlx::query_scalar("SELECT $1")
-                .bind(f64::NAN)
+                .expect("SQLite stores infinity as REAL");
+            assert_eq!(raw.to_bits(), value.to_bits());
+            let result: Result<Amount, _> = sqlx::query_scalar("SELECT $1")
+                .bind(value)
                 .fetch_one(&pool)
                 .await;
-            assert!(
-                nan_result.is_err(),
-                "stored NaN-as-NULL must reject Amount decode"
-            );
-            for value in [f64::INFINITY, f64::NEG_INFINITY] {
-                let raw: f64 = sqlx::query_scalar("SELECT $1")
-                    .bind(value)
-                    .fetch_one(&pool)
-                    .await
-                    .expect("SQLite stores infinity as REAL");
-                assert_eq!(raw.to_bits(), value.to_bits());
-                let result: Result<Amount, _> = sqlx::query_scalar("SELECT $1")
-                    .bind(value)
-                    .fetch_one(&pool)
-                    .await;
-                assert!(result.is_err(), "{value} must reject non-finite decode");
-            }
-
-            // A raw negative zero decodes to canonical positive zero bits.
-            let neg_zero: Amount = sqlx::query_scalar("SELECT $1")
-                .bind(-0.0f64)
-                .fetch_one(&pool)
-                .await
-                .expect("decode -0");
-            assert_eq!(neg_zero.as_f64().to_bits(), 0.0f64.to_bits());
+            assert!(result.is_err(), "{value} must reject non-finite decode");
         }
+
+        // A raw negative zero decodes to canonical positive zero bits.
+        let neg_zero: Amount = sqlx::query_scalar("SELECT $1")
+            .bind(-0.0f64)
+            .fetch_one(&pool)
+            .await
+            .expect("decode -0");
+        assert_eq!(neg_zero.as_f64().to_bits(), 0.0f64.to_bits());
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn fresh_database_has_no_numeric_columns_and_checks_survive(pool: crate::db::DbPool) {
         // Every former NUMERIC amount column is now an exact float type, and
         // no NUMERIC columns remain anywhere in the schema.
@@ -1548,86 +1492,45 @@ mod tests {
         ];
         assert_eq!(expected.len(), 14);
 
-        #[cfg(feature = "engine-postgres")]
-        {
-            let numeric_count: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM information_schema.columns WHERE udt_name = 'numeric' AND table_schema = 'public'",
-            )
-            .fetch_one(&pool)
-            .await
-            .expect("count numeric columns");
-            assert_eq!(numeric_count, 0);
-
-            for (table, column, not_null) in expected {
-                let udt: String = sqlx::query_scalar(
-                    "SELECT udt_name FROM information_schema.columns \
-                     WHERE table_name = $1 AND column_name = $2 AND table_schema = 'public'",
-                )
-                .bind(table)
-                .bind(column)
-                .fetch_one(&pool)
-                .await
-                .unwrap_or_else(|e| panic!("{table}.{column} must exist: {e}"));
-                assert_eq!(udt, "float8", "{table}.{column} must be double precision");
-
-                let nullable: String = sqlx::query_scalar(
-                    "SELECT is_nullable FROM information_schema.columns \
-                     WHERE table_schema = 'public' AND table_name = $1 AND column_name = $2",
-                )
-                .bind(table)
-                .bind(column)
-                .fetch_one(&pool)
-                .await
-                .unwrap_or_else(|e| panic!("{table}.{column} must exist: {e}"));
-                assert_eq!(
-                    nullable,
-                    if *not_null { "NO" } else { "YES" },
-                    "{table}.{column} nullability must survive migration"
-                );
-            }
-        }
-        #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
-        {
-            for (table, column, not_null) in expected {
-                let rows: Vec<(i64, String, String, i64, Option<String>, i64)> = sqlx::query_as(
-                    sqlx::AssertSqlSafe(format!("PRAGMA table_info(\"{table}\")")),
-                )
-                .fetch_all(&pool)
-                .await
-                .expect("read table_info");
-                let row = rows
-                    .into_iter()
-                    .find(|row| row.1 == *column)
-                    .unwrap_or_else(|| panic!("{table}.{column} must exist"));
-                assert_eq!(row.2, "REAL", "{table}.{column} must be declared REAL");
-                assert_eq!(
-                    row.3 != 0,
-                    *not_null,
-                    "{table}.{column} nullability must survive migration"
-                );
-            }
-            let tables: Vec<String> = sqlx::query_scalar(
-                "SELECT name FROM sqlite_master \
-                 WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> '_sqlx_migrations'",
+        for (table, column, not_null) in expected {
+            let rows: Vec<(i64, String, String, i64, Option<String>, i64)> = sqlx::query_as(
+                sqlx::AssertSqlSafe(format!("PRAGMA table_info(\"{table}\")")),
             )
             .fetch_all(&pool)
             .await
-            .expect("list sqlite tables");
-            for table in tables {
-                let rows: Vec<(i64, String, String, i64, Option<String>, i64)> = sqlx::query_as(
-                    sqlx::AssertSqlSafe(format!("PRAGMA table_info(\"{table}\")")),
-                )
-                .fetch_all(&pool)
-                .await
-                .expect("read table_info");
-                for row in rows {
-                    assert_ne!(
-                        row.2.to_ascii_uppercase(),
-                        "NUMERIC",
-                        "{table}.{} must not be declared NUMERIC",
-                        row.1
-                    );
-                }
+            .expect("read table_info");
+            let row = rows
+                .into_iter()
+                .find(|row| row.1 == *column)
+                .unwrap_or_else(|| panic!("{table}.{column} must exist"));
+            assert_eq!(row.2, "REAL", "{table}.{column} must be declared REAL");
+            assert_eq!(
+                row.3 != 0,
+                *not_null,
+                "{table}.{column} nullability must survive migration"
+            );
+        }
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM sqlite_master \
+             WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> '_sqlx_migrations'",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("list sqlite tables");
+        for table in tables {
+            let rows: Vec<(i64, String, String, i64, Option<String>, i64)> = sqlx::query_as(
+                sqlx::AssertSqlSafe(format!("PRAGMA table_info(\"{table}\")")),
+            )
+            .fetch_all(&pool)
+            .await
+            .expect("read table_info");
+            for row in rows {
+                assert_ne!(
+                    row.2.to_ascii_uppercase(),
+                    "NUMERIC",
+                    "{table}.{} must not be declared NUMERIC",
+                    row.1
+                );
             }
         }
 
@@ -1714,15 +1617,8 @@ mod tests {
         );
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
-    async fn postgres_storage_is_exact_f64_while_wire_rounds(pool: crate::db::DbPool) {
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn storage_is_exact_f64_while_wire_rounds(pool: crate::db::DbPool) {
         // Storage keeps the exact f64 bits; only the wire string rounds
         // to 6dp. A tiny value renders as "0" on the wire but must come
         // back bit-identical, and a >6dp large value must not be
@@ -1733,14 +1629,6 @@ mod tests {
         ] {
             let stored_amount = amount(value);
             assert_eq!(stored_amount.to_canonical_string(), wire);
-            #[cfg(feature = "engine-postgres")]
-            let row: (Amount, f64) =
-                sqlx::query_as("SELECT $1::double precision, $1::double precision")
-                    .bind(stored_amount)
-                    .fetch_one(&pool)
-                    .await
-                    .expect("storage round-trip");
-            #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
             let row: (Amount, f64) = sqlx::query_as("SELECT $1, $1")
                 .bind(stored_amount)
                 .fetch_one(&pool)
@@ -1763,14 +1651,7 @@ mod tests {
         assert_eq!(tiny.as_f64(), 0.0000003, "stored value is not wire-rounded");
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn sea_query_binding_round_trips_through_database(pool: crate::db::DbPool) {
         use sea_query::{Expr, Query};
         use sea_query_sqlx::SqlxBinder;

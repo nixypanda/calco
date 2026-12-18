@@ -12,25 +12,16 @@ REPO_ROOT = IMPORTERS_DIR.parents[1]
 
 EXCLUDED_PARTS = {".venv", "data", "__pycache__", ".ruff_cache", ".git"}
 ALLOWLIST = {
-    "tests/test_pg_oracle_parity.py": (
-        "Read-only PostgreSQL validation oracle/parity test; guarded URLs and "
-        "explicit read-only sessions."
-    ),
     "personal-data/src/calco_db.py": (
-        "Shared PostgreSQL-compatibility helper module; the single place for "
-        "DB id/timestamp/float/text conversions."
+        "Shared codec and text-compatibility helper module (pg_trgm/float8 "
+        "emulation); the single place for DB id/timestamp/float/text "
+        "conversions."
     ),
 }
-EXPECTED_ALLOWLIST_KEYS = frozenset(
-    {
-        "tests/test_pg_oracle_parity.py",
-        "personal-data/src/calco_db.py",
-    },
-)
+EXPECTED_ALLOWLIST_KEYS = frozenset({"personal-data/src/calco_db.py"})
 INLINE_SCAN_SKIP = {"personal-data/src/calco_db.py"}
 SQLITE_SCAN_SKIP = {
     "personal-data/src/calco_db.py",
-    "tests/test_pg_oracle_parity.py",
     "tests/test_tooling_hygiene.py",
 }
 FORBIDDEN_PG_TOKENS = tuple(
@@ -461,7 +452,7 @@ class ToolingHygieneTests(unittest.TestCase):
             )
             assert found, source
 
-    def test_harness_uses_sqlite_migrations_and_feature_build(self) -> None:
+    def test_harness_uses_sqlite_migrations_and_plain_build(self) -> None:
         source = (
             IMPORTERS_DIR / "tests" / "harness.py"
         ).read_text(encoding="utf-8")
@@ -469,38 +460,26 @@ class ToolingHygieneTests(unittest.TestCase):
             'SQLITE_MIGRATIONS_DIR = REPO_ROOT / "backend" / "migrations" / "sqlite"'
             in source
         )
-        assert '"--no-default-features"' in source
-        assert '"engine-sqlite"' in source
         assert '"sqlite://{self.path}"' in source
+        assert ("--no-default-" + "features") not in source
+        assert ("engine-" + "sqlite") not in source
         assert ("CALCO_TEST_PG_" + "URL") not in source
 
-    def test_oracle_skip_requires_explicit_environment_flag(self) -> None:
-        source = (
-            IMPORTERS_DIR / "tests" / "test_pg_oracle_parity.py"
-        ).read_text(encoding="utf-8")
-        assert (
-            'SKIP_LIVE_ORACLE = os.environ.get("CALCO_SKIP_VALIDATION_ORACLE") == "1"'
-            in source
-        )
-        assert "@unittest.skipIf(" in source
-        assert "SKIP_LIVE_ORACLE" in source.split("@unittest.skipIf(", 1)[1]
-        assert "skipTest(" not in source
-        assert "unittest.SkipTest" not in source
-
     def test_postgres_era_tooling_removed(self) -> None:
+        tools_dir = REPO_ROOT / "tools"
         removed = (
-            REPO_ROOT / "tools" / ("verify_" + "float8_migration.py"),
-            REPO_ROOT
-            / "tools"
-            / "tests"
-            / ("test_" + "verify_" + "float8_migration.py"),
+            tools_dir / ("verify_" + "float8_migration.py"),
+            tools_dir / "tests" / ("test_" + "verify_" + "float8_migration.py"),
+            tools_dir / ("sqlite_" + "switch"),
+            tools_dir / "sqlite" / ("import_" + "dev_db.py"),
+            IMPORTERS_DIR / "tests" / ("test_" + "pg_oracle_parity.py"),
+            IMPORTERS_DIR / "tests" / ("regenerate_" + "pg_oracle_tables.py"),
         )
         for path in removed:
             assert not path.exists(), path
         justfile = (REPO_ROOT / "justfile").read_text(encoding="utf-8")
         assert ("test-" + "verify-tools") not in justfile
         assert ("verify_" + "float8") not in justfile
-        assert (REPO_ROOT / "tools" / "sqlite_switch").is_dir()
 
 
 if __name__ == "__main__":

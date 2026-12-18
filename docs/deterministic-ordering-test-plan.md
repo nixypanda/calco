@@ -1,7 +1,9 @@
 # Deterministic API Ordering — Test Plan
 
-**Scope:** SQL-backed API list ordering before the Postgres → SQLite switch, so
-API responses can be byte-diffed between engines. Decision: nutrient arrays use
+**Scope:** deterministic SQL-backed API list ordering, so API responses are
+stable and byte-diffable. File paths and line numbers in the audit below
+reflect the code when the plan was written (repositories have since moved from
+`infra/pg` to `infra/db`). Decision: nutrient arrays use
 the canonical guidance display order defined in
 `backend/src/catalog/domain/nutrient_order.rs`: the order nutrients appear in
 `backend/src/journal/guidance/infra/static_guidance.rs` (`ENERGY_KCAL`,
@@ -53,7 +55,7 @@ row order is not observable over HTTP, so it gets a repository-level test.
 - `food_log_list_by_filter_statement` (`food_log/infra/pg.rs:371-373`) already
   has `log_date DESC, created_at DESC, id DESC`.
 - Servings (`statements.rs:284-291`, `317-331`): `position` is unique per
-  product (`UNIQUE(product_id, position)`, migration `20260905000000`), so
+  product (`UNIQUE(product_id, position)` in the baseline schema), so
   `position ASC` / `product_id, position` is total.
 - Product categories (`statements.rs` batch load): `(product_id, category)` is
   the primary key and rows are also sorted in Rust.
@@ -132,7 +134,7 @@ Add one compact suite:
 
 | Test (`--test all deterministic_ordering`) | Seeds and assertions | Why it fails today |
 | --- | --- | --- |
-| `catalog_nutrient_and_custom_food_orders` | Direct-SQL external `OFF` product with barcode + reverse product nutrients: assert `GET /api/foods/{id}` and `/foods/barcode/{barcode}` `nutrients` codes equal canonical display order. Direct-SQL 4 `USER` products same `created_at`, ids ascending insertion, each with reverse nutrients: assert `GET /api/foods/custom` item ids are descending and each nutrient array is canonical display order. Also call `PgProductRepo::find_search_summaries` on one product and assert summary nutrient codes are canonical display order (repository-level for the HTTP-invisible summary query). | No `ORDER BY` returns heap/insertion order (or random `nutrient_id` index order) for nutrients; `created_at` ties return insertion-ascending ids instead of descending. Exercises single, batch, and summary nutrient queries plus custom-list tie-break. |
+| `catalog_nutrient_and_custom_food_orders` | Direct-SQL external `OFF` product with barcode + reverse product nutrients: assert `GET /api/foods/{id}` and `/foods/barcode/{barcode}` `nutrients` codes equal canonical display order. Direct-SQL 4 `USER` products same `created_at`, ids ascending insertion, each with reverse nutrients: assert `GET /api/foods/custom` item ids are descending and each nutrient array is canonical display order. Also call `SqliteProductRepo::find_search_summaries` on one product and assert summary nutrient codes are canonical display order (repository-level for the HTTP-invisible summary query). | No `ORDER BY` returns heap/insertion order (or random `nutrient_id` index order) for nutrients; `created_at` ties return insertion-ascending ids instead of descending. Exercises single, batch, and summary nutrient queries plus custom-list tie-break. |
 | `food_log_list_detail_and_create_nutrient_order` | Direct-SQL 4 `food_logs` for tester on one date/slot with same `created_at`, ids ascending insertion; insert 5 `food_log_nutrients` per log in reverse code order. `GET /api/logs?log_date=...` asserts item ids descending and every `nutrients` array in canonical display order (batched join query). `GET /api/logs/{id}` asserts canonical order (single snapshot query). Seed/create a product via API with reverse-order nutrient payload, `POST /api/logs` it, and assert the created response's `nutrients` are in canonical display order (same product-read path used for update/batch). | No nutrient `ORDER BY`; day-log `created_at` ties return insertion-ascending ids instead of descending. |
 | `ad_hoc_log_create_response_nutrients_use_canonical_order` | `POST /api/logs/ad-hoc` with the five nutrient snapshots listed in reverse canonical order; assert the created response's `nutrients` codes equal canonical display order. | The response echoes request snapshot order instead of canonicalizing in the log DTO. |
 | `meal_list_component_and_nutrient_order` | Direct-SQL 4 meals for tester same `created_at`, ids ascending insertion: `GET /api/meals` ids descending. One meal has 4 components with same `created_at`, inserted with ids descending; `GET /api/meals/{id}` component ids ascending. Give a component a product with reverse nutrients; `GET /api/meals/{id}/nutrients?amount=...` codes in canonical display order. | Meal/components `created_at` ties return insertion order (wrong direction); component nutrient aggregation inherits product nutrient order. |
@@ -163,7 +165,6 @@ order-insensitive summation, so no test change there.
 Run:
 
 ```bash
-just db-up && just db-wait
 cd backend && cargo test --test all deterministic_ordering
 ```
 

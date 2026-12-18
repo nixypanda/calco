@@ -49,128 +49,66 @@ async fn seed_product(pool: &DbPool) -> Uuid {
     product_id
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn migration2_child_tables_exist_and_legacy_columns_are_absent(pool: DbPool) {
     let expected_tables = vec![
         "diary_preference_meal_slots",
         "product_categories",
         "staging_product_categories",
     ];
-    #[cfg(feature = "engine-postgres")]
-    {
-        let tables: Vec<String> = sqlx::query_scalar(
-            "SELECT table_name FROM information_schema.tables \
-             WHERE table_schema = 'public' AND table_name IN \
-               ('product_categories', 'staging_product_categories', 'diary_preference_meal_slots') \
-             ORDER BY table_name",
+
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master \
+         WHERE type = 'table' AND name IN \
+           ('product_categories', 'staging_product_categories', 'diary_preference_meal_slots') \
+         ORDER BY name",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(tables, expected_tables);
+
+    let mut legacy_columns = Vec::new();
+    for (table, column) in [
+        ("products", "categories"),
+        ("staging_products", "categories"),
+        ("diary_preferences", "enabled_meal_slots"),
+    ] {
+        let rows: Vec<(i64, String, String, i64, Option<String>, i64)> = sqlx::query_as(
+            sqlx::AssertSqlSafe(format!("PRAGMA table_info(\"{table}\")")),
         )
         .fetch_all(&pool)
         .await
         .unwrap();
-        assert_eq!(tables, expected_tables);
-
-        // Migration 2 dropped all three legacy array columns.
-        let legacy_columns: Vec<String> = sqlx::query_scalar(
-            "SELECT table_name || '.' || column_name FROM information_schema.columns \
-             WHERE table_schema = 'public' AND ( \
-               (table_name = 'products' AND column_name = 'categories') OR \
-               (table_name = 'staging_products' AND column_name = 'categories') OR \
-               (table_name = 'diary_preferences' AND column_name = 'enabled_meal_slots')) \
-             ORDER BY 1",
-        )
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-        assert!(
-            legacy_columns.is_empty(),
-            "legacy columns remain: {legacy_columns:?}"
-        );
-
-        let category_index_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM pg_indexes \
-             WHERE schemaname = 'public' AND indexname = 'product_categories_category_idx'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(category_index_count, 1);
-
-        let legacy_index_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM pg_indexes \
-             WHERE schemaname = 'public' AND indexname = 'products_categories_gin_idx'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(legacy_index_count, 0);
-    }
-
-    #[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
-    {
-        let tables: Vec<String> = sqlx::query_scalar(
-            "SELECT name FROM sqlite_master \
-             WHERE type = 'table' AND name IN \
-               ('product_categories', 'staging_product_categories', 'diary_preference_meal_slots') \
-             ORDER BY name",
-        )
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-        assert_eq!(tables, expected_tables);
-
-        let mut legacy_columns = Vec::new();
-        for (table, column) in [
-            ("products", "categories"),
-            ("staging_products", "categories"),
-            ("diary_preferences", "enabled_meal_slots"),
-        ] {
-            let rows: Vec<(i64, String, String, i64, Option<String>, i64)> = sqlx::query_as(
-                sqlx::AssertSqlSafe(format!("PRAGMA table_info(\"{table}\")")),
-            )
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-            if rows.iter().any(|row| row.1 == column) {
-                legacy_columns.push(format!("{table}.{column}"));
-            }
+        if rows.iter().any(|row| row.1 == column) {
+            legacy_columns.push(format!("{table}.{column}"));
         }
-        assert!(
-            legacy_columns.is_empty(),
-            "legacy columns remain: {legacy_columns:?}"
-        );
-
-        let category_index_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM sqlite_master \
-             WHERE type = 'index' AND name = 'product_categories_category_idx'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(category_index_count, 1);
-
-        let legacy_index_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM sqlite_master \
-             WHERE type = 'index' AND name = 'products_categories_gin_idx'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(legacy_index_count, 0);
     }
+    assert!(
+        legacy_columns.is_empty(),
+        "legacy columns remain: {legacy_columns:?}"
+    );
+
+    let category_index_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master \
+         WHERE type = 'index' AND name = 'product_categories_category_idx'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(category_index_count, 1);
+
+    let legacy_index_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master \
+         WHERE type = 'index' AND name = 'products_categories_gin_idx'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(legacy_index_count, 0);
 }
 
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn sqlite_test_pool_foreign_keys_enabled(pool: DbPool) {
     // Hold several pooled connections at once so a missing per-connection
     // pragma cannot hide behind connection reuse.
@@ -215,14 +153,7 @@ async fn sqlite_test_pool_foreign_keys_enabled(pool: DbPool) {
     drop(held);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn migration2_child_constraints_and_cascades(pool: DbPool) {
     let user_id = seed_profile(&pool).await;
     let product_id = seed_product(&pool).await;
@@ -315,14 +246,7 @@ async fn migration2_child_constraints_and_cascades(pool: DbPool) {
     assert_eq!(remaining_slots, 0);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn migration2_staging_constraints_cascade_and_orphan_fks(pool: DbPool) {
     let now = DbTimestamp::now();
     let import_id = Uuid::new_v4();

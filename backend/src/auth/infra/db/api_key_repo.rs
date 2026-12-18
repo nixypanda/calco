@@ -26,11 +26,11 @@ enum ApiKeys {
 }
 
 #[derive(Clone)]
-pub struct PgApiKeyRepo {
+pub struct SqliteApiKeyRepo {
     pool: DbPool,
 }
 
-impl PgApiKeyRepo {
+impl SqliteApiKeyRepo {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
@@ -152,7 +152,7 @@ fn api_key_update_statement(key: &ApiKey) -> UpdateStatement {
 }
 
 #[async_trait]
-impl ApiKeyRepo for PgApiKeyRepo {
+impl ApiKeyRepo for SqliteApiKeyRepo {
     async fn create(&self, key: &ApiKey) -> Result<(), AuthError> {
         let (sql, values) = api_key_create_statement(key).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
@@ -250,29 +250,22 @@ mod tests {
     use chrono::{DateTime, Utc};
 
     use super::*;
-    use crate::auth::infra::db::{PgIdentityRepo, PgUserProfileRepo};
+    use crate::auth::infra::db::{SqliteIdentityRepo, SqliteUserProfileRepo};
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn stale_record_used_does_not_unrevoke_an_api_key(pool: DbPool) {
-        // Microsecond-aligned so the timestamptz round trip is exact.
+        // Microsecond-aligned so the INTEGER µs round trip is exact.
         let now = DateTime::from_timestamp(1_780_000_000, 0).unwrap();
         let identity = Identity::new_user(
             Username::new("api-key-race").unwrap(),
             PasswordHash("hash".into()),
             now,
         );
-        PgIdentityRepo::new(pool.clone())
+        SqliteIdentityRepo::new(pool.clone())
             .create(&identity)
             .await
             .unwrap();
-        PgUserProfileRepo::new(pool.clone())
+        SqliteUserProfileRepo::new(pool.clone())
             .create(&UserProfile::new(identity.id, "API Key Race", now))
             .await
             .unwrap();
@@ -285,7 +278,7 @@ mod tests {
             now,
         )
         .unwrap();
-        let repo = PgApiKeyRepo::new(pool);
+        let repo = SqliteApiKeyRepo::new(pool);
         repo.create(&key).await.unwrap();
 
         let stale = repo.find_by_id(key.id).await.unwrap().expect("api key");
@@ -326,25 +319,18 @@ mod tests {
         DateTime::from_timestamp(secs, nanos).expect("valid fixture time")
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn create_and_update_persist_supplied_timestamps_exactly(pool: DbPool) {
         let identity = Identity::new_user(
             Username::new("api-key-sentinel").unwrap(),
             PasswordHash("hash".into()),
             sentinel(1_700_000_000, 111_000_000),
         );
-        PgIdentityRepo::new(pool.clone())
+        SqliteIdentityRepo::new(pool.clone())
             .create(&identity)
             .await
             .unwrap();
-        PgUserProfileRepo::new(pool.clone())
+        SqliteUserProfileRepo::new(pool.clone())
             .create(&UserProfile::new(
                 identity.id,
                 "API Key Sentinel",
@@ -366,7 +352,7 @@ mod tests {
         .unwrap();
         key.last_used_at = Some(last_used_at);
 
-        let repo = PgApiKeyRepo::new(pool);
+        let repo = SqliteApiKeyRepo::new(pool);
         repo.create(&key).await.unwrap();
         let found = repo.find_by_id(key.id).await.unwrap().unwrap();
         assert_eq!(found.created_at, created_at);

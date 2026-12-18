@@ -30,14 +30,7 @@ async fn seed_product(router: &axum::Router, user: &str, name: &str, kcal: i64) 
     created["id"].as_str().unwrap().to_string()
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn meal_lifecycle_create_read_list_update_nutrients_delete(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;

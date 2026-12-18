@@ -9,13 +9,7 @@ use uuid::Uuid;
 
 use crate::import::domain::*;
 
-#[cfg(feature = "engine-postgres")]
-const LOCK_JOB_STATUS_SQL: &str = "SELECT status FROM imports WHERE id = $1 FOR UPDATE";
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
-const LOCK_JOB_STATUS_SQL: &str = "SELECT status FROM imports WHERE id = $1";
-#[cfg(feature = "engine-postgres")]
-const IMPORT_ERROR_RAW_PAYLOAD_SQL: &str = "SELECT row_number, error, raw_payload::text, created_at FROM import_errors WHERE import_id = $1";
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
+const JOB_STATUS_SQL: &str = "SELECT status FROM imports WHERE id = $1";
 const IMPORT_ERROR_RAW_PAYLOAD_SQL: &str =
     "SELECT row_number, error, raw_payload, created_at FROM import_errors WHERE import_id = $1";
 
@@ -26,9 +20,8 @@ fn canonicalize_payload_text(raw_text: &str) -> Result<String, ImportError> {
         .map_err(|error| ImportError::Validation(format!("invalid raw_payload JSON: {error}")))
 }
 
-/// Validate raw JSON payload text with the same exact constraints Postgres
-/// `jsonb` enforces on persistence (valid JSON, depth <= 1000, no `\u0000`,
-/// numbers within the `numeric` range). Used by every raw_payload write path.
+/// Validate raw JSON payload text (valid JSON, depth <= 1000, no `\u0000`,
+/// numbers within the canonicalizer's digit limits). Used by every raw_payload write path.
 pub fn validate_raw_payload_text(raw_text: &str) -> Result<(), ImportError> {
     canonicalize_payload_text(raw_text).map(|_| ())
 }
@@ -101,18 +94,18 @@ fn normalized_staging_categories(categories: &[String]) -> Vec<String> {
     set.into_iter().collect()
 }
 
-pub struct PgImportRepo {
+pub struct SqliteImportRepo {
     pool: DbPool,
 }
 
-impl PgImportRepo {
+impl SqliteImportRepo {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
 }
 
 #[async_trait]
-impl ImportRepo for PgImportRepo {
+impl ImportRepo for SqliteImportRepo {
     async fn create_job(&self, job: &ImportJob) -> Result<(), ImportError> {
         sqlx::query(
             r#"INSERT INTO imports (id, source, status, created_by, created_at)
@@ -308,10 +301,9 @@ impl ImportRepo for PgImportRepo {
                 }
 
                 // The SQL ORDER BY clauses below are only a convenient fetch
-                // order: Postgres collation (locale-dependent) and SQLite
-                // BINARY ordering differ. Every text ordering below is
-                // re-established in Rust with explicit UTF-8 byte-order keys
-                // so commit output is identical on both engines.
+                // order. Every text ordering below is re-established in Rust
+                // with explicit UTF-8 byte-order keys so commit output does
+                // not depend on SQL collation.
                 let mut parent_rows = sqlx::query_as::<_, StagedProductRow>(
                     r#"SELECT source, source_id, barcode, name, brand, raw_payload, row_number
                        FROM staging_products WHERE import_id = $1
@@ -488,16 +480,15 @@ impl ImportRepo for PgImportRepo {
     }
 }
 
-impl PgImportRepo {
+impl SqliteImportRepo {
     async fn lock_pending_job(
         &self,
         tx: &mut DbTransaction<'_>,
         import_id: ImportId,
     ) -> Result<(), ImportError> {
-        // Postgres takes a row lock; on SQLite the surrounding `begin_write`
-        // transaction is already BEGIN IMMEDIATE and holds the single-writer
-        // lock for this read check.
-        let row: Option<(String,)> = sqlx::query_as(LOCK_JOB_STATUS_SQL)
+        // The surrounding `begin_write` transaction is BEGIN IMMEDIATE and
+        // holds the single-writer lock for this read check.
+        let row: Option<(String,)> = sqlx::query_as(JOB_STATUS_SQL)
             .bind(import_id.0)
             .fetch_optional(&mut **tx)
             .await?;
@@ -517,9 +508,8 @@ impl PgImportRepo {
         tx: &mut DbTransaction<'_>,
         import_id: ImportId,
     ) -> Result<String, ImportError> {
-        // Postgres takes a row lock; SQLite's BEGIN IMMEDIATE transaction
-        // already serialises writers.
-        sqlx::query_scalar(LOCK_JOB_STATUS_SQL)
+        // The surrounding BEGIN IMMEDIATE transaction serialises writers.
+        sqlx::query_scalar(JOB_STATUS_SQL)
             .bind(import_id.0)
             .fetch_optional(&mut **tx)
             .await?
@@ -537,7 +527,7 @@ impl PgImportRepo {
         }
         // Load the existing error set once per transaction, then dedup new
         // errors against it as we insert them. Keys use the exact JSON
-        // canonical form (matching Postgres jsonb equality) plus the
+        // canonical form (semantic JSON equality) plus the
         // row_number/error fields. Timestamps continue strictly after the
         // newest existing error for this import so consecutive staging
         // transactions preserve insertion order.

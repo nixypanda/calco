@@ -1,3 +1,3 @@
 mod db;
 
-pub use db::PgFoodLogRepo;
+pub use db::SqliteFoodLogRepo;

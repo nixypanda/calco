@@ -43,26 +43,22 @@ use statements::{
 
 // ─── Product Repo ────────────────────────────────────────
 
-/// Products per upsert chunk. Bind-parameter budget (Postgres limit
-/// 65535; modern bundled SQLite limit 32,766): the scalar bulk upsert binds
+/// Products per upsert chunk. Bind-parameter budget (modern bundled SQLite
+/// limit 32,766): the scalar bulk upsert binds
 /// 10 values per product, the external insert 12, and the resolve queries
 /// bind 2 per product; category writes use their own smaller batches (see
 /// below). `db::sqlite_tests::upsert_bind_budget_fits_sqlite_variable_limit`
 /// asserts every batch fits the SQLite runtime limit.
 ///
-/// The scalar bulk upsert uses the portable CTE form
-/// `WITH incoming(...) AS (VALUES ...) UPDATE ... FROM incoming`, which both
-/// Postgres and SQLite accept. `RETURNING` needs SQLite >= 3.35 and scalar
+/// The scalar bulk upsert uses the CTE form
+/// `WITH incoming(...) AS (VALUES ...) UPDATE ... FROM incoming`. `RETURNING` needs SQLite >= 3.35 and scalar
 /// `IS DISTINCT FROM` >= 3.39.
 pub(crate) const PRODUCT_UPSERT_CHUNK_SIZE: usize = 1_000;
 
 /// Max product ids per `IN (...)` batch-load statement. `is_in` binds one
-/// parameter per id, so batching keeps every statement well inside both
-/// Postgres and SQLite bind limits.
+/// parameter per id, so batching keeps every statement well inside the
+/// SQLite bind limit.
 pub(crate) const PRODUCT_LOAD_BATCH_SIZE: usize = 500;
-
-#[cfg(feature = "engine-postgres")]
-const LOCK_PRODUCT_TABLES_SQL: &str = "LOCK TABLE products, product_nutrients, product_servings, product_categories IN SHARE ROW EXCLUSIVE MODE";
 
 fn unique_product_ids(product_ids: &[Uuid]) -> Vec<Uuid> {
     let mut seen = HashSet::new();
@@ -74,11 +70,11 @@ fn unique_product_ids(product_ids: &[Uuid]) -> Vec<Uuid> {
 }
 
 #[derive(Clone)]
-pub struct PgProductRepo {
+pub struct SqliteProductRepo {
     pool: DbPool,
 }
 
-impl PgProductRepo {
+impl SqliteProductRepo {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
@@ -283,7 +279,7 @@ impl PgProductRepo {
 }
 
 #[async_trait]
-impl ProductRepo for PgProductRepo {
+impl ProductRepo for SqliteProductRepo {
     async fn search_catalog_candidates(
         &self,
         spec: &ProductSearchSpec,
@@ -565,18 +561,10 @@ impl ProductRepo for PgProductRepo {
         }
 
         let mut tx = crate::db::begin_write(&self.pool).await?;
-        // Intentionally raw boundary: LOCK TABLE is Postgres-specific (sea-query
-        // has no table-lock builder). On SQLite `begin_write` already holds the
-        // single-writer lock via BEGIN IMMEDIATE, so no table lock is needed.
-        // The column-wise scalar bulk upsert below stays raw in its proven
-        // form; its CTE shape and `IS DISTINCT FROM` comparisons are portable
-        // to SQLite.
-        #[cfg(feature = "engine-postgres")]
-        {
-            sqlx::query(LOCK_PRODUCT_TABLES_SQL)
-                .execute(&mut *tx)
-                .await?;
-        }
+        // `begin_write` holds the single-writer lock via BEGIN IMMEDIATE, so
+        // no table lock is needed. The column-wise scalar bulk upsert below
+        // stays raw SQL in its proven form (CTE shape plus `IS DISTINCT FROM`
+        // comparisons).
 
         let mut products: Vec<&Product> = products.iter().collect();
         products.sort_by_key(|product| {
@@ -643,10 +631,9 @@ impl ProductRepo for PgProductRepo {
             let existing_categories =
                 load_category_strings_in_tx(&mut tx, &existing_product_ids).await?;
 
-            // Intentionally raw; same engine-portable raw boundary as above.
+            // Intentionally raw SQL.
             // `WITH incoming(...) AS (VALUES ...)` + `UPDATE ... FROM incoming`
-            // is accepted by both Postgres and SQLite (SQLite rejects a
-            // column-alias list on a FROM subquery alias). Scalar columns only
+            // (SQLite rejects a column-alias list on a FROM subquery alias). Scalar columns only
             // (categories are synced from child rows below), compared
             // column-wise with IS DISTINCT FROM; RETURNING captures exactly the
             // rows that changed, so a no-op replay neither counts nor bumps
@@ -864,7 +851,7 @@ impl ProductRepo for PgProductRepo {
 // ─── Upsert category-sync helpers ──────────────────────────────
 
 /// Max (product_id, category) pairs per INSERT statement, well inside
-/// any engine's bind-parameter limit (2 binds per pair).
+/// the SQLite bind-parameter limit (2 binds per pair).
 pub(crate) const CATEGORY_PAIR_BATCH: usize = 500;
 
 /// Max category rows per per-product child-table INSERT statement (2 binds
@@ -936,17 +923,15 @@ async fn insert_category_pairs(
 }
 
 /// Max categories per per-product DELETE statement (plus the product
-/// id bind), well inside any engine's bind-parameter limit.
+/// id bind), well inside the SQLite bind-parameter limit.
 pub(crate) const CATEGORY_DELETE_BATCH: usize = 400;
 
 async fn delete_category_pairs(
     tx: &mut DbTransaction<'_>,
     pairs: &[(Uuid, String)],
 ) -> Result<(), CatalogError> {
-    // Portable shape (no DELETE ... USING / tuple-IN): group by
-    // product, then `WHERE product_id = $1 AND category IN (...)` in
-    // bounded batches. Scalar IN lists behave identically on
-    // Postgres and SQLite.
+    // No DELETE ... USING / tuple-IN: group by product, then
+    // `WHERE product_id = $1 AND category IN (...)` in bounded batches.
     let mut by_product: HashMap<Uuid, Vec<String>> = HashMap::new();
     for (product_id, category) in pairs {
         by_product

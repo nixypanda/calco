@@ -22,9 +22,9 @@ No Docker or database service is needed for local development. The dev
 database is the gitignored SQLite file `data/calco.db` (with `-wal`/`-shm`
 sidecars).
 
-## Local Services
+## Database
 
-The dev database is the local SQLite file. Apply migrations:
+Apply migrations:
 
 ```bash
 just migrate-backend
@@ -61,40 +61,17 @@ just db-ts --reverse 1797327005123456
 and `T`/`Z`/space separators, and normalizes `:60` leap seconds like chrono;
 fractional seconds are 1-6 digits and supported years are 0001-9999.
 
-Move personal dev Postgres data into a fresh `data/calco.db`:
-
-```bash
-just import-dev-db
-```
-
-`import-dev-db` reads the Postgres `calco` database only through a read-only
-`pg_dump`, restores into a temporary scratch database `calco_dev_restore`
-(always dropped afterward), and writes a fresh `data/calco.db`. It refuses to
-overwrite an existing target or scratch database. Never write to the Postgres
-`calco` database (no migrations, restores, `psql` writes, or test fixtures):
-only read-only dumps and read-only count queries may touch it.
-
-Legacy Postgres validation and test recipes (`validation-*`, `phase6-check`,
-`test-backend-pg`, `test-importers-e2e`) still need a manually started local
-PostgreSQL until cleanup, for example `docker compose up -d`; they do not use
-the SQLite dev database.
-
 ## Environment
 
-Required environment (the dev recipes supply this default explicitly):
+Required environment (the dev recipes supply this default when `DATABASE_URL`
+is unset):
 
 ```text
 DATABASE_URL=sqlite://data/calco.db?mode=rwc
 ```
 
-Untracked `.env` and `backend/.env` files may still contain the old
-Postgres `DATABASE_URL` lines; those are obsolete for development
-(`just dev`, `just migrate-backend`, `just db-reset`, and `just dev-backend`
-use SQLite). Remove those lines or update them to
-`DATABASE_URL=sqlite://data/calco.db?mode=rwc`. Dev recipes explicitly refuse
-any non-`sqlite:` `DATABASE_URL` exported by your shell, direnv, or IDE before
-running `sqlx` or `cargo`, so a stale exported Postgres URL cannot redirect
-them to `calco`.
+An exported `DATABASE_URL` from your shell, direnv, or IDE overrides the
+default; it must be a `sqlite:` URL.
 
 Optional environment:
 
@@ -120,8 +97,7 @@ backend; no API key or additional environment variable is required. Requests
 use a 3-second connection timeout, an 8-second overall timeout, and accept at
 most a 1 MiB response. Local barcode hits do not make an OFF request.
 
-Untracked `.env` files should not be needed for the SQLite dev recipes; update
-or remove them if they still point at Postgres.
+Untracked `.env` files are not needed for the dev recipes.
 
 ## Backend
 
@@ -144,9 +120,7 @@ just build-backend
 Test:
 
 ```bash
-just test-backend-sqlite   # no database service needed
-just test-backend-pg       # needs a manually started local PostgreSQL until cleanup
-just test-backend          # runs both engines sequentially until cleanup
+just test-backend   # no database service or DATABASE_URL needed
 ```
 
 Unauthenticated probe of the MCP endpoint against a running backend. With no
@@ -233,14 +207,8 @@ address and `CALCO_SCREENSHOT_DATE` to choose the diary date used in the shots.
 
 ## Database Migrations
 
-Migrations live in:
-
-```text
-backend/migrations/sqlite    # SQLite baseline used by dev
-backend/migrations/postgres  # Postgres engine / validation recipes until cleanup
-```
-
-Run dev migrations separately from app startup:
+Migrations live in `backend/migrations/sqlite/`. Run dev migrations separately
+from app startup:
 
 ```bash
 just migrate-backend
@@ -249,9 +217,7 @@ just migrate-backend
 The SQLite migration set is the baseline in
 `backend/migrations/sqlite/0001_baseline.sql`, applied by `sqlx migrate run
 --source backend/migrations/sqlite` from the repository root and recorded in
-`_sqlx_migrations`. The Postgres migration tree remains for the Postgres engine
-and validation tooling until cleanup; those recipes still require a manually
-started local PostgreSQL service.
+`_sqlx_migrations`.
 
 ## Internationalization
 

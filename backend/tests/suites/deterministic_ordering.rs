@@ -1,7 +1,7 @@
 use crate::common::*;
 use axum::http::StatusCode;
 use calco_backend::catalog::domain::{ProductId, ProductRepo};
-use calco_backend::catalog::infra::PgProductRepo;
+use calco_backend::catalog::infra::SqliteProductRepo;
 use calco_backend::db::{DbPool, DbTimestamp};
 use calco_backend::shared::amount::Amount;
 use chrono::NaiveDate;
@@ -138,14 +138,7 @@ fn ids_in_order(items: &[Value]) -> Vec<String> {
         .collect()
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn catalog_nutrient_and_custom_food_orders(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -187,7 +180,7 @@ async fn catalog_nutrient_and_custom_food_orders(pool: DbPool) {
         assert_codes(&item["nutrients"], &EXPECTED_CODES);
     }
 
-    let repo = PgProductRepo::new(pool.clone());
+    let repo = SqliteProductRepo::new(pool.clone());
     let summaries = repo
         .find_search_summaries(&[ProductId(external_id)])
         .await
@@ -201,14 +194,7 @@ async fn catalog_nutrient_and_custom_food_orders(pool: DbPool) {
     assert_eq!(summary_codes, EXPECTED_CODES);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn food_log_list_detail_and_create_nutrient_order(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -284,14 +270,7 @@ async fn food_log_list_detail_and_create_nutrient_order(pool: DbPool) {
     assert_codes(&created_log["nutrients"], &EXPECTED_CODES);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn ad_hoc_log_create_response_nutrients_use_canonical_order(pool: DbPool) {
     let router = app(pool).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -323,14 +302,7 @@ async fn ad_hoc_log_create_response_nutrients_use_canonical_order(pool: DbPool) 
     assert_codes(&created["nutrients"], &EXPECTED_CODES);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn meal_list_component_and_nutrient_order(pool: DbPool) {
     let router = app(pool.clone()).await;
     let (_admin, user) = bootstrap_and_user(&router).await;
@@ -398,14 +370,7 @@ async fn meal_list_component_and_nutrient_order(pool: DbPool) {
     assert_codes(&nutrients["nutrients"], &EXPECTED_CODES);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn auth_list_tie_breaks(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;
@@ -496,14 +461,7 @@ async fn auth_list_tie_breaks(pool: DbPool) {
     assert_eq!(listed_user_ids, expected_user_ids);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn import_errors_created_at_then_id(pool: DbPool) {
     let router = app(pool.clone()).await;
     let admin = bootstrap_admin(&router).await;

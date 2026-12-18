@@ -7,7 +7,7 @@ use crate::AppState;
 use crate::catalog::app::{ExternalProductWritePort, NutrientCatalogReadPort};
 use crate::import::app::ImportService;
 use crate::import::domain::ImportRepo;
-use crate::import::infra::db::PgImportRepo;
+use crate::import::infra::db::SqliteImportRepo;
 
 #[derive(Clone)]
 pub struct ImportModule {
@@ -21,7 +21,7 @@ impl ImportModule {
         external_product_writer: Arc<dyn ExternalProductWritePort>,
         nutrient_catalog_reader: Arc<dyn NutrientCatalogReadPort>,
     ) -> Self {
-        let repo = Arc::new(PgImportRepo::new(pool.clone())) as Arc<dyn ImportRepo>;
+        let repo = Arc::new(SqliteImportRepo::new(pool.clone())) as Arc<dyn ImportRepo>;
         let service = ImportService::new(
             repo.clone(),
             external_product_writer,

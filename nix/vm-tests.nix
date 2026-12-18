@@ -3,8 +3,7 @@
 let
   lib = nixpkgs.lib;
   system = pkgs.stdenv.hostPlatform.system;
-  backendPostgres = self.packages.${system}.backend;
-  backendSqlite = self.packages.${system}.backend-sqlite;
+  backend = self.packages.${system}.backend;
 
   sqlxCli = pkgs.sqlx-cli.overrideAttrs (old: {
     buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.sqlite ];
@@ -183,18 +182,10 @@ let
         )
 
 
-    def login_missing(marker):
-        cookie = login()
-        names = read_foods(cookie)
-        if marker in names:
-            raise SystemExit(f"marker {marker!r} unexpectedly present")
-        print(json.dumps({"marker": marker, "found": False}))
-
-
     def main(argv):
         if len(argv) != 3:
             raise SystemExit(
-                "usage: calco-vm-client bootstrap-write|write-marker|login-read|login-missing MARKER"
+                "usage: calco-vm-client bootstrap-write|write-marker|login-read MARKER"
             )
         command, marker = argv[1], argv[2]
         if command == "bootstrap-write":
@@ -203,8 +194,6 @@ let
             write_marker(marker)
         elif command == "login-read":
             login_read(marker)
-        elif command == "login-missing":
-            login_missing(marker)
         else:
             raise SystemExit(f"unknown command: {command}")
 
@@ -219,7 +208,6 @@ let
     pkgs.findutils
     pkgs.gnugrep
     pkgs.jq
-    pkgs.postgresql_16
     pkgs.python3
     pkgs.sqlite
     pkgs.util-linux
@@ -232,43 +220,10 @@ let
   sqlite3 = "${pkgs.sqlite}/bin/sqlite3";
   zstd = "${pkgs.zstd}/bin/zstd";
   curl = "${pkgs.curl}/bin/curl";
-  psql = "${pkgs.postgresql_16}/bin/psql";
-  runuser = "${pkgs.util-linux}/bin/runuser";
-  envBin = "${pkgs.coreutils}/bin/env";
   vmClient = "${client}/bin/calco-vm-client";
-  migrationsSqlite = "${backendSqlite}/share/calco/migrations/sqlite";
-  migrationsPostgres = "${backendPostgres}/share/calco/migrations/postgres";
+  migrations = "${backend}/share/calco/migrations";
   sqliteUrl = "sqlite:///var/lib/calco/calco.db";
-  postgresUrl = "postgres://calco@localhost/calco?host=/run/postgresql";
 
-  # 24 application tables (mirrors tools/sqlite_switch/pgtools.py APP_TABLES).
-  appTables = [
-    "identities"
-    "user_profiles"
-    "sessions"
-    "auth_audit_events"
-    "nutrients"
-    "units"
-    "products"
-    "product_nutrients"
-    "product_servings"
-    "food_logs"
-    "food_log_nutrients"
-    "meals"
-    "meal_components"
-    "imports"
-    "staging_products"
-    "staging_product_nutrients"
-    "staging_product_servings"
-    "import_errors"
-    "goal_target_versions"
-    "diary_preferences"
-    "diary_preference_meal_slots"
-    "api_keys"
-    "product_categories"
-    "staging_product_categories"
-  ];
-  appTablesPy = lib.concatMapStringsSep ", " (t: "\"${t}\"") appTables;
 in
 {
   calco-vm-sqlite = pkgs.testers.nixosTest {
@@ -282,10 +237,7 @@ in
         services.calco = {
           enable = true;
           port = 8080;
-          database = {
-            engine = "sqlite";
-            backupRetentionDays = 2;
-          };
+          database.backupRetentionDays = 2;
         };
         systemd.services.calco-backend.environment.SESSION_COOKIE_SECURE = "false";
       };
@@ -298,16 +250,14 @@ in
 
         SQLITE_DB = "/var/lib/calco/calco.db"
         BACKUP_DIR = "/var/backup/calco"
-        BASELINE_SQL = "${backendSqlite}/share/calco/migrations/sqlite/0001_baseline.sql"
+        BASELINE_SQL = "${migrations}/0001_baseline.sql"
         with open(BASELINE_SQL, "rb") as baseline_handle:
             EXPECTED_MIGRATION_CHECKSUM = hashlib.sha384(baseline_handle.read()).hexdigest().upper()
         SQLITE3 = "${sqlite3}"
         ZSTD = "${zstd}"
         CURL = "${curl}"
         SQLX = "${sqlx}"
-        RUNUSER = "${runuser}"
-        PSQL = "${psql}"
-        MIGRATIONS = "${migrationsSqlite}"
+        MIGRATIONS = "${migrations}"
         SQLITE_URL = "${sqliteUrl}"
         CLIENT = "${vmClient}"
         MARKER_BEFORE = "VM SQLITE BEFORE BACKUP"
@@ -339,12 +289,8 @@ in
 
         machine.wait_for_unit("multi-user.target")
 
-        # Postgres remains configured and running (rollback window) even in sqlite mode.
-        machine.wait_for_unit("postgresql.service")
-        machine.succeed("test -d /var/lib/postgresql")
-        machine.succeed(
-            f"{RUNUSER} -u postgres -- {PSQL} -d calco -X -q -A -t -c 'SELECT 1'"
-        ).strip()
+        # The module no longer configures PostgreSQL at all.
+        assert machine.execute("systemctl cat postgresql.service")[0] != 0
 
         with subtest("start + migrate"):
             machine.wait_for_unit("calco-backend.service")
@@ -363,12 +309,6 @@ in
             assert f"DATABASE_URL={SQLITE_URL}" in migrate_env, migrate_env
             backend_env = machine.succeed("systemctl show calco-backend.service -p Environment --value")
             assert f"DATABASE_URL={SQLITE_URL}" in backend_env, backend_env
-            assert "postgresql.service" not in machine.succeed(
-                "systemctl show calco-migrate.service -p After --value"
-            )
-            assert "postgresql.service" not in machine.succeed(
-                "systemctl show calco-migrate.service -p Requires --value"
-            )
             migrate_unit = machine.succeed("systemctl cat calco-migrate.service")
             assert f"--source {MIGRATIONS}" in migrate_unit, migrate_unit
 
@@ -437,9 +377,7 @@ in
             )
             assert count == 1, count
 
-        with subtest("sqlite backend works with postgres stopped"):
-            machine.succeed("systemctl stop postgresql.service")
-            assert machine.succeed("systemctl show postgresql.service -p LoadState --value").strip() == "loaded"
+        with subtest("data persists across backend restart"):
             machine.succeed("systemctl restart calco-backend.service")
             machine.wait_until_succeeds(
                 f"{CURL} -fsS http://127.0.0.1:8080/api/health | grep -qx ok", timeout=120
@@ -594,7 +532,7 @@ in
                     f"> /run/systemd/system/{unit}.d/override.conf"
                 )
             machine.succeed(
-                "printf 'DATABASE_URL=postgres://wrong@localhost/wrong\n' > /run/calco-bad.env"
+                "printf 'DATABASE_URL=sqlite:///tmp/wrong.db\n' > /run/calco-bad.env"
             )
             machine.succeed("systemctl daemon-reload")
             machine.fail("systemctl restart calco-backend.service")
@@ -610,312 +548,6 @@ in
             machine.wait_until_succeeds(
                 f"{CURL} -fsS http://127.0.0.1:8080/api/health | grep -qx ok", timeout=120
             )
-
-        # No SQLite unit/backup touched /var/backup/postgresql.
-        assert machine.execute("test -e /var/backup/postgresql")[0] != 0
-      '';
-  };
-
-  calco-vm-postgres = pkgs.testers.nixosTest {
-    name = "calco-vm-postgres";
-    nodes.machine =
-      { config, lib, ... }:
-      {
-        imports = [ self.nixosModules.default ];
-        virtualisation.memorySize = 2048;
-        environment.systemPackages = testPackages;
-        services.calco = {
-          enable = true;
-          port = 8080;
-          database.engine = "postgres";
-        };
-        systemd.services.calco-backend.environment.SESSION_COOKIE_SECURE = "false";
-        # Fresh-VM harness ordering: NixOS creates ensureUsers/ensureDatabases in
-        # postgresql-setup.service after postgresql.service. The production
-        # module output is intentionally unchanged (see Phase 9 report); wait
-        # for role/database setup in the VM test so migration does not race it.
-        systemd.services.calco-migrate = lib.mkIf (config.services.calco.database.engine == "postgres") {
-          after = [ "postgresql-setup.service" ];
-          requires = [ "postgresql-setup.service" ];
-        };
-      };
-    testScript =
-      { nodes, ... }:
-      ''
-        import json
-        import shlex
-
-        SQLITE3 = "${sqlite3}"
-        ZSTD = "${zstd}"
-        CURL = "${curl}"
-        SQLX = "${sqlx}"
-        RUNUSER = "${runuser}"
-        PSQL = "${psql}"
-        ENV = "${envBin}"
-        MIGRATIONS = "${migrationsPostgres}"
-        PG_URL = "${postgresUrl}"
-        CLIENT = "${vmClient}"
-        MARKER = "VM POSTGRES MARKER"
-
-        def pg_query(sql):
-            return machine.succeed(
-                f"{RUNUSER} -u postgres -- {ENV} PGOPTIONS='-c default_transaction_read_only=on' "
-                f"{PSQL} -d calco -X -q -A -t -v ON_ERROR_STOP=1 -c {shlex.quote(sql)}"
-            ).strip()
-
-        def py_client(*args):
-            return json.loads(machine.succeed(" ".join([CLIENT] + [shlex.quote(a) for a in args])))
-
-        def assert_unit_enabled(name):
-            status, out = machine.execute(f"systemctl is-enabled {name}")
-            state = out.strip()
-            assert status == 0 or state in ("enabled", "linked"), (name, status, state)
-
-        machine.wait_for_unit("multi-user.target")
-        machine.wait_for_unit("postgresql.service")
-        machine.succeed("test -d /var/lib/postgresql")
-
-        with subtest("start + migrate"):
-            machine.wait_for_unit("calco-backend.service")
-            machine.wait_until_succeeds(
-                f"{CURL} -fsS http://127.0.0.1:8080/api/health | grep -qx ok", timeout=120
-            )
-            assert machine.succeed(
-                "systemctl show calco-migrate.service -p ExecMainStatus --value"
-            ).strip() == "0"
-            migrate_env = machine.succeed("systemctl show calco-migrate.service -p Environment --value")
-            assert f"DATABASE_URL={PG_URL}" in migrate_env, migrate_env
-            backend_env = machine.succeed("systemctl show calco-backend.service -p Environment --value")
-            assert f"DATABASE_URL={PG_URL}" in backend_env, backend_env
-            after = machine.succeed("systemctl show calco-migrate.service -p After --value")
-            requires = machine.succeed("systemctl show calco-migrate.service -p Requires --value")
-            assert "postgresql.service" in after, after
-            assert "postgresql.service" in requires, requires
-            migrate_unit = machine.succeed("systemctl cat calco-migrate.service")
-            assert f"--source {MIGRATIONS}" in migrate_unit, migrate_unit
-
-            info = machine.succeed(
-                f"{RUNUSER} -u calco -- {SQLX} migrate info --source {MIGRATIONS} "
-                f"--database-url {shlex.quote(PG_URL)}"
-            )
-            assert "installed" in info, info
-            assert "pending" not in info.lower(), info
-
-            mig_rows = pg_query(
-                "SELECT version, description, success FROM _sqlx_migrations ORDER BY version"
-            )
-            assert mig_rows, "no _sqlx_migrations rows"
-            counts_before = pg_query(
-                "SELECT (SELECT count(*) FROM units), (SELECT count(*) FROM nutrients), (SELECT count(*) FROM products)"
-            )
-            machine.succeed("systemctl restart calco-migrate.service")
-            assert machine.succeed(
-                "systemctl show calco-migrate.service -p ExecMainStatus --value"
-            ).strip() == "0"
-            assert pg_query(
-                "SELECT version, description, success FROM _sqlx_migrations ORDER BY version"
-            ) == mig_rows
-            assert pg_query(
-                "SELECT (SELECT count(*) FROM units), (SELECT count(*) FROM nutrients), (SELECT count(*) FROM products)"
-            ) == counts_before
-
-        with subtest("authenticated API write persists in Postgres"):
-            result = py_client("bootstrap-write", MARKER)
-            assert result["session_username"] == "vmuser", result
-            assert result["unauth_status"] in (401, 403), result
-            assert result["write_status"] == 201 and result["read_back"] is True, result
-            assert int(pg_query(f"SELECT count(*) FROM products WHERE name='{MARKER}'")) == 1
-            machine.succeed("systemctl restart calco-backend.service")
-            machine.wait_until_succeeds(
-                f"{CURL} -fsS http://127.0.0.1:8080/api/health | grep -qx ok", timeout=120
-            )
-            assert py_client("login-read", MARKER)["found"] is True
-            assert int(pg_query(f"SELECT count(*) FROM products WHERE name='{MARKER}'")) == 1
-
-        with subtest("postgresqlBackup configured, no sqlite backup"):
-            assert machine.execute("test -e /etc/systemd/system/calco-backup.timer")[0] != 0
-            assert machine.execute("systemctl is-enabled calco-backup.timer")[0] != 0
-            assert machine.execute("test -e /etc/systemd/system/calco-backup.service")[0] != 0
-            assert_unit_enabled("postgresqlBackup-calco.timer")
-            assert machine.succeed("systemctl is-active postgresqlBackup-calco.timer").strip() == "active"
-            timer_text = machine.succeed("systemctl cat postgresqlBackup-calco.timer")
-            assert "02:00:00" in timer_text, timer_text
-            machine.succeed("systemctl start postgresqlBackup-calco.service")
-            assert machine.succeed(
-                "systemctl show postgresqlBackup-calco.service -p ExecMainStatus --value"
-            ).strip() == "0"
-            artifact = "/var/backup/postgresql/calco.sql.zstd"
-            stat_out = machine.succeed(f"stat -c '%U %G %a' {artifact}").strip()
-            assert stat_out.split() == ["postgres", "postgres", "600"], stat_out
-            machine.succeed(f"{ZSTD} -t {artifact}")
-            dump_text = machine.succeed(f"{ZSTD} -dc {artifact} | grep -a -c {shlex.quote(MARKER)}")
-            assert int(dump_text) >= 1, dump_text
-            # A second backup rotates the current file to .prev.
-            machine.succeed("systemctl start postgresqlBackup-calco.service")
-            prev = "/var/backup/postgresql/calco.prev.sql.zstd"
-            assert machine.succeed(f"test -f {prev} && echo yes").strip() == "yes"
-            machine.succeed(f"{ZSTD} -t {prev}")
-            assert machine.execute("test -e /var/backup/calco")[0] != 0
-            assert int(pg_query(f"SELECT count(*) FROM products WHERE name='{MARKER}'")) == 1
-      '';
-  };
-
-  calco-vm-rollback = pkgs.testers.nixosTest {
-    name = "calco-vm-rollback";
-    nodes.machine =
-      { config, lib, ... }:
-      {
-        imports = [ self.nixosModules.default ];
-        virtualisation.memorySize = 2048;
-        environment.systemPackages = testPackages;
-        services.calco = {
-          enable = true;
-          port = 8080;
-          database.engine = "postgres";
-        };
-        systemd.services.calco-backend.environment.SESSION_COOKIE_SECURE = "false";
-        # Test-only fresh-VM ordering override for the pre-existing
-        # postgresql-setup.service race; production module default unchanged.
-        systemd.services.calco-migrate = lib.mkIf (config.services.calco.database.engine == "postgres") {
-          after = [ "postgresql-setup.service" ];
-          requires = [ "postgresql-setup.service" ];
-        };
-        specialisation.sqlite.configuration = {
-          services.calco.database.engine = lib.mkForce "sqlite";
-        };
-      };
-    testScript =
-      { nodes, ... }:
-      let
-        baseToplevel = "${nodes.machine.system.build.toplevel}";
-        sqliteToplevel = "${nodes.machine.system.build.toplevel}/specialisation/sqlite";
-      in
-      ''
-        import json
-        import shlex
-
-        SQLITE_DB = "/var/lib/calco/calco.db"
-        SQLITE3 = "${sqlite3}"
-        CURL = "${curl}"
-        RUNUSER = "${runuser}"
-        PSQL = "${psql}"
-        ENV = "${envBin}"
-        CLIENT = "${vmClient}"
-        PG_URL = "${postgresUrl}"
-        SQLITE_URL = "${sqliteUrl}"
-        BASE_TOPLEVEL = "${baseToplevel}"
-        SQLITE_TOPLEVEL = "${sqliteToplevel}"
-        MARKER_PG = "VM POSTGRES ROLLBACK MARKER"
-        MARKER_SQLITE = "VM SQLITE ROLLBACK MARKER"
-        APP_TABLES = [ ${appTablesPy} ]
-
-        def sqlite_query(sql):
-            return machine.succeed(f"{SQLITE3} {SQLITE_DB} {shlex.quote(sql)}").strip()
-
-        def pg_query(sql):
-            return machine.succeed(
-                f"{RUNUSER} -u postgres -- {ENV} PGOPTIONS='-c default_transaction_read_only=on' "
-                f"{PSQL} -d calco -X -q -A -t -v ON_ERROR_STOP=1 -c {shlex.quote(sql)}"
-            ).strip()
-
-        def pg_migrations():
-            return pg_query(
-                "SELECT version, description, success, encode(checksum,'hex') FROM _sqlx_migrations ORDER BY version"
-            )
-
-        def pg_counts():
-            parts = [
-                f"SELECT '{table}', count(*) FROM {table}" for table in APP_TABLES
-            ]
-            return pg_query(" UNION ALL ".join(parts) + " ORDER BY 1")
-
-        def pg_backup_snapshot():
-            return machine.succeed(
-                "stat -c '%n %s %Y %a' /var/backup/postgresql/* && sha256sum /var/backup/postgresql/*"
-            ).strip()
-
-        def py_client(*args):
-            return json.loads(machine.succeed(" ".join([CLIENT] + [shlex.quote(a) for a in args])))
-
-        def wait_backend():
-            machine.wait_for_unit("calco-backend.service")
-            machine.wait_until_succeeds(
-                f"{CURL} -fsS http://127.0.0.1:8080/api/health | grep -qx ok", timeout=120
-            )
-
-        machine.wait_for_unit("multi-user.target")
-        machine.wait_for_unit("postgresql.service")
-
-        with subtest("postgres start, migrate, marker"):
-            wait_backend()
-            assert machine.succeed(
-                "systemctl show calco-migrate.service -p ExecMainStatus --value"
-            ).strip() == "0"
-            env_text = machine.succeed("systemctl show calco-backend.service -p Environment --value")
-            assert f"DATABASE_URL={PG_URL}" in env_text, env_text
-            result = py_client("bootstrap-write", MARKER_PG)
-            assert result["session_username"] == "vmuser", result
-            assert result["write_status"] == 201 and result["read_back"] is True, result
-            assert int(pg_query(f"SELECT count(*) FROM products WHERE name='{MARKER_PG}'")) == 1
-            migrations_step1 = pg_migrations()
-            counts_step1 = pg_counts()
-            machine.succeed("test -d /var/lib/postgresql")
-            machine.succeed("systemctl start postgresqlBackup-calco.service")
-            backups_step1 = pg_backup_snapshot()
-            assert "calco.sql.zstd" in backups_step1
-            assert machine.succeed("systemctl is-active postgresql.service").strip() == "active"
-
-        with subtest("switch to sqlite"):
-            machine.succeed(f"{SQLITE_TOPLEVEL}/bin/switch-to-configuration test")
-            wait_backend()
-            env_text = machine.succeed("systemctl show calco-backend.service -p Environment --value")
-            assert f"DATABASE_URL={SQLITE_URL}" in env_text, env_text
-            assert machine.succeed(
-                "systemctl show calco-migrate.service -p ExecMainStatus --value"
-            ).strip() == "0"
-            machine.succeed(f"test -f {SQLITE_DB}")
-            assert sqlite_query("SELECT version, description, success FROM _sqlx_migrations") == "1|baseline|1"
-            assert machine.succeed("systemctl is-active postgresql.service").strip() == "active"
-            machine.succeed("test -d /var/lib/postgresql")
-            assert pg_migrations() == migrations_step1
-            assert pg_counts() == counts_step1
-            assert int(pg_query(f"SELECT count(*) FROM products WHERE name='{MARKER_PG}'")) == 1
-            assert pg_backup_snapshot() == backups_step1
-
-        with subtest("sqlite-only write"):
-            result = py_client("bootstrap-write", MARKER_SQLITE)
-            assert result["session_username"] == "vmuser", result
-            assert result["write_status"] == 201 and result["read_back"] is True, result
-            assert int(
-                sqlite_query(f"SELECT count(*) FROM products WHERE name='{MARKER_SQLITE}'")
-            ) == 1
-            assert py_client("login-read", MARKER_SQLITE)["found"] is True
-            assert int(pg_query(f"SELECT count(*) FROM products WHERE name='{MARKER_SQLITE}'")) == 0
-
-        with subtest("switch back to postgres"):
-            machine.succeed(f"{BASE_TOPLEVEL}/bin/switch-to-configuration test")
-            wait_backend()
-            env_text = machine.succeed("systemctl show calco-backend.service -p Environment --value")
-            assert f"DATABASE_URL={PG_URL}" in env_text, env_text
-            assert machine.succeed(
-                "systemctl show calco-migrate.service -p ExecMainStatus --value"
-            ).strip() == "0"
-            assert pg_migrations() == migrations_step1
-            assert pg_counts() == counts_step1
-            assert py_client("login-read", MARKER_PG)["found"] is True
-            assert py_client("login-missing", MARKER_SQLITE)["found"] is False
-            machine.succeed(f"test -f {SQLITE_DB}")
-            assert int(
-                sqlite_query(f"SELECT count(*) FROM products WHERE name='{MARKER_SQLITE}'")
-            ) == 1
-
-            machine.succeed("systemctl restart calco-backend.service")
-            wait_backend()
-            assert machine.succeed(
-                "systemctl show calco-migrate.service -p ExecMainStatus --value"
-            ).strip() == "0"
-            assert pg_migrations() == migrations_step1
-            assert py_client("login-read", MARKER_PG)["found"] is True
       '';
   };
 }

@@ -2,14 +2,14 @@
 
 ## System Overview
 
-CalCo is a monorepo with a Rust API, Elm web frontend, SwiftUI native client, PostgreSQL database, and Python import tooling.
+CalCo is a monorepo with a Rust API, Elm web frontend, SwiftUI native client, SQLite database, and Python import tooling.
 
 ```text
 Elm frontend-web, SwiftUI frontend-ios
   -> HTTP JSON under /api
 Rust axum backend
   -> sqlx
-PostgreSQL
+SQLite (single file)
 
 importers/data-sources/
   -> import API
@@ -17,7 +17,7 @@ importers/personal-data/
   -> user-facing APIs (foods, logs, meals)
 ```
 
-Database migrations live in `backend/migrations/postgres/` (SQLite baseline in `backend/migrations/sqlite/`) and are applied explicitly with `sqlx-cli`.
+Database migrations live in `backend/migrations/sqlite/` and are applied explicitly with `sqlx-cli`.
 
 ## Product Boundaries
 
@@ -148,13 +148,13 @@ Cross-sub-context edges are use-case-shaped application ports:
 `CatalogReadPort` resolves shared, active catalog products; `MealReadPort`
 resolves a shared meal for logging after applying meal policy; and
 `FoodLogQueryPort` returns actor-scoped log data for derived views such as
-guidance. Concrete PostgreSQL repositories are constructed only in the
+guidance. Concrete SQLite repositories are constructed only in the
 composition roots and injected into their owning services; an HTTP API or
 downstream sub-context never receives another aggregate's repository.
 
 `ExternalProductCatalog` is the catalog's outbound port for live barcode
 misses, implemented by `OpenFoodFactsClient`. The catalog always checks
-PostgreSQL first; a usable OFF match is persisted as a globally visible `OFF`
+the local database first; a usable OFF match is persisted as a globally visible `OFF`
 product before it is returned.
 
 The key data-integrity invariant is historical stability: `FoodLog` stores

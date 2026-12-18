@@ -149,7 +149,7 @@ Report-only by default. Set `CALCO_REQUIRE_LAYOUT=1` to enforce the checks.
 Reports go to `docs/images/skeleton-stability/` (ignored).
 
 **Native fixture:** The critical UI suite uses the isolated Test app and
-loopback-only in-memory fixture (not PostgreSQL). Run the contract and helper
+loopback-only in-memory fixture (no backend or database). Run the contract and helper
 tests, then run only the focused journeys you need:
 
 ```bash

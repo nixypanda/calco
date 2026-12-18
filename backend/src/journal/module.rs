@@ -9,19 +9,19 @@ use crate::catalog::app::{CatalogReadPort, NutrientCatalogReadPort};
 use crate::catalog::module::CatalogModule;
 use crate::journal::diary_prefs::app::DiaryPrefsService;
 use crate::journal::diary_prefs::domain::DiaryPrefsRepo;
-use crate::journal::diary_prefs::infra::PgDiaryPrefsRepo;
+use crate::journal::diary_prefs::infra::SqliteDiaryPrefsRepo;
 use crate::journal::food_log::app::{FoodLogHistoryService, FoodLogQueryPort, FoodLogService};
 use crate::journal::food_log::domain::FoodLogRepo;
-use crate::journal::food_log::infra::PgFoodLogRepo;
+use crate::journal::food_log::infra::SqliteFoodLogRepo;
 use crate::journal::goals::app::GoalTargetService;
 use crate::journal::goals::domain::GoalTargetRepo;
-use crate::journal::goals::infra::PgGoalTargetRepo;
+use crate::journal::goals::infra::SqliteGoalTargetRepo;
 use crate::journal::guidance::app::NutritionDetailsService;
 use crate::journal::guidance::domain::NutrientGuidanceRepo;
 use crate::journal::guidance::infra::StaticGuidanceRepo;
 use crate::journal::meal::app::{MealReadPort, MealService};
 use crate::journal::meal::domain::MealRepo;
-use crate::journal::meal::infra::PgMealRepo;
+use crate::journal::meal::infra::SqliteMealRepo;
 
 /// The catalog kernel: products, nutrients, units, and the unit converter.
 ///
@@ -98,12 +98,12 @@ pub struct JournalModule {
 
 impl JournalModule {
     pub async fn build(pool: &DbPool, catalog: &CatalogModule) -> Result<Self, BoxError> {
-        let meal_repo = Arc::new(PgMealRepo::new(pool.clone())) as Arc<dyn MealRepo>;
-        let food_log_repo = Arc::new(PgFoodLogRepo::new(pool.clone())) as Arc<dyn FoodLogRepo>;
+        let meal_repo = Arc::new(SqliteMealRepo::new(pool.clone())) as Arc<dyn MealRepo>;
+        let food_log_repo = Arc::new(SqliteFoodLogRepo::new(pool.clone())) as Arc<dyn FoodLogRepo>;
         let diary_prefs_repo =
-            Arc::new(PgDiaryPrefsRepo::new(pool.clone())) as Arc<dyn DiaryPrefsRepo>;
+            Arc::new(SqliteDiaryPrefsRepo::new(pool.clone())) as Arc<dyn DiaryPrefsRepo>;
         let goal_target_repo =
-            Arc::new(PgGoalTargetRepo::new(pool.clone())) as Arc<dyn GoalTargetRepo>;
+            Arc::new(SqliteGoalTargetRepo::new(pool.clone())) as Arc<dyn GoalTargetRepo>;
         let nutrient_guidance_repo =
             Arc::new(StaticGuidanceRepo::new()) as Arc<dyn NutrientGuidanceRepo>;
 

@@ -22,10 +22,10 @@ enum Sessions {
 }
 
 #[derive(Clone)]
-pub struct PgSessionRepo {
+pub struct SqliteSessionRepo {
     pool: DbPool,
 }
-impl PgSessionRepo {
+impl SqliteSessionRepo {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
@@ -110,7 +110,7 @@ fn session_update_statement(session: &Session) -> UpdateStatement {
 }
 
 #[async_trait]
-impl SessionRepo for PgSessionRepo {
+impl SessionRepo for SqliteSessionRepo {
     async fn create(&self, session: &Session) -> Result<(), AuthError> {
         let (sql, values) = session_create_statement(session).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
@@ -171,14 +171,7 @@ mod tests {
 
     use super::*;
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn stale_record_seen_does_not_unrevoke_a_session(pool: DbPool) {
         let identity_id = Uuid::new_v4();
         let session_id = Uuid::new_v4();
@@ -235,7 +228,7 @@ mod tests {
         .await
         .unwrap();
 
-        let repo = PgSessionRepo::new(pool.clone());
+        let repo = SqliteSessionRepo::new(pool.clone());
         let stale = repo
             .find_by_token_hash(&token_hash)
             .await
@@ -277,14 +270,7 @@ mod tests {
         DateTime::from_timestamp(secs, nanos).expect("valid fixture time")
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn create_and_update_persist_supplied_timestamps_exactly(pool: DbPool) {
         let identity_id = Uuid::new_v4();
         let security_stamp = Uuid::new_v4();
@@ -319,7 +305,7 @@ mod tests {
             expires_at,
             revoked_at: None,
         };
-        let repo = PgSessionRepo::new(pool.clone());
+        let repo = SqliteSessionRepo::new(pool.clone());
         repo.create(&session).await.unwrap();
 
         let found = repo

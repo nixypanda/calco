@@ -34,10 +34,10 @@ food keeps the diary in view.
 
 ## Stack
 
-- Backend: Rust, axum, sqlx, PostgreSQL
+- Backend: Rust, axum, sqlx
 - Web frontend: Elm 0.19.2, elm-ui
 - Native frontend: SwiftUI with The Composable Architecture (iOS/iPadOS 26)
-- Database: PostgreSQL via Docker Compose
+- Database: SQLite (single file, no database service)
 - Tooling: Nix flake, just, Python import scripts
 
 ## Current Scope
@@ -70,7 +70,7 @@ Not the goal right now:
 - [Native Client](frontend-ios/README.md): iOS/iPadOS build, test, and run
 - [Button System](docs/buttons.md): unified button API and documented exceptions
 - [API Access](docs/api-access.md): personal API keys and MCP
-- [Local Development](docs/local-development.md): dev shell, services, env vars, tests, i18n
+- [Local Development](docs/local-development.md): dev shell, database, env vars, tests, i18n
 - [Deployment](docs/deployment.md): NixOS module, reverse proxy, and production setup
 - [Imports](docs/imports.md): catalog CLI import pipeline and source merging
 - [Personal Data Import](docs/personal-data-import.md): MyFitnessPal export workflow

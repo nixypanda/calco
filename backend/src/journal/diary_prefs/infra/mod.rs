@@ -1,3 +1,3 @@
 mod db;
 
-pub use db::PgDiaryPrefsRepo;
+pub use db::SqliteDiaryPrefsRepo;

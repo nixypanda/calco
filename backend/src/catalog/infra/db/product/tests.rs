@@ -7,7 +7,7 @@ use crate::catalog::domain::search_ranking::ProductSearchFields;
 use crate::catalog::domain::*;
 use crate::db::DbTimestamp;
 
-use super::PgProductRepo;
+use super::SqliteProductRepo;
 
 fn timestamp(day: u32, hour: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 6, day, hour, 0, 0).unwrap()
@@ -217,14 +217,7 @@ async fn insert_serving_row(
     .expect("insert product serving row");
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn serving_loads_return_position_order_without_normalizing(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-serving-order").await;
     let created_at = timestamp(2, 8);
@@ -249,7 +242,7 @@ async fn serving_loads_return_position_order_without_normalizing(pool: DbPool) {
     insert_serving_row(&pool, product.id.0, &serving("slice", 30), 0).await;
 
     let expected_servings = vec![serving("slice", 30), serving("cup", 240)];
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     let found = repository
         .find_by_id(product.id)
@@ -280,14 +273,7 @@ async fn serving_loads_return_position_order_without_normalizing(pool: DbPool) {
     assert_eq!(custom_foods[0].categories, sorted_categories);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn history_candidates_use_latest_same_day_creation_time(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-history-recency").await;
     let created_at = timestamp(1, 8);
@@ -334,7 +320,7 @@ async fn history_candidates_use_latest_same_day_creation_time(pool: DbPool) {
         .expect("insert food log");
     }
 
-    let candidates = PgProductRepo::new(pool)
+    let candidates = SqliteProductRepo::new(pool)
         .search_history_candidates(
             &ProductSearchSpec::parse("category:history-recency"),
             user_id,
@@ -358,18 +344,11 @@ async fn history_candidates_use_latest_same_day_creation_time(pool: DbPool) {
 
 /// Reads, search filters, history candidates and category counts follow
 /// the child-table category set.
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn reads_search_and_counts_source_from_child_categories(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "child-categories").await;
     let created_at = timestamp(3, 8);
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
 
     let custom = product_fixture(
         Uuid::new_v4(),
@@ -599,14 +578,7 @@ fn sentinel(year: i32, micros: i64) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(year, 1, 2, 3, 4, 5).unwrap() + chrono::Duration::microseconds(micros)
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn create_persists_supplied_timestamps_exactly(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-sentinel-create").await;
     let created_at = sentinel(2020, 123_456);
@@ -631,7 +603,7 @@ async fn create_persists_supplied_timestamps_exactly(pool: DbPool) {
         updated_at,
     );
 
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
     repository.create(&product).await.expect("create product");
 
     let found = repository
@@ -704,14 +676,7 @@ async fn create_persists_supplied_timestamps_exactly(pool: DbPool) {
     assert_eq!(serving_row.1, DbTimestamp::from_datetime(created_at));
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_preserves_created_at_and_advances_updated_at_only_when_changed(
     pool: DbPool,
 ) {
@@ -737,7 +702,7 @@ async fn external_upsert_preserves_created_at_and_advances_updated_at_only_when_
     );
     seed_product(&pool, &existing).await;
 
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
     let read_stamps = |pool: &DbPool| {
         let pool = pool.clone();
         async move {
@@ -872,20 +837,13 @@ async fn upsert_probe(
         sentinel(2019, 1),
         sentinel(2019, 1),
     );
-    PgProductRepo::new(pool.clone())
+    SqliteProductRepo::new(pool.clone())
         .upsert_external_many(&ExternalProductBatch::new(vec![product]).unwrap())
         .await
         .unwrap()
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn upsert_detects_null_transitions_on_nullable_scalars(pool: DbPool) {
     let initial = product_fixture(
         Uuid::new_v4(),
@@ -995,16 +953,9 @@ async fn upsert_detects_null_transitions_on_nullable_scalars(pool: DbPool) {
     }
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn category_only_change_stamps_transaction_time_and_leaves_new_rows_alone(pool: DbPool) {
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
     let external_origin = |source_id: &str| ProductOrigin::External {
         source: ExternalSource::Off,
         source_id: ExternalProductId::new(source_id).unwrap(),
@@ -1093,14 +1044,7 @@ async fn category_only_change_stamps_transaction_time_and_leaves_new_rows_alone(
     );
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn update_persists_supplied_updated_at_and_preserves_created_at(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-sentinel-update").await;
     let created_at = sentinel(2020, 111_222);
@@ -1124,7 +1068,7 @@ async fn update_persists_supplied_updated_at_and_preserves_created_at(pool: DbPo
         created_at,
         first_updated_at,
     );
-    let repository = PgProductRepo::new(pool.clone());
+    let repository = SqliteProductRepo::new(pool.clone());
     repository.create(&product).await.unwrap();
     let serving_id_before: Uuid =
         sqlx::query_scalar("SELECT id FROM product_servings WHERE product_id = $1")

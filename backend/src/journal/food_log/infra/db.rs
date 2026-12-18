@@ -211,11 +211,11 @@ fn food_log_nutrient_delete_by_food_log_id_statement(food_log_id: Uuid) -> Delet
 }
 
 #[derive(Clone)]
-pub struct PgFoodLogRepo {
+pub struct SqliteFoodLogRepo {
     pool: DbPool,
 }
 
-impl PgFoodLogRepo {
+impl SqliteFoodLogRepo {
     pub fn new(pool: DbPool) -> Self {
         Self { pool }
     }
@@ -464,7 +464,7 @@ fn food_log_row_to_food_log(
 }
 
 #[async_trait]
-impl FoodLogRepo for PgFoodLogRepo {
+impl FoodLogRepo for SqliteFoodLogRepo {
     async fn create(&self, log: &FoodLog) -> Result<(), JournalError> {
         self.create_many(std::slice::from_ref(log)).await
     }
@@ -643,8 +643,8 @@ async fn insert_food_log(tx: &mut DbTransaction<'_>, log: &FoodLog) -> Result<()
     // Raw SQL on purpose: the partial unique index on
     // `(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL` is the
     // arbiter. `DO NOTHING` + `RETURNING id` turns a duplicate key into
-    // "no row returned" on any engine, instead of discrimination by
-    // constraint name. Other database errors (for example a foreign-key
+    // "no row returned" instead of discrimination by constraint name
+    // (SQLite does not report one). Other database errors (for example a foreign-key
     // violation for an unknown user) still surface as `Database`.
     let inserted_id: Option<Uuid> = sqlx::query_scalar(
         r#"INSERT INTO food_logs (
@@ -904,18 +904,11 @@ mod tests {
         ids.iter().copied().map(FoodLogId).collect()
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn list_by_filter_applies_date_bounds_and_meal_slot(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-filter-dates").await;
         let other_user_id = seed_identity_and_profile(&pool, "food-log-filter-dates-other").await;
-        let repository = PgFoodLogRepo::new(pool.clone());
+        let repository = SqliteFoodLogRepo::new(pool.clone());
 
         let before_start = Uuid::new_v4();
         let on_start = Uuid::new_v4();
@@ -1002,20 +995,13 @@ mod tests {
         );
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn list_by_filter_matches_product_or_meal_items(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-filter-items").await;
         let product_a = seed_product_row(&pool, user_id, "Product A").await;
         let product_c = seed_product_row(&pool, user_id, "Product C").await;
         let meal_b = seed_meal_row(&pool, user_id, "Meal B").await;
-        let repository = PgFoodLogRepo::new(pool.clone());
+        let repository = SqliteFoodLogRepo::new(pool.clone());
 
         let product_a_log = Uuid::new_v4();
         let meal_b_log = Uuid::new_v4();
@@ -1152,17 +1138,10 @@ mod tests {
             .unwrap()
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn create_and_update_persist_supplied_timestamps(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-sentinel").await;
-        let repository = PgFoodLogRepo::new(pool.clone());
+        let repository = SqliteFoodLogRepo::new(pool.clone());
         let created_at = sentinel_dt(2020, 123_456);
         let updated_at = sentinel_dt(2021, 234_567);
         let log_id = Uuid::new_v4();
@@ -1213,17 +1192,10 @@ mod tests {
         );
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn duplicate_key_maps_to_duplicate_and_writes_no_nutrients(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-duplicate").await;
-        let repository = PgFoodLogRepo::new(pool.clone());
+        let repository = SqliteFoodLogRepo::new(pool.clone());
         let stamp = sentinel_dt(2026, 0);
         let first_id = Uuid::new_v4();
         let first = log_with_details(
@@ -1279,20 +1251,13 @@ mod tests {
         assert_eq!(survivor.idempotency_key(), Some("key-1"));
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn same_primary_key_with_different_key_is_a_database_error(pool: DbPool) {
         // Non-arbiter unique violation: the primary key collides while the
         // idempotency key is new, so this must NOT map to
         // DuplicateIdempotencyKey.
         let user_id = seed_identity_and_profile(&pool, "food-log-pk-collision").await;
-        let repository = PgFoodLogRepo::new(pool.clone());
+        let repository = SqliteFoodLogRepo::new(pool.clone());
         let stamp = sentinel_dt(2026, 0);
         let log_id = Uuid::new_v4();
         repository
@@ -1320,17 +1285,10 @@ mod tests {
         assert_eq!(count_for_user(&pool, user_id).await, 1);
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn unkeyed_logs_never_duplicate(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-unkeyed").await;
-        let repository = PgFoodLogRepo::new(pool.clone());
+        let repository = SqliteFoodLogRepo::new(pool.clone());
         let stamp = sentinel_dt(2026, 0);
         repository
             .create(&log_with_details(
@@ -1357,17 +1315,10 @@ mod tests {
         assert_eq!(count_for_user(&pool, user_id).await, 2);
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn create_many_duplicate_rolls_back_entire_transaction(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-batch-rollback").await;
-        let repository = PgFoodLogRepo::new(pool.clone());
+        let repository = SqliteFoodLogRepo::new(pool.clone());
         let stamp = sentinel_dt(2026, 0);
 
         // Duplicate within the batch itself.
@@ -1422,16 +1373,9 @@ mod tests {
         assert_eq!(nutrient_count(&pool, fresh_id).await, 0);
     }
 
-    #[cfg_attr(
-        feature = "engine-postgres",
-        sqlx::test(migrations = "migrations/postgres")
-    )]
-    #[cfg_attr(
-        all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-        sqlx::test(migrations = "migrations/sqlite")
-    )]
+    #[sqlx::test(migrations = "migrations/sqlite")]
     async fn unknown_user_remains_a_database_error(pool: DbPool) {
-        let repository = PgFoodLogRepo::new(pool);
+        let repository = SqliteFoodLogRepo::new(pool);
         let stamp = sentinel_dt(2026, 0);
         let log = log_with_details(
             Uuid::new_v4(),

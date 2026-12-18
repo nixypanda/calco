@@ -1,17 +1,15 @@
 //! JSON payload equivalence proofs for import-error dedup.
 //!
-//! `PAIRS` is the shared hardcoded table of JSON texts with their expected
-//! semantic equality under Postgres `jsonb` rules. The PG-only oracle test
-//! checks the Rust canonicalizer against the real `jsonb = jsonb` operator;
-//! the dual-engine test pushes every pair through the actual import-error
-//! dedup path (raw SQL seed of the stored side + repository staging of the
+//! `PAIRS` is the hardcoded table of JSON texts with their expected semantic
+//! equality (the `jsonb`-style rules in `shared::json_canonical`). The test
+//! pushes every pair through the actual import-error dedup path (raw SQL seed of the stored side + repository staging of the
 //! incoming side).
 
 use calco_backend::db::{DbPool, DbTimestamp};
 use calco_backend::import::domain::{
     ImportError, ImportErrorRecord, ImportId, ImportJob, ImportRepo, StagedImportProduct,
 };
-use calco_backend::import::infra::db::{PgImportRepo, validate_raw_payload_text};
+use calco_backend::import::infra::db::{SqliteImportRepo, validate_raw_payload_text};
 use calco_backend::shared::json_canonical::canonicalize_json_text;
 use serde_json::Value;
 use uuid::Uuid;
@@ -89,30 +87,6 @@ const PAIRS: &[(&str, &str, bool)] = &[
     (r#"{"a":1,"\u0061":2}"#, r#"{"a":1}"#, false),
 ];
 
-#[cfg(feature = "engine-postgres")]
-async fn seed_raw_error(
-    pool: &DbPool,
-    import_id: ImportId,
-    row_number: i32,
-    error_message: &str,
-    raw_json: &str,
-) {
-    sqlx::query(
-        "INSERT INTO import_errors (id, import_id, row_number, error, raw_payload, created_at) \
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(import_id.0)
-    .bind(Some(row_number))
-    .bind(error_message)
-    .bind(raw_json)
-    .bind(DbTimestamp::now())
-    .execute(pool)
-    .await
-    .expect("seed raw import_errors row");
-}
-
-#[cfg(all(feature = "engine-sqlite", not(feature = "engine-postgres")))]
 async fn seed_raw_error(
     pool: &DbPool,
     import_id: ImportId,
@@ -135,54 +109,13 @@ async fn seed_raw_error(
     .expect("seed raw import_errors row");
 }
 
-#[cfg(feature = "engine-postgres")]
-#[sqlx::test(migrations = false)]
-async fn json_canonical_equality_matches_postgres_jsonb_oracle(pool: DbPool) {
-    assert!(
-        PAIRS.len() >= 30,
-        "oracle table must cover at least 30 pairs"
-    );
-    for (left, right, expected_equal) in PAIRS {
-        let canonical_equal = canonicalize_json_text(left).expect("left pair canonicalizes")
-            == canonicalize_json_text(right).expect("right pair canonicalizes");
-        assert_eq!(
-            canonical_equal, *expected_equal,
-            "canonicalizer result mismatch for {left} vs {right}"
-        );
-
-        let postgres_equal: bool = sqlx::query_scalar("SELECT $1::jsonb = $2::jsonb")
-            .bind(*left)
-            .bind(*right)
-            .fetch_one(&pool)
-            .await
-            .unwrap_or_else(|error| {
-                panic!("postgres jsonb oracle failed for {left} vs {right}: {error}")
-            });
-        assert_eq!(
-            canonical_equal, postgres_equal,
-            "canonicalizer disagreed with postgres jsonb equality for {left} vs {right}"
-        );
-        assert_eq!(
-            postgres_equal, *expected_equal,
-            "postgres oracle disagreed with expected table for {left} vs {right}"
-        );
-    }
-}
-
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn json_canonical_equality_table_matches_import_dedup(pool: DbPool) {
     assert!(
         PAIRS.len() >= 30,
         "dedup table must cover at least 30 pairs"
     );
-    let repo = PgImportRepo::new(pool.clone());
+    let repo = SqliteImportRepo::new(pool.clone());
     let job = ImportJob::new("OFF".into(), None);
     let import_id = job.id;
     repo.create_job(&job).await.expect("create import job");
@@ -295,44 +228,9 @@ fn json_canonical_rejects_invalid_json_and_excessive_depth() {
     }
 }
 
-#[cfg(feature = "engine-postgres")]
-#[sqlx::test(migrations = false)]
-async fn postgres_jsonb_rejects_nul_and_out_of_range_numeric_payloads(pool: DbPool) {
-    let rejected = [r#""\u0000""#, r#"1e131072"#, r#"-1e131072"#, r#"1e-16384"#];
-    for raw in rejected {
-        let result: Result<bool, _> = sqlx::query_scalar("SELECT $1::jsonb IS NOT NULL")
-            .bind(raw)
-            .fetch_one(&pool)
-            .await;
-        assert!(
-            result.is_err(),
-            "PostgreSQL jsonb should reject raw payload {raw}"
-        );
-    }
-    let accepted = [r#"1e131071"#, r#"-1e131071"#, r#"1e-16383"#, r#"123"#];
-    for raw in accepted {
-        let result: Result<bool, _> = sqlx::query_scalar("SELECT $1::jsonb IS NOT NULL")
-            .bind(raw)
-            .fetch_one(&pool)
-            .await;
-        assert_eq!(
-            result.unwrap_or_else(|error| panic!("PostgreSQL jsonb should accept {raw}: {error}")),
-            true,
-            "PostgreSQL jsonb should accept raw payload {raw}"
-        );
-    }
-}
-
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
-async fn import_payload_write_path_rejects_postgres_jsonb_incompatible_json(pool: DbPool) {
-    let repo = PgImportRepo::new(pool.clone());
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn import_payload_write_path_rejects_unsupported_json(pool: DbPool) {
+    let repo = SqliteImportRepo::new(pool.clone());
     let job = ImportJob::new("OFF".into(), None);
     let import_id = job.id;
     repo.create_job(&job).await.expect("create import job");
@@ -350,7 +248,7 @@ async fn import_payload_write_path_rejects_postgres_jsonb_incompatible_json(pool
             }],
         )
         .await
-        .expect_err("NUL raw_payload must be rejected on both engines");
+        .expect_err("NUL raw_payload must be rejected");
     match error {
         ImportError::Validation(message) => {
             assert!(
@@ -385,7 +283,7 @@ async fn import_payload_write_path_rejects_postgres_jsonb_incompatible_json(pool
             &[],
         )
         .await
-        .expect_err("staging product with NUL raw_payload must fail on both engines");
+        .expect_err("staging product with NUL raw_payload must fail");
     assert!(
         matches!(staged, ImportError::Validation(_)),
         "expected ImportError::Validation, got {staged:?}"
@@ -398,8 +296,8 @@ async fn import_payload_write_path_rejects_postgres_jsonb_incompatible_json(pool
             .expect("count staged products");
     assert_eq!(staged_count, 0);
 
-    // Numbers beyond Postgres jsonb's numeric range are rejected by the shared
-    // raw-payload validator on both engines; boundary values are accepted.
+    // Numbers beyond the canonicalizer's digit limits are rejected by the
+    // shared raw-payload validator; boundary values are accepted.
     for raw in ["1e131072", "-1e131072", "1e-16384"] {
         let error = validate_raw_payload_text(raw)
             .expect_err("out-of-range numeric raw payload must be rejected");

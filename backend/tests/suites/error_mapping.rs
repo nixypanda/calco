@@ -1,24 +1,23 @@
-//! Engine-independent constraint/error mapping proofs over the real schema
-//! and repositories on both Postgres and SQLite.
+//! Constraint/error mapping proofs over the real schema and repositories.
 
 use calco_backend::auth::domain::{
     AuthError, Identity, IdentityId, IdentityRepo, PasswordHash, UserProfile, UserProfileRepo,
     Username,
 };
-use calco_backend::auth::infra::db::{PgIdentityRepo, PgUserProfileRepo};
+use calco_backend::auth::infra::db::{SqliteIdentityRepo, SqliteUserProfileRepo};
 use calco_backend::catalog::domain::calculation::Quantity;
 use calco_backend::catalog::domain::{
     ExternalProductBatch, ExternalProductBuilder, ExternalSource, NutrientCatalog, NutrientCode,
     Product, ProductRepo, UnitCode,
 };
 use calco_backend::catalog::error::CatalogError;
-use calco_backend::catalog::infra::PgProductRepo;
+use calco_backend::catalog::infra::SqliteProductRepo;
 use calco_backend::db::{DbPool, DbTimestamp};
 use calco_backend::journal::error::JournalError;
 use calco_backend::journal::food_log::domain::{
     FoodLogBuilder, FoodLogNutrientSnapshot, FoodLogRepo, IdempotencyKey, MealSlot,
 };
-use calco_backend::journal::food_log::infra::PgFoodLogRepo;
+use calco_backend::journal::food_log::infra::SqliteFoodLogRepo;
 use calco_backend::shared::amount::Amount;
 use chrono::{NaiveDate, Utc};
 use uuid::Uuid;
@@ -102,15 +101,8 @@ fn ad_hoc_log(
     }
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
-async fn constraint_violations_classify_identically_on_both_engines(pool: DbPool) {
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn constraint_violations_classify_to_domain_errors(pool: DbPool) {
     let now = DbTimestamp::now();
 
     // UNIQUE violation: duplicate identity username.
@@ -205,18 +197,11 @@ async fn constraint_violations_classify_identically_on_both_engines(pool: DbPool
     assert_eq!(surviving, 0, "failed CHECK insert must not survive");
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
-async fn idempotency_fk_and_check_errors_map_to_same_domain_errors_on_both_engines(pool: DbPool) {
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn idempotency_fk_and_check_errors_map_to_domain_errors(pool: DbPool) {
     // Journal duplicate idempotency key -> DuplicateIdempotencyKey.
     let (_identity_id, user_id) = seed_identity_and_profile(&pool, "error-mapping-journal").await;
-    let food_log_repo = PgFoodLogRepo::new(pool.clone());
+    let food_log_repo = SqliteFoodLogRepo::new(pool.clone());
     food_log_repo
         .create(&ad_hoc_log(user_id, Some("mapping-key")))
         .await
@@ -242,7 +227,7 @@ async fn idempotency_fk_and_check_errors_map_to_same_domain_errors_on_both_engin
 
     // Auth FK violation -> AuthError::Database.
     let orphan_profile = UserProfile::new(IdentityId::new(), "Orphan Profile", Utc::now());
-    let err = PgUserProfileRepo::new(pool.clone())
+    let err = SqliteUserProfileRepo::new(pool.clone())
         .create(&orphan_profile)
         .await
         .expect_err("orphan profile must fail the user_profiles FK");
@@ -252,7 +237,7 @@ async fn idempotency_fk_and_check_errors_map_to_same_domain_errors_on_both_engin
     );
 
     // Duplicate identity -> UsernameTaken; second admin -> AdminAlreadyExists.
-    let identity_repo = PgIdentityRepo::new(pool.clone());
+    let identity_repo = SqliteIdentityRepo::new(pool.clone());
     let now = Utc::now();
     let password = PasswordHash("hash".into());
     identity_repo
@@ -312,7 +297,7 @@ async fn idempotency_fk_and_check_errors_map_to_same_domain_errors_on_both_engin
     .expect("second external product");
     second.id = first.id;
     let batch = ExternalProductBatch::new(vec![first, second]).expect("valid batch");
-    let err = PgProductRepo::new(pool.clone())
+    let err = SqliteProductRepo::new(pool.clone())
         .upsert_external_many(&batch)
         .await
         .expect_err("PK collision must fail the upsert");

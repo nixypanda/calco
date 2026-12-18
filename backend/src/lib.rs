@@ -1,11 +1,3 @@
-#[cfg(all(feature = "engine-postgres", feature = "engine-sqlite"))]
-compile_error!("database engine features engine-postgres and engine-sqlite are mutually exclusive");
-
-#[cfg(not(any(feature = "engine-postgres", feature = "engine-sqlite")))]
-compile_error!(
-    "no database engine feature enabled; enable exactly one of engine-postgres or engine-sqlite"
-);
-
 pub mod assistant;
 pub mod auth;
 pub mod catalog;
@@ -188,45 +180,10 @@ mod architecture_tests {
         }
     }
 
-    /// Engine-specific *types* must only be named in `src/db/mod.rs`.
-    ///
-    /// This scan covers `src/` and `tests/`. It does NOT claim all
-    /// engine-specific SQL is gone: table locking, row locking clauses,
-    /// row-value distinctness comparisons, and engine-specific expression
-    /// helpers remain in the repositories and are deferred to the later
-    /// engine-switch work. This test only keeps the type aliases (and the
-    /// query-builder constant) defined in one module.
-    #[test]
-    fn engine_alias_types_live_in_db_module() {
-        // Tokens are assembled so this test does not trip its own scan.
-        // The pool-options type is covered by the `DbPoolOptions` alias in
-        // `db/mod.rs`, so `main.rs` needs no exception; the word-boundary
-        // check would also allow the long options name.
-        let forbidden = [
-            format!("Pg{}", "Pool"),
-            format!("Pg{}", "Row"),
-            format!("Pg{}", "Connection"),
-            format!("Post{}", "gres"),
-            format!("Post{}Query{}", "gres", "Builder"),
-            format!("sqlx::{}", "postgres"),
-        ];
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let allowed = root.join("src").join("db").join("mod.rs");
-        let mut violations = Vec::new();
-        scan_for_engine_tokens(&root.join("src"), &allowed, &forbidden, &mut violations);
-        scan_for_engine_tokens(&root.join("tests"), &allowed, &forbidden, &mut violations);
-        violations.sort();
-        assert!(
-            violations.is_empty(),
-            "engine-specific type violations (use the aliases in src/db/mod.rs):\n{}",
-            violations.join("\n")
-        );
-    }
-
     /// Production code must not read the database-side clock: timestamps
-    /// are bound from Rust (`DbTimestamp`) so the same code runs on any
-    /// engine. Test modules are excluded (inline `#[cfg(test)]` modules
-    /// and `tests.rs`/`test_support.rs` files may seed with SQL clocks).
+    /// are bound from Rust (`DbTimestamp`, integer microseconds). Test
+    /// modules are excluded (inline `#[cfg(test)]` modules and
+    /// `tests.rs`/`test_support.rs` files may seed with SQL clocks).
     #[test]
     fn production_code_has_no_sql_clocks() {
         // Assembled so this test does not trip its own scan if the
@@ -242,37 +199,6 @@ mod architecture_tests {
             "SQL clock violations in production code (bind DbTimestamp from Rust):\n{}",
             violations.join("\n")
         );
-    }
-
-    fn scan_for_engine_tokens(
-        dir: &Path,
-        allowed: &Path,
-        forbidden: &[String],
-        violations: &mut Vec<String>,
-    ) {
-        for entry in fs::read_dir(dir).expect("read tree") {
-            let path = entry.expect("read entry").path();
-            if path.is_dir() {
-                scan_for_engine_tokens(&path, allowed, forbidden, violations);
-            } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") && path != allowed
-            {
-                let text = fs::read_to_string(&path).expect("read source file");
-                for (line_no, line) in text.lines().enumerate() {
-                    // Comments may legitimately discuss engines; code may not
-                    // name the concrete types.
-                    let code = strip_line_comment(line);
-                    for token in forbidden {
-                        if contains_token(code, token) {
-                            violations.push(format!(
-                                "{}:{}: forbidden engine-specific token `{token}`",
-                                path.display(),
-                                line_no + 1
-                            ));
-                        }
-                    }
-                }
-            }
-        }
     }
 
     fn scan_for_sql_clocks(
@@ -408,24 +334,6 @@ mod architecture_tests {
             i += 1;
         }
         line
-    }
-
-    fn contains_token(line: &str, token: &str) -> bool {
-        let bytes = line.as_bytes();
-        let mut start = 0;
-        while let Some(pos) = line[start..].find(token) {
-            let pos = start + pos;
-            let before_ok =
-                pos == 0 || !(bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
-            let after = pos + token.len();
-            let after_ok = after >= bytes.len()
-                || !(bytes[after].is_ascii_alphanumeric() || bytes[after] == b'_');
-            if before_ok && after_ok {
-                return true;
-            }
-            start = pos + token.len();
-        }
-        false
     }
 
     fn check_api_dir(dir: &Path, violations: &mut Vec<String>) {

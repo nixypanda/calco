@@ -1,12 +1,12 @@
 use calco_backend::auth::domain::{IdentityId, IdentityRepo};
-use calco_backend::auth::infra::db::PgIdentityRepo;
+use calco_backend::auth::infra::db::SqliteIdentityRepo;
 use calco_backend::catalog::domain::{Category, ProductId, ProductRepo};
-use calco_backend::catalog::infra::PgProductRepo;
+use calco_backend::catalog::infra::SqliteProductRepo;
 use calco_backend::db::{DbPool, DbTimestamp};
 use calco_backend::journal::food_log::domain::{
     DateRange, FoodLogItemRef, FoodLogListFilter, FoodLogRepo,
 };
-use calco_backend::journal::food_log::infra::PgFoodLogRepo;
+use calco_backend::journal::food_log::infra::SqliteFoodLogRepo;
 use calco_backend::journal::meal::domain::MealId;
 use calco_backend::shared::amount::Amount;
 use chrono::NaiveDate;
@@ -41,14 +41,7 @@ async fn seed_identity_and_profile(pool: &DbPool) -> Uuid {
     user_id
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn product_child_loads_span_more_than_one_batch(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool).await;
     let now = DbTimestamp::now();
@@ -105,7 +98,7 @@ async fn product_child_loads_span_more_than_one_batch(pool: DbPool) {
         .expect("seed product serving");
     }
 
-    let foods = PgProductRepo::new(pool.clone())
+    let foods = SqliteProductRepo::new(pool.clone())
         .list_custom_foods()
         .await
         .unwrap();
@@ -142,14 +135,7 @@ async fn product_child_loads_span_more_than_one_batch(pool: DbPool) {
     }
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn identity_lookup_spans_more_than_one_batch(pool: DbPool) {
     let now = DbTimestamp::now();
     for n in 1..=501i64 {
@@ -177,7 +163,7 @@ async fn identity_lookup_spans_more_than_one_batch(pool: DbPool) {
             .collect();
     assert_eq!(ids.len(), 501);
 
-    let found = PgIdentityRepo::new(pool.clone())
+    let found = SqliteIdentityRepo::new(pool.clone())
         .find_by_ids(&ids)
         .await
         .unwrap();
@@ -187,14 +173,7 @@ async fn identity_lookup_spans_more_than_one_batch(pool: DbPool) {
     assert_eq!(found_ids, expected_ids);
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn food_log_list_loads_snapshots_across_batches(pool: DbPool) {
     let profile_id = seed_identity_and_profile(&pool).await;
     let now = DbTimestamp::now();
@@ -251,7 +230,7 @@ async fn food_log_list_loads_snapshots_across_batches(pool: DbPool) {
         .expect("seed food log nutrient");
     }
 
-    let logs = PgFoodLogRepo::new(pool.clone())
+    let logs = SqliteFoodLogRepo::new(pool.clone())
         .list_by_user_and_date(profile_id, NaiveDate::from_ymd_opt(2026, 6, 1).unwrap())
         .await
         .unwrap();
@@ -263,14 +242,7 @@ async fn food_log_list_loads_snapshots_across_batches(pool: DbPool) {
     }
 }
 
-#[cfg_attr(
-    feature = "engine-postgres",
-    sqlx::test(migrations = "migrations/postgres")
-)]
-#[cfg_attr(
-    all(feature = "engine-sqlite", not(feature = "engine-postgres")),
-    sqlx::test(migrations = "migrations/sqlite")
-)]
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn food_log_filter_merges_item_batches_by_or(pool: DbPool) {
     let profile_id = seed_identity_and_profile(&pool).await;
     let now = DbTimestamp::now();
@@ -347,7 +319,7 @@ async fn food_log_filter_merges_item_batches_by_or(pool: DbPool) {
         meal_slot: None,
         items,
     };
-    let logs = PgFoodLogRepo::new(pool.clone())
+    let logs = SqliteFoodLogRepo::new(pool.clone())
         .list_by_filter(filter)
         .await
         .unwrap();

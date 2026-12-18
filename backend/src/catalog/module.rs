@@ -9,7 +9,9 @@ use crate::catalog::app::CatalogService;
 use crate::catalog::app::ExternalProductCatalog;
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::{NutrientRepo, ProductRepo, UnitRepo};
-use crate::catalog::infra::{OpenFoodFactsClient, PgNutrientRepo, PgProductRepo, PgUnitRepo};
+use crate::catalog::infra::{
+    OpenFoodFactsClient, SqliteNutrientRepo, SqliteProductRepo, SqliteUnitRepo,
+};
 
 /// The catalog kernel: products, nutrients, units, and the unit converter.
 #[derive(Clone)]
@@ -20,9 +22,10 @@ pub struct CatalogModule {
 
 impl CatalogModule {
     pub async fn build(pool: &DbPool) -> Result<Self, BoxError> {
-        let product_repo = Arc::new(PgProductRepo::new(pool.clone())) as Arc<dyn ProductRepo>;
-        let nutrient_repo = Arc::new(PgNutrientRepo::new(pool.clone())) as Arc<dyn NutrientRepo>;
-        let unit_repo = Arc::new(PgUnitRepo::new(pool.clone())) as Arc<dyn UnitRepo>;
+        let product_repo = Arc::new(SqliteProductRepo::new(pool.clone())) as Arc<dyn ProductRepo>;
+        let nutrient_repo =
+            Arc::new(SqliteNutrientRepo::new(pool.clone())) as Arc<dyn NutrientRepo>;
+        let unit_repo = Arc::new(SqliteUnitRepo::new(pool.clone())) as Arc<dyn UnitRepo>;
         let external_catalog =
             Arc::new(OpenFoodFactsClient::new()?) as Arc<dyn ExternalProductCatalog>;
 

@@ -726,20 +726,11 @@ Dev setup uses the SQLite file `data/calco.db`:
 DATABASE_URL=sqlite://data/calco.db?mode=rwc just migrate-backend
 ```
 
-Migrations live in:
-
-```text
-backend/migrations/sqlite    # SQLite baseline used by dev recipes
-backend/migrations/postgres  # Postgres engine / validation until cleanup
-```
-
-The SQLite baseline is `backend/migrations/sqlite/0001_baseline.sql`, applied
-from the repository root by `just migrate-backend` and recorded in
-`_sqlx_migrations`. `just db-reset` recreates the dev file and `just db-shell`
-opens it with session-local helper views. Dev recipes select the SQLite engine
-explicitly (`--no-default-features --features engine-sqlite`); the Cargo
-default feature stays `engine-postgres` until cleanup, and the Postgres
-migration tree remains for the Postgres engine and validation tooling.
+Migrations live in `backend/migrations/sqlite/`. The baseline is
+`backend/migrations/sqlite/0001_baseline.sql`, applied from the repository root
+by `just migrate-backend` and recorded in `_sqlx_migrations`. `just db-reset`
+recreates the dev file and `just db-shell` opens it with session-local helper
+views.
 
 SQLite storage rules for agents and humans (see `../backend/AGENTS.md` for the
 full rules): ids are 16-byte BLOBs (use `X'…'` literals or `just db-id`);
@@ -790,25 +781,24 @@ Search text is literal: `%` and `_` have no wildcard meaning, and `%` in
 similarity is still computed for tie-breaking). Text and barcodes are trimmed
 and case-folded before matching. An empty query returns catalog results with
 barcode-prefix matches first, while `History` keeps recency ordering.
-Tie-breaking uses Rust string ordering rather than the PostgreSQL database
-collation.
+Tie-breaking uses Rust string ordering rather than the database collation.
 
 ### Query construction
 
 Prefer SeaQuery for repository CRUD, upserts, ordering, dynamic predicates, and
-array binds. Keep SQL explicit where a builder would obscure PostgreSQL bulk,
-locking, or import semantics. Bind all data values, and use `AssertSqlSafe`
+`IN`-list binds. Keep SQL explicit where a builder would obscure bulk, locking,
+or import semantics. Bind all data values, and use `AssertSqlSafe`
 only for builder-generated SQL. Keep raw SQL in migrations and test fixtures
 where it is clearer; do not rewrite applied, checksummed migrations.
 
 ## Database Naming Conventions
 
-PostgreSQL adapter names should keep persistence-specific concepts visible without leaking them into app or domain layers.
+Database adapter names should keep persistence-specific concepts visible without leaking them into app or domain layers.
 
 Type suffixes:
 
 - `*Repo`: domain repository port trait.
-- `Pg*Repo`: public PostgreSQL repository adapter implementing a `*Repo` port.
+- `Sqlite*Repo`: public SQLite repository adapter implementing a `*Repo` port.
 - `*Row`: private `sqlx::FromRow` query result type.
 
 Function naming rules:
@@ -872,4 +862,4 @@ Function naming rules:
 
 Unit tests are inline in domain and app modules with mocked repositories;
 integration suites in `backend/tests/suites/` drive the real router against a
-per-test PostgreSQL or SQLite database. See [testing.md](testing.md).
+per-test SQLite database. See [testing.md](testing.md).
