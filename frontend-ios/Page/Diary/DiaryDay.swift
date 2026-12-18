@@ -12,6 +12,7 @@ public struct DiaryDay {
         public var rowActions: DiaryRowActions.State
         public var rowFailure: DiaryRowFailure?
         public var rowWorkStopped = false
+        @Presents public var calendar: DiaryCalendar.State?
 
         public var displayedDay: DiaryDaySnapshot? {
             displayedDay(for: diary.selectedDate)
@@ -124,6 +125,8 @@ public struct DiaryDay {
         case latest(DiaryLatest.Action)
         case deletions(DiaryDeletions.Action)
         case rowActions(DiaryRowActions.Action)
+        case calendarTapped
+        case calendar(PresentationAction<DiaryCalendar.Action>)
         case deleteRow(id: String)
         case moveRow(id: String, toSlot: MealSlot)
         case copyRow(id: String)
@@ -177,6 +180,34 @@ public struct DiaryDay {
         }
         Reduce { state, action in
             switch action {
+            case .calendarTapped:
+                guard !state.diary.isSessionExpired else { return .none }
+                state.calendar = DiaryCalendar.State(
+                    today: state.today,
+                    selection: state.selectedDate,
+                    sessionGeneration: state.sessionGeneration,
+                )
+                return .none
+
+            case let .calendar(.presented(.delegate(delegate))):
+                switch delegate {
+                case let .selected(date):
+                    state.calendar = nil
+                    if date != state.selectedDate {
+                        return .send(.diary(.selectDate(date)))
+                    }
+                    return .none
+                case .cancelled:
+                    state.calendar = nil
+                    return .none
+                case let .sessionExpired(generation):
+                    state.calendar = nil
+                    return expireSession(&state, generation: generation)
+                }
+
+            case .calendar:
+                return .none
+
             case let .deleteRow(id):
                 guard canStartRowWork(state), !state.busyLogIDs.contains(id),
                       let day = state.displayedDay,
@@ -297,66 +328,11 @@ public struct DiaryDay {
                 return .none
 
             case let .diary(childAction):
-                switch childAction {
-                case .selectDate, .previousDay, .nextDay, .todayChanged, .foregroundRefresh:
-                    var effects: [Effect<Action>] = []
-                    if state.highlightTargetDate != nil,
-                       state.highlightTargetDate != state.diary.selectedDate
-                    {
-                        clearHighlight(&state)
-                        effects.append(.cancel(id: CancelID.highlight))
-                    }
-                    let diarySelected = state.diary.selectedDate
-                    let diaryToday = state.diary.today
-                    if state.latest.destinationDate != diarySelected || state.latest.today != diaryToday {
-                        effects.append(.send(.latest(.contextChanged(date: diarySelected, today: diaryToday))))
-                    }
-                    return effects.isEmpty ? .none : .merge(effects)
-                case let .delegate(delegate):
-                    switch delegate {
-                    case let .sessionExpired(_, generation):
-                        return expireSession(&state, generation: generation)
-                    case let .addFood(slot, date, generation):
-                        guard generation == state.sessionGeneration else { return .none }
-                        guard !state.diary.isSessionExpired else { return .none }
-                        return .send(.delegate(.addFood(slot: slot, date: date, generation: generation)))
-                    case let .openLogEditor(id, date, generation):
-                        guard !state.busyLogIDs.contains(id), !state.rowWorkStopped else { return .none }
-                        guard generation == state.sessionGeneration else { return .none }
-                        guard !state.diary.isSessionExpired else { return .none }
-                        return .send(.delegate(.openLogEditor(id: id, date: date, generation: generation)))
-                    case let .openMeals(date, mealSlot, generation):
-                        guard generation == state.sessionGeneration else { return .none }
-                        guard !state.diary.isSessionExpired else { return .none }
-                        return .send(.delegate(.openMeals(date: date, mealSlot: mealSlot, generation: generation)))
-                    }
-                case let .applySavedLog(generation, log, _, onDate):
-                    guard generation == state.sessionGeneration,
-                          let entry = state.rowActions.inFlight[log.id],
-                          entry.awaitingApply,
-                          case let .move(intent) = entry.intent,
-                          intent.date == onDate
-                    else {
-                        return .none
-                    }
-                    return .send(.rowActions(.settled(logID: log.id)))
-                case let .applyDeletedLog(generation, id, onDate):
-                    guard generation == state.sessionGeneration else { return .none }
-                    var effects: [Effect<Action>] = []
-                    if state.highlightedLogID == id, state.highlightTargetDate == onDate {
-                        clearHighlight(&state)
-                        effects.append(.cancel(id: CancelID.highlight))
-                    }
-                    for record in state.deletions.records
-                        where record.phase == .awaitingApply
-                        && record.intent.logID == id && record.intent.date == onDate
-                    {
-                        effects.append(.send(.deletions(.settled(record.id))))
-                    }
-                    return .merge(effects)
-                default:
-                    return .none
+                let effect = handleDiaryChildAction(childAction, state: &state)
+                guard let calendar = state.calendar, calendar.today != state.today else {
+                    return effect
                 }
+                return .merge(effect, .send(.calendar(.presented(.todayChanged(state.today)))))
 
             case let .latest(childAction):
                 switch childAction {
@@ -434,6 +410,75 @@ public struct DiaryDay {
                 return .cancel(id: CancelID.highlight)
             }
         }
+        .ifLet(\.$calendar, action: \.calendar) {
+            DiaryCalendar()
+        }
+    }
+
+    private func handleDiaryChildAction(
+        _ childAction: DiaryEntries.Action,
+        state: inout State,
+    ) -> Effect<Action> {
+        switch childAction {
+        case .selectDate, .previousDay, .nextDay, .todayChanged, .foregroundRefresh:
+            var effects: [Effect<Action>] = []
+            if state.highlightTargetDate != nil,
+               state.highlightTargetDate != state.diary.selectedDate
+            {
+                clearHighlight(&state)
+                effects.append(.cancel(id: CancelID.highlight))
+            }
+            let diarySelected = state.diary.selectedDate
+            let diaryToday = state.diary.today
+            if state.latest.destinationDate != diarySelected || state.latest.today != diaryToday {
+                effects.append(.send(.latest(.contextChanged(date: diarySelected, today: diaryToday))))
+            }
+            return effects.isEmpty ? .none : .merge(effects)
+        case let .delegate(delegate):
+            switch delegate {
+            case let .sessionExpired(_, generation):
+                return expireSession(&state, generation: generation)
+            case let .addFood(slot, date, generation):
+                guard generation == state.sessionGeneration else { return .none }
+                guard !state.diary.isSessionExpired else { return .none }
+                return .send(.delegate(.addFood(slot: slot, date: date, generation: generation)))
+            case let .openLogEditor(id, date, generation):
+                guard !state.busyLogIDs.contains(id), !state.rowWorkStopped else { return .none }
+                guard generation == state.sessionGeneration else { return .none }
+                guard !state.diary.isSessionExpired else { return .none }
+                return .send(.delegate(.openLogEditor(id: id, date: date, generation: generation)))
+            case let .openMeals(date, mealSlot, generation):
+                guard generation == state.sessionGeneration else { return .none }
+                guard !state.diary.isSessionExpired else { return .none }
+                return .send(.delegate(.openMeals(date: date, mealSlot: mealSlot, generation: generation)))
+            }
+        case let .applySavedLog(generation, log, _, onDate):
+            guard generation == state.sessionGeneration,
+                  let entry = state.rowActions.inFlight[log.id],
+                  entry.awaitingApply,
+                  case let .move(intent) = entry.intent,
+                  intent.date == onDate
+            else {
+                return .none
+            }
+            return .send(.rowActions(.settled(logID: log.id)))
+        case let .applyDeletedLog(generation, id, onDate):
+            guard generation == state.sessionGeneration else { return .none }
+            var effects: [Effect<Action>] = []
+            if state.highlightedLogID == id, state.highlightTargetDate == onDate {
+                clearHighlight(&state)
+                effects.append(.cancel(id: CancelID.highlight))
+            }
+            for record in state.deletions.records
+                where record.phase == .awaitingApply
+                && record.intent.logID == id && record.intent.date == onDate
+            {
+                effects.append(.send(.deletions(.settled(record.id))))
+            }
+            return .merge(effects)
+        default:
+            return .none
+        }
     }
 
     private func canStartRowWork(_ state: State) -> Bool {
@@ -449,6 +494,7 @@ public struct DiaryDay {
               !state.rowWorkStopped else { return .none }
         state.sessionExpiryForwarded = generation
         state.rowFailure = nil
+        state.calendar = nil
         clearHighlight(&state)
         return .concatenate(
             .cancel(id: CancelID.highlight),
@@ -530,7 +576,7 @@ public extension DiaryDay {
             var todayClampTrigger = 0
         }
 
-        private let store: StoreOf<DiaryDay>
+        @Bindable private var store: StoreOf<DiaryDay>
 
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -538,7 +584,6 @@ public extension DiaryDay {
         @Environment(\.scenePhase) private var scenePhase
         @Environment(\.layoutDirection) private var layoutDirection
 
-        @SwiftUI.State private var isDatePickerPresented = false
         @SwiftUI.State private var pager = PagerState()
         @SwiftUI.State private var pagerHandle = DiaryPagerGestureHandle()
 
@@ -790,14 +835,8 @@ public extension DiaryDay {
                     }
                 }
             }
-            .sheet(isPresented: $isDatePickerPresented) {
-                DiaryCalendar(
-                    selection: diary.selectedDate,
-                    today: diary.today,
-                    onSelect: { date in
-                        await store.send(.diary(.selectDate(date))).finish()
-                    },
-                )
+            .sheet(item: $store.scope(state: \.calendar, action: \.calendar)) { calendarStore in
+                DiaryCalendar.Content(store: calendarStore)
             }
             .sheet(item: latestReviewBinding) { review in
                 latestReviewSheet(review)
@@ -927,7 +966,7 @@ public extension DiaryDay {
         }
 
         private func shouldReceivePagerTouch(_ touch: UITouch) -> Bool {
-            guard canStartPaging(), !isDatePickerPresented, latest.review == nil else { return false }
+            guard canStartPaging(), store.calendar == nil, latest.review == nil else { return false }
             if UIAccessibility.isVoiceOverRunning {
                 return false
             }
@@ -1273,7 +1312,7 @@ public extension DiaryDay {
                         resetPager(cancelRecognizer: true)
                     }
                 }
-                .onChange(of: isDatePickerPresented) { _, presented in
+                .onChange(of: store.calendar != nil) { _, presented in
                     if presented {
                         resetPager(cancelRecognizer: true)
                     }
@@ -1427,7 +1466,7 @@ public extension DiaryDay {
 
         private func dateButton(_ page: PageContext) -> some View {
             Button {
-                isDatePickerPresented = true
+                store.send(.calendarTapped)
             } label: {
                 HStack(spacing: 4) {
                     Text(page.date == page.today

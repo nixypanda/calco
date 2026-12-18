@@ -1151,6 +1151,56 @@
         }
       }
     },
+    "diary.calendar.day.empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, no food logged"
+          }
+        }
+      }
+    },
+    "diary.calendar.day.future" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, upcoming"
+          }
+        }
+      }
+    },
+    "diary.calendar.day.logged" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %@ kilocalories logged"
+          }
+        }
+      }
+    },
+    "diary.calendar.loadEarlier" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load earlier"
+          }
+        }
+      }
+    },
+    "diary.calendar.loading" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading your logged days…"
+          }
+        }
+      }
+    },
     "diary.brief.kcalLogged" : {
       "localizations" : {
         "en" : {
@@ -1267,26 +1317,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Try Again"
-          }
-        }
-      }
-    },
-    "diary.datePicker.done" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Done"
-          }
-        }
-      }
-    },
-    "diary.datePicker.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select Date"
           }
         }
       }

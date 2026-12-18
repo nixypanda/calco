@@ -11,6 +11,22 @@ public extension CalCoAPIClient {
         return response.items
     }
 
+    func logSummaries(
+        from: LocalDiaryDate,
+        to toDate: LocalDiaryDate,
+    ) async throws -> [DiaryDaySummary] {
+        let request = try makeRequest(
+            method: .get,
+            path: ["api", "logs", "summary"],
+            queryItems: [
+                URLQueryItem(name: "from_date", value: from.formatted),
+                URLQueryItem(name: "to_date", value: toDate.formatted),
+            ],
+        )
+        let response = try await send(request, as: DiaryDaySummariesResponse.self)
+        return response.days
+    }
+
     func createLogRaw(_ body: Data) async throws -> (FoodLog, Int) {
         let request = try makeRequest(
             method: .post,

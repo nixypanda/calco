@@ -69,6 +69,17 @@ struct CalCoDiaryServiceAdapter: Sendable {
         }
     }
 
+    func logSummaries(
+        from: LocalDiaryDate,
+        to toDate: LocalDiaryDate,
+    ) async throws -> [DiaryDaySummary] {
+        do {
+            return try await client.logSummaries(from: from, to: toDate)
+        } catch {
+            throw CalCoStoreMapping.diaryError(from: error)
+        }
+    }
+
     func latestSlots(
         before date: LocalDiaryDate,
         lookbackDays: Int,

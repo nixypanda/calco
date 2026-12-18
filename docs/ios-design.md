@@ -25,7 +25,7 @@ fifth role.
 | Primary | System prominent (`.borderedProminent`) | One per screen; trailing `.confirmationAction`, sheet `PinnedActionBar`, or a modal footer's single primary | Verb only: Save, Log, Review, Create, Sign In |
 | Secondary | System bordered | Next to the content it affects | Verb-first; a noun when it selects a mode/destination |
 | Destructive | `Button(role: .destructive)`, standard row | Final Form section, swipe action, context menu or dialog; never prominent/filled | Delete, Remove, Revoke; confirmation title keeps the object |
-| Toolbar | `ToolbarItem` | Save `.confirmationAction`; Cancel `.cancellationAction`; Edit/Add `.primaryAction`; Back `.topBarLeading`; Done `.confirmationAction` for a toolbar date picker; keyboard Done `.keyboard` | Short verb; icon-only gets an AX label |
+| Toolbar | `ToolbarItem` | Save `.confirmationAction`; Cancel `.cancellationAction`; Edit/Add `.primaryAction`; Back `.topBarLeading`; Done `.confirmationAction` for a modal confirm; keyboard Done `.keyboard` | Short verb; icon-only gets an AX label |
 
 Placement and content rules; they do not add roles:
 
@@ -55,7 +55,8 @@ Selection controls (`Picker`, chips) are not buttons.
   Meals also offers swipe Edit. Library Meals uses the sidebar layout below,
   and stack navigation in single-column layout.
 - Use sheets for bounded tasks such as logging a food or meal portion, choosing
-  a date, or reviewing a repeat. Provide a clear Cancel and one Log/Done action.
+  a date, or reviewing a repeat. Provide a clear Cancel and, when confirming, one
+  Log/Done action.
   A fixed primary action stays outside scrolling content and above the keyboard;
   expand the tappable label, not just the surrounding container.
 - Place persistent deletion apart from Save (such as the final form section),
@@ -113,7 +114,9 @@ Selection controls (`Picker`, chips) are not buttons.
   it. A forward swipe at Today rubber-bands and snaps back; with Reduce Motion
   nothing moves. Day paging is off while VoiceOver runs. The date button is
   adjustable (swipe up/down for next/previous day) and double-tap opens the
-  picker. Keep the single accessible skeleton while a day loads.
+  month calendar sheet, with per-day macro rings and compact calories, today's
+  outline, disabled future days, and "Load earlier" in six-month chunks. Keep
+  the single accessible skeleton while a day loads.
 - Rows tap to edit, swipe/full swipe to Delete, and offer Edit, Move to,
   Copy to Today and Delete in a context menu where eligible. Delete applies
   immediately; a failed request restores the row and offers Retry near the

@@ -5,13 +5,28 @@ import Foundation
 /// (e.g. -1.234 -> "-1.23", matching web `Lib.Number`); NaN, non-finite, and
 /// unparseable input render as "—".
 enum DisplayNumberFormat {
-    static func decimal(_ value: Decimal, fixed: Bool = false) -> String {
+    /// Rounds a `Decimal` to `scale` fractional digits and trims trailing
+    /// fractional zeros, using a plain `.` decimal separator.
+    static func trimmedDecimal(_ value: Decimal, scale: Int) -> String {
         guard !value.isNaN else { return "—" }
         var source = value
         var rounded = Decimal()
-        NSDecimalRound(&rounded, &source, 2, .plain)
+        NSDecimalRound(&rounded, &source, scale, .plain)
         var text = rounded == 0 ? "0" : NSDecimalNumber(decimal: rounded).stringValue
-        if fixed {
+        if scale > 0, text.contains(".") {
+            while text.hasSuffix("0") {
+                text.removeLast()
+            }
+            if text.hasSuffix(".") {
+                text.removeLast()
+            }
+        }
+        return text
+    }
+
+    static func decimal(_ value: Decimal, fixed: Bool = false) -> String {
+        var text = trimmedDecimal(value, scale: 2)
+        if fixed, !value.isNaN {
             if !text.contains(".") {
                 text += "."
             }

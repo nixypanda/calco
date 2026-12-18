@@ -312,8 +312,8 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         } else {
             try reveal("diary.calendar", up: false).tap()
         }
-        try await snap("04-date-picker", "diary.datePicker")
-        try tap("diary.datePicker.cancel")
+        try await snap("04-calendar", "diary.calendar.sheet")
+        try tap("diary.calendar.cancel")
         try tap("diary.previousDay")
         try await snap("05-diary-historical-day", "diary.log.hist-log-001")
         try tap("diary.addFood.breakfast")
@@ -557,7 +557,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         softTap("diary.nutrition", scrollsUp: false)
         snapSoft("nutrition-details", markers: ["nutrition.details", "nutrition.overview"])
         softBack()
-        softTap("diary.datePicker.cancel", scrollsUp: false)
+        softTap("diary.calendar.cancel", scrollsUp: false)
 
         // Library: cold foods, Meals segment both ways, detail, rotation.
         softTab("Library")

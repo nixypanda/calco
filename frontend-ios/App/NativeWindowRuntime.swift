@@ -117,6 +117,15 @@ final class NativeWindowRuntime: ObservableObject {
                 },
                 isCurrentGeneration: isCurrentGeneration,
             )
+            $0.diaryCalendarClient = DiaryCalendar.Client.guarded(
+                base: { from, toDate, expectedGeneration in
+                    guard await MainActor.run(body: { isCurrentGeneration(expectedGeneration) }) else {
+                        throw DiaryServiceError.cancelled
+                    }
+                    return try await diaryService.logSummaries(from: from, to: toDate)
+                },
+                isCurrentGeneration: isCurrentGeneration,
+            )
             $0.diaryLatestSubmissionClient = DiaryLatest
                 .SubmissionClient { drafts, expectedGeneration in
                     guard await MainActor.run(body: { isCurrentGeneration(expectedGeneration) }) else {

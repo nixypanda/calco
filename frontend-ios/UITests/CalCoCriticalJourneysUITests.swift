@@ -41,15 +41,19 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         static let fat = "diary.summary.fat"
         static let macroMode = "diary.summary.macroMode"
         static let calendar = "diary.calendar"
+        static let calendarSheet = "diary.calendar.sheet"
+        static let calendarCancel = "diary.calendar.cancel"
         static let previousDay = "diary.previousDay"
         static let nextDay = "diary.nextDay"
         static let manageSlots = "diary.manageSlots"
         static let editGoals = "diary.editGoals"
         static let menu = "diary.menu"
         static let nutrition = "diary.nutrition"
-        static let datePicker = "diary.datePicker"
-        static let datePickerCancel = "diary.datePicker.cancel"
-        static let datePickerDone = "diary.datePicker.done"
+
+        static func calendarDay(_ isoDate: String) -> String {
+            "diary.calendar.day.\(isoDate)"
+        }
+
         static let latestBreakfast = "diary.latest.breakfast"
         static let addFoodBreakfast = "diary.addFood.breakfast"
         static let latestReview = "diary.latest.review"
@@ -2489,13 +2493,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                 switch trip {
                 case .picker:
                     XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
-                    XCTAssertTrue(tap(Identifier.calendar), "The calendar did not open the picker.")
-                    XCTAssertTrue(app.descendants(matching: .any)[Identifier.datePicker]
+                    XCTAssertTrue(tap(Identifier.calendar), "The calendar did not open the sheet.")
+                    XCTAssertTrue(app.descendants(matching: .any)[Identifier.calendarSheet]
                         .waitForExistence(timeout: Timeout.normal))
-                    XCTAssertTrue(tap(Identifier.datePickerCancel))
+                    XCTAssertTrue(tap(Identifier.calendarCancel))
                     XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-                        !self.app.descendants(matching: .any)[Identifier.datePicker].exists
-                    }, "Cancel did not dismiss the picker.")
+                        !self.app.descendants(matching: .any)[Identifier.calendarSheet].exists
+                    }, "Cancel did not dismiss the calendar sheet.")
                 case .editor:
                     XCTAssertTrue(row.isHittable, "The history row is not hittable before the editor trip.")
                     row.tap()
@@ -2557,18 +2561,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000))
 
-        let picker = app.descendants(matching: .any)[Identifier.datePicker]
+        let picker = app.descendants(matching: .any)[Identifier.calendarSheet]
         let search = app.descendants(matching: .any)["search.loggingContext"]
         let review = app.descendants(matching: .any)[Identifier.latestReview]
 
         // Prove each detector can see its screen when a tap actually opens it.
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar))
-        XCTAssertTrue(tap(Identifier.calendar), "The date title did not open the picker.")
+        XCTAssertTrue(tap(Identifier.calendar), "The date title did not open the calendar.")
         XCTAssertTrue(picker.waitForExistence(timeout: Timeout.normal),
-                      "The date-picker detector never saw the picker.")
-        XCTAssertTrue(tap(Identifier.datePickerCancel))
+                      "The calendar-sheet detector never saw the sheet.")
+        XCTAssertTrue(tap(Identifier.calendarCancel))
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) { !picker.exists },
-                      "The picker did not dismiss.")
+                      "The calendar sheet did not dismiss.")
 
         let addFood = try XCTUnwrap(scrollToElement(
             Identifier.addFoodBreakfast, marker: Identifier.calories, direction: .upward,
@@ -2599,7 +2603,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             let deadline = Date().addingTimeInterval(1)
             repeat {
                 if picker.exists {
-                    presented = "date picker"
+                    presented = "calendar sheet"
                 }
                 if search.exists {
                     presented = "food search"
@@ -2617,7 +2621,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         func dismissScreens() {
             if picker.exists {
-                _ = tap(Identifier.datePickerCancel)
+                _ = tap(Identifier.calendarCancel)
             }
             if search.exists {
                 let back = app.navigationBars.buttons.matching(
@@ -6562,7 +6566,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                       "Food metadata CRUD changed the Diary summary.")
     }
 
-    func testDiaryCalendarPickerCancelAndDoneUnchangedDayWriteNothing() throws {
+    func testDiaryCalendarCancelAndUnchangedDayWriteNothing() throws {
         try resetFixture()
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(
@@ -6579,33 +6583,29 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let before = try fixtureState()
         XCTAssertEqual(before.logCount, 8, "Unexpected fixture log baseline.")
         XCTAssertEqual(before.logPostAttempts, 0, "The fixture already saw a log write.")
+        let baselineLogsGetAttempts = before.logsGetAttempts
 
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
                       "The calendar control is not reachable.")
-        XCTAssertTrue(tap(Identifier.calendar), "The calendar control did not open the picker.")
+        XCTAssertTrue(tap(Identifier.calendar), "The calendar control did not open the calendar.")
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.datePicker]
+            app.descendants(matching: .any)[Identifier.calendarSheet]
                 .waitForExistence(timeout: Timeout.normal),
-            "The date-picker sheet did not open.",
+            "The calendar sheet did not open.",
         )
-        let cancel = app.buttons[Identifier.datePickerCancel]
-        let done = app.buttons[Identifier.datePickerDone]
+        let cancel = app.buttons[Identifier.calendarCancel]
         XCTAssertTrue(cancel.waitForExistence(timeout: Timeout.normal),
-                      "diary.datePicker.cancel is missing.")
-        XCTAssertTrue(cancel.isHittable, "Cancel is not hittable in the picker sheet.")
-        XCTAssertTrue(cancel.isEnabled, "Cancel is disabled in the picker sheet.")
-        XCTAssertTrue(done.waitForExistence(timeout: Timeout.normal),
-                      "diary.datePicker.done is missing.")
-        XCTAssertTrue(done.isHittable, "Done is not hittable in the picker sheet.")
-        XCTAssertTrue(done.isEnabled, "Done is disabled before any change.")
-        captureVisual("diary-calendar-picker")
+                      "diary.calendar.cancel is missing.")
+        XCTAssertTrue(cancel.isHittable, "Cancel is not hittable in the calendar sheet.")
+        XCTAssertTrue(cancel.isEnabled, "Cancel is disabled in the calendar sheet.")
+        captureVisual("diary-calendar")
 
         cancel.tap()
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
-                !self.app.descendants(matching: .any)[Identifier.datePicker].exists
+                !self.app.descendants(matching: .any)[Identifier.calendarSheet].exists
             },
-            "Cancel did not dismiss the date-picker sheet.",
+            "Cancel did not dismiss the calendar sheet.",
         )
         XCTAssertTrue(
             isSignedInDiaryVisible(),
@@ -6616,43 +6616,142 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Cancel changed the calendar date label.")
         XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000),
                       "Cancel changed Today's summary.")
-        XCTAssertEqual(try fixtureState().logPostAttempts, before.logPostAttempts,
+        let afterCancel = try fixtureState()
+        XCTAssertEqual(afterCancel.logPostAttempts, before.logPostAttempts,
                        "Cancel wrote a log.")
-        XCTAssertEqual(try fixtureState().logCount, before.logCount,
+        XCTAssertEqual(afterCancel.logCount, before.logCount,
                        "Cancel added or removed a log.")
+        XCTAssertEqual(afterCancel.logs.map(\.id), before.logs.map(\.id),
+                       "Cancel changed the fixture log identities.")
 
         XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
                       "The calendar control is not reachable on reopen.")
-        XCTAssertTrue(tap(Identifier.calendar), "The calendar control did not reopen the picker.")
+        XCTAssertTrue(tap(Identifier.calendar), "The calendar control did not reopen the calendar.")
         XCTAssertTrue(
-            app.descendants(matching: .any)[Identifier.datePicker]
+            app.descendants(matching: .any)[Identifier.calendarSheet]
                 .waitForExistence(timeout: Timeout.normal),
-            "The date-picker sheet did not reopen.",
+            "The calendar sheet did not reopen.",
         )
-        let doneAgain = app.buttons[Identifier.datePickerDone]
-        XCTAssertTrue(doneAgain.waitForExistence(timeout: Timeout.normal),
-                      "diary.datePicker.done is missing on reopen.")
-        XCTAssertTrue(doneAgain.isHittable, "Done is not hittable on reopen.")
-        XCTAssertTrue(doneAgain.isEnabled, "Done is disabled before any change on reopen.")
-        doneAgain.tap()
+        let today = try fixtureState().today
+        let todayCellID = Identifier.calendarDay(today)
+        let todayCell = try XCTUnwrap(scrollToElement(
+            todayCellID, marker: Identifier.calendarSheet, direction: .upward,
+        ), "Today's calendar day cell is missing.")
         XCTAssertTrue(
             CalCoE2E.waitUntil(timeout: Timeout.normal) {
-                !self.app.descendants(matching: .any)[Identifier.datePicker].exists
+                todayCell.exists && todayCell.isHittable
             },
-            "Done did not dismiss the date-picker sheet.",
+            "Today's calendar day cell is not hittable.",
+        )
+        todayCell.tap()
+        XCTAssertTrue(
+            CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                !self.app.descendants(matching: .any)[Identifier.calendarSheet].exists
+            },
+            "Tapping today's day cell did not dismiss the calendar sheet.",
         )
         XCTAssertTrue(
             isSignedInDiaryVisible(),
-            "Done did not return the native Diary.",
+            "Tapping today's day cell did not return the native Diary.",
         )
-        XCTAssertTrue(isTodaySelected(), "Done changed the selected date.")
+        XCTAssertTrue(isTodaySelected(), "Tapping today changed the selected date.")
         XCTAssertEqual(app.descendants(matching: .any)[Identifier.calendar].label, calendarLabel,
-                       "Done changed the calendar date label.")
+                       "Tapping today changed the calendar date label.")
         XCTAssertTrue(waitForSummary(logged: 0, remaining: 2000, goal: 2000),
-                      "Done changed Today's summary.")
+                      "Tapping today changed Today's summary.")
+        let afterTap = try fixtureState()
+        XCTAssertEqual(afterTap.logPostAttempts, before.logPostAttempts,
+                       "Tapping today wrote a log.")
+        XCTAssertEqual(afterTap.logCount, before.logCount,
+                       "Tapping today added or removed a log.")
+        XCTAssertEqual(afterTap.logs.map(\.id), before.logs.map(\.id),
+                       "Tapping today changed the fixture log identities.")
+        if let baselineLogsGetAttempts {
+            XCTAssertEqual(afterTap.logsGetAttempts, baselineLogsGetAttempts,
+                           "Tapping the already-selected day issued a diary logs GET.")
+        }
+    }
+
+    func testDiaryCalendarShowsLoggedHistoricalDayAndTapNavigatesDiaryToThatDate() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        XCTAssertTrue(
+            isSignedInDiaryVisible(),
+            "The native diary marker is missing.",
+        )
+        XCTAssertTrue(
+            waitForSummary(logged: 0, remaining: 2000, goal: 2000),
+            "Today must start at 0 / 2000 / 2000.",
+        )
+        XCTAssertTrue(isTodaySelected(), "Today was not selected at baseline.")
+
+        let before = try fixtureState()
+        XCTAssertEqual(before.logCount, 8, "Unexpected fixture log baseline.")
+        XCTAssertEqual(before.logPostAttempts, 0, "The fixture already saw a log write.")
+        let historicalDate = historicalDayDate(fromFixtureToday: before.today)
+        let historicalDay = Self.isoDay(historicalDate)
+        let baselineLogsGetCommits = before.logsGetCommits
+        let baselineLogsGetAttempts = before.logsGetAttempts
+
+        XCTAssertTrue(revealDiaryTopControl(Identifier.calendar),
+                      "The calendar control is not reachable.")
+        XCTAssertTrue(tap(Identifier.calendar), "The calendar control did not open the calendar.")
+        XCTAssertTrue(
+            app.descendants(matching: .any)[Identifier.calendarSheet]
+                .waitForExistence(timeout: Timeout.normal),
+            "The calendar sheet did not open.",
+        )
+
+        let historicalCellID = Identifier.calendarDay(historicalDay)
+        let historicalCell = try XCTUnwrap(scrollToElement(
+            historicalCellID, marker: Identifier.calendarSheet, direction: .upward,
+        ), "The logged historical calendar day cell is missing.")
+        XCTAssertTrue(historicalCell.exists, "The logged historical calendar day cell does not exist.")
+        XCTAssertTrue(historicalCell.isHittable,
+                      "The logged historical calendar day cell is not hittable.")
+        XCTAssertTrue(
+            CalCoE2E.waitUntil(timeout: Timeout.long) {
+                historicalCell.label.contains("800 kilocalories logged")
+            },
+            "The historical cell never published its logged-day label: \(historicalCell.label)",
+        )
+        XCTAssertFalse(historicalCell.label.contains("no food logged"),
+                       "The historical cell claims no food was logged.")
+
+        historicalCell.tap()
+        XCTAssertTrue(
+            CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                !self.app.descendants(matching: .any)[Identifier.calendarSheet].exists
+            },
+            "Tapping the historical day did not dismiss the calendar sheet.",
+        )
+        XCTAssertTrue(
+            isSignedInDiaryVisible(),
+            "Tapping the historical day did not return the native Diary.",
+        )
+        XCTAssertFalse(isTodaySelected(), "Tapping the historical day left Today selected.")
+        XCTAssertTrue(
+            waitForSummary(logged: 800, remaining: 1200, goal: 2000),
+            "The historical fixture day did not load 800 / 1200 / 2000.",
+        )
+
+        if let baselineLogsGetAttempts, let baselineLogsGetCommits {
+            XCTAssertTrue(
+                CalCoE2E.waitUntil(timeout: Timeout.long) {
+                    guard let state = self.fixtureStateBackground() else { return false }
+                    return state.logsGetAttempts == baselineLogsGetAttempts + 1
+                        && state.logsGetCommits == baselineLogsGetCommits + 1
+                        && state.logsGetInFlight == 0
+                },
+                "The date selection did not perform exactly one settled diary read.",
+            )
+        }
+
         let after = try fixtureState()
-        XCTAssertEqual(after.logPostAttempts, before.logPostAttempts, "Done wrote a log.")
-        XCTAssertEqual(after.logCount, before.logCount, "Done added or removed a log.")
+        XCTAssertEqual(after.logPostAttempts, before.logPostAttempts,
+                       "The calendar journey wrote a log.")
+        XCTAssertEqual(after.logCount, before.logCount,
+                       "The calendar journey added or removed a log.")
         XCTAssertEqual(after.logs.map(\.id), before.logs.map(\.id),
                        "The calendar journey changed the fixture log identities.")
     }
