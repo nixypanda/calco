@@ -227,6 +227,47 @@ public struct ValidatedNutrient: Equatable, Sendable {
 public struct CustomFoodServingInput: Equatable, Sendable {
     public let unit: String
     public let gramsPerUnit: String
+
+    public init(unit: String, gramsPerUnit: String) {
+        self.unit = unit
+        self.gramsPerUnit = gramsPerUnit
+    }
+}
+
+public enum CustomFoodServingValidationError: Error, Equatable, Sendable {
+    case unitRequired
+    case unitDuplicate(unit: String)
+    case gramsInvalid(unit: String)
+}
+
+public enum CustomFoodServingValidator {
+    public static func validate(
+        _ servings: [CustomFoodServingInput],
+    ) -> Result<[CustomFoodServingWrite], CustomFoodServingValidationError> {
+        var servingWrites: [CustomFoodServingWrite] = []
+        var servingUnits = Set<String>()
+        for serving in servings {
+            let unit = serving.unit.trimmingCharacters(in: .whitespacesAndNewlines)
+            let gramsText = serving.gramsPerUnit.trimmingCharacters(in: .whitespacesAndNewlines)
+            if unit.isEmpty, gramsText.isEmpty {
+                continue
+            }
+            guard !unit.isEmpty else { return .failure(.unitRequired) }
+            guard servingUnits.insert(unit).inserted else {
+                return .failure(.unitDuplicate(unit: unit))
+            }
+            guard let grams = CatalogDecimal.parseNonNegative(gramsText), grams > 0 else {
+                return .failure(.gramsInvalid(unit: unit))
+            }
+            servingWrites.append(
+                CustomFoodServingWrite(
+                    unit: unit,
+                    gramsPerUnit: CatalogDecimal.round(grams),
+                ),
+            )
+        }
+        return .success(servingWrites)
+    }
 }
 
 public enum CustomFoodFormError: Error, Equatable, Sendable {
@@ -271,27 +312,19 @@ public struct CustomFoodFormValues: Equatable, Sendable {
             validatedNutrients = values
         }
 
-        var servingWrites: [CustomFoodServingWrite] = []
-        var servingUnits = Set<String>()
-        for serving in servings {
-            let unit = serving.unit.trimmingCharacters(in: .whitespacesAndNewlines)
-            let gramsText = serving.gramsPerUnit.trimmingCharacters(in: .whitespacesAndNewlines)
-            if unit.isEmpty, gramsText.isEmpty {
-                continue
-            }
-            guard !unit.isEmpty else { return .failure(.servingUnitRequired) }
-            guard servingUnits.insert(unit).inserted else {
+        let servingWrites: [CustomFoodServingWrite]
+        switch CustomFoodServingValidator.validate(servings) {
+        case let .failure(error):
+            switch error {
+            case .unitRequired:
+                return .failure(.servingUnitRequired)
+            case let .unitDuplicate(unit):
                 return .failure(.servingUnitDuplicate(unit: unit))
-            }
-            guard let grams = CatalogDecimal.parseNonNegative(gramsText), grams > 0 else {
+            case let .gramsInvalid(unit):
                 return .failure(.servingGramsInvalid(unit: unit))
             }
-            servingWrites.append(
-                CustomFoodServingWrite(
-                    unit: unit,
-                    gramsPerUnit: CatalogDecimal.round(grams),
-                ),
-            )
+        case let .success(writes):
+            servingWrites = writes
         }
 
         let defaultQuantityText = defaultQuantity
@@ -418,6 +451,9 @@ public enum AdHocLogFormError: Error, Equatable, Sendable {
     case nutrients(NutrientEditorValidationError)
     case portionWeightRequired
     case portionWeightInvalid
+    case servingUnitRequired
+    case servingUnitDuplicate(unit: String)
+    case servingGramsInvalid(unit: String)
 
     public func message(definitions: [NutrientDefinition]) -> String {
         let names = Dictionary(
@@ -459,6 +495,18 @@ public enum AdHocLogFormError: Error, Equatable, Sendable {
             return String(localized: "library.adHoc.error.portionWeightRequired")
         case .portionWeightInvalid:
             return String(localized: "library.adHoc.error.portionWeight")
+        case .servingUnitRequired:
+            return String(localized: "library.editor.error.servingUnit")
+        case let .servingUnitDuplicate(unit):
+            return String(
+                format: String(localized: "library.editor.error.servingDuplicate"),
+                unit,
+            )
+        case let .servingGramsInvalid(unit):
+            return String(
+                format: String(localized: "library.editor.error.servingGrams"),
+                unit,
+            )
         }
     }
 }
@@ -513,6 +561,8 @@ public struct AdHocLogFormValues: Equatable, Sendable {
     /// is required to derive per-100 g values.
     public func makeCustomFoodWriteRequest(
         portionWeightText: String,
+        categoriesText: String,
+        servings: [CustomFoodServingInput],
     ) -> Result<CustomFoodWriteRequest, AdHocLogFormError> {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else { return .failure(.nameRequired) }
@@ -549,20 +599,44 @@ public struct AdHocLogFormValues: Equatable, Sendable {
         }
         guard portionWeight > 0 else { return .failure(.portionWeightInvalid) }
 
-        let per100g = nutrients.map { nutrient in
-            CustomFoodNutrientWrite(
-                code: nutrient.code,
-                amountPer100g: CatalogDecimal.round(nutrient.amount * 100 / portionWeight),
+        let defaultQuantity = CatalogDecimal.round(quantity)
+        guard defaultQuantity > 0 else { return .failure(.quantityInvalid) }
+
+        var per100g: [CustomFoodNutrientWrite] = []
+        for nutrient in nutrients {
+            let amountPer100g = CatalogDecimal.round(nutrient.amount * 100 / portionWeight)
+            guard amountPer100g.isFinite,
+                  abs(amountPer100g) <= CatalogDecimal.maximumAmountMagnitude
+            else { return .failure(.portionWeightInvalid) }
+            per100g.append(
+                CustomFoodNutrientWrite(code: nutrient.code, amountPer100g: amountPer100g),
             )
         }
 
-        var servings: [CustomFoodServingWrite] = []
-        if trimmedUnit != "g" {
+        let suppliedServings: [CustomFoodServingWrite]
+        switch CustomFoodServingValidator.validate(servings) {
+        case let .failure(error):
+            switch error {
+            case .unitRequired:
+                return .failure(.servingUnitRequired)
+            case let .unitDuplicate(unit):
+                return .failure(.servingUnitDuplicate(unit: unit))
+            case let .gramsInvalid(unit):
+                return .failure(.servingGramsInvalid(unit: unit))
+            }
+        case let .success(writes):
+            suppliedServings = writes
+        }
+
+        var resultingServings = suppliedServings
+        if trimmedUnit != "g",
+           !suppliedServings.contains(where: { $0.unit == trimmedUnit })
+        {
             let gramsPerUnit = CatalogDecimal.round(portionWeight / quantity)
             guard gramsPerUnit > 0 else { return .failure(.portionWeightInvalid) }
-            servings = [
+            resultingServings.append(
                 CustomFoodServingWrite(unit: trimmedUnit, gramsPerUnit: gramsPerUnit),
-            ]
+            )
         }
 
         let brandText = brand.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -570,11 +644,11 @@ public struct AdHocLogFormValues: Equatable, Sendable {
             CustomFoodWriteRequest(
                 name: trimmedName,
                 brand: brandText.isEmpty ? nil : brandText,
-                categories: [],
-                defaultQuantity: CatalogDecimal.round(quantity),
+                categories: CustomFoodFormValues.parseCategories(categoriesText),
+                defaultQuantity: defaultQuantity,
                 defaultUnit: trimmedUnit,
                 nutrients: per100g,
-                servings: servings,
+                servings: resultingServings,
             ),
         )
     }

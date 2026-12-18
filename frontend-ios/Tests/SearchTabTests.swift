@@ -537,6 +537,56 @@ final class SearchTabTests: XCTestCase {
         await store.finish()
     }
 
+    func testCreateAdHocWithAIDoesNothingWhileLogFormIsBusy() async {
+        var busyLog = FoodLogCreate.State(
+            foodID: "food-1",
+            date: date,
+            slot: .dinner,
+            generation: 7,
+            accountID: "acct-1",
+            presentationID: UUID(0),
+        )
+        busyLog.submit = .submitting
+        var state = SearchTab.State(
+            sessionGeneration: 7,
+            accountID: "acct-1",
+            today: today,
+            search: FoodSearch.State(date: date, mealSlot: .dinner, generation: 7),
+        )
+        state.sheet = .foodLog(busyLog)
+        let store = TestStore(initialState: state) {
+            SearchTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.search(.delegate(.createAdHocWithAI(
+            date: date,
+            mealSlot: .dinner,
+            generation: 7,
+        ))))
+        XCTAssertEqual(store.state.sheet, .foodLog(busyLog))
+        await store.finish()
+    }
+
+    func testAdHocDelegateActionsIgnoreStaleGeneration() async {
+        let store = makeStore()
+        for generation in [UInt64(6), UInt64(8)] {
+            await store.send(.search(.delegate(.createAdHocWithAI(
+                date: date,
+                mealSlot: .dinner,
+                generation: generation,
+            ))))
+            await store.send(.search(.delegate(.enterAdHocManually(
+                date: date,
+                mealSlot: .dinner,
+                generation: generation,
+            ))))
+        }
+        XCTAssertNil(store.state.sheet)
+        await store.finish()
+    }
+
     func testSelectionOpensImmediatelyAfterLogged() async {
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
         // A custom scope keeps this focused on reselection, not the recents refresh.
@@ -912,6 +962,133 @@ final class SearchTabTests: XCTestCase {
         XCTAssertEqual(foodLog.originMealSlot, .dinner)
         XCTAssertEqual(foodLog.sessionGeneration, 7)
         XCTAssertEqual(foodLog.accountID, "acct-1")
+    }
+
+    func testAdHocEnterManuallyTappedOpensManualAdHocSheetWithSavingAllowed() async throws {
+        let store = makeStore()
+        await store.send(.search(.adHocEnterManuallyTapped))
+        await store.receive { action in
+            guard case let .search(.delegate(.enterAdHocManually(capturedDate, slot, generation))) = action
+            else { return false }
+            return capturedDate == self.date && slot == .dinner && generation == 7
+        } assert: {
+            $0.sheet = .foodCreation(CustomFoodCreate.State(
+                entry: .adHocLog,
+                accountID: "acct-1",
+                generation: 7,
+                today: self.today,
+                logContext: LibraryLogContext(date: self.date, mealSlot: .dinner),
+                presentationID: UUID(0),
+            ))
+        }
+        guard case let .foodCreation(creation)? = store.state.sheet else {
+            XCTFail("Manual ad-hoc entry must open the creation sheet.")
+            return
+        }
+        XCTAssertEqual(creation.entry, .adHocLog)
+        XCTAssertEqual(creation.logContext, LibraryLogContext(date: date, mealSlot: .dinner))
+        XCTAssertEqual(creation.sessionGeneration, 7)
+        XCTAssertEqual(creation.accountID, "acct-1")
+        XCTAssertNil(creation.assistant)
+        XCTAssertNil(creation.editor)
+        let adHoc = try XCTUnwrap(creation.adHoc)
+        XCTAssertTrue(adHoc.allowsSavingFood)
+        XCTAssertEqual(adHoc.mode, .logOnly)
+        XCTAssertEqual(adHoc.loadPhase, .loading)
+        await store.finish()
+    }
+
+    func testAdHocCreateWithAITappedOpensAssistantSheetAndAcceptedDraftAllowsSaving() async throws {
+        let store = makeStore()
+        await store.send(.search(.adHocCreateWithAITapped))
+        await store.receive { action in
+            guard case let .search(.delegate(.createAdHocWithAI(capturedDate, slot, generation))) = action
+            else { return false }
+            return capturedDate == self.date && slot == .dinner && generation == 7
+        } assert: {
+            $0.sheet = .foodCreation(CustomFoodCreate.State(
+                entry: .assistant(purpose: .adHocLog),
+                accountID: "acct-1",
+                generation: 7,
+                today: self.today,
+                logContext: LibraryLogContext(date: self.date, mealSlot: .dinner),
+                presentationID: UUID(0),
+            ))
+        }
+        guard case let .foodCreation(opened)? = store.state.sheet else {
+            XCTFail("AI ad-hoc entry must open the creation sheet.")
+            return
+        }
+        XCTAssertEqual(opened.entry, .assistant(purpose: .adHocLog))
+        XCTAssertEqual(opened.assistant?.assistant.purpose, .adHocLog)
+        XCTAssertNil(opened.adHoc)
+        XCTAssertNil(opened.editor)
+        await store.finish()
+
+        let reviewed = try AssistantReviewedDraft(
+            purpose: .adHocLog,
+            assistantMessage: "Review",
+            draft: AssistantFoodDraftPayload(
+                name: "Millet",
+                categories: ["Breakfast"],
+                nutrients: [
+                    .init(code: "ENERGY_KCAL", amountPer100g: "350"),
+                    .init(code: "PROTEIN_G", amountPer100g: "10"),
+                    .init(code: "CARBS_G", amountPer100g: "70"),
+                    .init(code: "FAT_G", amountPer100g: "3"),
+                ],
+                servings: [.init(unit: "portion", gramsPerUnit: "100")],
+            ),
+            suggestedLog: AssistantSuggestedLog(
+                amount: "300", unit: "g", totalWeightGrams: "300",
+            ),
+            warnings: [],
+        )
+        var creation = CustomFoodCreate.State(
+            entry: .assistant(purpose: .adHocLog),
+            accountID: "acct-1",
+            generation: 7,
+            today: today,
+            logContext: LibraryLogContext(date: date, mealSlot: .dinner),
+            presentationID: UUID(0),
+        )
+        creation.assistant = FoodAssistantCreation.State(
+            assistant: FoodAssistant.State(
+                purpose: .adHocLog,
+                sessionGeneration: 7,
+                draft: .ready(reviewed, accepted: true),
+            ),
+        )
+        var state = SearchTab.State(sessionGeneration: 7, accountID: "acct-1", today: today)
+        state.sheet = .foodCreation(creation)
+        let acceptStore = TestStore(initialState: state) {
+            SearchTab()
+        } withDependencies: {
+            $0.uuid = .incrementing
+        }
+        await acceptStore.send(.sheet(.presented(.foodCreation(.assistant(.delegate(
+            .acceptedReviewedDraft(purpose: .adHocLog, sessionGeneration: 7, draft: reviewed),
+        )))))) {
+            var expected = creation
+            expected.adHoc = FoodLogCreateAdHoc.State(
+                accountID: "acct-1", generation: 7, today: self.today,
+                logContext: LibraryLogContext(date: self.date, mealSlot: .dinner),
+                presentationID: UUID(0), assistantDraft: reviewed, allowsSavingFood: true,
+            )
+            expected.acceptedDraft = reviewed
+            expected.isReviewPresented = true
+            $0.sheet = .foodCreation(expected)
+        }
+        guard case let .foodCreation(accepted)? = acceptStore.state.sheet else {
+            XCTFail("Accepting the AI ad-hoc draft must keep the creation sheet.")
+            return
+        }
+        XCTAssertTrue(accepted.isReviewPresented)
+        let adHoc = try XCTUnwrap(accepted.adHoc)
+        XCTAssertTrue(adHoc.allowsSavingFood)
+        XCTAssertEqual(adHoc.initialAssistantDraft, reviewed)
+        XCTAssertEqual(adHoc.mode, .logOnly)
+        XCTAssertEqual(accepted.acceptedDraft, reviewed)
     }
 
     func testRecentSelectionPresentsLogSheetWithCapturedQuantity() async {

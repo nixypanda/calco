@@ -662,7 +662,14 @@ public extension FoodEditor {
             if !store.mode.isCreate {
                 Section {
                     ForEach(store.servings) { row in
-                        servingRow(row)
+                        ServingRowEditor(
+                            row: row,
+                            isEditable: store.isFormEditable,
+                            focusedServingID: $focusedServingID,
+                            onUnitChange: { store.send(.servingUpdated(id: row.id, unit: $0, gramsPerUnit: nil)) },
+                            onGramsChange: { store.send(.servingUpdated(id: row.id, unit: nil, gramsPerUnit: $0)) },
+                            onRemove: { store.send(.servingRemoved(id: row.id)) },
+                        )
                     }
                     Button(String(localized: "library.editor.serving.add")) {
                         store.send(.servingAdded)
@@ -696,60 +703,6 @@ public extension FoodEditor {
                 if let id = store.savedFoodID {
                     Text(String(format: String(localized: "library.editor.saved"), id))
                 }
-            }
-        }
-
-        /// Focused editing shows the raw stored grams; unfocused shows the
-        /// two-decimal display formatting without mutating stored state.
-        private func servingGramsText(_ row: ServingEditorRow) -> String {
-            FocusAwareAmountText.display(
-                row.gramsPerUnit,
-                isFocused: focusedServingID == row.id,
-            )
-        }
-
-        @ViewBuilder
-        private func servingRow(_ row: ServingEditorRow) -> some View {
-            let content = HStack {
-                TextField(String(localized: "library.editor.serving.unit"), text: Binding(
-                    get: { row.unit },
-                    set: { store.send(.servingUpdated(id: row.id, unit: $0, gramsPerUnit: nil)) },
-                ))
-                TextField(String(localized: "library.editor.serving.grams"), text: Binding(
-                    get: { servingGramsText(row) },
-                    set: {
-                        if FocusAwareAmountText.shouldStore(
-                            incoming: $0, current: row.gramsPerUnit,
-                            isFocused: focusedServingID == row.id,
-                        ) {
-                            store.send(.servingUpdated(id: row.id, unit: nil, gramsPerUnit: $0))
-                        }
-                    },
-                ))
-                .focused($focusedServingID, equals: row.id)
-                .keyboardType(.decimalPad)
-            }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if store.isFormEditable {
-                    Button(role: .destructive) {
-                        store.send(.servingRemoved(id: row.id))
-                    } label: {
-                        Label(
-                            String(localized: "library.editor.serving.remove"),
-                            systemImage: "trash",
-                        )
-                    }
-                }
-            }
-
-            if store.isFormEditable {
-                content.accessibilityAction(
-                    named: Text(String(localized: "library.editor.serving.remove")),
-                ) {
-                    store.send(.servingRemoved(id: row.id))
-                }
-            } else {
-                content
             }
         }
     }

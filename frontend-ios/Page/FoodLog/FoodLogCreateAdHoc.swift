@@ -23,6 +23,8 @@ public struct FoodLogCreateAdHoc {
         public var loadPhase: LibraryLoadState = .loading
         public var definitions: [NutrientDefinition] = []
         public var units: [FoodUnit] = []
+        /// Server units as loaded, before per-row serving units are merged in.
+        public var loadedUnits: [FoodUnit] = []
         public var submissionState: LibrarySubmissionState = .idle
         public var savedFoodLogState: SavedFoodLogState = .none
         public var isSavingFood = false
@@ -47,6 +49,8 @@ public struct FoodLogCreateAdHoc {
         public var unit = "g"
         public var notes = ""
         public var portionWeightText = ""
+        public var categoriesText = ""
+        public var servings: [ServingEditorRow] = []
         public var mode: AdHocSaveMode = .logOnly
         public var nutrientEditor = NutrientEditorState(definitions: [])
 
@@ -153,6 +157,10 @@ public struct FoodLogCreateAdHoc {
         case dateChanged(LocalDiaryDate)
         case modeChanged(AdHocSaveMode)
         case portionWeightChanged(String)
+        case categoriesChanged(String)
+        case servingAdded
+        case servingUpdated(id: String, unit: String?, gramsPerUnit: String?)
+        case servingRemoved(id: String)
         case nutrientAmountChanged(code: String, amount: String)
         case nutrientAdded(code: String)
         case nutrientRemoved(code: String)
@@ -301,6 +309,7 @@ public struct FoodLogCreateAdHoc {
                     if !foodUnits.contains(where: { $0.code == "g" }) {
                         foodUnits.insert(FoodUnit(code: "g", name: "Gram"), at: 0)
                     }
+                    state.loadedUnits = foodUnits
                     state.units = foodUnits
                     state.nutrientEditor = NutrientEditorState(
                         definitions: payload.definitions,
@@ -361,6 +370,49 @@ public struct FoodLogCreateAdHoc {
                 state.formError = nil
                 state.portionWeightText = value
                 assistantPortionWeightDidChange(&state)
+            case let .categoriesChanged(value):
+                guard state.canReview else { return .none }
+                markDirty(&state)
+                state.categoriesText = value
+            case .servingAdded:
+                guard state.canReview else { return .none }
+                state.servings.append(ServingEditorRow(id: uuid().uuidString.lowercased()))
+                markDirty(&state)
+                rebuildUnits(&state)
+                resolveDisappearedUnit(&state)
+            case let .servingUpdated(id, unit, gramsPerUnit):
+                guard state.canReview,
+                      let index = state.servings.firstIndex(where: { $0.id == id })
+                else { return .none }
+                var didChange = false
+                var changedGrams: Decimal?
+                if let unit, unit != state.servings[index].unit {
+                    state.servings[index].unit = unit
+                    didChange = true
+                }
+                if let gramsPerUnit,
+                   let sanitized = ServingAmountText.sanitizedInput(gramsPerUnit),
+                   sanitized != state.servings[index].gramsPerUnit
+                {
+                    state.servings[index].gramsPerUnit = sanitized
+                    didChange = true
+                    if let grams = CatalogDecimal.parseNonNegative(sanitized), grams > 0 {
+                        changedGrams = grams
+                    }
+                }
+                guard didChange else { return .none }
+                markDirty(&state)
+                rebuildUnits(&state)
+                if let changedGrams {
+                    servingGramsChanged(changedGrams, rowIndex: index, state: &state)
+                }
+                resolveDisappearedUnit(&state)
+            case let .servingRemoved(id):
+                guard state.canReview else { return .none }
+                state.servings.removeAll { $0.id == id }
+                markDirty(&state)
+                rebuildUnits(&state)
+                resolveDisappearedUnit(&state)
             case let .nutrientAmountChanged(code, amount):
                 guard state.canReview else { return .none }
                 state.nutrientEditor.setAmount(amount, for: code)
@@ -614,6 +666,10 @@ public struct FoodLogCreateAdHoc {
         if mode == .saveAndLog {
             switch values.makeCustomFoodWriteRequest(
                 portionWeightText: state.portionWeightText,
+                categoriesText: state.categoriesText,
+                servings: state.servings.map {
+                    CustomFoodServingInput(unit: $0.unit, gramsPerUnit: $0.gramsPerUnit)
+                },
             ) {
             case let .failure(error):
                 state.formError = error.message(definitions: state.definitions)
@@ -790,23 +846,19 @@ public struct FoodLogCreateAdHoc {
               let nutrients = draft.scaledNutrientsForSuggestedLog(
                   unitsByCode: unitsByCode,
               ) else { return false }
-        var mergedUnits = state.units
         var servingGrams: [String: Decimal] = [:]
+        var rows: [ServingEditorRow] = []
         for serving in draft.servings {
+            let unit = serving.unit.trimmingCharacters(in: .whitespacesAndNewlines)
             if let grams = CatalogDecimal.parseNonNegative(serving.gramsPerUnit), grams > 0 {
-                servingGrams[serving.unit] = grams
+                servingGrams[unit] = grams
             }
-            if !mergedUnits.contains(where: { $0.code == serving.unit }) {
-                mergedUnits.append(
-                    FoodUnit(
-                        code: serving.unit,
-                        name: serving.unit.capitalized,
-                        kind: "serving",
-                    ),
-                )
-            }
+            rows.append(ServingEditorRow(
+                id: uuid().uuidString.lowercased(),
+                unit: unit,
+                gramsPerUnit: ServingAmountText.preservedLoaded(serving.gramsPerUnit),
+            ))
         }
-        state.units = mergedUnits
         state.assistantServingGrams = servingGrams
         state.assistantPortionWeightGrams = draft.suggestedLog.flatMap {
             CatalogDecimal.parseNonNegative($0.totalWeightGrams)
@@ -816,6 +868,9 @@ public struct FoodLogCreateAdHoc {
         state.amount = quantity.amount
         state.unit = quantity.unit
         state.portionWeightText = draft.suggestedLog?.totalWeightGrams ?? ""
+        state.categoriesText = draft.categories.joined(separator: ", ")
+        state.servings = rows
+        rebuildUnits(&state)
         state.nutrientEditor = NutrientEditorState(
             definitions: state.nutrientEditor.definitions,
             initial: nutrients,
@@ -830,7 +885,86 @@ public struct FoodLogCreateAdHoc {
         if trimmed == "g" {
             return 1
         }
+        if let row = state.servings.first(where: {
+            $0.unit.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed
+        }), let grams = CatalogDecimal.parseNonNegative(row.gramsPerUnit), grams > 0 {
+            return grams
+        }
         return state.assistantServingGrams[trimmed]
+    }
+
+    /// Rebuilds the unit picker from the loaded server units plus one serving
+    /// unit per non-empty row, and drops assistant draft grams for units the
+    /// user renamed or removed (rows are the single source of truth).
+    private func rebuildUnits(_ state: inout State) {
+        var units = state.loadedUnits
+        for row in state.servings {
+            let trimmed = row.unit.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  !units.contains(where: { $0.code == trimmed })
+            else { continue }
+            units.append(FoodUnit(code: trimmed, name: trimmed.capitalized, kind: "serving"))
+        }
+        state.units = units
+        let rowUnits = Set(state.servings.map {
+            $0.unit.trimmingCharacters(in: .whitespacesAndNewlines)
+        })
+        state.assistantServingGrams = state.assistantServingGrams.filter {
+            rowUnits.contains($0.key.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
+    /// A selected logged unit that lost its row is no longer offered; fall back
+    /// to grams, deriving the quantity from a positive portion weight when one
+    /// is known, or requiring review when no conversion is possible.
+    private func resolveDisappearedUnit(_ state: inout State) {
+        let selected = state.unit.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !state.units.contains(where: { $0.code == selected }) else { return }
+        state.unit = "g"
+        if let weight = positivePortionWeight(state) {
+            state.amount = CatalogDecimal.canonical(weight)
+            state.assistantQuantityNeedsReview = false
+        } else {
+            state.assistantQuantityNeedsReview = true
+            state.formError = String(localized: "library.adHoc.error.unitConversion")
+        }
+    }
+
+    private func positivePortionWeight(_ state: State) -> Decimal? {
+        if let text = CatalogDecimal.parseNonNegative(
+            state.portionWeightText.trimmingCharacters(in: .whitespacesAndNewlines),
+        ), text > 0 {
+            return text
+        }
+        if let assistant = state.assistantPortionWeightGrams, assistant > 0 {
+            return assistant
+        }
+        return nil
+    }
+
+    /// Editing the grams of the row matching the logged unit updates the
+    /// portion weight for the unchanged quantity and nutrient totals, keeping
+    /// the saved custom food, its serving and the log intent consistent.
+    private func servingGramsChanged(
+        _ grams: Decimal,
+        rowIndex: Int,
+        state: inout State,
+    ) {
+        let rowUnit = state.servings[rowIndex].unit
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let selected = state.unit.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard rowUnit == selected,
+              selected != "g",
+              let amountValue = CatalogDecimal.parseNonNegative(
+                  state.amount.trimmingCharacters(in: .whitespacesAndNewlines),
+              ),
+              amountValue > 0 else { return }
+        let newWeight = CatalogDecimal.round(amountValue * grams)
+        guard newWeight > 0 else { return }
+        state.portionWeightText = CatalogDecimal.canonical(newWeight)
+        if state.assistantPortionWeightGrams != nil {
+            state.assistantPortionWeightGrams = newWeight
+        }
     }
 
     private func assistantAmountDidChange(_ state: inout State) {
@@ -938,6 +1072,7 @@ public extension FoodLogCreateAdHoc {
         @SwiftUI.State private var isDiscardPresented = false
         @FocusState private var isAmountFocused: Bool
         @FocusState private var isPortionWeightFocused: Bool
+        @FocusState private var focusedServingID: String?
         private let presentation: EditorPresentation
 
         public init(store: StoreOf<FoodLogCreateAdHoc>, presentation: EditorPresentation = .page) {
@@ -1073,18 +1208,58 @@ public extension FoodLogCreateAdHoc {
                     set: { store.send(.brandChanged($0)) },
                 ))
                 .disabled(store.isFormDisabled)
-                if store.allowsSavingFood {
-                    Picker(String(localized: "library.adHoc.mode"), selection: Binding(
-                        get: { store.mode },
-                        set: { store.send(.modeChanged($0)) },
-                    )) {
-                        ForEach(AdHocSaveMode.allCases, id: \.self) { mode in
-                            Text(mode == .logOnly
-                                ? String(localized: "library.adHoc.mode.logOnly")
-                                : String(localized: "library.adHoc.mode.saveAndLog")).tag(mode)
+            }
+
+            if store.allowsSavingFood {
+                Section {
+                    Toggle(String(localized: "library.adHoc.saveToFoods"), isOn: Binding(
+                        get: { store.mode == .saveAndLog },
+                        set: { store.send(.modeChanged($0 ? .saveAndLog : .logOnly)) },
+                    ))
+                    .disabled(store.isFormDisabled)
+                    .accessibilityIdentifier("library.adHoc.saveToFoods")
+                    if store.mode == .saveAndLog {
+                        TextField(String(localized: "library.editor.categories"), text: Binding(
+                            get: { store.categoriesText },
+                            set: { store.send(.categoriesChanged($0)) },
+                        ))
+                        .disabled(store.isFormDisabled)
+                        .accessibilityIdentifier("library.adHoc.categories")
+                    }
+                } footer: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(String(localized: "library.adHoc.saveToFoods.description"))
+                        if store.mode == .saveAndLog {
+                            Text(String(localized: "library.adHoc.categories.hint"))
                         }
                     }
+                }
+            }
+
+            if store.allowsSavingFood, store.mode == .saveAndLog {
+                Section {
+                    ForEach(store.servings) { row in
+                        ServingRowEditor(
+                            row: row,
+                            isEditable: !store.isFormDisabled,
+                            focusedServingID: $focusedServingID,
+                            onUnitChange: {
+                                store.send(.servingUpdated(id: row.id, unit: $0, gramsPerUnit: nil))
+                            },
+                            onGramsChange: {
+                                store.send(.servingUpdated(id: row.id, unit: nil, gramsPerUnit: $0))
+                            },
+                            onRemove: { store.send(.servingRemoved(id: row.id)) },
+                        )
+                        .disabled(store.isFormDisabled)
+                    }
+                    Button(String(localized: "library.editor.serving.add")) {
+                        store.send(.servingAdded)
+                    }
                     .disabled(store.isFormDisabled)
+                    .accessibilityIdentifier("library.adHoc.serving.add")
+                } header: {
+                    Text(String(localized: "library.editor.servings"))
                 }
             }
 
@@ -1183,8 +1358,8 @@ public extension FoodLogCreateAdHoc {
                         messageIdentifier: "library.adHoc.formError",
                     )
                 }
-                if let id = store.savedFoodID {
-                    Text(String(format: String(localized: "library.adHoc.savedFood"), id))
+                if store.savedFoodID != nil {
+                    Text(Self.savedFoodText(for: store.state))
                 }
                 if case let .failed(message) = store.savedFoodLogState {
                     Notice(message: message, tone: .warning, font: .body)
@@ -1203,11 +1378,22 @@ public extension FoodLogCreateAdHoc {
         /// Review-alert copy shows the amount at display precision (2dp);
         /// the pending review itself keeps the raw wire amount for submit.
         static func reviewMessageText(for review: AdHocReview) -> String {
-            String(
+            let message = String(
                 format: String(localized: "library.adHoc.review.message"),
                 review.name,
                 DisplayNumberFormat.decimal(review.amount),
                 review.unit,
+            )
+            if review.mode == .saveAndLog {
+                return message + "\n" + String(localized: "library.adHoc.review.saveNote")
+            }
+            return message
+        }
+
+        static func savedFoodText(for state: FoodLogCreateAdHoc.State) -> String {
+            String(
+                format: String(localized: "library.adHoc.savedFood"),
+                state.savedFoodName ?? "",
             )
         }
 

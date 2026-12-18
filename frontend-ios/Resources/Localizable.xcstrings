@@ -2081,6 +2081,26 @@
         }
       }
     },
+    "search.adHoc.description" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log a one-off food, or save it to My Foods while logging."
+          }
+        }
+      }
+    },
+    "search.adHoc.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create an ad-hoc food log"
+          }
+        }
+      }
+    },
     "search.category.suggestion" : {
       "localizations" : {
         "en" : {
@@ -3446,7 +3466,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log a one-off food without saving it to your foods."
+            "value" : "Log a one-off food, or save it to My Foods while logging."
           }
         }
       }
@@ -5213,6 +5233,16 @@
         }
       }
     },
+    "library.adHoc.categories.hint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Separate categories with commas."
+          }
+        }
+      }
+    },
     "library.adHoc.date" : {
       "localizations" : {
         "en" : {
@@ -5303,36 +5333,6 @@
         }
       }
     },
-    "library.adHoc.mode" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mode"
-          }
-        }
-      }
-    },
-    "library.adHoc.mode.logOnly" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Log only"
-          }
-        }
-      }
-    },
-    "library.adHoc.mode.saveAndLog" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save food and log"
-          }
-        }
-      }
-    },
     "library.adHoc.name" : {
       "localizations" : {
         "en" : {
@@ -5379,6 +5379,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · %@ %@"
+          }
+        }
+      }
+    },
+    "library.adHoc.review.saveNote" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also saves it to My Foods."
+          }
+        }
+      }
+    },
+    "library.adHoc.saveToFoods" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save to My Foods"
+          }
+        }
+      }
+    },
+    "library.adHoc.saveToFoods.description" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save this as a reusable custom food before logging it."
           }
         }
       }
@@ -5448,7 +5478,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Food saved (ID %@)"
+            "value" : "Saved “%@” to My Foods"
           }
         }
       }

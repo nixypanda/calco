@@ -199,6 +199,8 @@ offers swipe Edit. Custom-food edit pushes from detail; manual creation and
 iPad). Ad-hoc logging from Diary/Search stays a sheet. The assistant
 custom-food review is titled "Review Custom Food", and its
 composer stays above the keyboard. Ad-hoc Review is pinned above the keyboard.
+Search offers Create with AI and Enter manually for ad-hoc logs in every text
+scope; ad-hoc logs can optionally be saved to My Foods.
 
 ## Tests
 

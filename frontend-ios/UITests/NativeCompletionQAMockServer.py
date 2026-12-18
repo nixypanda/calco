@@ -620,6 +620,7 @@ class FixtureState:
             self.custom_food_update_count = 0
             self.custom_food_delete_count = 0
             self.custom_food_delete_attempts = 0
+            self.last_custom_food_create = None
             self.assistant_enabled = body.get("assistant_enabled") is True
             self.assistant_draft_request_count = 0
             self.assistant_last_purpose: str | None = None
@@ -672,6 +673,8 @@ class FixtureState:
                 "late_night_snack",
             ]
             self.log_post_attempts = 0
+            self.log_create_post_attempts = 0
+            self.ad_hoc_log_post_attempts = 0
             self.log_delete_attempts = 0
             self.log_put_attempts = 0
             self.log_idempotency_keys: dict[str, tuple[tuple, str]] = {}
@@ -955,6 +958,8 @@ class Handler(BaseHTTPRequestHandler):
                         for log in self.state.logs
                     ],
                     "log_post_attempts": self.state.log_post_attempts,
+                    "log_create_post_attempts": self.state.log_create_post_attempts,
+                    "ad_hoc_log_post_attempts": self.state.ad_hoc_log_post_attempts,
                     "log_delete_attempts": self.state.log_delete_attempts,
                     "log_put_attempts": self.state.log_put_attempts,
                     "log_batch_post_commits": self.state.log_batch_post_commits,
@@ -982,6 +987,7 @@ class Handler(BaseHTTPRequestHandler):
                     "custom_food_update_count": self.state.custom_food_update_count,
                     "custom_food_delete_count": self.state.custom_food_delete_count,
                     "custom_food_delete_attempts": self.state.custom_food_delete_attempts,
+                    "last_custom_food_create": copy.deepcopy(self.state.last_custom_food_create),
                     "assistant_enabled": self.state.assistant_enabled,
                     "assistant_draft_request_count": self.state.assistant_draft_request_count,
                     "assistant_last_purpose": self.state.assistant_last_purpose,
@@ -1703,6 +1709,7 @@ class Handler(BaseHTTPRequestHandler):
             quantity = body.get("quantity") or {}
             with self.state.lock:
                 self.state.log_post_attempts += 1
+                self.state.ad_hoc_log_post_attempts += 1
                 log = make_log(
                     "adhoc-log-" + uuid.uuid4().hex[:8],
                     str(body.get("log_date") or self.state.today),
@@ -1732,6 +1739,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self._json_body()
             with self.state.lock:
                 self.state.log_post_attempts += 1
+                self.state.log_create_post_attempts += 1
                 item = body.get("item") or {}
                 quantity = body.get("quantity") or {}
                 amount = str(quantity.get("amount") or "100")
@@ -1857,6 +1865,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/foods/custom":
             body = self._json_body()
             with self.state.lock:
+                self.state.last_custom_food_create = copy.deepcopy(body)
                 product_id = "qa-custom-" + uuid.uuid4().hex[:8]
                 product = make_custom_product(product_id, body)
                 self.state.custom_food_create_count += 1

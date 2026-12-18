@@ -176,6 +176,7 @@ final class SafetyRepairRegressionTests: XCTestCase {
         )) {
             $0.loadRequestID = nil
             $0.definitions = definitions
+            $0.loadedUnits = [FoodUnit(code: "g", name: "Gram", kind: "mass")]
             $0.units = [
                 FoodUnit(code: "g", name: "Gram", kind: "mass"),
                 FoodUnit(code: "plate", name: "Plate", kind: "serving"),
@@ -185,6 +186,12 @@ final class SafetyRepairRegressionTests: XCTestCase {
             $0.amount = "33.333333"
             $0.unit = "g"
             $0.portionWeightText = "33.333333"
+            $0.categoriesText = ""
+            $0.servings = [ServingEditorRow(
+                id: UUID(1).uuidString.lowercased(),
+                unit: "plate",
+                gramsPerUnit: "3",
+            )]
             $0.assistantServingGrams = ["plate": Decimal(3)]
             $0.assistantPortionWeightGrams = try XCTUnwrap(
                 Decimal(string: "33.333333", locale: Locale(identifier: "en_US_POSIX")),
@@ -195,6 +202,9 @@ final class SafetyRepairRegressionTests: XCTestCase {
             $0.formError = nil
         }
         XCTAssertEqual(store.state.amount, "33.333333")
+        XCTAssertEqual(store.state.servings.map(\.unit), ["plate"])
+        XCTAssertEqual(store.state.servings.map(\.gramsPerUnit), ["3"])
+        XCTAssertEqual(store.state.categoriesText, "")
 
         await store.send(.unitChanged("plate")) {
             $0.unit = "plate"

@@ -4040,6 +4040,66 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         )
     }
 
+    /// SwiftUI gives a labelled form Toggle's wrapper the identifier while the
+    /// native switch is a child, so tapping the wrapper is unreliable. Resolve
+    /// the unique leaf switch, scroll it into view, then tap it and wait for the
+    /// published value to change.
+    @discardableResult
+    private func setFormSwitch(
+        _ identifier: String,
+        on desired: Bool,
+        marker: String,
+    ) -> XCUIElement? {
+        let row = scrollToElement(identifier, marker: marker, direction: .upward)
+        XCTAssertNotNil(
+            row,
+            "The form switch \(identifier) is not reachable.\n\(app.debugDescription)",
+        )
+        let candidates = app.switches.matching(identifier: identifier)
+            .allElementsBoundByIndex.filter(\.exists)
+        let leaves = candidates.filter {
+            $0.descendants(matching: .switch).matching(identifier: identifier).count == 0
+        }
+        let pool = leaves.isEmpty ? candidates : leaves
+        let controls = pool.flatMap { candidate in
+            ([candidate] + candidate.descendants(matching: .switch).allElementsBoundByIndex).filter {
+                $0.exists && $0.descendants(matching: .switch).count == 0
+            }
+        }
+        guard controls.count == 1, let control = controls.first else {
+            XCTFail(
+                "The unique native switch \(identifier) is not reachable: "
+                    + "candidates=\(candidates.count), leaves=\(pool.count), "
+                    + "controls=\(controls.count).\n\(app.debugDescription)",
+            )
+            return nil
+        }
+        guard control.isEnabled else {
+            XCTFail("The form switch \(identifier) is disabled.")
+            return nil
+        }
+        XCTAssertTrue(
+            CalCoE2E.waitUntil(timeout: Timeout.normal) { control.isHittable },
+            "The form switch \(identifier) is not hittable.\n\(app.debugDescription)",
+        )
+        guard let current = slotToggleValue(control) else {
+            XCTFail("The form switch \(identifier) has no readable boolean value.")
+            return nil
+        }
+        if current != desired {
+            control.tap()
+            XCTAssertTrue(
+                CalCoE2E.waitUntil(timeout: Timeout.short) {
+                    self.slotToggleValue(control) == desired
+                },
+                "The form switch \(identifier) did not change from \(current) to \(desired): "
+                    + "frame=\(control.frame), value=\(String(describing: control.value)).\n"
+                    + app.debugDescription,
+            )
+        }
+        return control
+    }
+
     private func assertMacroModePercent() -> Bool {
         _ = waitForDiarySummaryVisible()
         let toggle = app.descendants(matching: .any)[Identifier.macroMode]
@@ -6978,6 +7038,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let assistant = app.buttons["search.barcode.createWithAI"]
         let manual = app.buttons["search.barcode.enterManually"]
         XCTAssertTrue(assistant.exists && manual.exists)
+        XCTAssertFalse(
+            app.descendants(matching: .any)["search.adHoc"].exists,
+            "Barcode scope must not show the text-scope ad-hoc section.",
+        )
         XCTAssertEqual(assistant.label, "Create with AI")
         XCTAssertEqual(manual.label, "Enter manually")
         captureVisual("search-barcode-not-found")
@@ -6990,8 +7054,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(adHoc.waitForExistence(timeout: Timeout.long))
         XCTAssertTrue(app.navigationBars["Ad-Hoc Food"].exists)
         XCTAssertTrue(app.textFields["Food name"].waitForExistence(timeout: Timeout.long))
-        XCTAssertFalse(app.buttons["Mode"].exists)
-        XCTAssertFalse(app.buttons["Save and Log"].exists)
+        let saveToggle = app.switches["library.adHoc.saveToFoods"]
+        XCTAssertTrue(saveToggle.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(saveToggle.label, "Save to My Foods")
+        XCTAssertEqual(saveToggle.value as? String, "0", "Save to My Foods defaults off.")
+        XCTAssertFalse(app.textFields["library.adHoc.categories"].exists)
+        XCTAssertFalse(app.buttons["library.adHoc.serving.add"].exists)
         let adHocName = app.textFields["Food name"]
         adHocName.tap()
         adHocName.typeText("One-off barcode food")
@@ -7010,6 +7078,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         review.tap()
         let reviewAlert = app.alerts.firstMatch
         XCTAssertTrue(reviewAlert.waitForExistence(timeout: Timeout.normal))
+        XCTAssertFalse(reviewAlert.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Also saves it to My Foods."),
+        ).firstMatch.exists, "Log-only review must not say it also saves to My Foods.")
         reviewAlert.buttons["Cancel"].tap()
         try assertNoWrites()
         review.tap()
@@ -7025,6 +7096,267 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts + 1)
         XCTAssertEqual(try mockCounts().logCount, baseline.logCount + 1)
         XCTAssertEqual(try mockCounts().foodCreates, baseline.foodCreates)
+    }
+
+    func testSearchAdHocEnterManuallyWithSaveToFoodsCreatesFoodAndLogsProduct() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        let baseline = try mockCounts()
+        XCTAssertEqual(baseline.logAttempts, 0)
+        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+        XCTAssertTrue(searchField().waitForExistence(timeout: Timeout.normal))
+        let adHocSection = app.descendants(matching: .any)["search.adHoc"]
+        XCTAssertTrue(adHocSection.waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(app.buttons["search.adHoc.createWithAI"].exists)
+        XCTAssertTrue(app.buttons["search.adHoc.enterManually"].exists)
+        XCTAssertEqual(app.buttons["search.adHoc.createWithAI"].label, "Create with AI")
+        XCTAssertEqual(app.buttons["search.adHoc.enterManually"].label, "Enter manually")
+        XCTAssertTrue(app.staticTexts["Create an ad-hoc food log"].exists)
+        XCTAssertTrue(
+            app.staticTexts["Log a one-off food, or save it to My Foods while logging."].exists,
+        )
+
+        for scope in ["History", "Custom", "All"] {
+            try selectSearchScope(scope)
+            XCTAssertTrue(
+                app.buttons["search.adHoc.createWithAI"].exists,
+                "Create with AI is missing in the \(scope) scope.",
+            )
+            XCTAssertTrue(
+                app.buttons["search.adHoc.enterManually"].exists,
+                "Enter manually is missing in the \(scope) scope.",
+            )
+        }
+
+        let manual = try revealFanoutControl("search.adHoc.enterManually", marker: "search.adHoc")
+        manual.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["library.adHoc"]
+            .waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(app.navigationBars["Ad-Hoc Food"].exists)
+        let saveToggle = app.switches["library.adHoc.saveToFoods"]
+        XCTAssertTrue(saveToggle.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(saveToggle.label, "Save to My Foods")
+        XCTAssertEqual(saveToggle.value as? String, "0")
+        XCTAssertTrue(
+            app.staticTexts["Save this as a reusable custom food before logging it."].exists,
+        )
+        XCTAssertFalse(app.textFields["library.adHoc.categories"].exists)
+        XCTAssertFalse(app.buttons["library.adHoc.serving.add"].exists)
+
+        let name = app.textFields["Food name"]
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long))
+        name.tap()
+        name.typeText("Native QA Ad Hoc")
+        try dismissFanoutLibraryKeyboard()
+
+        setFormSwitch("library.adHoc.saveToFoods", on: true, marker: "library.adHoc")
+        let categories = app.textFields["library.adHoc.categories"]
+        XCTAssertTrue(categories.waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(app.staticTexts["Separate categories with commas."]
+            .waitForExistence(timeout: Timeout.normal))
+        categories.tap()
+        XCTAssertTrue(replaceFieldText(categories, with: "Grain, grain, Breakfast"))
+        try dismissFanoutLibraryKeyboard()
+
+        let addServing = try XCTUnwrap(
+            scrollToElement(
+                "library.adHoc.serving.add", marker: "library.adHoc", direction: .upward,
+            ),
+            "The servings section is not reachable after enabling Save to My Foods.",
+        )
+        XCTAssertTrue(addServing.exists)
+
+        for (code, value) in [("ENERGY_KCAL", "100"), ("PROTEIN_G", "4"),
+                              ("CARBS_G", "10"), ("FAT_G", "2")]
+        {
+            let field = try revealFanoutControl("library.nutrient.\(code).field", marker: "library.adHoc")
+            XCTAssertTrue(replaceFieldText(field, with: value))
+            XCTAssertEqual(field.value as? String, value)
+            try dismissFanoutLibraryKeyboard()
+        }
+
+        try revealFanoutControl("library.adHoc.serving.add", marker: "library.adHoc").tap()
+        let unitField = app.textFields["Serving unit"].firstMatch
+        let gramsField = app.textFields["Grams per serving"].firstMatch
+        XCTAssertNotNil(scrollToElement("Serving unit", marker: "library.adHoc", direction: .down))
+        XCTAssertTrue(unitField.waitForExistence(timeout: Timeout.normal))
+        XCTAssertNotNil(scrollToElement("Grams per serving", marker: "library.adHoc", direction: .down))
+        XCTAssertTrue(gramsField.waitForExistence(timeout: Timeout.normal))
+        unitField.tap()
+        unitField.typeText("slice")
+        try dismissFanoutLibraryKeyboard()
+        gramsField.tap()
+        gramsField.typeText("25")
+        try dismissFanoutLibraryKeyboard()
+
+        let beforeReview = try mockCounts()
+        XCTAssertEqual(beforeReview.foodCreates, baseline.foodCreates)
+        XCTAssertEqual(beforeReview.logAttempts, baseline.logAttempts)
+        XCTAssertEqual(beforeReview.logCreateAttempts, baseline.logCreateAttempts)
+        XCTAssertEqual(beforeReview.adHocLogAttempts, baseline.adHocLogAttempts)
+
+        try tapFanoutButton("library.adHoc.review")
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(alert.staticTexts["Review log"].exists)
+        XCTAssertTrue(alert.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Native QA Ad Hoc"),
+        ).firstMatch.exists)
+        XCTAssertTrue(alert.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Also saves it to My Foods."),
+        ).firstMatch.exists)
+        let confirm = app.buttons["library.adHoc.review.confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(confirm.label, "Log")
+        try tapFanoutButton("library.adHoc.review.confirm")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            !self.app.descendants(matching: .any)["library.adHoc"].exists
+        })
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            guard let counts = try? self.mockCounts() else { return false }
+            return counts.foodCreates == baseline.foodCreates + 1
+                && counts.logCount == baseline.logCount + 1
+        })
+
+        let final = try mockCounts()
+        XCTAssertEqual(final.foodCreates, baseline.foodCreates + 1, "one POST /api/foods/custom")
+        XCTAssertEqual(final.customFoodCount, baseline.customFoodCount + 1)
+        XCTAssertEqual(final.logCreateAttempts, baseline.logCreateAttempts + 1, "one POST /api/logs")
+        XCTAssertEqual(final.adHocLogAttempts, baseline.adHocLogAttempts, "zero POST /api/logs/ad-hoc")
+        XCTAssertEqual(final.logAttempts, baseline.logAttempts + 1)
+        XCTAssertEqual(final.logCount, baseline.logCount + 1)
+        let body = try XCTUnwrap(final.lastCustomFoodCreate)
+        XCTAssertEqual(body.name, "Native QA Ad Hoc")
+        XCTAssertNil(body.brand)
+        XCTAssertEqual(body.categories, ["grain", "breakfast"])
+        XCTAssertEqual(body.defaultQuantity, 100)
+        XCTAssertEqual(body.defaultUnit, "g")
+        XCTAssertEqual(body.servings.map(\.unit), ["slice"])
+        XCTAssertEqual(body.servings.map(\.gramsPerUnit), [25])
+        let nutrientAmounts = Dictionary(
+            uniqueKeysWithValues: body.nutrients.map { ($0.code, $0.amountPer100g) },
+        )
+        XCTAssertEqual(nutrientAmounts["ENERGY_KCAL"], 100)
+        XCTAssertEqual(nutrientAmounts["PROTEIN_G"], 4)
+        XCTAssertEqual(nutrientAmounts["CARBS_G"], 10)
+        XCTAssertEqual(nutrientAmounts["FAT_G"], 2)
+        XCTAssertEqual(final.logs.last?.amount, "100")
+        XCTAssertEqual(final.logs.last?.unit, "g")
+        XCTAssertNil(final.logs.last?.mealSlot)
+    }
+
+    func testSearchAdHocCreateWithAIAcceptedDraftSavesToFoodsAndLogsProduct() throws {
+        try resetFixture(assistantEnabled: true)
+        XCTAssertTrue(try launchSignedIn())
+        let baseline = try mockCounts()
+        XCTAssertEqual(baseline.logAttempts, 0)
+        XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
+        XCTAssertTrue(searchField().waitForExistence(timeout: Timeout.normal))
+        let createAI = try revealFanoutControl("search.adHoc.createWithAI", marker: "search.adHoc")
+        createAI.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
+            .waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(app.buttons["assistant.send"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["library.adHoc"].exists)
+
+        sendAssistantPrompt("I ate a bowl of oats for breakfast.")
+        let accept = app.buttons["assistant.draft.accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(try mockCounts().assistantLastPurpose, "ad_hoc_log")
+        XCTAssertEqual(try mockCounts().draftRequests, baseline.draftRequests + 1)
+        XCTAssertTrue(app.staticTexts["Native QA AI Oats"].exists)
+        captureVisual("search-adHoc-ai-draft")
+        XCTAssertEqual(try mockCounts().foodCreates, baseline.foodCreates)
+        XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts)
+
+        accept.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["library.adHoc"]
+            .waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(app.navigationBars["Ad-Hoc Food"].waitForExistence(timeout: Timeout.normal))
+        XCTAssertFalse(app.descendants(matching: .any)["library.editor"].exists)
+        let name = app.textFields["Food name"]
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long))
+        XCTAssertEqual(name.value as? String, "Native QA AI Oats")
+        let amount = app.textFields["library.adHoc.amount"]
+        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(amount.value as? String, "1")
+        let portionWeight = app.textFields["library.adHoc.portionWeight"]
+        XCTAssertTrue(portionWeight.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(portionWeight.value as? String, "40")
+        let saveToggle = app.switches["library.adHoc.saveToFoods"]
+        XCTAssertTrue(saveToggle.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(saveToggle.label, "Save to My Foods")
+        XCTAssertEqual(saveToggle.value as? String, "0")
+        XCTAssertFalse(app.textFields["library.adHoc.categories"].exists)
+
+        setFormSwitch("library.adHoc.saveToFoods", on: true, marker: "library.adHoc")
+        let categories = app.textFields["library.adHoc.categories"]
+        XCTAssertTrue(categories.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(categories.value as? String, "breakfast")
+        let unitField = app.textFields["Serving unit"].firstMatch
+        let gramsField = app.textFields["Grams per serving"].firstMatch
+        XCTAssertNotNil(scrollToElement("Serving unit", marker: "library.adHoc", direction: .upward))
+        XCTAssertTrue(unitField.waitForExistence(timeout: Timeout.normal))
+        XCTAssertNotNil(scrollToElement("Grams per serving", marker: "library.adHoc", direction: .upward))
+        XCTAssertTrue(gramsField.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(unitField.value as? String, "bowl")
+        XCTAssertEqual(gramsField.value as? String, "40")
+        XCTAssertNotNil(scrollToElement(
+            "library.adHoc.serving.add", marker: "library.adHoc", direction: .upward,
+        ))
+
+        let beforeReview = try mockCounts()
+        XCTAssertEqual(beforeReview.foodCreates, baseline.foodCreates)
+        XCTAssertEqual(beforeReview.logAttempts, baseline.logAttempts)
+
+        try tapFanoutButton("library.adHoc.review")
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: Timeout.normal))
+        XCTAssertTrue(alert.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Native QA AI Oats"),
+        ).firstMatch.exists)
+        XCTAssertTrue(alert.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Also saves it to My Foods."),
+        ).firstMatch.exists)
+        let confirm = app.buttons["library.adHoc.review.confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: Timeout.normal))
+        XCTAssertEqual(confirm.label, "Log")
+        try tapFanoutButton("library.adHoc.review.confirm")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            !self.app.descendants(matching: .any)["library.adHoc"].exists
+        })
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) {
+            guard let counts = try? self.mockCounts() else { return false }
+            return counts.foodCreates == baseline.foodCreates + 1
+                && counts.logCount == baseline.logCount + 1
+        })
+
+        let final = try mockCounts()
+        XCTAssertEqual(final.foodCreates, baseline.foodCreates + 1)
+        XCTAssertEqual(final.customFoodCount, baseline.customFoodCount + 1)
+        XCTAssertEqual(final.logCreateAttempts, baseline.logCreateAttempts + 1)
+        XCTAssertEqual(final.adHocLogAttempts, baseline.adHocLogAttempts, "zero POST /api/logs/ad-hoc")
+        XCTAssertEqual(final.logAttempts, baseline.logAttempts + 1)
+        XCTAssertEqual(final.logCount, baseline.logCount + 1)
+        XCTAssertEqual(final.assistantLastPurpose, "ad_hoc_log")
+        let body = try XCTUnwrap(final.lastCustomFoodCreate)
+        XCTAssertEqual(body.name, "Native QA AI Oats")
+        XCTAssertEqual(body.brand, "Native QA")
+        XCTAssertEqual(body.categories, ["breakfast"])
+        XCTAssertEqual(body.defaultQuantity, 1)
+        XCTAssertEqual(body.defaultUnit, "bowl")
+        XCTAssertEqual(body.servings.map(\.unit), ["bowl"])
+        XCTAssertEqual(body.servings.map(\.gramsPerUnit), [40])
+        let nutrientAmounts = Dictionary(
+            uniqueKeysWithValues: body.nutrients.map { ($0.code, $0.amountPer100g) },
+        )
+        XCTAssertEqual(nutrientAmounts["ENERGY_KCAL"], 380)
+        XCTAssertEqual(nutrientAmounts["PROTEIN_G"], 13.5)
+        XCTAssertEqual(nutrientAmounts["CARBS_G"], 60.25)
+        XCTAssertEqual(nutrientAmounts["FAT_G"], 7.5)
+        XCTAssertEqual(final.logs.last?.amount, "1")
+        XCTAssertEqual(final.logs.last?.unit, "bowl")
+        XCTAssertNil(final.logs.last?.mealSlot)
     }
 
     /// Saving a food opens its detail. On iPhone that covers the list.
@@ -8043,13 +8375,54 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "The Settings draft was not preserved when changing tabs.")
     }
 
+    private struct FixtureCustomFoodCreate: Decodable {
+        struct Serving: Decodable {
+            let unit: String
+            let gramsPerUnit: Double
+
+            enum CodingKeys: String, CodingKey {
+                case unit
+                case gramsPerUnit = "grams_per_unit"
+            }
+        }
+
+        struct Nutrient: Decodable {
+            let code: String
+            let amountPer100g: Double
+
+            enum CodingKeys: String, CodingKey {
+                case code
+                case amountPer100g = "amount_per_100g"
+            }
+        }
+
+        let name: String
+        let brand: String?
+        let categories: [String]
+        let defaultQuantity: Double?
+        let defaultUnit: String?
+        let nutrients: [Nutrient]
+        let servings: [Serving]
+
+        enum CodingKeys: String, CodingKey {
+            case name, brand, categories, nutrients, servings
+            case defaultQuantity = "default_quantity"
+            case defaultUnit = "default_unit"
+        }
+    }
+
     private struct MockCounts: Decodable {
         let draftRequests: Int
         let foodCreates: Int
+        let customFoodCount: Int
         let logAttempts: Int
+        let logCreateAttempts: Int
+        let adHocLogAttempts: Int
         let logCount: Int
         let apiKeys: Int
         let logs: [FixtureLog]
+        let assistantLastPurpose: String?
+        let lastCustomFoodCreate: FixtureCustomFoodCreate?
         let logDeleteAttempts: Int?
         let logPutAttempts: Int?
         let failLogPutOnce: Bool?
@@ -8061,9 +8434,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             case logs
             case draftRequests = "assistant_draft_request_count"
             case foodCreates = "custom_food_create_count"
+            case customFoodCount = "custom_food_count"
             case logAttempts = "log_post_attempts"
+            case logCreateAttempts = "log_create_post_attempts"
+            case adHocLogAttempts = "ad_hoc_log_post_attempts"
             case logCount = "log_count"
             case apiKeys = "api_key_count"
+            case assistantLastPurpose = "assistant_last_purpose"
+            case lastCustomFoodCreate = "last_custom_food_create"
             case logDeleteAttempts = "log_delete_attempts"
             case logPutAttempts = "log_put_attempts"
             case failLogPutOnce = "fail_log_put_once"

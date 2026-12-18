@@ -38,6 +38,14 @@ enum CatalogDecimal {
     static func canonical(_ value: Decimal, scale: Int = 6) -> String {
         NSDecimalNumber(decimal: round(value, scale: scale)).stringValue
     }
+
+    /// Mirrors `Amount::MAX_ABS` in `backend/src/shared/amount.rs`
+    /// (`79228162514264337593543950335`, the decimal type's maximum): the
+    /// largest magnitude the backend accepts for a stored amount.
+    static let maximumAmountMagnitude = Decimal(
+        string: "79228162514264337593543950335",
+        locale: Locale(identifier: "en_US_POSIX"),
+    ) ?? .greatestFiniteMagnitude
 }
 
 public enum CustomFoodNutrientCodes {

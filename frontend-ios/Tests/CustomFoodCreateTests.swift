@@ -151,7 +151,7 @@ final class CustomFoodCreateTests: XCTestCase {
                 $0.adHoc = FoodLogCreateAdHoc.State(
                     accountID: self.accountID, generation: self.generation, today: self.date,
                     logContext: store.state.logContext, presentationID: store.state.presentationID,
-                    assistantDraft: reviewed, allowsSavingFood: false,
+                    assistantDraft: reviewed, allowsSavingFood: true,
                 )
             }
             $0.acceptedDraft = reviewed
@@ -209,7 +209,7 @@ final class CustomFoodCreateTests: XCTestCase {
         )))
     }
 
-    func testBarcodeManualEntryLogsAdHocWithoutCatalogCreate() async throws {
+    func testBarcodeManualEntryLogOnlyLogsAdHocWithoutCatalogCreate() async throws {
         var state = try initialState(entry: .adHocLog)
         state.adHoc?.loadPhase = .loaded
         let date = date
@@ -223,6 +223,8 @@ final class CustomFoodCreateTests: XCTestCase {
         )
         let submissions = LockIsolated<[LogSubmissionDraft]>([])
         let store = makeStore(state: state)
+        XCTAssertTrue(try XCTUnwrap(store.state.adHoc).allowsSavingFood)
+        XCTAssertEqual(store.state.adHoc?.mode, .logOnly)
         store.dependencies.customFoodEditorClient.create = { _, _ in
             XCTFail("Cannot save a barcode recovery to the catalog")
             return "unexpected"
@@ -244,7 +246,6 @@ final class CustomFoodCreateTests: XCTestCase {
         XCTAssertNil(store.state.assistant)
         XCTAssertNil(store.state.editor)
         XCTAssertFalse(store.state.isSheetDismissalLocked)
-        await store.send(.adHoc(.modeChanged(.saveAndLog)))
         await store.send(.adHoc(.nameChanged("Millet"))) {
             $0.adHoc?.name = "Millet"
             $0.adHoc?.isDirty = true
@@ -309,7 +310,7 @@ final class CustomFoodCreateTests: XCTestCase {
         XCTAssertEqual(submissions.value, [draft])
     }
 
-    func testBarcodeAIUsesAdHocPurposeWithoutSavingFood() async throws {
+    func testBarcodeAIUsesAdHocPurposeAndEnablesSavingAfterAccept() async throws {
         var state = try initialState(entry: .assistant(purpose: .adHocLog))
         state.assistant?.assistant.status = .enabled(
             AssistantStatus(enabled: true, supportsImages: false),
@@ -373,7 +374,7 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.adHoc = FoodLogCreateAdHoc.State(
                 accountID: self.accountID, generation: self.generation, today: self.date,
                 logContext: state.logContext, presentationID: state.presentationID,
-                assistantDraft: reviewed, allowsSavingFood: false,
+                assistantDraft: reviewed, allowsSavingFood: true,
             )
             $0.acceptedDraft = reviewed
             $0.isReviewPresented = true
@@ -381,10 +382,11 @@ final class CustomFoodCreateTests: XCTestCase {
         XCTAssertEqual(purposeCalls.value, [.adHocLog])
         XCTAssertEqual(prompts.value, [prompt])
         XCTAssertNil(store.state.editor)
-        XCTAssertNotNil(store.state.adHoc)
+        XCTAssertTrue(try XCTUnwrap(store.state.adHoc).allowsSavingFood)
+        XCTAssertEqual(store.state.adHoc?.mode, .logOnly)
     }
 
-    func testAssistantAdHocDraftRoutesToAdHocWithoutSavingFood() async throws {
+    func testAssistantAdHocDraftRoutesToAdHocWithSavingEnabled() async throws {
         let reviewed = try draft(purpose: .adHocLog)
         var state = try initialState(entry: .assistant(purpose: .adHocLog), accepted: reviewed)
         state.assistant?.assistant.draft = .ready(reviewed, accepted: false)
@@ -409,12 +411,14 @@ final class CustomFoodCreateTests: XCTestCase {
             $0.adHoc = FoodLogCreateAdHoc.State(
                 accountID: self.accountID, generation: self.generation, today: self.date,
                 logContext: state.logContext, presentationID: state.presentationID,
-                assistantDraft: reviewed, allowsSavingFood: false,
+                assistantDraft: reviewed, allowsSavingFood: true,
             )
             $0.acceptedDraft = reviewed
             $0.isReviewPresented = true
         }
         XCTAssertNil(store.state.editor)
+        XCTAssertTrue(try XCTUnwrap(store.state.adHoc).allowsSavingFood)
+        XCTAssertEqual(store.state.adHoc?.mode, .logOnly)
     }
 
     func testDiscardedAssistantReviewCanBeReacceptedFreshWithoutKeepingEdits() async throws {
@@ -483,7 +487,7 @@ final class CustomFoodCreateTests: XCTestCase {
         )
         var adHoc = FoodLogCreateAdHoc.State(
             accountID: accountID, generation: generation, today: date, logContext: state.logContext,
-            presentationID: state.presentationID, assistantDraft: reviewed, allowsSavingFood: false,
+            presentationID: state.presentationID, assistantDraft: reviewed, allowsSavingFood: true,
         )
         let context = adHoc.requestContext
         adHoc.loadPhase = .loaded
@@ -508,6 +512,7 @@ final class CustomFoodCreateTests: XCTestCase {
         let (gate, release) = AsyncStream<Void>.makeStream()
         defer { release.finish() }
         let store = makeStore(state: state)
+        XCTAssertTrue(try XCTUnwrap(store.state.adHoc).allowsSavingFood)
         store.dependencies.adHocLogClient.log = LibraryLogClient(
             submit: { _, _, _, completion in
                 Task { @MainActor in
@@ -562,7 +567,11 @@ final class CustomFoodCreateTests: XCTestCase {
             writes.withValue { $0 += 1 }
             completion(.success([]))
         }
-        for requestID in [UUID(0), UUID(1)] {
+        let iterations: [(requestID: UUID, servingID: UUID)] = [
+            (UUID(0), UUID(1)),
+            (UUID(2), UUID(3)),
+        ]
+        for (requestID, servingID) in iterations {
             await acceptAgain(store, reviewed: reviewed)
             await store.send(.adHoc(.load)) { $0.adHoc?.loadRequestID = requestID }
             try await store.receive(.adHoc(.loadCompleted(
@@ -575,6 +584,10 @@ final class CustomFoodCreateTests: XCTestCase {
                 $0.adHoc?.loadRequestID = nil
                 $0.adHoc?.loadPhase = .loaded
                 $0.adHoc?.definitions = LibraryTestFixtures.definitions
+                $0.adHoc?.loadedUnits = [
+                    .init(code: "g", name: "Gram"),
+                    .init(code: "cup", name: "Cup", kind: "unit"),
+                ]
                 $0.adHoc?.units = [
                     .init(code: "g", name: "Gram"),
                     .init(code: "cup", name: "Cup", kind: "unit"),
@@ -584,6 +597,12 @@ final class CustomFoodCreateTests: XCTestCase {
                 $0.adHoc?.amount = "300"
                 $0.adHoc?.unit = "g"
                 $0.adHoc?.portionWeightText = "300"
+                $0.adHoc?.categoriesText = ""
+                $0.adHoc?.servings = [ServingEditorRow(
+                    id: servingID.uuidString.lowercased(),
+                    unit: "portion",
+                    gramsPerUnit: "100",
+                )]
                 $0.adHoc?.assistantPortionWeightGrams = 300
                 $0.adHoc?.assistantServingGrams = ["portion": 100]
                 $0.adHoc?.isDirty = true
@@ -597,6 +616,9 @@ final class CustomFoodCreateTests: XCTestCase {
             XCTAssertEqual(store.state.adHoc?.name, reviewed.name)
             XCTAssertEqual(store.state.adHoc?.amount, "300")
             XCTAssertEqual(store.state.adHoc?.units.map(\.code), ["g", "cup", "portion"])
+            XCTAssertEqual(store.state.adHoc?.servings.map(\.unit), ["portion"])
+            XCTAssertEqual(store.state.adHoc?.servings.map(\.gramsPerUnit), ["100"])
+            XCTAssertEqual(store.state.adHoc?.categoriesText, "")
             XCTAssertEqual(store.state.adHoc?.assistantServingGrams, ["portion": 100])
             XCTAssertEqual(store.state.adHoc?.nutrientEditor.amount(for: "ENERGY_KCAL"), "1050")
             XCTAssertEqual(writes.value, 0)
@@ -654,6 +676,156 @@ final class CustomFoodCreateTests: XCTestCase {
         )))).finish()
         XCTAssertNil(store.state.editor)
         XCTAssertFalse(store.state.isReviewPresented)
+    }
+
+    func testBarcodeManualEntrySaveAndLogRoutesLoggedAndFinished() async throws {
+        let definitions = LibraryTestFixtures.definitions
+        let log = FoodLog(
+            id: "saved-food-log", logDate: date, mealSlot: .lunch,
+            item: .product(ProductLogItemSnapshot(id: "food-1", name: "Millet")),
+            quantity: NutritionQuantity(amount: "100", unit: "g"),
+        )
+        var state = try initialState(entry: .adHocLog)
+        var adHoc = FoodLogCreateAdHoc.State(
+            accountID: accountID, generation: generation, today: date,
+            logContext: LibraryLogContext(date: date, mealSlot: .lunch),
+            presentationID: state.presentationID,
+        )
+        adHoc.loadPhase = .loaded
+        adHoc.definitions = definitions
+        adHoc.units = [FoodUnit(code: "g", name: "Gram", kind: "mass")]
+        adHoc.name = "Millet"
+        adHoc.amount = "100"
+        adHoc.unit = "g"
+        adHoc.mode = .saveAndLog
+        adHoc.categoriesText = "Grain"
+        adHoc.servings = [ServingEditorRow(id: "row-1", unit: "slice", gramsPerUnit: "25")]
+        adHoc.isDirty = true
+        adHoc.nutrientEditor = NutrientEditorState(
+            definitions: definitions,
+            initial: [
+                NutrientAmountValue(code: "ENERGY_KCAL", amount: "350", unit: "kcal"),
+                NutrientAmountValue(code: "PROTEIN_G", amount: "10", unit: "g"),
+                NutrientAmountValue(code: "CARBS_G", amount: "70", unit: "g"),
+                NutrientAmountValue(code: "FAT_G", amount: "3", unit: "g"),
+            ],
+        )
+        state.adHoc = adHoc
+        let createRequests = LockIsolated<[CustomFoodWriteRequest]>([])
+        let logSubmissions = LockIsolated<[[LogSubmissionDraft]]>([])
+        let store = makeStore(state: state)
+        store.dependencies.adHocLogClient = FoodLogCreateAdHoc.Client(
+            definitions: { _ in LibraryTestFixtures.definitions },
+            units: { _ in [] },
+            create: { _, request in
+                createRequests.withValue { $0.append(request) }
+                return "food-1"
+            },
+            log: LibraryLogClient(
+                submit: { drafts, _, _, completion in
+                    logSubmissions.withValue { $0.append(drafts) }
+                    completion(.success([log]))
+                },
+                isCurrentOwner: { _, _ in true },
+            ),
+            timeZoneIdentifier: { "Asia/Kolkata" },
+            makeID: { "review-1" },
+        )
+        let context = try XCTUnwrap(store.state.adHoc).requestContext
+        let expectedCustomFood = CustomFoodWriteRequest(
+            name: "Millet",
+            brand: nil,
+            categories: ["grain"],
+            defaultQuantity: 100,
+            defaultUnit: "g",
+            nutrients: [
+                CustomFoodNutrientWrite(code: "ENERGY_KCAL", amountPer100g: 350),
+                CustomFoodNutrientWrite(code: "PROTEIN_G", amountPer100g: 10),
+                CustomFoodNutrientWrite(code: "CARBS_G", amountPer100g: 70),
+                CustomFoodNutrientWrite(code: "FAT_G", amountPer100g: 3),
+            ],
+            servings: [CustomFoodServingWrite(unit: "slice", gramsPerUnit: 25)],
+        )
+        let expectedIntent = SavedFoodLogIntent(
+            date: date, mealSlot: .lunch, amount: "100", unit: "g",
+            notes: nil, timeZone: "Asia/Kolkata",
+        )
+        let draft = LogSubmissionDraft(
+            item: .adHoc(name: "Millet", brand: nil), date: date, mealSlot: .lunch,
+            amount: "100", unit: "g", notes: nil, timeZone: "Asia/Kolkata",
+            nutrients: [
+                NutrientAmountValue(code: "CARBS_G", amount: "70", unit: "g"),
+                NutrientAmountValue(code: "ENERGY_KCAL", amount: "350", unit: "kcal"),
+                NutrientAmountValue(code: "FAT_G", amount: "3", unit: "g"),
+                NutrientAmountValue(code: "PROTEIN_G", amount: "10", unit: "g"),
+            ],
+        )
+        let expectedReview = AdHocReview(
+            id: "review-1", mode: .saveAndLog, name: "Millet", amount: "100", unit: "g",
+            date: date, mealSlot: .lunch, draft: draft,
+            customFood: expectedCustomFood, logIntent: expectedIntent,
+        )
+        await store.send(.adHoc(.reviewRequested)) {
+            $0.adHoc?.hasAttemptedReview = true
+            $0.adHoc?.formError = nil
+            $0.adHoc?.pendingReview = expectedReview
+            $0.adHoc?.latestIssuedReview = expectedReview
+            $0.adHoc?.latestIssuedReviewID = "review-1"
+            $0.adHoc?.latestIssuedReviewContext = context
+            $0.adHoc?.isReviewAlertPresented = true
+            $0.adHoc?.confirmedReviewID = nil
+            $0.adHoc?.cancelledReviewID = nil
+        }
+        await store.send(.adHoc(.reviewConfirmed(review: expectedReview, context: context))) {
+            $0.adHoc?.pendingReview = nil
+            $0.adHoc?.isReviewAlertPresented = false
+            $0.adHoc?.formError = nil
+            $0.adHoc?.confirmedReviewID = "review-1"
+            $0.adHoc?.activeWriteRequestID = UUID(0)
+            $0.adHoc?.activeWriteGeneration = self.generation
+            $0.adHoc?.activeWriteAccountID = self.accountID
+            $0.adHoc?.isSavingFood = true
+        }
+        await store.receive(.adHoc(.foodCreated(
+            requestID: UUID(0), context: context, generation: generation,
+            intentID: "review-1", name: "Millet", intent: expectedIntent,
+            result: .success("food-1"),
+        ))) {
+            $0.adHoc?.activeWriteRequestID = UUID(1)
+            $0.adHoc?.isSavingFood = false
+            $0.adHoc?.savedFoodID = "food-1"
+            $0.adHoc?.savedFoodName = "Millet"
+            $0.adHoc?.savedLogIntent = expectedIntent
+            $0.adHoc?.savedFoodIntentID = "review-1"
+            $0.adHoc?.savedFoodLogState = .logging
+            $0.adHoc?.isDirty = false
+            $0.adHoc?.activeWriteGeneration = self.generation
+            $0.adHoc?.activeWriteAccountID = self.accountID
+        }
+        let productDraft = expectedIntent.logSubmissionDraft(productID: "food-1")
+        await store.receive(.adHoc(.savedLogCompleted(
+            requestID: UUID(1), context: context, generation: generation,
+            intentID: "review-1", intent: expectedIntent, drafts: [productDraft],
+            result: .success([log]),
+        ))) {
+            $0.adHoc?.activeWriteRequestID = nil
+            $0.adHoc?.savedFoodLogState = .logged(logID: "saved-food-log")
+            $0.adHoc?.submissionState = .completed(logID: "saved-food-log")
+            $0.adHoc?.isDirty = false
+        }
+        let event = LibraryLoggedEvent(
+            intentID: "review-1", drafts: [productDraft], logs: [log],
+            accountID: accountID, generation: generation, date: date, slot: .lunch,
+            presentationID: state.presentationID,
+        )
+        await store.receive(.adHoc(.delegate(.logged(event: event))))
+        await store.receive(.delegate(.logged(event: event)))
+        await store.receive(.delegate(.finished(
+            generation: generation, presentationID: state.presentationID,
+        )))
+        XCTAssertEqual(createRequests.value, [expectedCustomFood])
+        XCTAssertEqual(logSubmissions.value, [[productDraft]])
+        await store.finish()
     }
 
     private func fillManualEditor(_ store: TestStore<CustomFoodCreate.State, CustomFoodCreate.Action>) async {

@@ -79,7 +79,7 @@ public struct CustomFoodCreate {
                     today: today,
                     logContext: logContext,
                     presentationID: presentationID,
-                    allowsSavingFood: false,
+                    allowsSavingFood: true,
                 )
             case .editor:
                 editor = FoodEditor.State(
@@ -144,7 +144,7 @@ public struct CustomFoodCreate {
                             logContext: state.logContext,
                             presentationID: state.presentationID,
                             assistantDraft: draft,
-                            allowsSavingFood: false,
+                            allowsSavingFood: true,
                         )
                     }
                     state.isReviewPresented = true

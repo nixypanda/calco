@@ -53,6 +53,8 @@ public struct FoodSearch {
         case updateContext(date: LocalDiaryDate, mealSlot: MealSlot?)
         case appeared
         case categorySuggestionSelected(CategorySuggestion)
+        case adHocCreateWithAITapped
+        case adHocEnterManuallyTapped
         case selectRecent(item: RecentLogItem)
         case selectCatalogResult(id: String)
         case catalog(FoodSearchQuery.Action)
@@ -109,6 +111,12 @@ public struct FoodSearch {
 
             case let .categorySuggestionSelected(suggestion):
                 categorySuggestionSelected(&state, suggestion: suggestion)
+
+            case .adHocCreateWithAITapped:
+                adHocCreateWithAITapped(&state)
+
+            case .adHocEnterManuallyTapped:
+                adHocEnterManuallyTapped(&state)
 
             case let .selectRecent(item):
                 selectRecent(&state, item: item)
@@ -525,6 +533,24 @@ public struct FoodSearch {
         }
     }
 
+    private func adHocCreateWithAITapped(_ state: inout State) -> Effect<Action> {
+        guard state.catalog.scope != .barcode else { return .none }
+        return .send(.delegate(.createAdHocWithAI(
+            date: state.originDate,
+            mealSlot: state.originMealSlot,
+            generation: state.sessionGeneration,
+        )))
+    }
+
+    private func adHocEnterManuallyTapped(_ state: inout State) -> Effect<Action> {
+        guard state.catalog.scope != .barcode else { return .none }
+        return .send(.delegate(.enterAdHocManually(
+            date: state.originDate,
+            mealSlot: state.originMealSlot,
+            generation: state.sessionGeneration,
+        )))
+    }
+
     private func run<ChildState, ChildAction>(
         _ state: inout State,
         child: WritableKeyPath<State, ChildState>,
@@ -674,6 +700,9 @@ public extension FoodSearch {
                         categorySuggestions
                     }
                     content
+                    if catalog.scope != .barcode {
+                        adHocSection
+                    }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -1030,6 +1059,39 @@ public extension FoodSearch {
             }
         }
 
+        private var adHocSection: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(String(localized: "search.adHoc.title"))
+                    .font(.subheadline.weight(.semibold))
+                Text(String(localized: "search.adHoc.description"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                actionButton(
+                    String(localized: "library.createWithAI"),
+                    systemImage: "sparkles",
+                    identifier: "search.adHoc.createWithAI",
+                ) {
+                    dismissSearchKeyboard()
+                    store.send(.adHocCreateWithAITapped)
+                }
+                .buttonStyle(.borderedProminent)
+                actionButton(
+                    String(localized: "barcode.notFound.enterManually"),
+                    systemImage: "square.and.pencil",
+                    identifier: "search.adHoc.enterManually",
+                ) {
+                    dismissSearchKeyboard()
+                    store.send(.adHocEnterManuallyTapped)
+                }
+                .buttonStyle(.bordered)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("search.adHoc")
+        }
+
         private var barcodeContent: some View {
             VStack(alignment: .leading, spacing: 12) {
                 barcodeControls
@@ -1048,7 +1110,7 @@ public extension FoodSearch {
         }
 
         private var scanControl: some View {
-            barcodeButton(
+            actionButton(
                 barcodeChild.isScanning
                     ? String(localized: "barcode.cancel")
                     : String(localized: "barcode.scan"),
@@ -1067,7 +1129,7 @@ public extension FoodSearch {
         }
 
         private var lookupControl: some View {
-            barcodeButton(
+            actionButton(
                 String(localized: "search.barcode.lookup"),
                 systemImage: "magnifyingglass",
                 identifier: "search.barcode.lookupButton",
@@ -1100,7 +1162,7 @@ public extension FoodSearch {
             case let .failed(problem):
                 Notice(message: cameraMessage(problem), tone: .info, messageIdentifier: "search.barcode.cameraMessage")
                 if problem == .denied {
-                    barcodeButton(
+                    actionButton(
                         String(localized: "barcode.camera.openSettings"),
                         systemImage: "gearshape",
                         identifier: "search.barcode.openSettings",
@@ -1148,7 +1210,7 @@ public extension FoodSearch {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("barcode.notFound.adHoc.title").font(.subheadline.weight(.semibold))
                     Text("barcode.notFound.adHoc.description").foregroundStyle(.secondary)
-                    barcodeButton(
+                    actionButton(
                         String(localized: "library.createWithAI"),
                         systemImage: "sparkles",
                         identifier: "search.barcode.createWithAI",
@@ -1157,7 +1219,7 @@ public extension FoodSearch {
                         store.send(.barcode(.createWithAI))
                     }
                     .buttonStyle(.bordered)
-                    barcodeButton(
+                    actionButton(
                         String(localized: "barcode.notFound.enterManually"),
                         systemImage: "square.and.pencil",
                         identifier: "search.barcode.enterManually",
@@ -1172,7 +1234,7 @@ public extension FoodSearch {
             }
         }
 
-        private func barcodeButton(
+        private func actionButton(
             _ title: String,
             systemImage: String,
             identifier: String,

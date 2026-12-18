@@ -682,8 +682,39 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(ad_hoc["item"]["type"], "ad_hoc")
         state = self.request("GET", "/__qa/state")[1]
         self.assertEqual(state["log_post_attempts"], 3)
+        self.assertEqual(state["log_create_post_attempts"], 1)
+        self.assertEqual(state["ad_hoc_log_post_attempts"], 1)
         self.assertEqual(state["log_count"], 12)
         self.assertNotIn("idempotency_keys", state)
+
+    def test_custom_food_create_captures_last_request_and_reset_clears_it(self) -> None:
+        body = {
+            "name": "Contract Serving Food",
+            "brand": "Contract",
+            "categories": ["Breakfast", "Grain"],
+            "default_quantity": 100,
+            "default_unit": "g",
+            "nutrients": [
+                {"code": "ENERGY_KCAL", "amount_per_100g": 100},
+                {"code": "PROTEIN_G", "amount_per_100g": 10},
+                {"code": "CARBS_G", "amount_per_100g": 20},
+                {"code": "FAT_G", "amount_per_100g": 5},
+            ],
+            "servings": [{"unit": "slice", "grams_per_unit": 25}],
+        }
+        status, payload, _ = self.request("POST", "/api/foods/custom", body)
+        self.assertEqual(status, 201)
+        self.assertTrue(payload["id"].startswith("qa-custom-"))
+        state = self.request("GET", "/__qa/state")[1]
+        self.assertEqual(state["last_custom_food_create"], body)
+        self.assertEqual(state["custom_food_create_count"], 1)
+
+        reset = self.request("POST", "/__qa/reset", {"today": "2026-11-19"})
+        self.assertEqual(reset[0], 200)
+        state = self.request("GET", "/__qa/state")[1]
+        self.assertIsNone(state["last_custom_food_create"])
+        self.assertEqual(state["log_create_post_attempts"], 0)
+        self.assertEqual(state["ad_hoc_log_post_attempts"], 0)
 
     def test_fail_once_returns_ordinary_503_then_accepts_resubmission(self) -> None:
         reset = self.request(
@@ -954,7 +985,15 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(payload["logged_items"], 8)
         self.assertEqual(
             [(row["code"], row["known_amount"]) for row in payload["nutrients"]],
-            [("ENERGY_KCAL", "800"), ("PROTEIN_G", "8")],
+            [
+                ("ENERGY_KCAL", "800"),
+                ("PROTEIN_G", "8"),
+                ("FIBER_G", "28"),
+                ("CARBS_G", "100"),
+                ("FAT_G", "30"),
+                ("ADDED_SUGAR_G", "25"),
+                ("SODIUM_MG", "3000"),
+            ],
             "The static report payload must stay unchanged by the opt-in.",
         )
         self.assertNotIn(
