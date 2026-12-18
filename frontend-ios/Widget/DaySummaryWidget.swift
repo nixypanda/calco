@@ -9,6 +9,6 @@ struct DaySummaryWidget: Widget {
         }
         .configurationDisplayName(String(localized: "widget.daySummary.name"))
         .description(String(localized: "widget.daySummary.description"))
-        .supportedFamilies([.systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

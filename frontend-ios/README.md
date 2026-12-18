@@ -179,7 +179,7 @@ second `@main`; keep the app entry point in `App/CalCoApp.swift`.
 | `Ui/` | Generic design primitives: `ContentState`, `Notice`, `PinnedActionBar`/`PinnedActionLabel`, `MacroBarStyle`, `MacroSummary`, `NutritionSummaryRow`, `Sidebar.swift` (`SidebarSplit`, `sidebarListStyle`/`sidebarSelection`), `TwoPane.swift` (`TwoPane`), `AdaptiveWidth.swift` (`adaptiveContentWidth` via content margins, `centeredContentWidth` for non-scrolling status content), and the shared `UiAction` button model |
 | `Lib/` | Formatting, coding, platform utilities |
 | `Shared/` | Pure models/layout shared by app and widget (`WidgetDaySummary`, `WidgetDayLayout`, `MacroPalette`, `WidgetSummaryStore`) |
-| `Widget/` | `CalCoWidget` extension: bundle, `systemMedium` widget, provider and day-summary UI |
+| `Widget/` | `CalCoWidget` extension: bundle, `systemSmall`/`systemMedium` widget, provider and day-summary UI |
 | `Resources/` | `Localizable.xcstrings`, `Assets.xcassets` |
 | `Tests/` | Unit tests (`CalCoTests`) |
 | `UITests/` | Black-box UI tests (`CalCoUITests`, `CalCo-E2E` scheme only) |

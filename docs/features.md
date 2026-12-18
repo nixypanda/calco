@@ -104,11 +104,12 @@ Implementation details live in [backend.md](backend.md) and
 - [x] As a user, I want named personal API keys with `read` or `read_write`
       scope so that my own scripts and tools can access my CalCo data without my
       password or browser session. See [API Access](api-access.md).
-- [x] As a user on iOS, I want a medium Home Screen widget so that I can
-      glance at today without opening the app. It shows today's calories
-      against my goal as a segmented protein/carbs/fat bar, plus grams left
-      for each macro. It is push-only: edits made on another device appear
-      the next time the iOS app is opened.
+- [x] As a user on iOS, I want a Home Screen widget so that I can glance at
+      today without opening the app. The medium size shows a calorie ring with
+      calories left plus eaten/target grams and a progress bar for each macro;
+      the small size shows the calorie ring around protein, carbs and fat arcs.
+      It is push-only: edits made on another device appear the next time the
+      iOS app is opened.
 
 ## Next User Stories
 

@@ -133,13 +133,20 @@ Selection controls (`Picker`, chips) are not buttons.
 
 ## Widgets
 
-- The medium Home Screen widget (`systemMedium`, `frontend-ios/Widget/`) shows
-  today's calories against goal as a segmented protein/carbs/fat bar, with
-  grams left (or over) per macro below. Meaning is carried by labels, never
-  color alone: there is no color-dot legend; each macro column is named and
-  shows its grams value, in the same order as the bar segments.
+- One Home Screen widget (`frontend-ios/Widget/`) in two sizes. The medium
+  widget (`systemMedium`) shows a calorie ring with calories left (or over) in
+  the centre, and one labelled row per macro showing eaten/target grams and a
+  progress bar. The small widget (`systemSmall`) shows the calorie ring around
+  three macro arcs (protein, carbs, fat, clockwise from the top), with calories
+  left (or over) in the centre. Over goal, the number is red and the label says
+  "kcal over", so meaning is not carried by colour alone.
+- Exception: the small widget identifies macro arcs by colour and position
+  only; there is no room for labels. The arcs use the shared macro colours in a
+  fixed order, and the VoiceOver label names every macro. Prefer the medium
+  widget where macro names matter.
 - Macro colors have one source, `frontend-ios/Shared/MacroPalette.swift`
-  (protein pink, carbs green, fat orange); the app's `macroColor(_:)` in
+  (protein pink, carbs green, fat orange, and calories blue
+  (`MacroPalette.calories`)); the app's `macroColor(_:)` in
   `frontend-ios/View/Diary.swift` delegates to it, so app and widget cannot
   drift.
 - Data is push-only: the app writes `WidgetDaySummary` JSON to App Group
@@ -147,9 +154,9 @@ Selection controls (`Picker`, chips) are not buttons.
   The extension has no network or auth, because the session cookie lives in
   the app process; edits made elsewhere appear the next time the iOS app runs.
 - Use the system widget background (`containerBackground(.background, for:
-  .widget)`), mark the header number and bar `widgetAccentable()` for tinted
-  and clear modes, and expose the widget as one VoiceOver element with a
-  single label covering calories and each macro.
+  .widget)`), mark the centre number and progress fills (rings, arcs, bars)
+  `widgetAccentable()` for tinted and clear modes, and expose the widget as one
+  VoiceOver element with a single label covering calories and each macro.
 
 ## Design review
 

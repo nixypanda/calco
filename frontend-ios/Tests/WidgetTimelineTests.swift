@@ -67,13 +67,16 @@ final class WidgetTimelineTests: XCTestCase {
         XCTAssertEqual(layout.eatenKcal, 0, accuracy: 1e-9, file: file, line: line)
         XCTAssertEqual(layout.targetKcal, targetKcal, accuracy: 1e-9, file: file, line: line)
         XCTAssertEqual(layout.status, .under(leftKcal: targetKcal), file: file, line: line)
-        XCTAssertNil(layout.goalTickFraction, file: file, line: line)
-        XCTAssertTrue(layout.segments.isEmpty, file: file, line: line)
+        XCTAssertEqual(layout.kcalProgress, 0, accuracy: 1e-9, file: file, line: line)
         XCTAssertEqual(stat(layout, .protein).value, .left(140), file: file, line: line)
         XCTAssertEqual(stat(layout, .carbs).value, .left(250), file: file, line: line)
         XCTAssertEqual(stat(layout, .fat).value, .left(70), file: file, line: line)
-        for entry in layout.stats {
-            XCTAssertEqual(entry.kcal, 0, accuracy: 1e-9, file: file, line: line)
+        let macroTargets: [(WidgetMacro, Double)] = [(.protein, 140), (.carbs, 250), (.fat, 70)]
+        for (macro, targetG) in macroTargets {
+            let entry = stat(layout, macro)
+            XCTAssertEqual(entry.eatenG, 0, accuracy: 1e-9, file: file, line: line)
+            XCTAssertEqual(entry.targetG, targetG, accuracy: 1e-9, file: file, line: line)
+            XCTAssertEqual(entry.progress, 0, accuracy: 1e-9, file: file, line: line)
         }
     }
 
@@ -99,7 +102,7 @@ final class WidgetTimelineTests: XCTestCase {
         XCTAssertEqual(current.eatenKcal, 1560, accuracy: 1e-9)
         XCTAssertEqual(current.targetKcal, 2200, accuracy: 1e-9)
         XCTAssertEqual(current.status, .under(leftKcal: 640))
-        XCTAssertNil(current.goalTickFraction)
+        XCTAssertEqual(current.kcalProgress, 1560.0 / 2200.0, accuracy: 1e-9)
 
         let newDay = try requireLayout(timeline.entries[1])
         assertZeroEaten(newDay)

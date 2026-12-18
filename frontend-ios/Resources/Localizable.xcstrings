@@ -6293,22 +6293,22 @@
         }
       }
     },
-    "widget.daySummary.left" : {
+    "widget.daySummary.kcalLeftLabel" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ left"
+            "value" : "kcal left"
           }
         }
       }
     },
-    "widget.daySummary.over" : {
+    "widget.daySummary.kcalOverLabel" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ over"
+            "value" : "kcal over"
           }
         }
       }
@@ -6393,12 +6393,12 @@
         }
       }
     },
-    "widget.daySummary.kcalOfTargetSuffix" : {
+    "widget.daySummary.gramsOfTargetSuffix" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "/ %@ kcal"
+            "value" : "/%@g"
           }
         }
       }
@@ -6409,26 +6409,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "kcal"
-          }
-        }
-      }
-    },
-    "widget.daySummary.gramsLeftSuffix" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "g left"
-          }
-        }
-      }
-    },
-    "widget.daySummary.gramsOverSuffix" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "g over"
           }
         }
       }

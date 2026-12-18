@@ -21,25 +21,26 @@ private func daySummaryFormattedNumber(_ value: Double) -> String {
 }
 
 struct DaySummaryContent: View {
+    @Environment(\.widgetFamily) private var family
     let entry: DaySummaryEntry
 
     var body: some View {
         Group {
             if let layout = entry.layout {
-                VStack(alignment: .leading, spacing: 0) {
-                    DaySummaryHeader(layout: layout)
-                    DaySummaryBar(layout: layout)
-                        .padding(.top, 16)
-                    Spacer(minLength: 8)
-                    DaySummaryStats(layout: layout)
+                Group {
+                    if family == .systemSmall {
+                        DaySummarySmall(layout: layout)
+                    } else {
+                        DaySummaryMedium(layout: layout)
+                    }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilityLabel(for: layout))
             } else {
-                DaySummarySignedOut()
+                DaySummarySignedOut(centered: family == .systemSmall)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .dynamicTypeSize(.xxLarge)
         .redacted(reason: entry.isPlaceholder ? .placeholder : [])
     }
@@ -110,193 +111,273 @@ struct DaySummaryContent: View {
     }
 }
 
-private struct DaySummaryHeader: View {
-    let layout: WidgetDayLayout
+/// A trimmed ring arc drawn inside its frame. `start` and `length` are
+/// fractions of a full turn, with `0` at 12 o'clock.
+private struct ProgressArc: View {
+    let color: Color
+    let progress: Double
+    let start: Double
+    let length: Double
+    let lineWidth: CGFloat
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(daySummaryFormattedNumber(layout.eatenKcal))
-                .font(.title.bold())
+        let clampedProgress = min(max(progress, 0), 1)
+        ZStack {
+            Circle()
+                .trim(from: start, to: start + length)
+                .stroke(
+                    color.opacity(0.22),
+                    style: StrokeStyle(
+                        lineWidth: lineWidth,
+                        lineCap: length < 1 ? .round : .butt,
+                    ),
+                )
+            if clampedProgress > 0 {
+                Circle()
+                    .trim(from: start, to: start + length * clampedProgress)
+                    .stroke(
+                        color,
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round),
+                    )
+                    .widgetAccentable()
+            }
+        }
+        .rotationEffect(.degrees(-90))
+        .padding(lineWidth / 2)
+    }
+}
+
+private struct CalorieCenter: View {
+    let layout: WidgetDayLayout
+    let diameter: CGFloat
+    let numberRatio: CGFloat
+    let widthRatio: CGFloat
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(daySummaryFormattedNumber(numberValue))
+                .font(.system(size: diameter * numberRatio, weight: .bold))
                 .monospacedDigit()
+                .foregroundStyle(numberColor)
                 .widgetAccentable()
-            Text(targetSuffix)
-                .font(.subheadline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(label)
+                .font(.system(size: max(9, diameter * 0.065), weight: .medium))
                 .foregroundStyle(.secondary)
-            Spacer()
-            statusText
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .frame(maxWidth: diameter * widthRatio)
+        .multilineTextAlignment(.center)
+    }
+
+    private var numberValue: Double {
+        switch layout.status {
+        case let .under(leftKcal):
+            leftKcal
+        case let .over(byKcal):
+            byKcal
+        case .noTarget:
+            layout.eatenKcal
         }
     }
 
-    /// The eaten value is rendered separately above, so these keys
-    /// supply only the suffix that follows it.
-    private var targetSuffix: String {
-        if layout.targetKcal > 0 {
-            String(
-                format: String(localized: "widget.daySummary.kcalOfTargetSuffix"),
-                daySummaryFormattedNumber(layout.targetKcal),
-            )
-        } else {
+    private var label: String {
+        switch layout.status {
+        case .under:
+            String(localized: "widget.daySummary.kcalLeftLabel")
+        case .over:
+            String(localized: "widget.daySummary.kcalOverLabel")
+        case .noTarget:
             String(localized: "widget.daySummary.kcalSuffix")
         }
     }
 
-    @ViewBuilder
-    private var statusText: some View {
+    private var numberColor: Color {
         switch layout.status {
-        case let .under(leftKcal):
-            Text(
-                String(
-                    format: String(localized: "widget.daySummary.left"),
-                    daySummaryFormattedNumber(leftKcal),
-                ),
-            )
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-        case let .over(byKcal):
-            Text(
-                String(
-                    format: String(localized: "widget.daySummary.over"),
-                    daySummaryFormattedNumber(byKcal),
-                ),
-            )
-            .font(.subheadline)
-            .foregroundStyle(.red)
-        case .noTarget:
-            EmptyView()
+        case .under, .noTarget:
+            .primary
+        case .over:
+            .red
         }
     }
 }
 
-private struct DaySummaryBar: View {
+private struct DaySummaryMedium: View {
     let layout: WidgetDayLayout
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ProgressArc(
+                color: MacroPalette.calories,
+                progress: layout.kcalProgress,
+                start: 0,
+                length: 1,
+                lineWidth: 14,
+            )
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                GeometryReader { proxy in
+                    CalorieCenter(
+                        layout: layout,
+                        diameter: min(proxy.size.width, proxy.size.height),
+                        numberRatio: 0.21,
+                        widthRatio: 0.72,
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(layout.stats, id: \.macro.rawValue) { stat in
+                    DaySummaryMacroRow(stat: stat)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct DaySummaryMacroRow: View {
+    let stat: WidgetDayLayout.Stat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(stat.macro.daySummaryDisplayName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(MacroPalette.color(stat.macro))
+                Spacer()
+                amount
+            }
+            DaySummaryMacroBar(stat: stat)
+        }
+    }
+
+    @ViewBuilder
+    private var amount: some View {
+        if stat.targetG > 0 {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(daySummaryFormattedNumber(stat.eatenG))
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(isOver ? Color.red : Color.primary)
+                Text(
+                    String(
+                        format: String(localized: "widget.daySummary.gramsOfTargetSuffix"),
+                        daySummaryFormattedNumber(stat.targetG),
+                    ),
+                )
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(daySummaryFormattedNumber(stat.eatenG))
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                Text(String(localized: "widget.daySummary.gramsSuffix"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var isOver: Bool {
+        if case .over = stat.value {
+            return true
+        }
+        return false
+    }
+}
+
+private struct DaySummaryMacroBar: View {
+    let stat: WidgetDayLayout.Stat
+
+    private let barHeight: CGFloat = 7
 
     var body: some View {
         GeometryReader { proxy in
             let width = proxy.size.width
-            let widths = segmentWidths(totalWidth: width)
+            let progress = min(max(stat.progress, 0), 1)
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.secondary.opacity(0.2))
-                    .frame(height: 12)
-                HStack(spacing: 1.5) {
-                    ForEach(layout.segments.indices, id: \.self) { index in
-                        let segment = layout.segments[index]
-                        Capsule()
-                            .fill(segmentColor(segment.macro))
-                            .frame(width: widths[index], height: 12)
-                    }
-                }
-                .frame(width: width, height: 12, alignment: .leading)
-                .clipShape(Capsule())
-                .widgetAccentable()
-                if let goalTickFraction = layout.goalTickFraction {
-                    Rectangle()
-                        .fill(Color.primary)
-                        .frame(width: 2, height: 16)
-                        .offset(x: goalTickFraction * width - 1)
+                    .fill(MacroPalette.color(stat.macro).opacity(0.22))
+                if progress > 0 {
+                    Capsule()
+                        .fill(MacroPalette.color(stat.macro))
+                        .frame(width: max(barHeight, width * progress))
+                        .widgetAccentable()
                 }
             }
-            .frame(width: width, height: 16)
         }
-        .frame(height: 16)
-    }
-
-    /// The gaps between segments are drawn inside the filled span, so segment
-    /// bodies plus gaps always equal the filled fraction of the full track
-    /// width (sum of segment fractions is that filled fraction). A non-zero
-    /// segment is bumped to the 2pt minimum only when it fits; if enforcing
-    /// the minimum would exceed the filled span, all widths shrink
-    /// proportionally so bodies plus gaps still equal the filled span
-    /// (unless the filled span is smaller than the gaps alone, where the
-    /// bodies shrink to 0).
-    private func segmentWidths(totalWidth: CGFloat) -> [CGFloat] {
-        let fractions = layout.segments.map(\.fraction)
-        let totalFraction = fractions.reduce(0, +)
-        guard totalFraction > 0 else {
-            return Array(repeating: 0, count: fractions.count)
-        }
-        let filledWidth = CGFloat(totalFraction) * totalWidth
-        let gapsWidth: CGFloat = 1.5 * CGFloat(max(0, fractions.count - 1))
-        let availableWidth = max(0, filledWidth - gapsWidth)
-        var widths = fractions.map { CGFloat($0) / CGFloat(totalFraction) * availableWidth }
-        widths = widths.map { $0 > 0 ? max(2, $0) : $0 }
-        let widthsTotal = widths.reduce(0, +)
-        if widthsTotal > availableWidth, widthsTotal > 0 {
-            let scale = availableWidth / widthsTotal
-            widths = widths.map { $0 * scale }
-        }
-        return widths
-    }
-
-    private func segmentColor(_ macro: WidgetMacro?) -> Color {
-        if let macro {
-            MacroPalette.color(macro)
-        } else {
-            Color.secondary
-        }
+        .frame(height: barHeight)
     }
 }
 
-private struct DaySummaryStats: View {
+private struct DaySummarySmall: View {
     let layout: WidgetDayLayout
 
     var body: some View {
-        Grid(alignment: .leading) {
-            GridRow(alignment: .firstTextBaseline) {
-                ForEach(layout.stats, id: \.macro.rawValue) { stat in
-                    Text(stat.macro.daySummaryDisplayName)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(MacroPalette.color(stat.macro))
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            let innerSide = side * 0.75
+            let innerLineWidth = side * 0.07
+            let innerRadius = (innerSide - innerLineWidth) / 2
+            // Round caps extend lineWidth/2 past the trimmed ends; shrink the arc
+            // sweep so the visible gap between neighbouring arcs stays 10°.
+            let capDegrees = innerRadius > 0
+                ? Double(innerLineWidth / 2 / innerRadius) * 180 / .pi
+                : 0
+            let visibleGapDegrees = 10.0
+            let arcDegrees = 120 - visibleGapDegrees - 2 * capDegrees
+            ZStack {
+                ProgressArc(
+                    color: MacroPalette.calories,
+                    progress: layout.kcalProgress,
+                    start: 0,
+                    length: 1,
+                    lineWidth: side * 0.09,
+                )
+                ForEach(layout.stats.indices, id: \.self) { index in
+                    let stat = layout.stats[index]
+                    ProgressArc(
+                        color: MacroPalette.color(stat.macro),
+                        progress: stat.progress,
+                        start: (Double(index) * 120 + visibleGapDegrees / 2 + capDegrees) / 360,
+                        length: arcDegrees / 360,
+                        lineWidth: innerLineWidth,
+                    )
+                    .frame(width: innerSide, height: innerSide)
                 }
+                CalorieCenter(
+                    layout: layout,
+                    diameter: side,
+                    numberRatio: 0.15,
+                    widthRatio: 0.46,
+                )
             }
-            GridRow(alignment: .firstTextBaseline) {
-                ForEach(layout.stats, id: \.macro.rawValue) { stat in
-                    statValue(stat)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
+            .frame(width: side, height: side)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// The number is rendered separately above, so these keys supply
-    /// only the unit suffix that follows it.
-    @ViewBuilder
-    private func statValue(_ stat: WidgetDayLayout.Stat) -> some View {
-        switch stat.value {
-        case let .left(grams):
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(daySummaryFormattedNumber(grams))
-                    .font(.subheadline.weight(.semibold))
-                Text(String(localized: "widget.daySummary.gramsLeftSuffix"))
-                    .font(.caption2)
-            }
-        case let .over(grams):
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(daySummaryFormattedNumber(grams))
-                    .font(.subheadline.weight(.semibold))
-                Text(String(localized: "widget.daySummary.gramsOverSuffix"))
-                    .font(.caption2)
-            }
-            .foregroundStyle(.red)
-        case let .eaten(grams):
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(daySummaryFormattedNumber(grams))
-                    .font(.subheadline.weight(.semibold))
-                Text(String(localized: "widget.daySummary.gramsSuffix"))
-                    .font(.caption2)
-            }
-        }
+        .aspectRatio(1, contentMode: .fit)
     }
 }
 
 private struct DaySummarySignedOut: View {
+    let centered: Bool
+
     var body: some View {
         Text(String(localized: "widget.daySummary.signedOut"))
             .font(.subheadline)
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(centered ? .center : .leading)
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: centered ? .center : .leading,
+            )
     }
 }
 
@@ -384,4 +465,37 @@ private func daySummaryPreviewEntry(
         summaryDate: "2026-12-02",
         today: "2026-12-03",
     )
+})
+
+#Preview("Typical (small)", as: .systemSmall, widget: {
+    DaySummaryWidget()
+}, timeline: {
+    daySummaryPreviewEntry(
+        eaten: WidgetDaySummary.Macros(kcal: 1560, proteinG: 92, carbsG: 150, fatG: 48),
+        target: WidgetDaySummary.Macros(kcal: 2200, proteinG: 140, carbsG: 250, fatG: 70),
+    )
+})
+
+#Preview("Over goal (small)", as: .systemSmall, widget: {
+    DaySummaryWidget()
+}, timeline: {
+    daySummaryPreviewEntry(
+        eaten: WidgetDaySummary.Macros(kcal: 2380, proteinG: 120, carbsG: 262, fatG: 94),
+        target: WidgetDaySummary.Macros(kcal: 2200, proteinG: 140, carbsG: 250, fatG: 70),
+    )
+})
+
+#Preview("No goals (small)", as: .systemSmall, widget: {
+    DaySummaryWidget()
+}, timeline: {
+    daySummaryPreviewEntry(
+        eaten: WidgetDaySummary.Macros(kcal: 1560, proteinG: 92, carbsG: 150, fatG: 48),
+        target: WidgetDaySummary.Macros(kcal: 0, proteinG: 0, carbsG: 0, fatG: 0),
+    )
+})
+
+#Preview("Signed out (small)", as: .systemSmall, widget: {
+    DaySummaryWidget()
+}, timeline: {
+    DaySummaryEntry(date: daySummaryPreviewDate, layout: nil, isPlaceholder: false)
 })

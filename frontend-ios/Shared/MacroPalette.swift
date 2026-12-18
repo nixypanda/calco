@@ -7,6 +7,8 @@ public enum WidgetMacro: String, CaseIterable, Sendable {
 }
 
 public enum MacroPalette {
+    public static let calories: Color = .blue
+
     public static func color(_ macro: WidgetMacro) -> Color {
         switch macro {
         case .protein: .pink

@@ -59,23 +59,6 @@ final class WidgetDayLayoutTests: XCTestCase {
         XCTAssertEqual(actual, expected, accuracy: 1e-9, file: file, line: line)
     }
 
-    private func assertSegments(
-        _ layout: WidgetDayLayout,
-        macros expectedMacros: [WidgetMacro?],
-        fractions expectedFractions: [Double],
-        file: StaticString = #filePath,
-        line: UInt = #line,
-    ) {
-        XCTAssertEqual(layout.segments.map(\.macro), expectedMacros, file: file, line: line)
-        XCTAssertEqual(layout.segments.count, expectedFractions.count, file: file, line: line)
-        for (segment, expected) in zip(layout.segments, expectedFractions) {
-            assertClose(segment.fraction, expected, file: file, line: line)
-        }
-        let sum = layout.segments.reduce(0) { $0 + $1.fraction }
-        let expectedSum = expectedFractions.reduce(0, +)
-        assertClose(sum, expectedSum, file: file, line: line)
-    }
-
     private func stat(
         _ layout: WidgetDayLayout,
         _ macro: WidgetMacro,
@@ -87,7 +70,7 @@ final class WidgetDayLayoutTests: XCTestCase {
         // force-unwrapping; subsequent assertions will also fail.
         guard let stat = layout.stats.first(where: { $0.macro == macro }) else {
             XCTFail("Missing stat for \(macro.rawValue)", file: file, line: line)
-            return WidgetDayLayout.Stat(macro: macro, value: .left(0), kcal: 0)
+            return WidgetDayLayout.Stat(macro: macro, value: .left(0), eatenG: 0, targetG: 0, progress: 0)
         }
         return stat
     }
@@ -99,68 +82,94 @@ final class WidgetDayLayoutTests: XCTestCase {
         }
     }
 
+    private func assertFiniteNonNegative(
+        _ value: Double,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+    ) {
+        XCTAssertTrue(value.isFinite, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(value, 0, file: file, line: line)
+    }
+
+    private func assertProgressInvariants(
+        _ layout: WidgetDayLayout,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+    ) {
+        assertFiniteNonNegative(layout.eatenKcal, file: file, line: line)
+        assertFiniteNonNegative(layout.targetKcal, file: file, line: line)
+        assertFiniteNonNegative(layout.kcalProgress, file: file, line: line)
+        XCTAssertLessThanOrEqual(layout.kcalProgress, 1, file: file, line: line)
+        for entry in layout.stats {
+            assertFiniteNonNegative(entry.eatenG, file: file, line: line)
+            assertFiniteNonNegative(entry.targetG, file: file, line: line)
+            assertFiniteNonNegative(entry.progress, file: file, line: line)
+            XCTAssertLessThanOrEqual(entry.progress, 1, file: file, line: line)
+            assertFiniteNonNegative(amount(entry.value), file: file, line: line)
+        }
+    }
+
     func testTypicalUnderGoal() throws {
         let layout = try requireLayout(eaten: canonicalEaten, target: canonicalTarget)
 
         XCTAssertEqual(layout.status, .under(leftKcal: 640))
-        XCTAssertNil(layout.goalTickFraction)
         assertClose(layout.eatenKcal, 1560)
         assertClose(layout.targetKcal, 2200)
-
-        let filled = 1560.0 / 2200.0
-        assertSegments(
-            layout,
-            macros: [.protein, .carbs, .fat],
-            fractions: [
-                filled * (368.0 / 1400.0),
-                filled * (600.0 / 1400.0),
-                filled * (432.0 / 1400.0),
-            ],
-        )
-
+        assertClose(layout.kcalProgress, 1560.0 / 2200.0)
         XCTAssertEqual(layout.stats.map(\.macro), [.protein, .carbs, .fat])
         XCTAssertEqual(stat(layout, .protein).value, .left(48))
         XCTAssertEqual(stat(layout, .carbs).value, .left(100))
         XCTAssertEqual(stat(layout, .fat).value, .left(22))
-        assertClose(stat(layout, .protein).kcal, 368)
-        assertClose(stat(layout, .carbs).kcal, 600)
-        assertClose(stat(layout, .fat).kcal, 432)
+        assertClose(stat(layout, .protein).eatenG, 92)
+        assertClose(stat(layout, .protein).targetG, 140)
+        assertClose(stat(layout, .protein).progress, 92.0 / 140.0)
+        assertClose(stat(layout, .carbs).eatenG, 150)
+        assertClose(stat(layout, .carbs).targetG, 250)
+        assertClose(stat(layout, .carbs).progress, 150.0 / 250.0)
+        assertClose(stat(layout, .fat).eatenG, 48)
+        assertClose(stat(layout, .fat).targetG, 70)
+        assertClose(stat(layout, .fat).progress, 48.0 / 70.0)
     }
 
     func testOverGoal() throws {
         let layout = try requireLayout(eaten: macros(2380, 92, 262, 48), target: canonicalTarget)
 
         XCTAssertEqual(layout.status, .over(byKcal: 180))
-        XCTAssertNotNil(layout.goalTickFraction)
-        assertClose(layout.goalTickFraction ?? -1, 2200.0 / 2380.0)
         assertClose(layout.eatenKcal, 2380)
         assertClose(layout.targetKcal, 2200)
+        assertClose(layout.kcalProgress, 1)
         XCTAssertEqual(stat(layout, .carbs).value, .over(12))
         XCTAssertEqual(stat(layout, .protein).value, .left(48))
         XCTAssertEqual(stat(layout, .fat).value, .left(22))
-        // Over goal the bar is full (filled == 1), split by Atwater energy:
-        // protein 4*92=368, carbs 4*262=1048, fat 9*48=432, total 1848.
-        assertSegments(
-            layout,
-            macros: [.protein, .carbs, .fat],
-            fractions: [368.0 / 1848.0, 1048.0 / 1848.0, 432.0 / 1848.0],
-        )
-        assertClose(layout.segments.reduce(0) { $0 + $1.fraction }, 1)
+        assertClose(stat(layout, .carbs).eatenG, 262)
+        assertClose(stat(layout, .carbs).targetG, 250)
+        assertClose(stat(layout, .carbs).progress, 1)
+    }
+
+    func testJustOverTargetCapsProgressAtOne() throws {
+        let layout = try requireLayout(eaten: macros(2200.5, 140.5, 150, 48), target: canonicalTarget)
+
+        XCTAssertEqual(layout.status, .over(byKcal: 0.5))
+        assertClose(layout.kcalProgress, 1)
+        XCTAssertEqual(stat(layout, .protein).value, .over(0.5))
+        assertClose(stat(layout, .protein).progress, 1)
     }
 
     func testEmptyDay() throws {
         let layout = try requireLayout(eaten: macros(0, 0, 0, 0), target: canonicalTarget)
 
         XCTAssertEqual(layout.status, .under(leftKcal: 2200))
-        XCTAssertNil(layout.goalTickFraction)
-        XCTAssertTrue(layout.segments.isEmpty)
         assertClose(layout.eatenKcal, 0)
         assertClose(layout.targetKcal, 2200)
+        assertClose(layout.kcalProgress, 0)
         XCTAssertEqual(stat(layout, .protein).value, .left(140))
         XCTAssertEqual(stat(layout, .carbs).value, .left(250))
         XCTAssertEqual(stat(layout, .fat).value, .left(70))
-        for entry in layout.stats {
-            assertClose(entry.kcal, 0)
+        let targets: [(WidgetMacro, Double)] = [(.protein, 140), (.carbs, 250), (.fat, 70)]
+        for (macro, targetG) in targets {
+            assertClose(stat(layout, macro).eatenG, 0)
+            assertClose(stat(layout, macro).targetG, targetG)
+            assertClose(stat(layout, macro).progress, 0)
         }
     }
 
@@ -168,23 +177,38 @@ final class WidgetDayLayoutTests: XCTestCase {
         let layout = try requireLayout(eaten: canonicalEaten, target: macros(0, 0, 0, 0))
 
         XCTAssertEqual(layout.status, .noTarget)
-        XCTAssertNil(layout.goalTickFraction)
-        assertClose(layout.segments.reduce(0) { $0 + $1.fraction }, 1)
+        assertClose(layout.eatenKcal, 1560)
+        assertClose(layout.targetKcal, 0)
+        assertClose(layout.kcalProgress, 0)
         XCTAssertEqual(stat(layout, .protein).value, .eaten(92))
         XCTAssertEqual(stat(layout, .carbs).value, .eaten(150))
         XCTAssertEqual(stat(layout, .fat).value, .eaten(48))
+        assertClose(stat(layout, .protein).eatenG, 92)
+        assertClose(stat(layout, .protein).targetG, 0)
+        assertClose(stat(layout, .protein).progress, 0)
+        assertClose(stat(layout, .carbs).eatenG, 150)
+        assertClose(stat(layout, .carbs).targetG, 0)
+        assertClose(stat(layout, .carbs).progress, 0)
+        assertClose(stat(layout, .fat).eatenG, 48)
+        assertClose(stat(layout, .fat).targetG, 0)
+        assertClose(stat(layout, .fat).progress, 0)
     }
 
-    func testKcalOnlyNeutralSegment() throws {
+    func testKcalOnlyHasZeroMacroProgress() throws {
         let layout = try requireLayout(eaten: macros(800, 0, 0, 0), target: canonicalTarget)
 
         XCTAssertEqual(layout.status, .under(leftKcal: 1400))
-        assertSegments(layout, macros: [nil], fractions: [800.0 / 2200.0])
+        assertClose(layout.eatenKcal, 800)
+        assertClose(layout.targetKcal, 2200)
+        assertClose(layout.kcalProgress, 800.0 / 2200.0)
         XCTAssertEqual(stat(layout, .protein).value, .left(140))
         XCTAssertEqual(stat(layout, .carbs).value, .left(250))
         XCTAssertEqual(stat(layout, .fat).value, .left(70))
-        for entry in layout.stats {
-            assertClose(entry.kcal, 0)
+        let targets: [(WidgetMacro, Double)] = [(.protein, 140), (.carbs, 250), (.fat, 70)]
+        for (macro, targetG) in targets {
+            assertClose(stat(layout, macro).eatenG, 0)
+            assertClose(stat(layout, macro).targetG, targetG)
+            assertClose(stat(layout, macro).progress, 0)
         }
     }
 
@@ -196,15 +220,17 @@ final class WidgetDayLayoutTests: XCTestCase {
         for date in [DiaryDeleteTestFixture.history.formatted, DiaryDeleteTestFixture.today.addingDays(1).formatted] {
             let layout = try XCTUnwrap(makeLayout(eaten: canonicalEaten, target: canonicalTarget, date: date))
             XCTAssertEqual(layout.status, .under(leftKcal: 2200), "date \(date)")
-            XCTAssertNil(layout.goalTickFraction)
-            XCTAssertTrue(layout.segments.isEmpty)
             assertClose(layout.eatenKcal, 0)
             assertClose(layout.targetKcal, 2200)
+            assertClose(layout.kcalProgress, 0)
             XCTAssertEqual(stat(layout, .protein).value, .left(140))
             XCTAssertEqual(stat(layout, .carbs).value, .left(250))
             XCTAssertEqual(stat(layout, .fat).value, .left(70))
-            for entry in layout.stats {
-                assertClose(entry.kcal, 0)
+            let targets: [(WidgetMacro, Double)] = [(.protein, 140), (.carbs, 250), (.fat, 70)]
+            for (macro, targetG) in targets {
+                assertClose(stat(layout, macro).eatenG, 0)
+                assertClose(stat(layout, macro).targetG, targetG)
+                assertClose(stat(layout, macro).progress, 0)
             }
         }
     }
@@ -218,89 +244,92 @@ final class WidgetDayLayoutTests: XCTestCase {
         }
     }
 
-    func testFractionSumsAtGoalAndBothZero() throws {
-        struct Case {
-            let name: String
-            let eaten: WidgetDaySummary.Macros
-            let target: WidgetDaySummary.Macros
-            let expectedSum: Double
-        }
-        let cases: [Case] = [
-            Case(name: "under", eaten: canonicalEaten, target: canonicalTarget, expectedSum: 1560.0 / 2200.0),
-            Case(name: "over", eaten: macros(2380, 92, 262, 48), target: canonicalTarget, expectedSum: 1),
-            Case(name: "empty with target", eaten: macros(0, 0, 0, 0), target: canonicalTarget, expectedSum: 0),
-            Case(name: "no target", eaten: canonicalEaten, target: macros(0, 0, 0, 0), expectedSum: 1),
-            Case(name: "at goal", eaten: macros(2200, 92, 150, 48), target: canonicalTarget, expectedSum: 1),
-            Case(name: "both zero", eaten: macros(0, 0, 0, 0), target: macros(0, 0, 0, 0), expectedSum: 0),
-        ]
-        for entry in cases {
-            let layout = try XCTUnwrap(
-                makeLayout(eaten: entry.eaten, target: entry.target),
-                entry.name,
-            )
-            let sum = layout.segments.reduce(0) { $0 + $1.fraction }
-            assertClose(sum, entry.expectedSum)
-            XCTAssertLessThanOrEqual(sum, 1 + 1e-9, entry.name)
-        }
-
+    func testCalorieProgressAtGoalIsOneAndBothZero() throws {
         let atGoal = try XCTUnwrap(makeLayout(eaten: macros(2200, 92, 150, 48), target: canonicalTarget))
         XCTAssertEqual(atGoal.status, .under(leftKcal: 0))
-        XCTAssertNil(atGoal.goalTickFraction)
+        assertClose(atGoal.eatenKcal, 2200)
+        assertClose(atGoal.targetKcal, 2200)
+        assertClose(atGoal.kcalProgress, 1)
 
         let bothZero = try XCTUnwrap(makeLayout(eaten: macros(0, 0, 0, 0), target: macros(0, 0, 0, 0)))
         XCTAssertEqual(bothZero.status, .noTarget)
-        XCTAssertTrue(bothZero.segments.isEmpty)
-        XCTAssertNil(bothZero.goalTickFraction)
+        assertClose(bothZero.kcalProgress, 0)
         XCTAssertEqual(stat(bothZero, .protein).value, .eaten(0))
         XCTAssertEqual(stat(bothZero, .carbs).value, .eaten(0))
         XCTAssertEqual(stat(bothZero, .fat).value, .eaten(0))
+        for macro in WidgetMacro.allCases {
+            assertClose(stat(bothZero, macro).eatenG, 0)
+            assertClose(stat(bothZero, macro).targetG, 0)
+            assertClose(stat(bothZero, macro).progress, 0)
+        }
     }
 
-    func testNegativeAndNaNInputsClamp() throws {
+    func testNonFiniteAndNegativeInputsClampToZero() throws {
         let layout = try XCTUnwrap(makeLayout(
             eaten: macros(600, .nan, 150, -10),
             target: canonicalTarget,
         ))
 
-        assertSegments(layout, macros: [.carbs], fractions: [600.0 / 2200.0])
+        XCTAssertEqual(layout.status, .under(leftKcal: 1600))
         assertClose(layout.eatenKcal, 600)
-        XCTAssertEqual(stat(layout, .protein).value, .left(140))
-        XCTAssertEqual(stat(layout, .carbs).value, .left(100))
-        XCTAssertEqual(stat(layout, .fat).value, .left(70))
-        assertClose(stat(layout, .protein).kcal, 0)
-        assertClose(stat(layout, .carbs).kcal, 600)
-        assertClose(stat(layout, .fat).kcal, 0)
+        assertClose(layout.targetKcal, 2200)
+        assertClose(layout.kcalProgress, 600.0 / 2200.0)
 
-        func assertFiniteNonNegative(_ value: Double) {
-            XCTAssertTrue(value.isFinite)
-            XCTAssertGreaterThanOrEqual(value, 0)
-        }
-        assertFiniteNonNegative(layout.eatenKcal)
-        assertFiniteNonNegative(layout.targetKcal)
-        for segment in layout.segments {
-            assertFiniteNonNegative(segment.fraction)
-        }
-        if let tick = layout.goalTickFraction {
-            assertFiniteNonNegative(tick)
-        }
-        for entry in layout.stats {
-            assertFiniteNonNegative(entry.kcal)
-            assertFiniteNonNegative(amount(entry.value))
-        }
+        let protein = stat(layout, .protein)
+        XCTAssertEqual(protein.value, .left(140))
+        assertClose(protein.eatenG, 0)
+        assertClose(protein.targetG, 140)
+        assertClose(protein.progress, 0)
 
-        let negative = try XCTUnwrap(makeLayout(
+        let carbs = stat(layout, .carbs)
+        XCTAssertEqual(carbs.value, .left(100))
+        assertClose(carbs.eatenG, 150)
+        assertClose(carbs.targetG, 250)
+        assertClose(carbs.progress, 0.6)
+
+        let fat = stat(layout, .fat)
+        XCTAssertEqual(fat.value, .left(70))
+        assertClose(fat.eatenG, 0)
+        assertClose(fat.targetG, 70)
+        assertClose(fat.progress, 0)
+        assertProgressInvariants(layout)
+
+        let negativeAndNonFinite = try XCTUnwrap(makeLayout(
             eaten: macros(-100, -5, .infinity, -1),
-            target: macros(-2200, -140, -250, -70),
+            target: macros(-2200, .nan, .infinity, -70),
         ))
-        XCTAssertEqual(negative.status, .noTarget)
-        assertClose(negative.eatenKcal, 0)
-        assertClose(negative.targetKcal, 0)
-        XCTAssertTrue(negative.segments.isEmpty)
-        XCTAssertNil(negative.goalTickFraction)
-        for entry in negative.stats {
+        XCTAssertEqual(negativeAndNonFinite.status, .noTarget)
+        assertClose(negativeAndNonFinite.eatenKcal, 0)
+        assertClose(negativeAndNonFinite.targetKcal, 0)
+        assertClose(negativeAndNonFinite.kcalProgress, 0)
+        for macro in WidgetMacro.allCases {
+            let entry = stat(negativeAndNonFinite, macro)
             XCTAssertEqual(entry.value, .eaten(0))
-            assertClose(entry.kcal, 0)
+            assertClose(entry.eatenG, 0)
+            assertClose(entry.targetG, 0)
+            assertClose(entry.progress, 0)
         }
+        assertProgressInvariants(negativeAndNonFinite)
+
+        let nanKcal = try XCTUnwrap(makeLayout(eaten: macros(.nan, 0, 0, 0), target: canonicalTarget))
+        XCTAssertEqual(nanKcal.status, .under(leftKcal: 2200))
+        assertClose(nanKcal.eatenKcal, 0)
+        assertClose(nanKcal.targetKcal, 2200)
+        assertClose(nanKcal.kcalProgress, 0)
+        assertProgressInvariants(nanKcal)
+
+        let nanKcalTarget = try XCTUnwrap(makeLayout(
+            eaten: canonicalEaten,
+            target: macros(.nan, 140, 250, 70),
+        ))
+        XCTAssertEqual(nanKcalTarget.status, .noTarget)
+        assertClose(nanKcalTarget.eatenKcal, 1560)
+        assertClose(nanKcalTarget.targetKcal, 0)
+        assertClose(nanKcalTarget.kcalProgress, 0)
+        assertClose(stat(nanKcalTarget, .protein).eatenG, 92)
+        assertClose(stat(nanKcalTarget, .protein).targetG, 140)
+        assertClose(stat(nanKcalTarget, .protein).progress, 92.0 / 140.0)
+        assertProgressInvariants(nanKcalTarget)
     }
 
     func testPerMacroIndependence() throws {
@@ -318,38 +347,10 @@ final class WidgetDayLayoutTests: XCTestCase {
         XCTAssertEqual(stat(noCalorieTarget, .protein).value, .left(48))
         XCTAssertEqual(stat(noCalorieTarget, .carbs).value, .left(100))
         XCTAssertEqual(stat(noCalorieTarget, .fat).value, .left(22))
-        assertClose(noCalorieTarget.segments.reduce(0) { $0 + $1.fraction }, 1)
-    }
-
-    func testAtwaterProportionsIndependentOfLoggedKcal() throws {
-        let full = try XCTUnwrap(makeLayout(eaten: canonicalEaten, target: canonicalTarget))
-        let half = try XCTUnwrap(makeLayout(eaten: macros(780, 92, 150, 48), target: canonicalTarget))
-
-        XCTAssertEqual(full.segments.map(\.macro), half.segments.map(\.macro))
-        let fullSum = full.segments.reduce(0) { $0 + $1.fraction }
-        let halfSum = half.segments.reduce(0) { $0 + $1.fraction }
-        assertClose(fullSum, 1560.0 / 2200.0)
-        assertClose(halfSum, 780.0 / 2200.0)
-        for (fullSegment, halfSegment) in zip(full.segments, half.segments) {
-            assertClose(fullSegment.fraction / fullSum, halfSegment.fraction / halfSum)
-            assertClose(halfSegment.fraction, fullSegment.fraction / 2)
-        }
-    }
-
-    func testZeroProteinSegmentOmittedOrderPreserved() throws {
-        let layout = try requireLayout(eaten: macros(1560, 0, 150, 48), target: canonicalTarget)
-
-        let filled = 1560.0 / 2200.0
-        assertSegments(
-            layout,
-            macros: [.carbs, .fat],
-            fractions: [
-                filled * (600.0 / 1032.0),
-                filled * (432.0 / 1032.0),
-            ],
-        )
-        XCTAssertEqual(stat(layout, .protein).value, .left(140))
-        assertClose(stat(layout, .protein).kcal, 0)
+        assertClose(noCalorieTarget.kcalProgress, 0)
+        assertClose(stat(noCalorieTarget, .protein).progress, 92.0 / 140.0)
+        assertClose(stat(noCalorieTarget, .carbs).progress, 150.0 / 250.0)
+        assertClose(stat(noCalorieTarget, .fat).progress, 48.0 / 70.0)
     }
 
     func testMacroStatAtTargetIsLeftZero() throws {
@@ -358,35 +359,8 @@ final class WidgetDayLayoutTests: XCTestCase {
         XCTAssertEqual(stat(layout, .protein).value, .left(0))
         XCTAssertEqual(stat(layout, .carbs).value, .left(100))
         XCTAssertEqual(stat(layout, .fat).value, .left(22))
-        assertClose(stat(layout, .protein).kcal, 560)
-    }
-
-    func testZeroCarbsAndZeroFatSegmentsAreOmitted() throws {
-        let filled = 1560.0 / 2200.0
-
-        let noCarbs = try requireLayout(eaten: macros(1560, 92, 0, 48), target: canonicalTarget)
-        assertSegments(
-            noCarbs,
-            macros: [.protein, .fat],
-            fractions: [filled * (368.0 / 800.0), filled * (432.0 / 800.0)],
-        )
-
-        let noFat = try requireLayout(eaten: macros(1560, 92, 150, 0), target: canonicalTarget)
-        assertSegments(
-            noFat,
-            macros: [.protein, .carbs],
-            fractions: [filled * (368.0 / 968.0), filled * (600.0 / 968.0)],
-        )
-    }
-
-    func testNoTargetWithKcalOnlyHasSingleFullNeutralSegment() throws {
-        let layout = try requireLayout(eaten: macros(800, 0, 0, 0), target: macros(0, 0, 0, 0))
-
-        XCTAssertEqual(layout.status, .noTarget)
-        XCTAssertNil(layout.goalTickFraction)
-        assertSegments(layout, macros: [nil], fractions: [1.0])
-        XCTAssertEqual(stat(layout, .protein).value, .eaten(0))
-        XCTAssertEqual(stat(layout, .carbs).value, .eaten(0))
-        XCTAssertEqual(stat(layout, .fat).value, .eaten(0))
+        assertClose(stat(layout, .protein).eatenG, 140)
+        assertClose(stat(layout, .protein).targetG, 140)
+        assertClose(stat(layout, .protein).progress, 1)
     }
 }

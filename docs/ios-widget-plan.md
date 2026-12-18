@@ -1,5 +1,7 @@
 # iOS Home Screen widget: Today's calories and macros (detailed plan)
 
+> **Superseded visuals.** The segmented calorie bar, goal tick and medium-only family described below were replaced by the ring design (medium "M1", small "S3"); see `docs/ios-design.md` → Widgets. Data flow, storage and refresh rules here still apply.
+
 Base revision: `0dc124b0` on `main`. Design reference: "Option 3,
 segmented calorie bar" from the widget design review. That mockup is
 superseded where this document says otherwise (see *Visual spec*).
