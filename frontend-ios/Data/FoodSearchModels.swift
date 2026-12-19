@@ -32,38 +32,99 @@ public struct FoodSearchResult: Equatable, Identifiable, Sendable {
     }
 }
 
-public enum FoodSearchScope: String, CaseIterable, Sendable {
-    case all
-    case history
-    case custom
+public struct MealSearchResult: Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let componentCount: Int
+    public let totalQuantity: NutritionQuantity?
+    public let nutritionSummary: NutritionSummary?
+
+    public init(
+        id: String,
+        name: String,
+        componentCount: Int,
+        totalQuantity: NutritionQuantity? = nil,
+        nutritionSummary: NutritionSummary? = nil,
+    ) {
+        self.id = id
+        self.name = name
+        self.componentCount = componentCount
+        self.totalQuantity = totalQuantity
+        self.nutritionSummary = nutritionSummary
+    }
+}
+
+public struct LastUsed: Equatable, Sendable {
+    public let date: LocalDiaryDate
+    public let quantity: NutritionQuantity
+
+    public init(date: LocalDiaryDate, quantity: NutritionQuantity) {
+        self.date = date
+        self.quantity = quantity
+    }
+}
+
+public enum LogItemSearchResult: Equatable, Identifiable, Sendable {
+    case product(FoodSearchResult, lastUsed: LastUsed?)
+    case meal(MealSearchResult, lastUsed: LastUsed?)
+
+    /// Namespaced, used ONLY for ForEach identity / de-dup. Never send it to the API.
+    public var listID: String {
+        switch self {
+        case let .product(product, _): "product:\(product.id)"
+        case let .meal(meal, _): "meal:\(meal.id)"
+        }
+    }
+
+    public var id: String {
+        listID
+    }
+
+    public var lastUsed: LastUsed? {
+        switch self {
+        case let .product(_, lastUsed), let .meal(_, lastUsed):
+            lastUsed
+        }
+    }
+}
+
+public struct LogItemSearchPage: Equatable, Sendable {
+    public let items: [LogItemSearchResult]
+    public let nextOffset: Int?
+
+    public init(items: [LogItemSearchResult], nextOffset: Int? = nil) {
+        self.items = items
+        self.nextOffset = nextOffset
+    }
 }
 
 public enum SearchScopeOption: String, CaseIterable, Identifiable, Sendable {
     case all
     case history
-    case custom
-    case barcode
+    case myFoods = "my_foods"
+    case myMeals = "my_meals"
 
     public var id: Self {
         self
-    }
-
-    public var foodSearchScope: FoodSearchScope? {
-        switch self {
-        case .all: .all
-        case .history: .history
-        case .custom: .custom
-        case .barcode: nil
-        }
     }
 
     public var title: String {
         switch self {
         case .all: String(localized: "search.scope.all")
         case .history: String(localized: "search.scope.history")
-        case .custom: String(localized: "search.scope.custom")
-        case .barcode: String(localized: "search.scope.barcode")
+        case .myFoods: String(localized: "search.scope.myFoods")
+        case .myMeals: String(localized: "search.scope.myMeals")
         }
+    }
+
+    /// Empty query lists everything (A–Z) instead of showing recents.
+    public var isBrowsable: Bool {
+        self == .myFoods || self == .myMeals
+    }
+
+    /// Empty query shows recents.
+    public var showsRecents: Bool {
+        self == .all || self == .history
     }
 }
 
@@ -83,7 +144,12 @@ public extension FoodSearchHistoryServicing {
 }
 
 public protocol FoodSearchServicing: Sendable {
-    func searchFoods(query: String, scope: FoodSearchScope) async throws -> [FoodSearchResult]
+    func searchLogItems(
+        query: String,
+        scope: SearchScopeOption,
+        offset: Int,
+        limit: Int,
+    ) async throws -> LogItemSearchPage
 }
 
 public struct FoodSearchServiceError: Error, Equatable, Sendable {

@@ -28,6 +28,7 @@ use crate::journal::diary_prefs::api::http::diary_prefs_routes;
 use crate::journal::food_log::api::http::food_log_routes;
 use crate::journal::goals::api::http::goal_target_routes;
 use crate::journal::guidance::api::http::nutrition_details_routes;
+use crate::journal::item_search::api::http::item_search_routes;
 use crate::journal::meal::api::http::meal_routes;
 use crate::journal::module::JournalModule;
 use crate::mcp::McpConfig;
@@ -92,6 +93,7 @@ pub fn build_router_from_state(auth_state: AppState) -> Router {
         .merge(diary_prefs_routes(auth_state.clone()))
         .merge(nutrition_details_routes(auth_state.clone()))
         .merge(meal_routes(auth_state.clone()))
+        .merge(item_search_routes(auth_state.clone()))
         .merge(goal_target_routes(auth_state.clone()))
         .merge(import_routes(auth_state.clone()))
         .merge(crate::mcp::http::mcp_routes(auth_state.clone()))

@@ -10,7 +10,7 @@ final class WindowRootTests: XCTestCase {
         do {
             let clock = TestClock()
             var state = WindowRoot.State(sessionGeneration: 7, today: today, selectedTab: .search)
-            state.searchTab.search.catalog.phase = .idle(query: "", scope: .barcode, results: [])
+            state.searchTab.search.isScannerPresented = true
             let store = makeStore(state: state)
             store.dependencies.barcodeCameraClient = BarcodeCameraClient {
                 try? await clock.sleep(for: .seconds(50))
@@ -30,7 +30,7 @@ final class WindowRootTests: XCTestCase {
             let clock = TestClock()
             var state = WindowRoot.State(sessionGeneration: 7, today: today)
             var search = FoodSearch.State(date: today, mealSlot: .breakfast, generation: 7)
-            search.catalog.phase = .idle(query: "", scope: .barcode, results: [])
+            search.isScannerPresented = true
             state.diaryTab.path.append(.addFood(search))
             let id = try XCTUnwrap(state.diaryTab.path.ids.last)
             let store = makeStore(state: state)
@@ -64,16 +64,17 @@ final class WindowRootTests: XCTestCase {
         let hit = try barcodeLookupFixture()
         let code = "0123456789012"
         var state = WindowRoot.State(sessionGeneration: 7, today: today, selectedTab: .search)
-        state.searchTab.search.catalog.phase = .idle(query: "oats", scope: .barcode, results: [])
+        state.searchTab.search.catalog.phase = .idle(query: "oats", scope: .all, results: [])
+        state.searchTab.search.isScannerPresented = true
         let store = makeStore(state: state)
         store.dependencies.barcodeClient = BarcodeClient { _ in
             try await clock.sleep(for: .seconds(50))
             return hit
         }
-        await store.send(.searchTab(.search(.queryChanged(code)))) {
+        await store.send(.searchTab(.search(.barcode(.barcodeChanged(code))))) {
             $0.searchTab.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
         }
-        await store.send(.searchTab(.search(.searchSubmitted))) {
+        await store.send(.searchTab(.search(.barcode(.lookupSubmitted)))) {
             $0.searchTab.search.barcode = .init(
                 barcodeInput: code, lookup: .lookingUp(requestID: UUID(0), barcode: code), sessionGeneration: 7,
             )
@@ -132,8 +133,8 @@ final class WindowRootTests: XCTestCase {
         state.searchTab.search.catalog.phase = .loaded(
             requestID: UUID(1),
             query: "oats",
-            scope: .custom,
-            results: [FoodSearchResult(id: "food-1", name: "Oats")],
+            scope: .myFoods,
+            results: [LogItemSearchResult.product(FoodSearchResult(id: "food-1", name: "Oats"), lastUsed: nil)],
         )
         state.libraryTab.segment = .meals
         state.libraryTab.meals.path.append(.detail(MealShow.State(
@@ -161,8 +162,11 @@ final class WindowRootTests: XCTestCase {
         }
         XCTAssertEqual(store.state.diaryTab.path.count, 1)
         XCTAssertEqual(store.state.searchTab.search.catalog.query, "oats")
-        XCTAssertEqual(store.state.searchTab.search.catalog.scope, .custom)
-        XCTAssertEqual(store.state.searchTab.search.catalog.results, [FoodSearchResult(id: "food-1", name: "Oats")])
+        XCTAssertEqual(store.state.searchTab.search.catalog.scope, .myFoods)
+        XCTAssertEqual(
+            store.state.searchTab.search.catalog.results,
+            [LogItemSearchResult.product(FoodSearchResult(id: "food-1", name: "Oats"), lastUsed: nil)],
+        )
         XCTAssertEqual(store.state.libraryTab.segment, .meals)
         XCTAssertEqual(store.state.libraryTab.meals.path.count, 1)
         XCTAssertEqual(store.state.settingsTab.path.count, 1)
@@ -253,7 +257,7 @@ final class WindowRootTests: XCTestCase {
                 account.clipboardReceipt = receipt
                 state.settingsTab.path.append(.accountSettings(account))
                 var search = FoodSearch.State(date: today, mealSlot: .breakfast, generation: 7)
-                search.catalog.phase = .idle(query: "", scope: .barcode, results: [])
+                search.isScannerPresented = true
                 state.diaryTab.path.append(.addFood(search))
                 let goalID = state.settingsTab.path.ids[0]
                 let accountID = state.settingsTab.path.ids[1]
@@ -273,14 +277,17 @@ final class WindowRootTests: XCTestCase {
                 let draft = store.state.settingsTab.path[id: goalID]
                 await store.send(.diaryTab(.path(.element(
                     id: searchID,
-                    action: .addFood(.queryChanged("0123456789012")),
+                    action: .addFood(.barcode(.barcodeChanged("0123456789012"))),
                 )))) {
                     $0.diaryTab.path[id: searchID, case: \.addFood]?.barcode = .init(
                         barcodeInput: "0123456789012",
                         sessionGeneration: 7,
                     )
                 }
-                await store.send(.diaryTab(.path(.element(id: searchID, action: .addFood(.searchSubmitted))))) {
+                await store.send(.diaryTab(.path(.element(
+                    id: searchID,
+                    action: .addFood(.barcode(.lookupSubmitted)),
+                )))) {
                     $0.diaryTab.path[id: searchID, case: \.addFood]?.barcode = .init(
                         barcodeInput: "0123456789012",
                         lookup: .lookingUp(requestID: UUID(0), barcode: "0123456789012"), sessionGeneration: 7,

@@ -30,6 +30,7 @@ public struct MealFlow {
             context: MealsCaptureContext,
             initialMealID: String? = nil,
             initialPortion: NutritionQuantity? = nil,
+            initialMealName: String? = nil,
         ) {
             self.context = context
             list = MealList.State(context: context)
@@ -37,6 +38,7 @@ public struct MealFlow {
                 path.append(.detail(MealShow.State(
                     context: context,
                     mealID: initialMealID,
+                    mealName: initialMealName,
                     initialPortion: initialPortion,
                 )))
             }

@@ -403,6 +403,15 @@ pub(super) fn product_list_custom_statement() -> SelectStatement {
         .to_owned()
 }
 
+pub(super) fn product_list_by_ids_statement(chunk: &[Uuid]) -> SelectStatement {
+    Query::select()
+        .columns(product_columns())
+        .from(Products::Table)
+        .and_where(Expr::col(Products::Id).is_in(chunk.to_vec()))
+        .and_where(Expr::col(Products::DeletedAt).is_null())
+        .to_owned()
+}
+
 pub(super) fn product_existing_ids_statement(ids: Vec<Uuid>) -> SelectStatement {
     Query::select()
         .column(Products::Id)

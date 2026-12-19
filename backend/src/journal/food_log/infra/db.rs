@@ -3,8 +3,8 @@ use crate::shared::amount::Amount;
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use sea_query::{
-    CaseStatement, Condition, DeleteStatement, Expr, ExprTrait, Iden, JoinType, Order, Query,
-    SelectStatement, UpdateStatement,
+    Alias, CaseStatement, Condition, DeleteStatement, Expr, ExprTrait, Func, Iden, JoinType, Order,
+    OverStatement, Query, SelectStatement, UpdateStatement, WindowStatement,
 };
 use sea_query_sqlx::SqlxBinder;
 use std::ops::Bound;
@@ -50,6 +50,12 @@ enum Nutrients {
     Table,
     Id,
     Code,
+}
+
+#[derive(Iden)]
+enum Meals {
+    Table,
+    Id,
 }
 
 fn food_log_columns() -> [FoodLogs; 16] {
@@ -310,6 +316,87 @@ async fn rows_to_food_logs(
     Ok(results)
 }
 
+fn food_log_list_meal_recency_by_user_statement(user_id: Uuid) -> SelectStatement {
+    Query::select()
+        .column((FoodLogs::Table, FoodLogs::ItemMealId))
+        .expr_as(
+            Func::max(Expr::col((FoodLogs::Table, FoodLogs::LogDate))),
+            Alias::new("last_log_date"),
+        )
+        .expr_as(
+            Func::max(Expr::col((FoodLogs::Table, FoodLogs::CreatedAt))),
+            Alias::new("last_logged_at"),
+        )
+        .from(FoodLogs::Table)
+        .join(
+            JoinType::InnerJoin,
+            Meals::Table,
+            Expr::col((Meals::Table, Meals::Id)).equals((FoodLogs::Table, FoodLogs::ItemMealId)),
+        )
+        .and_where(Expr::col((FoodLogs::Table, FoodLogs::UserId)).eq(user_id))
+        .and_where(Expr::col((FoodLogs::Table, FoodLogs::ItemMealId)).is_not_null())
+        .group_by_col((FoodLogs::Table, FoodLogs::ItemMealId))
+        .to_owned()
+}
+
+fn food_log_list_latest_by_user_and_items_statement(
+    user_id: Uuid,
+    items: &[FoodLogItemRef],
+) -> SelectStatement {
+    let product_ids: Vec<Uuid> = items
+        .iter()
+        .filter_map(|item| match item {
+            FoodLogItemRef::Product(id) => Some(id.0),
+            FoodLogItemRef::Meal(_) => None,
+        })
+        .collect();
+    let meal_ids: Vec<Uuid> = items
+        .iter()
+        .filter_map(|item| match item {
+            FoodLogItemRef::Product(_) => None,
+            FoodLogItemRef::Meal(id) => Some(id.0),
+        })
+        .collect();
+
+    let mut item_condition = Condition::any();
+    if !product_ids.is_empty() {
+        item_condition = item_condition.add(Expr::col(FoodLogs::ItemProductId).is_in(product_ids));
+    }
+    if !meal_ids.is_empty() {
+        item_condition = item_condition.add(Expr::col(FoodLogs::ItemMealId).is_in(meal_ids));
+    }
+
+    // Rank each item's logs in SQL so only its latest row leaves the database:
+    // the old fetch-everything-then-dedupe-in-Rust approach transferred every
+    // historical log for every item on the page.
+    let mut window = WindowStatement::partition_by(FoodLogs::ItemProductId);
+    window.add_partition_by(Expr::col(FoodLogs::ItemMealId));
+    window.order_by(FoodLogs::LogDate, Order::Desc);
+    window.order_by(FoodLogs::CreatedAt, Order::Desc);
+    window.order_by(FoodLogs::Id, Order::Desc);
+
+    let ranked = Query::select()
+        .columns(food_log_columns())
+        .expr_window_as(
+            Func::cust(Alias::new("ROW_NUMBER")),
+            window,
+            Alias::new("row_number"),
+        )
+        .from(FoodLogs::Table)
+        .and_where(Expr::col(FoodLogs::UserId).eq(user_id))
+        .cond_where(item_condition)
+        .to_owned();
+
+    Query::select()
+        .columns(food_log_columns())
+        .from_subquery(ranked, Alias::new("ranked"))
+        .and_where(Expr::col(Alias::new("row_number")).eq(1))
+        .order_by(FoodLogs::LogDate, Order::Desc)
+        .order_by(FoodLogs::CreatedAt, Order::Desc)
+        .order_by(FoodLogs::Id, Order::Desc)
+        .to_owned()
+}
+
 fn food_log_list_by_filter_statement(filter: FoodLogListFilter) -> SelectStatement {
     let FoodLogListFilter {
         user_id,
@@ -391,6 +478,19 @@ async fn fetch_food_log_filter_rows(
     filter: FoodLogListFilter,
 ) -> Result<Vec<FoodLogRow>, JournalError> {
     let statement = food_log_list_by_filter_statement(filter);
+    let (sql, values) = statement.build_sqlx(QB);
+    let rows = sqlx::query_as_with::<_, FoodLogRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(rows)
+}
+
+async fn fetch_food_log_item_rows(
+    tx: &mut DbTransaction<'_>,
+    user_id: Uuid,
+    items: &[FoodLogItemRef],
+) -> Result<Vec<FoodLogRow>, JournalError> {
+    let statement = food_log_list_latest_by_user_and_items_statement(user_id, items);
     let (sql, values) = statement.build_sqlx(QB);
     let rows = sqlx::query_as_with::<_, FoodLogRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
         .fetch_all(&mut **tx)
@@ -557,6 +657,60 @@ impl FoodLogRepo for SqliteFoodLogRepo {
         Ok(result)
     }
 
+    async fn list_meal_recency_by_user(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<MealLogRecency>, JournalError> {
+        let statement = food_log_list_meal_recency_by_user_statement(user_id);
+        let (sql, values) = statement.build_sqlx(QB);
+        let rows = sqlx::query_as_with::<_, MealLogRecencyRow, _>(
+            sqlx::AssertSqlSafe(sql.as_str()),
+            values,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| MealLogRecency {
+                meal_id: MealId(row.item_meal_id),
+                last_log_date: row.last_log_date,
+                last_logged_at: row.last_logged_at.into(),
+            })
+            .collect())
+    }
+
+    async fn list_latest_by_user_and_items(
+        &self,
+        user_id: Uuid,
+        items: &[FoodLogItemRef],
+    ) -> Result<Vec<FoodLog>, JournalError> {
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut tx = crate::db::begin_read_snapshot(&self.pool).await?;
+        // Each statement already returns at most one row per item, so batching
+        // only has to drop rows fetched twice for a duplicated item reference.
+        let rows = if items.len() <= FOOD_LOG_LOAD_BATCH_SIZE {
+            fetch_food_log_item_rows(&mut tx, user_id, items).await?
+        } else {
+            let mut seen_ids = std::collections::HashSet::new();
+            let mut rows = Vec::new();
+            for batch in items.chunks(FOOD_LOG_LOAD_BATCH_SIZE) {
+                for row in fetch_food_log_item_rows(&mut tx, user_id, batch).await? {
+                    if seen_ids.insert(row.id) {
+                        rows.push(row);
+                    }
+                }
+            }
+            rows
+        };
+        let logs = rows_to_food_logs(&mut tx, rows).await?;
+        tx.commit().await?;
+        Ok(logs)
+    }
+
     async fn update(&self, log: &FoodLog) -> Result<(), JournalError> {
         let mut tx = crate::db::begin_write(&self.pool).await?;
 
@@ -617,6 +771,13 @@ struct NutrientSnapshotRow {
     amount: Amount,
     unit: String,
     code: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct MealLogRecencyRow {
+    item_meal_id: Uuid,
+    last_log_date: NaiveDate,
+    last_logged_at: DbTimestamp,
 }
 
 #[derive(sqlx::FromRow)]
@@ -748,7 +909,7 @@ async fn insert_food_log_nutrients(
 
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, TimeZone, Utc};
+    use chrono::{DateTime, Duration, TimeZone, Utc};
 
     use super::*;
     use crate::journal::error::JournalError;
@@ -1392,6 +1553,471 @@ mod tests {
         assert!(
             matches!(err, JournalError::Database(_)),
             "expected Database error, got {err:?}"
+        );
+    }
+
+    fn item_log(
+        id: Uuid,
+        user_id: Uuid,
+        log_date: NaiveDate,
+        created_at: DateTime<Utc>,
+        item: FoodLogItemSnapshot,
+        snapshots: Vec<FoodLogNutrientSnapshot>,
+    ) -> FoodLog {
+        FoodLog::restore(
+            FoodLogId(id),
+            user_id,
+            log_date,
+            Some(MealSlot::Breakfast),
+            Some("UTC".to_owned()),
+            item,
+            Amount::from(100),
+            UnitCode("g".to_owned()),
+            snapshots,
+            None,
+            None,
+            None,
+            created_at,
+            created_at,
+        )
+    }
+
+    fn product_item_log(
+        id: Uuid,
+        user_id: Uuid,
+        log_date: NaiveDate,
+        created_at: DateTime<Utc>,
+        product_id: Uuid,
+    ) -> FoodLog {
+        item_log(
+            id,
+            user_id,
+            log_date,
+            created_at,
+            FoodLogItemSnapshot::Product {
+                id: ProductId(product_id),
+                name: "Logged Product".to_owned(),
+                brand: None,
+            },
+            Vec::new(),
+        )
+    }
+
+    fn meal_item_log(
+        id: Uuid,
+        user_id: Uuid,
+        log_date: NaiveDate,
+        created_at: DateTime<Utc>,
+        meal_id: Uuid,
+    ) -> FoodLog {
+        item_log(
+            id,
+            user_id,
+            log_date,
+            created_at,
+            FoodLogItemSnapshot::Meal {
+                id: MealId(meal_id),
+                name: "Logged Meal".to_owned(),
+            },
+            Vec::new(),
+        )
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_meal_recency_by_user_is_empty_without_logs(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-recency-empty").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+
+        assert!(
+            repository
+                .list_meal_recency_by_user(user_id)
+                .await
+                .unwrap()
+                .is_empty(),
+            "a user with no meal logs has no meal recency"
+        );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_meal_recency_by_user_returns_the_max_log_date(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-recency-dates").await;
+        let meal_id = seed_meal_row(&pool, user_id, "Recency Meal").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let created_at = timestamp(date(2026, 12, 5), 8);
+        repository
+            .create_many(&[
+                meal_item_log(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 1),
+                    created_at,
+                    meal_id,
+                ),
+                meal_item_log(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 10),
+                    created_at,
+                    meal_id,
+                ),
+            ])
+            .await
+            .unwrap();
+
+        let recency = repository.list_meal_recency_by_user(user_id).await.unwrap();
+        assert_eq!(recency.len(), 1);
+        assert_eq!(recency[0].meal_id, MealId(meal_id));
+        assert_eq!(recency[0].last_log_date, date(2026, 12, 10));
+        assert_eq!(recency[0].last_logged_at, created_at);
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_meal_recency_by_user_computes_backdated_maxima_independently(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-recency-backdated").await;
+        let meal_id = seed_meal_row(&pool, user_id, "Backdated Meal").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let earlier_created = timestamp(date(2026, 12, 1), 8);
+        let later_created = timestamp(date(2026, 12, 10), 8);
+
+        // Log A carries the newer log_date but the older creation time; log B is
+        // backdated to an earlier day yet created later.
+        repository
+            .create_many(&[
+                meal_item_log(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 10),
+                    earlier_created,
+                    meal_id,
+                ),
+                meal_item_log(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 1),
+                    later_created,
+                    meal_id,
+                ),
+            ])
+            .await
+            .unwrap();
+
+        let recency = repository.list_meal_recency_by_user(user_id).await.unwrap();
+        assert_eq!(recency.len(), 1);
+        assert_eq!(
+            recency[0].last_log_date,
+            date(2026, 12, 10),
+            "MAX(log_date) must come from log A"
+        );
+        assert_eq!(
+            recency[0].last_logged_at, later_created,
+            "MAX(created_at) must come from log B"
+        );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_meal_recency_by_user_excludes_other_users_and_products(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-recency-owner").await;
+        let other_user_id = seed_identity_and_profile(&pool, "food-log-recency-other").await;
+        let meal_id = seed_meal_row(&pool, user_id, "Own Meal").await;
+        let other_meal_id = seed_meal_row(&pool, other_user_id, "Other Meal").await;
+        let product_id = seed_product_row(&pool, user_id, "Product").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let created_at = timestamp(date(2026, 12, 5), 8);
+        let owned_log = Uuid::new_v4();
+
+        repository
+            .create_many(&[
+                meal_item_log(owned_log, user_id, date(2026, 12, 2), created_at, meal_id),
+                meal_item_log(
+                    Uuid::new_v4(),
+                    other_user_id,
+                    date(2026, 12, 9),
+                    created_at,
+                    other_meal_id,
+                ),
+                product_item_log(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 9),
+                    created_at,
+                    product_id,
+                ),
+            ])
+            .await
+            .unwrap();
+
+        let recency = repository.list_meal_recency_by_user(user_id).await.unwrap();
+        assert_eq!(
+            recency.len(),
+            1,
+            "only this user's meal logs count as recency"
+        );
+        assert_eq!(recency[0].meal_id, MealId(meal_id));
+        assert_eq!(recency[0].last_log_date, date(2026, 12, 2));
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_meal_recency_by_user_omits_deleted_meals(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-recency-deleted").await;
+        let deleted_meal_id = seed_meal_row(&pool, user_id, "Deleted Meal").await;
+        let kept_meal_id = seed_meal_row(&pool, user_id, "Kept Meal").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let created_at = timestamp(date(2026, 12, 5), 8);
+        repository
+            .create_many(&[
+                meal_item_log(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 2),
+                    created_at,
+                    deleted_meal_id,
+                ),
+                meal_item_log(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 3),
+                    created_at,
+                    kept_meal_id,
+                ),
+            ])
+            .await
+            .unwrap();
+
+        sqlx::query("DELETE FROM meals WHERE id = $1")
+            .bind(deleted_meal_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let recency = repository.list_meal_recency_by_user(user_id).await.unwrap();
+        assert_eq!(
+            recency.iter().map(|r| r.meal_id).collect::<Vec<_>>(),
+            vec![MealId(kept_meal_id)],
+            "logs of a hard-deleted meal must not surface recency"
+        );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_latest_by_user_and_items_returns_latest_log_per_item(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-latest-items").await;
+        let product_id = seed_product_row(&pool, user_id, "Latest Product").await;
+        let meal_id = seed_meal_row(&pool, user_id, "Latest Meal").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+
+        let latest_product_log = Uuid::new_v4();
+        let latest_meal_log = Uuid::new_v4();
+        let meal_log = item_log(
+            latest_meal_log,
+            user_id,
+            date(2026, 12, 7),
+            timestamp(date(2026, 12, 7), 9),
+            FoodLogItemSnapshot::Meal {
+                id: MealId(meal_id),
+                name: "Logged Meal".to_owned(),
+            },
+            energy_snapshot(),
+        );
+        repository
+            .create_many(&[
+                product_item_log(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 1),
+                    timestamp(date(2026, 12, 1), 8),
+                    product_id,
+                ),
+                product_item_log(
+                    latest_product_log,
+                    user_id,
+                    date(2026, 12, 5),
+                    timestamp(date(2026, 12, 5), 8),
+                    product_id,
+                ),
+                meal_item_log(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 2),
+                    timestamp(date(2026, 12, 2), 8),
+                    meal_id,
+                ),
+                meal_log,
+            ])
+            .await
+            .unwrap();
+
+        let latest = repository
+            .list_latest_by_user_and_items(
+                user_id,
+                &[
+                    FoodLogItemRef::Product(ProductId(product_id)),
+                    FoodLogItemRef::Meal(MealId(meal_id)),
+                ],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            ids(&latest),
+            expected_ids(&[latest_product_log, latest_meal_log]),
+            "each requested item must resolve to its single latest log"
+        );
+        let found_meal = latest
+            .iter()
+            .find(|log| log.id() == FoodLogId(latest_meal_log))
+            .unwrap();
+        assert_eq!(found_meal.nutrient_snapshots().len(), 1);
+        assert_eq!(
+            found_meal.nutrient_snapshots()[0].nutrient_code.0,
+            "ENERGY_KCAL"
+        );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_latest_by_user_and_items_breaks_date_ties_with_created_at(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-latest-ties").await;
+        let product_id = seed_product_row(&pool, user_id, "Tied Product").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let log_date = date(2026, 12, 5);
+        let earlier = Uuid::new_v4();
+        let later = Uuid::new_v4();
+
+        repository
+            .create_many(&[
+                product_item_log(later, user_id, log_date, timestamp(log_date, 9), product_id),
+                product_item_log(
+                    earlier,
+                    user_id,
+                    log_date,
+                    timestamp(log_date, 8),
+                    product_id,
+                ),
+            ])
+            .await
+            .unwrap();
+
+        let latest = repository
+            .list_latest_by_user_and_items(
+                user_id,
+                &[FoodLogItemRef::Product(ProductId(product_id))],
+            )
+            .await
+            .unwrap();
+        assert_eq!(ids(&latest), expected_ids(&[later]));
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_latest_by_user_and_items_orders_timestamps_by_microsecond(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-latest-micros").await;
+        let product_id = seed_product_row(&pool, user_id, "Microsecond Product").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let log_date = date(2026, 12, 5);
+        let earlier = Uuid::new_v4();
+        let later = Uuid::new_v4();
+        let earlier_at = timestamp(log_date, 8);
+        let later_at = earlier_at + Duration::microseconds(1);
+
+        repository
+            .create_many(&[
+                product_item_log(later, user_id, log_date, later_at, product_id),
+                product_item_log(earlier, user_id, log_date, earlier_at, product_id),
+            ])
+            .await
+            .unwrap();
+
+        let latest = repository
+            .list_latest_by_user_and_items(
+                user_id,
+                &[FoodLogItemRef::Product(ProductId(product_id))],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            ids(&latest),
+            expected_ids(&[later]),
+            "created_at must be compared at its full microsecond precision"
+        );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_latest_by_user_and_items_omits_never_logged_items(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-latest-absent").await;
+        let logged_product = seed_product_row(&pool, user_id, "Logged").await;
+        let unlogged_product = seed_product_row(&pool, user_id, "Unlogged").await;
+        let unlogged_meal = seed_meal_row(&pool, user_id, "Unlogged Meal").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let log_id = Uuid::new_v4();
+        repository
+            .create(&product_item_log(
+                log_id,
+                user_id,
+                date(2026, 12, 5),
+                timestamp(date(2026, 12, 5), 8),
+                logged_product,
+            ))
+            .await
+            .unwrap();
+
+        let latest = repository
+            .list_latest_by_user_and_items(
+                user_id,
+                &[
+                    FoodLogItemRef::Product(ProductId(logged_product)),
+                    FoodLogItemRef::Product(ProductId(unlogged_product)),
+                    FoodLogItemRef::Meal(MealId(unlogged_meal)),
+                ],
+            )
+            .await
+            .unwrap();
+        assert_eq!(ids(&latest), expected_ids(&[log_id]));
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_latest_by_user_and_items_excludes_other_users(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-latest-owner").await;
+        let other_user_id = seed_identity_and_profile(&pool, "food-log-latest-other").await;
+        let product_id = seed_product_row(&pool, user_id, "Shared Product").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let owned_log = Uuid::new_v4();
+        repository
+            .create_many(&[
+                product_item_log(
+                    owned_log,
+                    user_id,
+                    date(2026, 12, 1),
+                    timestamp(date(2026, 12, 1), 8),
+                    product_id,
+                ),
+                product_item_log(
+                    Uuid::new_v4(),
+                    other_user_id,
+                    date(2026, 12, 9),
+                    timestamp(date(2026, 12, 9), 8),
+                    product_id,
+                ),
+            ])
+            .await
+            .unwrap();
+
+        let latest = repository
+            .list_latest_by_user_and_items(
+                user_id,
+                &[FoodLogItemRef::Product(ProductId(product_id))],
+            )
+            .await
+            .unwrap();
+        assert_eq!(ids(&latest), expected_ids(&[owned_log]));
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_latest_by_user_and_items_returns_empty_for_empty_input(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-latest-empty").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+
+        assert!(
+            repository
+                .list_latest_by_user_and_items(user_id, &[])
+                .await
+                .unwrap()
+                .is_empty()
         );
     }
 }

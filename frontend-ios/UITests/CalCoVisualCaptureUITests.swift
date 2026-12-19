@@ -339,20 +339,16 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         let rootSearch = app.searchFields.firstMatch
         try require(rootSearch.waitForExistence(timeout: 20) && rootSearch.isHittable, "Missing native search")
         rootSearch.tap()
-        let barcode = app.segmentedControls["scopeBar"].buttons["Barcode"]
-        try require(barcode.waitForExistence(timeout: 8), "Missing native search scopes")
-        try require(barcode.isHittable, "Barcode scope not hittable")
-        barcode.tap()
-        try await snap("11-search-barcode-scope", "search.barcode.idle")
-        if app.keyboards.firstMatch.exists {
-            let closeSearch = app.navigationBars.buttons.matching(
-                NSPredicate(format: "label ==[c] %@ OR label ==[c] %@", "Close", "Cancel"),
-            ).allElementsBoundByIndex.first { $0.exists && $0.isHittable }
-            try XCTUnwrap(closeSearch, "Missing native search dismissal").tap()
-            try require(CalCoE2E.waitUntil(timeout: 8) {
-                !self.app.keyboards.firstMatch.exists
-            }, "Native search keyboard did not dismiss")
+        try tap("search.scanBarcode")
+        _ = try reveal("search.barcode.idle")
+        try await snap("11-search-scanner-sheet", "search.barcode.idle")
+        if app.buttons["search.barcode.cancelButton"].exists {
+            try tap("search.barcode.cancelButton")
         }
+        try tap("search.scanner.cancel")
+        try require(CalCoE2E.waitUntil(timeout: 8) {
+            !self.app.descendants(matching: .any)["search.barcode.field"].exists
+        }, "Scanner sheet did not dismiss")
         try tab("Diary")
         try tap("diary.log.hist-log-001", up: false)
         try await snap("12-log-editor", "diary.editor.save")

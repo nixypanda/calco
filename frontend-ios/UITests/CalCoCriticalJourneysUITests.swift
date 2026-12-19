@@ -4440,8 +4440,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     func testNativeDiaryMealsMutationRefreshesHistoricalOwnerExactlyOnce() throws {
         let baseline = try prepareHistoricalFanout()
         try openHistoricalFanoutSearch()
-        try tapFanoutButton("search.openMeals")
-        try tapFanoutButton("meals.list.row.qa-meal-1")
+        let field = try focusSearchField()
+        field.typeText("Native QA Meal")
+        try submitNativeSearch()
+        let mealRow = app.buttons["search.result.meal.qa-meal-1"]
+        XCTAssertTrue(mealRow.waitForExistence(timeout: Timeout.long),
+                      "The Native QA Meal result is missing.\n\(app.debugDescription)")
+        mealRow.tap()
         try tapFanoutButton("meals.detail.openLog")
         let sheet = app.descendants(matching: .any)["meals.log.sheet"]
         XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long),
@@ -5582,10 +5587,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         assertDiarySearchDismissed()
 
         try openAddFood()
-        try selectSearchScope("Barcode")
+        try openScanner()
         assertBarcodePairEqualWidth()
         captureVisual("add-food-barcode-pair")
-        try submitBarcode("0123456789012", viaKeyboardLookup: true, captureKeyboardVisual: true)
+        try submitBarcode("0123456789012", captureKeyboardVisual: true)
         let sheet = app.descendants(matching: .any)["foodLog.sheet"]
         XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long))
         let note = app.descendants(matching: .any)["foodLog.lookupNote"]
@@ -5594,14 +5599,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try tapFanoutButton("foodLog.cancel")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists })
         XCTAssertTrue(context.exists)
-        XCTAssertEqual(searchField().value as? String, "0123456789012")
+        XCTAssertFalse(barcodeField().exists,
+                       "Cancelling the log sheet must not re-present the scanner.")
+        XCTAssertNotEqual(searchField().value as? String, "0123456789012",
+                          "The scanner must not write the barcode into the search field.")
         XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts)
 
-        try selectSearchScope("Barcode")
-        try submitBarcode(
-            "0123456789012",
-            viaKeyboardLookup: ProcessInfo.processInfo.environment["CALCO_BARCODE_PAIR_STACKED"] == "1",
-        )
+        try openScanner()
+        try submitBarcode("0123456789012")
         XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long))
         try revealFanoutControl("foodLog.submit", marker: "foodDetail.amount.field").tap()
         assertDiarySearchDismissed()
@@ -6996,58 +7001,66 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "Reviewing and canceling the catalog portion sheet created another row.")
     }
 
+    private func barcodeField() -> XCUIElement {
+        app.descendants(matching: .any)["search.barcode.field"]
+    }
+
+    private func openScanner() throws {
+        let field = barcodeField()
+        if field.exists, field.isHittable {
+            return
+        }
+        let scan = app.buttons["search.scanBarcode"]
+        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            scan.exists && scan.isHittable
+        }) else {
+            throw HarnessError(description: "The scan barcode button is not reachable.\n\(app.debugDescription)")
+        }
+        scan.tap()
+        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            field.exists && field.isHittable
+        }) else {
+            throw HarnessError(description: "The scanner barcode field is not reachable.\n\(app.debugDescription)")
+        }
+    }
+
     private func submitBarcode(
         _ code: String,
-        viaKeyboardLookup: Bool = false,
         captureKeyboardVisual: Bool = false,
     ) throws {
-        var field = try focusSearchField()
-        if let prior = field.value as? String, !prior.isEmpty,
-           prior.allSatisfy({ $0.isASCII && $0.isNumber })
+        try openScanner()
+        let field = barcodeField()
+        field.tap()
+        // An empty field reports its placeholder as `value`, so treat that as empty.
+        if let prior = field.value as? String,
+           !prior.isEmpty,
+           prior != field.placeholderValue
         {
             let clear = field.buttons["Clear text"]
             if clear.exists, clear.isHittable {
                 clear.tap()
                 guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
-                    let current = self.searchField()
+                    let current = self.barcodeField()
                     return current.exists && current.isHittable && current.value as? String != prior
                 }) else {
-                    throw HarnessError(description: "The native search field did not clear the previous barcode.")
+                    throw HarnessError(description: "The scanner field did not clear the previous barcode.")
                 }
-                // On iPad, clearing the field can also end the search presentation.
-                field = try focusSearchField()
             } else {
                 field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: prior.count))
             }
         }
         field.typeText(code)
-        XCTAssertEqual(searchField().value as? String, code, "The native field changed the barcode.")
-        if field.identifier == "search.inline.field" {
-            if viaKeyboardLookup {
-                let keyboardLookup = app.buttons["search.barcode.keyboardLookup"]
-                XCTAssertTrue(keyboardLookup.waitForExistence(timeout: Timeout.normal),
-                              "Inline barcode keyboard Look up is missing.")
-                XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
-                    keyboardLookup.isHittable && keyboardLookup.isEnabled
-                }), "Inline barcode keyboard Look up is not actionable.")
-                if captureKeyboardVisual {
-                    captureVisual("add-food-barcode-keyboard")
-                }
-                keyboardLookup.tap()
-            } else {
-                let lookup = app.buttons["search.barcode.lookupButton"]
-                guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
-                    lookup.exists && lookup.isHittable && lookup.isEnabled
-                }) else {
-                    throw HarnessError(
-                        description: "Inline barcode Look up button is not actionable.\n\(app.debugDescription)",
-                    )
-                }
-                lookup.tap()
-            }
-        } else {
-            try submitNativeSearch()
+        XCTAssertEqual(field.value as? String, code, "The scanner field changed the barcode.")
+        let keyboardLookup = app.buttons["search.barcode.keyboardLookup"]
+        XCTAssertTrue(keyboardLookup.waitForExistence(timeout: Timeout.normal),
+                      "Barcode keyboard Look up is missing.")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            keyboardLookup.isHittable && keyboardLookup.isEnabled
+        }), "Barcode keyboard Look up is not actionable.")
+        if captureKeyboardVisual {
+            captureVisual("add-food-barcode-keyboard")
         }
+        keyboardLookup.tap()
     }
 
     private func assertBarcodePairEqualWidth() {
@@ -7082,9 +7095,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             XCTAssertEqual(current.foodCreates, baseline.foodCreates)
         }
         XCTAssertTrue(tapTab("Search"))
-        try selectSearchScope("Barcode")
+        try openScanner()
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {
-            self.searchField().placeholderValue == "Enter barcode" || self.searchField().label == "Enter barcode"
+            self.barcodeField().placeholderValue == "Enter barcode"
         })
         assertBarcodePairEqualWidth()
         XCTAssertEqual(app.buttons["search.barcode.lookupButton"].label, "Look up",
@@ -7100,7 +7113,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: Timeout.normal))
         XCTAssertEqual(note.label, "Imported from Open Food Facts")
         XCTAssertTrue(app.navigationBars["Log food"].exists)
-        let sheetName = app.descendants(matching: .any)["foodDetail.name"].firstMatch
+        // The section's identifier replaces the child's, so the first header text is the food name.
+        let sheetName = app.staticTexts["foodDetail.header"].firstMatch
         XCTAssertTrue(sheetName.waitForExistence(timeout: Timeout.normal)
             && sheetName.label.localizedCaseInsensitiveContains("Native QA Apple"),
             "The log sheet must show the full food name once, wrapping in its header.")
@@ -7128,10 +7142,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try assertNoWrites()
         try tapFanoutButton("foodLog.cancel")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists })
-        XCTAssertEqual(searchField().value as? String, "0123456789012")
+        XCTAssertFalse(barcodeField().exists,
+                       "Cancelling the log sheet must not re-present the scanner.")
+        XCTAssertNotEqual(searchField().value as? String, "0123456789012",
+                          "The scanner must not write the barcode into the search field.")
         try assertNoWrites()
 
-        try selectSearchScope("Barcode")
+        try openScanner()
         try submitBarcode("0012345")
         let noFood = app.staticTexts["search.barcode.notFound"]
         XCTAssertTrue(noFood.waitForExistence(timeout: Timeout.long))
@@ -7139,10 +7156,6 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let assistant = app.buttons["search.barcode.createWithAI"]
         let manual = app.buttons["search.barcode.enterManually"]
         XCTAssertTrue(assistant.exists && manual.exists)
-        XCTAssertFalse(
-            app.descendants(matching: .any)["search.adHoc"].exists,
-            "Barcode scope must not show the text-scope ad-hoc section.",
-        )
         XCTAssertEqual(assistant.label, "Create with AI")
         XCTAssertEqual(manual.label, "Enter manually")
         captureVisual("search-barcode-not-found")
@@ -7192,11 +7205,88 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
                        "library.adHoc.review.confirm must drop the noun.")
         try tapFanoutButton("library.adHoc.review.confirm")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !adHoc.exists })
-        XCTAssertEqual(searchField().value as? String, "0012345")
-        XCTAssertTrue(noFood.exists && assistant.exists && manual.exists)
+        XCTAssertFalse(barcodeField().exists,
+                       "The scanner must stay dismissed after logging the ad-hoc food.")
         XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts + 1)
         XCTAssertEqual(try mockCounts().logCount, baseline.logCount + 1)
         XCTAssertEqual(try mockCounts().foodCreates, baseline.foodCreates)
+    }
+
+    func testSearchMealResultOpensMealAndLogs() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        let baseline = try mockCounts()
+        XCTAssertTrue(tapTab("Search"))
+        let field = try focusSearchField()
+        field.typeText("Native QA Meal")
+        let mealRow = app.buttons["search.result.meal.qa-meal-1"]
+        XCTAssertTrue(mealRow.waitForExistence(timeout: Timeout.long),
+                      "The Native QA Meal result is missing.\n\(app.debugDescription)")
+        mealRow.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["meals.detail"]
+            .waitForExistence(timeout: Timeout.long), "The meal detail did not open.")
+        try tapFanoutButton("meals.detail.openLog")
+        let sheet = app.descendants(matching: .any)["meals.log.sheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long),
+                      "Meals log sheet did not open.\n\(app.debugDescription)")
+        XCTAssertEqual(app.textFields["foodDetail.amount.field"].value as? String, "100")
+        let unit = app.buttons["foodDetail.unit.picker"]
+        XCTAssertTrue((unit.label + " " + (unit.value as? String ?? "")).contains("Gram"))
+        try tapFanoutButton("meals.detail.log")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists },
+                      "The meal log task did not dismiss after submission.")
+        let logged = try fixtureState()
+        XCTAssertEqual(logged.logPostAttempts, baseline.logAttempts + 1)
+        XCTAssertEqual(logged.logCount, baseline.logCount + 1)
+        XCTAssertEqual(logged.logs.last?.amount, "100")
+        XCTAssertEqual(logged.logs.last?.unit, "g")
+    }
+
+    func testSearchBarcodeScannerHitShowsFoodLogSheet() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        let baseline = try mockCounts()
+        XCTAssertTrue(tapTab("Search"))
+        try openScanner()
+        try submitBarcode("0123456789012")
+        let sheet = app.descendants(matching: .any)["foodLog.sheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: Timeout.long),
+                      "The barcode hit did not open the portion sheet.")
+        XCTAssertTrue(app.navigationBars["Log food"].exists)
+        // The section's identifier replaces the child's, so the first header text is the food name.
+        let name = app.staticTexts["foodDetail.header"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(name.label.localizedCaseInsensitiveContains("Native QA Apple"),
+                      "The log sheet must show the scanned food name: \(name.label)")
+        XCTAssertEqual(app.textFields["foodDetail.amount.field"].value as? String, "100")
+        let unit = app.buttons["foodDetail.unit.picker"]
+        XCTAssertTrue((unit.label + " " + (unit.value as? String ?? "")).contains("Gram"))
+        XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts)
+        XCTAssertEqual(try mockCounts().logCount, baseline.logCount)
+        try tapFanoutButton("foodLog.cancel")
+        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.long) { !sheet.exists },
+                      "Cancel did not close the portion sheet.")
+    }
+
+    func testSearchBarcodeScannerNotFoundEnterManuallyShowsAdHocSheet() throws {
+        try resetFixture()
+        XCTAssertTrue(try launchSignedIn())
+        let baseline = try mockCounts()
+        XCTAssertTrue(tapTab("Search"))
+        try openScanner()
+        try submitBarcode("0012345")
+        let noFood = app.staticTexts["search.barcode.notFound"]
+        XCTAssertTrue(noFood.waitForExistence(timeout: Timeout.long))
+        XCTAssertEqual(noFood.label, "No food found for that barcode.")
+        XCTAssertTrue(app.buttons["search.barcode.enterManually"].exists)
+        try dismissSearchKeyboardIfNeeded(contentMarker: "search.barcode.notFound")
+        try revealFanoutControl("search.barcode.enterManually", marker: "search.barcode.notFound").tap()
+        let adHoc = app.descendants(matching: .any)["library.adHoc"]
+        XCTAssertTrue(adHoc.waitForExistence(timeout: Timeout.long))
+        XCTAssertTrue(app.navigationBars["Ad-Hoc Food"].exists)
+        XCTAssertTrue(app.textFields["Food name"].waitForExistence(timeout: Timeout.long))
+        XCTAssertFalse(barcodeField().exists, "The scanner must dismiss before the ad-hoc sheet.")
+        XCTAssertEqual(try mockCounts().logAttempts, baseline.logAttempts)
     }
 
     func testSearchAdHocEnterManuallyWithSaveToFoodsCreatesFoodAndLogsProduct() throws {
@@ -7217,7 +7307,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             app.staticTexts["Log a one-off food, or save it to My Foods while logging."].exists,
         )
 
-        for scope in ["History", "Custom", "All"] {
+        for scope in ["History", "My Foods", "All", "My Meals"] {
             try selectSearchScope(scope)
             XCTAssertTrue(
                 app.buttons["search.adHoc.createWithAI"].exists,
@@ -8297,8 +8387,13 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     func testMealsSheetDirtyDiscardLeavesCloseEnabled() throws {
         _ = try prepareHistoricalFanout()
         try openHistoricalFanoutSearch()
-        try tapFanoutButton("search.openMeals")
-        try tapFanoutButton("meals.list.row.qa-meal-1")
+        let field = try focusSearchField()
+        field.typeText("Native QA Meal")
+        try submitNativeSearch()
+        let mealRow = app.buttons["search.result.meal.qa-meal-1"]
+        XCTAssertTrue(mealRow.waitForExistence(timeout: Timeout.long),
+                      "The Native QA Meal result is missing.\n\(app.debugDescription)")
+        mealRow.tap()
         try tapFanoutButton("meals.detail.edit")
 
         let name = app.textFields["meals.editor.name"]

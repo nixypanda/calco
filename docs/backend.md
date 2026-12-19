@@ -347,6 +347,7 @@ Read routes use `ReadUser`:
   `GET /logs`.
 - Nutrition details: `GET /nutrition/details`.
 - Meals: `GET /meals`, `GET /meals/{id}`, `GET /meals/{id}/nutrients`.
+- Item search: `GET /log-items/search`.
 - Goals: `GET /goal`.
 - Diary preferences: `GET /diary-preferences`.
 
@@ -628,6 +629,19 @@ GET    /meals/{id}/nutrients?amount=&unit=
 
 Meal requests are aggregate-shaped. There are no standalone meal-component
 mutation routes. Meal reads use `ReadUser`; meal mutations use `WriteUser`.
+
+### Item Search
+
+```text
+GET /log-items/search?q=&scope=all&limit=25&offset=0
+```
+
+Combined food and meal search for the Search page. `scope` is `all`, `history`,
+`my_foods` or `my_meals` (default `all`); `q` accepts the same text and
+`category:` / `-category:` tokens as food search. `limit` is clamped to 1..=50
+(default 25) and `offset` must be non-negative. Results stop at offset 200 and
+`next_offset` is returned while more rows remain. History scope adds `last_used`
+to each row. The route uses `ReadUser`.
 
 ### Goals
 

@@ -1836,6 +1836,287 @@ class MockContractTests(unittest.TestCase):
         self.assertEqual(str(updated_energy), "160")
 
 
+    @staticmethod
+    def qa_apple_search_dto() -> dict:
+        return {
+            "id": "qa-apple",
+            "source": "local",
+            "source_id": "qa-apple",
+            "barcode": mock.QA_APPLE_BARCODE,
+            "name": "Native QA Apple",
+            "brand": "Native QA",
+            "categories": ["Fruit"],
+            "nutrition_summary": {
+                "per_100g": {
+                    "energy_kcal": "100",
+                    "protein_g": "1",
+                    "carbs_g": "20",
+                    "fat_g": "0.5",
+                    "fiber_g": "2",
+                }
+            },
+            "created_at": "2026-11-01T10:00:00Z",
+            "updated_at": "2026-11-01T10:00:00Z",
+        }
+
+    @staticmethod
+    def qa_meal_search_dto() -> dict:
+        return {
+            "id": "qa-meal-1",
+            "name": "Native QA Meal",
+            "component_count": 1,
+            "total_quantity": {"amount": "1", "unit": "serving"},
+            "nutrition_summary": {
+                "energy_kcal": "200",
+                "protein_g": "2",
+                "carbs_g": "40",
+                "fat_g": "1",
+            },
+        }
+
+    def test_log_items_search_empty_query_all_and_history_return_empty_page(self) -> None:
+        for path in (
+            "/api/log-items/search?q=&scope=all",
+            "/api/log-items/search?scope=all",
+            "/api/log-items/search?q=&scope=history",
+        ):
+            status, payload, _ = self.request("GET", path)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(payload, {"items": [], "next_offset": None}, path)
+
+    def test_log_items_search_all_matches_products_and_meals_case_insensitively(self) -> None:
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=APPLE&scope=all")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            payload,
+            {
+                "items": [
+                    {
+                        "type": "product",
+                        "product": self.qa_apple_search_dto(),
+                        "last_used": None,
+                    }
+                ],
+                "next_offset": None,
+            },
+        )
+
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=MeAl&scope=all")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            payload,
+            {
+                "items": [
+                    {
+                        "type": "meal",
+                        "meal": self.qa_meal_search_dto(),
+                        "last_used": None,
+                    }
+                ],
+                "next_offset": None,
+            },
+        )
+
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=native%20qa&scope=all")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [
+                (item["type"], item.get("meal", item.get("product"))["id"])
+                for item in payload["items"]
+            ],
+            [("meal", "qa-meal-1"), ("product", "qa-apple"), ("product", "qa-pear")],
+        )
+        self.assertIsNone(payload["next_offset"])
+
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=banana&scope=all")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, {"items": [], "next_offset": None})
+
+    def test_log_items_search_more_q_my_foods_and_my_meals_browse_az_and_paging(self) -> None:
+        for path in (
+            "/api/log-items/search?q=&scope=my_meals",
+            "/api/log-items/search?q=meal&scope=my_meals",
+        ):
+            status, payload, _ = self.request("GET", path)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(
+                [item["meal"]["id"] for item in payload["items"]],
+                ["qa-meal-1"],
+                path,
+            )
+            self.assertIsNone(payload["next_offset"], path)
+
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=apple&scope=my_meals")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, {"items": [], "next_offset": None})
+
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=&scope=my_foods")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, {"items": [], "next_offset": None})
+
+        for name in ("Zebra Food", "Alpha Food"):
+            status, _, _ = self.request(
+                "POST",
+                "/api/foods/custom",
+                {
+                    "name": name,
+                    "nutrients": [
+                        {"code": "ENERGY_KCAL", "amount_per_100g": "50"},
+                        {"code": "PROTEIN_G", "amount_per_100g": "2"},
+                        {"code": "CARBS_G", "amount_per_100g": "3"},
+                        {"code": "FAT_G", "amount_per_100g": "1"},
+                    ],
+                },
+            )
+            self.assertEqual(status, 201, name)
+
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=&scope=my_foods")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [item["product"]["name"] for item in payload["items"]],
+            ["Alpha Food", "Zebra Food"],
+        )
+        self.assertTrue(all(item["product"]["source"] == "custom" for item in payload["items"]))
+        self.assertTrue(all(item["last_used"] is None for item in payload["items"]))
+
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=zebra&scope=my_foods")
+        self.assertEqual(status, 200)
+        self.assertEqual([item["product"]["name"] for item in payload["items"]], ["Zebra Food"])
+
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=alpha&scope=all")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [(item["type"], item["product"]["name"]) for item in payload["items"]],
+            [("product", "Alpha Food")],
+        )
+
+        status, payload, _ = self.request(
+            "GET", "/api/log-items/search?q=&scope=my_foods&limit=1&offset=0"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([item["product"]["name"] for item in payload["items"]], ["Alpha Food"])
+        self.assertEqual(payload["next_offset"], 1)
+
+        status, payload, _ = self.request(
+            "GET", "/api/log-items/search?q=&scope=my_foods&limit=1&offset=1"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([item["product"]["name"] for item in payload["items"]], ["Zebra Food"])
+        self.assertIsNone(payload["next_offset"])
+
+        status, payload, _ = self.request(
+            "GET", "/api/log-items/search?q=&scope=my_foods&limit=1&offset=2"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, {"items": [], "next_offset": None})
+
+    def test_log_items_search_history_populates_last_used_for_products_and_logged_meals(self) -> None:
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=apple&scope=history")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            payload,
+            {
+                "items": [
+                    {
+                        "type": "product",
+                        "product": self.qa_apple_search_dto(),
+                        "last_used": {
+                            "log_date": "2026-11-18",
+                            "quantity": {"amount": "100", "unit": "g"},
+                        },
+                    }
+                ],
+                "next_offset": None,
+            },
+        )
+
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=meal&scope=history")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, {"items": [], "next_offset": None})
+
+        status, _, _ = self.request(
+            "POST",
+            "/api/logs",
+            {
+                "log_date": "2026-11-19",
+                "meal_slot": "breakfast",
+                "item": {"type": "meal", "id": "qa-meal-1"},
+                "quantity": {"amount": "100", "unit": "g"},
+            },
+        )
+        self.assertEqual(status, 201)
+
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=meal&scope=history")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [
+                {
+                    "type": item["type"],
+                    "id": item["meal"]["id"],
+                    "last_used": item["last_used"],
+                }
+                for item in payload["items"]
+            ],
+            [
+                {
+                    "type": "meal",
+                    "id": "qa-meal-1",
+                    "last_used": {
+                        "log_date": "2026-11-19",
+                        "quantity": {"amount": "100", "unit": "g"},
+                    },
+                }
+            ],
+        )
+
+        status, payload, _ = self.request("GET", "/api/log-items/search?q=meal&scope=all")
+        self.assertEqual(status, 200)
+        self.assertIsNone(payload["items"][0]["last_used"])
+
+    def test_log_items_search_rejects_bad_scope_limit_offset_and_requires_auth(self) -> None:
+        for path in (
+            "/api/log-items/search?scope=wrong",
+            "/api/log-items/search?limit=abc",
+            "/api/log-items/search?limit=1.5",
+            "/api/log-items/search?offset=-1",
+            "/api/log-items/search?offset=abc",
+        ):
+            status, payload, _ = self.request("GET", path)
+            self.assertEqual(status, 400, path)
+            self.assertEqual(payload["error"]["code"], "validation", path)
+
+        saved = self.cookie
+        self.cookie = ""
+        try:
+            status, payload, _ = self.request("GET", "/api/log-items/search?q=apple")
+        finally:
+            self.cookie = saved
+        self.assertEqual(status, 401)
+        self.assertEqual(payload["error"]["code"], "unauthorized")
+
+    def test_log_items_search_caps_next_offset_at_200(self) -> None:
+        with self.server.state.lock:
+            for index in range(205):
+                self.server.state.custom_foods.append(
+                    {
+                        "id": f"qa-cap-{index:03d}",
+                        "source": "custom",
+                        "source_id": f"qa-cap-{index:03d}",
+                        "barcode": None,
+                        "name": f"Cap Food {index:03d}",
+                        "brand": None,
+                        "categories": [],
+                        "nutrition_summary": {"per_100g": {}},
+                    }
+                )
+        status, payload, _ = self.request(
+            "GET", "/api/log-items/search?q=&scope=my_foods&limit=50&offset=199"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([item["product"]["id"] for item in payload["items"]], ["qa-cap-199"])
+        self.assertIsNone(payload["next_offset"])
+
+
     def test_logs_get_changed_row_only_on_captured_date(self) -> None:
         arm = self.request(
             "POST",

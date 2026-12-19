@@ -31,7 +31,7 @@ use statements::{
     product_category_counts_statement, product_existing_ids_statement,
     product_find_by_barcode_statement, product_find_by_id_statement,
     product_find_search_summaries_by_product_ids_statement, product_insert_external_statement,
-    product_insert_statement, product_list_custom_statement,
+    product_insert_statement, product_list_by_ids_statement, product_list_custom_statement,
     product_nutrient_delete_by_product_id_statement, product_nutrient_load_by_product_id_statement,
     product_nutrient_load_by_product_ids_statement, product_resolve_external_ids_statement,
     product_search_catalog_candidates_statement, product_search_history_candidates_statement,
@@ -498,6 +498,44 @@ impl ProductRepo for SqliteProductRepo {
             sqlx::query_as_with::<_, ProductRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
                 .fetch_all(&self.pool)
                 .await?;
+
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let product_ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+        let nutrients_by_product = self.load_nutrients_for_products(&product_ids).await?;
+        let servings_by_product = self.load_servings_for_products(&product_ids).await?;
+        let categories_by_product = self.load_categories(&product_ids).await?;
+
+        rows.into_iter()
+            .map(|r| {
+                let nutrients = nutrients_by_product.get(&r.id).cloned().unwrap_or_default();
+                let servings = servings_by_product.get(&r.id).cloned().unwrap_or_default();
+                let categories = categories_by_product
+                    .get(&r.id)
+                    .cloned()
+                    .unwrap_or_default();
+                product_row_to_product(r, categories, nutrients, servings)
+            })
+            .collect()
+    }
+
+    async fn list_by_ids(&self, ids: &[ProductId]) -> Result<Vec<Product>, CatalogError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let raw: Vec<Uuid> = ids.iter().map(|id| id.0).collect();
+        let raw = unique_product_ids(&raw);
+        let mut rows = Vec::new();
+        for chunk in raw.chunks(PRODUCT_LOAD_BATCH_SIZE) {
+            let (sql, values) = product_list_by_ids_statement(chunk).build_sqlx(QB);
+            let chunk_rows =
+                sqlx::query_as_with::<_, ProductRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+                    .fetch_all(&self.pool)
+                    .await?;
+            rows.extend(chunk_rows);
+        }
 
         if rows.is_empty() {
             return Ok(Vec::new());

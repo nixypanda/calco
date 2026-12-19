@@ -53,7 +53,7 @@ final class SearchTabTests: XCTestCase {
     }
 
     func testFoodLogSuccessClosesSheetPreservesSearchRefreshesRecentsAndOpensNextSelectionImmediately() async {
-        let result = FoodSearchResult(id: "food-1", name: "Oats")
+        let result = LogItemSearchResult.product(FoodSearchResult(id: "food-1", name: "Oats"), lastUsed: nil)
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
         search.catalog.phase = .loaded(
             requestID: UUID(4),
@@ -348,47 +348,6 @@ final class SearchTabTests: XCTestCase {
         await store.finish()
     }
 
-    func testOpenMealsReplacesNonBusyLogForm() async {
-        let store = makeStore()
-        await store.send(.search(.delegate(.selectedFood(
-            id: "food-1",
-            date: date,
-            mealSlot: .dinner,
-            generation: 7,
-            initialQuantity: nil,
-            shortcuts: [],
-            lookupNote: nil,
-        )))) {
-            $0.sheet = .foodLog(FoodLogCreate.State(
-                foodID: "food-1",
-                date: self.date,
-                slot: .dinner,
-                generation: 7,
-                accountID: "acct-1",
-                presentationID: UUID(0),
-            ))
-        }
-        await store.send(.openMeals) {
-            $0.sheet = .meals(MealFlow.State(
-                context: MealsCaptureContext(
-                    id: UUID(1),
-                    date: self.date,
-                    mealSlot: .dinner,
-                    accountID: "acct-1",
-                    generation: 7,
-                    origin: .sheet,
-                ),
-            ))
-        }
-        await store.send(.sheet(.presented(.meals(.delegate(.close(
-            generation: 7,
-            presentationID: UUID(1),
-        )))))) {
-            $0.sheet = nil
-        }
-        await store.finish()
-    }
-
     func testSelectedMealReplacesNonBusyLogForm() async {
         let store = makeStore()
         let portion = NutritionQuantity(amount: "2", unit: "serving")
@@ -412,6 +371,7 @@ final class SearchTabTests: XCTestCase {
         }
         await store.send(.search(.delegate(.selectedMeal(
             id: "meal-1",
+            name: "Chicken Rice Bowl",
             date: date,
             mealSlot: .lunch,
             quantity: portion,
@@ -428,6 +388,7 @@ final class SearchTabTests: XCTestCase {
                 ),
                 initialMealID: "meal-1",
                 initialPortion: portion,
+                initialMealName: "Chicken Rice Bowl",
             ))
         }
         await store.send(.sheet(.presented(.meals(.delegate(.close(
@@ -436,34 +397,6 @@ final class SearchTabTests: XCTestCase {
         )))))) {
             $0.sheet = nil
         }
-        await store.finish()
-    }
-
-    func testOpenMealsDoesNothingWhileLogFormIsBusy() async {
-        var busyLog = FoodLogCreate.State(
-            foodID: "food-1",
-            date: date,
-            slot: .dinner,
-            generation: 7,
-            accountID: "acct-1",
-            presentationID: UUID(0),
-        )
-        busyLog.submit = .submitting
-        var state = SearchTab.State(
-            sessionGeneration: 7,
-            accountID: "acct-1",
-            today: today,
-            search: FoodSearch.State(date: date, mealSlot: .dinner, generation: 7),
-        )
-        state.sheet = .foodLog(busyLog)
-        let store = TestStore(initialState: state) {
-            SearchTab()
-        } withDependencies: {
-            $0.uuid = .incrementing
-        }
-
-        await store.send(.openMeals)
-        XCTAssertEqual(store.state.sheet, .foodLog(busyLog))
         await store.finish()
     }
 
@@ -589,8 +522,9 @@ final class SearchTabTests: XCTestCase {
 
     func testSelectionOpensImmediatelyAfterLogged() async {
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
-        // A custom scope keeps this focused on reselection, not the recents refresh.
-        search.catalog.phase = .idle(query: "", scope: .custom, results: [])
+        // A browse scope keeps this focused on reselection: it does not refresh
+        // recents after a log the way All or History do.
+        search.catalog.phase = .idle(query: "", scope: .myFoods, results: [])
         let store = makeStore(search: search)
         await store.send(.search(.delegate(.selectedFood(
             id: "food-1",
@@ -751,16 +685,30 @@ final class SearchTabTests: XCTestCase {
             XCTFail("Lookup and Cancel must not write a log")
             throw CancellationError()
         }
-        await store.send(.search(.queryChanged(code))) {
+        await store.send(.search(.barcode(.barcodeChanged(code)))) {
             $0.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
         }
-        await store.send(.search(.searchSubmitted)) {
+        await store.send(.search(.barcode(.lookupSubmitted))) {
             $0.search.barcode = .init(
                 barcodeInput: code, lookup: .lookingUp(requestID: UUID(0), barcode: code), sessionGeneration: 7,
             )
         }
         await store.receive(\.search.barcode.lookupResponse) {
             $0.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
+            $0.search.pendingScannerRoute = .selectedFood(
+                id: "qa-apple", date: self.date, mealSlot: .dinner, generation: 7,
+                initialQuantity: nil, shortcuts: [], lookupNote: "Imported from Open Food Facts",
+            )
+            $0.search.isScannerPresented = false
+        }
+        XCTAssertNil(store.state.sheet)
+        await store.send(.search(.scannerDismissed)) {
+            $0.search.pendingScannerRoute = nil
+        }
+        await store.receive(\.search.delegate, .selectedFood(
+            id: "qa-apple", date: date, mealSlot: .dinner, generation: 7,
+            initialQuantity: nil, shortcuts: [], lookupNote: "Imported from Open Food Facts",
+        )) {
             $0.sheet = .foodLog(FoodLogCreate.State(
                 foodID: "qa-apple", date: self.date, slot: .dinner, generation: 7,
                 accountID: "acct-1", presentationID: UUID(1), lookupNote: "Imported from Open Food Facts",
@@ -770,7 +718,7 @@ final class SearchTabTests: XCTestCase {
         await store.send(.search(.barcode(.lookupResponse(requestID: UUID(0), barcode: code, .success(hit)))))
         XCTAssertNil(store.state.sheet)
         XCTAssertEqual(store.state.search.catalog.query, "oats")
-        XCTAssertEqual(store.state.search.catalog.scope, .barcode)
+        XCTAssertFalse(store.state.search.isScannerPresented)
         XCTAssertEqual(store.state.search.barcode.barcodeInput, code)
     }
 
@@ -779,6 +727,7 @@ final class SearchTabTests: XCTestCase {
         let portion = NutritionQuantity(amount: "2", unit: "serving")
         await store.send(.search(.delegate(.selectedMeal(
             id: "meal-1",
+            name: "Chicken Rice Bowl",
             date: date,
             mealSlot: .lunch,
             quantity: portion,
@@ -795,6 +744,7 @@ final class SearchTabTests: XCTestCase {
                 ),
                 initialMealID: "meal-1",
                 initialPortion: portion,
+                initialMealName: "Chicken Rice Bowl",
             ))
         }
         await store.send(.sheet(.presented(.meals(.delegate(.close(
@@ -835,41 +785,62 @@ final class SearchTabTests: XCTestCase {
 
     private func barcodeSearch() -> FoodSearch.State {
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
-        search.catalog.phase = .idle(query: "oats", scope: .barcode, results: [])
+        search.catalog.phase = .idle(query: "oats", scope: .all, results: [])
+        search.isScannerPresented = true
+        return search
+    }
+
+    private func notFoundSearch(_ code: String) -> FoodSearch.State {
+        var search = barcodeSearch()
+        search.barcode = .init(barcodeInput: code, lookup: .notFound(barcode: code), sessionGeneration: 7)
         return search
     }
 
     func testNotFoundBarcodeOffersEntriesThenManualLogFinishes() async {
         let code = "0012345"
-        let store = makeStore(search: barcodeSearch())
-        let lookups = LockIsolated<[String]>([])
-        store.dependencies.barcodeClient = BarcodeClient { barcode in
-            lookups.withValue { $0.append(barcode) }
-            throw BarcodeServiceError.notFound(barcode: barcode)
-        }
-        await store.send(.search(.queryChanged(code))) {
-            $0.search.barcode = .init(barcodeInput: code, sessionGeneration: 7)
-        }
-        await store.send(.search(.searchSubmitted)) {
-            $0.search.barcode = .init(
-                barcodeInput: code, lookup: .lookingUp(requestID: UUID(0), barcode: code), sessionGeneration: 7,
+        let context = LibraryLogContext(date: date, mealSlot: .dinner)
+
+        let aiStore = makeStore(search: notFoundSearch(code))
+        await aiStore.send(.search(.barcode(.createWithAI))) {
+            $0.search.isScannerPresented = false
+            $0.search.pendingScannerRoute = .createAdHocWithAI(
+                date: self.date, mealSlot: .dinner, generation: 7,
             )
         }
-        await store.receive(\.search.barcode.lookupResponse) {
-            $0.search.barcode = .init(barcodeInput: code, lookup: .notFound(barcode: code), sessionGeneration: 7)
+        await aiStore.send(.search(.scannerDismissed)) {
+            $0.search.pendingScannerRoute = nil
         }
-        let context = LibraryLogContext(date: date, mealSlot: .dinner)
-        let assistant = CustomFoodCreate.State(
-            entry: .assistant(purpose: .adHocLog), accountID: "acct-1", generation: 7,
-            today: today, logContext: context, presentationID: UUID(1),
-        )
-        await store.send(.search(.barcode(.createWithAI))) { $0.sheet = .foodCreation(assistant) }
-        await store.send(.sheet(.dismiss)) { $0.sheet = nil }
+        await aiStore.receive(
+            \.search.delegate,
+            .createAdHocWithAI(date: date, mealSlot: .dinner, generation: 7),
+        ) {
+            $0.sheet = .foodCreation(CustomFoodCreate.State(
+                entry: .assistant(purpose: .adHocLog), accountID: "acct-1", generation: 7,
+                today: self.today, logContext: context, presentationID: UUID(0),
+            ))
+        }
+        await aiStore.send(.sheet(.dismiss)) { $0.sheet = nil }
+
+        let store = makeStore(search: notFoundSearch(code))
+        await store.send(.search(.barcode(.enterManually))) {
+            $0.search.isScannerPresented = false
+            $0.search.pendingScannerRoute = .enterAdHocManually(
+                date: self.date, mealSlot: .dinner, generation: 7,
+            )
+        }
+        await store.send(.search(.scannerDismissed)) {
+            $0.search.pendingScannerRoute = nil
+        }
         let manual = CustomFoodCreate.State(
             entry: .adHocLog, accountID: "acct-1", generation: 7,
-            today: today, logContext: context, presentationID: UUID(2),
+            today: today, logContext: context, presentationID: UUID(0),
         )
-        await store.send(.search(.barcode(.enterManually))) { $0.sheet = .foodCreation(manual) }
+        await store.receive(
+            \.search.delegate,
+            .enterAdHocManually(date: date, mealSlot: .dinner, generation: 7),
+        ) {
+            $0.sheet = .foodCreation(manual)
+        }
 
         let draft = LogSubmissionDraft(
             item: .adHoc(name: "Soup", brand: nil),
@@ -894,7 +865,7 @@ final class SearchTabTests: XCTestCase {
             generation: 7,
             date: date,
             slot: nil,
-            presentationID: UUID(2),
+            presentationID: UUID(0),
         )
         await store.send(.sheet(.presented(.foodCreation(.delegate(.logged(event: event))))))
         await store.receive { action in
@@ -904,15 +875,14 @@ final class SearchTabTests: XCTestCase {
         XCTAssertNotNil(store.state.sheet)
         await store.send(.sheet(.presented(.foodCreation(.delegate(.finished(
             generation: 7,
-            presentationID: UUID(2),
+            presentationID: UUID(0),
         )))))) {
             $0.sheet = nil
         }
-        XCTAssertEqual(lookups.value, [code])
     }
 
     func testCatalogSelectionPresentsLogSheetWithCapturedContext() async {
-        let result = FoodSearchResult(id: "food-1", name: "Oats")
+        let result = LogItemSearchResult.product(FoodSearchResult(id: "food-1", name: "Oats"), lastUsed: nil)
         var search = FoodSearch.State(date: date, mealSlot: .dinner, generation: 7)
         search.catalog.phase = .loaded(
             requestID: UUID(4),
@@ -934,7 +904,7 @@ final class SearchTabTests: XCTestCase {
         }
         store.exhaustivity = .off
 
-        await store.send(.search(.selectCatalogResult(id: "food-1")))
+        await store.send(.search(.selectSearchResult(result)))
         await store.receive { action in
             guard case let .search(.delegate(.selectedFood(
                 id,

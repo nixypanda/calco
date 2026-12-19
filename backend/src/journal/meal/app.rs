@@ -97,6 +97,27 @@ impl MealService {
         Ok(meals)
     }
 
+    /// Id and name of every meal. Visibility is household-wide today, so there
+    /// is no per-meal policy check (see the item-search plan decisions).
+    pub async fn list_meal_names(
+        &self,
+        _actor_id: Uuid,
+    ) -> Result<Vec<MealSearchFields>, JournalError> {
+        self.meal_repo.list_all_names().await
+    }
+
+    pub async fn list_meals_by_ids(
+        &self,
+        actor_id: Uuid,
+        ids: &[MealId],
+    ) -> Result<Vec<Meal>, JournalError> {
+        let meals = self.meal_repo.list_by_ids(ids).await?;
+        for meal in &meals {
+            self.policy.authorize_view(actor_id, meal)?;
+        }
+        Ok(meals)
+    }
+
     pub async fn load_products(
         &self,
         actor_id: Uuid,
@@ -288,6 +309,26 @@ mod tests {
         async fn list_all(&self) -> Result<Vec<Meal>, JournalError> {
             let meals = self.meals.lock().unwrap();
             Ok(meals.clone())
+        }
+
+        async fn list_all_names(&self) -> Result<Vec<MealSearchFields>, JournalError> {
+            let meals = self.meals.lock().unwrap();
+            Ok(meals
+                .iter()
+                .map(|meal| MealSearchFields {
+                    id: meal.id,
+                    name: meal.name.clone(),
+                })
+                .collect())
+        }
+
+        async fn list_by_ids(&self, ids: &[MealId]) -> Result<Vec<Meal>, JournalError> {
+            let meals = self.meals.lock().unwrap();
+            Ok(meals
+                .iter()
+                .filter(|meal| ids.contains(&meal.id))
+                .cloned()
+                .collect())
         }
 
         async fn update(&self, meal: &Meal) -> Result<(), JournalError> {

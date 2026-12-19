@@ -1146,3 +1146,56 @@ async fn update_persists_supplied_updated_at_and_preserves_created_at(pool: DbPo
         "update must mint a fresh serving id for the reinserted row"
     );
 }
+
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn list_by_ids_loads_full_aggregates_and_omits_missing_and_deleted(pool: DbPool) {
+    let user_id = seed_identity_and_profile(&pool, "catalog-list-by-ids").await;
+    let repository = SqliteProductRepo::new(pool.clone());
+    let created_at = timestamp(5, 8);
+
+    let present = product_fixture(
+        Uuid::new_v4(),
+        custom_origin(user_id),
+        "Present product",
+        None,
+        &["zeta-cat", "alpha-cat"],
+        None,
+        None,
+        vec![],
+        vec![serving("cup", 240)],
+        created_at,
+        created_at,
+    );
+    repository.create(&present).await.unwrap();
+
+    let deleted = product_fixture(
+        Uuid::new_v4(),
+        custom_origin(user_id),
+        "Deleted product",
+        None,
+        &["deleted-cat"],
+        None,
+        None,
+        vec![],
+        vec![],
+        created_at,
+        created_at,
+    );
+    repository.create(&deleted).await.unwrap();
+    repository.delete(deleted.id).await.unwrap();
+
+    let missing = ProductId::new();
+    let found = repository
+        .list_by_ids(&[present.id, missing, deleted.id])
+        .await
+        .unwrap();
+
+    assert_eq!(found.len(), 1);
+    let product = &found[0];
+    assert_eq!(product.id, present.id);
+    assert_eq!(product.servings, vec![serving("cup", 240)]);
+    assert_eq!(
+        product.categories,
+        vec![Category("alpha-cat".into()), Category("zeta-cat".into())]
+    );
+}

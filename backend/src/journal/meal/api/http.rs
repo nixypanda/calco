@@ -344,7 +344,7 @@ fn meal_to_response_with_products(
     }
 }
 
-fn meal_total_quantity_to_dto(meal: &Meal) -> Option<QuantityDto> {
+pub(crate) fn meal_total_quantity_to_dto(meal: &Meal) -> Option<QuantityDto> {
     meal.total_quantity_amount.map(|amount| QuantityDto {
         amount,
         unit: meal
@@ -408,28 +408,15 @@ fn meal_declared_nutrition_summary(
     products: &[(ProductId, Product)],
     unit_converter: &crate::catalog::domain::units::UnitConverter,
 ) -> Option<NutrientSummaryDto> {
-    match (
-        meal.total_quantity_amount,
-        meal.total_quantity_unit.as_ref(),
-    ) {
-        (Some(amount), Some(unit)) => {
-            Quantity::new(amount, unit.clone())
-                .ok()
-                .and_then(|quantity| {
-                    meal.nutrition_for(&quantity, products, unit_converter)
-                        .ok()
-                        .map(|nutrition| {
-                            nutrient_summary_from_entries(
-                                nutrition
-                                    .amounts
-                                    .into_iter()
-                                    .map(|amount| (amount.nutrient_code.0, amount.amount)),
-                            )
-                        })
-                })
-        }
-        _ => None,
-    }
+    meal.declared_nutrition(products, unit_converter)
+        .map(|nutrition| {
+            nutrient_summary_from_entries(
+                nutrition
+                    .amounts
+                    .into_iter()
+                    .map(|amount| (amount.nutrient_code.0, amount.amount)),
+            )
+        })
 }
 
 fn meal_component_nutrition_summary(

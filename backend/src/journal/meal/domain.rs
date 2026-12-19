@@ -7,7 +7,7 @@ use crate::catalog::domain::calculation::{CalculatedNutrition, NutrientAmount, Q
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::{NutrientCode, Product, ProductId, UnitCode, compare_nutrient_codes};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MealId(pub Uuid);
 
 impl Default for MealId {
@@ -257,6 +257,19 @@ impl Meal {
                 .collect(),
         })
     }
+
+    /// Nutrition for the meal's declared total quantity. None when the meal has no
+    /// total quantity, or when any component product is missing from `products`.
+    pub fn declared_nutrition(
+        &self,
+        products: &[(ProductId, Product)],
+        unit_converter: &UnitConverter,
+    ) -> Option<CalculatedNutrition> {
+        let amount = self.total_quantity_amount?;
+        let unit = self.total_quantity_unit.clone()?;
+        let quantity = Quantity::new(amount, unit).ok()?;
+        self.nutrition_for(&quantity, products, unit_converter).ok()
+    }
 }
 
 fn validate_meal_components(components: &[MealComponent]) -> Result<(), JournalError> {
@@ -270,11 +283,23 @@ fn validate_meal_components(components: &[MealComponent]) -> Result<(), JournalE
 
 pub use crate::journal::error::JournalError;
 
+/// Search-facing summary of a meal: its id and name, without components.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MealSearchFields {
+    pub id: MealId,
+    pub name: MealName,
+}
+
 #[async_trait]
 pub trait MealRepo: Send + Sync {
     async fn create(&self, meal: &Meal) -> Result<(), JournalError>;
     async fn find_by_id(&self, id: MealId) -> Result<Option<Meal>, JournalError>;
     async fn list_all(&self) -> Result<Vec<Meal>, JournalError>;
+    /// Id and name of every meal, without components.
+    async fn list_all_names(&self) -> Result<Vec<MealSearchFields>, JournalError>;
+    /// Full meals (with components) for the given ids. Missing ids are omitted;
+    /// order is unspecified.
+    async fn list_by_ids(&self, ids: &[MealId]) -> Result<Vec<Meal>, JournalError>;
     async fn update(&self, meal: &Meal) -> Result<(), JournalError>;
     async fn delete(&self, id: MealId) -> Result<(), JournalError>;
 }
@@ -301,6 +326,9 @@ impl MealPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::domain::{
+        AmountPer100g, ProductName, ProductNutrient, ProductOrigin, ProductVisibility,
+    };
     use proptest::prelude::*;
     use uuid::Uuid;
 
@@ -329,6 +357,88 @@ mod tests {
             ("g".to_string(), Amount::ONE),
             ("kg".to_string(), Amount::from_scaled(1000, 0)),
         ])
+    }
+
+    fn energy_product(product_id: Uuid, kcal_per_100g: i64) -> Product {
+        Product {
+            id: ProductId(product_id),
+            origin: ProductOrigin::Custom {
+                user_id: Uuid::nil(),
+            },
+            visibility: ProductVisibility::Global,
+            name: ProductName::new("Test Food").unwrap(),
+            brand: None,
+            categories: vec![],
+            default_quantity: Some(Amount::from_scaled(100, 0)),
+            default_unit: Some(UnitCode("g".into())),
+            nutrients: vec![ProductNutrient {
+                nutrient_code: NutrientCode("ENERGY_KCAL".into()),
+                amount_per_100g: AmountPer100g::new(Amount::from(kcal_per_100g)).unwrap(),
+                unit: UnitCode("kcal".into()),
+                source: None,
+                confidence: None,
+            }],
+            servings: vec![],
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn meal_declared_nutrition_uses_declared_total_quantity() {
+        // One 1 g component of a 100 kcal / 100 g product, declared as a 2 g
+        // total: the declared total scales the component's 1 kcal to 2 kcal.
+        let meal = make_meal(Some(Amount::from(2)), Some(UnitCode("g".into())));
+        let products = vec![(ProductId(Uuid::nil()), energy_product(Uuid::nil(), 100))];
+
+        let nutrition = meal
+            .declared_nutrition(&products, &mass_converter())
+            .expect("all component products are present");
+        assert_eq!(nutrition.amounts.len(), 1);
+        assert_eq!(nutrition.amounts[0].nutrient_code.0, "ENERGY_KCAL");
+        assert_eq!(nutrition.amounts[0].amount, Amount::from(2));
+    }
+
+    #[test]
+    fn meal_declared_nutrition_is_none_when_a_component_product_is_missing() {
+        let present_id = Uuid::new_v4();
+        let missing_id = Uuid::new_v4();
+        let meal = Meal::create(
+            Uuid::nil(),
+            "Meal".into(),
+            None,
+            Some(Amount::from(2)),
+            Some(UnitCode("g".into())),
+            vec![
+                MealComponent::new(
+                    MealComponentItem::Product(ProductId(present_id)),
+                    Quantity::new(Amount::ONE, UnitCode("g".into())).unwrap(),
+                ),
+                MealComponent::new(
+                    MealComponentItem::Product(ProductId(missing_id)),
+                    Quantity::new(Amount::ONE, UnitCode("g".into())).unwrap(),
+                ),
+            ],
+            Utc::now(),
+        )
+        .expect("meal should be valid");
+        let products = vec![(ProductId(present_id), energy_product(present_id, 100))];
+
+        assert!(
+            meal.declared_nutrition(&products, &mass_converter())
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn meal_declared_nutrition_is_none_without_total_quantity() {
+        let meal = make_meal(None, None);
+        let products = vec![(ProductId(Uuid::nil()), energy_product(Uuid::nil(), 100))];
+
+        assert!(
+            meal.declared_nutrition(&products, &mass_converter())
+                .is_none()
+        );
     }
 
     proptest! {

@@ -3,16 +3,20 @@ import Foundation
 struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHistoryServicing {
     let client: CalCoAPIClient
 
-    func searchFoods(
+    func searchLogItems(
         query: String,
-        scope: FoodSearchScope,
-    ) async throws -> [FoodSearchResult] {
+        scope: SearchScopeOption,
+        offset: Int,
+        limit: Int,
+    ) async throws -> LogItemSearchPage {
         do {
-            let items = try await client.searchFoods(
+            let response = try await client.searchLogItems(
                 query: query,
-                scope: Self.apiScope(from: scope),
+                scope: scope,
+                offset: offset,
+                limit: limit,
             )
-            return items.map(CalCoStoreMapping.foodSearchResult(from:))
+            return CalCoStoreMapping.logItemSearchPage(from: response)
         } catch {
             throw map(error)
         }
@@ -56,9 +60,5 @@ struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHistoryServ
             return apiError
         }
         return CalCoStoreMapping.foodSearchError(from: error)
-    }
-
-    private static func apiScope(from scope: FoodSearchScope) -> SearchScope {
-        SearchScope(rawValue: scope.rawValue) ?? .all
     }
 }

@@ -12,17 +12,24 @@ use chrono::{NaiveDate, Utc};
 use std::ops::Bound;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use uuid::Uuid;
 
-struct MockFoodLogRepo {
+pub(super) struct MockFoodLogRepo {
     logs: Mutex<Vec<FoodLog>>,
+    latest_by_user_and_items_calls: AtomicUsize,
 }
 
 impl MockFoodLogRepo {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             logs: Mutex::new(vec![]),
+            latest_by_user_and_items_calls: AtomicUsize::new(0),
         }
+    }
+
+    pub(super) fn latest_by_user_and_items_calls(&self) -> usize {
+        self.latest_by_user_and_items_calls.load(Ordering::Relaxed)
     }
 }
 
@@ -90,6 +97,71 @@ impl FoodLogRepo for MockFoodLogRepo {
                             .any(|item| log_item_matches(log.item(), item)))
             })
             .cloned()
+            .collect())
+    }
+
+    async fn list_meal_recency_by_user(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<MealLogRecency>, JournalError> {
+        let logs = self.logs.lock().unwrap();
+        let mut by_meal: std::collections::HashMap<MealId, MealLogRecency> =
+            std::collections::HashMap::new();
+        for log in logs.iter().filter(|log| log.user_id() == user_id) {
+            let FoodLogItemSnapshot::Meal { id, .. } = log.item() else {
+                continue;
+            };
+            by_meal
+                .entry(*id)
+                .and_modify(|recency| {
+                    if log.log_date() > recency.last_log_date {
+                        recency.last_log_date = log.log_date();
+                    }
+                    if log.created_at() > recency.last_logged_at {
+                        recency.last_logged_at = log.created_at();
+                    }
+                })
+                .or_insert(MealLogRecency {
+                    meal_id: *id,
+                    last_log_date: log.log_date(),
+                    last_logged_at: log.created_at(),
+                });
+        }
+        Ok(by_meal.into_values().collect())
+    }
+
+    async fn list_latest_by_user_and_items(
+        &self,
+        user_id: Uuid,
+        items: &[FoodLogItemRef],
+    ) -> Result<Vec<FoodLog>, JournalError> {
+        self.latest_by_user_and_items_calls
+            .fetch_add(1, Ordering::Relaxed);
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        let logs = self.logs.lock().unwrap();
+        let mut matching: Vec<FoodLog> = logs
+            .iter()
+            .filter(|log| {
+                log.user_id() == user_id
+                    && log
+                        .item()
+                        .as_ref()
+                        .is_some_and(|item| items.contains(&item))
+            })
+            .cloned()
+            .collect();
+        matching.sort_by(|left, right| {
+            right
+                .log_date()
+                .cmp(&left.log_date())
+                .then_with(|| right.created_at().cmp(&left.created_at()))
+        });
+        let mut seen = std::collections::HashSet::new();
+        Ok(matching
+            .into_iter()
+            .filter(|log| log.item().as_ref().is_some_and(|item| seen.insert(item)))
             .collect())
     }
 

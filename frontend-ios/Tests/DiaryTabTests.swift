@@ -1930,39 +1930,95 @@ final class DiaryTabTests: XCTestCase {
         await store.finish()
     }
 
-    func testBarcodeAdHocChoicesKeepHistoricalAddFoodContext() async throws {
-        let date = date
-        let generation = generation
-        let code = "0012345"
+    private func scannerSearch() -> FoodSearch.State {
         var search = FoodSearch.State(date: date, mealSlot: .breakfast, generation: generation)
-        search.catalog.phase = .idle(query: "oats", scope: .barcode, results: [])
-        search.barcode = .init(barcodeInput: code, lookup: .notFound(barcode: code), sessionGeneration: generation)
+        search.catalog.phase = .idle(query: "oats", scope: .all, results: [])
+        search.isScannerPresented = true
+        search.barcode = .init(
+            barcodeInput: "0012345",
+            lookup: .notFound(barcode: "0012345"),
+            sessionGeneration: generation,
+        )
+        return search
+    }
+
+    func testScannerAdHocChoicesKeepHistoricalAddFoodContext() async throws {
+        let context = LibraryLogContext(date: date, mealSlot: .breakfast)
+        for (action, entry, route) in [
+            (
+                BarcodeScan.Action.createWithAI,
+                FoodCreationEntry.assistant(purpose: .adHocLog),
+                FoodSearch.Delegate.createAdHocWithAI(
+                    date: date, mealSlot: .breakfast, generation: generation,
+                ),
+            ),
+            (
+                BarcodeScan.Action.enterManually,
+                FoodCreationEntry.adHocLog,
+                FoodSearch.Delegate.enterAdHocManually(
+                    date: date, mealSlot: .breakfast, generation: generation,
+                ),
+            ),
+        ] {
+            let search = scannerSearch()
+            var state = DiaryTab.State(sessionGeneration: generation, accountID: accountID, today: today)
+            state.path.append(.addFood(search))
+            let pathID = try XCTUnwrap(state.path.ids.last)
+            let store = TestStore(initialState: state) { DiaryTab() } withDependencies: { $0.uuid = .incrementing }
+            let sheet = CustomFoodCreate.State(
+                entry: entry, accountID: accountID, generation: generation,
+                today: today, logContext: context, presentationID: UUID(0),
+            )
+
+            await store.send(.path(.element(id: pathID, action: .addFood(.barcode(action))))) {
+                $0.path[id: pathID, case: \.addFood]?.isScannerPresented = false
+                $0.path[id: pathID, case: \.addFood]?.pendingScannerRoute = route
+            }
+            XCTAssertNil(store.state.sheet)
+            await store.send(.path(.element(id: pathID, action: .addFood(.scannerDismissed)))) {
+                $0.path[id: pathID, case: \.addFood]?.pendingScannerRoute = nil
+            }
+            await store.receive { action in
+                guard case let .path(.element(id: id, action: .addFood(.delegate(received)))) = action
+                else { return false }
+                return id == pathID && received == route
+            } assert: {
+                $0.sheet = .foodCreation(sheet)
+            }
+            await store.send(.sheet(.dismiss)) { $0.sheet = nil }
+            await store.finish()
+        }
+    }
+
+    func testScannerManualAdHocSheetExpiresThenLoggedFlowFinishes() async throws {
+        let search = scannerSearch()
         var state = DiaryTab.State(sessionGeneration: generation, accountID: accountID, today: today)
         state.path.append(.addFood(search))
         let pathID = try XCTUnwrap(state.path.ids.last)
         let store = TestStore(initialState: state) { DiaryTab() } withDependencies: { $0.uuid = .incrementing }
         let context = LibraryLogContext(date: date, mealSlot: .breakfast)
-        for (id, action, entry) in [
-            (UUID(0), BarcodeScan.Action.createWithAI, FoodCreationEntry.assistant(purpose: .adHocLog)),
-            (UUID(1), .enterManually, .adHocLog),
-        ] {
-            let sheet = CustomFoodCreate.State(
-                entry: entry, accountID: accountID, generation: generation,
-                today: today, logContext: context, presentationID: id,
-            )
-            await store.send(.path(.element(id: pathID, action: .addFood(.barcode(action))))) {
-                $0.sheet = .foodCreation(sheet)
-            }
-            await store.send(.sheet(.dismiss)) { $0.sheet = nil }
-            XCTAssertEqual(store.state.path[id: pathID, case: \.addFood], search)
-        }
         let manual = CustomFoodCreate.State(
             entry: .adHocLog, accountID: accountID, generation: generation,
-            today: today, logContext: context, presentationID: UUID(2),
+            today: today, logContext: context, presentationID: UUID(0),
+        )
+        let manualRoute = FoodSearch.Delegate.enterAdHocManually(
+            date: date, mealSlot: .breakfast, generation: generation,
         )
         await store.send(.path(.element(id: pathID, action: .addFood(.barcode(.enterManually))))) {
+            $0.path[id: pathID, case: \.addFood]?.isScannerPresented = false
+            $0.path[id: pathID, case: \.addFood]?.pendingScannerRoute = manualRoute
+        }
+        await store.send(.path(.element(id: pathID, action: .addFood(.scannerDismissed)))) {
+            $0.path[id: pathID, case: \.addFood]?.pendingScannerRoute = nil
+        }
+        await store.receive { action in
+            guard case let .path(.element(id: id, action: .addFood(.delegate(received)))) = action
+            else { return false }
+            return id == pathID && received == manualRoute
+        } assert: {
             $0.sheet = .foodCreation(manual)
         }
+
         let expiry = CustomFoodCreate.Delegate.sessionExpired(generation: generation)
         await store.send(.sheet(.presented(.foodCreation(.adHoc(.delegate(.sessionExpired(generation: generation)))))))
         await store.receive { action in
@@ -1970,16 +2026,18 @@ final class DiaryTabTests: XCTestCase {
             return delegate == expiry
         } assert: { $0.sheet = nil }
         await store.receive(\.delegate, .sessionExpired(selectedDate: today))
-        XCTAssertEqual(store.state.path[id: pathID, case: \.addFood], search)
+        var dismissed = search
+        dismissed.isScannerPresented = false
+        XCTAssertEqual(store.state.path[id: pathID, case: \.addFood], dismissed)
 
         // Success path: a logged ad-hoc food pops back to the diary, delivers
         // the mutation fanout, and finishing closes the sheet with no
         // portion-feedback delegate.
         let creation = CustomFoodCreate.State(
             entry: .adHocLog, accountID: accountID, generation: generation, today: today,
-            logContext: context, presentationID: UUID(3),
+            logContext: context, presentationID: UUID(1),
         )
-        await store.send(.path(.element(id: pathID, action: .addFood(.barcode(.enterManually))))) {
+        await store.send(.path(.element(id: pathID, action: .addFood(.delegate(manualRoute))))) {
             $0.sheet = .foodCreation(creation)
         }
         let log = FoodLog(
@@ -1990,7 +2048,7 @@ final class DiaryTabTests: XCTestCase {
         )
         let event = LibraryLoggedEvent(
             intentID: "one-off", drafts: [], logs: [log], accountID: accountID,
-            generation: generation, date: date, slot: .breakfast, presentationID: UUID(3),
+            generation: generation, date: date, slot: .breakfast, presentationID: UUID(1),
         )
         await store.send(.sheet(.presented(.foodCreation(.delegate(.logged(event: event)))))) {
             $0.path.pop(from: pathID)
@@ -1998,16 +2056,16 @@ final class DiaryTabTests: XCTestCase {
         await store.receive(\.applyAuthoritativeMutation, DiaryMutationDelivery(generation: generation, logs: [log]))
         await store.receive(\.diary, .latest(.invalidateCachedSuggestions(generation: generation)))
         await store.receive(\.diary, .diary(.invalidateCachedDay(generation: generation, date: date))) {
-            $0.diary.diary.cache = $0.diary.diary.cache.invalidate(date)
+            $0.diary.diary.cache = $0.diary.diary.cache.invalidate(self.date)
         }
         let row = CalCoStoreMapping.diaryLog(from: log)
         await store.receive(\.diary, .diary(.applySavedLog(
             generation: generation, log: row, replacingID: log.id, onDate: date,
         ))) {
-            $0.diary.diary.savedLogOverrides[date] = [log.id: row]
+            $0.diary.diary.savedLogOverrides[self.date] = [log.id: row]
         }
         await store.send(.sheet(.presented(.foodCreation(.delegate(.finished(
-            generation: generation, presentationID: UUID(3),
+            generation: generation, presentationID: UUID(1),
         )))))) { $0.sheet = nil }
         await store.send(.sheetDidDismiss)
     }

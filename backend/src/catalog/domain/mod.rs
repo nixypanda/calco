@@ -1016,6 +1016,9 @@ pub trait ProductRepo: Send + Sync {
         user_id: Option<Uuid>,
     ) -> Result<Option<Product>, CatalogError>;
     async fn list_custom_foods(&self) -> Result<Vec<Product>, CatalogError>;
+    /// Full aggregates (nutrients, servings, categories) for the given ids.
+    /// Missing and soft-deleted ids are omitted; order is unspecified.
+    async fn list_by_ids(&self, ids: &[ProductId]) -> Result<Vec<Product>, CatalogError>;
     async fn create(&self, product: &Product) -> Result<(), CatalogError>;
     /// Creates or updates external products identified by `(source, source_id)`.
     ///

@@ -67,6 +67,22 @@ enum CalCoStoreMapping {
         )
     }
 
+    static func logItemSearchPage(from response: LogItemSearchResponse) -> LogItemSearchPage {
+        LogItemSearchPage(
+            items: response.items.compactMap(logItemSearchResult(from:)),
+            nextOffset: response.nextOffset,
+        )
+    }
+
+    static func logItemSearchResult(from item: LogItemSearchWireItem) -> LogItemSearchResult? {
+        switch item {
+        case let .product(product, lastUsed):
+            .product(foodSearchResult(from: product), lastUsed: lastUsed)
+        case let .meal(meal, lastUsed):
+            .meal(meal, lastUsed: lastUsed)
+        }
+    }
+
     static func foodSearchError(from error: Error) -> FoodSearchServiceError {
         if let featureError = error as? FoodSearchServiceError {
             return featureError

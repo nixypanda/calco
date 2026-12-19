@@ -491,7 +491,7 @@ impl CategoryCount {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum ProductTier {
+pub(crate) enum ProductTier {
     BarcodeExact,
     BarcodePrefix,
     NamePrefix,
@@ -508,19 +508,28 @@ enum CategoryTier {
     Fuzzy,
 }
 
-struct RankedProduct {
-    id: ProductId,
-    tier: ProductTier,
-    similarity: Similarity,
-    normalized_name: NormalizedText,
+/// Comparable rank of one search hit. Product similarity is max(name, brand)
+/// (see `DocumentMatches::name_brand_similarity`); `rank_names` scores the name
+/// only. That asymmetry is intentional.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SearchRank {
+    pub(crate) tier: ProductTier,
+    pub(crate) similarity: Similarity,
+    pub(crate) normalized_name: NormalizedText,
 }
 
-struct RankedHistoryProduct {
-    id: ProductId,
-    recency: SearchRecency,
-    tier: ProductTier,
-    similarity: Similarity,
-    normalized_name: NormalizedText,
+impl SearchRank {
+    /// Catalog order without the id tie-break: tier, similarity desc, name.
+    pub fn cmp_catalog(&self, other: &Self) -> std::cmp::Ordering {
+        self.tier
+            .cmp(&other.tier)
+            .then_with(|| other.similarity.total_cmp(&self.similarity))
+            .then_with(|| self.normalized_name.cmp(&other.normalized_name))
+    }
+
+    pub fn normalized_name(&self) -> &str {
+        self.normalized_name.as_str()
+    }
 }
 
 struct RankedCategory {
@@ -536,17 +545,27 @@ pub fn rank_catalog_candidates(
     candidates: Vec<ProductSearchFields>,
     limit: usize,
 ) -> Vec<ProductId> {
+    rank_catalog_scored(query, candidates)
+        .into_iter()
+        .take(limit)
+        .map(|(id, _)| id)
+        .collect()
+}
+
+pub fn rank_catalog_scored(
+    query: &str,
+    candidates: Vec<ProductSearchFields>,
+) -> Vec<(ProductId, SearchRank)> {
     let matcher = TextMatcher::default();
     let query = matcher.normalize(query);
-    rank_catalog_with(&matcher, &query, candidates, limit)
+    rank_catalog_with(&matcher, &query, candidates)
 }
 
 fn rank_catalog_with(
     matcher: &TextMatcher,
     query: &NormalizedText,
     candidates: Vec<ProductSearchFields>,
-    limit: usize,
-) -> Vec<ProductId> {
+) -> Vec<(ProductId, SearchRank)> {
     let mut ranked = Vec::with_capacity(candidates.len());
 
     for fields in candidates {
@@ -559,27 +578,19 @@ fn rank_catalog_with(
             continue;
         };
 
-        ranked.push(RankedProduct {
-            id: fields.id(),
-            tier,
-            similarity: matches.name_brand_similarity(),
-            normalized_name: name,
-        });
+        ranked.push((
+            fields.id(),
+            SearchRank {
+                tier,
+                similarity: matches.name_brand_similarity(),
+                normalized_name: name,
+            },
+        ));
     }
 
-    ranked.sort_by(|a, b| {
-        a.tier
-            .cmp(&b.tier)
-            .then_with(|| b.similarity.total_cmp(&a.similarity))
-            .then_with(|| a.normalized_name.cmp(&b.normalized_name))
-            .then_with(|| a.id.0.cmp(&b.id.0))
-    });
+    ranked.sort_by(|(a_id, a), (b_id, b)| a.cmp_catalog(b).then_with(|| a_id.0.cmp(&b_id.0)));
 
     ranked
-        .into_iter()
-        .take(limit)
-        .map(|candidate| candidate.id)
-        .collect()
 }
 
 pub fn rank_history_candidates(
@@ -587,17 +598,27 @@ pub fn rank_history_candidates(
     candidates: Vec<HistorySearchCandidate>,
     limit: usize,
 ) -> Vec<ProductId> {
+    rank_history_scored(query, candidates)
+        .into_iter()
+        .take(limit)
+        .map(|(id, _, _)| id)
+        .collect()
+}
+
+pub fn rank_history_scored(
+    query: &str,
+    candidates: Vec<HistorySearchCandidate>,
+) -> Vec<(ProductId, SearchRank, SearchRecency)> {
     let matcher = TextMatcher::default();
     let query = matcher.normalize(query);
-    rank_history_with(&matcher, &query, candidates, limit)
+    rank_history_with(&matcher, &query, candidates)
 }
 
 fn rank_history_with(
     matcher: &TextMatcher,
     query: &NormalizedText,
     candidates: Vec<HistorySearchCandidate>,
-    limit: usize,
-) -> Vec<ProductId> {
+) -> Vec<(ProductId, SearchRank, SearchRecency)> {
     let mut ranked = Vec::with_capacity(candidates.len());
 
     for candidate in candidates {
@@ -623,31 +644,57 @@ fn rank_history_with(
             continue;
         };
 
-        ranked.push(RankedHistoryProduct {
-            id: candidate.fields().id(),
-            recency: candidate.recency(),
-            tier,
-            similarity: matches.name_brand_similarity(),
-            normalized_name: name,
-        });
+        ranked.push((
+            candidate.fields().id(),
+            SearchRank {
+                tier,
+                similarity: matches.name_brand_similarity(),
+                normalized_name: name,
+            },
+            candidate.recency(),
+        ));
     }
 
-    ranked.sort_by(|a, b| {
-        b.recency
+    ranked.sort_by(|(a_id, a, a_recency), (b_id, b, b_recency)| {
+        b_recency
             .last_log_date()
-            .cmp(&a.recency.last_log_date())
-            .then_with(|| b.recency.last_logged_at().cmp(&a.recency.last_logged_at()))
-            .then_with(|| a.tier.cmp(&b.tier))
-            .then_with(|| b.similarity.total_cmp(&a.similarity))
-            .then_with(|| a.normalized_name.cmp(&b.normalized_name))
-            .then_with(|| a.id.0.cmp(&b.id.0))
+            .cmp(&a_recency.last_log_date())
+            .then_with(|| b_recency.last_logged_at().cmp(&a_recency.last_logged_at()))
+            .then_with(|| a.cmp_catalog(b))
+            .then_with(|| a_id.0.cmp(&b_id.0))
     });
 
     ranked
-        .into_iter()
-        .take(limit)
-        .map(|candidate| candidate.id)
-        .collect()
+}
+
+/// Name-only ranking for items that have no brand, barcode or categories (meals).
+/// Tiers can only be NamePrefix, NameSubstring or Fuzzy. Sorted by
+/// SearchRank::cmp_catalog, then by key.
+pub fn rank_names<K: Ord>(query: &str, candidates: Vec<(K, String)>) -> Vec<(K, SearchRank)> {
+    let matcher = TextMatcher::default();
+    let query = matcher.normalize(query);
+    let mut ranked = Vec::with_capacity(candidates.len());
+
+    for (key, name) in candidates {
+        let normalized = matcher.normalize(&name);
+        let matches = matcher.match_fields(&query, &normalized, None, None);
+        let Some(tier) = product_tier(&matches) else {
+            continue;
+        };
+
+        ranked.push((
+            key,
+            SearchRank {
+                tier,
+                similarity: matches.name_brand_similarity(),
+                normalized_name: normalized,
+            },
+        ));
+    }
+
+    ranked.sort_by(|(a_key, a), (b_key, b)| a.cmp_catalog(b).then_with(|| a_key.cmp(b_key)));
+
+    ranked
 }
 
 pub fn rank_category_suggestions(
@@ -1247,6 +1294,110 @@ mod tests {
             rank_catalog("   ", vec![plain, barcoded], 10),
             vec![barcoded_id, plain_id]
         );
+    }
+
+    #[test]
+    fn rank_names_classifies_name_only_tiers_and_skips_unrelated() {
+        let candidates = vec![
+            (1u32, "Chicken Rice Bowl".to_owned()),
+            (2u32, "Mum's Chicken Curry".to_owned()),
+            (3u32, "Banana".to_owned()),
+        ];
+
+        let ranked = rank_names("chick", candidates);
+
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].0, 1);
+        assert_eq!(ranked[0].1.tier, ProductTier::NamePrefix);
+        assert_eq!(ranked[1].0, 2);
+        assert_eq!(ranked[1].1.tier, ProductTier::NameSubstring);
+        assert!(ranked.iter().all(|(key, _)| *key != 3));
+    }
+
+    #[test]
+    fn rank_names_typo_matches_as_fuzzy_at_the_inclusive_threshold() {
+        let candidates = vec![(1u32, "Chicken Rice Bowl".to_owned())];
+
+        let ranked = rank_names("chikcen", candidates);
+
+        assert_eq!(ranked.len(), 1);
+        assert_eq!(ranked[0].0, 1);
+        assert_eq!(ranked[0].1.tier, ProductTier::Fuzzy);
+        assert_similarity_eq(ranked[0].1.similarity.value(), 0.5);
+    }
+
+    #[test]
+    fn rank_names_with_empty_query_orders_by_normalized_name_then_key() {
+        let candidates = vec![
+            (2u32, "Zebra".to_owned()),
+            (3u32, "Apple".to_owned()),
+            (1u32, "apple".to_owned()),
+        ];
+
+        let ranked = rank_names("", candidates);
+
+        let keys: Vec<u32> = ranked.iter().map(|(key, _)| *key).collect();
+        assert_eq!(keys, vec![1, 3, 2]);
+        for (_, rank) in &ranked {
+            assert_eq!(rank.tier, ProductTier::NamePrefix);
+            assert_eq!(rank.similarity.value(), 0.0);
+        }
+    }
+
+    #[test]
+    fn rank_catalog_wrapper_matches_scored_prefix() {
+        let candidates = vec![
+            fields(1, "A", None, Some("yogurt")),
+            fields(2, "B", None, Some("yogurt-123")),
+            fields(3, "Yogurt cup", None, None),
+            fields(4, "Greek yogurt", None, None),
+            fields(5, "C", Some("Yogurt Co"), None),
+            fields(6, "D", Some("The Yogurt Shop"), None),
+            fields(7, "Yogrt", None, None),
+        ];
+
+        let scored = rank_catalog_scored("yogurt", candidates.clone());
+        assert_eq!(scored.len(), candidates.len());
+
+        for limit in [0usize, 1, 3, candidates.len(), candidates.len() + 5] {
+            let expected: Vec<ProductId> = scored.iter().take(limit).map(|(id, _)| *id).collect();
+            assert_eq!(
+                rank_catalog_candidates("yogurt", candidates.clone(), limit),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn rank_history_wrapper_matches_scored_prefix() {
+        let candidates = vec![
+            history(1, "Yogurt", None, None, &[], (2026, 1, 1), 8),
+            history(2, "Yogurt cup", None, Some("999"), &[], (2026, 1, 3), 20),
+            history(3, "Plain base", None, None, &["yogurt"], (2026, 1, 2), 12),
+            history(4, "Yogrt", None, None, &[], (2026, 1, 3), 8),
+            history(5, "Greek Yogurt", None, None, &[], (2026, 1, 1), 20),
+            history(
+                6,
+                "Yogurt drink",
+                Some("Yogurt Co"),
+                None,
+                &[],
+                (2026, 1, 2),
+                20,
+            ),
+        ];
+
+        let scored = rank_history_scored("yogurt", candidates.clone());
+        assert_eq!(scored.len(), candidates.len());
+
+        for limit in [0usize, 1, 3, candidates.len(), candidates.len() + 5] {
+            let expected: Vec<ProductId> =
+                scored.iter().take(limit).map(|(id, _, _)| *id).collect();
+            assert_eq!(
+                rank_history_candidates("yogurt", candidates.clone(), limit),
+                expected
+            );
+        }
     }
 
     #[test]

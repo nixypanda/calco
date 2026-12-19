@@ -38,37 +38,6 @@ final class BarcodeScanTests: XCTestCase {
         XCTAssertEqual(calls.value, [code])
     }
 
-    func testLeavingBarcodeScopeCancelsLookupAndScanner() async throws {
-        let code = code
-        let hit = try barcodeLookupFixture()
-        let clock = TestClock()
-        let store = TestStore(initialState: BarcodeScan.State(barcodeInput: code, sessionGeneration: 7)) {
-            BarcodeScan()
-        } withDependencies: {
-            $0.uuid = .incrementing
-            $0.barcodeCameraClient = BarcodeCameraClient {
-                try? await clock.sleep(for: .seconds(50))
-                return .ready
-            }
-            $0.barcodeClient = BarcodeClient { _ in
-                try await clock.sleep(for: .seconds(50))
-                return hit
-            }
-        }
-        await store.send(.scanTapped) {
-            $0 = .init(barcodeInput: code, camera: .preparing(sessionID: UUID(0)), sessionGeneration: 7)
-        }
-        await store.send(.scopeLeft) { $0 = .init(barcodeInput: code, sessionGeneration: 7) }
-        await store.send(.cameraPrepared(.ready, sessionID: UUID(0)))
-        await store.send(.detected(code, sessionID: UUID(0)))
-        await store.send(.lookupSubmitted) {
-            $0 = .init(barcodeInput: code, lookup: .lookingUp(requestID: UUID(1), barcode: code), sessionGeneration: 7)
-        }
-        await store.send(.scopeLeft) { $0 = .init(barcodeInput: code, sessionGeneration: 7) }
-        await store.send(.lookupResponse(requestID: UUID(1), barcode: code, .success(hit)))
-        await store.finish()
-    }
-
     func testScanStopsAndMalformedInputNeverLooksUp() async {
         let code = code
         for action: BarcodeScan.Action in [.cancelScan, .disappeared, .backgrounded, .contextChanged] {

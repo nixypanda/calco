@@ -11,8 +11,8 @@ use crate::catalog::domain::search_ranking::{
     CategoryCount, HistorySearchCandidate, ProductSearchFields,
 };
 use crate::catalog::domain::search_ranking::{
-    PRODUCT_SEARCH_LIMIT, rank_catalog_candidates, rank_category_suggestions,
-    rank_history_candidates,
+    PRODUCT_SEARCH_LIMIT, SearchRank, SearchRecency, TextMatcher, rank_catalog_candidates,
+    rank_catalog_scored, rank_category_suggestions, rank_history_candidates, rank_history_scored,
 };
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::*;
@@ -44,6 +44,38 @@ pub struct BarcodeLookupResult {
 #[async_trait]
 pub trait CatalogReadPort: Send + Sync {
     async fn resolve_products(
+        &self,
+        actor_id: Uuid,
+        ids: &[ProductId],
+    ) -> Result<Vec<(ProductId, Product)>, CatalogError>;
+}
+
+/// App-level search access for other bounded contexts (journal item search).
+/// Callers never see ProductRepo.
+#[async_trait]
+pub trait CatalogSearchPort: Send + Sync {
+    async fn rank_products(
+        &self,
+        actor_id: Uuid,
+        spec: &ProductSearchSpec,
+        scope: CatalogSearchScope,
+    ) -> Result<Vec<(ProductId, SearchRank)>, CatalogError>;
+    async fn rank_history(
+        &self,
+        actor_id: Uuid,
+        spec: &ProductSearchSpec,
+    ) -> Result<Vec<(ProductId, SearchRank, SearchRecency)>, CatalogError>;
+    /// Custom foods ordered by (normalized name, id). Used for empty-text browse.
+    async fn list_custom_ids_by_name(&self, actor_id: Uuid)
+    -> Result<Vec<ProductId>, CatalogError>;
+    /// Search-summary hydration, returned in the order of `ids`; missing ids are dropped with warn!.
+    async fn find_search_summaries(
+        &self,
+        actor_id: Uuid,
+        ids: &[ProductId],
+    ) -> Result<Vec<Product>, CatalogError>;
+    /// Lenient full read: the visible subset of `ids` (missing/deleted omitted).
+    async fn list_visible_products(
         &self,
         actor_id: Uuid,
         ids: &[ProductId],
@@ -120,10 +152,17 @@ impl CatalogService {
                 rank_history_candidates(&spec.text, candidates, PRODUCT_SEARCH_LIMIT)
             }
         };
+        self.load_search_summaries_ordered(&ids).await
+    }
+
+    async fn load_search_summaries_ordered(
+        &self,
+        ids: &[ProductId],
+    ) -> Result<Vec<Product>, CatalogError> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let products = self.product_repo.find_search_summaries(&ids).await?;
+        let products = self.product_repo.find_search_summaries(ids).await?;
         if products.len() != ids.len() {
             tracing::warn!(
                 requested = ids.len(),
@@ -131,7 +170,7 @@ impl CatalogService {
                 "search summary hydration returned a partial result"
             );
         }
-        Ok(order_products_by_ids(products, &ids))
+        Ok(order_products_by_ids(products, ids))
     }
 
     pub async fn list_categories(
@@ -382,6 +421,78 @@ impl CatalogReadPort for CatalogService {
     }
 }
 
+#[async_trait]
+impl CatalogSearchPort for CatalogService {
+    async fn rank_products(
+        &self,
+        _actor_id: Uuid,
+        spec: &ProductSearchSpec,
+        scope: CatalogSearchScope,
+    ) -> Result<Vec<(ProductId, SearchRank)>, CatalogError> {
+        let candidates = self
+            .product_repo
+            .search_catalog_candidates(spec, scope)
+            .await?;
+        Ok(rank_catalog_scored(&spec.text, candidates))
+    }
+
+    async fn rank_history(
+        &self,
+        actor_id: Uuid,
+        spec: &ProductSearchSpec,
+    ) -> Result<Vec<(ProductId, SearchRank, SearchRecency)>, CatalogError> {
+        let candidates = self
+            .product_repo
+            .search_history_candidates(spec, actor_id)
+            .await?;
+        Ok(rank_history_scored(&spec.text, candidates))
+    }
+
+    async fn list_custom_ids_by_name(
+        &self,
+        _actor_id: Uuid,
+    ) -> Result<Vec<ProductId>, CatalogError> {
+        let spec = ProductSearchSpec::parse("");
+        let candidates = self
+            .product_repo
+            .search_catalog_candidates(&spec, CatalogSearchScope::Custom)
+            .await?;
+        let matcher = TextMatcher::default();
+        let mut sorted: Vec<_> = candidates
+            .into_iter()
+            .map(|fields| {
+                let normalized = matcher.normalize(fields.name().as_str());
+                (normalized, fields.id())
+            })
+            .collect();
+        sorted.sort_by(|(a_name, a_id), (b_name, b_id)| {
+            a_name.cmp(b_name).then_with(|| a_id.0.cmp(&b_id.0))
+        });
+        Ok(sorted.into_iter().map(|(_, id)| id).collect())
+    }
+
+    async fn find_search_summaries(
+        &self,
+        _actor_id: Uuid,
+        ids: &[ProductId],
+    ) -> Result<Vec<Product>, CatalogError> {
+        self.load_search_summaries_ordered(ids).await
+    }
+
+    async fn list_visible_products(
+        &self,
+        actor_id: Uuid,
+        ids: &[ProductId],
+    ) -> Result<Vec<(ProductId, Product)>, CatalogError> {
+        let products = self.product_repo.list_by_ids(ids).await?;
+        Ok(products
+            .into_iter()
+            .filter(|product| self.policy.authorize_view(actor_id, product).is_ok())
+            .map(|product| (product.id, product))
+            .collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -394,6 +505,9 @@ mod tests {
         found: Option<Product>,
         created: Mutex<Vec<Product>>,
         upserted: Mutex<Vec<Product>>,
+        products: Vec<Product>,
+        catalog_candidates: Vec<ProductSearchFields>,
+        history_candidates: Vec<HistorySearchCandidate>,
     }
 
     #[async_trait]
@@ -403,7 +517,7 @@ mod tests {
             _spec: &ProductSearchSpec,
             _scope: CatalogSearchScope,
         ) -> Result<Vec<ProductSearchFields>, CatalogError> {
-            Ok(Vec::new())
+            Ok(self.catalog_candidates.clone())
         }
 
         async fn search_history_candidates(
@@ -411,7 +525,7 @@ mod tests {
             _spec: &ProductSearchSpec,
             _user_id: Uuid,
         ) -> Result<Vec<HistorySearchCandidate>, CatalogError> {
-            Ok(Vec::new())
+            Ok(self.history_candidates.clone())
         }
 
         async fn category_counts(&self) -> Result<Vec<CategoryCount>, CatalogError> {
@@ -420,9 +534,14 @@ mod tests {
 
         async fn find_search_summaries(
             &self,
-            _ids: &[ProductId],
+            ids: &[ProductId],
         ) -> Result<Vec<Product>, CatalogError> {
-            Ok(vec![])
+            Ok(self
+                .products
+                .iter()
+                .filter(|product| ids.contains(&product.id))
+                .cloned()
+                .collect())
         }
 
         async fn find_by_id(&self, _id: ProductId) -> Result<Option<Product>, CatalogError> {
@@ -446,6 +565,15 @@ mod tests {
 
         async fn list_custom_foods(&self) -> Result<Vec<Product>, CatalogError> {
             Ok(vec![])
+        }
+
+        async fn list_by_ids(&self, ids: &[ProductId]) -> Result<Vec<Product>, CatalogError> {
+            Ok(self
+                .products
+                .iter()
+                .filter(|product| ids.contains(&product.id))
+                .cloned()
+                .collect())
         }
 
         async fn create(&self, product: &Product) -> Result<(), CatalogError> {
@@ -564,6 +692,9 @@ mod tests {
             found: Some(local_product("3017620422003")),
             created: Mutex::new(vec![]),
             upserted: Mutex::new(vec![]),
+            products: vec![],
+            catalog_candidates: vec![],
+            history_candidates: vec![],
         });
         let external = Arc::new(MockExternalCatalog {
             product: Some(external_input("3017620422003")),
@@ -588,6 +719,9 @@ mod tests {
             found: None,
             created: Mutex::new(vec![]),
             upserted: Mutex::new(vec![]),
+            products: vec![],
+            catalog_candidates: vec![],
+            history_candidates: vec![],
         });
         let external = Arc::new(MockExternalCatalog {
             product: Some(external_input("3017620422003")),
@@ -619,6 +753,9 @@ mod tests {
             found: None,
             created: Mutex::new(vec![]),
             upserted: Mutex::new(vec![]),
+            products: vec![],
+            catalog_candidates: vec![],
+            history_candidates: vec![],
         });
         let external = Arc::new(MockExternalCatalog {
             product: None,
@@ -641,6 +778,9 @@ mod tests {
             found: None,
             created: Mutex::new(vec![]),
             upserted: Mutex::new(vec![]),
+            products: vec![],
+            catalog_candidates: vec![],
+            history_candidates: vec![],
         });
         let external = Arc::new(MockExternalCatalog {
             product: None,
@@ -653,5 +793,102 @@ mod tests {
 
         assert!(matches!(result, Err(CatalogError::Validation(_))));
         assert_eq!(external.calls.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn list_custom_ids_by_name_orders_a_to_z_even_for_barcoded_food() {
+        let repo = Arc::new(MockProductRepo {
+            found: None,
+            created: Mutex::new(vec![]),
+            upserted: Mutex::new(vec![]),
+            products: vec![],
+            catalog_candidates: vec![
+                ProductSearchFields::new(
+                    ProductId::new(),
+                    ProductName::new("Zucchini Bar").unwrap(),
+                    None,
+                    Some("12345".into()),
+                ),
+                ProductSearchFields::new(
+                    ProductId::new(),
+                    ProductName::new("Apple Crumble").unwrap(),
+                    None,
+                    None,
+                ),
+            ],
+            history_candidates: vec![],
+        });
+        let zucchini = repo.catalog_candidates[0].id();
+        let apple = repo.catalog_candidates[1].id();
+        let external = Arc::new(MockExternalCatalog {
+            product: None,
+            calls: AtomicUsize::new(0),
+        });
+
+        let ids = service(repo, external)
+            .list_custom_ids_by_name(Uuid::new_v4())
+            .await
+            .unwrap();
+
+        assert_eq!(ids, vec![apple, zucchini]);
+    }
+
+    #[tokio::test]
+    async fn list_visible_products_returns_subset_when_one_id_is_missing() {
+        let first = local_product("1111");
+        let second = local_product("2222");
+        let missing = ProductId::new();
+        let repo = Arc::new(MockProductRepo {
+            found: None,
+            created: Mutex::new(vec![]),
+            upserted: Mutex::new(vec![]),
+            products: vec![first.clone(), second.clone()],
+            catalog_candidates: vec![],
+            history_candidates: vec![],
+        });
+        let external = Arc::new(MockExternalCatalog {
+            product: None,
+            calls: AtomicUsize::new(0),
+        });
+
+        let visible = service(repo, external)
+            .list_visible_products(Uuid::new_v4(), &[second.id, missing, first.id])
+            .await
+            .unwrap();
+
+        assert_eq!(visible.len(), 2);
+        for (id, product) in &visible {
+            assert_eq!(*id, product.id);
+        }
+        assert!(visible.iter().any(|(id, _)| *id == first.id));
+        assert!(visible.iter().any(|(id, _)| *id == second.id));
+        assert!(visible.iter().all(|(id, _)| *id != missing));
+    }
+
+    #[tokio::test]
+    async fn find_search_summaries_keeps_input_order_and_drops_missing() {
+        let first = local_product("1111");
+        let second = local_product("2222");
+        let missing = ProductId::new();
+        let repo = Arc::new(MockProductRepo {
+            found: None,
+            created: Mutex::new(vec![]),
+            upserted: Mutex::new(vec![]),
+            products: vec![first.clone(), second.clone()],
+            catalog_candidates: vec![],
+            history_candidates: vec![],
+        });
+        let external = Arc::new(MockExternalCatalog {
+            product: None,
+            calls: AtomicUsize::new(0),
+        });
+
+        let summaries = service(repo, external)
+            .find_search_summaries(Uuid::new_v4(), &[second.id, missing, first.id])
+            .await
+            .unwrap();
+
+        let ids: Vec<ProductId> = summaries.iter().map(|product| product.id).collect();
+        assert_eq!(ids, vec![second.id, first.id]);
     }
 }

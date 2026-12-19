@@ -13,6 +13,7 @@ mod goal_lifecycle;
 mod http_concurrency;
 mod import_lifecycle;
 mod is_in_batching;
+mod item_search_lifecycle;
 mod json_dedup;
 mod mcp_lifecycle;
 mod mcp_tools;

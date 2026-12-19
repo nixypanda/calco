@@ -83,6 +83,45 @@ fn meal_list_all_statement() -> SelectStatement {
         .to_owned()
 }
 
+/// Max meal ids per `IN (...)` batch-load statement; `is_in` binds one
+/// parameter per id.
+const MEAL_LOAD_BATCH_SIZE: usize = 64;
+
+fn meal_list_all_names_statement() -> SelectStatement {
+    Query::select()
+        .columns([Meals::Id, Meals::Name])
+        .from(Meals::Table)
+        .order_by(Meals::CreatedAt, Order::Desc)
+        .order_by(Meals::Id, Order::Desc)
+        .to_owned()
+}
+
+fn meal_list_by_ids_statement(ids: &[Uuid]) -> SelectStatement {
+    Query::select()
+        .columns(meal_columns())
+        .from(Meals::Table)
+        .and_where(Expr::col(Meals::Id).is_in(ids.to_vec()))
+        .to_owned()
+}
+
+fn meal_component_load_by_meal_ids_statement(ids: &[Uuid]) -> SelectStatement {
+    Query::select()
+        .columns([
+            MealComponents::MealId,
+            MealComponents::Id,
+            MealComponents::ComponentProductId,
+            MealComponents::ComponentMealId,
+            MealComponents::Quantity,
+            MealComponents::Unit,
+        ])
+        .from(MealComponents::Table)
+        .and_where(Expr::col(MealComponents::MealId).is_in(ids.to_vec()))
+        .order_by(MealComponents::MealId, Order::Asc)
+        .order_by(MealComponents::CreatedAt, Order::Asc)
+        .order_by(MealComponents::Id, Order::Asc)
+        .to_owned()
+}
+
 fn meal_insert_statement(meal: &Meal) -> InsertStatement {
     Query::insert()
         .into_table(Meals::Table)
@@ -293,6 +332,68 @@ impl MealRepo for SqliteMealRepo {
         Ok(results)
     }
 
+    async fn list_all_names(&self) -> Result<Vec<MealSearchFields>, JournalError> {
+        let (sql, values) = meal_list_all_names_statement().build_sqlx(QB);
+        let rows =
+            sqlx::query_as_with::<_, MealNameRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+                .fetch_all(&self.pool)
+                .await?;
+
+        rows.into_iter()
+            .map(meal_name_row_to_search_fields)
+            .collect()
+    }
+
+    async fn list_by_ids(&self, ids: &[MealId]) -> Result<Vec<Meal>, JournalError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut unique: Vec<Uuid> = ids.iter().map(|id| id.0).collect();
+        unique.sort_unstable();
+        unique.dedup();
+
+        let mut rows = Vec::new();
+        for chunk in unique.chunks(MEAL_LOAD_BATCH_SIZE) {
+            let (sql, values) = meal_list_by_ids_statement(chunk).build_sqlx(QB);
+            let chunk_rows =
+                sqlx::query_as_with::<_, MealRow, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+                    .fetch_all(&self.pool)
+                    .await?;
+            rows.extend(chunk_rows);
+        }
+
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut components_by_meal: std::collections::HashMap<Uuid, Vec<MealComponent>> =
+            std::collections::HashMap::new();
+        for chunk in unique.chunks(MEAL_LOAD_BATCH_SIZE) {
+            let (sql, values) = meal_component_load_by_meal_ids_statement(chunk).build_sqlx(QB);
+            let component_rows = sqlx::query_as_with::<_, MealComponentBatchRow, _>(
+                sqlx::AssertSqlSafe(sql.as_str()),
+                values,
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            for row in component_rows {
+                let (meal_id, component_row) = row.into_component_row();
+                components_by_meal
+                    .entry(meal_id)
+                    .or_default()
+                    .push(meal_component_row_to_component(component_row)?);
+            }
+        }
+
+        rows.into_iter()
+            .map(|row| {
+                let components = components_by_meal.remove(&row.id).unwrap_or_default();
+                meal_row_to_meal(row, components)
+            })
+            .collect()
+    }
+
     async fn update(&self, meal: &Meal) -> Result<(), JournalError> {
         let mut tx = crate::db::begin_write(&self.pool).await?;
 
@@ -346,12 +447,50 @@ struct MealRow {
 }
 
 #[derive(sqlx::FromRow)]
+struct MealNameRow {
+    id: Uuid,
+    name: String,
+}
+
+fn meal_name_row_to_search_fields(row: MealNameRow) -> Result<MealSearchFields, JournalError> {
+    Ok(MealSearchFields {
+        id: MealId(row.id),
+        name: MealName::new(&row.name)?,
+    })
+}
+
+#[derive(sqlx::FromRow)]
 struct MealComponentRow {
     id: Uuid,
     component_product_id: Option<Uuid>,
     component_meal_id: Option<Uuid>,
     quantity: Amount,
     unit: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct MealComponentBatchRow {
+    meal_id: Uuid,
+    id: Uuid,
+    component_product_id: Option<Uuid>,
+    component_meal_id: Option<Uuid>,
+    quantity: Amount,
+    unit: String,
+}
+
+impl MealComponentBatchRow {
+    fn into_component_row(self) -> (Uuid, MealComponentRow) {
+        (
+            self.meal_id,
+            MealComponentRow {
+                id: self.id,
+                component_product_id: self.component_product_id,
+                component_meal_id: self.component_meal_id,
+                quantity: self.quantity,
+                unit: self.unit,
+            },
+        )
+    }
 }
 
 #[cfg(test)]
@@ -500,6 +639,151 @@ mod tests {
         assert_eq!(
             stamps[1],
             DbTimestamp::from_datetime(update_at + Duration::microseconds(1))
+        );
+    }
+
+    async fn create_meal(repository: &SqliteMealRepo, meal: &Meal) {
+        repository.create(meal).await.expect("create meal");
+    }
+
+    fn meal_with_components(
+        user_id: Uuid,
+        name: &str,
+        first_product: Uuid,
+        second_product: Option<Uuid>,
+    ) -> Meal {
+        let mut components = vec![component(first_product, 50)];
+        if let Some(second_product) = second_product {
+            components.push(component(second_product, 200));
+        }
+        Meal::create(
+            user_id,
+            name.to_owned(),
+            None,
+            None,
+            None,
+            components,
+            Utc::now(),
+        )
+        .expect("valid meal")
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_all_names_is_empty_for_empty_table(pool: DbPool) {
+        let repository = SqliteMealRepo::new(pool.clone());
+        assert!(
+            repository.list_all_names().await.unwrap().is_empty(),
+            "an empty meals table must return no names"
+        );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_all_names_returns_every_meal_id_and_name(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "meal-list-names").await;
+        let first_product = seed_product(&pool, user_id, "First").await;
+        let second_product = seed_product(&pool, user_id, "Second").await;
+        let repository = SqliteMealRepo::new(pool.clone());
+
+        let first = meal_with_components(user_id, "Breakfast Bowl", first_product, None);
+        let second =
+            meal_with_components(user_id, "Dinner Plate", first_product, Some(second_product));
+        create_meal(&repository, &first).await;
+        create_meal(&repository, &second).await;
+
+        let mut found: Vec<(Uuid, String)> = repository
+            .list_all_names()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|fields| (fields.id.0, fields.name.into_inner()))
+            .collect();
+        found.sort();
+
+        let mut expected = vec![
+            (first.id.0, "Breakfast Bowl".to_owned()),
+            (second.id.0, "Dinner Plate".to_owned()),
+        ];
+        expected.sort();
+        assert_eq!(found, expected);
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_by_ids_loads_components(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "meal-list-by-ids").await;
+        let first_product = seed_product(&pool, user_id, "First").await;
+        let second_product = seed_product(&pool, user_id, "Second").await;
+        let repository = SqliteMealRepo::new(pool.clone());
+
+        let meal =
+            meal_with_components(user_id, "Loaded Meal", first_product, Some(second_product));
+        create_meal(&repository, &meal).await;
+
+        let found = repository.list_by_ids(&[meal.id]).await.unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, meal.id);
+        let order: Vec<Uuid> = found[0]
+            .components
+            .iter()
+            .map(|c| match c.item {
+                MealComponentItem::Product(id) => id.0,
+            })
+            .collect();
+        assert_eq!(
+            order,
+            vec![first_product, second_product],
+            "components must keep their created_at order"
+        );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_by_ids_omits_missing_ids(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "meal-list-missing").await;
+        let product = seed_product(&pool, user_id, "Product").await;
+        let repository = SqliteMealRepo::new(pool.clone());
+
+        let meal = meal_with_components(user_id, "Present Meal", product, None);
+        create_meal(&repository, &meal).await;
+
+        let found = repository
+            .list_by_ids(&[meal.id, MealId(Uuid::new_v4())])
+            .await
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, meal.id);
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_by_ids_returns_empty_for_empty_input(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "meal-list-empty").await;
+        let product = seed_product(&pool, user_id, "Product").await;
+        let repository = SqliteMealRepo::new(pool.clone());
+
+        let meal = meal_with_components(user_id, "Ignored Meal", product, None);
+        create_meal(&repository, &meal).await;
+
+        // Closing the pool makes every query fail, so an Ok(empty) result
+        // proves the empty input short-circuits before touching the database.
+        pool.close().await;
+
+        assert!(
+            repository.list_by_ids(&[]).await.unwrap().is_empty(),
+            "an empty id list must return no meals"
+        );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_by_ids_omits_deleted_meals(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "meal-list-deleted").await;
+        let product = seed_product(&pool, user_id, "Product").await;
+        let repository = SqliteMealRepo::new(pool.clone());
+
+        let meal = meal_with_components(user_id, "Deleted Meal", product, None);
+        create_meal(&repository, &meal).await;
+        repository.delete(meal.id).await.unwrap();
+
+        assert!(
+            repository.list_by_ids(&[meal.id]).await.unwrap().is_empty(),
+            "a deleted meal must not be returned"
         );
     }
 }

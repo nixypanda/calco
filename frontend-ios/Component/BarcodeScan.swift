@@ -127,7 +127,6 @@ public struct BarcodeScan: Sendable {
         case detected(String, sessionID: UUID)
         case cameraFailed(BarcodeCameraFailure, sessionID: UUID)
         case cancelScan
-        case scopeLeft
         case disappeared
         case backgrounded
         case contextChanged
@@ -211,11 +210,6 @@ public struct BarcodeScan: Sendable {
 
         case .cancelScan:
             let effect = stopCamera(&state)
-            state.camera = .idle
-            return effect
-
-        case .scopeLeft:
-            let effect = stopWork(&state, clearSettled: true)
             state.camera = .idle
             return effect
 

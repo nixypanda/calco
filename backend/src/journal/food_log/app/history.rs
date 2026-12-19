@@ -143,6 +143,23 @@ impl FoodLogHistoryService {
 
         Ok(recent_items_from_logs(logs, to_date))
     }
+
+    pub async fn meal_recency(&self, user_id: Uuid) -> Result<Vec<MealLogRecency>, JournalError> {
+        self.food_log_repo.list_meal_recency_by_user(user_id).await
+    }
+
+    pub async fn latest_logs_for_items(
+        &self,
+        user_id: Uuid,
+        items: &[FoodLogItemRef],
+    ) -> Result<Vec<FoodLog>, JournalError> {
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.food_log_repo
+            .list_latest_by_user_and_items(user_id, items)
+            .await
+    }
 }
 
 /// Slots the user never logged inside the window are absent from the result;
@@ -360,19 +377,42 @@ fn item_name(item: &FoodLogItemSnapshot) -> &str {
 mod tests {
     use super::super::test_support::*;
     use super::super::{FoodLogService, LogFoodInput};
-    use super::{MAX_TOP_QUANTITIES, item_name, latest_slots_from_logs, recent_items_from_logs};
+    use super::{
+        FoodLogHistoryService, MAX_TOP_QUANTITIES, item_name, latest_slots_from_logs,
+        recent_items_from_logs,
+    };
     use crate::catalog::domain::calculation::Quantity;
     use crate::catalog::domain::{NutrientCode, ProductId, UnitCode};
     use crate::journal::food_log::domain::{
         FoodLog, FoodLogBuilder, FoodLogId, FoodLogItemRef, FoodLogItemSnapshot,
-        FoodLogNutrientSnapshot, JournalError, MealSlot, QuantityUsage,
+        FoodLogNutrientSnapshot, FoodLogRepo, JournalError, MealSlot, QuantityUsage,
     };
     use crate::journal::meal::domain::MealId;
     use crate::shared::amount::Amount;
     use chrono::{DateTime, Duration, NaiveDate};
     use proptest::prelude::*;
     use std::cmp::Reverse;
+    use std::sync::Arc;
     use uuid::Uuid;
+
+    #[tokio::test]
+    async fn latest_logs_for_items_without_items_skips_the_repository() {
+        let repository = Arc::new(MockFoodLogRepo::new());
+        let history_services =
+            FoodLogHistoryService::new(repository.clone() as Arc<dyn FoodLogRepo>);
+
+        let logs = history_services
+            .latest_logs_for_items(Uuid::new_v4(), &[])
+            .await
+            .unwrap();
+
+        assert!(logs.is_empty());
+        assert_eq!(
+            repository.latest_by_user_and_items_calls(),
+            0,
+            "an empty item list must not reach the repository"
+        );
+    }
 
     #[tokio::test]
     async fn latest_slots_before_resolves_every_slot_in_one_call() {

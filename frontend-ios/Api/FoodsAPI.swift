@@ -17,6 +17,25 @@ public extension CalCoAPIClient {
         return response.items
     }
 
+    internal func searchLogItems(
+        query: String,
+        scope: SearchScopeOption,
+        offset: Int,
+        limit: Int = 25,
+    ) async throws -> LogItemSearchResponse {
+        let request = try makeRequest(
+            method: .get,
+            path: ["api", "log-items", "search"],
+            queryItems: [
+                URLQueryItem(name: "q", value: query),
+                URLQueryItem(name: "scope", value: scope.rawValue),
+                URLQueryItem(name: "offset", value: String(offset)),
+                URLQueryItem(name: "limit", value: String(limit)),
+            ],
+        )
+        return try await send(request, as: LogItemSearchResponse.self)
+    }
+
     func getFoodDetail(id: String) async throws -> ProductDetail {
         let request = try makeRequest(
             method: .get,

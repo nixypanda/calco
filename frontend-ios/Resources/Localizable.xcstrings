@@ -2166,7 +2166,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No foods found. Try a different search."
+            "value" : "Nothing found. Try a different search."
           }
         }
       }
@@ -2176,7 +2176,27 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search your food catalog by name or brand."
+            "value" : "Search foods and meals by name or brand."
+          }
+        }
+      }
+    },
+    "search.myFoods.empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You have no custom foods yet. Create one in Library."
+          }
+        }
+      }
+    },
+    "search.myMeals.empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You have no meals yet. Create one in Library."
           }
         }
       }
@@ -2201,6 +2221,16 @@
         }
       }
     },
+    "search.loadMore.retry" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again"
+          }
+        }
+      }
+    },
     "search.loggingContext" : {
       "localizations" : {
         "en" : {
@@ -2216,7 +2246,27 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search foods"
+            "value" : "Search foods and meals"
+          }
+        }
+      }
+    },
+    "search.prompt.myFoods" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search my foods"
+          }
+        }
+      }
+    },
+    "search.prompt.myMeals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search my meals"
           }
         }
       }
@@ -2691,22 +2741,84 @@
         }
       }
     },
-    "search.scope.custom" : {
+    "search.scope.myFoods" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Custom"
+            "value" : "My Foods"
           }
         }
       }
     },
-    "search.scope.barcode" : {
+    "search.scope.myMeals" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Barcode"
+            "value" : "My Meals"
+          }
+        }
+      }
+    },
+    "search.scanBarcode" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan barcode"
+          }
+        }
+      }
+    },
+    "search.scanner.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan Barcode"
+          }
+        }
+      }
+    },
+    "search.meal.pill" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meal"
+          }
+        }
+      }
+    },
+    "search.meal.ingredients" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ingredient"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ingredients"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "search.meal.kcal" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kcal"
           }
         }
       }
@@ -2716,7 +2828,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recent foods"
+            "value" : "Recent"
           }
         }
       }

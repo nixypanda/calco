@@ -14,7 +14,9 @@ final class FoodSearchAdHocTests: XCTestCase {
         TestStore(initialState: state) {
             FoodSearch()
         } withDependencies: {
-            $0.foodSearchClient = FoodSearchClient(search: { _, _ in [] })
+            $0.foodSearchClient = FoodSearchClient(search: { _, _, _ in
+                LogItemSearchPage(items: [], nextOffset: nil)
+            })
             $0.searchHistoryClient = SearchHistoryClient(
                 recentItems: { _, _, _ in [] },
                 categorySuggestions: { _, _ in [] },
@@ -39,7 +41,7 @@ final class FoodSearchAdHocTests: XCTestCase {
     }
 
     func testAdHocCreateWithAITappedEmitsOriginContextInEveryTextScope() async {
-        for scope in [SearchScopeOption.all, .history, .custom] {
+        for scope in [SearchScopeOption.all, .history, .myFoods, .myMeals] {
             let store = makeStore(
                 scope: scope, date: otherDate, mealSlot: .lunch, generation: 99,
             )
@@ -59,7 +61,7 @@ final class FoodSearchAdHocTests: XCTestCase {
     }
 
     func testAdHocEnterManuallyTappedEmitsOriginContextInEveryTextScope() async {
-        for scope in [SearchScopeOption.all, .history, .custom] {
+        for scope in [SearchScopeOption.all, .history, .myFoods, .myMeals] {
             let store = makeStore(
                 scope: scope, date: otherDate, mealSlot: .lunch, generation: 99,
             )
@@ -94,10 +96,10 @@ final class FoodSearchAdHocTests: XCTestCase {
         await nilSlotStore.finish()
     }
 
-    func testAdHocEntryActionsIgnoredInBarcodeScope() async {
+    func testAdHocEntryActionsIgnoredWhileScannerPresented() async {
         let code = "0012345"
         var state = FoodSearch.State(date: date, mealSlot: .dinner, generation: generation)
-        state.catalog.phase = .idle(query: "", scope: .barcode, results: [])
+        state.isScannerPresented = true
         state.barcode = .init(
             barcodeInput: code,
             lookup: .notFound(barcode: code),
@@ -113,39 +115,62 @@ final class FoodSearchAdHocTests: XCTestCase {
         await store.finish()
     }
 
-    func testTakeBarcodeRouteStillEmitsAdHocDelegatesForNotFound() {
+    func testScannerParksAdHocDelegatesUntilDismissed() async {
+        let code = "0012345"
+        for (action, route) in [
+            (
+                BarcodeScan.Action.createWithAI,
+                FoodSearch.Delegate.createAdHocWithAI(date: otherDate, mealSlot: .lunch, generation: 99),
+            ),
+            (
+                BarcodeScan.Action.enterManually,
+                FoodSearch.Delegate.enterAdHocManually(date: otherDate, mealSlot: .lunch, generation: 99),
+            ),
+        ] {
+            var state = FoodSearch.State(date: otherDate, mealSlot: .lunch, generation: 99)
+            state.isScannerPresented = true
+            state.barcode = .init(
+                barcodeInput: code,
+                lookup: .notFound(barcode: code),
+                sessionGeneration: 99,
+            )
+            let store = makeStore(state: state)
+
+            await store.send(.barcode(action)) {
+                $0.isScannerPresented = false
+                $0.pendingScannerRoute = route
+            }
+            await store.send(.scannerDismissed) {
+                $0.pendingScannerRoute = nil
+            }
+            await store.receive(\.delegate, route)
+            await store.finish()
+        }
+    }
+
+    func testScannerWithoutPresentationOrDuringLookupRoutesNothing() async {
         let code = "0012345"
         var state = FoodSearch.State(date: otherDate, mealSlot: .lunch, generation: 99)
-        state.catalog.phase = .idle(query: "", scope: .barcode, results: [])
-        state.barcode = .init(
-            barcodeInput: code,
-            lookup: .notFound(barcode: code),
-            sessionGeneration: 99,
-        )
-        XCTAssertEqual(
-            FoodSearch.takeBarcodeRoute(&state, action: .barcode(.createWithAI)),
-            .createAdHocWithAI(date: otherDate, mealSlot: .lunch, generation: 99),
-        )
-        XCTAssertEqual(
-            FoodSearch.takeBarcodeRoute(&state, action: .barcode(.enterManually)),
-            .enterAdHocManually(date: otherDate, mealSlot: .lunch, generation: 99),
-        )
-
+        state.isScannerPresented = true
         state.barcode = .init(
             barcodeInput: code,
             lookup: .lookingUp(requestID: UUID(0), barcode: code),
             sessionGeneration: 99,
         )
-        XCTAssertNil(FoodSearch.takeBarcodeRoute(&state, action: .barcode(.createWithAI)))
-        XCTAssertNil(FoodSearch.takeBarcodeRoute(&state, action: .barcode(.enterManually)))
+        let inFlight = makeStore(state: state)
+        await inFlight.send(.barcode(.createWithAI))
+        await inFlight.send(.barcode(.enterManually))
+        await inFlight.finish()
 
-        state.catalog.phase = .idle(query: "", scope: .all, results: [])
+        state.isScannerPresented = false
         state.barcode = .init(
             barcodeInput: code,
             lookup: .notFound(barcode: code),
             sessionGeneration: 99,
         )
-        XCTAssertNil(FoodSearch.takeBarcodeRoute(&state, action: .barcode(.createWithAI)))
-        XCTAssertNil(FoodSearch.takeBarcodeRoute(&state, action: .barcode(.enterManually)))
+        let dismissed = makeStore(state: state)
+        await dismissed.send(.barcode(.createWithAI))
+        await dismissed.send(.barcode(.enterManually))
+        await dismissed.finish()
     }
 }

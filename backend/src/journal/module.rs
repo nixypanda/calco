@@ -5,7 +5,7 @@ use axum::extract::FromRef;
 
 use crate::AppState;
 use crate::BoxError;
-use crate::catalog::app::{CatalogReadPort, NutrientCatalogReadPort};
+use crate::catalog::app::{CatalogReadPort, CatalogSearchPort, NutrientCatalogReadPort};
 use crate::catalog::module::CatalogModule;
 use crate::journal::diary_prefs::app::DiaryPrefsService;
 use crate::journal::diary_prefs::domain::DiaryPrefsRepo;
@@ -19,6 +19,7 @@ use crate::journal::goals::infra::SqliteGoalTargetRepo;
 use crate::journal::guidance::app::NutritionDetailsService;
 use crate::journal::guidance::domain::NutrientGuidanceRepo;
 use crate::journal::guidance::infra::StaticGuidanceRepo;
+use crate::journal::item_search::app::ItemSearchService;
 use crate::journal::meal::app::{MealReadPort, MealService};
 use crate::journal::meal::domain::MealRepo;
 use crate::journal::meal::infra::SqliteMealRepo;
@@ -35,6 +36,17 @@ pub struct MealModule {
 impl FromRef<AppState> for MealModule {
     fn from_ref(app: &AppState) -> Self {
         app.journal.meal.clone()
+    }
+}
+
+#[derive(Clone)]
+pub struct ItemSearchModule {
+    pub item_search_services: Arc<ItemSearchService>,
+}
+
+impl FromRef<AppState> for ItemSearchModule {
+    fn from_ref(app: &AppState) -> Self {
+        app.journal.item_search.clone()
     }
 }
 
@@ -90,6 +102,7 @@ impl FromRef<AppState> for GoalTargetModule {
 pub struct JournalModule {
     pub catalog: CatalogModule,
     pub meal: MealModule,
+    pub item_search: ItemSearchModule,
     pub food_log: FoodLogModule,
     pub guidance: GuidanceModule,
     pub diary_prefs: DiaryPrefsModule,
@@ -110,6 +123,7 @@ impl JournalModule {
         let catalog_services = catalog.services.clone();
         let unit_converter = catalog.unit_converter.clone();
         let catalog_reads: Arc<dyn CatalogReadPort> = catalog_services.clone();
+        let catalog_search: Arc<dyn CatalogSearchPort> = catalog_services.clone();
         let nutrient_catalog_reads: Arc<dyn NutrientCatalogReadPort> = catalog_services.clone();
         let meal_services = Arc::new(MealService::new(
             meal_repo,
@@ -121,16 +135,26 @@ impl JournalModule {
             food_log_repo.clone(),
             catalog_reads,
             nutrient_catalog_reads,
-            unit_converter,
+            unit_converter.clone(),
             meal_reads,
         ));
         let food_log_queries: Arc<dyn FoodLogQueryPort> = food_log_services.clone();
+        let food_log_history_services = Arc::new(FoodLogHistoryService::new(food_log_repo));
+        let item_search_services = Arc::new(ItemSearchService::new(
+            catalog_search,
+            meal_services.clone(),
+            food_log_history_services.clone(),
+            unit_converter,
+        ));
 
         let catalog = catalog.clone();
         let meal = MealModule { meal_services };
+        let item_search = ItemSearchModule {
+            item_search_services,
+        };
         let food_log = FoodLogModule {
             food_log_services,
-            food_log_history_services: Arc::new(FoodLogHistoryService::new(food_log_repo)),
+            food_log_history_services,
         };
         let guidance = GuidanceModule {
             nutrition_details_services: Arc::new(NutritionDetailsService::new(
@@ -148,6 +172,7 @@ impl JournalModule {
         Ok(Self {
             catalog,
             meal,
+            item_search,
             food_log,
             guidance,
             diary_prefs,

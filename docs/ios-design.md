@@ -93,6 +93,12 @@ Selection controls (`Picker`, chips) are not buttons.
 - Search uses an inline search field with its scopes always visible. The
   system search field would hide the tab menu while focused and shift the
   results when its scope bar appears.
+- Barcode scanning opens from the scan button in the search field as a
+  sheet. The sheet has a manual barcode field and opens the camera when it
+  appears; a hit is routed only after the sheet finishes dismissing.
+- Search mixes foods and meals in All and History; meal rows carry a Meal
+  pill. My Foods and My Meals list everything when the query is empty. There
+  is no separate Meals button in Search: meals open from their results.
 - In Search two-pane layout results sit beside the log form; choosing another
   food replaces the open form unless a write is running or another sheet is
   open. Outside two-pane width, Diary and Search stay single column, and

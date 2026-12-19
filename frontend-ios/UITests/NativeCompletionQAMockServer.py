@@ -495,6 +495,114 @@ def decorate_meal(state: "FixtureState", meal: dict) -> dict:
     return decorated
 
 
+LOG_ITEM_SEARCH_TIMESTAMP = "2026-11-01T10:00:00Z"
+LOG_ITEM_SEARCH_SCOPES = ("all", "history", "my_foods", "my_meals")
+LOG_ITEM_SEARCH_PAGE_CEILING = 200
+LOG_ITEM_SEARCH_SUMMARY_KEYS = ("energy_kcal", "protein_g", "carbs_g", "fat_g", "fiber_g")
+LOG_ITEM_SEARCH_MEAL_SUMMARY_KEYS = ("energy_kcal", "protein_g", "carbs_g", "fat_g")
+
+
+def catalog_product_fixture(product_id: str) -> dict:
+    """ProductSearchItemDto fields for one PRODUCT_BASES entry."""
+    base = PRODUCT_BASES[product_id]
+    return {
+        "id": product_id,
+        "source": "local",
+        "source_id": product_id,
+        "barcode": QA_APPLE_BARCODE if product_id == "qa-apple" else None,
+        "name": base["name"],
+        "brand": "Native QA",
+        "categories": ["Fruit"],
+        "nutrition_summary": {
+            "per_100g": {
+                "energy_kcal": f"{base['energy']:g}",
+                "protein_g": f"{base['protein']:g}",
+                "carbs_g": f"{base['carbs']:g}",
+                "fat_g": f"{base['fat']:g}",
+                "fiber_g": f"{base['fiber']:g}",
+            }
+        },
+    }
+
+
+def search_product_fixture(state: "FixtureState", product_id: str) -> dict | None:
+    if product_id in PRODUCT_BASES:
+        return catalog_product_fixture(product_id)
+    for food in state.custom_foods:
+        if food["id"] == product_id:
+            return food
+    return None
+
+
+def product_search_item_dto(product: dict) -> dict:
+    """ProductSearchItemDto for a catalog fixture or a stored custom food."""
+    per_100g = (product.get("nutrition_summary") or {}).get("per_100g") or {}
+    return {
+        "id": str(product["id"]),
+        "source": str(product.get("source") or "local"),
+        "source_id": str(product.get("source_id") or product["id"]),
+        "barcode": product.get("barcode"),
+        "name": str(product["name"]),
+        "brand": product.get("brand"),
+        "categories": [str(category) for category in product.get("categories") or []],
+        "nutrition_summary": {
+            "per_100g": {
+                key: str(per_100g.get(key) or "0")
+                for key in LOG_ITEM_SEARCH_SUMMARY_KEYS
+            }
+        },
+        "created_at": LOG_ITEM_SEARCH_TIMESTAMP,
+        "updated_at": LOG_ITEM_SEARCH_TIMESTAMP,
+    }
+
+
+def meal_search_item_dto(meal: dict) -> dict:
+    summary = meal.get("nutrition_summary") or {}
+    return {
+        "id": str(meal["id"]),
+        "name": str(meal["name"]),
+        "component_count": len(meal.get("components") or []),
+        "total_quantity": copy.deepcopy(meal.get("total_quantity")),
+        "nutrition_summary": {
+            key: str(summary.get(key) or "0")
+            for key in LOG_ITEM_SEARCH_MEAL_SUMMARY_KEYS
+        },
+    }
+
+
+def log_item_search_tier(name: str, query: str) -> int:
+    """0 exact, 1 prefix, 2 substring; query is already trimmed and casefolded."""
+    folded = name.casefold()
+    if folded == query:
+        return 0
+    if folded.startswith(query):
+        return 1
+    return 2
+
+
+def meal_last_used(logs: list[dict], meal_id: str) -> tuple[dict, int] | None:
+    """Most recent matching meal log (latest date, then latest appended) and its index."""
+    latest: tuple[dict, int] | None = None
+    for index, log in enumerate(logs):
+        item = log.get("item") or {}
+        if item.get("type") != "meal" or item.get("id") != meal_id:
+            continue
+        log_date = str(log.get("log_date"))
+        if latest is None or log_date >= latest[0]["log_date"]:
+            quantity = log.get("quantity") or {}
+            latest = (
+                {
+                    "log_date": log_date,
+                    "quantity": {
+                        "amount": str(quantity.get("amount") or "100"),
+                        "unit": str(quantity.get("unit") or "g"),
+                    },
+                },
+                index,
+            )
+    return latest
+
+
 def make_log(
     log_id: str,
     log_date: str,
@@ -971,6 +1079,156 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return conversation, photos
 
+    def _log_items_search(self) -> None:
+        query = self._query()
+        scope = (query.get("scope") or ["all"])[0]
+        if scope not in LOG_ITEM_SEARCH_SCOPES:
+            self._error(400, "validation", "scope must be one of all, history, my_foods, my_meals.")
+            return
+        try:
+            limit = int((query.get("limit") or ["25"])[0])
+        except ValueError:
+            self._error(400, "validation", "limit must be an integer.")
+            return
+        limit = max(1, min(50, limit))
+        try:
+            offset = int((query.get("offset") or ["0"])[0])
+        except ValueError:
+            self._error(400, "validation", "offset must be a non-negative integer.")
+            return
+        if offset < 0:
+            self._error(400, "validation", "offset must be a non-negative integer.")
+            return
+        text = (query.get("q") or [""])[0].strip().casefold()
+        with self.state.lock:
+            matches = self._log_items_search_matches(scope, text)
+        ceiling = min(len(matches), LOG_ITEM_SEARCH_PAGE_CEILING)
+        capped = matches[:ceiling]
+        items = capped[offset : offset + limit]
+        next_offset = offset + limit if offset + limit < ceiling else None
+        self._send(200, {"items": items, "next_offset": next_offset})
+
+    def _log_items_search_matches(self, scope: str, text: str) -> list[dict]:
+        state = self.state
+        rows: list[tuple[tuple, dict]] = []
+        if scope == "all":
+            if not text:
+                return []
+            products = [catalog_product_fixture(product_id) for product_id in PRODUCT_BASES]
+            products.extend(state.custom_foods)
+            for product in products:
+                name = str(product["name"])
+                if text not in name.casefold():
+                    continue
+                rows.append(
+                    (
+                        (log_item_search_tier(name, text), 1, name.casefold(), str(product["id"])),
+                        {
+                            "type": "product",
+                            "product": product_search_item_dto(product),
+                            "last_used": None,
+                        },
+                    )
+                )
+            for meal in state.meals:
+                name = str(meal["name"])
+                if text not in name.casefold():
+                    continue
+                rows.append(
+                    (
+                        (log_item_search_tier(name, text), 0, name.casefold(), str(meal["id"])),
+                        {
+                            "type": "meal",
+                            "meal": meal_search_item_dto(meal),
+                            "last_used": None,
+                        },
+                    )
+                )
+            rows.sort(key=lambda row: row[0])
+            return [row[1] for row in rows]
+        if scope == "history":
+            if not text:
+                return []
+            for index, recent in enumerate(state.recent_items):
+                reference = recent.get("item") or {}
+                if reference.get("type") != "product":
+                    continue
+                product = search_product_fixture(state, str(reference.get("id") or ""))
+                if product is None:
+                    continue
+                name = str(product["name"])
+                if text not in name.casefold():
+                    continue
+                last_used = {
+                    "log_date": str(recent.get("last_used_date")),
+                    "quantity": copy.deepcopy(
+                        recent.get("quantity") or {"amount": "100", "unit": "g"}
+                    ),
+                }
+                rows.append(
+                    (
+                        (last_used["log_date"], 1, -index),
+                        {
+                            "type": "product",
+                            "product": product_search_item_dto(product),
+                            "last_used": last_used,
+                        },
+                    )
+                )
+            for meal in state.meals:
+                latest = meal_last_used(state.logs, str(meal["id"]))
+                if latest is None:
+                    continue
+                name = str(meal["name"])
+                if text not in name.casefold():
+                    continue
+                last_used, log_index = latest
+                rows.append(
+                    (
+                        (last_used["log_date"], 0, log_index),
+                        {
+                            "type": "meal",
+                            "meal": meal_search_item_dto(meal),
+                            "last_used": last_used,
+                        },
+                    )
+                )
+            rows.sort(key=lambda row: row[0], reverse=True)
+            return [row[1] for row in rows]
+        if scope == "my_foods":
+            for food in state.custom_foods:
+                name = str(food["name"])
+                if text and text not in name.casefold():
+                    continue
+                rows.append(
+                    (
+                        (name.casefold(), str(food["id"])),
+                        {
+                            "type": "product",
+                            "product": product_search_item_dto(food),
+                            "last_used": None,
+                        },
+                    )
+                )
+            rows.sort(key=lambda row: row[0])
+            return [row[1] for row in rows]
+        for meal in state.meals:
+            name = str(meal["name"])
+            if text and text not in name.casefold():
+                continue
+            rows.append(
+                (
+                    (name.casefold(), str(meal["id"])),
+                    {
+                        "type": "meal",
+                        "meal": meal_search_item_dto(meal),
+                        "last_used": None,
+                    },
+                )
+            )
+        rows.sort(key=lambda row: row[0])
+        return [row[1] for row in rows]
+
     def do_GET(self) -> None:  # noqa: N802
         if self._reject_legacy_account_header():
             return
@@ -1257,6 +1515,9 @@ class Handler(BaseHTTPRequestHandler):
                 )
             else:
                 self._error(404, "not_found", "Fixture barcode not found.")
+            return
+        if path == "/api/log-items/search":
+            self._log_items_search()
             return
         if path == "/api/foods/search":
             summaries = {

@@ -27,7 +27,6 @@ public struct SearchTab {
     public enum Action: Sendable {
         case search(FoodSearch.Action)
         case sheet(PresentationAction<WindowSheet.Action>)
-        case openMeals
         case todayChanged(LocalDiaryDate)
         case delegate(Delegate)
     }
@@ -47,15 +46,7 @@ public struct SearchTab {
             .ifLet(\.$sheet, action: \.sheet)
     }
 
-    private func core(state: inout State, action incoming: Action) -> Effect<Action> {
-        // Scope reduces Search before this parent handles the same action.
-        let action: Action = if case let .search(searchAction) = incoming,
-                                let route = FoodSearch.takeBarcodeRoute(&state.search, action: searchAction)
-        {
-            .search(.delegate(route))
-        } else {
-            incoming
-        }
+    private func core(state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case let .search(.delegate(.selectedFood(
             foodID,
@@ -81,7 +72,7 @@ public struct SearchTab {
             ))
             return Self.stopBarcodeWork(&state)
 
-        case let .search(.delegate(.selectedMeal(mealID, date, slot, quantity, _))):
+        case let .search(.delegate(.selectedMeal(mealID, mealName, date, slot, quantity, _))):
             guard Self.canReplaceSheet(state.sheet) else { return .none }
             state.sheet = .meals(makeMealsState(
                 state: state,
@@ -89,6 +80,7 @@ public struct SearchTab {
                 slot: slot,
                 mealID: mealID,
                 portion: quantity,
+                mealName: mealName,
             ))
             return Self.stopBarcodeWork(&state)
 
@@ -107,15 +99,6 @@ public struct SearchTab {
         case .search(.delegate(.sessionExpired)):
             return .send(.delegate(.sessionExpired))
 
-        case .openMeals:
-            guard Self.canReplaceSheet(state.sheet) else { return .none }
-            state.sheet = .meals(makeMealsState(
-                state: state,
-                date: state.search.originDate,
-                slot: state.search.originMealSlot,
-            ))
-            return Self.stopBarcodeWork(&state)
-
         case let .todayChanged(today):
             state.today = today
             return .none
@@ -133,7 +116,7 @@ public struct SearchTab {
                 let log = submission.log
                 let delivery = DiaryMutationDelivery(generation: generation, logs: [log])
                 var effects: [Effect<Action>] = [.send(.delegate(.diaryMutated(delivery)))]
-                if state.search.catalog.scope == .all || state.search.catalog.scope == .history {
+                if state.search.catalog.scope.showsRecents {
                     effects.append(.send(.search(.history(.refreshRecents))))
                 }
                 return .concatenate(effects)
@@ -228,6 +211,7 @@ public struct SearchTab {
         slot: MealSlot?,
         mealID: String? = nil,
         portion: NutritionQuantity? = nil,
+        mealName: String? = nil,
     ) -> MealFlow.State {
         MealFlow.State(
             context: MealsCaptureContext(
@@ -240,6 +224,7 @@ public struct SearchTab {
             ),
             initialMealID: mealID,
             initialPortion: portion,
+            initialMealName: mealName,
         )
     }
 }
@@ -277,7 +262,6 @@ public extension SearchTab {
             FoodSearch.Content(
                 store: store.scope(state: \.search, action: \.search),
                 keepsScopesVisible: true,
-                onOpenMeals: { store.send(.openMeals) },
             )
             .adaptiveContentWidth(720, background: Color(uiColor: .systemBackground))
         }

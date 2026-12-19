@@ -55,6 +55,7 @@ public struct DiaryTab {
             mealSlot: MealSlot?,
             initialMealID: String? = nil,
             initialPortion: NutritionQuantity? = nil,
+            initialMealName: String? = nil,
         )
         case todayChanged(LocalDiaryDate)
         case applyAuthoritativeMutation(DiaryMutationDelivery)
@@ -168,7 +169,7 @@ public struct DiaryTab {
             guard !expired else { return .none }
             return .send(.openMeals(date: date, mealSlot: slot))
 
-        case let .openMeals(date, slot, mealID, portion):
+        case let .openMeals(date, slot, mealID, portion, mealName):
             guard state.sheet == nil, state.pendingFoodLogFeedback == nil else { return .none }
             state.sheet = .meals(MealFlow.State(
                 context: MealsCaptureContext(
@@ -181,6 +182,7 @@ public struct DiaryTab {
                 ),
                 initialMealID: mealID,
                 initialPortion: portion,
+                initialMealName: mealName,
             ))
             return Self.stopBarcodeWork(&state)
 
@@ -205,16 +207,8 @@ public struct DiaryTab {
             return .none
 
         case let .path(.element(id, childAction)):
-            var action = childAction
             // The stack reduces its element before this parent handles the action.
-            if case let .addFood(searchAction) = childAction,
-               var search = state.path[id: id, case: \.addFood],
-               let route = FoodSearch.takeBarcodeRoute(&search, action: searchAction)
-            {
-                state.path[id: id, case: \.addFood] = search
-                action = .addFood(.delegate(route))
-            }
-            switch action {
+            switch childAction {
             case let .addFood(.delegate(.selectedFood(
                 foodID,
                 date,
@@ -255,12 +249,13 @@ public struct DiaryTab {
             case let .addFood(.delegate(.enterAdHocManually(date, slot, generation))):
                 guard id == state.path.ids.last, !expired else { return .none }
                 return openAdHoc(.adHocLog, date: date, slot: slot, generation: generation, state: &state)
-            case let .addFood(.delegate(.selectedMeal(mealID, date, slot, quantity, _))):
+            case let .addFood(.delegate(.selectedMeal(mealID, mealName, date, slot, quantity, _))):
                 return .send(.openMeals(
                     date: date,
                     mealSlot: slot,
                     initialMealID: mealID,
                     initialPortion: quantity,
+                    initialMealName: mealName,
                 ))
             case .addFood(.delegate(.sessionExpired)),
                  .logEditor(.delegate(.sessionExpired)),
@@ -604,13 +599,6 @@ public extension DiaryTab {
             case let .addFood(searchStore):
                 FoodSearch.Content(
                     store: searchStore,
-                    isAddFoodPage: true,
-                    onOpenMeals: {
-                        store.send(.openMeals(
-                            date: searchStore.originDate,
-                            mealSlot: searchStore.originMealSlot,
-                        ))
-                    },
                     onStopBarcode: { store.send(.stopAddFoodBarcode(workID: $0)) },
                 )
                 .adaptiveContentWidth(contentWidth, background: Color(uiColor: .systemBackground))
