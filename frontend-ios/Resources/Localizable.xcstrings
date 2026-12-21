@@ -1,6 +1,76 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "ringo.title.unreachable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't reach your server"
+          }
+        }
+      }
+    },
+    "ringo.title.signedOut" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed out"
+          }
+        }
+      }
+    },
+    "ringo.title.forbidden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Admins only"
+          }
+        }
+      }
+    },
+    "ringo.title.notFound" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page not found"
+          }
+        }
+      }
+    },
+    "ringo.title.rateLimited" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many requests"
+          }
+        }
+      }
+    },
+    "ringo.title.maintenance" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upgrading"
+          }
+        }
+      }
+    },
+    "ringo.title.serverError" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something went wrong"
+          }
+        }
+      }
+    },
     "diary.row.edit" : {
       "localizations" : {
         "en" : {
@@ -56,7 +126,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copy to Today"
+            "value" : "Copy to today"
           }
         }
       }
@@ -116,7 +186,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Configuration Error"
+            "value" : "Configuration error"
           }
         }
       }
@@ -156,7 +226,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create API Key"
+            "value" : "Create API key"
           }
         }
       }
@@ -276,7 +346,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Refresh Keys"
+            "value" : "Refresh keys"
           }
         }
       }
@@ -326,7 +396,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create API Key"
+            "value" : "Create API key"
           }
         }
       }
@@ -336,7 +406,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Creating API Key…"
+            "value" : "Creating API key\u2026"
           }
         }
       }
@@ -346,7 +416,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create API Key"
+            "value" : "Create API key"
           }
         }
       }
@@ -366,7 +436,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The key list could not be refreshed. Check your connection, then try Refresh Keys again."
+            "value" : "The key list could not be refreshed. Check your connection, then try Refresh keys again."
           }
         }
       }
@@ -416,7 +486,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No API Keys"
+            "value" : "No API keys"
           }
         }
       }
@@ -576,7 +646,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your API Keys"
+            "value" : "Your API keys"
           }
         }
       }
@@ -586,7 +656,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading API keys…"
+            "value" : "Loading API keys\u2026"
           }
         }
       }
@@ -616,7 +686,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Refreshing API keys…"
+            "value" : "Refreshing API keys\u2026"
           }
         }
       }
@@ -676,7 +746,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revoking…"
+            "value" : "Revoking\u2026"
           }
         }
       }
@@ -776,7 +846,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reveal Secret"
+            "value" : "Reveal secret"
           }
         }
       }
@@ -796,7 +866,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "API Key Created"
+            "value" : "API key created"
           }
         }
       }
@@ -836,7 +906,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "API Keys"
+            "value" : "API keys"
           }
         }
       }
@@ -856,7 +926,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Admin Sign-In Not Supported"
+            "value" : "Admin sign-in not supported"
           }
         }
       }
@@ -921,6 +991,16 @@
         }
       }
     },
+    "auth.login.expired" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your session expired. Sign in to continue."
+          }
+        }
+      }
+    },
     "auth.login.password" : {
       "localizations" : {
         "en" : {
@@ -976,7 +1056,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign In"
+            "value" : "Sign in"
           }
         }
       }
@@ -986,7 +1066,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Signing In…"
+            "value" : "Signing in\u2026"
           }
         }
       }
@@ -996,7 +1076,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign In"
+            "value" : "Sign in"
           }
         }
       }
@@ -1026,7 +1106,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Change Server or Account"
+            "value" : "Change server or account"
           }
         }
       }
@@ -1066,7 +1146,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Could Not Restore Session"
+            "value" : "Could not restore session"
           }
         }
       }
@@ -1076,7 +1156,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Restoring your session…"
+            "value" : "Restoring your session\u2026"
           }
         }
       }
@@ -1086,7 +1166,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Try Again"
+            "value" : "Try again"
           }
         }
       }
@@ -1096,7 +1176,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign In Again"
+            "value" : "Sign in again"
           }
         }
       }
@@ -1116,7 +1196,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign In Required"
+            "value" : "Sign in required"
           }
         }
       }
@@ -1126,7 +1206,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign Out"
+            "value" : "Sign out"
           }
         }
       }
@@ -1136,7 +1216,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add Food"
+            "value" : "Add food"
           }
         }
       }
@@ -1146,7 +1226,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose Date"
+            "value" : "Choose date"
           }
         }
       }
@@ -1196,7 +1276,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading your logged days…"
+            "value" : "Loading your logged days\u2026"
           }
         }
       }
@@ -1247,6 +1327,116 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "remaining"
+          }
+        }
+      }
+    },
+    "diary.celebration.proteinGoalReached" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protein goal reached"
+          }
+        }
+      }
+    },
+    "diary.summary.a11y.macro" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@ of %3$@ grams."
+          }
+        }
+      }
+    },
+    "diary.summary.a11y.macroNoTarget" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@ grams."
+          }
+        }
+      }
+    },
+    "diary.summary.a11y.noTarget" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ kilocalories."
+          }
+        }
+      }
+    },
+    "diary.summary.a11y.onTarget" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@ kilocalories, on target."
+          }
+        }
+      }
+    },
+    "diary.summary.a11y.over" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@ kilocalories, %3$@ over."
+          }
+        }
+      }
+    },
+    "diary.summary.a11y.under" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@ kilocalories, %3$@ left."
+          }
+        }
+      }
+    },
+    "diary.summary.caloriesEyebrow" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calories"
+          }
+        }
+      }
+    },
+    "diary.summary.status.left" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kcal left"
+          }
+        }
+      }
+    },
+    "diary.summary.status.onTarget" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On target"
+          }
+        }
+      }
+    },
+    "diary.summary.status.over" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kcal over"
           }
         }
       }
@@ -1316,7 +1506,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Try Again"
+            "value" : "Try again"
           }
         }
       }
@@ -1446,7 +1636,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saving…"
+            "value" : "Saving\u2026"
           }
         }
       }
@@ -1456,7 +1646,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deleting…"
+            "value" : "Deleting\u2026"
           }
         }
       }
@@ -1466,7 +1656,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edit Food"
+            "value" : "Edit food"
           }
         }
       }
@@ -1506,7 +1696,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading diary…"
+            "value" : "Loading diary\u2026"
           }
         }
       }
@@ -1606,7 +1796,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Try Again"
+            "value" : "Try again"
           }
         }
       }
@@ -1617,6 +1807,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Protein %@ g · Carbs %@ g · Fat %@ g"
+          }
+        }
+      }
+    },
+    "diary.section.macros.compact" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "P %@ g · C %@ g · F %@ g"
+          }
+        }
+      }
+    },
+    "diary.section.macros.compact.percent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "P %@ · C %@ · F %@"
           }
         }
       }
@@ -1636,7 +1846,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Session Expired"
+            "value" : "Session expired"
           }
         }
       }
@@ -1906,7 +2116,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading food…"
+            "value" : "Loading food\u2026"
           }
         }
       }
@@ -1926,7 +2136,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Logging…"
+            "value" : "Logging\u2026"
           }
         }
       }
@@ -2096,7 +2306,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Try Again"
+            "value" : "Try again"
           }
         }
       }
@@ -2156,7 +2366,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a Food"
+            "value" : "Choose a food"
           }
         }
       }
@@ -2216,7 +2426,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Searching…"
+            "value" : "Searching\u2026"
           }
         }
       }
@@ -2226,7 +2436,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Try Again"
+            "value" : "Try again"
           }
         }
       }
@@ -2276,7 +2486,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Try Again"
+            "value" : "Try again"
           }
         }
       }
@@ -2306,7 +2516,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a Setting"
+            "value" : "Choose a setting"
           }
         }
       }
@@ -2456,7 +2666,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check Saved Goal"
+            "value" : "Check saved goal"
           }
         }
       }
@@ -2506,7 +2716,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Daily Goals"
+            "value" : "Daily goals"
           }
         }
       }
@@ -2516,7 +2726,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading settings…"
+            "value" : "Loading settings\u2026"
           }
         }
       }
@@ -2596,7 +2806,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check Saved Meal Slots"
+            "value" : "Check saved meal slots"
           }
         }
       }
@@ -2616,7 +2826,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meal Slots"
+            "value" : "Meal slots"
           }
         }
       }
@@ -2716,7 +2926,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Review Today's Goal"
+            "value" : "Review today's goal"
           }
         }
       }
@@ -2776,7 +2986,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scan Barcode"
+            "value" : "Scan barcode"
           }
         }
       }
@@ -2918,7 +3128,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Finding latest…"
+            "value" : "Finding latest\u2026"
           }
         }
       }
@@ -3478,7 +3688,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preparing photos…"
+            "value" : "Preparing photos\u2026"
           }
         }
       }
@@ -3528,7 +3738,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Asking assistant…"
+            "value" : "Asking assistant\u2026"
           }
         }
       }
@@ -3598,7 +3808,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Checking assistant availability…"
+            "value" : "Checking assistant availability\u2026"
           }
         }
       }
@@ -3678,7 +3888,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open Settings"
+            "value" : "Open settings"
           }
         }
       }
@@ -3708,7 +3918,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starting camera…"
+            "value" : "Starting camera\u2026"
           }
         }
       }
@@ -4208,7 +4418,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading nutrition details…"
+            "value" : "Loading nutrition details\u2026"
           }
         }
       }
@@ -4548,7 +4758,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deleting…"
+            "value" : "Deleting\u2026"
           }
         }
       }
@@ -4588,7 +4798,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a Meal"
+            "value" : "Choose a meal"
           }
         }
       }
@@ -4618,7 +4828,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading meal…"
+            "value" : "Loading meal\u2026"
           }
         }
       }
@@ -4668,7 +4878,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log Meal"
+            "value" : "Log meal"
           }
         }
       }
@@ -4738,7 +4948,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Add Component"
+            "value" : "Add component"
           }
         }
       }
@@ -4778,7 +4988,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create Meal"
+            "value" : "Create meal"
           }
         }
       }
@@ -4798,7 +5008,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keep Editing"
+            "value" : "Keep editing"
           }
         }
       }
@@ -4828,7 +5038,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edit Meal"
+            "value" : "Edit meal"
           }
         }
       }
@@ -4908,7 +5118,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading meal…"
+            "value" : "Loading meal\u2026"
           }
         }
       }
@@ -4918,7 +5128,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading food…"
+            "value" : "Loading food\u2026"
           }
         }
       }
@@ -4948,7 +5158,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meal Name"
+            "value" : "Meal name"
           }
         }
       }
@@ -4988,7 +5198,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove Component"
+            "value" : "Remove component"
           }
         }
       }
@@ -5018,7 +5228,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saving…"
+            "value" : "Saving\u2026"
           }
         }
       }
@@ -5048,7 +5258,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search Food"
+            "value" : "Search food"
           }
         }
       }
@@ -5058,7 +5268,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Searching foods…"
+            "value" : "Searching foods\u2026"
           }
         }
       }
@@ -5078,7 +5288,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Total Amount"
+            "value" : "Total amount"
           }
         }
       }
@@ -5098,7 +5308,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Total Unit"
+            "value" : "Total unit"
           }
         }
       }
@@ -5248,7 +5458,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create Meal"
+            "value" : "Create meal"
           }
         }
       }
@@ -5288,7 +5498,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No Meals"
+            "value" : "No meals"
           }
         }
       }
@@ -5298,7 +5508,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading meals…"
+            "value" : "Loading meals\u2026"
           }
         }
       }
@@ -5690,7 +5900,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ad-Hoc Food"
+            "value" : "Ad-hoc food"
           }
         }
       }
@@ -5800,7 +6010,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a Food"
+            "value" : "Choose a food"
           }
         }
       }
@@ -5810,7 +6020,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading food…"
+            "value" : "Loading food\u2026"
           }
         }
       }
@@ -5850,7 +6060,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading…"
+            "value" : "Loading\u2026"
           }
         }
       }
@@ -5910,7 +6120,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Review Custom Food"
+            "value" : "Review custom food"
           }
         }
       }
@@ -6020,7 +6230,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Custom Food"
+            "value" : "Custom food"
           }
         }
       }
@@ -6200,7 +6410,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create Custom Food"
+            "value" : "Create custom food"
           }
         }
       }
@@ -6210,7 +6420,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edit Custom Food"
+            "value" : "Edit custom food"
           }
         }
       }
@@ -6571,6 +6781,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Today"
+          }
+        }
+      }
+    },
+    "widget.daySummary.onTarget" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On target"
           }
         }
       }

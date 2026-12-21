@@ -61,7 +61,12 @@ update msg model =
 view : Env -> Model -> Element Msg
 view env _ =
     UiPage.pageContainer
-        [ Typography.mutedBodyParagraph env.theme
+        [ UiPage.titledHeader env
+            { back = Nothing
+            , title = I18n.t env.language TidTitleLibrary
+            , actions = []
+            }
+        , Typography.mutedBodyParagraph env.theme
             (I18n.t env.language TidLibraryDescription)
         , Surface.section env.theme
             { header =
@@ -100,7 +105,7 @@ libraryRow env config =
             [ Icon.view
                 { icon = config.icon
                 , size = 20
-                , color = env.theme.textMuted
+                , color = env.theme.muted
                 }
             ]
         , title = Typography.wrappedListItemTitle env.theme config.title
@@ -109,7 +114,7 @@ libraryRow env config =
             [ Icon.view
                 { icon = Icon.ChevronRight
                 , size = 20
-                , color = env.theme.textMuted
+                , color = env.theme.muted
                 }
             ]
         }

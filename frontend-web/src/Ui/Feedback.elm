@@ -9,6 +9,7 @@ module Ui.Feedback exposing
     , loading
     , maybeErrorBanner
     , modalOverlay
+    , statePanel
     , warningBanner
     )
 
@@ -24,23 +25,26 @@ import Translations.Util exposing (Language)
 import Ui.Button as Button
 import Ui.Common exposing (testId, uiClass)
 import Ui.DesignTokens exposing (radiusControl, radiusPill, space12, space16, space8)
-import Ui.Icon as Icon exposing (Icon)
+import Ui.Icon exposing (Icon)
+import Ui.Ringo as Ringo
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
-import Ui.Typography exposing (sectionTitle)
+import Ui.Typography exposing (buttonLabel, sectionTitle, subsectionTitle)
 
 
 loading : Theme -> String -> Element msg
 loading theme message =
-    Element.el [ Font.color theme.textMuted ] (Element.text message)
+    Element.el [ Font.color theme.muted ] (Element.text message)
 
 
 emptyState : Theme -> String -> Element msg
 emptyState theme message =
     Element.el [ Element.width Element.fill, testId "empty-state" ]
         (Surface.card theme
-            [ Element.paragraph
-                [ Font.color theme.textMuted, Font.center, Element.padding space8 ]
+            [ Element.el [ Element.centerX, uiClass "ui-state-ringo" ]
+                (Ringo.view theme (Ringo.config Ringo.Empty 80))
+            , Element.paragraph
+                [ Font.color theme.muted, Font.center, Element.padding space8 ]
                 [ Element.text message ]
             ]
         )
@@ -49,6 +53,10 @@ emptyState theme message =
 {-| Full-area empty state with an icon: fills the height its parent offers and
 centers its content, for a whole result area that came back empty such as a
 search that matched nothing.
+
+Ringo replaces the icon; the record keeps its `icon` field so call sites stay
+unchanged.
+
 -}
 emptyStateWithIcon : Theme -> { icon : Icon, message : String } -> Element msg
 emptyStateWithIcon theme config =
@@ -58,9 +66,10 @@ emptyStateWithIcon theme config =
         , testId "empty-state"
         ]
         (Surface.cardFill theme
-            [ Icon.view { icon = config.icon, size = 40, color = theme.textMuted }
+            [ Element.el [ Element.centerX, uiClass "ui-state-ringo" ]
+                (Ringo.view theme (Ringo.config Ringo.Empty 80))
             , Element.paragraph
-                [ Font.color theme.textMuted, Font.center, Element.width Element.fill ]
+                [ Font.color theme.muted, Font.center, Element.width Element.fill ]
                 [ Element.text config.message ]
             ]
         )
@@ -84,12 +93,21 @@ errorBanner theme message =
         [ Element.text message ]
 
 
-{-| Error banner with a retry action, for failed page loads.
+{-| Error banner with a retry action, for failed page loads. The Ringo pose and
+title come from the failure's `ApiError` (see `View.ApiProblem`).
 -}
-errorRetry : Theme -> Language -> Device -> { message : String, onRetry : msg } -> Element msg
+errorRetry :
+    Theme
+    -> Language
+    -> Device
+    -> { message : String, pose : Ringo.Pose, title : String, onRetry : msg }
+    -> Element msg
 errorRetry theme language device config =
     Surface.card theme
-        [ errorBanner theme config.message
+        [ Element.el [ Element.centerX, uiClass "ui-state-ringo" ]
+            (Ringo.view theme (Ringo.config config.pose 120))
+        , subsectionTitle theme config.title
+        , errorBanner theme config.message
         , Button.textButton device
             theme
             { tone = Button.Primary
@@ -103,11 +121,64 @@ errorRetry theme language device config =
         ]
 
 
+{-| A full-page state: one Ringo, a title, a short body and an optional action.
+Used for the 404 page and for a boot that cannot reach the server. It is not a
+live region: the page is already settled when it renders.
+-}
+statePanel :
+    Theme
+    -> Language
+    ->
+        { pose : Ringo.Pose
+        , title : TranslationId
+        , body : TranslationId
+        , action : Maybe { label : TranslationId, onPress : msg }
+        }
+    -> Element msg
+statePanel theme language config =
+    Element.el
+        [ Element.width Element.fill
+        , Element.height Element.fill
+        , testId "state-panel"
+        ]
+        (Surface.cardFill theme
+            [ Element.el [ Element.centerX, uiClass "ui-state-ringo" ]
+                (Ringo.view theme (Ringo.config config.pose 120))
+            , subsectionTitle theme (I18n.t language config.title)
+            , Element.paragraph
+                [ Font.color theme.muted
+                , Font.center
+                , Element.width Element.fill
+                ]
+                [ Element.text (I18n.t language config.body) ]
+            , case config.action of
+                Just action ->
+                    Element.el [ Element.centerX, uiClass "ui-state-action" ]
+                        (Input.button
+                            ([ Element.paddingXY space16 0
+                             , Element.height (Element.px 44)
+                             , Background.color theme.accent
+                             , Font.color theme.onAccent
+                             , Border.rounded radiusPill
+                             ]
+                                ++ buttonLabel
+                            )
+                            { onPress = Just action.onPress
+                            , label = Element.text (I18n.t language action.label)
+                            }
+                        )
+
+                Nothing ->
+                    Element.none
+            ]
+        )
+
+
 infoBanner : Theme -> String -> Element msg
 infoBanner theme message =
     Element.paragraph
-        [ Background.color theme.brandBlueSoft
-        , Font.color theme.textPrimary
+        [ Background.color theme.accentSoft
+        , Font.color theme.text
         , Border.rounded radiusControl
         , Element.padding space12
         , Element.width Element.fill
@@ -243,7 +314,7 @@ linearProgress theme config =
     Element.row
         [ Element.width Element.fill
         , Element.height (Element.px 10)
-        , Background.color theme.inputFill
+        , Background.color theme.track
         , Border.rounded radiusPill
         , Element.clip
         ]

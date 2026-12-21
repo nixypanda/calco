@@ -6,6 +6,7 @@ import Data.MealSlot as MealSlot exposing (MealSlot(..))
 import Expect
 import I18n
 import Page.Diary.Settings as S
+import Support.ErrorState as ErrorState
 import Support.Story as Story
 import Test exposing (Test, describe, test)
 import Translations.Ids exposing (TranslationId(..))
@@ -59,7 +60,35 @@ tests =
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal S.RequestPrefs
                         )
+        , test "a failed load shows the unreachable Ringo" <|
+            \_ ->
+                failedModel Client.NetworkError
+                    |> S.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "unreachable"
+                        , title = "Can't reach your server"
+                        , retry = S.RetryClicked
+                        }
+        , test "a missing preference record shows the not-found Ringo" <|
+            \_ ->
+                failedModel (Client.BadStatus 404 "not_found" "No preferences")
+                    |> S.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "not-found"
+                        , title = "Page not found"
+                        , retry = S.RetryClicked
+                        }
         ]
+
+
+failedModel : Client.ApiError -> S.Model
+failedModel error =
+    S.init
+        |> Tuple.first
+        |> (\model ->
+                S.update (S.PrefsLoaded (Err error)) model
+                    |> (\( next, _, _ ) -> next)
+           )
 
 
 type alias Screen =
@@ -75,8 +104,8 @@ toScreen model =
         S.Loading ->
             emptyScreen
 
-        S.Failed message ->
-            { emptyScreen | error = Just message }
+        S.Failed error ->
+            { emptyScreen | error = Just (Client.displayError error) }
 
         S.Ready ready ->
             { selected = List.map (MealSlot.label I18n.defaultLanguage) ready.selected

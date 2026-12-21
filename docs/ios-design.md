@@ -11,9 +11,41 @@ and behavior with the web, not its pixels or navigation mechanics.
 | Compact cards and tinted section headers | Group related items with SwiftUI sections, spacing, and semantic surfaces. Use one clear heading per group; don't wrap every row in a card or port the web's fixed corner radii. |
 | Restrained typography and muted metadata | Use system text styles, Dynamic Type, and semantic secondary text. Keep food name and portion easy to scan; let longer names and validation messages wrap. |
 | Consistent primary, secondary, and danger actions | Use native button styles and roles. Reserve prominence for the task's commit action, keep contextual controls compact, and use `.destructive` for deletion. |
-| Macro colors and compact stats | Keep protein pink/red, carbs green, and fat amber as semantic accents where readable. Pair each with a label and value; never convey meaning by color alone. Don't copy web-specific contrast exceptions. |
+| Macro colors and compact stats | Use the shared macro identity colours (`Shared/MacroPalette.swift`, design-spec §3.4): protein `#FF6B8E`, carbs `#8CD867`, fat `#FFD447`. Pair each with a label and value; never convey meaning by color alone. Don't copy web-specific contrast exceptions. |
 | Fluid layout with a few structural changes | Start with the narrow phone, adapt for iPad width and landscape. Don't infer input method from width. |
 | Stable loading geometry | Keep navigation and context in place. Use native progress or placeholders for the affected content, with a readable empty/error state and local recovery. Don't replace an entire screen for an inline fetch. |
+
+## Family design language
+
+CalCo shares the Co family design language with StepCo and StretchCo. The
+contract is [design-spec.md](plans/co-family-design/design-spec.md) in this
+repo, with the mascot contract in
+[ringo-spec.md](plans/co-family-design/ringo-spec.md): warm Paper surfaces,
+white flat cards, no shadows, Lagoon as the one accent, a calm teal level ramp
+for calories, and Ringo as the progress display.
+
+Tokens live in `Shared/FamilyPalette.swift` (design-spec §1–§3 as code, shared
+with the widget) and in `Resources/Assets.xcassets`:
+
+- `AccentColor` — Lagoon `accent` (`#137A72` light / `#4FD1C5` dark).
+- `DangerFg` — status error text and icons (`#BE2832` / `#FF8A98`).
+- `WarningFg` — status warning text and icons (`#7A4F00` / `#F5C878`).
+- `SuccessFg` — status success text and icons (`#326E3C` / `#AFF5C3`).
+
+`FamilyPalette` names the neutrals (`paper`, `card`, `plate`, `inset`,
+`divider`, `track`, `text`, `text2`, `muted`, `scrim`), the identity tokens
+(`accentInk`, `accentSoft`, `onAccent`, `overText`) and the progress helpers
+(`level(_:)`, `over(band:)`). Macro identity colours come from
+`Shared/MacroPalette.swift` (design-spec §3.4). Metrics use
+`Ui/Numerals.swift`: `numeral(_:weight:)` (SF Rounded, fixed-width digits),
+`HeroNumeral` (52 scaled) and `SecondaryNumeral` (28 scaled).
+
+Lists keep native structure, sit on `paper` and give rows a `card` background;
+a system sidebar list keeps its native row appearance. Sheets and menus keep
+system materials. Status messages use the status coloursets through `Notice`
+and `ContentState`. They are not used as macro or level colours; Nutrition
+Details only uses them for a nutrient's danger/success status bar and
+guidance.
 
 ## Button roles
 
@@ -22,7 +54,7 @@ fifth role.
 
 | Role | Style | Placement | Label |
 | --- | --- | --- | --- |
-| Primary | System prominent (`.borderedProminent`) | One per screen; trailing `.confirmationAction`, sheet `PinnedActionBar`, or a modal footer's single primary | Verb only: Save, Log, Review, Create, Sign In |
+| Primary | System prominent (`.borderedProminent`) | One per screen; trailing `.confirmationAction`, sheet `PinnedActionBar`, or a modal footer's single primary | Verb only: Save, Log, Review, Create, Sign in |
 | Secondary | System bordered | Next to the content it affects | Verb-first; a noun when it selects a mode/destination |
 | Destructive | `Button(role: .destructive)`, standard row | Final Form section, swipe action, context menu or dialog; never prominent/filled | Delete, Remove, Revoke; confirmation title keeps the object |
 | Toolbar | `ToolbarItem` | Save `.confirmationAction`; Cancel `.cancellationAction`; Edit/Add `.primaryAction`; Back `.topBarLeading`; Done `.confirmationAction` for a modal confirm; keyboard Done `.keyboard` | Short verb; icon-only gets an AX label |
@@ -37,15 +69,15 @@ Placement and content rules; they do not add roles:
 
 Do not use `.controlSize(.large)` on form or toolbar buttons. Keep one Save per
 screen and no duplicate Save in the form. A modal footer Done follows the sheet
-Primary rule. "Create API Key" keeps its noun because the sheet is generic.
+Primary rule. "Create API key" keeps its noun because the sheet is generic.
 Selection controls (`Picker`, chips) are not buttons.
 
 ## Navigation and editing
 
 - Use native root tabs and system Back for drill-downs. Root tabs have no
-  Back or Close. Food details, Nutrition Details, and API Keys are drill-downs,
+  Back or Close. Food details, Nutrition Details, and API keys are drill-downs,
   not tabs. Returning from a child preserves the owning date, slot, or query.
-- Settings is a root list of Daily Goals, Meal Slots and API Keys drill-downs,
+- Settings is a root list of Daily goals, Meal slots and API keys drill-downs,
   with server information and Sign out. The root has no Save. Sign out confirms.
 - Pushed custom-food, meal, goals and slots editors have one trailing toolbar
   Save. Guard the exit (Back or Cancel) while dirty or saving; confirm before
@@ -72,9 +104,8 @@ Selection controls (`Picker`, chips) are not buttons.
   sizes always use `stack`.
 - Library Foods and Meals and Settings use `SidebarSplit`, a system
   `NavigationSplitView` with the shared sidebar list style and a highlighted
-  selected row. Diary and Search use the custom `TwoPane` in two-pane width:
-  a system sidebar greys inset-grouped cards, while `TwoPane` keeps grouped
-  colours opaque in both panes.
+  selected row. Diary and Search use the custom `TwoPane` in two-pane width;
+  both of its panes sit on `paper`.
 - Scroll views fill their pane; only their content is width-limited.
   `adaptiveContentWidth` applies content margins so the top blur and
   scrollbar reach the pane edges. Use `centeredContentWidth` for fixed,
@@ -87,8 +118,8 @@ Selection controls (`Picker`, chips) are not buttons.
   another food or creation entry over unsaved work asks before replacing it.
 - In Diary two-pane layout the day sits beside a context pane only when one
   is open: idle, the day fills the screen at its maximum width, and
-  Nutrition (the toolbar button), Add Food and the log editor open in a right
-  pane. Changing day closes day-specific context (Add Food and a clean log
+  Nutrition (the toolbar button), Add food and the log editor open in a right
+  pane. Changing day closes day-specific context (Add food and a clean log
   editor); a dirty or saving editor is kept.
 - Search uses an inline search field with its scopes always visible. The
   system search field would hide the tab menu while focused and shift the
@@ -108,7 +139,7 @@ Selection controls (`Picker`, chips) are not buttons.
 ## Diary and fast logging
 
 - Lead with the selected day and a compact summary, then show meal slots in
-  diary order. An empty slot keeps Add Food visible. Expose the source date of a
+  diary order. An empty slot keeps Add food visible. Expose the source date of a
   latest-slot repeat before confirmation; make clear that it copies the slot,
   not just the selected food.
 - Use a native `List` for meal sections. Keep Nutrition and More (Edit goals,
@@ -124,7 +155,7 @@ Selection controls (`Picker`, chips) are not buttons.
   outline, disabled future days, and "Load earlier" in six-month chunks. Keep
   the single accessible skeleton while a day loads.
 - Rows tap to edit, swipe/full swipe to Delete, and offer Edit, Move to,
-  Copy to Today and Delete in a context menu where eligible. Delete applies
+  Copy to today and Delete in a context menu where eligible. Delete applies
   immediately; a failed request restores the row and offers Retry near the
   action, never an automatic retry. Move highlights the destination row, and
   Copy writes the new row once.
@@ -137,35 +168,39 @@ Selection controls (`Picker`, chips) are not buttons.
   a duplicate. There is no offline queue or automatic replay.
 - Assistant suggestions are drafts. Give review and confirmation their own
   clear states; don't write from a preview. Title custom-food draft review
-  "Review Custom Food". Keep the assistant composer above the keyboard.
+  "Review custom food". Keep the assistant composer above the keyboard.
   Never display or capture API-key secrets outside the intended one-time display.
 
 ## Widgets
 
-- One Home Screen widget (`frontend-ios/Widget/`) in two sizes. The medium
-  widget (`systemMedium`) shows a calorie ring with calories left (or over) in
-  the centre, and one labelled row per macro showing eaten/target grams and a
-  progress bar. The small widget (`systemSmall`) shows the calorie ring around
-  three macro arcs (protein, carbs, fat, clockwise from the top), with calories
-  left (or over) in the centre. Over goal, the number is red and the label says
-  "kcal over", so meaning is not carried by colour alone.
+- One Home Screen widget (`frontend-ios/Widget/`) in two sizes. Ringo is the
+  progress display: his ring is three macro arcs (fat, protein, carbs,
+  clockwise from the top) with the real fractions. The small widget (`systemSmall`) centres Ringo, with the eaten
+  calories below and a status line ("N left" or "N over"). The medium widget
+  (`systemMedium`) puts the calories eyebrow, eaten number, status line and one
+  12 pt calorie bar on the left, Ringo at 92 on the right, and one labelled row
+  per macro (colour dot, name, eaten/target grams) on the far right. There is
+  no calorie ring and no per-macro progress bar. Over goal, the status text
+  uses the apricot over text (never red) and says "kcal over", so meaning is
+  not carried by colour alone.
 - Exception: the small widget identifies macro arcs by colour and position
   only; there is no room for labels. The arcs use the shared macro colours in a
   fixed order, and the VoiceOver label names every macro. Prefer the medium
   widget where macro names matter.
 - Macro colors have one source, `frontend-ios/Shared/MacroPalette.swift`
-  (protein pink, carbs green, fat orange, and calories blue
-  (`MacroPalette.calories`)); the app's `macroColor(_:)` in
-  `frontend-ios/View/Diary.swift` delegates to it, so app and widget cannot
-  drift.
+  (design-spec §3.4: protein `#FF6B8E`, carbs `#8CD867`, fat `#FFD447`);
+  the app's `macroColor(_:)` in `frontend-ios/View/Diary.swift` delegates to
+  it, so app and widget cannot drift. Calories are not a macro colour: they
+  use the calm level ramp or the apricot over fill.
 - Data is push-only: the app writes `WidgetDaySummary` JSON to App Group
   `UserDefaults` under `widget.daySummary.v1`, and the widget only reads it.
   The extension has no network or auth, because the session cookie lives in
   the app process; edits made elsewhere appear the next time the iOS app runs.
-- Use the system widget background (`containerBackground(.background, for:
-  .widget)`), mark the centre number and progress fills (rings, arcs, bars)
-  `widgetAccentable()` for tinted and clear modes, and expose the widget as one
-  VoiceOver element with a single label covering calories and each macro.
+- Use the family `plate` background (`containerBackground(FamilyPalette.plate,
+  for: .widget)`, the same light stage as Ringo), mark the eaten number and the
+  calorie-bar fill `widgetAccentable()` for tinted and clear modes, and expose
+  the widget as one VoiceOver element with a single label covering calories and
+  each macro.
 
 ## Design review
 

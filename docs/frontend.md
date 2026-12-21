@@ -426,9 +426,10 @@ Current routes are defined in `frontend-web/src/Data/Route.elm`:
 
 ### Navigation Destinations
 
-Phones use a bottom navigation and larger screens use a drawer, both with the
-same four normal-user destinations. The selected destination comes from
-`Data.Route.primaryRoute`, not from a URL prefix:
+Phones use a four-item bottom navigation; screens 600px and wider use the top
+bar with Diary, Search and Library links, and Settings in the profile menu. The
+selected destination comes from `Data.Route.primaryRoute`, not from a URL
+prefix:
 
 | Destination | Routes that select it |
 | --- | --- |
@@ -440,7 +441,7 @@ same four normal-user destinations. The selected destination comes from
 Goals and diary preferences stay under Diary even though their paths start with
 `/settings`. The saved-food and saved-meal screens stay under Library, while the
 `/foods/:id` catalog detail and `/logs/new/...` entry routes stay under Search.
-Admin sessions see only the Admin drawer destination because normal-user routes
+Admin sessions see only the Admin destination because normal-user routes
 redirect them to the admin dashboard.
 
 Rules:
@@ -608,8 +609,7 @@ It provides:
 - add-food actions per meal slot.
 - recent-item quick add and latest-slot repeat actions.
 - a Phone bottom navigation with Diary, Search, Library, and Settings
-  destinations; larger screens use a drawer with the same four flat
-  destinations.
+  destinations; screens 600px and wider use the top bar instead.
 
 Users can inspect previous days with the diary date selector. The selected
 date is a ghost button with a calendar icon that opens the calendar at that
@@ -635,8 +635,8 @@ destination in the navigation.
 ### Library
 
 `Page.Library` renders `/library`, the saved-item landing page. It links to the
-existing food and meal routes: `My Foods` opens `Page.CustomFood.List`, and
-`My Meals` opens `Page.Meal.List`. Both child screens return to the Library
+existing food and meal routes: `My foods` opens `Page.CustomFood.List`, and
+`My meals` opens `Page.Meal.List`. Both child screens return to the Library
 landing page. The navigation shows Library for those food and meal routes.
 
 ### Settings
@@ -651,10 +651,12 @@ preferences page:
   bottom nav would cover it).
 - **Account** provides the logout action.
 
-The normal-user top bar has no theme, language, or profile controls. Signed-out
-login/setup screens keep theme and language controls, and admins keep a compact
-top-bar theme menu plus an account menu (language and logout, no API keys)
-because they cannot open the normal-user Settings page.
+The normal-user Phone bar shows only the brand and the page name. At 600px and
+wider the same user gets the theme menu and the profile menu (Settings and Sign
+out), so the Settings page stays reachable without a fourth desktop link.
+Signed-out login/setup screens keep theme and language controls, and admins
+keep a compact theme menu plus an account menu (language and logout, no API
+keys) because they cannot open the normal-user Settings page.
 
 ### API Keys
 
@@ -767,23 +769,52 @@ extending these helpers before styling one-off page elements.
 Current visual language:
 
 - `elm-ui` layout primitives, not CSS utility classes.
-- Inter/system sans typography.
-- light theme page background `#f4f6f8`.
-- cards with a subtle primary-color tint (`#fafdfe` light, `#1e2630` dark) and a stronger tint on header bands (`#ecf6fc` light, `#212f3b` dark), 20px radius, 20px padding, and 12px internal spacing. The dark header tint is capped so muted header text keeps at least 4.5:1 contrast.
-- primary action color `#4b91cf` in light mode.
-- danger action color `#ff6b7a` in light mode.
-- muted gray text for captions and secondary content.
-- macro colors: protein pink/red, carbs green, fat amber.
+- The source of truth is the Co family design language,
+  [`docs/plans/co-family-design/design-spec.md`](plans/co-family-design/design-spec.md):
+  warm Paper surfaces, flat white cards with radius 16 and no shadows, one
+  Lagoon accent, rounded fixed-width numerals, and the shared progress levels.
+  CalCo's application of it (Ringo, the diary summary, macro colours) is in
+  [`docs/plans/co-family-design/plan.md`](plans/co-family-design/plan.md).
+- Do not declare raw colours in pages or views. Use the palette in
+  `Ui.Theme`; `Ui.Theme.withAlpha` and `Ui.Theme.transparent` cover derived
+  tones. The only literal colours outside `Ui/Theme.elm` are the document shell
+  in `main.css`/`index.html`/`index.js` (every value equals a Theme token) and
+  Ringo's own illustration palette in `Ui/Ringo.elm`, which follows
+  `ringo-spec.md`. The Plate's inner hairline is the `Ui.Theme.plateStroke`
+  token.
 
-Typography tokens in `Ui.Typography` are intentionally restrained:
+CalCo token names (`Ui.Theme.Theme`, in light and dark):
+
+- Neutrals: `paper`, `card`, `plate`, `inset`, `divider`, `track`, `text`,
+  `text2`, `muted`, `scrim`.
+- Status: `dangerFg`, `dangerBg`, `dangerSolid`, `dangerSolidPressed`,
+  `onDanger`, `warningFg`, `warningBg`, `successFg`, `successBg`.
+- Identity (Lagoon): `accent`, `accentInk`, `accentSoft`, `onAccent`,
+  `accentPressed`, `accentDisabled`.
+- Macros: `protein`, `carbs`, `fat`.
+- Progress levels: `levelFar`, `levelMid`, `levelAlmost`, `levelMet`; over
+  target `over1`, `over2`, `over3` and `overText`.
+
+`Ui.Level` owns the level thresholds, calorie status and Ringo's over-target
+body. Selected states (chips, option rows, theme choice, search scope) use
+`accentSoft` as the fill and `accentInk` as the text.
+
+Typography roles in `Ui.Typography` follow design-spec §4:
 
 ```text
-page     32px
-section  24px
-subhead  20px
-body     16px
-caption  13px
+page title      34/700
+section title   22/700
+subsection      20/700
+body            16/400
+caption         13/400
+button          15/600
+eyebrow         12/600 uppercase
+numeral         rounded tabular digits: hero 52, secondary 28
 ```
+
+Standalone metrics (nutrient amounts, numeric fields, diary values) use
+`Typography.numeral`. Numbers embedded in a translated sentence keep the body
+face so the sentence stays one typographic run.
 
 Control conventions:
 
@@ -791,14 +822,15 @@ Control conventions:
   [buttons.md](buttons.md).
 - use `Ui.Input.input`, `Ui.Input.passwordInput`, and
   `Ui.Input.selectDropdown` for form fields.
-- keyboard focus uses the brand-blue 2px outline; do not replace it with the
-  teal chip-selection palette. A field group that paints the ring on its
-  container, such as the unit-suffix field, suppresses the inner control's
+- keyboard focus uses the 2px `accent` outline; containers that own focus,
+  such as the unit-suffix field, paint a 25% accent halo instead. Selected
+  controls use the soft accent palette, never a teal chip palette. A field
+  group that paints the ring on its container suppresses the inner control's
   global outline so keyboard focus is not painted twice.
 - use `Ui.Surface.card`, `Ui.Feedback.emptyState`, `Ui.Feedback.errorBanner`,
   and `Ui.Feedback.loading` for common states.
 - use `Ui.Surface.panel` when several related blocks belong under one header:
-  the panel owns one tinted header band and its sub-blocks use plain-text titles
+  the panel owns one plain header and its sub-blocks use plain-text titles
   separated by hairlines. Reserve a headerless `card` for content inside a panel
   or a block that genuinely has no heading. Use `Ui.Surface.section` for a
   single titled block on its own surface.
@@ -835,13 +867,6 @@ Rules:
 - keep page-specific layout in the owning page module.
 - do not bypass `elm-ui` with ad hoc CSS-heavy page structures unless the
   browser integration genuinely requires it.
-
-Accepted deviations:
-
-- The light-mode macro accent fills (`calorieAccent`, `proteinAccent`,
-  `carbsAccent`, `fatAccent`) sit below the 3:1 non-text contrast target
-  against `cardBg`/`inputFill`. This is a deliberate palette choice and is
-  waived in review; do not darken them without a design decision.
 
 ## Tests
 

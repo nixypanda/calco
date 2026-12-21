@@ -17,7 +17,7 @@ struct SidebarSplit<Sidebar: View, Detail: View>: View {
         } detail: {
             detail
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(FamilyPalette.paper)
     }
 }
 
@@ -32,13 +32,17 @@ extension View {
         }
     }
 
-    /// Marks the row whose detail is open beside the list.
-    func sidebarSelection(_ isSelected: Bool) -> some View {
+    /// Marks the row whose detail is open beside the list. Grouped rows sit
+    /// on `card`; a system sidebar keeps its native transparent row. The
+    /// selected row uses the family selection tint (design-spec §2).
+    func sidebarSelection(_ isSelected: Bool, onSidebar: Bool = false) -> some View {
         listRowBackground(
             isSelected
-                ? RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.accentColor.opacity(0.15))
-                : nil,
+                ? AnyView(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(FamilyPalette.accentSoft),
+                )
+                : onSidebar ? AnyView(Color.clear) : AnyView(FamilyPalette.card),
         )
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

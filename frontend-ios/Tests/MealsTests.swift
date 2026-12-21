@@ -878,6 +878,7 @@ final class MealsTests: XCTestCase {
                     return received == requestContext && token == 1
                 } assert: {
                     $0.activeLoadRequestID = nil
+                    $0.loadFailurePose = .signedOut
                     $0.loadState = .failed(
                         message: String(localized: "meals.error.sessionExpired"),
                         missingComponents: false,
@@ -893,12 +894,13 @@ final class MealsTests: XCTestCase {
             } else {
                 let message = error == .cancelled ? loadFailedMessage : networkMessage
                 await store.receive { action in
-                    guard case let .loadFailed(received, token, receivedMessage, missing) = action
+                    guard case let .loadFailed(received, token, receivedMessage, missing, _) = action
                     else { return false }
                     return received == requestContext && token == 1
                         && receivedMessage == message && !missing
                 } assert: {
                     $0.activeLoadRequestID = nil
+                    $0.loadFailurePose = error == .cancelled ? nil : .unreachable
                     $0.loadState = .failed(message: message, missingComponents: false)
                 }
             }
@@ -935,6 +937,7 @@ final class MealsTests: XCTestCase {
                     return received == requestContext && token == 1
                 } assert: {
                     $0.activeLoadRequestID = nil
+                    $0.loadFailurePose = .signedOut
                     $0.loadState = .failed(String(localized: "meals.error.sessionExpired"))
                 }
                 await store.receive { action in
@@ -955,10 +958,11 @@ final class MealsTests: XCTestCase {
                 XCTAssertFalse(store.state.isReady)
             default:
                 await store.receive { action in
-                    guard case let .loadFailed(received, token, message) = action else { return false }
+                    guard case let .loadFailed(received, token, message, _) = action else { return false }
                     return received == requestContext && token == 1 && message == "boom"
                 } assert: {
                     $0.activeLoadRequestID = nil
+                    $0.loadFailurePose = .serverError
                     $0.loadState = .failed("boom")
                 }
                 XCTAssertFalse(store.state.isReady)
@@ -1114,6 +1118,37 @@ final class MealsTests: XCTestCase {
             $0.phase = .failed("offline")
         }
         XCTAssertEqual(emptyStore.state.phase, .failed("offline"))
+
+        // The typed error at the effect boundary is retained with the message,
+        // so Ringo can show the matching face instead of a generic error.
+        let typedCases: [(MealServiceError, RingoFailurePose)] = [
+            (.network, .unreachable),
+            (.forbidden("no"), .forbidden),
+            (.notFound("gone"), .notFound),
+            (.rateLimited(retryAfterSeconds: nil), .rateLimited),
+            (.server("boom"), .serverError),
+        ]
+        for (error, expectedPose) in typedCases {
+            let typedStore = TestStore(initialState: MealList.State(context: context)) {
+                MealList()
+            } withDependencies: {
+                $0.mealsClient = makeListClient(list: { _ in throw error })
+                $0.uuid = .incrementing
+            }
+            await typedStore.send(.load) {
+                $0.phase = .loading
+                $0.pendingLoadID = UUID(0)
+            }
+            await typedStore.receive { action in
+                guard case let .loadFailed(_, _, pose) = action else { return false }
+                return pose == expectedPose
+            } assert: {
+                $0.pendingLoadID = nil
+                $0.phase = .failed(mealServiceMessage(error), pose: expectedPose)
+            }
+            XCTAssertEqual(typedStore.state.phase.failurePose, expectedPose)
+            await typedStore.finish()
+        }
 
         // editMeal must delegate openEditor with the meal's id/name and captured context.
         let editStore = TestStore(initialState: loadedListState([meal])) { MealList() }

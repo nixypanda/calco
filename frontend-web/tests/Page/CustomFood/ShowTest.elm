@@ -6,6 +6,7 @@ import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Expect
 import Page.CustomFood.Show as CustomFoodShow
+import Support.ErrorState as ErrorState
 import Support.Story as Story
 import Test exposing (Test, describe, test)
 
@@ -45,6 +46,34 @@ tests =
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal (CustomFoodShow.Navigate CustomFoodList)
                         )
+        , test "a failed load shows the unreachable Ringo" <|
+            \_ ->
+                failedModel Client.NetworkError
+                    |> CustomFoodShow.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "unreachable"
+                        , title = "Can't reach your server"
+                        , retry = CustomFoodShow.RetryClicked
+                        }
+        , test "a missing food shows the not-found Ringo" <|
+            \_ ->
+                failedModel (Client.BadStatus 404 "not_found" "No such food")
+                    |> CustomFoodShow.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "not-found"
+                        , title = "Page not found"
+                        , retry = CustomFoodShow.RetryClicked
+                        }
+        , test "Retry after a failed load requests the food again" <|
+            \_ ->
+                let
+                    ( _, _, outMsg ) =
+                        CustomFoodShow.update
+                            CustomFoodShow.RetryClicked
+                            (failedModel Client.NetworkError)
+                in
+                outMsg
+                    |> Expect.equal (CustomFoodShow.RequestInitialData "food-1")
         ]
 
 
@@ -75,6 +104,16 @@ loadedFood =
         |> Story.start
         |> step (CustomFoodShow.FoodLoaded "food-1" (Ok food))
         |> step (CustomFoodShow.UnitsLoaded (Ok { items = [ gram ] }))
+
+
+failedModel : Client.ApiError -> CustomFoodShow.Model
+failedModel error =
+    CustomFoodShow.init "food-1"
+        |> Tuple.first
+        |> (\model ->
+                CustomFoodShow.update (CustomFoodShow.FoodLoaded "food-1" (Err error)) model
+                    |> (\( next, _, _ ) -> next)
+           )
 
 
 food : ProductDetail

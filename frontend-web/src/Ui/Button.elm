@@ -18,9 +18,10 @@ import Element.Font as Font
 import Element.Input as Input
 import Html.Attributes
 import Ui.Common exposing (hoverEffect, isSmall, testId, uiClass)
-import Ui.DesignTokens exposing (radiusPill, space12, space4)
+import Ui.DesignTokens exposing (radiusPill, space12, space4, space8)
 import Ui.Icon as Icon exposing (Icon)
-import Ui.Theme exposing (Theme)
+import Ui.Theme exposing (Theme, transparent)
+import Ui.Typography as Typography
 
 
 type SubmitState
@@ -32,11 +33,10 @@ type SubmitState
 
 type ButtonTone
     = Primary
-    | PrimaryOutline
-    | Danger
-    | DangerOutline
+    | Soft
     | Ghost
-    | GhostFilled
+    | Destructive
+    | DestructiveGhost
 
 
 type ButtonWidth
@@ -112,82 +112,64 @@ textButtonWithAttributes device theme extraAttrs config =
                 Primary ->
                     { bg =
                         if isActive then
-                            theme.brandBlue
+                            theme.accent
 
                         else
-                            theme.brandBlueDisabled
-                    , fg = theme.solidControlFg
+                            theme.accentDisabled
+                    , fg = theme.onAccent
                     , border =
                         if isActive then
-                            theme.brandBlue
+                            theme.accent
 
                         else
-                            theme.brandBlueDisabled
-                    , hoverBg = theme.brandBluePressed
-                    , hoverFg = theme.solidControlFg
-                    , hoverBorder = theme.brandBluePressed
+                            theme.accentDisabled
+                    , hoverBg = theme.accentPressed
+                    , hoverFg = theme.onAccent
+                    , hoverBorder = theme.accentPressed
                     }
 
-                PrimaryOutline ->
-                    let
-                        c : Element.Color
-                        c =
-                            if isActive then
-                                theme.brandBlue
-
-                            else
-                                theme.brandBlueDisabled
-                    in
-                    { bg = theme.cardBg
-                    , fg = c
-                    , border = c
-                    , hoverBg = theme.brandBlueSoft
-                    , hoverFg = theme.brandBlue
-                    , hoverBorder = theme.brandBlue
+                Soft ->
+                    { bg = theme.accentSoft
+                    , fg = theme.accentInk
+                    , border = transparent
+                    , hoverBg = theme.accentSoft
+                    , hoverFg = theme.accentInk
+                    , hoverBorder = transparent
                     }
 
-                Danger ->
+                Ghost ->
+                    { bg = transparent
+                    , fg =
+                        if isActive then
+                            theme.accentInk
+
+                        else
+                            theme.muted
+                    , border = theme.divider
+                    , hoverBg = theme.accentSoft
+                    , hoverFg = theme.accentInk
+                    , hoverBorder = theme.divider
+                    }
+
+                Destructive ->
                     { bg = theme.dangerSolid
-                    , fg = theme.solidControlFg
+                    , fg = theme.onDanger
                     , border = theme.dangerSolid
                     , hoverBg = theme.dangerSolidPressed
-                    , hoverFg = theme.solidControlFg
+                    , hoverFg = theme.onDanger
                     , hoverBorder = theme.dangerSolidPressed
                     }
 
-                DangerOutline ->
-                    { bg = theme.cardBg
+                DestructiveGhost ->
+                    { bg = theme.card
                     , fg = theme.dangerFg
                     , border = theme.dangerFg
 
                     -- The light danger tint drops the hover label below 4.5:1;
                     -- the pressed solid keeps the foreground accessible.
                     , hoverBg = theme.dangerSolidPressed
-                    , hoverFg = theme.solidControlFg
+                    , hoverFg = theme.onDanger
                     , hoverBorder = theme.dangerSolidPressed
-                    }
-
-                Ghost ->
-                    { bg = Element.rgba255 0 0 0 0
-                    , fg =
-                        if isActive then
-                            theme.brandBlue
-
-                        else
-                            theme.textMuted
-                    , border = Element.rgba255 0 0 0 0
-                    , hoverBg = theme.brandBlueSoft
-                    , hoverFg = theme.brandBlue
-                    , hoverBorder = Element.rgba255 0 0 0 0
-                    }
-
-                GhostFilled ->
-                    { bg = theme.brandBlueSoft
-                    , fg = theme.brandBlue
-                    , border = Element.rgba255 0 0 0 0
-                    , hoverBg = theme.brandBlueSoft
-                    , hoverFg = theme.brandBlue
-                    , hoverBorder = Element.rgba255 0 0 0 0
                     }
 
         widthAttr : Element.Attribute msg
@@ -212,79 +194,84 @@ textButtonWithAttributes device theme extraAttrs config =
                 Primary ->
                     []
 
-                PrimaryOutline ->
-                    [ Border.width 1 ]
-
-                Danger ->
+                Soft ->
                     []
-
-                DangerOutline ->
-                    [ Border.width 1 ]
 
                 Ghost ->
+                    [ Border.width 1 ]
+
+                Destructive ->
                     []
 
-                GhostFilled ->
-                    []
+                DestructiveGhost ->
+                    [ Border.width 1 ]
 
         isGhost : Bool
         isGhost =
-            config.tone == Ghost || config.tone == GhostFilled
+            config.tone == Ghost || config.tone == Soft
 
         isOutline : Bool
         isOutline =
-            config.tone == PrimaryOutline || config.tone == DangerOutline
-    in
-    Input.button
-        ([ Background.color toneColors.bg
-         , Font.color toneColors.fg
-         , Border.rounded radiusPill
-         , widthAttr
-         , Element.height (Element.px 48)
-         , Element.paddingEach { top = 17, right = 16, bottom = 17, left = 16 }
-         , Font.medium
-         , Font.size 14
-         , uiClass "ui-motion ui-pressable"
-         ]
-            ++ (if isActive then
-                    [ hoverEffect device
-                        [ Background.color toneColors.hoverBg, Font.color toneColors.hoverFg ]
-                    ]
+            config.tone == Ghost || config.tone == DestructiveGhost
 
-                else
-                    []
-               )
-            ++ (if isGhost then
-                    []
+        buttonAttrs : List (Element.Attribute msg)
+        buttonAttrs =
+            [ Background.color toneColors.bg
+            , Font.color toneColors.fg
+            , Border.rounded radiusPill
+            , widthAttr
+            , Element.height (Element.px 44)
+            , Element.paddingEach { top = 13, right = 16, bottom = 13, left = 16 }
+            , Element.alpha
+                (if isActive then
+                    1
 
-                else
-                    [ Font.center ]
-               )
-            ++ borderAttrs
-            ++ (if isOutline && isActive then
-                    [ Border.color toneColors.border
-                    , hoverEffect device
-                        [ Background.color toneColors.hoverBg
-                        , Font.color toneColors.hoverFg
-                        , Border.color toneColors.hoverBorder
+                 else
+                    0.55
+                )
+            , uiClass "ui-motion ui-pressable"
+            ]
+                ++ Typography.buttonLabel
+                ++ (if isActive then
+                        [ hoverEffect device
+                            [ Background.color toneColors.hoverBg, Font.color toneColors.hoverFg ]
                         ]
-                    ]
 
-                else if isOutline then
-                    [ Border.color toneColors.border ]
+                    else
+                        []
+                   )
+                ++ (if isGhost && config.width == ContentWidth then
+                        -- Content-width link-style buttons keep their label at the
+                        -- start; full-width ones center like every other button.
+                        []
 
-                else
-                    []
-               )
-            ++ extraAttrs
-        )
-        { onPress =
-            if isActive then
-                Just config.onPress
+                    else
+                        [ Font.center ]
+                   )
+                ++ borderAttrs
+                ++ (if isOutline && isActive then
+                        [ Border.color toneColors.border
+                        , hoverEffect device
+                            [ Background.color toneColors.hoverBg
+                            , Font.color toneColors.hoverFg
+                            , Border.color toneColors.hoverBorder
+                            ]
+                        ]
 
-            else
-                Nothing
-        , label =
+                    else if isOutline then
+                        [ Border.color toneColors.border ]
+
+                    else
+                        []
+                   )
+                ++ extraAttrs
+
+        isSubmitting : Bool
+        isSubmitting =
+            config.submitState == Just Submitting
+
+        labelContent : Element msg
+        labelContent =
             case config.trailing of
                 Nothing ->
                     Element.text label
@@ -292,7 +279,34 @@ textButtonWithAttributes device theme extraAttrs config =
                 Just trailingEl ->
                     Element.row [ Element.width Element.fill, Element.spacing space4 ]
                         [ Element.text label, Element.el [ Element.alignRight ] trailingEl ]
-        }
+
+        labelElement : Element msg
+        labelElement =
+            if isSubmitting then
+                Element.row [ Element.spacing space8 ]
+                    [ spinner, labelContent ]
+
+            else
+                labelContent
+    in
+    if isActive then
+        Input.button buttonAttrs { onPress = Just config.onPress, label = labelElement }
+
+    else
+        Element.el buttonAttrs labelElement
+
+
+{-| The busy indicator from design-spec §6.3: a decorative ring next to the
+verb. The animation lives in `main.css` (`.ui-spinner`) and stops under
+reduced motion; the verb stays the accessible text.
+-}
+spinner : Element msg
+spinner =
+    Element.el
+        [ uiClass "ui-spinner"
+        , Element.htmlAttribute (Html.Attributes.attribute "aria-hidden" "true")
+        ]
+        Element.none
 
 
 bottomActionButtons :
@@ -370,9 +384,17 @@ iconButtonWithAttributes device theme extraAttrs config =
             }
         iconTone =
             case config.tone of
-                Danger ->
+                Destructive ->
                     { iconColor = theme.dangerFg
-                    , bgColor = theme.cardBg
+                    , bgColor = theme.card
+                    , border = theme.dangerFg
+                    , hoverBg = theme.dangerBg
+                    , hoverBorder = theme.dangerFg
+                    }
+
+                DestructiveGhost ->
+                    { iconColor = theme.dangerFg
+                    , bgColor = theme.card
                     , border = theme.dangerFg
                     , hoverBg = theme.dangerBg
                     , hoverBorder = theme.dangerFg
@@ -381,19 +403,19 @@ iconButtonWithAttributes device theme extraAttrs config =
                 _ ->
                     { iconColor =
                         if isActive then
-                            theme.textPrimary
+                            theme.text
 
                         else
-                            theme.textMuted
+                            theme.muted
                     , bgColor =
                         if isActive then
-                            theme.cardBg
+                            theme.card
 
                         else
-                            theme.inputFill
+                            theme.inset
                     , border = theme.divider
-                    , hoverBg = theme.brandBlueSoft
-                    , hoverBorder = theme.brandBlue
+                    , hoverBg = theme.accentSoft
+                    , hoverBorder = theme.accent
                     }
 
         iconSize : Int
@@ -403,7 +425,8 @@ iconButtonWithAttributes device theme extraAttrs config =
                     18
 
                 _ ->
-                    22
+                    -- design-spec §6.3: a 44px icon button carries a 20px glyph.
+                    20
 
         label : Element msg
         label =

@@ -27,9 +27,11 @@ import I18n
 import Lib.Date exposing (LocalDate)
 import Translations.Ids exposing (TranslationId(..))
 import Ui.Button as Button
+import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
+import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
@@ -434,7 +436,13 @@ applyLoadedError message model =
 contentView : Env -> Model -> Element Msg
 contentView env model =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-        [ case model of
+        [ UiPage.titledHeaderLink env
+            { backHref = Data.Route.routeToPath (FoodSearch Nothing Nothing)
+            , backTitle = I18n.t env.language TidNavBack
+            , title = I18n.t env.language TidTitleLogFood
+            , actions = []
+            }
+        , case model of
             LoadFailed failed ->
                 Feedback.errorBanner env.theme failed.message
 
@@ -547,7 +555,8 @@ skeletonView env lookupNote =
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space16
         ]
-        [ Maybe.withDefault Element.none
+        [ responsiveHeaderSkeleton env
+        , Maybe.withDefault Element.none
             (Maybe.map (Feedback.infoBanner env.theme) lookupNote)
         , Surface.panel env.theme
             { header = Just (foodHeaderSkeleton env.theme)
@@ -596,3 +605,12 @@ quantitySkeleton theme =
         [ Skeleton.field theme { labelWidth = Element.px 80, gap = 7 }
         , Skeleton.selectField theme { labelWidth = Element.px 80 }
         ]
+
+
+responsiveHeaderSkeleton : Env -> Element msg
+responsiveHeaderSkeleton env =
+    if UiCommon.isSmall env.device then
+        Skeleton.icon env.theme
+
+    else
+        Skeleton.elLine env.theme { size = 34, width = Element.px 180 }

@@ -5,9 +5,11 @@ import Data.LogSummary exposing (DaySummary)
 import Data.Route exposing (Route(..))
 import Element
 import Expect
+import Html.Attributes as Attr
 import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
 import Page.Diary.Calendar as Calendar
+import Support.ErrorState as ErrorState
 import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
@@ -15,7 +17,9 @@ import Test.Html.Query as Query
 import Test.Html.Selector as Selector
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language(..))
+import Ui.Common as UiCommon
 import Ui.Env exposing (Env, Viewport(..))
+import Ui.RingChart as Ring
 import Ui.Theme as Theme
 
 
@@ -109,6 +113,172 @@ tests =
                                         (Fixtures.date "2026-07-29")
                                     )
                         )
+        , test "a failed load shows the unreachable Ringo" <|
+            \_ ->
+                failedModel Client.NetworkError
+                    |> Calendar.contentViewWithSelection env Nothing
+                    |> ErrorState.expectErrorRing
+                        { pose = "unreachable"
+                        , title = "Can't reach your server"
+                        , retry = Calendar.RetryClicked
+                        }
+        , test "a missing month shows the not-found Ringo" <|
+            \_ ->
+                failedModel (Client.BadStatus 404 "not_found" "No such month")
+                    |> Calendar.contentViewWithSelection env Nothing
+                    |> ErrorState.expectErrorRing
+                        { pose = "not-found"
+                        , title = "Page not found"
+                        , retry = Calendar.RetryClicked
+                        }
+        , test "macro segments use the macro colours and calorie weights" <|
+            \_ ->
+                Calendar.macroSegments Theme.light
+                    { date = Fixtures.date "2026-07-20"
+                    , energyKcal = 500
+                    , proteinG = 10
+                    , carbsG = 20
+                    , fatG = 5
+                    }
+                    |> Expect.equal
+                        [ { color = Theme.light.protein, value = 40 }
+                        , { color = Theme.light.carbs, value = 80 }
+                        , { color = Theme.light.fat, value = 45 }
+                        ]
+        , test "RingChart gradient falls back to the track when empty" <|
+            \_ ->
+                Ring.gradient
+                    { size = 38
+                    , gap = 2
+                    , segments = []
+                    , emptyColor = Theme.light.track
+                    }
+                    |> Expect.equal (UiCommon.toCssColor Theme.light.track)
+        , test "RingChart gradient renders each segment colour in order" <|
+            \_ ->
+                let
+                    segments : List Ring.Segment
+                    segments =
+                        [ { color = Theme.light.protein, value = 40 }
+                        , { color = Theme.light.carbs, value = 80 }
+                        , { color = Theme.light.fat, value = 45 }
+                        ]
+
+                    rendered : String
+                    rendered =
+                        Ring.gradient
+                            { size = 38
+                            , gap = 2
+                            , segments = segments
+                            , emptyColor = Theme.light.track
+                            }
+
+                    colors : List String
+                    colors =
+                        List.map (.color >> UiCommon.toCssColor) segments
+
+                    positions : List Int
+                    positions =
+                        List.map
+                            (\color ->
+                                rendered
+                                    |> String.indexes color
+                                    |> List.head
+                                    |> Maybe.withDefault -1
+                            )
+                            colors
+                in
+                Expect.all
+                    [ \_ -> positions |> List.all (\position -> position >= 0) |> Expect.equal True
+                    , \_ -> positions |> Expect.equal (List.sort positions)
+                    ]
+                    ()
+        , test "the selected day is pressed and future days are not buttons" <|
+            \_ ->
+                loadedCalendar
+                    |> finish
+                        (\( model, _ ) ->
+                            let
+                                page : Query.Single Calendar.Msg
+                                page =
+                                    Calendar.contentViewWithSelection
+                                        env
+                                        (Just (Fixtures.date "2026-07-20"))
+                                        model
+                                        |> Element.layout []
+                                        |> Query.fromHtml
+                            in
+                            Expect.all
+                                [ \_ ->
+                                    page
+                                        |> Query.findAll
+                                            [ Selector.attribute
+                                                (Attr.attribute "aria-pressed" "true")
+                                            ]
+                                        |> Query.count (Expect.equal 1)
+                                , \_ ->
+                                    page
+                                        |> Query.findAll
+                                            [ Selector.attribute
+                                                (Attr.attribute "aria-label"
+                                                    (I18n.en
+                                                        (TidDiaryCalendarDayAriaLogged
+                                                            "2026-07-20"
+                                                            "500"
+                                                        )
+                                                    )
+                                                )
+                                            ]
+                                        |> Query.index 0
+                                        |> Query.has
+                                            [ Selector.attribute
+                                                (Attr.attribute "aria-pressed" "true")
+                                            ]
+                                , \_ ->
+                                    page
+                                        |> Query.findAll
+                                            [ Selector.attribute
+                                                (Attr.attribute "aria-label"
+                                                    (I18n.en
+                                                        (TidDiaryCalendarDayAriaLogged
+                                                            "2026-07-21"
+                                                            "1312"
+                                                        )
+                                                    )
+                                                )
+                                            ]
+                                        |> Query.index 0
+                                        |> Query.has
+                                            [ Selector.attribute
+                                                (Attr.attribute "aria-pressed" "false")
+                                            ]
+                                , \_ ->
+                                    page
+                                        |> Query.hasNot
+                                            [ Selector.attribute
+                                                (Attr.attribute "aria-label"
+                                                    (I18n.en
+                                                        (TidDiaryCalendarDayAriaNoFood "2026-07-30")
+                                                    )
+                                                )
+                                            ]
+                                ]
+                                ()
+                        )
+        , test "the month header total only includes that month" <|
+            \_ ->
+                loadedCalendar
+                    |> step (Calendar.SummaryLoaded 0 (Ok [ summary "2026-08-15" 999 ]))
+                    |> finish
+                        (\( model, _ ) ->
+                            Calendar.contentViewWithSelection env Nothing model
+                                |> Element.layout []
+                                |> Query.fromHtml
+                                |> Expect.all
+                                    [ \page -> page |> Query.has [ Selector.exactText "1.81k" ]
+                                    , \page -> page |> Query.hasNot [ Selector.exactText "2.81k" ]
+                                    ]
+                        )
         ]
 
 
@@ -143,8 +313,8 @@ toScreen model =
                 Nothing
     , error =
         case model.status of
-            Calendar.Failed message ->
-                Just message
+            Calendar.Failed error ->
+                Just (Client.displayError error)
 
             _ ->
                 Nothing
@@ -221,3 +391,13 @@ loadedCalendar =
         |> Story.start
         |> step
             (Calendar.SummaryLoaded 0 (Ok [ summary "2026-07-20" 500, summary "2026-07-21" 1312 ]))
+
+
+failedModel : Client.ApiError -> Calendar.Model
+failedModel error =
+    Calendar.init { monthParam = Nothing, today = today }
+        |> Tuple.first
+        |> (\model ->
+                Calendar.update (Calendar.SummaryLoaded 0 (Err error)) model
+                    |> (\( next, _, _ ) -> next)
+           )

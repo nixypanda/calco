@@ -17,6 +17,7 @@ import Api.Client as Client
 import Api.Goals exposing (SaveGoalRequest)
 import Data.Goals as Goals exposing (GoalSnapshot, GoalSource(..), GoalStatus, GoalTargets)
 import Data.LocalCtx exposing (LocalCtx)
+import Data.Route as Route
 import Element exposing (Element)
 import I18n
 import Lib.Date as LocalDate
@@ -32,6 +33,7 @@ import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 
 
 
@@ -41,7 +43,7 @@ import Ui.Typography as Typography
 type Model
     = Loading
     | Ready ReadyModel
-    | Failed String
+    | Failed Client.ApiError
 
 
 type alias ReadyModel =
@@ -135,7 +137,7 @@ update msg model =
                     Client.failure
                         { noOp = NoOp
                         , sessionExpired = SessionExpired
-                        , applyError = \message _ -> Failed message
+                        , applyError = \_ _ -> Failed error
                         }
                         error
                         model
@@ -336,20 +338,27 @@ view env model =
     UiPage.pageContainer
         (case model of
             Loading ->
-                [ Skeleton.busy
+                [ header env
+                , Skeleton.busy
                     { label = I18n.t env.language TidCommonLoading }
                     [ skeletonView env ]
                 ]
 
-            Failed message ->
-                [ Feedback.errorRetry env.theme
+            Failed error ->
+                [ header env
+                , Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = message, onRetry = RetryClicked }
+                    { message = Client.displayError error
+                    , pose = ApiProblem.pose error
+                    , title = ApiProblem.title env.language error
+                    , onRetry = RetryClicked
+                    }
                 ]
 
             Ready ready ->
-                [ case ready.save of
+                [ header env
+                , case ready.save of
                     SaveFailed message ->
                         Feedback.errorBanner env.theme message
 
@@ -433,6 +442,16 @@ view env model =
         )
 
 
+header : Env -> Element Msg
+header env =
+    UiPage.titledHeaderLink env
+        { backHref = Route.routeToPath (Route.DiaryDay Nothing Nothing)
+        , backTitle = I18n.t env.language TidNavBack
+        , title = I18n.t env.language TidTitleGoals
+        , actions = []
+        }
+
+
 statusMessage : Language -> GoalStatus -> String
 statusMessage language status =
     case ( status.source, status.effectiveFrom ) of
@@ -479,7 +498,8 @@ skeletonView env =
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space16
         ]
-        [ Surface.section env.theme
+        [ responsiveHeaderSkeleton env
+        , Surface.section env.theme
             { header =
                 Just
                     (Surface.sectionHeader
@@ -504,3 +524,12 @@ skeletonView env =
         , Skeleton.buttonWithAttributes env.theme
             [ UiCommon.testId "action-primary" ]
         ]
+
+
+responsiveHeaderSkeleton : Env -> Element msg
+responsiveHeaderSkeleton env =
+    if UiCommon.isSmall env.device then
+        Skeleton.icon env.theme
+
+    else
+        Skeleton.elLine env.theme { size = 34, width = Element.px 180 }

@@ -715,6 +715,8 @@ public extension GoalSettings {
 
         public var body: some View {
             Form { goalSection }
+                .scrollContentBackground(.hidden)
+                .background(FamilyPalette.paper)
                 .accessibilityIdentifier("settings.goals")
                 .navigationTitle(String(localized: "settings.goals.title"))
                 .navigationBarTitleDisplayMode(.inline)
@@ -805,6 +807,7 @@ public extension GoalSettings {
                     Text(String(localized: "settings.goals.historicalNote"))
                 }
             }
+            .listRowBackground(FamilyPalette.card)
         }
 
         @ViewBuilder

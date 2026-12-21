@@ -36,6 +36,7 @@ import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
 import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
+import View.ApiProblem as ApiProblem
 
 
 
@@ -45,7 +46,7 @@ import Ui.Skeleton as Skeleton
 type Model
     = Loading LoadingModel
     | Loaded LoadedModel
-    | LoadFailed { productId : String, message : String }
+    | LoadFailed { productId : String, message : String, error : Client.ApiError }
 
 
 type alias LoadingModel =
@@ -105,6 +106,7 @@ type Msg
     | SubmitClicked
     | SaveCompleted (Result Client.ApiError CreateFoodResponse)
     | RetryClicked
+    | BackClicked
 
 
 modelId : Model -> String
@@ -226,6 +228,9 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none, NoOp )
+
+        BackClicked ->
+            ( model, Cmd.none, Navigate (CustomFoodShow (modelId model)) )
 
         RetryClicked ->
             case model of
@@ -381,7 +386,7 @@ applySubmitError message model =
 
 
 failure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-failure =
+failure error model =
     Client.failure
         { noOp = NoOp
         , sessionExpired = SessionExpired
@@ -389,14 +394,18 @@ failure =
             \message current ->
                 case current of
                     Loading loading ->
-                        LoadFailed { productId = loading.productId, message = message }
+                        LoadFailed
+                            { productId = loading.productId, message = message, error = error }
 
                     Loaded loaded ->
-                        LoadFailed { productId = loaded.productId, message = message }
+                        LoadFailed
+                            { productId = loaded.productId, message = message, error = error }
 
                     LoadFailed _ ->
                         current
         }
+        error
+        model
 
 
 
@@ -405,7 +414,18 @@ failure =
 
 view : Env -> Model -> Element Msg
 view env model =
-    UiPage.pageContainer [ bodyView env model ]
+    UiPage.pageContainer
+        [ UiPage.titledHeader env
+            { back =
+                Just
+                    { title = I18n.t env.language TidNavBack
+                    , onPress = BackClicked
+                    }
+            , title = I18n.t env.language TidTitleEditFood
+            , actions = []
+            }
+        , bodyView env model
+        ]
 
 
 bodyView : Env -> Model -> Element Msg
@@ -432,7 +452,11 @@ bodyView env model =
             Feedback.errorRetry env.theme
                 env.language
                 env.device
-                { message = failed.message, onRetry = RetryClicked }
+                { message = failed.message
+                , pose = ApiProblem.pose failed.error
+                , title = ApiProblem.title env.language failed.error
+                , onRetry = RetryClicked
+                }
 
         Loading _ ->
             Skeleton.busy

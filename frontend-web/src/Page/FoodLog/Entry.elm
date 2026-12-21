@@ -537,7 +537,13 @@ modelLogId model =
 contentView : Env -> Model -> Element Msg
 contentView env model =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-        [ case model of
+        [ UiPage.titledHeaderLink env
+            { backHref = Data.Route.routeToPath (DiaryDay Nothing Nothing)
+            , backTitle = I18n.t env.language TidNavBack
+            , title = I18n.t env.language TidTitleEditLog
+            , actions = []
+            }
+        , case model of
             LoadFailed failed ->
                 Feedback.errorBanner env.theme failed.error
 
@@ -810,7 +816,7 @@ detailActionsView env model =
                     env.theme
                     [ { label = I18n.t env.language TidFoodLogDelete
                       , onPress = DeleteClicked
-                      , tone = Button.Danger
+                      , tone = Button.Destructive
                       }
                     ]
                 )
@@ -851,7 +857,8 @@ skeletonView env maybeLog =
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space16
         ]
-        [ Surface.panel env.theme
+        [ responsiveHeaderSkeleton env
+        , Surface.panel env.theme
             { header = Just (panelHeaderSkeleton env maybeLog)
             , sections =
                 [ { title =
@@ -935,3 +942,12 @@ quantitySkeleton theme =
         [ Skeleton.field theme { labelWidth = Element.px 80, gap = 7 }
         , Skeleton.selectField theme { labelWidth = Element.px 80 }
         ]
+
+
+responsiveHeaderSkeleton : Env -> Element msg
+responsiveHeaderSkeleton env =
+    if UiCommon.isSmall env.device then
+        Skeleton.icon env.theme
+
+    else
+        Skeleton.elLine env.theme { size = 34, width = Element.px 180 }

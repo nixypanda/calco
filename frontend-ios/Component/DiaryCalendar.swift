@@ -292,7 +292,63 @@ struct DiaryCalendarRingArc: Equatable, Sendable {
     let end: Double
 }
 
+struct DiaryCalendarMacroSegment: Equatable, Sendable {
+    let value: Double
+    let macro: WidgetMacro
+}
+
+struct DiaryCalendarDayCellStyle: Equatable, Sendable {
+    enum Fill: Equatable, Sendable {
+        case accentSoft
+        case none
+    }
+
+    enum Outline: Equatable, Sendable {
+        case accent
+        case none
+    }
+
+    let fill: Fill
+    let outline: Outline
+    let showsCalories: Bool
+}
+
 extension DiaryCalendar {
+    /// The mini-ring's segment order and weight: protein ×4, carbs ×4, fat ×9.
+    static func macroSegments(
+        protein: Decimal,
+        carbs: Decimal,
+        fat: Decimal,
+    ) -> [DiaryCalendarMacroSegment] {
+        [
+            DiaryCalendarMacroSegment(
+                value: NSDecimalNumber(decimal: protein).doubleValue * 4,
+                macro: .protein,
+            ),
+            DiaryCalendarMacroSegment(
+                value: NSDecimalNumber(decimal: carbs).doubleValue * 4,
+                macro: .carbs,
+            ),
+            DiaryCalendarMacroSegment(
+                value: NSDecimalNumber(decimal: fat).doubleValue * 9,
+                macro: .fat,
+            ),
+        ]
+    }
+
+    /// Today keeps its accent outline even when selected or unlogged.
+    static func dayCellStyle(
+        isToday: Bool,
+        isSelected: Bool,
+        hasSummary: Bool,
+    ) -> DiaryCalendarDayCellStyle {
+        DiaryCalendarDayCellStyle(
+            fill: isSelected ? .accentSoft : .none,
+            outline: isToday ? .accent : .none,
+            showsCalories: hasSummary,
+        )
+    }
+
     static func weekdaySymbols(_ symbols: [String], firstWeekday: Int) -> [String] {
         guard !symbols.isEmpty else { return symbols }
         let count = symbols.count
@@ -368,7 +424,7 @@ private struct MacroRing<Center: View>: View {
             )
             context.stroke(
                 track,
-                with: .color(.secondary.opacity(0.2)),
+                with: .color(FamilyPalette.track),
                 style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt),
             )
             return
@@ -583,12 +639,16 @@ extension DiaryCalendar {
             let isToday = date == store.today
             let isSelected = date == store.selection
             let summary = store.summaries[date]
+            let style = DiaryCalendar.dayCellStyle(
+                isToday: isToday,
+                isSelected: isSelected,
+                hasSummary: summary != nil,
+            )
 
             if isFuture {
                 VStack(spacing: 2) {
                     Text("\(date.day)")
-                        .font(.footnote.weight(.semibold))
-                        .monospacedDigit()
+                        .numeral(.footnote, weight: .semibold)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .foregroundStyle(.tertiary)
@@ -606,12 +666,12 @@ extension DiaryCalendar {
                 Button {
                     store.send(.daySelected(date))
                 } label: {
-                    dayContent(date: date, summary: summary, isToday: isToday)
+                    dayContent(date: date, summary: summary, style: style)
                         .frame(minWidth: columnMinWidth, maxWidth: .infinity, minHeight: cellMinHeight)
                         .background {
-                            if isSelected {
+                            if style.fill == .accentSoft {
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.accentColor.opacity(0.15))
+                                    .fill(FamilyPalette.accentSoft)
                             }
                         }
                         .contentShape(Rectangle())
@@ -626,7 +686,7 @@ extension DiaryCalendar {
         private func dayContent(
             date: LocalDiaryDate,
             summary: DiaryDaySummary?,
-            isToday: Bool,
+            style: DiaryCalendarDayCellStyle,
         ) -> some View {
             VStack(spacing: 2) {
                 ZStack {
@@ -637,21 +697,19 @@ extension DiaryCalendar {
                             gapDegrees: 8,
                         ) {
                             Text("\(date.day)")
-                                .font(.footnote.weight(.semibold))
-                                .monospacedDigit()
+                                .numeral(.footnote, weight: .semibold)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                         }
                         .frame(width: cellSize, height: cellSize)
                     } else {
                         Text("\(date.day)")
-                            .font(.footnote.weight(.semibold))
-                            .monospacedDigit()
+                            .numeral(.footnote, weight: .semibold)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .frame(width: cellSize, height: cellSize)
                     }
-                    if isToday {
+                    if style.outline == .accent {
                         Circle()
                             .stroke(Color.accentColor, lineWidth: 1.5)
                             .frame(width: cellSize, height: cellSize)
@@ -659,16 +717,15 @@ extension DiaryCalendar {
                 }
                 .frame(width: cellSize, height: cellSize)
 
-                if let summary {
+                if style.showsCalories, let summary {
                     Text(DiaryCalendarFormat.compactCalories(summary.energyKcal))
-                        .font(.caption2)
+                        .numeral(.caption2)
                         .foregroundStyle(.secondary)
-                        .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 } else {
                     Text(verbatim: " ")
-                        .font(.caption2)
+                        .numeral(.caption2)
                         .lineLimit(1)
                         .accessibilityHidden(true)
                 }
@@ -676,20 +733,12 @@ extension DiaryCalendar {
         }
 
         private func macroSegments(for summary: DiaryDaySummary) -> [(value: Double, color: Color)] {
-            [
-                (
-                    value: NSDecimalNumber(decimal: summary.proteinG).doubleValue * 4,
-                    color: MacroPalette.color(.protein),
-                ),
-                (
-                    value: NSDecimalNumber(decimal: summary.carbsG).doubleValue * 4,
-                    color: MacroPalette.color(.carbs),
-                ),
-                (
-                    value: NSDecimalNumber(decimal: summary.fatG).doubleValue * 9,
-                    color: MacroPalette.color(.fat),
-                ),
-            ]
+            DiaryCalendar.macroSegments(
+                protein: summary.proteinG,
+                carbs: summary.carbsG,
+                fat: summary.fatG,
+            )
+            .map { (value: $0.value, color: MacroPalette.color($0.macro)) }
         }
 
         private func dayAccessibilityLabel(

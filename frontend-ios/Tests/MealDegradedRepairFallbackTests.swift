@@ -244,7 +244,7 @@ final class MealDegradedRepairFallbackTests: XCTestCase {
         }
         await store.receive { action in
             guard case let .loadFailed(
-                receivedContext, token, message, missingComponents,
+                receivedContext, token, message, missingComponents, _,
             ) = action else { return false }
             return receivedContext == self.request(UUID(0))
                 && token == 1
@@ -252,6 +252,7 @@ final class MealDegradedRepairFallbackTests: XCTestCase {
                 && missingComponents
         } assert: { state in
             state.activeLoadRequestID = nil
+            state.loadFailurePose = .serverError
             state.loadState = .failed(message: "broken recipe", missingComponents: true)
         }
         XCTAssertEqual(listCalls.value, 1, "The fallback list read must still be attempted")

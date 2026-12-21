@@ -11,6 +11,7 @@ module Page.Users.CreateUser exposing
 
 import Api.Client as Client
 import Data.Auth as Auth
+import Data.Route as Route
 import Data.User as User
 import Element exposing (Element)
 import I18n
@@ -188,7 +189,14 @@ view env model =
             currentForm model
     in
     UiPage.pageContainer
-        (errorView env model
+        ((UiPage.titledHeaderLink env
+            { backHref = Route.routeToPath Route.AdminDashboard
+            , backTitle = I18n.t env.language TidNavBack
+            , title = I18n.t env.language TidTitleCreateUser
+            , actions = []
+            }
+            :: errorView env model
+         )
             ++ [ Surface.formSection env.theme
                     (I18n.t env.language TidUsersCredentials)
                     [ UiInput.input env.theme

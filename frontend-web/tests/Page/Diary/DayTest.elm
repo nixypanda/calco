@@ -64,15 +64,42 @@ tests =
                     [ \_ ->
                         html
                             |> Query.has
-                                [ Selector.exactText "carbs 2.57g ⋅ protein 10.12g ⋅ fat 0g" ]
+                                [ Selector.exactText "Protein 10.12 g · Carbs 2.57 g · Fat 0 g" ]
                     , \_ -> html |> Query.has [ Selector.exactText "33.33 g" ]
                     , \_ ->
                         html
                             |> Query.hasNot
-                                [ Selector.exactText "carbs 2.6g ⋅ protein 10.1g ⋅ fat 0.0g" ]
+                                [ Selector.exactText "Protein 10.1 g · Carbs 2.6 g · Fat 0 g" ]
                     , \_ -> html |> Query.hasNot [ Selector.exactText "33.333333 g" ]
                     ]
                     ()
+        , test "macro caption percent mode keeps protein, carbs, fat order" <|
+            \_ ->
+                Day.update Day.MacroModeToggled preciseModel
+                    |> (\( model, _, _ ) -> model)
+                    |> Day.contentView env
+                    |> Element.layout []
+                    |> Query.fromHtml
+                    |> Query.has [ Selector.exactText "Protein 80% · Carbs 20% · Fat 0%" ]
+        , test "an empty meal slot stays plain: no Ringo in its card" <|
+            \_ ->
+                Day.contentView env preciseModel
+                    |> Element.layout []
+                    |> Query.fromHtml
+                    |> Query.findAll
+                        [ Selector.attribute (Attr.attribute "data-testid" "meal-slot-card")
+                        , Selector.containing
+                            [ Selector.text (I18n.t EN_US TidDiaryNoItems) ]
+                        ]
+                    |> Query.each
+                        (\card ->
+                            card
+                                |> Query.findAll
+                                    [ Selector.attribute
+                                        (Attr.attribute "data-testid" "ringo")
+                                    ]
+                                |> Query.count (Expect.equal 0)
+                        )
         , test "a user adds food to lunch" <|
             \_ ->
                 loaded
@@ -126,7 +153,7 @@ tests =
                                         |> Element.layout []
                                         |> Query.fromHtml
                                         |> Query.has
-                                            [ Selector.text todayDisplay ]
+                                            [ Selector.text (I18n.en TidDiaryToday) ]
                                 , \_ ->
                                     Day.contentView env model
                                         |> Element.layout []
@@ -462,11 +489,6 @@ visibleSlotSectionsProperty enabled logs =
         , \_ -> unslottedIncluded failedSections |> Expect.equal True
         ]
         ()
-
-
-todayDisplay : String
-todayDisplay =
-    LocalDate.display I18n.defaultLanguage today
 
 
 sectionKey : Maybe MealSlot -> String

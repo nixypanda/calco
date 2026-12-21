@@ -147,11 +147,18 @@ struct AppRoot {
 
                 case let .signedOut(reason):
                     if case let .signedOut(_, loginState) = state.phase {
+                        var loginState = loginState
+                        loginState.sessionUnavailableReason = reason
                         state.phase = .signedOut(reason, loginState)
                     } else if case let .signingIn(loginState) = state.phase {
+                        var loginState = loginState
+                        loginState.sessionUnavailableReason = reason
                         state.phase = .signedOut(reason, loginState)
                     } else {
-                        state.phase = .signedOut(reason, UsersLogin.State())
+                        state.phase = .signedOut(
+                            reason,
+                            UsersLogin.State(sessionUnavailableReason: reason),
+                        )
                     }
 
                 case let .signedIn(user):

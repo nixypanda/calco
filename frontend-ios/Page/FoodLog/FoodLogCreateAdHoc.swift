@@ -1082,24 +1082,29 @@ public extension FoodLogCreateAdHoc {
 
         public var body: some View {
             Form {
-                switch store.loadPhase {
-                case .loading:
-                    ContentState(
-                        kind: .loading(message: String(localized: "library.adHoc.loading")),
-                        placement: .row,
-                    )
-                case let .failed(message):
-                    Notice(
-                        message: message,
-                        tone: .error,
-                        font: .body,
-                        messageIdentifier: "library.adHoc.error",
-                    )
-                    Button(String(localized: "foodDetail.retry")) { store.send(.load) }
-                case .loaded:
-                    formContent
+                Group {
+                    switch store.loadPhase {
+                    case .loading:
+                        ContentState(
+                            kind: .loading(message: String(localized: "library.adHoc.loading")),
+                            placement: .row,
+                        )
+                    case let .failed(message):
+                        Notice(
+                            message: message,
+                            tone: .error,
+                            font: .body,
+                            messageIdentifier: "library.adHoc.error",
+                        )
+                        Button(String(localized: "foodDetail.retry")) { store.send(.load) }
+                    case .loaded:
+                        formContent
+                    }
                 }
+                .listRowBackground(FamilyPalette.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             // On the Form itself, so it doesn't override the pinned Review id.
             .accessibilityIdentifier("library.adHoc")
             .navigationTitle(String(localized: "library.adHoc.title"))

@@ -457,6 +457,23 @@ final class CalCoSmokeUITests: XCTestCase {
         }
     }
 
+    func testMalformedBaseURLShowsConfigurationError() {
+        app.launchEnvironment[CalCoE2E.appBaseURLEnvironmentKey] = "ftp://x"
+        app.launch()
+
+        let error = app.descendants(matching: .any)["app.configuration.error"]
+        XCTAssertTrue(
+            error.waitForExistence(timeout: 20),
+            "The configuration error screen did not expose app.configuration.error.",
+        )
+        // The message is code-owned (the env var name is not localised), so it
+        // stays stable when the title copy changes.
+        let message = app.staticTexts
+            .matching(NSPredicate(format: "label CONTAINS %@", "CALCO_API_BASE_URL"))
+            .firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "The configuration error message is missing.")
+    }
+
     func testSignInWhenCredentialsAvailable() throws {
         guard CalCoE2E.supportsSecurePasswordEntry else {
             throw XCTSkip(

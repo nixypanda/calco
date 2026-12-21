@@ -3,33 +3,33 @@
 :root {
   /* Document-level defaults belong in CSS so the HTML shell stays minimal. */
   color-scheme: light;
-  color: #1c202c;
-  background: #f4f6f8;
+  color: #1b1f1d;
+  background: #f4f2ed;
   font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui,
+    sans-serif;
 }
 
 /* Fallback for a missing/blocked theme hint: follow the OS before Elm starts. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    color: #e8eaf0;
-    background: #12141a;
+    color: #f0eee8;
+    background: #121614;
   }
 }
 
 /* The head hint sets data-theme from the saved preference before first paint. */
 :root[data-theme="light"] {
   color-scheme: light;
-  color: #1c202c;
-  background: #f4f6f8;
+  color: #1b1f1d;
+  background: #f4f2ed;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  color: #e8eaf0;
-  background: #12141a;
+  color: #f0eee8;
+  background: #121614;
 }
 
 body {
@@ -55,15 +55,12 @@ body {
   /* Consistent keyboard focus belongs in one global rule. elm-ui's static
      `.s:focus` rule and its generated `.s.focusable:focus` rules set
      `outline: none` with class specificity, so this global ring must stay
-     important to remain visible on elm-ui controls. */
-  outline: 2px solid var(--ui-focus-ring, #1293d8) !important;
+     important to remain visible on elm-ui controls.
+     The ring itself is a solid accent outline for contrast; the softer 25%
+     accent halo is painted by containers that own focus (.ui-unit-field). */
+  outline: 2px solid var(--ui-accent, #137a72) !important;
   outline-offset: 2px;
   border-radius: 6px;
-}
-
-.ui-card-shadow {
-  /* Shared visual tokens come from Elm via CSS variables and are consumed here. */
-  box-shadow: var(--ui-card-shadow);
 }
 
 .ui-select-backdrop.ui-select-backdrop {
@@ -94,9 +91,10 @@ body {
 
 .ui-unit-field:focus-within {
   /* The inner input is clipped by the field container, so the focus ring lives on
-     the container instead of relying on the global :focus-visible outline. */
-  border-color: var(--ui-focus-ring, #1293d8);
-  box-shadow: 0 0 0 2px rgba(18, 147, 216, 0.25);
+     the container instead of relying on the global :focus-visible outline. The
+     25% accent halo is the soft focus wash from the design tokens. */
+  border-color: var(--ui-accent, #137a72);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-accent) 25%, transparent);
 }
 
 .ui-unit-field input:focus-visible {
@@ -107,9 +105,8 @@ body {
 
 .ui-option-active.ui-option-active {
   /* Keyboard-active dropdown option. The inset ring layers over the selected
-     soft-blue fill or the neutral row fill without changing option geometry.
-     The darker brand blue clears 3:1 against both fills. */
-  box-shadow: inset 0 0 0 2px var(--ui-brand-blue-pressed);
+     soft accent fill or the neutral row fill without changing option geometry. */
+  box-shadow: inset 0 0 0 2px var(--ui-accent);
 }
 
 /* Shared motion
@@ -136,6 +133,18 @@ body {
 
 .ui-pressable {
   transform: translateY(0);
+}
+
+/* Busy indicator for Ui.Button's Submitting state. The verb next to it is the
+   accessible text; this ring is decorative. */
+.ui-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 999px;
+  animation: ui-spin 0.8s linear infinite;
 }
 
 .ui-modal-backdrop {
@@ -173,11 +182,11 @@ body {
   transform: translateX(-100%);
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.28) 50%,
-    rgba(255, 255, 255, 0) 100%
+    transparent 0%,
+    color-mix(in srgb, var(--ui-text) 8%, transparent) 50%,
+    transparent 100%
   );
-  animation: ui-shimmer 1.5s ease-in-out infinite;
+  animation: ui-shimmer 1.2s ease-in-out infinite;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -201,10 +210,10 @@ body {
   min-height: 44px;
   box-sizing: border-box;
   overflow: hidden;
-  border: 1px solid var(--ui-brand-blue);
+  border: 1px solid var(--ui-accent);
   border-radius: 999px;
-  background: var(--ui-card-bg);
-  color: var(--ui-brand-blue);
+  background: var(--ui-card);
+  color: var(--ui-accent);
   cursor: pointer;
   font: inherit;
   font-weight: 600;
@@ -213,7 +222,7 @@ body {
 
 @media (hover: hover) and (pointer: fine) {
   .photo-capture-label:hover {
-    background: var(--ui-brand-blue-soft);
+    background: var(--ui-accent-soft);
   }
 }
 
@@ -231,7 +240,7 @@ body {
 }
 
 .photo-capture-label:focus-within {
-  outline: 2px solid var(--ui-focus-ring, currentColor);
+  outline: 2px solid var(--ui-accent, currentColor);
   outline-offset: 2px;
 }
 
@@ -260,8 +269,8 @@ body {
   height: 22px;
   padding: 0 12px;
   border-radius: 999px;
-  background-color: var(--ui-chip-bg);
-  color: var(--ui-chip-fg);
+  background-color: var(--ui-inset);
+  color: var(--ui-text);
   font-size: 14px;
   font-family: inherit;
   line-height: 1;
@@ -272,8 +281,8 @@ body {
 }
 
 .ui-chip-selected {
-  background-color: var(--ui-chip-selected-bg);
-  color: var(--ui-chip-selected-fg);
+  background-color: var(--ui-accent-soft);
+  color: var(--ui-accent-ink);
 }
 
 .ui-skeleton-chip {
@@ -305,6 +314,27 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* Typography roles
+   Family text is the platform UI face; numerals are rounded and fixed-width. */
+.ui-numeral {
+  font-family:
+    ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont,
+    "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Hero cards get the roomier desktop inset from the geometry spec. */
+@media (min-width: 600px) {
+  .ui-hero-card-body {
+    padding: 0 20px 20px !important;
+  }
+}
+
 /* A one-time secret is read-only, focusable, and selectable so clipboard
    failure never traps the value in a non-selectable block. */
 .ui-secret-token {
@@ -315,7 +345,7 @@ body {
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--ui-text-primary);
+  color: var(--ui-text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;
   line-height: 1.5;
@@ -338,7 +368,7 @@ body {
   width: 20px;
   height: 20px;
   border-radius: 999px;
-  background-color: rgba(255, 255, 255, 1);
+  background-color: var(--ui-card);
   transition: transform 180ms ease;
 }
 
@@ -351,6 +381,12 @@ body {
 @keyframes ui-shimmer {
   100% {
     transform: translateX(100%);
+  }
+}
+
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -376,15 +412,544 @@ body {
   }
 }
 
+/* Ringo mascot
+   Geometry lives in Ui/Ringo.elm; this section owns transform origins and
+   motion. At most one Ringo is on screen, so class names need no instance
+   suffix. */
+.ui-ringo {
+  display: inline-block;
+  overflow: visible;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.ui-ringo * {
+  transform-box: view-box;
+}
+
+.ui-ringo-fig {
+  transform-origin: 100px 188px;
+}
+
+.ui-ringo-body {
+  transform-origin: 100px 176px;
+}
+
+.ui-ringo-arcs {
+  transform-origin: 100px 104px;
+}
+
+.ui-ringo-look {
+  transform-origin: 100px 98px;
+}
+
+.ui-ringo-mouth {
+  transform-origin: 100px 116px;
+}
+
+.ui-ringo-eyes {
+  transform-origin: 100px 98px;
+  animation: ui-ringo-blink var(--ringo-blink, 5s) var(--ringo-bd, 0s) infinite;
+}
+
+.ui-ringo-eyes.ui-ringo-no-blink {
+  animation: none;
+}
+
+.ui-ringo-cheek,
+.ui-ringo-hand-anim,
+.ui-ringo-star {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ui-ringo-hand-anim {
+  animation: ui-ringo-hand-bob 2.4s ease-in-out infinite;
+}
+
+.ui-ringo-hand-r .ui-ringo-hand-anim {
+  animation-delay: -1.2s;
+}
+
+.ui-ringo-star {
+  animation: ui-ringo-twinkle 1.8s ease-in-out infinite;
+}
+
+.ui-ringo-star-2 {
+  animation-delay: 0.6s;
+}
+
+.ui-ringo-star-3 {
+  animation-delay: 1.1s;
+}
+
+.ui-ringo-q {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ui-ringo-bob 1.6s ease-in-out infinite;
+}
+
+.ui-ringo-sweat {
+  animation: ui-ringo-sweat 1.8s ease-in infinite;
+}
+
+.ui-ringo-spark {
+  animation: ui-ringo-spark 0.7s steps(2) infinite;
+}
+
+.ui-ringo-cloud {
+  animation: ui-ringo-drift 4s ease-in-out infinite;
+}
+
+.ui-ringo-drop {
+  animation: ui-ringo-drop 1.1s linear infinite;
+}
+
+.ui-ringo-drop-2 {
+  animation-delay: 0.35s;
+}
+
+.ui-ringo-drop-3 {
+  animation-delay: 0.7s;
+}
+
+.ui-ringo-z {
+  opacity: 0;
+  animation: ui-ringo-float-z 3s ease-out infinite;
+}
+
+.ui-ringo-z-2 {
+  animation-delay: 1s;
+}
+
+.ui-ringo-z-3 {
+  animation-delay: 2s;
+}
+
+.ui-ringo--idle .ui-ringo-body,
+.ui-ringo--empty .ui-ringo-body,
+.ui-ringo--offline .ui-ringo-body,
+.ui-ringo--forbidden .ui-ringo-body,
+.ui-ringo--maintenance .ui-ringo-body,
+.ui-ringo--not-found .ui-ringo-body,
+.ui-ringo--unreachable .ui-ringo-body {
+  animation: ui-ringo-breathe 3.2s ease-in-out infinite;
+}
+
+.ui-ringo--loading .ui-ringo-mouth {
+  animation: ui-ringo-chew 0.42s ease-in-out infinite;
+}
+
+.ui-ringo--loading .ui-ringo-cheek {
+  animation: ui-ringo-puff 0.42s ease-in-out infinite;
+}
+
+.ui-ringo--loading .ui-ringo-hand-r .ui-ringo-hand-anim {
+  animation: ui-ringo-feed 1.2s ease-in-out infinite;
+}
+
+.ui-ringo--loading .ui-ringo-arcs {
+  animation: ui-ringo-spin 1.3s linear infinite;
+}
+
+.ui-ringo--not-found .ui-ringo-look {
+  animation: ui-ringo-look 4s ease-in-out infinite;
+}
+
+.ui-ringo--not-found .ui-ringo-hand-r .ui-ringo-hand-anim {
+  animation: none;
+}
+
+.ui-ringo--server-error .ui-ringo-fig {
+  animation: ui-ringo-wobble 1.6s ease-in-out infinite;
+}
+
+.ui-ringo--server-error .ui-ringo-hand-anim {
+  animation: ui-ringo-shiver 0.18s linear infinite;
+}
+
+.ui-ringo--unreachable .ui-ringo-hand-r .ui-ringo-hand-anim {
+  animation: ui-ringo-sway 2.4s ease-in-out infinite;
+}
+
+.ui-ringo--signed-out .ui-ringo-body {
+  animation: ui-ringo-breathe 4.5s ease-in-out infinite;
+}
+
+.ui-ringo--signed-out .ui-ringo-hand-anim {
+  animation: none;
+}
+
+.ui-ringo--forbidden .ui-ringo-hand-r .ui-ringo-hand-anim {
+  animation: none;
+}
+
+.ui-ringo--rate-limited .ui-ringo-body {
+  animation: ui-ringo-pant 0.5s ease-in-out infinite;
+}
+
+.ui-ringo--rate-limited .ui-ringo-hand-anim {
+  animation: none;
+}
+
+.ui-ringo--maintenance .ui-ringo-hand-r .ui-ringo-hand-anim {
+  animation: ui-ringo-tick 0.7s ease-in-out infinite;
+}
+
+.ui-ringo--maintenance .ui-ringo-arcs {
+  animation: ui-ringo-spin 6s linear infinite;
+}
+
+.ui-ringo--stuffed .ui-ringo-eyes {
+  animation: none;
+}
+
+/* Celebrate plays once: two 0.8s hops, then rest. The caller switches the
+   pose back to idle; a celebration never adds a second Ringo. */
+.ui-ringo--celebrate .ui-ringo-fig {
+  animation: ui-ringo-hop 0.8s cubic-bezier(0.3, 0, 0.4, 1);
+  animation-iteration-count: 2;
+}
+
+.ui-ringo--celebrate .ui-ringo-body {
+  animation: ui-ringo-hop-squash 0.8s ease-in-out;
+  animation-iteration-count: 2;
+}
+
+.ui-ringo--celebrate .ui-ringo-hand-anim {
+  transform: rotate(-12deg);
+  animation: ui-ringo-wave-hand 0.5s ease-in-out;
+  animation-iteration-count: 2;
+}
+
+.ui-ringo--celebrate .ui-ringo-hand-r .ui-ringo-hand-anim {
+  animation-delay: -0.25s;
+}
+
+.ui-ringo--celebrate .ui-ringo-arcs {
+  animation: ui-ringo-pulse 0.8s ease-in-out;
+  animation-iteration-count: 2;
+}
+
+@keyframes ui-ringo-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  95.5% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes ui-ringo-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+
+  50% {
+    transform: scale(1.015, 1.035);
+  }
+}
+
+@keyframes ui-ringo-hand-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes ui-ringo-feed {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+
+  45%,
+  60% {
+    transform: translate(46px, -14px);
+  }
+}
+
+@keyframes ui-ringo-wave-hand {
+  0%,
+  100% {
+    transform: rotate(-18deg);
+  }
+
+  50% {
+    transform: translateY(-6px) rotate(18deg);
+  }
+}
+
+@keyframes ui-ringo-shiver {
+  0%,
+  100% {
+    transform: translateX(-1px);
+  }
+
+  50% {
+    transform: translateX(1px);
+  }
+}
+
+@keyframes ui-ringo-sway {
+  0%,
+  100% {
+    transform: rotate(-8deg);
+  }
+
+  50% {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes ui-ringo-tick {
+  0%,
+  100% {
+    transform: rotate(-14deg);
+  }
+
+  50% {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes ui-ringo-chew {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+
+  50% {
+    transform: scale(1.15, 0.25);
+  }
+}
+
+@keyframes ui-ringo-puff {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.35);
+  }
+}
+
+@keyframes ui-ringo-look {
+  0%,
+  18%,
+  100% {
+    transform: translate(0, 0);
+  }
+
+  26%,
+  44% {
+    transform: translate(-4px, 0);
+  }
+
+  52%,
+  70% {
+    transform: translate(4px, -1px);
+  }
+
+  78%,
+  92% {
+    transform: translate(0, -3px);
+  }
+}
+
+@keyframes ui-ringo-wobble {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+
+  25% {
+    transform: rotate(-7deg);
+  }
+
+  75% {
+    transform: rotate(7deg);
+  }
+}
+
+@keyframes ui-ringo-pant {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+
+  50% {
+    transform: scale(1.04, 0.95);
+  }
+}
+
+@keyframes ui-ringo-hop {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  45% {
+    transform: translateY(-26px);
+  }
+}
+
+@keyframes ui-ringo-hop-squash {
+  0%,
+  100% {
+    transform: scale(1.1, 0.9);
+  }
+
+  20% {
+    transform: scale(0.95, 1.07);
+  }
+
+  45% {
+    transform: scale(1, 1);
+  }
+}
+
+@keyframes ui-ringo-pulse {
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes ui-ringo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ui-ringo-twinkle {
+  0%,
+  100% {
+    transform: scale(0);
+    opacity: 0;
+  }
+
+  50% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ui-ringo-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-6deg);
+  }
+
+  50% {
+    transform: translateY(-6px) rotate(6deg);
+  }
+}
+
+@keyframes ui-ringo-sweat {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+
+  15% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateY(26px);
+    opacity: 0;
+  }
+}
+
+@keyframes ui-ringo-spark {
+  0% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ui-ringo-drift {
+  0%,
+  100% {
+    transform: translateX(-6px);
+  }
+
+  50% {
+    transform: translateX(6px);
+  }
+}
+
+@keyframes ui-ringo-drop {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+
+  20% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateY(22px);
+    opacity: 0;
+  }
+}
+
+@keyframes ui-ringo-float-z {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.6);
+  }
+
+  20% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(14px, -30px) scale(1.15);
+  }
+}
+
 /* Motion accessibility
    Shared motion should respect reduced-motion preferences in one place. */
 @media (prefers-reduced-motion: reduce) {
   .ui-motion,
+  .ui-spinner,
   .ui-surface,
   .ui-modal-backdrop,
   .ui-modal-card,
-  .ui-skeleton::after {
+  .ui-skeleton::after,
+  .ui-toggle-thumb,
+  .photo-capture-label {
     animation: none !important;
     transition: none !important;
+  }
+
+  .ui-ringo,
+  .ui-ringo * {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .ui-ringo .ui-ringo-z,
+  .ui-ringo .ui-ringo-star {
+    opacity: 1;
+  }
+
+  .ui-ringo--celebrate .ui-ringo-hand-l .ui-ringo-hand-anim {
+    transform: rotate(-12deg);
   }
 }

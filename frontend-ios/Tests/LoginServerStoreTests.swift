@@ -45,6 +45,27 @@ final class LoginServerStoreTests: XCTestCase {
         )?.absoluteString, "http://127.0.0.1:3002")
     }
 
+    func testStartupConfigurationErrorOnlyForMalformedOverride() {
+        for override in [nil, "", "   "] as [String?] {
+            XCTAssertNil(
+                CalCoRuntimeConfiguration.startupConfigurationError(environmentOverride: override),
+                "override \(override ?? "nil") must not be an error",
+            )
+        }
+        for override in ["http://localhost:3001", "https://my-server.example.org"] {
+            XCTAssertNil(
+                CalCoRuntimeConfiguration.startupConfigurationError(environmentOverride: override),
+                "valid override \(override) must not be an error",
+            )
+        }
+        for override in ["ftp://x", "https://", "http://example.com"] {
+            XCTAssertNotNil(
+                CalCoRuntimeConfiguration.startupConfigurationError(environmentOverride: override),
+                "malformed override \(override) must be an error",
+            )
+        }
+    }
+
     func testPreferenceSurvivesStoreRecreationIncludingEmptyAndUnfinishedInput() throws {
         let suite = "LoginServerStoreTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

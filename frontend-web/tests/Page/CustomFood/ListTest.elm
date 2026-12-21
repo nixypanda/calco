@@ -4,6 +4,7 @@ import Api.Foods exposing (ProductDetail)
 import Data.Route exposing (Route(..))
 import Expect
 import Page.CustomFood.List as CustomFoodList
+import Support.ErrorState as ErrorState
 import Support.Story as Story
 import Test exposing (Test, describe, test)
 
@@ -36,6 +37,16 @@ tests =
                     |> finish
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal (CustomFoodList.Navigate CustomFoodCreateWithAi)
+                        )
+        , test "an empty list shows one empty Ringo with the existing copy" <|
+            \_ ->
+                CustomFoodList.init
+                    |> Story.start
+                    |> step (CustomFoodList.FoodsLoaded (Ok { items = [] }))
+                    |> finish
+                        (\( model, _ ) ->
+                            CustomFoodList.contentView ErrorState.viewEnv model
+                                |> ErrorState.expectEmptyRing
                         )
         ]
 

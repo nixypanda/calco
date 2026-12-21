@@ -30,7 +30,12 @@ import Ui.Theme as Theme
 tests : Test
 tests =
     describe "Page.Settings.Landing"
-        [ test "preference and account controls reach the app layer" <|
+        [ test "the page header is one h1 titled Settings" <|
+            \_ ->
+                pageView desktopEnv Settings (pageFor Settings)
+                    |> Query.find [ Selector.tag "h1" ]
+                    |> Query.has [ Selector.text "Settings" ]
+        , test "preference and account controls reach the app layer" <|
             \_ ->
                 let
                     afterTheme : Click
@@ -565,7 +570,12 @@ pageEventWith currentEnv route event selector model =
             { model = model, outMsg = Page.NoOutMsg, failure = Just reason }
 
         Ok msg ->
-            case Page.update { route = route, today = Just Fixtures.today } msg model of
+            case
+                Page.update
+                    { route = route, today = Just Fixtures.today, sessionExpired = False }
+                    msg
+                    model
+            of
                 Just ( next, _, outMsg ) ->
                     { model = next, outMsg = outMsg, failure = Nothing }
 
@@ -585,13 +595,13 @@ pageView currentEnv route model =
 
 pageFor : Route -> Page.Model
 pageFor route =
-    Page.init { route = route, today = Just Fixtures.today }
+    Page.init { route = route, today = Just Fixtures.today, sessionExpired = False }
         |> Fixtures.tupleFirst
 
 
 apply : Route -> Page.Model -> Page.Model
 apply route model =
-    Page.initPreserving { route = route, today = Just Fixtures.today } model
+    Page.initPreserving { route = route, today = Just Fixtures.today, sessionExpired = False } model
         |> Fixtures.tupleFirst
 
 
@@ -702,6 +712,11 @@ pressedChoice selected =
 
 
 -- ENV
+
+
+desktopEnv : Env
+desktopEnv =
+    { env | device = { class = Element.Desktop, orientation = Element.Landscape } }
 
 
 env : Env

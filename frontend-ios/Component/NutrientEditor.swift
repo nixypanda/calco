@@ -92,7 +92,6 @@ struct NutrientEditor: View {
                     )
                 }
                 .labelStyle(.iconOnly)
-                .tint(.red)
                 .accessibilityIdentifier("library.nutrient.\(row.code).remove")
             }
         }

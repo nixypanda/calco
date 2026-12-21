@@ -98,12 +98,13 @@ struct Notice: View {
         }
     }
 
-    private var iconColor: Color {
+    /// Exposed for the unit tests that pin the status-token mapping.
+    var iconColor: Color {
         switch tone {
-        case .success: .green
+        case .success: Color("SuccessFg")
         case .info: .secondary
-        case .warning: .orange
-        case .error: .red
+        case .warning: Color("WarningFg")
+        case .error: Color("DangerFg")
         }
     }
 

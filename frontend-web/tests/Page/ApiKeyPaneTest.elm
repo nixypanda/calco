@@ -194,7 +194,7 @@ createdScreen token feedback copyDisabled =
 
 ctx : Page.InitCtx
 ctx =
-    { route = SettingsApiKeys, today = Just Fixtures.today }
+    { route = SettingsApiKeys, today = Just Fixtures.today, sessionExpired = False }
 
 
 keyA : ApiKey

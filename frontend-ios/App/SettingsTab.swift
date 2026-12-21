@@ -362,7 +362,7 @@ public extension SettingsTab {
                     ))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityIdentifier("settings.detail.empty")
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(FamilyPalette.paper)
                 } destination: { pathStore in
                     // Lone split detail: Back would only reach the empty pane.
                     destinationView(pathStore, cappedWidth: 560, hidesBack: store.path.count == 1)
@@ -382,8 +382,8 @@ public extension SettingsTab {
                 MealSlotSettings.Content(store: child, hidesBack: hidesBack)
                     .adaptiveContentWidth(cappedWidth)
             case let .accountSettings(accountStore):
-                // The keys list uses the automatic inset-grouped style, so
-                // its margins must be the grouped background, not plain.
+                // The keys list is inset-grouped with card rows on paper;
+                // keep its content at the grouped width.
                 SettingsApiKeys.Content(store: accountStore, hidesBack: hidesBack)
                     .adaptiveContentWidth(cappedWidth)
             }
@@ -415,6 +415,7 @@ public extension SettingsTab {
                 if store.savedNotice != nil {
                     Notice(message: String(localized: "settings.saved"), tone: .success,
                            messageIdentifier: "settings.saved")
+                        .listRowBackground(FamilyPalette.card)
                 }
                 Section(String(localized: "tab.diary")) {
                     // Split rows reuse the guarded open() selection (an
@@ -422,6 +423,7 @@ public extension SettingsTab {
                     row(String(localized: "settings.goals.title"), icon: "target",
                         identifier: "settings.row.goals",
                         isSelected: usesSelectionOpen && lastPathIsGoals,
+                        onSidebar: usesSelectionOpen,
                         showsChevron: !usesSelectionOpen)
                     {
                         store.send(usesSelectionOpen ? .open(.goals) : .openGoals)
@@ -429,15 +431,18 @@ public extension SettingsTab {
                     row(String(localized: "settings.slots.title"), icon: "list.bullet",
                         identifier: "settings.row.slots",
                         isSelected: usesSelectionOpen && lastPathIsMealSlots,
+                        onSidebar: usesSelectionOpen,
                         showsChevron: !usesSelectionOpen)
                     {
                         store.send(usesSelectionOpen ? .open(.mealSlots) : .openMealSlots)
                     }
                 }
+                .listRowBackground(FamilyPalette.card)
                 Section {
                     row(String(localized: "apiKeys.title"), icon: "key",
                         identifier: "settings.apiKeys.entry",
                         isSelected: usesSelectionOpen && lastPathIsAccountSettings,
+                        onSidebar: usesSelectionOpen,
                         showsChevron: !usesSelectionOpen) { store.send(.openAPIKeys) }
                     if let connectedServer {
                         LabeledContent(String(localized: "settings.server.connected"),
@@ -449,6 +454,7 @@ public extension SettingsTab {
                 } footer: {
                     Text(String(localized: "apiKeys.description"))
                 }
+                .listRowBackground(FamilyPalette.card)
                 Section {
                     Button(role: .destructive) { isSignOutPresented = true } label: {
                         Label(String(localized: "auth.signOut"), systemImage: "rectangle.portrait.and.arrow.right")
@@ -470,7 +476,10 @@ public extension SettingsTab {
                         Text(String(localized: "settings.signOut.confirmMessage"))
                     }
                 }
+                .listRowBackground(FamilyPalette.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .sidebarListStyle(usesSelectionOpen)
             .accessibilityIdentifier("settings.root")
             .navigationTitle(String(localized: "tab.settings"))
@@ -479,7 +488,8 @@ public extension SettingsTab {
 
         private func row(
             _ title: String, icon: String, identifier: String,
-            isSelected: Bool = false, showsChevron: Bool = true,
+            isSelected: Bool = false, onSidebar: Bool = false,
+            showsChevron: Bool = true,
             action: @escaping () -> Void,
         ) -> some View {
             Button(action: action) {
@@ -495,7 +505,7 @@ public extension SettingsTab {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier(identifier)
-            .sidebarSelection(isSelected)
+            .sidebarSelection(isSelected, onSidebar: onSidebar)
         }
     }
 }

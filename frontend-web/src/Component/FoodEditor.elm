@@ -2321,7 +2321,7 @@ rowActionButton env config =
             { icon = config.icon
             , title = config.title
             , onPress = Just config.onPress
-            , tone = Button.Danger
+            , tone = Button.Destructive
             }
         )
 

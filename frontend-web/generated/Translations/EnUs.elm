@@ -220,7 +220,7 @@ enUsTranslations tid =
             "Draft preview"
 
         TidAssistantEstimateFood ->
-            "Estimate Food"
+            "Estimate food"
 
         TidAssistantEstimateNotes ->
             "Estimate notes"
@@ -388,7 +388,7 @@ enUsTranslations tid =
             "Creating..."
 
         TidCommonDisplayName ->
-            "Display Name"
+            "Display name"
 
         TidCommonLoading ->
             "Loading..."
@@ -445,10 +445,10 @@ enUsTranslations tid =
             "Username is required"
 
         TidCustomFoodConfirmDelete ->
-            "Confirm Delete"
+            "Confirm delete"
 
         TidCustomFoodDelete ->
-            "Delete Food"
+            "Delete food"
 
         TidCustomFoodDeleteConfirmDescription ->
             "This will permanently remove the custom food."
@@ -481,7 +481,7 @@ enUsTranslations tid =
             "Name is required"
 
         TidCustomFoodSave ->
-            "Save Food"
+            "Save food"
 
         TidDateMonthApr ->
             "Apr"
@@ -519,8 +519,29 @@ enUsTranslations tid =
         TidDateMonthSep ->
             "Sep"
 
+        TidDateWeekdayFriday ->
+            "Friday"
+
+        TidDateWeekdayMonday ->
+            "Monday"
+
+        TidDateWeekdaySaturday ->
+            "Saturday"
+
+        TidDateWeekdaySunday ->
+            "Sunday"
+
+        TidDateWeekdayThursday ->
+            "Thursday"
+
+        TidDateWeekdayTuesday ->
+            "Tuesday"
+
+        TidDateWeekdayWednesday ->
+            "Wednesday"
+
         TidDiaryAddFood ->
-            "+ Add Food"
+            "Add food"
 
         TidDiaryCalendarDayAriaLogged hole0 hole1 ->
             hole0 ++ ", " ++ hole1 ++ " kilocalories logged"
@@ -562,7 +583,7 @@ enUsTranslations tid =
             "Details"
 
         TidDiaryEditGoals ->
-            "Edit today's goals"
+            "Edit goals"
 
         TidDiaryGoalMet ->
             "Goal met"
@@ -576,8 +597,14 @@ enUsTranslations tid =
         TidDiaryKcalLeft hole0 ->
             hole0 ++ " kcal left"
 
+        TidDiaryKcalLeftUnit ->
+            "kcal left"
+
         TidDiaryKcalOver hole0 ->
             hole0 ++ " kcal over"
+
+        TidDiaryKcalOverUnit ->
+            "kcal over"
 
         TidDiaryLogLatestFrom hole0 ->
             "Log latest from " ++ hole0
@@ -591,23 +618,41 @@ enUsTranslations tid =
         TidDiaryMacroGramsWithTarget hole0 hole1 ->
             hole0 ++ " / " ++ hole1 ++ " g"
 
+        TidDiaryMacroLineGrams hole0 hole1 hole2 ->
+            "Protein " ++ hole0 ++ " g · Carbs " ++ hole1 ++ " g · Fat " ++ hole2 ++ " g"
+
+        TidDiaryMacroLinePercent hole0 hole1 hole2 ->
+            "Protein " ++ hole0 ++ "% · Carbs " ++ hole1 ++ "% · Fat " ++ hole2 ++ "%"
+
+        TidDiaryMacroModeGrams ->
+            "Grams"
+
+        TidDiaryMacroModePercent ->
+            "Percent"
+
         TidDiaryMacroSummaryGrams hole0 hole1 hole2 ->
             "carbs " ++ hole0 ++ "g ⋅ protein " ++ hole1 ++ "g ⋅ fat " ++ hole2 ++ "g"
 
         TidDiaryMacroSummaryPercent hole0 hole1 hole2 ->
             "carbs " ++ hole0 ++ "% ⋅ protein " ++ hole1 ++ "% ⋅ fat " ++ hole2 ++ "%"
 
+        TidDiaryMacros ->
+            "Macros"
+
         TidDiaryManageMealSlots ->
             "Manage meal slots"
 
         TidDiaryNextDay ->
-            "Next Day"
+            "Next day"
 
         TidDiaryNoItems ->
             "No items"
 
         TidDiaryOfKcal hole0 ->
             "of " ++ hole0 ++ " kcal"
+
+        TidDiaryOnTarget ->
+            "On target"
 
         TidDiaryOpenCalendar ->
             "Open calendar"
@@ -619,7 +664,10 @@ enUsTranslations tid =
             "Other"
 
         TidDiaryPreviousDay ->
-            "Previous Day"
+            "Previous day"
+
+        TidDiaryProteinGoalReached ->
+            "Protein goal reached"
 
         TidDiarySettingsMealSlotsDescription ->
             "Choose the fixed meal slots shown in your diary."
@@ -636,17 +684,20 @@ enUsTranslations tid =
         TidDiarySettingsSelectAtLeastOne ->
             "Select at least one meal slot."
 
+        TidDiaryToday ->
+            "Today"
+
         TidFoodEditorAddCategory ->
             "Add category"
 
         TidFoodEditorAddNutrient ->
-            "+ Add Nutrient"
+            "+ Add nutrient"
 
         TidFoodEditorAddRowHint ->
             "Enter calories and macros (per 100g) to save."
 
         TidFoodEditorAddServing ->
-            "+ Add Serving"
+            "+ Add serving"
 
         TidFoodEditorAmountForPortion ->
             "Amount for this portion"
@@ -655,7 +706,7 @@ enUsTranslations tid =
             "Amount per 100 g"
 
         TidFoodEditorBasicInfo ->
-            "Basic Info"
+            "Basic info"
 
         TidFoodEditorBrand ->
             "Brand"
@@ -670,7 +721,7 @@ enUsTranslations tid =
             "Date (YYYY-MM-DD)"
 
         TidFoodEditorDefaultPortion ->
-            "Default Portion"
+            "Default portion"
 
         TidFoodEditorDefaultPortionHint100g ->
             "Optional. Food logging will start at 100 g."
@@ -685,10 +736,10 @@ enUsTranslations tid =
             "Optional. Food logging will start with the first serving."
 
         TidFoodEditorDefaultQuantity ->
-            "Default Quantity"
+            "Default quantity"
 
         TidFoodEditorDefaultUnit ->
-            "Default Unit"
+            "Default unit"
 
         TidFoodEditorErrorDuplicateNutrient ->
             "Each nutrient can only be added once."
@@ -763,10 +814,10 @@ enUsTranslations tid =
             "Suggested portion weight"
 
         TidFoodEditorLogDetails ->
-            "Log Details"
+            "Log details"
 
         TidFoodEditorLoggedPortion ->
-            "Logged Portion"
+            "Logged portion"
 
         TidFoodEditorLoggedPortionHint ->
             "Describe the entire amount you are logging."
@@ -793,7 +844,7 @@ enUsTranslations tid =
             "Enter totals for the entire logged portion. Calories, protein, carbohydrates, and fat are required."
 
         TidFoodEditorPortionNutrition ->
-            "Portion Nutrition"
+            "Portion nutrition"
 
         TidFoodEditorPortionUnit ->
             "Portion unit"
@@ -805,7 +856,7 @@ enUsTranslations tid =
             "Remove"
 
         TidFoodEditorSaveToFoods ->
-            "Save to My Foods"
+            "Save to My foods"
 
         TidFoodEditorSaveToFoodsDescription ->
             "Save this as a reusable custom food before logging it."
@@ -829,7 +880,7 @@ enUsTranslations tid =
             "Amount is required."
 
         TidFoodLogDelete ->
-            "Delete Log"
+            "Delete log"
 
         TidFoodLogDeleteConfirmDescription ->
             "This will permanently remove the log entry."
@@ -850,7 +901,7 @@ enUsTranslations tid =
             "Retry logging"
 
         TidFoodLogSavedNotLogged ->
-            "Food was saved to My Foods, but it could not be logged."
+            "Food was saved to My foods, but it could not be logged."
 
         TidFoodSearchAdHocDescription ->
             "Log a one-off food without saving it to your foods."
@@ -952,7 +1003,7 @@ enUsTranslations tid =
             "Carbs (g)"
 
         TidGoalSettingsDailyTargetsTitle ->
-            "Daily Targets"
+            "Daily targets"
 
         TidGoalSettingsErrorCaloriesMacros ->
             "Calories must equal protein*4 + carbs*4 + fat*9."
@@ -973,7 +1024,7 @@ enUsTranslations tid =
             "Protein (g)"
 
         TidGoalSettingsSave ->
-            "Save Goals"
+            "Save goals"
 
         TidGoalSettingsStatusDefaultAfter hole0 ->
             "Using backend defaults after " ++ hole0 ++ "."
@@ -1002,17 +1053,20 @@ enUsTranslations tid =
         TidLoginPasswordRequired ->
             "Password is required"
 
+        TidLoginSessionExpired ->
+            "Your session expired. Sign in to continue."
+
         TidLoginSubmit ->
-            "Log In"
+            "Log in"
 
         TidLoginSubmitting ->
             "Logging in..."
 
         TidLoginTitle ->
-            "Log In"
+            "Log in"
 
         TidMealAddComponent ->
-            "+ Add Component"
+            "+ Add component"
 
         TidMealComponentRequired ->
             "At least one component with a selected product is required"
@@ -1024,7 +1078,7 @@ enUsTranslations tid =
             hole0 ++ " components"
 
         TidMealDelete ->
-            "Delete Meal"
+            "Delete meal"
 
         TidMealDeleteConfirmDescription ->
             "This will permanently remove the meal."
@@ -1033,7 +1087,7 @@ enUsTranslations tid =
             "Delete meal?"
 
         TidMealListCreate ->
-            "+ Create Meal"
+            "+ Create meal"
 
         TidMealNotes ->
             "Notes"
@@ -1042,7 +1096,7 @@ enUsTranslations tid =
             "Qty"
 
         TidMealSearchProduct ->
-            "Search Product"
+            "Search product"
 
         TidMealSearchingFoods ->
             "Searching foods..."
@@ -1054,7 +1108,7 @@ enUsTranslations tid =
             "Dinner"
 
         TidMealSlotLateNightSnack ->
-            "Late-night Snack"
+            "Late-night snack"
 
         TidMealSlotLunch ->
             "Lunch"
@@ -1066,16 +1120,16 @@ enUsTranslations tid =
             "Total"
 
         TidMealTotalQuantity ->
-            "Total Quantity"
+            "Total quantity"
 
         TidMealTotalUnit ->
-            "Total Unit"
+            "Total unit"
 
         TidMealUnknownFood ->
             "Unknown food"
 
         TidMealUpdate ->
-            "Update Meal"
+            "Update meal"
 
         TidNavAdmin ->
             "Admin"
@@ -1105,22 +1159,25 @@ enUsTranslations tid =
             "Menu"
 
         TidNavMyFoods ->
-            "My Foods"
+            "My foods"
 
         TidNavMyMeals ->
-            "My Meals"
+            "My meals"
 
         TidNavSearch ->
             "Search"
 
         TidNavSearchFoods ->
-            "Search Foods"
+            "Search foods"
 
         TidNavSettings ->
             "Settings"
 
+        TidNotFoundBackToDiary ->
+            "Back to diary"
+
         TidNutrientAddedSugars ->
-            "Added Sugars"
+            "Added sugars"
 
         TidNutrientCalcium ->
             "Calcium"
@@ -1165,7 +1222,7 @@ enUsTranslations tid =
             "Magnesium"
 
         TidNutrientMonounsaturatedFat ->
-            "Monounsaturated Fat"
+            "Monounsaturated fat"
 
         TidNutrientNutrition ->
             "Nutrition"
@@ -1174,7 +1231,7 @@ enUsTranslations tid =
             "Phosphorus"
 
         TidNutrientPolyunsaturatedFat ->
-            "Polyunsaturated Fat"
+            "Polyunsaturated fat"
 
         TidNutrientPotassium ->
             "Potassium"
@@ -1186,7 +1243,7 @@ enUsTranslations tid =
             "Protein-rich"
 
         TidNutrientSaturatedFat ->
-            "Saturated Fat"
+            "Saturated fat"
 
         TidNutrientSodium ->
             "Sodium"
@@ -1207,7 +1264,7 @@ enUsTranslations tid =
             "Unit"
 
         TidNutrientTransFat ->
-            "Trans Fat"
+            "Trans fat"
 
         TidNutrientUnavailable ->
             "Unavailable"
@@ -1359,6 +1416,33 @@ enUsTranslations tid =
         TidNutritionDetailsVitaminsMinerals ->
             "Vitamins & minerals"
 
+        TidRingoBodyNotFound ->
+            "This page doesn't exist."
+
+        TidRingoBodyUnreachable ->
+            "Check that the server is running and the server URL in Settings is right."
+
+        TidRingoTitleForbidden ->
+            "Admins only"
+
+        TidRingoTitleMaintenance ->
+            "Upgrading"
+
+        TidRingoTitleNotFound ->
+            "Page not found"
+
+        TidRingoTitleRateLimited ->
+            "Too many requests"
+
+        TidRingoTitleServerError ->
+            "Something went wrong"
+
+        TidRingoTitleSignedOut ->
+            "Signed out"
+
+        TidRingoTitleUnreachable ->
+            "Can't reach your server"
+
         TidSearchKcalPer100g hole0 ->
             hole0 ++ " kcal per 100 g"
 
@@ -1390,13 +1474,13 @@ enUsTranslations tid =
             "Password must be at least 8 characters"
 
         TidSetupSubmit ->
-            "Create Admin"
+            "Create admin"
 
         TidSetupSubmitting ->
             "Creating..."
 
         TidSetupTitle ->
-            "First-Time Setup"
+            "First-time setup"
 
         TidTitleAddToMealSlot hole0 ->
             "Add to " ++ hole0
@@ -1411,13 +1495,13 @@ enUsTranslations tid =
             "Calendar"
 
         TidTitleCreateFood ->
-            "Create Food"
+            "Create food"
 
         TidTitleCreateMeal ->
-            "Create Meal"
+            "Create meal"
 
         TidTitleCreateUser ->
-            "Create User"
+            "Create user"
 
         TidTitleCreateWithAi ->
             "Create with AI"
@@ -1429,16 +1513,16 @@ enUsTranslations tid =
             "Diary settings"
 
         TidTitleEditFood ->
-            "Edit Food"
+            "Edit food"
 
         TidTitleEditLog ->
-            "Edit Log"
+            "Edit log"
 
         TidTitleEditMeal ->
-            "Edit Meal"
+            "Edit meal"
 
         TidTitleEditUser ->
-            "Edit User"
+            "Edit user"
 
         TidTitleFood ->
             "Food"
@@ -1450,7 +1534,7 @@ enUsTranslations tid =
             "Library"
 
         TidTitleLogFood ->
-            "Log Food"
+            "Log food"
 
         TidTitleLogWithAi ->
             "Log with AI"
@@ -1459,22 +1543,22 @@ enUsTranslations tid =
             "Login"
 
         TidTitleManualFoodLog ->
-            "Manual Food Log"
+            "Manual food log"
 
         TidTitleMeal ->
             "Meal"
 
         TidTitleMyFoods ->
-            "My Foods"
+            "My foods"
 
         TidTitleMyMeals ->
-            "My Meals"
+            "My meals"
 
         TidTitleNutritionDetails ->
             "Nutrition details"
 
         TidTitleSearchFoods ->
-            "Search Foods"
+            "Search foods"
 
         TidTitleSettings ->
             "Settings"
@@ -1501,7 +1585,7 @@ enUsTranslations tid =
             hole0 ++ " (" ++ hole1 ++ ")"
 
         TidUsersCreateUser ->
-            "+ Create User"
+            "+ Create user"
 
         TidUsersCredentials ->
             "Credentials"
@@ -1513,7 +1597,7 @@ enUsTranslations tid =
             "Disable user?"
 
         TidUsersDisableUser ->
-            "Disable User"
+            "Disable user"
 
         TidUsersDisabling ->
             "Disabling..."
@@ -1522,13 +1606,13 @@ enUsTranslations tid =
             "Display name is required"
 
         TidUsersEnableUser ->
-            "Enable User"
+            "Enable user"
 
         TidUsersEnabling ->
             "Enabling..."
 
         TidUsersInitialPassword ->
-            "Initial Password"
+            "Initial password"
 
         TidUsersInitialPasswordRequired ->
             "Initial password is required"
@@ -1543,7 +1627,7 @@ enUsTranslations tid =
             "New password is required"
 
         TidUsersResetPassword ->
-            "Reset Password"
+            "Reset password"
 
         TidUsersResetting ->
             "Resetting..."

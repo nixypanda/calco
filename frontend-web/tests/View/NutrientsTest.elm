@@ -9,6 +9,7 @@ it is not asserted here.
 import Element
 import Expect
 import Fuzz exposing (Fuzzer)
+import Html.Attributes as Attr
 import Test exposing (Test, describe, fuzz, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
@@ -51,6 +52,28 @@ tests =
                     , \_ -> html |> Query.hasNot [ Selector.exactText "19.368" ]
                     , \_ -> html |> Query.hasNot [ Selector.exactText "0.000" ]
                     , \_ -> html |> Query.hasNot [ Selector.exactText "0.000001" ]
+                    ]
+                    ()
+        , test "the compact macro dot keeps its dominant-macro and fallback labels" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        Nutrients.macroDotSmall env
+                            [ { code = "PROTEIN_G", amount = "10", unit = "g" } ]
+                            |> Element.layout []
+                            |> Query.fromHtml
+                            |> Query.has
+                                [ Selector.attribute
+                                    (Attr.attribute "aria-label" "Protein-rich")
+                                ]
+                    , \_ ->
+                        Nutrients.macroDotSmall env []
+                            |> Element.layout []
+                            |> Query.fromHtml
+                            |> Query.has
+                                [ Selector.attribute
+                                    (Attr.attribute "aria-label" "Nutrition")
+                                ]
                     ]
                     ()
         , describe "nutrientLabel generic fallback"

@@ -777,7 +777,7 @@ componentRowView env toMsg units row =
                     { icon = Icon.Close
                     , title = I18n.t env.language TidFoodEditorRemove
                     , onPress = Just (toMsg (RemoveComponentClicked row.rowId))
-                    , tone = Button.Danger
+                    , tone = Button.Destructive
                     }
                 )
             ]

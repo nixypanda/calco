@@ -93,7 +93,7 @@ confirmModalView env config state =
                 , Element.el [ Element.width Element.fill ]
                     (Button.textButton env.device
                         env.theme
-                        { tone = Button.Danger
+                        { tone = Button.Destructive
                         , width = Button.FullWidth
                         , label = config.confirmLabel
                         , onPress = config.onConfirm

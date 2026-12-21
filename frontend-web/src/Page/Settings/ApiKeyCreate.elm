@@ -132,6 +132,7 @@ type Msg
     | CopyClicked
     | CopyCompleted Int Bool
     | DoneClicked
+    | BackClicked
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -279,6 +280,9 @@ update msg model =
 
                 Form _ ->
                     ( model, Cmd.none, NoOp )
+
+        BackClicked ->
+            ( model, Cmd.none, Navigate SettingsApiKeys )
 
         DoneClicked ->
             case model of
@@ -528,7 +532,16 @@ formView env form =
             isSubmitting form.state
     in
     UiPage.pageContainer
-        (errorView env form.state
+        (UiPage.titledHeader env
+            { back =
+                Just
+                    { title = I18n.t env.language TidNavBack
+                    , onPress = BackClicked
+                    }
+            , title = I18n.t env.language TidApiKeysCreateTitle
+            , actions = []
+            }
+            :: errorView env form.state
             ++ [ Typography.mutedBodyParagraph env.theme
                     (I18n.t env.language TidApiKeysCreateDescription)
                , Surface.formSection env.theme
@@ -710,7 +723,7 @@ createdModal env createdModel =
                     }
                 , actionButton env
                     []
-                    { tone = Button.PrimaryOutline
+                    { tone = Button.Ghost
                     , width = Button.FullWidth
                     , label = I18n.t env.language TidApiKeysDone
                     , onPress = DoneClicked
@@ -745,7 +758,7 @@ copyFeedback env state =
     case state of
         CopySucceeded ->
             Element.el
-                [ Font.color env.theme.statusGreen
+                [ Font.color env.theme.successFg
                 , Element.htmlAttribute (Html.Attributes.attribute "role" "status")
                 ]
                 (Element.text (I18n.t env.language TidApiKeysCopied))
@@ -770,7 +783,7 @@ secretBox env token =
     Element.el
         [ Element.width Element.fill
         , Element.padding DesignTokens.space12
-        , Background.color env.theme.inputFill
+        , Background.color env.theme.inset
         , Border.rounded DesignTokens.radiusControl
         ]
         (Element.html
@@ -792,14 +805,14 @@ codeBox env code =
     Element.el
         [ Element.width Element.fill
         , Element.padding DesignTokens.space12
-        , Background.color env.theme.inputFill
+        , Background.color env.theme.inset
         , Border.rounded DesignTokens.radiusControl
         ]
         (Element.paragraph
             [ Element.width Element.fill
             , Font.family [ Font.monospace ]
-            , Font.size 13
-            , Font.color env.theme.textPrimary
+            , Typography.caption
+            , Font.color env.theme.text
             , uiClass "ui-text-wrap"
             ]
             [ Element.text code ]

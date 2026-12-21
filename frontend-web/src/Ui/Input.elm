@@ -52,7 +52,7 @@ import Ui.DesignTokens
         )
 import Ui.Icon as Icon
 import Ui.Theme exposing (Theme)
-import Ui.Typography exposing (body, caption)
+import Ui.Typography exposing (body, caption, numeral)
 
 
 type alias InputConfig msg =
@@ -136,7 +136,7 @@ mobile.
 numericInput : Theme -> InputConfig msg -> Element msg
 numericInput theme config =
     textInput theme
-        [ inputMode "decimal", Font.alignLeft, Font.variant Font.tabularNumbers ]
+        ([ inputMode "decimal", Font.alignLeft ] ++ numeral 16)
         { config | onChange = config.onChange << Number.normalizeDecimalSeparator }
 
 
@@ -155,7 +155,7 @@ textInput theme extraAttrs config =
     fieldWrapper
         (Input.text
             ([ Border.rounded radiusControl
-             , Background.color theme.cardBg
+             , Background.color theme.card
              , Element.paddingEach
                 { top = fieldVerticalPadding
                 , right = 10
@@ -194,13 +194,13 @@ searchInput theme config =
 
                 LabelInside label ->
                     ( Input.labelHidden label
-                    , Just (Input.placeholder [ Font.color theme.textMuted ] (Element.text label))
+                    , Just (Input.placeholder [ Font.color theme.muted ] (Element.text label))
                     )
     in
     fieldWrapper
         (Input.text
             ([ Border.rounded radiusControl
-             , Background.color theme.cardBg
+             , Background.color theme.card
              , Element.paddingEach
                 { top = fieldVerticalPadding
                 , right = 12
@@ -226,7 +226,7 @@ passwordInput theme config =
     fieldWrapper
         (Input.currentPassword
             ([ Border.rounded radiusControl
-             , Background.color theme.cardBg
+             , Background.color theme.card
              , Element.paddingEach
                 { top = fieldVerticalPadding
                 , right = 10
@@ -249,7 +249,7 @@ passwordInput theme config =
 
 fieldLabel : Theme -> String -> Element msg
 fieldLabel theme label =
-    Element.el [ caption, Font.medium, Font.color theme.textPrimary ] (Element.text label)
+    Element.el [ caption, Font.medium, Font.color theme.text ] (Element.text label)
 
 
 decimalInputWithSuffix :
@@ -270,23 +270,23 @@ decimalInputWithSuffix theme config =
         inputElement : Element msg
         inputElement =
             Input.text
-                [ Element.width Element.fill
-                , Element.paddingEach
+                ([ Element.width Element.fill
+                 , Element.paddingEach
                     { top = fieldVerticalPadding
                     , right = space12
                     , bottom = fieldVerticalPadding
                     , left = space16
                     }
-                , Border.width 0
-                , Border.rounded 0
-                , Background.color theme.cardBg
-                , body
-                , Font.alignLeft
-                , Font.variant Font.tabularNumbers
-                , uiClass "ui-motion"
-                , inputMode "decimal"
-                , Element.htmlAttribute (Html.Attributes.attribute "aria-describedby" unitId)
-                ]
+                 , Border.width 0
+                 , Border.rounded 0
+                 , Background.color theme.card
+                 , Font.alignLeft
+                 , uiClass "ui-motion"
+                 , inputMode "decimal"
+                 , Element.htmlAttribute (Html.Attributes.attribute "aria-describedby" unitId)
+                 ]
+                    ++ numeral 16
+                )
                 { onChange = config.onChange << Number.normalizeDecimalSeparator
                 , text = config.text
                 , placeholder = Nothing
@@ -299,8 +299,8 @@ decimalInputWithSuffix theme config =
                 [ Element.width (Element.shrink |> Element.minimum unitFieldMinWidth)
                 , Element.height Element.fill
                 , Element.paddingXY space16 0
-                , Background.color theme.inputFill
-                , Font.color theme.textMuted
+                , Background.color theme.inset
+                , Font.color theme.muted
                 , Border.widthEach { top = 0, right = 0, bottom = 0, left = 1 }
                 , Border.color theme.divider
                 , Element.htmlAttribute (Html.Attributes.id unitId)
@@ -344,10 +344,10 @@ optionList theme config =
              , Element.spacing space2
              , Element.padding space4
              , Border.rounded radiusControl
-             , Background.color theme.cardBg
+             , Background.color theme.card
              , Border.width 1
              , Border.color theme.divider
-             , uiClass "ui-card-shadow"
+             , uiClass "ui-motion"
              ]
                 ++ (case config.maxHeight of
                         Just height ->
@@ -446,27 +446,27 @@ optionRowView theme config =
         itemColor : Element.Color
         itemColor =
             if config.disabled then
-                theme.textMuted
+                theme.muted
 
             else if config.selected then
-                theme.chipSelectedFg
+                theme.accentInk
 
             else
-                theme.textPrimary
+                theme.text
     in
     Input.button
         ([ Element.width Element.fill
          , Element.paddingXY space12 10
          , Border.rounded radiusControl
 
-         -- The chip selection palette keeps the selected foreground at 4.5:1
-         -- or better in both themes; white on the solid brand fill does not.
+         -- Selected rows use the soft accent fill with accentInk text, which
+         -- keeps 4.5:1 or better in both themes.
          , Background.color
             (if config.selected then
-                theme.chipSelectedBg
+                theme.accentSoft
 
              else
-                theme.cardBg
+                theme.card
             )
          , Font.color itemColor
          , Element.alpha
@@ -626,7 +626,7 @@ selectDropdownLabelHidden device theme language config =
             [ Element.width Element.fill
             , Element.height (Element.px minimumTargetSize)
             , Border.rounded radiusControl
-            , Background.color theme.cardBg
+            , Background.color theme.card
             , Element.clip
             , Element.pointer
             , Element.htmlAttribute (Html.Attributes.id triggerId)
@@ -655,7 +655,7 @@ selectDropdownLabelHidden device theme language config =
             , Element.htmlAttribute (Html.Events.onClick config.onToggle)
             , uiClass "ui-motion"
             , testId "field-control"
-            , hoverEffect device [ Border.color theme.brandBlue ]
+            , hoverEffect device [ Border.color theme.accent ]
             ]
                 ++ (if config.isOpen then
                         [ Element.htmlAttribute
@@ -841,7 +841,7 @@ selectDropdownView device theme language config =
                 ([ Element.width Element.fill
                  , Element.height (Element.px minimumTargetSize)
                  , Border.rounded radiusControl
-                 , Background.color theme.cardBg
+                 , Background.color theme.card
                  , Element.clip
                  , Element.alpha
                     (if config.disabled then
@@ -860,7 +860,7 @@ selectDropdownView device theme language config =
                     )
                  , uiClass "ui-motion"
                  , testId "field-control"
-                 , hoverEffect device [ Border.color theme.brandBlue ]
+                 , hoverEffect device [ Border.color theme.accent ]
                  ]
                     ++ inputBorder theme
                 )
@@ -896,10 +896,10 @@ dropdownFieldText theme language disabled selectedLabel =
         textColor : Element.Color
         textColor =
             if disabled || String.isEmpty selectedLabel then
-                theme.textMuted
+                theme.muted
 
             else
-                theme.textPrimary
+                theme.text
     in
     Element.el
         [ Element.width Element.fill
@@ -935,7 +935,7 @@ dropdownChevronSegment theme isOpen =
     Element.el
         [ Element.height Element.fill
         , Element.paddingEach { top = 0, right = space12, bottom = 0, left = space12 }
-        , Background.color theme.cardBg
+        , Background.color theme.card
         ]
         (Element.el [ Element.centerY ]
             (Icon.view
@@ -946,7 +946,7 @@ dropdownChevronSegment theme isOpen =
                     else
                         Icon.ChevronDown
                 , size = 20
-                , color = theme.textMuted
+                , color = theme.muted
                 }
             )
         )
@@ -963,15 +963,21 @@ dropdownOption theme config =
          , Border.rounded radiusControl
          , Background.color
             (if config.selected then
-                theme.brandBlueSoft
+                theme.accentSoft
 
              else if config.active then
-                theme.inputFill
+                theme.inset
 
              else
-                theme.cardBg
+                theme.card
             )
-         , Font.color theme.textPrimary
+         , Font.color
+            (if config.selected then
+                theme.accentInk
+
+             else
+                theme.text
+            )
          , Element.pointer
          , Element.htmlAttribute (Html.Attributes.id config.id)
          , Element.htmlAttribute (Html.Attributes.attribute "role" "option")
@@ -992,14 +998,14 @@ dropdownOption theme config =
                     [ Font.medium ]
 
                 else
-                    [ Element.mouseOver [ Background.color theme.inputFill ] ]
+                    [ Element.mouseOver [ Background.color theme.inset ] ]
                )
         )
         (Element.row [ Element.width Element.fill, Element.spacing space8, minWidthZero ]
             [ Element.el [ Element.width Element.fill, minWidthZero ]
                 (Element.text config.label)
             , if config.selected then
-                Icon.view { icon = Icon.Check, size = 18, color = theme.textPrimary }
+                Icon.view { icon = Icon.Check, size = 18, color = theme.accentInk }
 
               else
                 Element.none
@@ -1242,7 +1248,7 @@ checkbox theme config =
         , label =
             Input.labelRight [ Element.height Element.fill ]
                 (Element.el
-                    [ body, Font.color theme.textPrimary, Element.centerY ]
+                    [ body, Font.color theme.text, Element.centerY ]
                     (Element.text config.label)
                 )
         }
@@ -1257,23 +1263,23 @@ checkboxIcon theme isChecked =
         , Border.width 1
         , Border.color
             (if isChecked then
-                theme.brandBlue
+                theme.accent
 
              else
-                theme.chipBorder
+                theme.divider
             )
         , Background.color
             (if isChecked then
-                theme.brandBlue
+                theme.accent
 
              else
-                theme.cardBg
+                theme.card
             )
         , uiClass "ui-motion"
         , Element.centerY
         ]
         (if isChecked then
-            Icon.view { icon = Icon.Check, size = 18, color = theme.solidControlFg }
+            Icon.view { icon = Icon.Check, size = 18, color = theme.onAccent }
 
          else
             Element.none
@@ -1307,7 +1313,7 @@ toggleSwitch theme config =
                 , Element.centerX
                 , Element.centerY
                 , Border.rounded radiusPill
-                , Background.color theme.inputFill
+                , Background.color theme.inset
                 , Element.padding space2
                 , uiClass
                     ("ui-toggle-track ui-motion"

@@ -475,7 +475,9 @@ public extension FoodLogEntry {
         public var body: some View {
             List {
                 errorSection
+                    .listRowBackground(FamilyPalette.card)
                 headerSection
+                    .listRowBackground(FamilyPalette.card)
                 FoodLogForm(
                     amount: amountBinding,
                     unit: unitBinding,
@@ -492,10 +494,14 @@ public extension FoodLogEntry {
                     validationIdentifier: "diary.editor.validation",
                     notesIdentifier: "diary.editor.notes",
                 )
+                .listRowBackground(FamilyPalette.card)
                 if store.canEdit {
                     deleteSection
+                        .listRowBackground(FamilyPalette.card)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .navigationTitle(String(localized: "diary.editor.title"))
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(

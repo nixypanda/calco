@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// Grouped cards matching Diary's section cards:
-/// secondarySystemGroupedBackground is white on grey in light mode and
-/// raised on black in dark mode, whereas systemBackground is black on
-/// black in dark mode.
+/// Grouped cards matching Diary's section cards: `card` on `paper` in both
+/// appearances (design-spec.md §1, §5).
 struct GroupedCardGroupBoxStyle: GroupBoxStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -13,8 +11,8 @@ struct GroupedCardGroupBoxStyle: GroupBoxStyle {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 12),
+            FamilyPalette.card,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous),
         )
     }
 }
@@ -60,7 +58,7 @@ struct NutritionDetailsReportContent: View {
                     ? "exclamationmark.triangle.fill"
                     : "info.circle.fill",
             )
-            .foregroundStyle(isWarning ? Color.orange : Color.blue)
+            .foregroundStyle(isWarning ? Color("WarningFg") : FamilyPalette.accentInk)
             .accessibilityHidden(true)
 
             Text(NutritionDetailsCopy.coverageNotice(notice.notice))
@@ -70,7 +68,7 @@ struct NutritionDetailsReportContent: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            (isWarning ? Color.orange : Color.blue).opacity(0.1),
+            isWarning ? Color("WarningFg").opacity(0.12) : FamilyPalette.accentSoft,
             in: RoundedRectangle(cornerRadius: 12),
         )
         .accessibilityElement(children: .combine)
@@ -154,7 +152,7 @@ struct NutritionDetailsReportContent: View {
                                 : "nutrition.amount.\(nutrient.code)",
                         )
                     Text(NutritionDetailsCopy.amountDisplay(display, includeUnit: false))
-                        .monospacedDigit()
+                        .numeral(.body)
                         .multilineTextAlignment(.trailing)
                         .gridColumnAlignment(.trailing)
                         .accessibilityHidden(true)
@@ -249,7 +247,7 @@ struct NutritionDetailsReportContent: View {
         ProgressView(
             value: min(max(percent / 100, 0), 1),
         )
-        .tint(progressColor(nutrient))
+        .progressViewStyle(MacroBarStyle(color: progressColor(nutrient), height: 8))
         .accessibilityLabel(
             "\(nutrient.name), \(NutritionDetailsCopy.progressLabel)",
         )
@@ -293,10 +291,10 @@ struct NutritionDetailsReportContent: View {
     private var partialDataBadge: some View {
         Text(NutritionDetailsCopy.partialData)
             .font(.caption2.weight(.semibold))
-            .foregroundStyle(.blue)
+            .foregroundStyle(FamilyPalette.accentInk)
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
-            .background(Color.blue.opacity(0.12), in: Capsule())
+            .background(FamilyPalette.accentSoft, in: Capsule())
     }
 
     private func guidanceText(_ text: String, color: Color) -> some View {
@@ -307,35 +305,13 @@ struct NutritionDetailsReportContent: View {
     }
 
     private func progressColor(_ nutrient: NutritionDetailsNutrient) -> Color {
-        // Dangerous stays red so an over-limit bar remains distinguishable
-        // from every macro identity color; macro nutrients themselves use
-        // the Diary identity colors exactly as the Diary summary bars do.
-        if nutrient.isDangerous {
-            return .red
-        }
-        if let kind = macroKind(forNutrientCode: nutrient.code) {
-            return macroColor(kind)
-        }
-        if nutrient.coverage == .complete,
-           nutrient.status == .metReference || nutrient.status == .withinLimit
-        {
-            return .green
-        }
-        return .accentColor
+        nutrient.progressTone.color
     }
 
-    /// Guidance text keeps status semantics (red/green/secondary): it reports
-    /// adequacy or limit state, unlike the bar which identifies the nutrient.
+    /// Guidance text keeps status semantics: it reports adequacy or limit
+    /// state, unlike the bar which identifies the nutrient.
     private func guidanceColor(_ nutrient: NutritionDetailsNutrient) -> Color {
-        if nutrient.isDangerous {
-            return .red
-        }
-        if nutrient.coverage == .complete,
-           nutrient.status == .metReference || nutrient.status == .withinLimit
-        {
-            return .green
-        }
-        return .secondary
+        nutrient.guidanceTone.color
     }
 
     private func referenceSection(_ reference: NutritionDetailsReference) -> some View {
@@ -379,5 +355,57 @@ struct NutritionDetailsReportContent: View {
             return nil
         }
         return url
+    }
+}
+
+// MARK: - Testable palette seams
+
+/// A nutrient's status colour before it becomes a concrete token. Pure and
+/// `Equatable`, so the unit tests assert the mapping without rendering.
+enum NutritionDetailsStatusTone: Equatable {
+    case danger
+    case macro(DiaryMacroKind)
+    case success
+    case level(ProgressLevel)
+    case secondary
+
+    var color: Color {
+        switch self {
+        case .danger: Color("DangerFg")
+        case let .macro(kind): macroColor(kind)
+        case .success: Color("SuccessFg")
+        case let .level(level): FamilyPalette.level(level)
+        case .secondary: .secondary
+        }
+    }
+}
+
+extension NutritionDetailsNutrient {
+    /// The progress bar colour: danger, macro identity, met/within-limit
+    /// success, otherwise the calm level ramp for its share of the reference
+    /// (design-spec.md §1, §3.1, §3.4).
+    var progressTone: NutritionDetailsStatusTone {
+        if isDangerous {
+            return .danger
+        }
+        if let kind = macroKind(forNutrientCode: code) {
+            return .macro(kind)
+        }
+        if coverage == .complete, status == .metReference || status == .withinLimit {
+            return .success
+        }
+        return .level(ProgressLevel.level(value: progressPercent ?? 0, target: 100))
+    }
+
+    /// Guidance text only reports status; it is never macro-tinted, because a
+    /// macro hue cannot carry caption text at 4.5:1.
+    var guidanceTone: NutritionDetailsStatusTone {
+        if isDangerous {
+            return .danger
+        }
+        if coverage == .complete, status == .metReference || status == .withinLimit {
+            return .success
+        }
+        return .secondary
     }
 }

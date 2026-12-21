@@ -8,14 +8,13 @@ import Ui.Common exposing (toCssColor)
 
 
 type Icon
-    = Home
+    = Book
     | Search
     | Box
     | Utensils
     | Library
-    | Settings
+    | Gear
     | Key
-    | Menu
     | ChevronLeft
     | ChevronRight
     | ChevronUp
@@ -52,17 +51,87 @@ view config =
                 , Html.Attributes.style "display" "block"
                 , Html.Attributes.attribute "aria-hidden" "true"
                 , Html.Attributes.attribute "focusable" "false"
+                , Html.Attributes.attribute "data-icon" (name config.icon)
                 ]
                 (shapes config.icon)
             )
         )
 
 
+{-| Stable icon concept name for tests and the bottom-nav assertions. The
+shape stays private; the concept is the contract shared with iOS.
+-}
+name : Icon -> String
+name icon =
+    case icon of
+        Book ->
+            "book"
+
+        Search ->
+            "search"
+
+        SearchX ->
+            "search-x"
+
+        Box ->
+            "box"
+
+        Utensils ->
+            "utensils"
+
+        Library ->
+            "library"
+
+        Gear ->
+            "gear"
+
+        Key ->
+            "key"
+
+        ChevronLeft ->
+            "chevron-left"
+
+        ChevronRight ->
+            "chevron-right"
+
+        ChevronUp ->
+            "chevron-up"
+
+        ChevronDown ->
+            "chevron-down"
+
+        Plus ->
+            "plus"
+
+        Close ->
+            "close"
+
+        Check ->
+            "check"
+
+        Calendar ->
+            "calendar"
+
+        Pencil ->
+            "pencil"
+
+        System ->
+            "system"
+
+        Sun ->
+            "sun"
+
+        Moon ->
+            "moon"
+
+
 shapes : Icon -> List (Svg msg)
 shapes icon =
     case icon of
-        Home ->
-            [ path [ SvgA.d "M4 10.5 12 4l8 6.5" ] [], path [ SvgA.d "M6.5 9.5V20h11V9.5" ] [] ]
+        Book ->
+            [ path [ SvgA.d "M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" ] []
+            , path [ SvgA.d "M4 19.5A2.5 2.5 0 0 1 6.5 17H20" ] []
+            ]
 
         Search ->
             [ circle [ SvgA.cx "11", SvgA.cy "11", SvgA.r "6" ] []
@@ -94,13 +163,17 @@ shapes icon =
             , path [ SvgA.d "M16 5l4-1v15l-4 1Z" ] []
             ]
 
-        Settings ->
-            [ line [ SvgA.x1 "4", SvgA.y1 "7", SvgA.x2 "20", SvgA.y2 "7" ] []
-            , line [ SvgA.x1 "4", SvgA.y1 "12", SvgA.x2 "20", SvgA.y2 "12" ] []
-            , line [ SvgA.x1 "4", SvgA.y1 "17", SvgA.x2 "20", SvgA.y2 "17" ] []
-            , circle [ SvgA.cx "9", SvgA.cy "7", SvgA.r "2" ] []
-            , circle [ SvgA.cx "15", SvgA.cy "12", SvgA.r "2" ] []
-            , circle [ SvgA.cx "8", SvgA.cy "17", SvgA.r "2" ] []
+        Gear ->
+            [ circle [ SvgA.cx "12", SvgA.cy "12", SvgA.r "3.2" ] []
+            , circle [ SvgA.cx "12", SvgA.cy "12", SvgA.r "7.5" ] []
+            , line [ SvgA.x1 "12", SvgA.y1 "1.5", SvgA.x2 "12", SvgA.y2 "4.5" ] []
+            , line [ SvgA.x1 "12", SvgA.y1 "19.5", SvgA.x2 "12", SvgA.y2 "22.5" ] []
+            , line [ SvgA.x1 "1.5", SvgA.y1 "12", SvgA.x2 "4.5", SvgA.y2 "12" ] []
+            , line [ SvgA.x1 "19.5", SvgA.y1 "12", SvgA.x2 "22.5", SvgA.y2 "12" ] []
+            , line [ SvgA.x1 "4.6", SvgA.y1 "4.6", SvgA.x2 "6.7", SvgA.y2 "6.7" ] []
+            , line [ SvgA.x1 "17.3", SvgA.y1 "17.3", SvgA.x2 "19.4", SvgA.y2 "19.4" ] []
+            , line [ SvgA.x1 "4.6", SvgA.y1 "19.4", SvgA.x2 "6.7", SvgA.y2 "17.3" ] []
+            , line [ SvgA.x1 "17.3", SvgA.y1 "6.7", SvgA.x2 "19.4", SvgA.y2 "4.6" ] []
             ]
 
         Key ->
@@ -108,12 +181,6 @@ shapes icon =
             , path [ SvgA.d "M11 11 20 20" ] []
             , path [ SvgA.d "M16 16l3-3" ] []
             , path [ SvgA.d "M13 13l2-2" ] []
-            ]
-
-        Menu ->
-            [ line [ SvgA.x1 "5", SvgA.y1 "7", SvgA.x2 "19", SvgA.y2 "7" ] []
-            , line [ SvgA.x1 "5", SvgA.y1 "12", SvgA.x2 "19", SvgA.y2 "12" ] []
-            , line [ SvgA.x1 "5", SvgA.y1 "17", SvgA.x2 "19", SvgA.y2 "17" ] []
             ]
 
         ChevronLeft ->

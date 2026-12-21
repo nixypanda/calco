@@ -76,7 +76,7 @@ elLine theme config =
     Element.el
         [ Element.width config.width
         , Element.height (Element.px config.size)
-        , Background.color theme.inputFill
+        , Background.color theme.inset
         , Border.rounded radiusSmall
         , uiClass "ui-skeleton"
         , skeletonRegion
@@ -123,7 +123,7 @@ bar theme =
     Element.el
         [ Element.width Element.fill
         , Element.height (Element.px 16)
-        , Background.color theme.inputFill
+        , Background.color theme.inset
         , Border.rounded radiusSmall
         , uiClass "ui-skeleton"
         , skeletonRegion
@@ -136,7 +136,7 @@ barCustom theme config =
     Element.el
         [ Element.width config.width
         , Element.height (Element.px config.height)
-        , Background.color theme.inputFill
+        , Background.color theme.inset
         , Border.rounded radiusSmall
         , uiClass "ui-skeleton"
         , skeletonRegion
@@ -153,7 +153,7 @@ icon theme =
     Element.el
         [ Element.width (Element.px 44)
         , Element.height (Element.px 44)
-        , Background.color theme.inputFill
+        , Background.color theme.inset
         , Border.rounded radiusPill
         , uiClass "ui-skeleton"
         , skeletonRegion
@@ -177,7 +177,7 @@ checkboxRow theme =
         [ Element.el
             [ Element.width (Element.px 28)
             , Element.height (Element.px 28)
-            , Background.color theme.inputFill
+            , Background.color theme.inset
             , Border.rounded radiusPill
             , uiClass "ui-skeleton"
             , Element.centerY
@@ -199,7 +199,7 @@ dot theme =
     Element.el
         [ Element.width (Element.px 4)
         , Element.height (Element.px 24)
-        , Background.color theme.inputFill
+        , Background.color theme.inset
         , Border.rounded radiusHairline
         , uiClass "ui-skeleton"
         , skeletonRegion
@@ -216,7 +216,7 @@ badge theme =
     Element.el
         [ Element.width (Element.px 64)
         , Element.height (Element.px 21)
-        , Background.color theme.inputFill
+        , Background.color theme.inset
         , Border.rounded radiusPill
         , uiClass "ui-skeleton"
         , skeletonRegion
@@ -298,7 +298,7 @@ fieldWithKind theme labelHeight config kind controlInset =
         [ Element.el
             [ Element.width config.labelWidth
             , Element.height (Element.px labelHeight)
-            , Background.color theme.inputFill
+            , Background.color theme.inset
             , Border.rounded radiusSmall
             , uiClass "ui-skeleton"
             ]
@@ -326,7 +326,7 @@ control theme inset =
         (Element.el
             [ Element.width Element.fill
             , Element.height (Element.px 44)
-            , Background.color theme.inputFill
+            , Background.color theme.inset
             , Border.rounded radiusControl
             , uiClass "ui-skeleton"
             , testId "field-control"
@@ -352,7 +352,7 @@ chip theme =
     Element.el
         [ Element.width (Element.px 80)
         , Element.height (Element.px 44)
-        , Background.color theme.inputFill
+        , Background.color theme.inset
         , Border.rounded radiusPill
         , uiClass "ui-skeleton"
         , skeletonRegion
@@ -391,14 +391,14 @@ categoryChipHtml : Theme -> Html msg
 categoryChipHtml theme =
     Html.span
         [ Html.Attributes.class "ui-skeleton ui-skeleton-chip"
-        , Html.Attributes.style "background-color" (toCssColor theme.inputFill)
+        , Html.Attributes.style "background-color" (toCssColor theme.inset)
         ]
         []
 
 
 {-| Bottom action placeholders matching `Button.bottomActionButtons`: two
 buttons share a row, any other non-zero count stacks in a column, and every
-button is a full-width 48px pill. The order of the cases is intentional so the
+button is a full-width 44px pill. The order of the cases is intentional so the
 skeleton keeps the loaded action row's geometry.
 -}
 bottomActions : Theme -> { count : Int } -> Element msg
@@ -442,7 +442,7 @@ stat theme =
         [ Element.width (Element.minimum 130 Element.fill)
         , Element.spacing space2
         , Element.padding space12
-        , Background.color theme.inputFill
+        , Background.color theme.inset
         , skeletonRegion
         , testId "stat"
         ]
@@ -461,8 +461,8 @@ buttonWithAttributes : Theme -> List (Element.Attribute msg) -> Element msg
 buttonWithAttributes theme extraAttrs =
     Element.el
         ([ Element.width Element.fill
-         , Element.height (Element.px 48)
-         , Background.color theme.inputFill
+         , Element.height (Element.px 44)
+         , Background.color theme.inset
          , Border.rounded radiusPill
          , uiClass "ui-skeleton"
          , skeletonRegion

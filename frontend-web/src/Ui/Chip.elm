@@ -28,19 +28,19 @@ import Ui.Typography exposing (caption)
 chipBackground : Theme -> Bool -> Element.Color
 chipBackground theme selected =
     if selected then
-        theme.chipSelectedBg
+        theme.accentSoft
 
     else
-        theme.chipBg
+        theme.inset
 
 
 chipForeground : Theme -> Bool -> Element.Color
 chipForeground theme selected =
     if selected then
-        theme.chipSelectedFg
+        theme.accentInk
 
     else
-        theme.textPrimary
+        theme.text
 
 
 chip : Theme -> { label : String, selected : Bool } -> Element msg
@@ -81,7 +81,7 @@ removableChip theme language config =
                     , Element.height (Element.px removeSize)
                     , Element.centerX
                     , Element.centerY
-                    , Background.color theme.cardBg
+                    , Background.color theme.card
                     , Border.rounded radiusPill
                     , Border.width 1
                     , Border.color theme.dangerFg
@@ -146,7 +146,7 @@ pill horizontalPadding config =
 
 badge : Theme -> String -> Element msg
 badge theme label =
-    pill 8 { label = label, bg = theme.inputFill, fg = theme.textPrimary }
+    pill 8 { label = label, bg = theme.inset, fg = theme.text }
 
 
 statusBadge : Theme -> String -> Element msg
@@ -155,14 +155,14 @@ statusBadge theme status =
         { label = status
         , bg =
             if status == "active" then
-                theme.statusActiveBg
+                theme.successBg
 
             else
-                theme.statusDisabledBg
+                theme.dangerBg
         , fg =
             if status == "active" then
-                theme.statusGreen
+                theme.successFg
 
             else
-                theme.statusRed
+                theme.dangerFg
         }

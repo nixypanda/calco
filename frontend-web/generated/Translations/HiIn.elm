@@ -519,8 +519,29 @@ hiInTranslations tid =
         TidDateMonthSep ->
             "सित"
 
+        TidDateWeekdayFriday ->
+            "शुक्रवार"
+
+        TidDateWeekdayMonday ->
+            "सोमवार"
+
+        TidDateWeekdaySaturday ->
+            "शनिवार"
+
+        TidDateWeekdaySunday ->
+            "रविवार"
+
+        TidDateWeekdayThursday ->
+            "गुरुवार"
+
+        TidDateWeekdayTuesday ->
+            "मंगलवार"
+
+        TidDateWeekdayWednesday ->
+            "बुधवार"
+
         TidDiaryAddFood ->
-            "+ भोजन जोड़ें"
+            "भोजन जोड़ें"
 
         TidDiaryCalendarDayAriaLogged hole0 hole1 ->
             hole0 ++ ", " ++ hole1 ++ " किलोकैलोरी दर्ज"
@@ -562,7 +583,7 @@ hiInTranslations tid =
             "विवरण"
 
         TidDiaryEditGoals ->
-            "आज के लक्ष्य संपादित करें"
+            "लक्ष्य संपादित करें"
 
         TidDiaryGoalMet ->
             "लक्ष्य पूरा हुआ"
@@ -576,8 +597,14 @@ hiInTranslations tid =
         TidDiaryKcalLeft hole0 ->
             hole0 ++ " kcal शेष"
 
+        TidDiaryKcalLeftUnit ->
+            "kcal शेष"
+
         TidDiaryKcalOver hole0 ->
             hole0 ++ " kcal अधिक"
+
+        TidDiaryKcalOverUnit ->
+            "kcal अधिक"
 
         TidDiaryLogLatestFrom hole0 ->
             hole0 ++ " से नवीनतम दर्ज करें"
@@ -591,11 +618,26 @@ hiInTranslations tid =
         TidDiaryMacroGramsWithTarget hole0 hole1 ->
             hole0 ++ " / " ++ hole1 ++ " g"
 
+        TidDiaryMacroLineGrams hole0 hole1 hole2 ->
+            "प्रोटीन " ++ hole0 ++ " g · कार्ब्स " ++ hole1 ++ " g · वसा " ++ hole2 ++ " g"
+
+        TidDiaryMacroLinePercent hole0 hole1 hole2 ->
+            "प्रोटीन " ++ hole0 ++ "% · कार्ब्स " ++ hole1 ++ "% · वसा " ++ hole2 ++ "%"
+
+        TidDiaryMacroModeGrams ->
+            "ग्राम"
+
+        TidDiaryMacroModePercent ->
+            "प्रतिशत"
+
         TidDiaryMacroSummaryGrams hole0 hole1 hole2 ->
             "कार्ब्स " ++ hole0 ++ "g ⋅ प्रोटीन " ++ hole1 ++ "g ⋅ वसा " ++ hole2 ++ "g"
 
         TidDiaryMacroSummaryPercent hole0 hole1 hole2 ->
             "कार्ब्स " ++ hole0 ++ "% ⋅ प्रोटीन " ++ hole1 ++ "% ⋅ वसा " ++ hole2 ++ "%"
+
+        TidDiaryMacros ->
+            "मैक्रो"
 
         TidDiaryManageMealSlots ->
             "भोजन स्लॉट प्रबंधित करें"
@@ -609,6 +651,9 @@ hiInTranslations tid =
         TidDiaryOfKcal hole0 ->
             hole0 ++ " kcal में से"
 
+        TidDiaryOnTarget ->
+            "लक्ष्य पर"
+
         TidDiaryOpenCalendar ->
             "कैलेंडर खोलें"
 
@@ -620,6 +665,9 @@ hiInTranslations tid =
 
         TidDiaryPreviousDay ->
             "पिछला दिन"
+
+        TidDiaryProteinGoalReached ->
+            "प्रोटीन लक्ष्य पूरा हुआ"
 
         TidDiarySettingsMealSlotsDescription ->
             "अपनी डायरी में दिखने वाले निश्चित भोजन स्लॉट चुनें।"
@@ -635,6 +683,9 @@ hiInTranslations tid =
 
         TidDiarySettingsSelectAtLeastOne ->
             "कम से कम एक भोजन स्लॉट चुनें।"
+
+        TidDiaryToday ->
+            "आज"
 
         TidFoodEditorAddCategory ->
             "श्रेणी जोड़ें"
@@ -1002,6 +1053,9 @@ hiInTranslations tid =
         TidLoginPasswordRequired ->
             "पासवर्ड आवश्यक है"
 
+        TidLoginSessionExpired ->
+            "आपका सत्र समाप्त हो गया। जारी रखने के लिए साइन इन करें।"
+
         TidLoginSubmit ->
             "लॉग इन करें"
 
@@ -1118,6 +1172,9 @@ hiInTranslations tid =
 
         TidNavSettings ->
             "सेटिंग्स"
+
+        TidNotFoundBackToDiary ->
+            "डायरी पर वापस जाएँ"
 
         TidNutrientAddedSugars ->
             "अतिरिक्त शर्करा"
@@ -1358,6 +1415,33 @@ hiInTranslations tid =
 
         TidNutritionDetailsVitaminsMinerals ->
             "विटामिन और खनिज"
+
+        TidRingoBodyNotFound ->
+            "यह पृष्ठ मौजूद नहीं है।"
+
+        TidRingoBodyUnreachable ->
+            "जाँचें कि सर्वर चल रहा है और सेटिंग्स में सर्वर URL सही है।"
+
+        TidRingoTitleForbidden ->
+            "केवल एडमिन"
+
+        TidRingoTitleMaintenance ->
+            "अपग्रेड हो रहा है"
+
+        TidRingoTitleNotFound ->
+            "पृष्ठ नहीं मिला"
+
+        TidRingoTitleRateLimited ->
+            "बहुत अधिक अनुरोध"
+
+        TidRingoTitleServerError ->
+            "कुछ गड़बड़ हो गई"
+
+        TidRingoTitleSignedOut ->
+            "साइन आउट हो गए"
+
+        TidRingoTitleUnreachable ->
+            "आपके सर्वर तक पहुँच नहीं हो सकी"
 
         TidSearchKcalPer100g hole0 ->
             hole0 ++ " kcal प्रति 100 g"

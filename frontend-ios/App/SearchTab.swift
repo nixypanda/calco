@@ -263,7 +263,7 @@ public extension SearchTab {
                 store: store.scope(state: \.search, action: \.search),
                 keepsScopesVisible: true,
             )
-            .adaptiveContentWidth(720, background: Color(uiColor: .systemBackground))
+            .adaptiveContentWidth(720, background: FamilyPalette.paper)
         }
 
         /// Landscape: results beside the log form, mirroring Diary's split.
@@ -319,7 +319,7 @@ public extension SearchTab {
             ))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityIdentifier("search.detail.empty")
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(FamilyPalette.paper)
         }
     }
 }

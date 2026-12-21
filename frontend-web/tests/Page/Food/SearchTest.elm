@@ -10,10 +10,13 @@ import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Element
 import Expect
+import Html.Attributes
 import Lib.Date exposing (LocalDate)
 import Lib.Loadable exposing (Loadable(..))
 import Lib.Ticket as Ticket exposing (Ticket)
 import Page.Food.Search as FoodSearch
+import Support.Color as Color
+import Support.ErrorState as ErrorState
 import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
@@ -143,6 +146,17 @@ tests =
                             List.map .key model.addedItems
                                 |> Expect.equal [ "product:food-1:33.333333 serving" ]
                         )
+        , test "an empty result set shows one empty Ringo with the existing copy" <|
+            \_ ->
+                page
+                    |> step (FoodSearch.QueryChanged "zzz")
+                    |> step (FoodSearch.DebounceElapsed (ticket 1) "zzz")
+                    |> step (FoodSearch.SearchCompleted (ticket 1) (Ok { items = [] }))
+                    |> finish
+                        (\( model, _ ) ->
+                            FoodSearch.contentView env model
+                                |> ErrorState.expectEmptyRing
+                        )
         , test "a user looks up a barcode locally and opens the matching food" <|
             \_ ->
                 page
@@ -228,6 +242,35 @@ tests =
                                     , added = [ recentMealKey ]
                                     , finalOut = FoodSearch.LogCreated mealLog
                                     }
+                        )
+        , test "the page header is the single h1" <|
+            \_ ->
+                page
+                    |> finish
+                        (\( model, _ ) ->
+                            FoodSearch.contentView env model
+                                |> Element.layout []
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.tag "h1" ]
+                                |> Query.has [ Selector.text "Search" ]
+                        )
+        , test "the selected scope segment uses the soft accent palette" <|
+            \_ ->
+                page
+                    |> finish
+                        (\( model, _ ) ->
+                            FoodSearch.contentView env model
+                                |> Element.layout []
+                                |> Query.fromHtml
+                                |> Query.find
+                                    [ Selector.class (Color.class "bg" Theme.light.accentSoft)
+                                    , Selector.containing [ Selector.text "History" ]
+                                    ]
+                                |> Query.has
+                                    [ Selector.class (Color.class "fc" Theme.light.accentInk)
+                                    , Selector.attribute
+                                        (Html.Attributes.attribute "aria-pressed" "true")
+                                    ]
                         )
         ]
 

@@ -30,6 +30,7 @@ import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
 import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
+import View.ApiProblem as ApiProblem
 import View.Nutrients
     exposing
         ( NutritionState(..)
@@ -52,7 +53,7 @@ type alias LoadedModel =
 
 type Model
     = LoadingEdit LoadingModel
-    | EditLoadFailed { mealId : String, message : String }
+    | EditLoadFailed { mealId : String, message : String, error : Client.ApiError }
     | Editing LoadedModel
 
 
@@ -97,6 +98,7 @@ type Msg
     | SaveCompleted (Result Client.ApiError Meal)
     | RetryClicked
     | UnitsLoaded (Result Client.ApiError Foods.UnitListResponse)
+    | BackClicked
 
 
 modelId : Model -> String
@@ -171,11 +173,17 @@ update msg model =
                                     case current of
                                         LoadingEdit loading ->
                                             EditLoadFailed
-                                                { mealId = loading.mealId, message = message }
+                                                { mealId = loading.mealId
+                                                , message = message
+                                                , error = error
+                                                }
 
                                         Editing loaded ->
                                             EditLoadFailed
-                                                { mealId = loaded.mealId, message = message }
+                                                { mealId = loaded.mealId
+                                                , message = message
+                                                , error = error
+                                                }
 
                                         EditLoadFailed _ ->
                                             current
@@ -275,6 +283,9 @@ update msg model =
 
                 _ ->
                     ( model, Cmd.none, NoOp )
+
+        BackClicked ->
+            ( model, Cmd.none, Navigate (MealShow (modelId model)) )
 
         RetryClicked ->
             case model of
@@ -483,22 +494,29 @@ view env model =
     case model of
         LoadingEdit _ ->
             UiPage.pageContainer
-                [ Skeleton.busy
+                [ header env
+                , Skeleton.busy
                     { label = I18n.t env.language TidCommonLoading }
                     [ skeletonView env ]
                 ]
 
         EditLoadFailed failed ->
             UiPage.pageContainer
-                [ Feedback.errorRetry env.theme
+                [ header env
+                , Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = failed.message, onRetry = RetryClicked }
+                    { message = failed.message
+                    , pose = ApiProblem.pose failed.error
+                    , title = ApiProblem.title env.language failed.error
+                    , onRetry = RetryClicked
+                    }
                 ]
 
         Editing loaded ->
             UiPage.pageContainer
-                [ Common.submitErrorBanner env.theme loaded.fields.submit
+                [ header env
+                , Common.submitErrorBanner env.theme loaded.fields.submit
                 , Common.viewFormFields env FormMsg loaded.fields
                 , nutritionView env loaded
                 , Button.textButtonWithAttributes env.device
@@ -514,6 +532,19 @@ view env model =
                     , trailing = Nothing
                     }
                 ]
+
+
+header : Env -> Element Msg
+header env =
+    UiPage.titledHeader env
+        { back =
+            Just
+                { title = I18n.t env.language TidNavBack
+                , onPress = BackClicked
+                }
+        , title = I18n.t env.language TidTitleEditMeal
+        , actions = []
+        }
 
 
 nutritionView : Env -> LoadedModel -> Element Msg

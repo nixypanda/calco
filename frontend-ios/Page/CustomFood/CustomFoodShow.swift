@@ -282,15 +282,21 @@ public extension CustomFoodShow {
                         kind: .loading(message: String(localized: "library.detail.loading")),
                         placement: .row,
                     )
+                    .listRowBackground(FamilyPalette.card)
                 case .removed:
                     Text(String(localized: "library.detail.removed"))
+                        .listRowBackground(FamilyPalette.card)
                 case let .failed(message):
                     Notice(message: message, tone: .error, font: .body)
+                        .listRowBackground(FamilyPalette.card)
                     Button(String(localized: "foodDetail.retry")) { store.send(.load) }
+                        .listRowBackground(FamilyPalette.card)
                 case let .loaded(food):
                     loadedContent(food)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .navigationTitle(store.food?.name ?? String(localized: "library.detail.title"))
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -340,6 +346,7 @@ public extension CustomFoodShow {
                 Section {
                     LabeledContent(String(localized: "library.adHoc.brand"), value: brand)
                 }
+                .listRowBackground(FamilyPalette.card)
             }
             if !food.categories.isEmpty {
                 Section {
@@ -347,6 +354,7 @@ public extension CustomFoodShow {
                 } header: {
                     Text(String(localized: "library.editor.categories"))
                 }
+                .listRowBackground(FamilyPalette.card)
             }
             if !food.nutrients.isEmpty {
                 Section {
@@ -361,31 +369,38 @@ public extension CustomFoodShow {
                 } header: {
                     Text(String(localized: "library.editor.nutrients"))
                 }
+                .listRowBackground(FamilyPalette.card)
             }
             if let quantity = food.defaultQuantity, let unit = food.defaultUnit,
                !quantity.isEmpty, !unit.isEmpty
             {
                 Section {
-                    LabeledContent(
-                        String(localized: "library.detail.defaultPortion"),
-                        value: "\(quantity) \(unit)",
-                    )
+                    LabeledContent {
+                        Text("\(quantity) \(unit)")
+                            .numeral(.body)
+                    } label: {
+                        Text(String(localized: "library.detail.defaultPortion"))
+                    }
                 }
+                .listRowBackground(FamilyPalette.card)
             }
             if !food.servings.isEmpty {
                 Section {
                     ForEach(food.servings) { serving in
-                        LabeledContent(
-                            serving.unit,
-                            value: String(
+                        LabeledContent {
+                            Text(String(
                                 format: String(localized: "library.detail.gramsPerServing"),
                                 DisplayNumberFormat.decimal(serving.gramsPerUnit),
-                            ),
-                        )
+                            ))
+                            .numeral(.body)
+                        } label: {
+                            Text(serving.unit)
+                        }
                     }
                 } header: {
                     Text(String(localized: "library.detail.servings"))
                 }
+                .listRowBackground(FamilyPalette.card)
                 .accessibilityIdentifier("library.detail.servings")
             }
             if !food.allowedUnits.isEmpty {
@@ -396,6 +411,7 @@ public extension CustomFoodShow {
                 } header: {
                     Text(String(localized: "library.editor.unit"))
                 }
+                .listRowBackground(FamilyPalette.card)
                 .accessibilityIdentifier("library.detail.units")
             }
             Section {
@@ -420,6 +436,7 @@ public extension CustomFoodShow {
             } footer: {
                 Text(String(localized: "library.detail.delete.footnote"))
             }
+            .listRowBackground(FamilyPalette.card)
         }
     }
 }

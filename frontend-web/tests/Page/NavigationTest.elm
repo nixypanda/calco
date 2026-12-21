@@ -37,6 +37,7 @@ tests =
                             (Page.init
                                 { route = DiaryDay (Just date) Nothing
                                 , today = Just today
+                                , sessionExpired = False
                                 }
                                 |> Fixtures.tupleFirst
                             )
@@ -83,6 +84,7 @@ tests =
                             (Page.init
                                 { route = DiaryDay (Just date) (Just month)
                                 , today = Just today
+                                , sessionExpired = False
                                 }
                                 |> Fixtures.tupleFirst
                             )
@@ -112,6 +114,7 @@ tests =
                             (Page.init
                                 { route = DiaryDay (Just date) (Just month)
                                 , today = Just today
+                                , sessionExpired = False
                                 }
                                 |> Fixtures.tupleFirst
                             )
@@ -145,6 +148,7 @@ tests =
                             (Page.init
                                 { route = DiaryDay (Just date) (Just month)
                                 , today = Nothing
+                                , sessionExpired = False
                                 }
                                 |> Fixtures.tupleFirst
                             )
@@ -209,7 +213,9 @@ apply : Route -> Journey -> Journey
 apply route journey =
     { journey
         | model =
-            Page.initPreserving { route = route, today = Just today } journey.model
+            Page.initPreserving
+                { route = route, today = Just today, sessionExpired = False }
+                journey.model
                 |> Fixtures.tupleFirst
     }
 
@@ -222,7 +228,10 @@ adoptToday context journey =
     let
         pageCtx : Page.InitCtx
         pageCtx =
-            { route = DiaryDay (Just date) (Just month), today = Just context.date }
+            { route = DiaryDay (Just date) (Just month)
+            , today = Just context.date
+            , sessionExpired = False
+            }
 
         ( adopted, _, _ ) =
             Page.initPreserving pageCtx journey.model
@@ -260,7 +269,7 @@ diaryState model =
 
 ctx : Page.InitCtx
 ctx =
-    { route = DiaryDay (Just date) Nothing, today = Just today }
+    { route = DiaryDay (Just date) Nothing, today = Just today, sessionExpired = False }
 
 
 localCtx : LocalCtx

@@ -7,14 +7,17 @@ module Ui.Theme exposing
     , forState
     , fromFlags
     , light
+    , plateStroke
     , preferenceFromString
     , preferenceToString
     , savedPreference
     , selectPreference
     , setSystemPrefersDark
+    , transparent
+    , withAlpha
     )
 
-import Element exposing (Color, rgb255, rgba255)
+import Element exposing (Color, rgb255, rgba, rgba255)
 
 
 type Mode
@@ -49,45 +52,43 @@ carried for theme controls so they do not need a second source.
 type alias Theme =
     { mode : Mode
     , preference : Preference
-    , pageBg : Color
-    , cardBg : Color
-    , cardSurfaceBg : Color
-    , cardHeaderBg : Color
-    , chipBg : Color
-    , chipBorder : Color
-    , chipSelectedBg : Color
-    , chipSelectedFg : Color
-    , textPrimary : Color
-    , textMuted : Color
-    , textMedium : Color
+    , paper : Color
+    , card : Color
+    , plate : Color
+    , inset : Color
     , divider : Color
-    , inputFill : Color
-    , brandBlue : Color
-    , brandBluePressed : Color
-    , brandBlueSoft : Color
-    , brandBlueDisabled : Color
-    , solidControlFg : Color
-    , dangerBg : Color
+    , track : Color
+    , text : Color
+    , text2 : Color
+    , muted : Color
+    , scrim : Color
     , dangerFg : Color
+    , dangerBg : Color
     , dangerSolid : Color
     , dangerSolidPressed : Color
-    , warningBg : Color
+    , onDanger : Color
     , warningFg : Color
-    , drawerSelectionBg : Color
-    , statusGreen : Color
-    , statusGreenSoft : Color
-    , statusRed : Color
-    , statusActiveBg : Color
-    , statusDisabledBg : Color
-    , focusRing : Color
-    , scrim : Color
+    , warningBg : Color
+    , successFg : Color
+    , successBg : Color
+    , accent : Color
+    , accentInk : Color
+    , accentSoft : Color
+    , onAccent : Color
+    , accentPressed : Color
+    , accentDisabled : Color
+    , protein : Color
+    , carbs : Color
+    , fat : Color
+    , levelFar : Color
+    , levelMid : Color
+    , levelAlmost : Color
+    , levelMet : Color
+    , over1 : Color
+    , over2 : Color
+    , over3 : Color
+    , overText : Color
     , mediaBackdrop : Color
-    , goalUnder : Color
-    , calorieAccent : Color
-    , proteinAccent : Color
-    , carbsAccent : Color
-    , fatAccent : Color
-    , cardShadow : String
     }
 
 
@@ -95,55 +96,43 @@ light : Theme
 light =
     { mode = Light
     , preference = LightMode
-    , pageBg = rgb255 244 246 248
-    , cardBg = rgb255 255 255 255
-    , cardSurfaceBg = rgb255 250 253 254
-    , cardHeaderBg = rgb255 236 246 252
-    , chipBg = rgb255 236 240 244
-    , chipBorder = rgb255 218 224 232
-    , chipSelectedBg = rgb255 94 224 213
-    , chipSelectedFg = rgb255 28 32 44
-    , textPrimary = rgb255 28 32 44
-    , textMuted = rgb255 80 84 100
-    , textMedium = rgb255 64 70 84
-    , divider = rgb255 232 234 238
-    , inputFill = rgb255 244 246 248
-    , brandBlue = rgb255 18 147 216
-    , brandBluePressed = rgb255 14 120 178
-    , brandBlueSoft = rgb255 228 243 252
-    , brandBlueDisabled = rgb255 150 195 220
-    , solidControlFg = rgb255 255 255 255
-    , dangerBg = rgb255 255 235 237
-    , dangerFg = rgb255 214 58 70
-    , dangerSolid = rgb255 226 74 84
-    , dangerSolidPressed = rgb255 202 55 65
-
-    -- Amber warning tone for non-blocking, incomplete-data notices.
-    -- `warningFg` clears 4.5:1 against `warningBg` in both themes.
-    , warningBg = rgb255 255 246 224
-    , warningFg = rgb255 122 79 0
-    , drawerSelectionBg = rgb255 228 243 252
-    , statusGreen = rgb255 50 110 60
-
-    -- A lighter good-range green for progress fills and guidance text.
-    -- Kept near 4.5:1 against `cardSurfaceBg` so 13px captions stay legible.
-    , statusGreenSoft = rgb255 60 131 73
-    , statusRed = rgb255 180 60 80
-    , statusActiveBg = rgb255 200 235 200
-    , statusDisabledBg = rgb255 255 200 210
-    , focusRing = rgb255 18 147 216
+    , paper = rgb255 244 242 237
+    , card = rgb255 255 255 255
+    , plate = rgb255 251 250 246
+    , inset = rgb255 240 238 232
+    , divider = rgb255 227 224 216
+    , track = rgb255 230 227 220
+    , text = rgb255 27 31 29
+    , text2 = rgb255 74 80 76
+    , muted = rgb255 98 104 98
     , scrim = rgba255 0 0 0 0.28
+    , dangerFg = rgb255 190 40 50
+    , dangerBg = rgb255 255 235 237
+    , dangerSolid = rgb255 190 40 52
+    , dangerSolidPressed = rgb255 165 34 44
+    , onDanger = rgb255 255 255 255
+    , warningFg = rgb255 122 79 0
+    , warningBg = rgb255 255 246 224
+    , successFg = rgb255 50 110 60
+    , successBg = rgb255 227 242 229
+    , accent = rgb255 19 122 114
+    , accentInk = rgb255 16 106 99
+    , accentSoft = rgb255 224 244 241
+    , onAccent = rgb255 255 255 255
+    , accentPressed = rgb255 14 94 88
+    , accentDisabled = rgb255 156 201 196
+    , protein = rgb255 255 107 142
+    , carbs = rgb255 140 216 103
+    , fat = rgb255 255 212 71
+    , levelFar = rgb255 169 222 215
+    , levelMid = rgb255 108 214 203
+    , levelAlmost = rgb255 59 194 181
+    , levelMet = rgb255 30 159 149
+    , over1 = rgb255 242 166 94
+    , over2 = rgb255 234 142 78
+    , over3 = rgb255 221 120 69
+    , overText = rgb255 143 74 18
     , mediaBackdrop = rgb255 0 0 0
-    , goalUnder = rgb255 0 135 145
-
-    -- Accepted deviation: macro accent fills read below the 3:1 non-text
-    -- contrast target in light mode. The palette is intentional; do not
-    -- "fix" this by darkening the accents without a design decision.
-    , calorieAccent = rgb255 94 224 213
-    , proteinAccent = rgb255 255 138 170
-    , carbsAccent = rgb255 200 235 200
-    , fatAccent = rgb255 255 210 80
-    , cardShadow = "0 4px 16px rgba(28, 32, 44, 0.06)"
     }
 
 
@@ -151,45 +140,43 @@ dark : Theme
 dark =
     { mode = Dark
     , preference = DarkMode
-    , pageBg = rgb255 18 20 26
-    , cardBg = rgb255 28 32 40
-    , cardSurfaceBg = rgb255 30 38 48
-    , cardHeaderBg = rgb255 33 47 59
-    , chipBg = rgb255 42 47 58
-    , chipBorder = rgb255 58 66 80
-    , chipSelectedBg = rgb255 46 155 146
-    , chipSelectedFg = rgb255 18 20 26
-    , textPrimary = rgb255 232 234 240
-    , textMuted = rgb255 148 152 168
-    , textMedium = rgb255 192 196 208
-    , divider = rgb255 44 48 58
-    , inputFill = rgb255 38 42 52
-    , brandBlue = rgb255 74 178 232
-    , brandBluePressed = rgb255 110 198 244
-    , brandBlueSoft = rgb255 20 45 62
-    , brandBlueDisabled = rgb255 90 130 155
-    , solidControlFg = rgb255 18 20 26
-    , dangerBg = rgb255 60 28 34
-    , dangerFg = rgb255 255 138 152
-    , dangerSolid = rgb255 240 96 112
-    , dangerSolidPressed = rgb255 250 120 135
-    , warningBg = rgb255 60 48 22
-    , warningFg = rgb255 245 200 120
-    , drawerSelectionBg = rgb255 20 45 62
-    , statusGreen = rgb255 140 220 160
-    , statusGreenSoft = rgb255 168 236 184
-    , statusRed = rgb255 255 130 150
-    , statusActiveBg = rgb255 60 110 70
-    , statusDisabledBg = rgb255 110 50 60
-    , focusRing = rgb255 74 178 232
+    , paper = rgb255 18 22 20
+    , card = rgb255 28 34 31
+    , plate = rgb255 248 246 241
+    , inset = rgb255 35 42 38
+    , divider = rgb255 43 51 46
+    , track = rgb255 47 56 51
+    , text = rgb255 240 238 232
+    , text2 = rgb255 196 201 196
+    , muted = rgb255 166 173 166
     , scrim = rgba255 0 0 0 0.28
+    , dangerFg = rgb255 255 138 152
+    , dangerBg = rgb255 60 28 34
+    , dangerSolid = rgb255 205 55 70
+    , dangerSolidPressed = rgb255 224 82 95
+    , onDanger = rgb255 255 255 255
+    , warningFg = rgb255 245 200 120
+    , warningBg = rgb255 60 48 22
+    , successFg = rgb255 175 245 195
+    , successBg = rgb255 30 58 38
+    , accent = rgb255 79 209 197
+    , accentInk = rgb255 111 221 210
+    , accentSoft = rgb255 23 58 55
+    , onAccent = rgb255 18 22 20
+    , accentPressed = rgb255 122 226 216
+    , accentDisabled = rgb255 46 107 102
+    , protein = rgb255 255 107 142
+    , carbs = rgb255 140 216 103
+    , fat = rgb255 255 212 71
+    , levelFar = rgb255 44 87 83
+    , levelMid = rgb255 59 140 132
+    , levelAlmost = rgb255 70 185 174
+    , levelMet = rgb255 95 217 205
+    , over1 = rgb255 242 166 94
+    , over2 = rgb255 234 142 78
+    , over3 = rgb255 221 120 69
+    , overText = rgb255 245 178 122
     , mediaBackdrop = rgb255 0 0 0
-    , goalUnder = rgb255 78 208 196
-    , calorieAccent = rgb255 78 208 196
-    , proteinAccent = rgb255 255 158 188
-    , carbsAccent = rgb255 126 192 136
-    , fatAccent = rgb255 242 196 96
-    , cardShadow = "0 4px 16px rgba(0, 0, 0, 0.4)"
     }
 
 
@@ -288,6 +275,34 @@ preferenceToString preference =
 
         DarkMode ->
             "dark"
+
+
+{-| The 0.5px inner hairline of the Plate. It stays dark in both modes because
+the Plate itself stays light (design-spec §5).
+-}
+plateStroke : Color
+plateStroke =
+    rgba255 0 0 0 0.08
+
+
+{-| A fully transparent colour, for controls that intentionally carry no fill.
+-}
+transparent : Color
+transparent =
+    rgba255 0 0 0 0
+
+
+{-| Keep a colour's channels and replace its alpha. Used for tonal scrims that
+must stay tied to a theme token instead of a literal colour.
+-}
+withAlpha : Float -> Color -> Color
+withAlpha alpha color =
+    let
+        channels : { red : Float, green : Float, blue : Float, alpha : Float }
+        channels =
+            Element.toRgb color
+    in
+    rgba channels.red channels.green channels.blue alpha
 
 
 {-| Old saved values were only "light" or "dark"; keep honoring them and treat

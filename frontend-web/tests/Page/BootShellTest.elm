@@ -13,7 +13,7 @@ import Page
 import Support.Fixtures as Fixtures
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
-import Test.Html.Selector as Selector
+import Test.Html.Selector as Selector exposing (Selector)
 import Translations.Util exposing (Language(..))
 import Ui.Env exposing (Env, Viewport(..))
 import Ui.Theme as Theme
@@ -37,7 +37,7 @@ tests =
 
                     waiting : Page.Model
                     waiting =
-                        Page.init { route = route, today = Nothing }
+                        Page.init { route = route, today = Nothing, sessionExpired = False }
                             |> Fixtures.tupleFirst
                 in
                 Page.view env route waiting
@@ -50,7 +50,75 @@ tests =
                     |> Element.layout []
                     |> Query.fromHtml
                     |> loadingStatuses 1
+        , test "the pre-session boot shell shows one loading Ringo inside its status" <|
+            \_ ->
+                let
+                    html : Query.Single Never
+                    html =
+                        Page.bootShell env
+                            |> Element.layout []
+                            |> Query.fromHtml
+                in
+                Expect.all
+                    [ \_ ->
+                        html
+                            |> Query.findAll [ ringoSelector ]
+                            |> Query.count (Expect.equal 1)
+                    , \_ ->
+                        html
+                            |> Query.find [ ringoSelector ]
+                            |> Query.has
+                                [ Selector.attribute
+                                    (Attr.attribute "data-ringo-pose" "loading")
+                                , Selector.attribute (Attr.attribute "width" "120")
+                                , Selector.attribute (Attr.attribute "height" "120")
+                                , Selector.attribute (Attr.attribute "aria-hidden" "true")
+                                ]
+                    , \_ ->
+                        html
+                            |> Query.find
+                                [ Selector.attribute (Attr.attribute "role" "status") ]
+                            |> Query.has [ ringoSelector ]
+                    ]
+                    ()
+        , test "the boot Ringo sits in a shrink-sized centred wrapper" <|
+            \_ ->
+                let
+                    html : Query.Single Never
+                    html =
+                        Page.bootShell env
+                            |> Element.layout []
+                            |> Query.fromHtml
+
+                    centeredWrapper : Query.Single Never
+                    centeredWrapper =
+                        html
+                            |> Query.find
+                                [ Selector.attribute
+                                    (Attr.attribute "data-testid" "boot-ringo-center")
+                                ]
+                in
+                Expect.all
+                    [ \_ -> centeredWrapper |> Query.has [ ringoSelector ]
+                    , \_ -> centeredWrapper |> Query.has [ Selector.class "cx" ]
+                    , \_ -> centeredWrapper |> Query.has [ Selector.class "cy" ]
+                    , \_ -> centeredWrapper |> Query.hasNot [ Selector.class "wf" ]
+                    , \_ -> centeredWrapper |> Query.hasNot [ Selector.class "hf" ]
+                    ]
+                    ()
+        , test "the route-known bootstrap skeleton is unchanged and has no Ringo" <|
+            \_ ->
+                Page.bootstrapView env (DiaryDay (Just Fixtures.today) (Just "2026-07"))
+                    |> Element.layout []
+                    |> Query.fromHtml
+                    |> Query.findAll [ ringoSelector ]
+                    |> Query.count (Expect.equal 0)
         ]
+
+
+ringoSelector : Selector
+ringoSelector =
+    Selector.attribute (Attr.attribute "data-testid" "ringo")
 
 
 loadingStatuses : Int -> Query.Single msg -> Expect.Expectation

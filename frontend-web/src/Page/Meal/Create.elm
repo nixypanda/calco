@@ -50,6 +50,7 @@ type Msg
     | SubmitClicked
     | SaveCompleted (Result Client.ApiError Meal)
     | UnitsLoaded (Result Client.ApiError Foods.UnitListResponse)
+    | BackClicked
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -98,6 +99,9 @@ update msg fields =
                         error
                         fields
 
+        BackClicked ->
+            ( fields, Cmd.none, Navigate MealList )
+
         UnitsLoaded result ->
             case result of
                 Ok response ->
@@ -136,7 +140,16 @@ mapFormOutMsg maybeOutMsg =
 view : Env -> Model -> Element Msg
 view env model =
     UiPage.pageContainer
-        [ Common.submitErrorBanner env.theme model.submit
+        [ UiPage.titledHeader env
+            { back =
+                Just
+                    { title = I18n.t env.language TidNavBack
+                    , onPress = BackClicked
+                    }
+            , title = I18n.t env.language TidTitleCreateMeal
+            , actions = []
+            }
+        , Common.submitErrorBanner env.theme model.submit
         , Common.viewFormFields env FormMsg model
         , Button.textButton env.device
             env.theme

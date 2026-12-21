@@ -5,6 +5,7 @@ import Api.Meals exposing (Meal)
 import Data.Route exposing (Route(..))
 import Expect
 import Page.Meal.List as MealList
+import Support.ErrorState as ErrorState
 import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
@@ -41,6 +42,16 @@ tests =
                                     { names = []
                                     , error = Just Fixtures.networkErrorMessage
                                     }
+                        )
+        , test "an empty meal list shows one empty Ringo with the existing copy" <|
+            \_ ->
+                MealList.init
+                    |> Story.start
+                    |> step (MealList.MealsLoaded (Ok { items = [] }))
+                    |> finish
+                        (\( model, _ ) ->
+                            MealList.contentView ErrorState.viewEnv model
+                                |> ErrorState.expectEmptyRing
                         )
         ]
 

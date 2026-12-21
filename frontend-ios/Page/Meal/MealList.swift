@@ -7,12 +7,21 @@ public enum MealsListPhase: Equatable, Sendable {
     case loading
     case loaded([Meal])
     case refreshing(previous: [Meal])
-    case failed(String)
+    case failed(String, pose: RingoFailurePose? = nil)
 
     public var meals: [Meal] {
         switch self {
         case let .loaded(meals), let .refreshing(previous: meals): meals
         case .idle, .loading, .failed: []
+        }
+    }
+
+    /// Ringo's face retained with a failed load, if any.
+    var failurePose: RingoFailurePose? {
+        if case let .failed(_, pose) = self {
+            pose
+        } else {
+            nil
         }
     }
 
@@ -161,7 +170,7 @@ public struct MealList {
         case load
         case refresh
         case mealsReceived(context: MealsRequestContext, meals: [Meal])
-        case loadFailed(context: MealsRequestContext, message: String)
+        case loadFailed(context: MealsRequestContext, message: String, pose: RingoFailurePose? = nil)
         case loadUnauthorized(context: MealsRequestContext)
         case loadCancelled(context: MealsRequestContext)
         case dismissTransientError
@@ -247,7 +256,7 @@ public struct MealList {
                 state.transientError = nil
                 return .none
 
-            case let .loadFailed(request, message):
+            case let .loadFailed(request, message, pose):
                 guard Self.isAuthorized(state, request: request),
                       state.pendingLoadID == request.requestID else { return .none }
                 state.pendingLoadID = nil
@@ -255,7 +264,7 @@ public struct MealList {
                     state.phase = .loaded(state.meals)
                     state.transientError = message
                 } else {
-                    state.phase = .failed(message)
+                    state.phase = .failed(message, pose: pose)
                 }
                 return .none
 
@@ -265,7 +274,7 @@ public struct MealList {
                 state.pendingLoadID = nil
                 state.transientError = nil
                 state.phase = state.meals.isEmpty
-                    ? .failed(String(localized: "meals.error.sessionExpired"))
+                    ? .failed(String(localized: "meals.error.sessionExpired"), pose: .signedOut)
                     : .loaded(state.meals)
                 return .send(.delegate(.sessionExpired(
                     generation: state.context.generation,
@@ -555,6 +564,7 @@ public struct MealList {
             await send(.loadFailed(
                 context: request,
                 message: message.isEmpty ? String(localized: "meals.error.loadFailed") : message,
+                pose: RingoFailurePose.from(error),
             ))
         }
     }
@@ -606,8 +616,8 @@ public extension MealList {
                 case .idle, .loading:
                     ContentState(kind: .loading(message: String(localized: "meals.list.loading")))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                case let .failed(message):
-                    failedView(message)
+                case let .failed(message, pose):
+                    failedView(message, pose: pose)
                 case let .loaded(meals), let .refreshing(previous: meals):
                     if meals.isEmpty {
                         emptyView
@@ -681,6 +691,7 @@ public extension MealList {
                         prominence: .prominent,
                         isDisabled: isQuickAddInFlight,
                     ) { store.send(.createMeal) },
+                    mascot: .empty,
                 ))
                 .accessibilityIdentifier("meals.list.empty")
             }
@@ -706,8 +717,9 @@ public extension MealList {
             }
         }
 
-        private func failedView(_ message: String) -> some View {
-            ScrollView {
+        private func failedView(_ message: String, pose: RingoFailurePose?) -> some View {
+            let mascot = pose?.resolvedPose ?? .serverError
+            return ScrollView {
                 VStack(spacing: 16) {
                     ContentState(kind: .failed(
                         message: message,
@@ -716,6 +728,8 @@ public extension MealList {
                             identifier: "meals.list.retry",
                             prominence: .prominent,
                         ) { store.send(.refresh) },
+                        mascot: mascot,
+                        title: mascot.ringoErrorTitle,
                     ))
 
                     Button {
@@ -746,6 +760,7 @@ public extension MealList {
                         )
                         .accessibilityIdentifier("meals.list.quickAdd.message")
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
 
                 if let message = store.transientError {
@@ -760,12 +775,14 @@ public extension MealList {
                         )
                         .accessibilityIdentifier("meals.list.refreshError")
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
 
                 if store.deleteError != nil {
                     Section {
                         deleteErrorNotice
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
 
                 Section {
@@ -786,7 +803,10 @@ public extension MealList {
                         }
                     }
                 }
+                .listRowBackground(FamilyPalette.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .sidebarListStyle(isSidebar)
             .refreshable { store.send(.refresh) }
             .overlay(alignment: .top) {
@@ -813,7 +833,7 @@ public extension MealList {
                                 .fixedSize(horizontal: false, vertical: true)
                             if let details = rowDetails(meal) {
                                 Text(details)
-                                    .font(.caption)
+                                    .numeral(.caption)
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -890,7 +910,7 @@ public extension MealList {
                 }
                 .accessibilityIdentifier("meals.list.row.\(meal.id).edit")
             }
-            .sidebarSelection(isSidebar && selectedID == meal.id)
+            .sidebarSelection(isSidebar && selectedID == meal.id, onSidebar: isSidebar)
         }
 
         private func rowDetails(_ meal: Meal) -> String? {

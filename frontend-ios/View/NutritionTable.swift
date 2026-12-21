@@ -10,6 +10,9 @@ struct NutritionTableRow: Identifiable {
 struct NutritionTable: View {
     let rows: [NutritionTableRow]
     var accessibilityScope: String?
+    /// The text style for amount cells; hosts that render the table small
+    /// (for example an assistant draft) pass their own.
+    var numeralStyle: Font.TextStyle = .body
 
     var body: some View {
         if let accessibilityScope {
@@ -41,7 +44,7 @@ struct NutritionTable: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             identified(
-                Text(DisplayNumberFormat.decimal(row.amount, fixed: true)).monospacedDigit(),
+                Text(DisplayNumberFormat.decimal(row.amount, fixed: true)).numeral(numeralStyle),
                 by: prefix.map { "\($0).amount" },
             )
             .fixedSize()

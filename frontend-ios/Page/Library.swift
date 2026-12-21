@@ -712,6 +712,7 @@ public extension Library {
                     Section {
                         Notice(message: error, tone: .warning, font: .body)
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
                 if let error = store.deleteError {
                     Section {
@@ -725,12 +726,14 @@ public extension Library {
                         )
                         .accessibilityIdentifier("library.list.delete.error")
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
                 if store.isLoading, store.foods.isEmpty {
                     ContentState(
                         kind: .loading(message: String(localized: "library.loading")),
                         placement: .row,
                     )
+                    .listRowBackground(FamilyPalette.card)
                     .accessibilityIdentifier("library.loading")
                 } else if case let .failed(message) = store.phase, store.foods.isEmpty {
                     Section {
@@ -738,11 +741,23 @@ public extension Library {
                         Button(String(localized: "foodDetail.retry")) { store.send(.load) }
                             .accessibilityIdentifier("foodDetail.retry")
                     }
+                    .listRowBackground(FamilyPalette.card)
                 } else if store.foods.isEmpty {
-                    Text(String(localized: "library.empty"))
-                        .accessibilityIdentifier("library.empty")
+                    ContentState(
+                        kind: .empty(
+                            title: String(localized: "library.empty"),
+                            message: nil,
+                            systemImage: "fork.knife",
+                            action: nil,
+                            mascot: .empty,
+                        ),
+                        placement: .region,
+                        messageIdentifier: "library.empty",
+                    )
+                    .listRowBackground(FamilyPalette.card)
                 } else if store.filteredFoods.isEmpty {
                     Text(String(localized: "library.search.empty"))
+                        .listRowBackground(FamilyPalette.card)
                         .accessibilityIdentifier("library.search.empty")
                 } else {
                     ForEach(store.filteredFoods) { food in
@@ -769,6 +784,7 @@ public extension Library {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .listRowBackground(FamilyPalette.card)
                         .accessibilityIdentifier("library.row.\(food.id)")
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
@@ -781,10 +797,12 @@ public extension Library {
                             }
                             .accessibilityIdentifier("library.row.\(food.id).delete")
                         }
-                        .sidebarSelection(isSidebar && selectedID == food.id)
+                        .sidebarSelection(isSidebar && selectedID == food.id, onSidebar: isSidebar)
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .accessibilityIdentifier("library.list")
             .sidebarListStyle(isSidebar)
             .searchable(

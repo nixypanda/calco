@@ -29,6 +29,7 @@ import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
+import View.ApiProblem as ApiProblem
 import View.DeleteModal exposing (DeleteState(..))
 import View.Nutrients
 import View.Product
@@ -41,7 +42,7 @@ import View.Product
 type Model
     = Loading LoadingModel
     | Loaded LoadedModel
-    | LoadFailed { productId : String, message : String }
+    | LoadFailed { productId : String, message : String, error : Client.ApiError }
 
 
 type alias LoadingModel =
@@ -92,6 +93,7 @@ type Msg
     | ConfirmDeleteClicked
     | DeleteCompleted (Result Client.ApiError ())
     | RetryClicked
+    | BackClicked
 
 
 modelId : Model -> String
@@ -216,6 +218,9 @@ update msg model =
                 _ ->
                     ( model, Cmd.none, NoOp )
 
+        BackClicked ->
+            ( model, Cmd.none, Navigate CustomFoodList )
+
         RetryClicked ->
             case model of
                 LoadFailed failed ->
@@ -266,7 +271,7 @@ completeLoading loading =
 
 
 failure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-failure =
+failure error model =
     Client.failure
         { noOp = NoOp
         , sessionExpired = SessionExpired
@@ -274,14 +279,18 @@ failure =
             \message current ->
                 case current of
                     Loading loading ->
-                        LoadFailed { productId = loading.productId, message = message }
+                        LoadFailed
+                            { productId = loading.productId, message = message, error = error }
 
                     Loaded loaded ->
-                        LoadFailed { productId = loaded.productId, message = message }
+                        LoadFailed
+                            { productId = loaded.productId, message = message, error = error }
 
                     LoadFailed _ ->
                         current
         }
+        error
+        model
 
 
 applyDeleteError : String -> Model -> Model
@@ -301,12 +310,25 @@ applyDeleteError message model =
 view : Env -> Model -> Element Msg
 view env model =
     UiPage.pageContainer
-        [ case model of
+        [ UiPage.titledHeader env
+            { back =
+                Just
+                    { title = I18n.t env.language TidNavBack
+                    , onPress = BackClicked
+                    }
+            , title = I18n.t env.language TidTitleFood
+            , actions = []
+            }
+        , case model of
             LoadFailed failed ->
                 Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = failed.message, onRetry = RetryClicked }
+                    { message = failed.message
+                    , pose = ApiProblem.pose failed.error
+                    , title = ApiProblem.title env.language failed.error
+                    , onRetry = RetryClicked
+                    }
 
             _ ->
                 Element.none
@@ -370,7 +392,7 @@ bottomActionsView env food =
                       }
                     , { label = I18n.t env.language TidCustomFoodDelete
                       , onPress = DeleteClicked
-                      , tone = Button.Danger
+                      , tone = Button.Destructive
                       }
                     ]
 

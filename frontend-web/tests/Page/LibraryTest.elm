@@ -24,7 +24,14 @@ import Ui.Theme as Theme
 tests : Test
 tests =
     describe "Page.Library"
-        [ test "food and meal rows open their list panes" <|
+        [ test "the page header is one h1 titled Library" <|
+            \_ ->
+                Page.view desktopEnv Library (pageFor Library)
+                    |> Element.layout []
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "h1" ]
+                    |> Query.has [ Selector.text "Library" ]
+        , test "food and meal rows open their list panes" <|
             \_ ->
                 let
                     afterFoods : Click
@@ -96,7 +103,12 @@ pageClick route selector model =
             { model = model, outMsg = Page.NoOutMsg, failure = Just reason }
 
         Ok msg ->
-            case Page.update { route = route, today = Just Fixtures.today } msg model of
+            case
+                Page.update
+                    { route = route, today = Just Fixtures.today, sessionExpired = False }
+                    msg
+                    model
+            of
                 Just ( next, _, outMsg ) ->
                     { model = next, outMsg = outMsg, failure = Nothing }
 
@@ -109,14 +121,19 @@ pageClick route selector model =
 
 pageFor : Route -> Page.Model
 pageFor route =
-    Page.init { route = route, today = Just Fixtures.today }
+    Page.init { route = route, today = Just Fixtures.today, sessionExpired = False }
         |> Fixtures.tupleFirst
 
 
 apply : Route -> Page.Model -> Page.Model
 apply route model =
-    Page.initPreserving { route = route, today = Just Fixtures.today } model
+    Page.initPreserving { route = route, today = Just Fixtures.today, sessionExpired = False } model
         |> Fixtures.tupleFirst
+
+
+desktopEnv : Env
+desktopEnv =
+    { env | device = { class = Element.Desktop, orientation = Element.Landscape } }
 
 
 env : Env

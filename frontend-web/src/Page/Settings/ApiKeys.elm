@@ -32,6 +32,7 @@ import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 import View.DeleteModal
 
 
@@ -95,11 +96,15 @@ type Msg
     | RevokeCancelled
     | RevokeConfirmed ApiKey
     | RevokeCompleted Int ApiKey (Result Client.ApiError ())
+    | BackClicked
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
 update msg model =
     case msg of
+        BackClicked ->
+            ( model, Cmd.none, Navigate Settings )
+
         ApiKeysLoaded result ->
             case result of
                 Ok keys ->
@@ -309,22 +314,29 @@ view env model =
     case model of
         Loading ->
             UiPage.pageContainer
-                [ Skeleton.busy
+                [ header env
+                , Skeleton.busy
                     { label = I18n.t env.language TidCommonLoading }
                     [ skeletonView env ]
                 ]
 
         LoadFailed error ->
             UiPage.pageContainer
-                [ Feedback.errorRetry env.theme
+                [ header env
+                , Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = Client.displayError error, onRetry = RetryClicked }
+                    { message = Client.displayError error
+                    , pose = ApiProblem.pose error
+                    , title = ApiProblem.title env.language error
+                    , onRetry = RetryClicked
+                    }
                 ]
 
         Loaded loaded ->
             UiPage.pageContainer
-                [ Element.el
+                [ header env
+                , Element.el
                     [ Element.width Element.fill
                     , UiCommon.testId "api-keys-description"
                     ]
@@ -333,6 +345,19 @@ view env model =
                     )
                 , keysSection env loaded
                 ]
+
+
+header : Env -> Element Msg
+header env =
+    UiPage.titledHeader env
+        { back =
+            Just
+                { title = I18n.t env.language TidNavBack
+                , onPress = BackClicked
+                }
+        , title = I18n.t env.language TidTitleApiKeys
+        , actions = []
+        }
 
 
 keysSection : Env -> LoadedModel -> Element Msg
@@ -353,14 +378,7 @@ keysSection env loaded =
                 )
         , body =
             if List.isEmpty loaded.keys then
-                [ Element.el
-                    [ Element.width Element.fill
-                    , UiCommon.testId "empty-state"
-                    ]
-                    (Typography.mutedBodyParagraph env.theme
-                        (I18n.t env.language TidApiKeysEmpty)
-                    )
-                ]
+                [ Feedback.emptyState env.theme (I18n.t env.language TidApiKeysEmpty) ]
 
             else
                 List.intersperse (Surface.hairline env.theme) (List.map (keyRow env) loaded.keys)
@@ -383,7 +401,7 @@ keyRow env key =
             , Button.textButtonWithAttributes env.device
                 env.theme
                 [ Region.description (I18n.t env.language (TidApiKeysRevokeNamed key.name)) ]
-                { tone = Button.DangerOutline
+                { tone = Button.DestructiveGhost
                 , width = Button.ContentWidth
                 , label = I18n.t env.language TidApiKeysRevoke
                 , onPress = RevokeClicked key
@@ -556,7 +574,7 @@ skeletonView env =
 
 
 {-| A key row: a 17px title, a body 17px hint plus a 13px meta line, and the
-scope badge with the 48px revoke action.
+scope badge with the 44px revoke action.
 -}
 keyRowSkeleton : Env -> Element msg
 keyRowSkeleton env =

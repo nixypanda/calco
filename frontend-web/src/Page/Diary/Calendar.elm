@@ -7,6 +7,7 @@ module Page.Diary.Calendar exposing
     , contentViewWithSelection
     , init
     , isBusy
+    , macroSegments
     , skeletonView
     , update
     , validMonth
@@ -39,6 +40,7 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 
 
 
@@ -49,7 +51,7 @@ type Status
     = Loading
     | Ready
     | LoadingEarlier
-    | Failed String
+    | Failed Client.ApiError
 
 
 type alias Model =
@@ -274,7 +276,7 @@ applySummaryResult earlier result model =
                             Ready
 
                         else
-                            Failed (Client.displayError error)
+                            Failed error
                   }
                 , Cmd.none
                 , NoOp
@@ -316,11 +318,15 @@ contentViewWithSelection env selectedDate model =
                     [ calendarSkeleton env model ]
                 ]
 
-            Failed message ->
+            Failed error ->
                 [ Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = message, onRetry = RetryClicked }
+                    { message = Client.displayError error
+                    , pose = ApiProblem.pose error
+                    , title = ApiProblem.title env.language error
+                    , onRetry = RetryClicked
+                    }
                 ]
 
             Ready ->
@@ -400,7 +406,23 @@ monthSkeleton theme maybeMonth =
 monthView : Env -> Model -> Maybe LocalDate -> String -> Element Msg
 monthView env model selectedDate month =
     Surface.section env.theme
-        { header = Just (Typography.sectionTitle env.theme (Calendar.monthLabel env.language month))
+        { header =
+            Just
+                (Surface.sectionHeader
+                    { title =
+                        Typography.sectionTitle env.theme
+                            (Calendar.monthLabel env.language month)
+                    , description = Nothing
+                    , trailing =
+                        Just
+                            (Element.el
+                                (Typography.numeral 14
+                                    ++ [ Font.semiBold, Font.color env.theme.text2 ]
+                                )
+                                (Element.text (compactCalories (monthTotal month model.summaries)))
+                            )
+                    }
+                )
         , body =
             [ MonthCalendar.view
                 { period = month
@@ -413,7 +435,7 @@ monthView env model selectedDate month =
                     , I18n.t env.language TidDiaryCalendarWeekdayFri
                     , I18n.t env.language TidDiaryCalendarWeekdaySat
                     ]
-                , weekdayColor = env.theme.textMuted
+                , weekdayColor = env.theme.muted
                 , cellHeight = monthCellHeight
                 , viewDay = dayView env model selectedDate month
                 }
@@ -450,49 +472,67 @@ dayView env model selectedDate month day attributes =
         maybeSummary =
             maybeDate |> Maybe.andThen (\value -> summaryFor value model.summaries)
 
+        isToday : Bool
+        isToday =
+            maybeDate
+                |> Maybe.map (LocalDate.equals model.today)
+                |> Maybe.withDefault False
+
+        selected : Bool
+        selected =
+            selectedDate == maybeDate
+
+        todayOutline : List (Element.Attribute Msg)
+        todayOutline =
+            if isToday then
+                [ Element.htmlAttribute
+                    (Attr.style "box-shadow"
+                        ("inset 0 0 0 1.5px " ++ UiCommon.toCssColor env.theme.accent)
+                    )
+                ]
+
+            else
+                []
+
         label : Element Msg
         label =
-            dayLabel env model.today day date maybeSummary
+            dayLabel env selected day date maybeSummary
     in
     if future then
-        Element.el (Font.color env.theme.textMuted :: attributes)
+        Element.el (Font.color env.theme.muted :: attributes)
             (Element.el [ Element.centerX, Element.centerY ] (Element.text (String.fromInt day)))
 
     else
         Input.button
             (Border.rounded DesignTokens.radiusSmall
                 :: Background.color
-                    (if selectedDate == maybeDate then
-                        env.theme.brandBlueSoft
+                    (if selected then
+                        env.theme.accentSoft
 
                      else
                         Element.rgba 0 0 0 0
                     )
-                :: Element.htmlAttribute
-                    (Attr.attribute "aria-label" (dayAriaLabel env.language date maybeSummary))
-                :: Element.htmlAttribute
-                    (Attr.attribute "aria-pressed"
-                        (if selectedDate == maybeDate then
-                            "true"
+                :: todayOutline
+                ++ [ Element.htmlAttribute
+                        (Attr.attribute "aria-label" (dayAriaLabel env.language date maybeSummary))
+                   , Element.htmlAttribute
+                        (Attr.attribute "aria-pressed"
+                            (if selected then
+                                "true"
 
-                         else
-                            "false"
+                             else
+                                "false"
+                            )
                         )
-                    )
-                :: attributes
+                   ]
+                ++ attributes
             )
             { onPress = Maybe.map (DayClicked month) maybeDate, label = label }
 
 
-dayLabel : Env -> LocalDate -> Int -> String -> Maybe DaySummary -> Element msg
-dayLabel env today day date maybeSummary =
+dayLabel : Env -> Bool -> Int -> String -> Maybe DaySummary -> Element msg
+dayLabel env selected day date maybeSummary =
     let
-        isToday : Bool
-        isToday =
-            LocalDate.fromString date
-                |> Maybe.map (LocalDate.equals today)
-                |> Maybe.withDefault False
-
         number : Element msg
         number =
             Element.el
@@ -501,14 +541,6 @@ dayLabel env today day date maybeSummary =
                 , Element.centerX
                 , Element.centerY
                 , Border.rounded DesignTokens.radiusPill
-                , Border.width
-                    (if isToday then
-                        1
-
-                     else
-                        0
-                    )
-                , Border.color env.theme.brandBlue
                 , Font.center
                 ]
                 (Element.el
@@ -531,13 +563,13 @@ dayLabel env today day date maybeSummary =
                         , thickness = 4
                         , gap = 2
                         , segments = macroSegments env.theme summary
-                        , emptyColor = env.theme.calorieAccent
+                        , emptyColor = env.theme.track
                         , centerColor =
-                            if isToday then
-                                env.theme.brandBlueSoft
+                            if selected then
+                                env.theme.accentSoft
 
                             else
-                                env.theme.cardBg
+                                env.theme.card
                         , label = dayAriaLabel env.language date maybeSummary
                         , center =
                             Html.span
@@ -554,7 +586,7 @@ dayLabel env today day date maybeSummary =
                     [ Element.centerX
                     , Typography.caption
                     , Font.semiBold
-                    , Font.color env.theme.textMedium
+                    , Font.color env.theme.text2
                     ]
                     (Element.text (compactCalories summary.energyKcal))
 
@@ -565,9 +597,9 @@ dayLabel env today day date maybeSummary =
 
 macroSegments : Theme -> DaySummary -> List Ring.Segment
 macroSegments theme summary =
-    [ { color = theme.proteinAccent, value = summary.proteinG * 4 }
-    , { color = theme.carbsAccent, value = summary.carbsG * 4 }
-    , { color = theme.fatAccent, value = summary.fatG * 9 }
+    [ { color = theme.protein, value = summary.proteinG * 4 }
+    , { color = theme.carbs, value = summary.carbsG * 4 }
+    , { color = theme.fat, value = summary.fatG * 9 }
     ]
 
 
@@ -585,6 +617,16 @@ compactCalories calories =
         String.fromInt (round calories)
 
 
+{-| The month header total only counts the summaries that belong to that month.
+-}
+monthTotal : String -> List DaySummary -> Float
+monthTotal month summaries =
+    summaries
+        |> List.filter (\summary -> Calendar.monthKey summary.date == month)
+        |> List.map .energyKcal
+        |> List.sum
+
+
 dayAriaLabel : Language -> String -> Maybe DaySummary -> String
 dayAriaLabel language date maybeSummary =
     case maybeSummary of
@@ -600,7 +642,7 @@ loadEarlierButton : Env -> Bool -> Element Msg
 loadEarlierButton env loading =
     Button.textButton env.device
         env.theme
-        { tone = Button.GhostFilled
+        { tone = Button.Soft
         , width = Button.FullWidth
         , label =
             if loading then

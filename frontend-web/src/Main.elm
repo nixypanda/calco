@@ -1,20 +1,24 @@
 port module Main exposing
-    ( BootstrapState
+    ( BootOutcome(..)
+    , BootRequest(..)
+    , BootstrapState
     , Flags
     , Model
     , Msg
     , PageModel
     , ViewConfig
+    , bootDecision
+    , bootPanel
+    , bootRequests
     , classifyDevice
-    , drawerFocusTarget
     , envForModel
+    , expiredNotice
     , logoutStillApplies
     , main
     , normalizeChromeNavigation
     , reclassifyDevice
     , reclassifyViewport
     , rendersOnePane
-    , themeMenuFocusTarget
     , themeMenuImplicitFocusTarget
     )
 
@@ -41,12 +45,16 @@ import Lib.Date as LocalDate exposing (LocalDate)
 import Page
 import Process
 import Task
+import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language, parseLanguage)
 import Ui.Common as UiCommon exposing (uiClass)
 import Ui.Css as Css
 import Ui.Env as Env exposing (Env)
+import Ui.Feedback as Feedback
+import Ui.Ringo as Ringo
 import Ui.Theme as Theme exposing (Theme)
 import Ui.ThemeChoice as ThemeChoice
+import Ui.Typography as Typography
 import Ui.Workspace as Workspace
 import Url exposing (Url)
 import Version
@@ -75,6 +83,7 @@ type alias Model =
     , chrome : Chrome.Model
     , loggingOut : Bool
     , logoutGeneration : Int
+    , sessionExpired : Bool
     , themeState : Theme.State
     , viewConfig : ViewConfig
     , version : Version.Model
@@ -98,6 +107,7 @@ type alias PageModel =
 
 type BootstrapState
     = Bootstrapping BootstrapProgress
+    | UnreachableBoot
     | Bootstrapped BootstrapModel
 
 
@@ -147,13 +157,13 @@ init flags url key =
       , chrome = Chrome.init
       , loggingOut = False
       , logoutGeneration = 0
+      , sessionExpired = False
       , themeState = themeState
       , viewConfig = viewConfig
       , version = versionModel
       }
     , Cmd.batch
-        [ Api.Auth.session GotSession
-        , Api.Auth.bootstrapStatus GotBootstrapStatus
+        [ Cmd.batch (List.map bootRequestCmd bootRequests)
         , Cmd.map GotVersionMsg versionCmd
         ]
     )
@@ -182,6 +192,7 @@ type Msg
     | UrlChanged Url
     | GotSession (Result Client.ApiError Auth.LoginSession)
     | GotBootstrapStatus (Result Client.ApiError Auth.BootstrapStatus)
+    | BootRetryClicked
     | LogoutCompleted Int
     | LogoutTimedOut Int
     | ScrollToTopCompleted
@@ -226,7 +237,6 @@ update msg model =
             ( nextModel
             , Cmd.batch
                 [ routeCmd
-                , drawerFocusCmd model.chrome nextChrome
                 , themeMenuImplicitFocusCmd model.chrome nextChrome
                 ]
             )
@@ -236,6 +246,11 @@ update msg model =
 
         GotBootstrapStatus result ->
             updateBootstrapProgress (\progress -> { progress | status = Just result }) model
+
+        BootRetryClicked ->
+            ( { model | bootstrap = Bootstrapping { session = Nothing, status = Nothing } }
+            , Cmd.batch (List.map bootRequestCmd bootRequests)
+            )
 
         LogoutCompleted generation ->
             if logoutStillApplies model.loggingOut generation model.logoutGeneration then
@@ -285,10 +300,7 @@ update msg model =
 
                 focusCmd : Cmd Msg
                 focusCmd =
-                    Cmd.batch
-                        [ drawerFocusCmd model.chrome nextChrome
-                        , themeMenuImplicitFocusCmd model.chrome nextChrome
-                        ]
+                    themeMenuImplicitFocusCmd model.chrome nextChrome
             in
             if nextViewConfig == model.viewConfig && nextChrome == model.chrome then
                 ( model, Cmd.none )
@@ -470,29 +482,12 @@ stepChromeUpdate chromeMsg ( chrome, outMsg ) model =
 
 chromeFocusCmd : Chrome.Msg -> Chrome.Model -> Chrome.Model -> Cmd Msg
 chromeFocusCmd chromeMsg previous next =
-    case themeMenuFocusTarget chromeMsg previous next of
+    case Chrome.focusTargetAfter chromeMsg previous next of
         Just id ->
             focusElement id
 
         Nothing ->
-            drawerFocusCmd previous next
-
-
-{-| Escape and choosing a preference remove the focused menu row, so focus
-returns to the compact trigger. An outside click or navigation leaves focus
-where the user put it instead of pulling it back into the top bar.
--}
-themeMenuFocusTarget : Chrome.Msg -> Chrome.Model -> Chrome.Model -> Maybe String
-themeMenuFocusTarget chromeMsg previous next =
-    if
-        Chrome.isThemeMenuOpen previous
-            && not (Chrome.isThemeMenuOpen next)
-            && closesThemeMenuWithFocus chromeMsg
-    then
-        Just ThemeChoice.compactTriggerId
-
-    else
-        Nothing
+            Cmd.none
 
 
 {-| Browser history and a Phone/large-layout switch close chrome without a
@@ -519,59 +514,6 @@ themeMenuImplicitFocusCmd previous next =
 
         Nothing ->
             Cmd.none
-
-
-closesThemeMenuWithFocus : Chrome.Msg -> Bool
-closesThemeMenuWithFocus chromeMsg =
-    case chromeMsg of
-        Chrome.EscapePressed ->
-            True
-
-        Chrome.ThemePreferenceClicked _ ->
-            True
-
-        _ ->
-            False
-
-
-{-| Focus enters a newly opened drawer and returns to its trigger when the
-drawer closes. Browser Back and layout changes bypass Chrome messages, so every
-drawer close uses this same transition rule.
--}
-drawerFocusTarget : Chrome.Model -> Chrome.Model -> Maybe String
-drawerFocusTarget previous next =
-    if Chrome.isDrawerOpen next && not (Chrome.isDrawerOpen previous) then
-        Just "app-drawer-close"
-
-    else if Chrome.isDrawerOpen previous && not (Chrome.isDrawerOpen next) then
-        Just "app-menu-trigger"
-
-    else
-        Nothing
-
-
-drawerFocusCmd : Chrome.Model -> Chrome.Model -> Cmd Msg
-drawerFocusCmd previous next =
-    case drawerFocusTarget previous next of
-        Just "app-menu-trigger" ->
-            focusDrawerTrigger
-
-        Just id ->
-            focusElement id
-
-        Nothing ->
-            Cmd.none
-
-
-{-| Phone layouts replace the drawer trigger with the bottom navigation. If a
-layout change closes the drawer there, focus the current destination instead of
-dropping it on the document body.
--}
-focusDrawerTrigger : Cmd Msg
-focusDrawerTrigger =
-    Browser.Dom.focus "app-menu-trigger"
-        |> Task.onError (\_ -> Browser.Dom.focus "app-bottom-nav-current")
-        |> Task.attempt (\_ -> FocusCompleted)
 
 
 focusElement : String -> Cmd Msg
@@ -612,6 +554,7 @@ beginLogout model =
         | page = Page.clearStore model.page
         , loggingOut = True
         , logoutGeneration = generation
+        , sessionExpired = False
       }
     , Cmd.batch
         [ Api.Auth.logout (\_ -> LogoutCompleted generation)
@@ -659,13 +602,101 @@ normalizeChromeNavigation current target =
             target
 
 
+{-| What the two bootstrap responses decide. Kept separate from `Model` so the
+decision is testable without a `Nav.Key`.
+-}
+type BootOutcome
+    = BootWaiting
+    | BootUnreachable
+    | BootDone Session Bool
+
+
+{-| A session fetch that failed for transport reasons means the server cannot
+be reached at all; showing the login would be misleading. Every other failure
+keeps the old behaviour (an unauthenticated session, which `Access` sends to
+login or setup).
+-}
+bootDecision :
+    Maybe (Result Client.ApiError Auth.LoginSession)
+    -> Maybe (Result Client.ApiError Auth.BootstrapStatus)
+    -> BootOutcome
+bootDecision maybeSessionResult maybeStatusResult =
+    case ( maybeSessionResult, maybeStatusResult ) of
+        ( Just sessionResult, Just statusResult ) ->
+            case sessionResult of
+                Err error ->
+                    if isUnreachable error then
+                        BootUnreachable
+
+                    else
+                        bootDone sessionResult statusResult
+
+                Ok _ ->
+                    bootDone sessionResult statusResult
+
+        _ ->
+            BootWaiting
+
+
+bootDone :
+    Result Client.ApiError Auth.LoginSession
+    -> Result Client.ApiError Auth.BootstrapStatus
+    -> BootOutcome
+bootDone sessionResult statusResult =
+    BootDone
+        (Auth.applyAuthResult sessionResult Auth.initSession)
+        (case statusResult of
+            Ok status ->
+                status.adminExists
+
+            Err _ ->
+                True
+        )
+
+
+isUnreachable : Client.ApiError -> Bool
+isUnreachable error =
+    case error of
+        Client.NetworkError ->
+            True
+
+        Client.Timeout ->
+            True
+
+        _ ->
+            False
+
+
+{-| The requests a cold start sends, and Retry re-sends. A list instead of a
+batch keeps the pair assertable in a pure test.
+-}
+type BootRequest
+    = RequestSession
+    | RequestBootstrapStatus
+
+
+bootRequests : List BootRequest
+bootRequests =
+    [ RequestSession, RequestBootstrapStatus ]
+
+
+bootRequestCmd : BootRequest -> Cmd Msg
+bootRequestCmd request =
+    case request of
+        RequestSession ->
+            Api.Auth.session GotSession
+
+        RequestBootstrapStatus ->
+            Api.Auth.bootstrapStatus GotBootstrapStatus
+
+
 updateBootstrapProgress : (BootstrapProgress -> BootstrapProgress) -> Model -> ( Model, Cmd Msg )
 updateBootstrapProgress apply model =
     case model.bootstrap of
         Bootstrapping progress ->
             resolveBootstrapProgress { model | bootstrap = Bootstrapping (apply progress) }
 
-        Bootstrapped _ ->
+        _ ->
             ( model, Cmd.none )
 
 
@@ -675,7 +706,7 @@ resolveBootstrapProgress model =
         Bootstrapping { session, status } ->
             resolveBootstrapResults model session status
 
-        Bootstrapped _ ->
+        _ ->
             ( model, Cmd.none )
 
 
@@ -685,30 +716,19 @@ resolveBootstrapResults :
     -> Maybe (Result Client.ApiError Auth.BootstrapStatus)
     -> ( Model, Cmd Msg )
 resolveBootstrapResults model maybeSessionResult maybeStatusResult =
-    case ( maybeSessionResult, maybeStatusResult ) of
-        ( Just sessionResult, Just statusResult ) ->
-            let
-                nextSession : Session
-                nextSession =
-                    Auth.applyAuthResult sessionResult Auth.initSession
+    case bootDecision maybeSessionResult maybeStatusResult of
+        BootWaiting ->
+            ( model, Cmd.none )
 
-                adminExists : Bool
-                adminExists =
-                    case statusResult of
-                        Ok status ->
-                            status.adminExists
+        BootUnreachable ->
+            ( { model | bootstrap = UnreachableBoot }, Cmd.none )
 
-                        Err _ ->
-                            True
-            in
+        BootDone nextSession adminExists ->
             changeRouteTo model.route
                 { model
                     | bootstrap =
                         Bootstrapped { session = nextSession, adminExists = adminExists }
                 }
-
-        _ ->
-            ( model, Cmd.none )
 
 
 changeRouteTo : Route -> Model -> ( Model, Cmd Msg )
@@ -747,7 +767,12 @@ loadPage : Bool -> Route -> Model -> ( Model, Cmd Msg )
 loadPage resetScroll route model =
     let
         ( page, pageCmd, outMsg ) =
-            Page.initPreserving { route = route, today = model.today } model.page
+            Page.initPreserving
+                { route = route
+                , today = model.today
+                , sessionExpired = model.sessionExpired
+                }
+                model.page
 
         scrollCmd : Cmd Msg
         scrollCmd =
@@ -837,51 +862,73 @@ adoptToday context model =
 
 pageCtx : Model -> Page.InitCtx
 pageCtx model =
-    { route = model.route, today = model.today }
+    { route = model.route, today = model.today, sessionExpired = model.sessionExpired }
+
+
+{-| The one-shot notice carried to the next Login init. An expired session
+raises it; a user-initiated sign-out clears it; every other page message leaves
+it alone.
+-}
+expiredNotice : Page.OutMsg -> Bool -> Bool
+expiredNotice outMsg current =
+    case outMsg of
+        Page.SessionExpired ->
+            True
+
+        Page.Logout ->
+            False
+
+        _ ->
+            current
 
 
 applyPageOutMsg : Page.OutMsg -> Model -> ( Model, Cmd Msg )
 applyPageOutMsg outMsg model =
+    let
+        nextModel : Model
+        nextModel =
+            { model | sessionExpired = expiredNotice outMsg model.sessionExpired }
+    in
     case outMsg of
         Page.NoOutMsg ->
-            ( model, Cmd.none )
+            ( nextModel, Cmd.none )
 
         Page.Navigate route ->
-            ( model, Nav.pushUrl model.key (Data.Route.routeToPath route) )
+            ( nextModel, Nav.pushUrl nextModel.key (Data.Route.routeToPath route) )
 
         Page.SetThemePreference preference ->
-            setThemePreference preference model
+            setThemePreference preference nextModel
 
         Page.SetLanguage language ->
-            setLanguage language model
+            setLanguage language nextModel
 
         Page.Logout ->
-            beginLogout model
+            beginLogout nextModel
 
         Page.SessionExpired ->
-            ( { model
+            ( { nextModel
                 | bootstrap =
-                    setSession (Auth.clearSession (currentSession model)) model.bootstrap
-                , page = Page.clearStore model.page
+                    setSession (Auth.clearSession (currentSession nextModel)) nextModel.bootstrap
+                , page = Page.clearStore nextModel.page
                 , loggingOut = False
               }
-            , Nav.replaceUrl model.key (Data.Route.routeToPath AuthLogin)
+            , Nav.replaceUrl nextModel.key (Data.Route.routeToPath AuthLogin)
             )
 
         Page.RequestLocalCtx ->
-            ( model, requestLocalCtx () )
+            ( nextModel, requestLocalCtx () )
 
         Page.RequestBarcodeScanStart ->
-            ( model, requestBarcodeScanStart () )
+            ( nextModel, requestBarcodeScanStart () )
 
         Page.RequestBarcodeScanStop ->
-            ( model, requestBarcodeScanStop () )
+            ( nextModel, requestBarcodeScanStop () )
 
         Page.RevokePhotoPreviewUrls urls ->
-            ( model, revokePhotoPreviewUrls urls )
+            ( nextModel, revokePhotoPreviewUrls urls )
 
         Page.CopyText generation requestId text ->
-            ( model
+            ( nextModel
             , copyText { generation = generation, requestId = requestId, text = text }
             )
 
@@ -889,29 +936,31 @@ applyPageOutMsg outMsg model =
             let
                 nextSession : Session
                 nextSession =
-                    Auth.applyAuthResult (Ok loginSession) (currentSession model)
+                    Auth.applyAuthResult (Ok loginSession) (currentSession nextModel)
             in
-            ( { model
-                | bootstrap = setSession nextSession model.bootstrap
-                , page = Page.clearStore model.page
+            ( { nextModel
+                | bootstrap = setSession nextSession nextModel.bootstrap
+                , page = Page.clearStore nextModel.page
                 , loggingOut = False
+                , sessionExpired = False
               }
-            , Nav.replaceUrl model.key (Data.Route.routeToPath Root)
+            , Nav.replaceUrl nextModel.key (Data.Route.routeToPath Root)
             )
 
         Page.SetupSucceeded loginSession ->
             let
                 nextSession : Session
                 nextSession =
-                    Auth.applyAuthResult (Ok loginSession) (currentSession model)
+                    Auth.applyAuthResult (Ok loginSession) (currentSession nextModel)
             in
-            ( { model
+            ( { nextModel
                 | bootstrap =
                     Bootstrapped { session = nextSession, adminExists = True }
-                , page = Page.clearStore model.page
+                , page = Page.clearStore nextModel.page
                 , loggingOut = False
+                , sessionExpired = False
               }
-            , Nav.replaceUrl model.key (Data.Route.routeToPath AdminDashboard)
+            , Nav.replaceUrl nextModel.key (Data.Route.routeToPath AdminDashboard)
             )
 
 
@@ -957,9 +1006,9 @@ view model =
             []
             [ Html.text
                 ("html, body { background: "
-                    ++ UiCommon.toCssColor env.theme.pageBg
+                    ++ UiCommon.toCssColor env.theme.paper
                     ++ "; } :root { background: "
-                    ++ UiCommon.toCssColor env.theme.pageBg
+                    ++ UiCommon.toCssColor env.theme.paper
                     ++ "; "
                     ++ Css.themeCssVariables env.theme
                     ++ "; }"
@@ -1032,9 +1081,9 @@ uiLayout theme extraAttrs content =
     Element.column
         [ Element.width Element.fill
         , Element.height Element.fill
-        , Background.color theme.pageBg
-        , Font.family [ Font.typeface "Inter", Font.sansSerif ]
-        , Font.color theme.textPrimary
+        , Background.color theme.paper
+        , Typography.fontFamily
+        , Font.color theme.text
         , Font.size 16
         , uiClass "ui-theme-root"
         ]
@@ -1055,17 +1104,40 @@ modalLayoutAttrs modal =
 
 pageView : Env -> Model -> Element Msg
 pageView env model =
-    if not (isBootstrapped model.bootstrap) then
-        Page.bootShell env
+    case model.bootstrap of
+        UnreachableBoot ->
+            bootPanel env
 
-    else
-        Element.map GotPageMsg (Page.view env model.route model.page)
+        _ ->
+            if not (isBootstrapped model.bootstrap) then
+                Page.bootShell env
+
+            else
+                Element.map GotPageMsg (Page.view env model.route model.page)
+
+
+{-| The boot network-failure body: a full-page Ringo state instead of the login
+the old fallback would have shown. Chrome stays suppressed because the model is
+not bootstrapped.
+-}
+bootPanel : Env -> Element Msg
+bootPanel env =
+    Feedback.statePanel env.theme
+        env.language
+        { pose = Ringo.Unreachable
+        , title = TidRingoTitleUnreachable
+        , body = TidRingoBodyUnreachable
+        , action = Just { label = TidUiRetry, onPress = BootRetryClicked }
+        }
 
 
 currentSession : Model -> Session
 currentSession model =
     case model.bootstrap of
         Bootstrapping _ ->
+            Auth.Loading
+
+        UnreachableBoot ->
             Auth.Loading
 
         Bootstrapped bootstrap ->
@@ -1078,6 +1150,9 @@ currentAdminExists model =
         Bootstrapping _ ->
             True
 
+        UnreachableBoot ->
+            True
+
         Bootstrapped bootstrap ->
             bootstrap.adminExists
 
@@ -1088,6 +1163,9 @@ setSession session bootstrap =
         Bootstrapping _ ->
             Bootstrapped { session = session, adminExists = True }
 
+        UnreachableBoot ->
+            Bootstrapped { session = session, adminExists = True }
+
         Bootstrapped model ->
             Bootstrapped { model | session = session }
 
@@ -1096,6 +1174,9 @@ isBootstrapped : BootstrapState -> Bool
 isBootstrapped bootstrap =
     case bootstrap of
         Bootstrapping _ ->
+            False
+
+        UnreachableBoot ->
             False
 
         Bootstrapped _ ->
@@ -1116,6 +1197,7 @@ subscriptions model =
         , Browser.Events.onResize WindowResized
         , Browser.Events.onKeyDown (Decode.map KeyPressed (Decode.field "key" Decode.string))
         , themeMenuClickAway model.chrome
+        , profileMenuClickAway model.chrome
         , Sub.map GotVersionMsg Version.subscriptions
         , Sub.map GotPageMsg (Page.paneSubscriptions model.page)
         ]
@@ -1133,6 +1215,19 @@ themeMenuClickAway chrome =
     if Chrome.isThemeMenuOpen chrome then
         Browser.Events.onClick
             (ThemeChoice.clickAwayDecoder (GotChromeMsg Chrome.ThemeMenuClosed))
+
+    else
+        Sub.none
+
+
+{-| The profile menu follows the same non-modal click-away contract as the
+theme menu, with its own inside-the-popover decoder.
+-}
+profileMenuClickAway : Chrome.Model -> Sub Msg
+profileMenuClickAway chrome =
+    if Chrome.isProfileMenuOpen chrome then
+        Browser.Events.onClick
+            (View.Chrome.profileClickAwayDecoder (GotChromeMsg Chrome.ProfileMenuClosed))
 
     else
         Sub.none

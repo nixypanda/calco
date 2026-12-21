@@ -7,6 +7,7 @@ import Expect
 import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
 import Page.Goals.Settings as S
+import Support.ErrorState as ErrorState
 import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
@@ -121,6 +122,31 @@ tests =
                                     , finalOut = S.SessionExpired
                                     }
                         )
+        , test "a failed load shows the unreachable Ringo" <|
+            \_ ->
+                failedModel Client.NetworkError
+                    |> S.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "unreachable"
+                        , title = "Can't reach your server"
+                        , retry = S.RetryClicked
+                        }
+        , test "a missing goal shows the not-found Ringo" <|
+            \_ ->
+                failedModel (Client.BadStatus 404 "not_found" "No goal for that day")
+                    |> S.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "not-found"
+                        , title = "Page not found"
+                        , retry = S.RetryClicked
+                        }
+        , test "Retry after a failed load requests the goal again" <|
+            \_ ->
+                let
+                    ( _, _, outMsg ) =
+                        S.update S.RetryClicked (failedModel Client.NetworkError)
+                in
+                outMsg |> Expect.equal S.RequestGoal
         ]
 
 
@@ -148,6 +174,16 @@ finish =
 loaded : Journey
 loaded =
     Story.start ( S.init |> Tuple.first, S.NoOp ) |> step (S.GoalLoaded (Ok defaultSnapshot))
+
+
+failedModel : Client.ApiError -> S.Model
+failedModel error =
+    S.init
+        |> Tuple.first
+        |> (\model ->
+                S.update (S.GoalLoaded (Err error)) model
+                    |> (\( next, _, _ ) -> next)
+           )
 
 
 preciseLoaded : Journey

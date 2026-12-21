@@ -46,11 +46,11 @@ function applyDocumentLanguage(language) {
 }
 
 // "system" follows the OS; explicit light/dark values keep overriding it. The
-// colors mirror Ui.Theme's page backgrounds so the browser-owned page chrome
+// colors mirror Ui.Theme's paper backgrounds so the browser-owned page chrome
 // and theme-color meta do not flash a different shade before Elm renders.
 const browserThemeColors = {
-    light: "#f4f6f8",
-    dark: "#12141a",
+    light: "#f4f2ed",
+    dark: "#121614",
 };
 const darkModeQuery =
     typeof window.matchMedia === "function"

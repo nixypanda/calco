@@ -533,7 +533,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         snapSoft("diary-scrolled", markers: ["diary.list"])
         app.swipeDown()
 
-        // Diary Add Food context, then the log sheet and its food preview.
+        // Diary Add food context, then the log sheet and its food preview.
         softTap("diary.addFood.breakfast")
         snapSoft("diary-addfood", markers: ["search.loggingContext", "search.recents"])
         if let search = app.searchFields.allElementsBoundByIndex.first(where: { $0.isHittable }) {

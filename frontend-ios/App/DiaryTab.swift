@@ -568,8 +568,7 @@ public extension DiaryTab {
 
         /// Landscape: Diary column beside a context column. Only the
         /// trailing stack is path-bound, so rotation into portrait restores
-        /// the identical pushed context. TwoPane keeps opaque grouped
-        /// colours that a sidebar split would grey out.
+        /// the identical pushed context. TwoPane keeps both panes on paper.
         private var split: some View {
             // The day uses the whole screen until a context (Add Food, an
             // editor, Nutrition) is opened.
@@ -601,7 +600,7 @@ public extension DiaryTab {
                     store: searchStore,
                     onStopBarcode: { store.send(.stopAddFoodBarcode(workID: $0)) },
                 )
-                .adaptiveContentWidth(contentWidth, background: Color(uiColor: .systemBackground))
+                .adaptiveContentWidth(contentWidth, background: FamilyPalette.paper)
             case let .logEditor(editorStore):
                 FoodLogEntry.Content(
                     store: editorStore,

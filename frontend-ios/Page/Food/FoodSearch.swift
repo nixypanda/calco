@@ -865,7 +865,7 @@ public extension FoodSearch {
                                     Int64(suggestion.count),
                                 ),
                             )
-                            .font(.caption)
+                            .numeral(.caption)
                             .lineLimit(1)
                         }
                         .buttonStyle(.bordered)
@@ -947,6 +947,7 @@ public extension FoodSearch {
                 message: nil,
                 systemImage: systemImage,
                 action: nil,
+                mascot: .empty,
             ))
             .frame(maxWidth: .infinity, alignment: .center)
             .padding()
@@ -1147,7 +1148,7 @@ public extension FoodSearch {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Text(item.quantity.described)
-                        .font(.subheadline)
+                        .numeral(.subheadline)
                         .foregroundStyle(.secondary)
                     Text(
                         String(
@@ -1399,20 +1400,29 @@ public extension FoodSearch {
                 message: nil,
                 systemImage: "magnifyingglass",
                 action: nil,
+                mascot: .empty,
             ))
             .frame(maxWidth: .infinity, alignment: .center)
             .padding()
             .accessibilityIdentifier("search.empty")
         }
 
+        /// Only a non-unauthorized search failure reaches this view: an
+        /// unauthorized search delegates to session expiry first. The
+        /// `FoodSearchServiceError` that survives keeps no status code (the
+        /// adapter folds it into the message), so `serverError` is the honest
+        /// pose; message text is never inspected.
         private func errorView(message: String) -> some View {
-            ContentState(kind: .failed(
+            let mascot = RingoPose.serverError
+            return ContentState(kind: .failed(
                 message: message,
                 retry: UiAction(
                     String(localized: "search.retry"),
                     identifier: "search.retry",
                     prominence: .prominent,
                 ) { store.send(.searchSubmitted) },
+                mascot: mascot,
+                title: mascot.ringoErrorTitle,
             ))
             .frame(maxWidth: .infinity, alignment: .center)
             .padding()

@@ -173,7 +173,7 @@ public extension LibraryTab {
                     ))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityIdentifier("library.detail.empty")
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(FamilyPalette.paper)
                 } destination: { pathStore in
                     foodDestination(pathStore, isPane: true)
                 }

@@ -23,6 +23,7 @@ import Component.FoodEditor as Editor
 import Data.FoodLog exposing (FoodLog)
 import Data.LocalCtx exposing (LocalCtx)
 import Data.MealSlot exposing (MealSlot)
+import Data.Route as Route
 import Element exposing (Element)
 import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
@@ -316,11 +317,16 @@ failure error model =
 
 view : Env -> Model -> Element Msg
 view env model =
-    viewForAi env True model
+    viewForAiWithHeader env True (Just (I18n.t env.language TidTitleManualFoodLog)) model
 
 
 viewForAi : Env -> Bool -> Model -> Element Msg
 viewForAi env showOptional model =
+    viewForAiWithHeader env showOptional Nothing model
+
+
+viewForAiWithHeader : Env -> Bool -> Maybe String -> Model -> Element Msg
+viewForAiWithHeader env showOptional header model =
     let
         visibility : Editor.NutrientVisibility
         visibility =
@@ -331,46 +337,60 @@ viewForAi env showOptional model =
                 Editor.CoreNutrientsOnly
     in
     UiPage.pageContainer
-        [ case model.submit of
-            SubmitFailed message ->
-                Feedback.errorBanner env.theme message
+        ((case header of
+            Just title ->
+                [ UiPage.titledHeaderLink env
+                    { backHref = Route.routeToPath (Route.FoodSearch Nothing Nothing)
+                    , backTitle = I18n.t env.language TidNavBack
+                    , title = title
+                    , actions = []
+                    }
+                ]
 
-            LogFailedAfterFoodSaved saved ->
-                Feedback.errorBanner env.theme saved.message
+            Nothing ->
+                []
+         )
+            ++ [ case model.submit of
+                    SubmitFailed message ->
+                        Feedback.errorBanner env.theme message
 
-            SubmitIdle ->
-                Element.none
+                    LogFailedAfterFoodSaved saved ->
+                        Feedback.errorBanner env.theme saved.message
 
-            AwaitingLocalCtx ->
-                Element.none
+                    SubmitIdle ->
+                        Element.none
 
-            LoggingAdHoc ->
-                Element.none
+                    AwaitingLocalCtx ->
+                        Element.none
 
-            SavingCustomFood ->
-                Element.none
+                    LoggingAdHoc ->
+                        Element.none
 
-            LoggingSavedFood _ ->
-                Element.none
-        , Element.map FormMsg
-            (Editor.viewForLog env visibility model.nutrients model.units model.form)
-        , Button.textButton env.device
-            env.theme
-            { tone = Button.Primary
-            , width = Button.FullWidth
-            , label =
-                case model.submit of
-                    LogFailedAfterFoodSaved _ ->
-                        I18n.t env.language TidFoodLogRetryLogging
+                    SavingCustomFood ->
+                        Element.none
 
-                    _ ->
-                        I18n.t env.language TidTitleLogFood
-            , onPress = SubmitClicked
-            , submitState = Just (Button.submittingOrIdle (isSubmitting model.submit))
-            , submittingLabel = Just (I18n.t env.language TidFoodShowLogging)
-            , trailing = Nothing
-            }
-        ]
+                    LoggingSavedFood _ ->
+                        Element.none
+               , Element.map FormMsg
+                    (Editor.viewForLog env visibility model.nutrients model.units model.form)
+               , Button.textButton env.device
+                    env.theme
+                    { tone = Button.Primary
+                    , width = Button.FullWidth
+                    , label =
+                        case model.submit of
+                            LogFailedAfterFoodSaved _ ->
+                                I18n.t env.language TidFoodLogRetryLogging
+
+                            _ ->
+                                I18n.t env.language TidTitleLogFood
+                    , onPress = SubmitClicked
+                    , submitState = Just (Button.submittingOrIdle (isSubmitting model.submit))
+                    , submittingLabel = Just (I18n.t env.language TidFoodShowLogging)
+                    , trailing = Nothing
+                    }
+               ]
+        )
 
 
 isSubmitting : SubmitState -> Bool

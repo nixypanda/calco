@@ -5,6 +5,7 @@ import Data.ApiKey exposing (ApiKey, ApiKeyScope(..))
 import Data.Route exposing (Route(..))
 import Expect
 import Page.Settings.ApiKeys as ApiKeys
+import Support.ErrorState as ErrorState
 import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
@@ -77,6 +78,29 @@ tests =
                                     , finalOut = ApiKeys.NoOp
                                     }
                         )
+        , test "a failed load shows the unreachable Ringo" <|
+            \_ ->
+                failedModel Client.NetworkError
+                    |> ApiKeys.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "unreachable"
+                        , title = "Can't reach your server"
+                        , retry = ApiKeys.RetryClicked
+                        }
+        , test "a missing key list shows the not-found Ringo" <|
+            \_ ->
+                failedModel (Client.BadStatus 404 "not_found" "No such key list")
+                    |> ApiKeys.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "not-found"
+                        , title = "Page not found"
+                        , retry = ApiKeys.RetryClicked
+                        }
+        , test "an empty key list keeps its copy and shows one empty Ringo" <|
+            \_ ->
+                ApiKeys.Loaded { keys = [], dialog = ApiKeys.NoDialog, nextRequestId = 1 }
+                    |> ApiKeys.view ErrorState.viewEnv
+                    |> ErrorState.expectEmptyRing
         ]
 
 
@@ -113,6 +137,16 @@ loaded : Journey
 loaded =
     Story.start ( ApiKeys.init |> Tuple.first, ApiKeys.init |> Tuple.second )
         |> step (ApiKeys.ApiKeysLoaded (Ok [ firstKey, secondKey ]))
+
+
+failedModel : Client.ApiError -> ApiKeys.Model
+failedModel error =
+    ApiKeys.init
+        |> Tuple.first
+        |> (\model ->
+                ApiKeys.update (ApiKeys.ApiKeysLoaded (Err error)) model
+                    |> (\( next, _, _ ) -> next)
+           )
 
 
 keyNames : ApiKeys.Model -> List String

@@ -7,6 +7,7 @@ import Data.ItemRef as ItemRef
 import Data.Route exposing (Route(..))
 import Expect
 import Page.Meal.Edit as MealEdit
+import Support.ErrorState as ErrorState
 import Support.Story as Story
 import Test exposing (Test, describe, test)
 
@@ -68,6 +69,24 @@ tests =
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal (MealEdit.RequestMeal "meal-1")
                         )
+        , test "a failed load shows the unreachable Ringo" <|
+            \_ ->
+                failedModel Client.NetworkError
+                    |> MealEdit.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "unreachable"
+                        , title = "Can't reach your server"
+                        , retry = MealEdit.RetryClicked
+                        }
+        , test "a missing meal shows the not-found Ringo" <|
+            \_ ->
+                failedModel (Client.BadStatus 404 "not_found" "No such meal")
+                    |> MealEdit.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "not-found"
+                        , title = "Page not found"
+                        , retry = MealEdit.RetryClicked
+                        }
         ]
 
 
@@ -143,6 +162,16 @@ editedMeal =
         |> step (MealEdit.MealLoaded "meal-1" (Ok meal))
         |> step (MealEdit.FormMsg (Common.NameChanged "Lunch bowl"))
         |> step (MealEdit.FormMsg (Common.ComponentQuantityChanged 1 "3"))
+
+
+failedModel : Client.ApiError -> MealEdit.Model
+failedModel error =
+    MealEdit.init "meal-1"
+        |> Tuple.first
+        |> (\model ->
+                MealEdit.update (MealEdit.MealLoaded "meal-1" (Err error)) model
+                    |> (\( next, _, _ ) -> next)
+           )
 
 
 lunchBowlRequest : Api.Meals.CreateMealRequest

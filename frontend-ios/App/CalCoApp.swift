@@ -83,12 +83,14 @@ struct CalCoApp: App {
                 Color.clear
             } else if let message = CalCoRuntimeConfiguration.startupConfigurationError {
                 VStack(spacing: 12) {
+                    RingoView(pose: .unreachable, size: 120)
                     Text(String(localized: "app.config.error.title"))
                         .font(.headline)
                     Text(message)
                         .multilineTextAlignment(.center)
                 }
                 .padding()
+                .accessibilityIdentifier("app.configuration.error")
             } else {
                 AppRoot.Content(sessionAuthority: sessionAuthority)
             }
@@ -135,7 +137,17 @@ enum CalCoRuntimeConfiguration {
     }
 
     static var startupConfigurationError: String? {
-        guard let override = environmentServerOverride else { return nil }
+        startupConfigurationError(environmentOverride: environmentServerOverride)
+    }
+
+    /// Pure form of the startup check: a malformed `CALCO_API_BASE_URL`
+    /// override is a configuration error; no override (or a blank one) is not.
+    static func startupConfigurationError(environmentOverride: String?) -> String? {
+        guard let override = environmentOverride,
+              !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return nil
+        }
         return validatedBaseURL(override) == nil
             ? "The CALCO_API_BASE_URL override is not a valid server URL."
             : nil

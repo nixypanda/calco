@@ -3,6 +3,7 @@ module View.Nutrients exposing
     , NutritionState(..)
     , defaultNutritionInput
     , macroDot
+    , macroDotSmall
     , mapNutritionInput
     , nutrientLabel
     , nutritionCard
@@ -16,6 +17,7 @@ import Element exposing (Element)
 import Element.Background as Background
 import Element.Border as Border
 import Element.Font as Font
+import Html.Attributes
 import I18n
 import Lib.Number as Number
 import Translations.Ids exposing (TranslationId(..))
@@ -153,12 +155,44 @@ macroDot env nutrients =
         { color =
             dominant
                 |> Maybe.map (macroColor env.theme)
-                |> Maybe.withDefault env.theme.calorieAccent
+                |> Maybe.withDefault env.theme.accent
         , label =
             dominant
                 |> Maybe.map (macroLabel env.language)
                 |> Maybe.withDefault (I18n.t env.language TidNutrientNutrition)
         }
+
+
+{-| The compact 8px dot used inside meal and log rows. It keeps the same
+accessible label as `macroDot`.
+-}
+macroDotSmall : Env -> List NutrientAmount -> Element msg
+macroDotSmall env nutrients =
+    let
+        dominant : Maybe Nutrition.Macro
+        dominant =
+            Nutrition.dominantMacro nutrients
+
+        label : String
+        label =
+            dominant
+                |> Maybe.map (macroLabel env.language)
+                |> Maybe.withDefault (I18n.t env.language TidNutrientNutrition)
+    in
+    Element.el
+        [ Element.width (Element.px 8)
+        , Element.height (Element.px 8)
+        , Background.color
+            (dominant
+                |> Maybe.map (macroColor env.theme)
+                |> Maybe.withDefault env.theme.muted
+            )
+        , Border.rounded DesignTokens.radiusPill
+        , Element.htmlAttribute (Html.Attributes.attribute "role" "img")
+        , Element.htmlAttribute (Html.Attributes.attribute "title" label)
+        , Element.htmlAttribute (Html.Attributes.attribute "aria-label" label)
+        ]
+        Element.none
 
 
 macroLabel : Language -> Nutrition.Macro -> String
@@ -468,9 +502,9 @@ macroBarRow theme height portions =
         , Border.rounded DesignTokens.radiusPill
         , Element.clip
         ]
-        [ barSegment theme.proteinAccent portions.proteinPct
-        , barSegment theme.carbsAccent portions.carbsPct
-        , barSegment theme.fatAccent portions.fatPct
+        [ barSegment theme.protein portions.proteinPct
+        , barSegment theme.carbs portions.carbsPct
+        , barSegment theme.fat portions.fatPct
         ]
 
 
@@ -504,7 +538,7 @@ responsiveMacroLegend env portions =
 macroLegendItems : Env -> MacroPortions -> List (Element msg)
 macroLegendItems env portions =
     [ Element.row [ Element.spacing DesignTokens.space4 ]
-        [ legendDot env.theme.proteinAccent
+        [ legendDot env.theme.protein
         , Element.el [ Typography.body ]
             (Element.text
                 (I18n.t env.language
@@ -513,7 +547,7 @@ macroLegendItems env portions =
             )
         ]
     , Element.row [ Element.spacing DesignTokens.space4 ]
-        [ legendDot env.theme.carbsAccent
+        [ legendDot env.theme.carbs
         , Element.el [ Typography.body ]
             (Element.text
                 (I18n.t env.language
@@ -522,7 +556,7 @@ macroLegendItems env portions =
             )
         ]
     , Element.row [ Element.spacing DesignTokens.space4 ]
-        [ legendDot env.theme.fatAccent
+        [ legendDot env.theme.fat
         , Element.el [ Typography.body ]
             (Element.text
                 (I18n.t env.language (TidNutrientLegendFat (Number.toFixedTrimmed 2 portions.fat)))
@@ -638,13 +672,13 @@ macroColor : Theme -> Nutrition.Macro -> Element.Color
 macroColor theme m =
     case m of
         Nutrition.Protein ->
-            theme.proteinAccent
+            theme.protein
 
         Nutrition.Carbs ->
-            theme.carbsAccent
+            theme.carbs
 
         Nutrition.Fat ->
-            theme.fatAccent
+            theme.fat
 
 
 formatAmount : String -> String

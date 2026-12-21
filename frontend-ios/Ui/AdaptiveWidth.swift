@@ -43,7 +43,7 @@ extension View {
     /// For `List`, `Form` and `ScrollView` screens.
     func adaptiveContentWidth(
         _ maxWidth: CGFloat,
-        background: Color = Color(uiColor: .systemGroupedBackground),
+        background: Color = FamilyPalette.paper,
     ) -> some View {
         modifier(AdaptiveContentWidth(maxWidth: maxWidth, background: background))
     }
@@ -51,7 +51,7 @@ extension View {
     /// For fixed, non-scrolling content such as a status message.
     func centeredContentWidth(
         _ maxWidth: CGFloat,
-        background: Color = Color(uiColor: .systemBackground),
+        background: Color = FamilyPalette.paper,
     ) -> some View {
         frame(maxWidth: maxWidth)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

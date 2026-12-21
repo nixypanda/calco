@@ -5,6 +5,17 @@ enum AuthSessionStatus: Equatable, Sendable {
     case unavailable(SessionUnavailableReason)
 }
 
+extension AuthSessionStatus {
+    /// Ringo's face for the session screen: loading while restoring, and the
+    /// signed-out pose whenever no usable session is available.
+    var ringoPose: RingoPose {
+        switch self {
+        case .restoring: .loading
+        case .unavailable: .signedOut
+        }
+    }
+}
+
 struct SessionStatus: View {
     let status: AuthSessionStatus
     var onRetry: (() -> Void)?
@@ -14,6 +25,7 @@ struct SessionStatus: View {
             switch status {
             case .restoring:
                 VStack(spacing: 16) {
+                    RingoView(pose: status.ringoPose, size: 120)
                     ProgressView()
                     Text(
                         String(localized: "auth.session.restoring",
@@ -25,6 +37,8 @@ struct SessionStatus: View {
 
             case let .unavailable(reason):
                 VStack(spacing: 16) {
+                    RingoView(pose: status.ringoPose, size: 120)
+
                     Text(
                         String(localized: "auth.session.unavailable.title",
                                comment: "Title shown when there is no usable session"),

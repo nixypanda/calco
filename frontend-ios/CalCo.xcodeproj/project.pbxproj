@@ -92,6 +92,13 @@
 			);
 			target = 1A0000000000000000000104 /* CalCoWidget */;
 		};
+		1A0000000000000000000120 /* Exceptions for "Ui" folder in "CalCoWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Ringo.swift,
+			);
+			target = 1A0000000000000000000104 /* CalCoWidget */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -137,6 +144,9 @@
 		};
 		1A00000000000000000000F1 /* Ui */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				1A0000000000000000000120 /* Exceptions for "Ui" folder in "CalCoWidget" target */,
+			);
 			path = Ui;
 			sourceTree = "<group>";
 		};

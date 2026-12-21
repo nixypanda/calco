@@ -9,6 +9,7 @@ module Ui.Surface exposing
     , heroCard
     , listRow
     , panel
+    , plate
     , section
     , sectionHeader
     , staticRow
@@ -27,26 +28,22 @@ import Translations.Util exposing (Language)
 import Ui.Common exposing (minWidthZero, testId, toCssColor, uiClass)
 import Ui.DesignTokens
     exposing
-        ( radiusCard
+        ( plateRadiusLarge
+        , plateRadiusSmall
+        , radiusCard
         , radiusHairline
         , space12
         , space16
         , space2
-        , space20
         , space4
         , space8
         )
-import Ui.Theme exposing (Mode(..), Theme)
+import Ui.Theme exposing (Mode(..), Theme, plateStroke, withAlpha)
 import Ui.Typography
     exposing
         ( caption
         , subsectionTitle
         )
-
-
-cardShadow : Theme -> Element.Attribute msg
-cardShadow _ =
-    uiClass "ui-card-shadow"
 
 
 surfaceShell : Theme -> List (Element msg) -> Element msg
@@ -58,9 +55,8 @@ surfaceShellWith : List (Element.Attribute msg) -> Theme -> List (Element msg) -
 surfaceShellWith extraAttrs theme children =
     Element.column
         ([ Element.width Element.fill
-         , Background.color theme.cardSurfaceBg
+         , Background.color theme.card
          , Border.rounded radiusCard
-         , cardShadow theme
          , uiClass "ui-surface"
          , testId "surface"
          ]
@@ -73,7 +69,7 @@ card : Theme -> List (Element msg) -> Element msg
 card theme children =
     surfaceShell theme
         [ Element.column
-            [ Element.width Element.fill, Element.padding space20, Element.spacing space12 ]
+            [ Element.width Element.fill, Element.padding space16, Element.spacing space12 ]
             children
         ]
 
@@ -92,7 +88,7 @@ cardFill theme children =
                 [ Element.centerX
                 , Element.centerY
                 , Element.width (Element.fill |> Element.maximum 420)
-                , Element.padding space20
+                , Element.padding space16
                 , Element.spacing space12
                 ]
                 children
@@ -158,8 +154,9 @@ heroCard theme config =
         [ headerElement
         , Element.column
             [ Element.width Element.fill
-            , Element.paddingEach { top = 0, right = space20, bottom = space20, left = space20 }
+            , Element.paddingEach { top = 0, right = space16, bottom = space16, left = space16 }
             , Element.spacing space12
+            , uiClass "ui-hero-card-body"
             ]
             config.body
         ]
@@ -172,24 +169,25 @@ here rather than in page modules.
 headerFade : Theme -> Element msg
 headerFade theme =
     let
+        stop : Float -> Int -> String
+        stop alpha position =
+            toCssColor (withAlpha alpha theme.card)
+                ++ " "
+                ++ String.fromInt position
+                ++ "%"
+
         gradient : String
         gradient =
-            case theme.mode of
-                Light ->
-                    "linear-gradient(to bottom, "
-                        ++ "rgba(255,255,255,0) 0%, "
-                        ++ "rgba(255,255,255,0) 25%, "
-                        ++ "rgba(255,255,255,0.48) 85%, "
-                        ++ toCssColor theme.cardSurfaceBg
-                        ++ " 100%)"
+            "linear-gradient(to bottom, "
+                ++ String.join ", "
+                    (case theme.mode of
+                        Light ->
+                            [ stop 0 0, stop 0 25, stop 0.48 85, stop 1 100 ]
 
-                Dark ->
-                    "linear-gradient(to bottom, "
-                        ++ "rgba(0,0,0,0.25) 0%, "
-                        ++ "rgba(0,0,0,0.55) 45%, "
-                        ++ "rgba(0,0,0,0.85) 75%, "
-                        ++ toCssColor theme.cardSurfaceBg
-                        ++ " 100%)"
+                        Dark ->
+                            [ stop 0.25 0, stop 0.55 45, stop 0.85 75, stop 1 100 ]
+                    )
+                ++ ")"
     in
     Element.el
         [ Element.width Element.fill
@@ -199,9 +197,40 @@ headerFade theme =
         Element.none
 
 
+{-| Ringo's stage, and any square media well: a `plate` fill, centred content,
+and a radius that steps from 20 to 28 at 120px wide.
+-}
+plate : Int -> Element msg -> Element msg
+plate size content =
+    Element.el
+        [ Element.width (Element.px size)
+        , Element.height (Element.px size)
+        , Border.rounded
+            (if size >= 120 then
+                plateRadiusLarge
+
+             else
+                plateRadiusSmall
+            )
+        , Element.htmlAttribute (Html.Attributes.style "background-color" "var(--ui-plate)")
+        , Element.htmlAttribute
+            (Html.Attributes.style "box-shadow"
+                ("inset 0 0 0 0.5px " ++ toCssColor plateStroke)
+            )
+        , uiClass
+            (if size >= 120 then
+                "ui-plate ui-plate-large"
+
+             else
+                "ui-plate ui-plate-small"
+            )
+        , testId "plate"
+        ]
+        (Element.el [ Element.centerX, Element.centerY ] content)
+
+
 {-| One sub-block inside a `panel`: an optional plain-text title followed by
-content. The title is intentionally unbanded so the panel's own header stays the
-only tinted surface.
+content. The title is unbanded; the panel is one flat surface.
 -}
 type alias PanelSection msg =
     { title : Maybe (Element msg), body : List (Element msg) }
@@ -210,7 +239,7 @@ type alias PanelSection msg =
 {-| A titled region that gathers several sub-blocks under one surface.
 
 Use this instead of stacking several `section` cards or leaving several `card`
-blocks untitled: the panel gives the group one header band, and its sections are
+blocks untitled: the panel gives the group one plain header, and its sections are
 separated by hairlines so the reader sees one object with parts.
 
 -}
@@ -243,61 +272,30 @@ panel theme config =
                     )
                 |> List.concat
 
+        headerSlot : List (Element msg)
+        headerSlot =
+            config.header
+                |> Maybe.map List.singleton
+                |> Maybe.withDefault []
+
         bodySlot : List (Element msg)
         bodySlot =
-            sectionChildren
+            headerSlot
+                ++ sectionChildren
                 ++ (config.footer
                         |> Maybe.map (\footerEl -> [ hairline theme, footerEl ])
                         |> Maybe.withDefault []
                    )
-
-        bodyRegion : List (Element msg)
-        bodyRegion =
-            if List.isEmpty bodySlot then
-                []
-
-            else
-                [ Element.column
-                    [ Element.width Element.fill, Element.padding space20, Element.spacing space12 ]
-                    bodySlot
-                ]
-
-        headerRounding : { bottomLeft : Int, bottomRight : Int, topLeft : Int, topRight : Int }
-        headerRounding =
-            if List.isEmpty bodyRegion then
-                { topLeft = radiusCard
-                , topRight = radiusCard
-                , bottomLeft = radiusCard
-                , bottomRight = radiusCard
-                }
-
-            else
-                { topLeft = radiusCard, topRight = radiusCard, bottomLeft = 0, bottomRight = 0 }
-
-        headerBand : List (Element msg)
-        headerBand =
-            case config.header of
-                Just el ->
-                    Element.column
-                        [ Element.width Element.fill
-                        , Background.color theme.cardHeaderBg
-                        , Border.roundEach headerRounding
-                        , Element.padding space20
-                        , Element.spacing space12
-                        , testId "surface-header"
-                        ]
-                        [ el ]
-                        :: (if List.isEmpty bodyRegion then
-                                []
-
-                            else
-                                [ hairline theme ]
-                           )
-
-                Nothing ->
-                    []
     in
-    surfaceShell theme (headerBand ++ bodyRegion)
+    if List.isEmpty bodySlot then
+        surfaceShell theme []
+
+    else
+        surfaceShell theme
+            [ Element.column
+                [ Element.width Element.fill, Element.padding space16, Element.spacing space12 ]
+                bodySlot
+            ]
 
 
 {-| A single titled block on its own surface. Equivalent to a `panel` with one
@@ -474,7 +472,7 @@ detailRow theme language label value =
         , minWidthZero
         , testId "detail-row"
         ]
-        [ Element.el [ Font.color theme.textMedium, caption ]
+        [ Element.el [ Font.color theme.text2, caption ]
             (Element.text (I18n.t language (TidUiDetailRowLabelSuffix label)))
         , Element.el [ Element.width Element.fill, minWidthZero ] value
         ]

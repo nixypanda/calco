@@ -259,4 +259,91 @@ final class UsersLoginTests: XCTestCase {
         }
         await store.finish()
     }
+
+    func testPresentationKeepsIdleUnlessTheSessionExpired() {
+        let plain = UsersLogin.State()
+        XCTAssertNil(plain.sessionUnavailableReason)
+        XCTAssertEqual(plain.presentation.ringoPose, .idle)
+        XCTAssertNil(plain.presentation.notice)
+
+        for reason in [SessionUnavailableReason.signedOut, .notFound] {
+            let state = UsersLogin.State(sessionUnavailableReason: reason)
+            XCTAssertEqual(state.sessionUnavailableReason, reason)
+            XCTAssertEqual(state.presentation.ringoPose, .idle)
+            XCTAssertNil(state.presentation.notice)
+        }
+    }
+
+    func testPresentationShowsExpiredNoticeUnlessAnErrorWins() {
+        XCTAssertEqual(UsersLoginPresentation.ringoSize, 96)
+
+        let expired = UsersLogin.State(sessionUnavailableReason: .expired)
+        XCTAssertEqual(expired.presentation.ringoPose, .signedOut)
+        XCTAssertEqual(expired.presentation.notice, .expiredSession)
+
+        let failedAfterExpiry = UsersLogin.State(
+            phase: .failed(.authentication(.invalidCredentials)),
+            sessionUnavailableReason: .expired,
+        )
+        XCTAssertEqual(failedAfterExpiry.presentation.ringoPose, .signedOut)
+        XCTAssertNil(
+            failedAfterExpiry.presentation.notice,
+            "The sign-in error Notice wins over the expired-session Notice",
+        )
+
+        let failedWithoutReason = UsersLogin.State(
+            phase: .failed(.authentication(.invalidCredentials)),
+        )
+        XCTAssertEqual(failedWithoutReason.presentation.ringoPose, .idle)
+        XCTAssertNil(failedWithoutReason.presentation.notice)
+    }
+
+    func testEditingFieldsDoesNotFabricateOrClearSessionReason() async {
+        let store = TestStore(initialState: UsersLogin.State(sessionUnavailableReason: .expired)) {
+            UsersLogin()
+        }
+
+        await store.send(.serverChanged("https://example.com")) {
+            $0.server = "https://example.com"
+        }
+        XCTAssertEqual(store.state.sessionUnavailableReason, .expired)
+        await store.send(.usernameChanged("user")) { $0.username = "user" }
+        await store.send(.passwordChanged("secret")) { $0.password = "secret" }
+        XCTAssertEqual(store.state.sessionUnavailableReason, .expired)
+        await store.finish()
+    }
+
+    func testSignInFailureMappingIsUnchanged() async {
+        let cases: [(SessionCoordinator.Failure, AuthError)] = [
+            (.invalidCredentials, .invalidCredentials),
+            (.networkUnavailable, .networkUnavailable),
+            (.timedOut, .networkUnavailable),
+            (.server(message: "Boom"), .server("Boom")),
+            (.invalidServer, .server(String(localized: "auth.login.serverInvalid"))),
+            (.cancelled, .unknown),
+            (.unknown, .unknown),
+        ]
+        for (failure, expected) in cases {
+            let store = TestStore(
+                initialState: UsersLogin.State(
+                    server: "http://localhost:3001",
+                    username: "user",
+                    password: "secret",
+                ),
+            ) {
+                UsersLogin()
+            } withDependencies: {
+                $0.sessionClient = self.makeSessionClient { _, _, _ in .failed(failure) }
+                $0.uuid = .constant(self.requestID)
+            }
+
+            await store.send(.submit) {
+                $0.phase = .submitting(requestID: self.requestID)
+            }
+            await store.receive(\.submitResponse) {
+                $0.phase = .failed(.authentication(expected))
+            }
+            await store.finish()
+        }
+    }
 }

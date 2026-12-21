@@ -527,19 +527,24 @@ public extension FoodEditor {
 
         public var body: some View {
             Form {
-                switch store.loadPhase {
-                case .loading:
-                    ContentState(
-                        kind: .loading(message: String(localized: "library.editor.loading")),
-                        placement: .row,
-                    )
-                case let .failed(message):
-                    Notice(message: message, tone: .error, font: .body)
-                    Button(String(localized: "foodDetail.retry")) { store.send(.load) }
-                case .loaded:
-                    editorContent
+                Group {
+                    switch store.loadPhase {
+                    case .loading:
+                        ContentState(
+                            kind: .loading(message: String(localized: "library.editor.loading")),
+                            placement: .row,
+                        )
+                    case let .failed(message):
+                        Notice(message: message, tone: .error, font: .body)
+                        Button(String(localized: "foodDetail.retry")) { store.send(.load) }
+                    case .loaded:
+                        editorContent
+                    }
                 }
+                .listRowBackground(FamilyPalette.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .navigationTitle(Text(LocalizedStringKey(store.titleKey)))
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(presentation.usesCancel || store.isLeaveGuarded)

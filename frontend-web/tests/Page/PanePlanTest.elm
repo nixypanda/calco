@@ -33,7 +33,7 @@ tests =
                 let
                     context : Route -> Page.InitCtx
                     context route =
-                        { route = route, today = Just Fixtures.today }
+                        { route = route, today = Just Fixtures.today, sessionExpired = False }
 
                     plannedKeys : Route -> List String
                     plannedKeys route =
@@ -183,7 +183,7 @@ tests =
                         gated
                     )
                     ()
-        , test "Root and NotFound resolve to the placeholder pane" <|
+        , test "Root keeps the placeholder pane and NotFound plans its own pane" <|
             \_ ->
                 let
                     observe : Route -> Placeholder
@@ -195,11 +195,19 @@ tests =
 
                             context : Page.InitCtx
                             context =
-                                { route = route, today = Just Fixtures.today }
+                                { route = route
+                                , today = Just Fixtures.today
+                                , sessionExpired = False
+                                }
+
+                            plans : List (Page.PanePlan msg)
+                            plans =
+                                plansFor context []
                         in
-                        { plan = plansFor context [] |> List.map .key
+                        { plan = List.map .key plans
                         , rendered = Page.paneKeys model
                         , loading = Page.isLoading model
+                        , role = plans |> List.head |> Maybe.map .role
                         }
                 in
                 Expect.equal
@@ -210,11 +218,13 @@ tests =
                         { plan = [ "placeholder:unmigrated" ]
                         , rendered = [ "placeholder:unmigrated" ]
                         , loading = False
+                        , role = Just Workspace.MainPane
                         }
                     , notFound =
-                        { plan = [ "placeholder:unmigrated" ]
-                        , rendered = [ "placeholder:unmigrated" ]
+                        { plan = [ "not-found" ]
+                        , rendered = [ "not-found" ]
                         , loading = False
+                        , role = Just Workspace.MainPane
                         }
                     }
         , test "the date-gated boot plan keeps its shape and Phone shows the detail pane" <|
@@ -222,7 +232,10 @@ tests =
                 let
                     context : Page.InitCtx
                     context =
-                        { route = DiaryDay (Just date) (Just month), today = Nothing }
+                        { route = DiaryDay (Just date) (Just month)
+                        , today = Nothing
+                        , sessionExpired = False
+                        }
 
                     plans : List (Page.PanePlan msg)
                     plans =
@@ -245,11 +258,13 @@ tests =
                     , roles = List.map .role plans
                     , phone = visibleKeys Element.Phone
                     , desktop = visibleKeys Element.Desktop
+                    , bigDesktop = visibleKeys Element.BigDesktop
                     }
                     { keys = [ "calendar:2026-07", "diary:pending" ]
                     , roles = [ Workspace.MainPane, Workspace.DetailPane ]
                     , phone = [ "diary:pending" ]
                     , desktop = [ "calendar:2026-07", "diary:pending" ]
+                    , bigDesktop = [ "calendar:2026-07", "diary:pending" ]
                     }
         , test "contextual plans preserve a main pane and fall back otherwise" <|
             \_ ->
@@ -268,7 +283,12 @@ tests =
                         let
                             keys : Route -> List String
                             keys route =
-                                plansFor { route = route, today = Just Fixtures.today } existing
+                                plansFor
+                                    { route = route
+                                    , today = Just Fixtures.today
+                                    , sessionExpired = False
+                                    }
+                                    existing
                                     |> List.map .key
                         in
                         { mealShow = keys (MealShow "meal-1")
@@ -329,17 +349,18 @@ type alias Placeholder =
     { plan : List String
     , rendered : List String
     , loading : Bool
+    , role : Maybe Workspace.PaneRole
     }
 
 
 initModel : Route -> Maybe LocalDate -> Page.Model
 initModel route today =
-    Page.init { route = route, today = today } |> Fixtures.tupleFirst
+    Page.init { route = route, today = today, sessionExpired = False } |> Fixtures.tupleFirst
 
 
 resume : Route -> Page.Model -> Page.Model
 resume route model =
-    Page.initPreserving { route = route, today = Just Fixtures.today } model
+    Page.initPreserving { route = route, today = Just Fixtures.today, sessionExpired = False } model
         |> Fixtures.tupleFirst
 
 

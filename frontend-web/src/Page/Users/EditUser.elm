@@ -15,6 +15,7 @@ module Page.Users.EditUser exposing
     )
 
 import Api.Client as Client
+import Data.Route as Route
 import Data.User as User exposing (User)
 import Element exposing (Element)
 import I18n
@@ -296,14 +297,15 @@ view env model =
     case model.status of
         Loading ->
             UiPage.pageContainer
-                [ Skeleton.busy
+                [ header env
+                , Skeleton.busy
                     { label = I18n.t env.language TidCommonLoading }
                     [ skeletonView env ]
                 ]
 
         _ ->
             UiPage.pageContainer
-                (errorView env model.status
+                ((header env :: errorView env model.status)
                     ++ userDetailsView env model
                     ++ accountActionView env model
                 )
@@ -354,13 +356,24 @@ userDetailsView env model =
 `accountActionView`. The caller owns the single `Skeleton.busy` wrapper so the
 page view and `Page.bootstrapView` cannot nest status regions.
 -}
+header : Env -> Element Msg
+header env =
+    UiPage.titledHeaderLink env
+        { backHref = Route.routeToPath Route.AdminDashboard
+        , backTitle = I18n.t env.language TidNavBack
+        , title = I18n.t env.language TidTitleEditUser
+        , actions = []
+        }
+
+
 skeletonView : Env -> Element msg
 skeletonView env =
     Element.column
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space16
         ]
-        [ Surface.section env.theme
+        [ responsiveHeaderSkeleton env
+        , Surface.section env.theme
             { header =
                 Just
                     (Element.column
@@ -481,7 +494,7 @@ accountActionView env model =
                         else
                             I18n.t env.language TidUsersDisableUser
                     , onPress = DisableClicked
-                    , tone = Button.Danger
+                    , tone = Button.Destructive
                     }
 
                   else
@@ -549,3 +562,12 @@ problemMessage language problem =
     case problem of
         NewPasswordRequired ->
             I18n.t language TidUsersNewPasswordRequired
+
+
+responsiveHeaderSkeleton : Env -> Element msg
+responsiveHeaderSkeleton env =
+    if UiCommon.isSmall env.device then
+        Skeleton.icon env.theme
+
+    else
+        Skeleton.elLine env.theme { size = 34, width = Element.px 180 }

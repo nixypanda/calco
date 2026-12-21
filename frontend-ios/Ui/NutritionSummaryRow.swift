@@ -70,15 +70,16 @@ struct NutritionSummaryRow<Badge: View>: View {
                 ProgressView().controlSize(.small)
             } else if let trailing {
                 Text(trailing)
-                    .font(emphasizeTrailing ? .subheadline.weight(.semibold) : .caption)
+                    .numeral(
+                        emphasizeTrailing ? .subheadline : .caption,
+                        weight: emphasizeTrailing ? .semibold : .regular,
+                    )
                     .foregroundStyle(emphasizeTrailing ? Color.primary : Color.secondary)
-                    .monospacedDigit()
             }
             if let trailingDetail {
                 Text(trailingDetail)
-                    .font(.caption)
+                    .numeral(.caption)
                     .foregroundStyle(.secondary)
-                    .monospacedDigit()
                     .lineLimit(2)
                     .multilineTextAlignment(.trailing)
             }

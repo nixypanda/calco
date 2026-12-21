@@ -78,11 +78,15 @@ type Msg
     | NextDayClicked
     | TodayChanged LocalDate
     | NutrientAdviceToggled String
+    | BackClicked
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
 update msg model =
     case msg of
+        BackClicked ->
+            ( model, Cmd.none, Navigate (Route.DiaryDay Nothing Nothing) )
+
         NutritionDetailsLoaded requestDate result ->
             if not (LocalDate.equals requestDate (currentDate model)) then
                 ( model, Cmd.none, NoOp )
@@ -190,7 +194,16 @@ today =
 view : Env -> Model -> Element Msg
 view env model =
     UiPage.pageContainer
-        [ dateHeader env model
+        [ UiPage.titledHeader env
+            { back =
+                Just
+                    { title = I18n.t env.language TidNavBack
+                    , onPress = BackClicked
+                    }
+            , title = I18n.t env.language TidTitleNutritionDetails
+            , actions = []
+            }
+        , dateHeader env model
         , case model of
             Loading _ ->
                 Skeleton.busy
@@ -339,7 +352,7 @@ coverageBannerSkeleton env =
             [ Element.width Element.fill
             , Element.padding DesignTokens.space12
             , Element.spacing DesignTokens.space4
-            , Background.color env.theme.brandBlueSoft
+            , Background.color env.theme.accentSoft
             , Border.rounded DesignTokens.radiusControl
             , UiCommon.skeletonRegion
             ]
@@ -415,7 +428,7 @@ nutrientRowSkeleton theme =
         , Element.el
             [ Element.width Element.fill
             , Element.height (Element.px 10)
-            , Background.color theme.inputFill
+            , Background.color theme.inset
             , Border.rounded DesignTokens.radiusPill
             , UiCommon.skeletonRegion
             ]
@@ -514,14 +527,14 @@ overviewItem env nutrient =
         [ Element.width (Element.minimum 130 Element.fill)
         , Element.spacing DesignTokens.space2
         , Element.padding DesignTokens.space12
-        , Background.color env.theme.inputFill
+        , Background.color env.theme.inset
         , UiCommon.testId "stat"
         ]
-        [ Element.paragraph [ Font.color env.theme.textMuted, Typography.caption ]
+        [ Element.paragraph [ Font.color env.theme.muted, Typography.caption ]
             [ Element.text nutrient.name ]
-        , Element.paragraph [ Font.bold, Typography.body ]
+        , Element.paragraph (Font.bold :: Typography.numeral 16)
             [ Element.text (knownAmountLabel nutrient) ]
-        , Element.paragraph [ Font.color env.theme.textMuted, Typography.caption ]
+        , Element.paragraph [ Font.color env.theme.muted, Typography.caption ]
             [ Element.text (coverageLabel env.language nutrient) ]
         ]
 
@@ -643,7 +656,9 @@ nutrientRow env expandedAdvice nutrient =
                             [ Element.width Element.fill, Font.bold, Typography.body ]
                             [ Element.text nutrient.name ]
                         , Element.el
-                            [ Element.alignRight, Font.color env.theme.textMedium, Typography.body ]
+                            (Typography.numeral 16
+                                ++ [ Element.alignRight, Font.color env.theme.text2 ]
+                            )
                             (Element.text (amountLabel env.language nutrient))
                         ]
                     , progressView env.theme nutrient
@@ -658,7 +673,7 @@ nutrientRow env expandedAdvice nutrient =
                                 else
                                     Icon.ChevronDown
                             , size = 16
-                            , color = env.theme.textMuted
+                            , color = env.theme.muted
                             }
                         ]
                     ]
@@ -666,8 +681,8 @@ nutrientRow env expandedAdvice nutrient =
         , if adviceIsExpanded then
             Element.paragraph
                 [ Element.width Element.fill
-                , Background.color env.theme.inputFill
-                , Font.color env.theme.textMuted
+                , Background.color env.theme.inset
+                , Font.color env.theme.muted
                 , Element.padding DesignTokens.space12
                 , Typography.caption
                 ]
@@ -684,10 +699,10 @@ guidanceView env nutrient =
         Element.wrappedRow [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
             [ Chip.coloredPill
                 { label = I18n.t env.language TidNutritionDetailsPartialData
-                , bg = env.theme.brandBlueSoft
-                , fg = env.theme.brandBlue
+                , bg = env.theme.accentSoft
+                , fg = env.theme.accent
                 }
-            , Element.paragraph [ Font.color env.theme.textPrimary, Typography.caption ]
+            , Element.paragraph [ Font.color env.theme.text, Typography.caption ]
                 [ Element.text (guidanceSummary env.language nutrient) ]
             ]
 
@@ -752,13 +767,13 @@ progressColor theme nutrient =
     else
         case nutrient.status of
             Details.MetReference ->
-                theme.statusGreenSoft
+                theme.successFg
 
             Details.WithinLimit ->
-                theme.statusGreenSoft
+                theme.successFg
 
             _ ->
-                theme.brandBlue
+                theme.accent
 
 
 guidanceSummary : Language -> Nutrient -> String
@@ -821,13 +836,13 @@ guidanceColor theme nutrient =
     else
         case ( nutrient.coverage, nutrient.status ) of
             ( Details.CompleteCoverage, Details.MetReference ) ->
-                theme.statusGreenSoft
+                theme.successFg
 
             ( Details.CompleteCoverage, Details.WithinLimit ) ->
-                theme.statusGreenSoft
+                theme.successFg
 
             _ ->
-                theme.textMuted
+                theme.muted
 
 
 dailyAdvice : Language -> String -> String
@@ -898,7 +913,7 @@ referenceSection env report =
                         (I18n.t env.language TidNutritionDetailsAboutReferences)
                     )
             , body =
-                [ Element.paragraph [ Font.color env.theme.textMuted, Typography.body ]
+                [ Element.paragraph [ Font.color env.theme.muted, Typography.body ]
                     [ Element.text
                         (I18n.t env.language
                             (TidNutritionDetailsReferencesDescription
@@ -910,7 +925,7 @@ referenceSection env report =
                         )
                     ]
                 , Element.newTabLink
-                    [ Font.color env.theme.brandBlue
+                    [ Font.color env.theme.accent
                     , Font.underline
                     , Typography.body
                     ]

@@ -1,5 +1,16 @@
 import SwiftUI
 
+extension SessionCoordinator.Failure {
+    /// Ringo's face for a failed restore: transport failures are unreachable,
+    /// and every other failure (including a server message) is a server error.
+    var restorePose: RingoPose {
+        switch self {
+        case .networkUnavailable, .timedOut: .unreachable
+        case .invalidCredentials, .invalidServer, .cancelled, .unknown, .server: .serverError
+        }
+    }
+}
+
 struct AuthRestoreFailure: View {
     let failure: SessionCoordinator.Failure
     let onRetry: () -> Void
@@ -7,9 +18,7 @@ struct AuthRestoreFailure: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "wifi.exclamationmark")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
+            RingoView(pose: failure.restorePose, size: 120)
 
             Text(
                 String(localized: "auth.session.restoreFailed.title",

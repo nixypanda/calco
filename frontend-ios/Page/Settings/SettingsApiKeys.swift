@@ -764,6 +764,7 @@ public extension SettingsApiKeys {
                             messageIdentifier: "settings.apiKeys.notice",
                         )
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
 
                 if let message = store.revokeErrorMessage {
@@ -774,6 +775,7 @@ public extension SettingsApiKeys {
                             messageIdentifier: "settings.apiKeys.revoke.error",
                         )
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
 
                 keysSection
@@ -793,7 +795,10 @@ public extension SettingsApiKeys {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .listRowBackground(FamilyPalette.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .accessibilityIdentifier("settings.apiKeys.list")
         }
 
@@ -829,6 +834,7 @@ public extension SettingsApiKeys {
                             message: String(localized: "apiKeys.empty.message"),
                             systemImage: "key",
                             action: nil,
+                            mascot: .empty,
                         ))
                         .accessibilityIdentifier("settings.apiKeys.empty")
                     } else {
@@ -851,6 +857,7 @@ public extension SettingsApiKeys {
             } footer: {
                 Text(String(localized: "apiKeys.limit.footer"))
             }
+            .listRowBackground(FamilyPalette.card)
         }
 
         private func keyRow(_ key: APIKey) -> some View {
@@ -1028,6 +1035,7 @@ public extension SettingsApiKeys {
                 } footer: {
                     Text(String(localized: "apiKeys.create.description"))
                 }
+                .listRowBackground(FamilyPalette.card)
 
                 Section {
                     Picker(
@@ -1050,6 +1058,7 @@ public extension SettingsApiKeys {
                 } header: {
                     Text(String(localized: "apiKeys.create.scope"))
                 }
+                .listRowBackground(FamilyPalette.card)
 
                 Section {
                     Picker(
@@ -1065,6 +1074,7 @@ public extension SettingsApiKeys {
                 } header: {
                     Text(String(localized: "apiKeys.create.expiry"))
                 }
+                .listRowBackground(FamilyPalette.card)
 
                 if let message = store.createErrorMessage {
                     Section {
@@ -1074,6 +1084,7 @@ public extension SettingsApiKeys {
                             messageIdentifier: "settings.apiKeys.create.error",
                         )
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
 
                 if let message = store.createUncertainMessage {
@@ -1083,7 +1094,7 @@ public extension SettingsApiKeys {
                             systemImage: "questionmark.circle",
                         )
                         .font(.headline)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color("WarningFg"))
                         .accessibilityIdentifier("settings.apiKeys.create.uncertain")
 
                         Text(message)
@@ -1104,6 +1115,7 @@ public extension SettingsApiKeys {
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("settings.apiKeys.create.refresh")
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
 
                 Section {
@@ -1112,7 +1124,10 @@ public extension SettingsApiKeys {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .listRowBackground(FamilyPalette.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 createSubmitBar
             }
@@ -1156,7 +1171,7 @@ public extension SettingsApiKeys {
                         .font(.headline)
                 }
                 .padding(24)
-                .background(.background, in: RoundedRectangle(cornerRadius: 14))
+                .background(FamilyPalette.card, in: RoundedRectangle(cornerRadius: 14))
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("settings.apiKeys.create.submitting")

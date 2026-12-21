@@ -173,6 +173,13 @@ type TranslationId
     | TidDateMonthNov
     | TidDateMonthOct
     | TidDateMonthSep
+    | TidDateWeekdayFriday
+    | TidDateWeekdayMonday
+    | TidDateWeekdaySaturday
+    | TidDateWeekdaySunday
+    | TidDateWeekdayThursday
+    | TidDateWeekdayTuesday
+    | TidDateWeekdayWednesday
     | TidDiaryAddFood
     | TidDiaryCalendarDayAriaLogged String String
     | TidDiaryCalendarDayAriaNoFood String
@@ -192,26 +199,36 @@ type TranslationId
     | TidDiaryKcal String
     | TidDiaryKcalEaten
     | TidDiaryKcalLeft String
+    | TidDiaryKcalLeftUnit
     | TidDiaryKcalOver String
+    | TidDiaryKcalOverUnit
     | TidDiaryLogLatestFrom String
     | TidDiaryLogging
     | TidDiaryMacroGrams String
     | TidDiaryMacroGramsWithTarget String String
+    | TidDiaryMacroLineGrams String String String
+    | TidDiaryMacroLinePercent String String String
+    | TidDiaryMacroModeGrams
+    | TidDiaryMacroModePercent
     | TidDiaryMacroSummaryGrams String String String
     | TidDiaryMacroSummaryPercent String String String
+    | TidDiaryMacros
     | TidDiaryManageMealSlots
     | TidDiaryNextDay
     | TidDiaryNoItems
     | TidDiaryOfKcal String
+    | TidDiaryOnTarget
     | TidDiaryOpenCalendar
     | TidDiaryOpenCalendarFor String
     | TidDiaryOther
     | TidDiaryPreviousDay
+    | TidDiaryProteinGoalReached
     | TidDiarySettingsMealSlotsDescription
     | TidDiarySettingsMealSlotsTitle
     | TidDiarySettingsSave
     | TidDiarySettingsSaved
     | TidDiarySettingsSelectAtLeastOne
+    | TidDiaryToday
     | TidFoodEditorAddCategory
     | TidFoodEditorAddNutrient
     | TidFoodEditorAddRowHint
@@ -334,6 +351,7 @@ type TranslationId
     | TidLibraryFoodsDescription
     | TidLibraryMealsDescription
     | TidLoginPasswordRequired
+    | TidLoginSessionExpired
     | TidLoginSubmit
     | TidLoginSubmitting
     | TidLoginTitle
@@ -373,6 +391,7 @@ type TranslationId
     | TidNavSearch
     | TidNavSearchFoods
     | TidNavSettings
+    | TidNotFoundBackToDiary
     | TidNutrientAddedSugars
     | TidNutrientCalcium
     | TidNutrientCarbRich
@@ -453,6 +472,15 @@ type TranslationId
     | TidNutritionDetailsUnknownOfAmount String
     | TidNutritionDetailsViewReferenceSource
     | TidNutritionDetailsVitaminsMinerals
+    | TidRingoBodyNotFound
+    | TidRingoBodyUnreachable
+    | TidRingoTitleForbidden
+    | TidRingoTitleMaintenance
+    | TidRingoTitleNotFound
+    | TidRingoTitleRateLimited
+    | TidRingoTitleServerError
+    | TidRingoTitleSignedOut
+    | TidRingoTitleUnreachable
     | TidSearchKcalPer100g String
     | TidSettingsAccessTitle
     | TidSettingsAccountDescription

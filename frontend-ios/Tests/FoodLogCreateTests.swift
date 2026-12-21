@@ -631,6 +631,7 @@ final class FoodLogCreateTests: XCTestCase {
             result: .failure(.message("boom")),
         )) {
             $0.load = .failed("boom")
+            $0.loadFailureMascot = .serverError
         }
         XCTAssertEqual(messageStore.state.load, .failed("boom"))
         XCTAssertNil(messageStore.state.food)
@@ -645,6 +646,7 @@ final class FoodLogCreateTests: XCTestCase {
             result: .failure(.unauthorized),
         )) {
             $0.load = .failed(sessionMessage)
+            $0.loadFailureMascot = .signedOut
         }
         await loadStore.receive(.delegate(.sessionExpired(generation: generation)))
         XCTAssertEqual(loadStore.state.load, .failed(sessionMessage))

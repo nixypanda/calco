@@ -390,7 +390,7 @@ public extension MealFlow {
                     ))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityIdentifier("library.meals.detail.empty")
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(FamilyPalette.paper)
                 } destination: { pathStore in
                     destinationView(pathStore, contentWidth: 560, isPane: true)
                 }

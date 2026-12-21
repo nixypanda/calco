@@ -11,6 +11,9 @@ public struct MealForm {
         public let mode: MealEditorMode
 
         public var loadState: MealEditorLoadState = .loading
+        /// Ringo's face retained from the load failure. The load state only
+        /// keeps the message, so the pose is stored beside it.
+        var loadFailurePose: RingoFailurePose?
         public var saveState: MealEditorSaveState = .idle
         public var components: [MealComponentRow] = []
         public var units: [ProductUnit] = []
@@ -252,7 +255,7 @@ public struct MealForm {
         case reload
         case unitsReceived(context: MealsRequestContext, token: Int, units: [ProductUnit], fallback: Bool)
         case mealReceived(context: MealsRequestContext, token: Int, meal: Meal?, units: [ProductUnit], fallback: Bool)
-        case loadFailed(context: MealsRequestContext, token: Int, message: String)
+        case loadFailed(context: MealsRequestContext, token: Int, message: String, pose: RingoFailurePose? = nil)
         case loadUnauthorized(context: MealsRequestContext, token: Int)
         case loadCancelled(context: MealsRequestContext, token: Int)
         case nameChanged(String)
@@ -321,6 +324,7 @@ public struct MealForm {
                 state.loadToken += 1
                 let token = state.loadToken
                 state.loadState = .loading
+                state.loadFailurePose = nil
                 state.saveState = .idle
                 state.validationMessage = nil
                 state.unitFallbackNotice = nil
@@ -433,13 +437,15 @@ public struct MealForm {
                 }
                 state.baseline = state.currentSnapshot
                 state.loadState = .ready
+                state.loadFailurePose = nil
                 return .merge(effects)
 
-            case let .loadFailed(request, token, message):
+            case let .loadFailed(request, token, message, pose):
                 guard Self.isAuthorized(state, request: request),
                       token == state.loadToken,
                       state.activeLoadRequestID == request.requestID else { return .none }
                 state.activeLoadRequestID = nil
+                state.loadFailurePose = pose
                 state.loadState = .failed(message)
                 return .none
 
@@ -448,6 +454,7 @@ public struct MealForm {
                       token == state.loadToken,
                       state.activeLoadRequestID == request.requestID else { return .none }
                 state.activeLoadRequestID = nil
+                state.loadFailurePose = .signedOut
                 state.loadState = .failed(String(localized: "meals.error.sessionExpired"))
                 return .send(.delegate(.sessionExpired(
                     generation: state.context.generation,
@@ -794,6 +801,7 @@ public struct MealForm {
             await send(.loadFailed(
                 context: request, token: token,
                 message: message.isEmpty ? String(localized: "meals.error.loadFailed") : message,
+                pose: RingoFailurePose.from(error),
             ))
         }
     }
@@ -1000,7 +1008,7 @@ public extension MealForm {
                     ContentState(kind: .loading(message: String(localized: "meals.editor.loading")))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case let .failed(message):
-                    failedView(message)
+                    failedView(message, pose: store.loadFailurePose)
                 case .ready:
                     readyView
                         .scrollDismissesKeyboard(.interactively)
@@ -1104,8 +1112,9 @@ public extension MealForm {
             .task { store.send(.loadIfNeeded) }
         }
 
-        private func failedView(_ message: String) -> some View {
-            ScrollView {
+        private func failedView(_ message: String, pose: RingoFailurePose?) -> some View {
+            let mascot = pose?.resolvedPose ?? .serverError
+            return ScrollView {
                 ContentState(kind: .failed(
                     message: message,
                     retry: UiAction(
@@ -1113,6 +1122,8 @@ public extension MealForm {
                         identifier: "meals.editor.retry",
                         prominence: .prominent,
                     ) { store.send(.reload) },
+                    mascot: mascot,
+                    title: mascot.ringoErrorTitle,
                 ))
                 .frame(maxWidth: 480)
                 .padding()
@@ -1124,9 +1135,14 @@ public extension MealForm {
         private var readyView: some View {
             Form {
                 basicSection
+                    .listRowBackground(FamilyPalette.card)
                 recipeTotalSection
+                    .listRowBackground(FamilyPalette.card)
                 componentsSection
+                    .listRowBackground(FamilyPalette.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .disabled(store.isSaving)
         }
 
@@ -1329,7 +1345,6 @@ public extension MealForm {
                     .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.borderless)
-            .tint(.red)
             .accessibilityLabel(String(localized: "meals.editor.removeComponent"))
             .accessibilityIdentifier("meals.editor.component.\(rowID).remove")
         }
@@ -1415,11 +1430,15 @@ public extension MealForm {
                           text: componentQueryBinding(rowID: rowID))
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
+                    .listRowBackground(FamilyPalette.card)
                     .accessibilityIdentifier("meals.editor.component.\(rowID).search")
                 if let row = store.components.first(where: { $0.id == rowID }) {
                     searchResults(for: row)
+                        .listRowBackground(FamilyPalette.card)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .navigationTitle(String(localized: "meals.editor.searchFood"))
             .navigationBarBackButtonHidden(store.hasUnsavedChanges)
             .toolbar {

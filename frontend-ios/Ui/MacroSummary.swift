@@ -48,9 +48,8 @@ struct MacroSummary: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(item.value)
-                .font(.headline)
+                .numeral(.headline)
                 .foregroundStyle(item.color ?? .primary)
-                .monospacedDigit()
                 .accessibilityLabel("\(item.label), \(item.value)")
                 .accessibilityIdentifier(ifPresent: itemIdentifier(at: index))
         }

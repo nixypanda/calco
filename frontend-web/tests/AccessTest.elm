@@ -153,9 +153,6 @@ normalUserRedirect route =
     if route == Root then
         DiaryDay Nothing Nothing
 
-    else if route == NotFound then
-        Root
-
     else if List.member route setupRoutes then
         Root
 
@@ -235,7 +232,7 @@ adminRoutes =
 
 redirectRoutes : List Route
 redirectRoutes =
-    [ Root, NotFound ]
+    [ Root ]
 
 
 userRoutes : List Route

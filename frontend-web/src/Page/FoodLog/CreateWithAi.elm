@@ -17,6 +17,7 @@ import Component.FoodEditor as Editor
 import Data.FoodAssistant as FoodAssistant exposing (Conversation, FoodDraftPurpose(..))
 import Data.FoodLog exposing (FoodLog)
 import Data.MealSlot exposing (MealSlot)
+import Data.Route as Route
 import Element exposing (Element)
 import File exposing (File)
 import I18n
@@ -308,20 +309,32 @@ view env model =
     case model.review of
         Nothing ->
             UiPage.pageContainer
-                [ Feedback.maybeErrorBanner env.theme model.error
+                [ UiPage.titledHeaderLink env
+                    { backHref = Route.routeToPath (Route.FoodSearch Nothing Nothing)
+                    , backTitle = I18n.t env.language TidNavBack
+                    , title = I18n.t env.language TidTitleLogWithAi
+                    , actions = []
+                    }
+                , Feedback.maybeErrorBanner env.theme model.error
                 , Element.map AssistantMsg (Assistant.viewFor env AdHocLog False model.assistant)
                 ]
 
         Just review ->
             UiPage.pageContainer
-                [ Typography.sectionTitle env.theme
+                [ UiPage.titledHeaderLink env
+                    { backHref = Route.routeToPath (Route.FoodSearch Nothing Nothing)
+                    , backTitle = I18n.t env.language TidNavBack
+                    , title = I18n.t env.language TidAssistantReviewFoodEstimate
+                    , actions = []
+                    }
+                , Typography.sectionTitle env.theme
                     (I18n.t env.language TidAssistantReviewFoodEstimate)
                 , Typography.mutedParagraph env.theme
                     (I18n.t env.language TidAssistantReviewNutritionTotalsNote)
                 , warningView env model.warnings
                 , Button.textButton env.device
                     env.theme
-                    { tone = Button.PrimaryOutline
+                    { tone = Button.Ghost
                     , width = Button.FullWidth
                     , label = I18n.t env.language TidAssistantAskForChanges
                     , onPress = AskForChangesClicked

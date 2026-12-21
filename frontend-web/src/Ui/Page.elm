@@ -3,14 +3,22 @@ module Ui.Page exposing
     , pageContainer
     , pageHeader
     , pageHeaderRaw
+    , titledHeader
+    , titledHeaderLink
     )
 
 import Element exposing (Element)
+import Element.Background as Background
+import Element.Border as Border
 import Element.Font as Font
-import Ui.Common exposing (minWidthZero, testId)
-import Ui.DesignTokens exposing (space12, space16, space2, space4, space8)
+import Html.Attributes
+import Ui.Button as Button
+import Ui.Common exposing (isSmall, minWidthZero, testId, uiClass)
+import Ui.DesignTokens exposing (radiusPill, space12, space16, space2, space4, space8)
+import Ui.Env exposing (Env)
+import Ui.Icon as Icon
 import Ui.Theme exposing (Theme)
-import Ui.Typography exposing (body)
+import Ui.Typography exposing (body, pageTitle)
 
 
 type PageHeaderSubtitle
@@ -107,12 +115,122 @@ pageHeaderRaw config =
         [ leadingElement, titleColumn, actionsRow ]
 
 
+{-| A page's own h1 header: an optional in-app back control, the title, and
+trailing actions. Home screens pass no back control; detail pages pass one when
+their page owns the navigation message.
+
+On Phone the chrome bar already carries the page name as the single h1, so
+this header keeps only the back control (and would keep an eyebrow) instead of
+repeating the title.
+
+-}
+titledHeader :
+    Env
+    ->
+        { back : Maybe { title : String, onPress : msg }
+        , title : String
+        , actions : List (Element msg)
+        }
+    -> Element msg
+titledHeader env config =
+    let
+        backButton : Maybe (Element msg)
+        backButton =
+            config.back
+                |> Maybe.map
+                    (\back ->
+                        Button.iconButton env.device
+                            env.theme
+                            { icon = Icon.ChevronLeft
+                            , title = back.title
+                            , onPress = Just back.onPress
+                            , tone = Button.Primary
+                            }
+                    )
+    in
+    if isSmall env.device then
+        phoneBackRow backButton
+
+    else
+        pageHeader env.theme
+            { leading = backButton
+            , title = pageTitle env.theme config.title
+            , subtitle = Nothing
+            , actions = config.actions
+            }
+
+
+{-| The Phone header slot: the top bar owns the page name, so only the back
+control remains. A page without a back control renders no header at all.
+-}
+phoneBackRow : Maybe (Element msg) -> Element msg
+phoneBackRow maybeBack =
+    case maybeBack of
+        Just back ->
+            Element.row [ Element.width Element.fill, Element.spacing space8 ] [ back ]
+
+        Nothing ->
+            Element.none
+
+
+{-| `titledHeader` with a route link instead of a message-based back control.
+Used by pages whose `OutMsg` navigation is wired in `Page.elm`, outside the
+files this sweep may edit. The link keeps the 44px icon-button shape.
+-}
+titledHeaderLink :
+    Env
+    ->
+        { backHref : String
+        , backTitle : String
+        , title : String
+        , actions : List (Element msg)
+        }
+    -> Element msg
+titledHeaderLink env config =
+    let
+        backLink : Element msg
+        backLink =
+            Element.link
+                [ Element.width (Element.px 44)
+                , Element.height (Element.px 44)
+                , Background.color env.theme.card
+                , Border.rounded radiusPill
+                , Border.width 1
+                , Border.color env.theme.divider
+                , uiClass "ui-motion ui-pressable"
+                , testId "page-back"
+                , Element.htmlAttribute
+                    (Html.Attributes.attribute "aria-label" config.backTitle)
+                ]
+                { url = config.backHref
+                , label =
+                    Element.el [ Element.centerX, Element.centerY ]
+                        (Icon.view
+                            { icon = Icon.ChevronLeft
+                            , size = 20
+                            , color = env.theme.text
+                            }
+                        )
+                }
+    in
+    if isSmall env.device then
+        phoneBackRow (Just backLink)
+
+    else
+        pageHeader env.theme
+            { leading = Just backLink
+            , title = pageTitle env.theme config.title
+            , subtitle = Nothing
+            , actions = config.actions
+            }
+
+
 pageHeaderSubtitle : Theme -> PageHeaderSubtitle -> Element msg
 pageHeaderSubtitle theme subtitle =
     case subtitle of
         SubtitleMeta meta ->
             Element.paragraph
-                [ Font.color theme.textMuted, body, Element.width Element.fill, minWidthZero ]
+                [ Font.color theme.muted, body, Element.width Element.fill, minWidthZero ]
                 (separatedInline meta)
 
         SubtitleMetaLines meta ->
@@ -120,7 +238,7 @@ pageHeaderSubtitle theme subtitle =
                 (List.map
                     (\items ->
                         Element.paragraph
-                            [ Font.color theme.textMuted
+                            [ Font.color theme.muted
                             , body
                             , Element.width Element.fill
                             , minWidthZero

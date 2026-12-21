@@ -30,6 +30,7 @@ import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
+import Ui.Icon as Icon
 import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
@@ -114,6 +115,7 @@ type Msg
     | ConfirmDeleteClicked
     | DeleteCompleted (Result Client.ApiError ())
     | EditClicked
+    | BackClicked
 
 
 modelId : Model -> String
@@ -327,6 +329,9 @@ update msg model =
                 _ ->
                     ( model, Cmd.none, NoOp )
 
+        BackClicked ->
+            ( model, Cmd.none, Navigate MealList )
+
         EditClicked ->
             case model of
                 Loaded loaded ->
@@ -371,7 +376,7 @@ nextProductNameRequest completedId loaded =
 componentNameView : Theme -> LoadedModel -> String -> Element Msg
 componentNameView theme loaded id =
     if ItemNameLookup.isLoaded (ItemNameLookup.productRef id) loaded.productNames then
-        Element.el [ Typography.body, Font.color theme.textPrimary ]
+        Element.el [ Typography.body, Font.color theme.text ]
             (Element.text
                 (ItemNameLookup.nameFor "" (ItemNameLookup.productRef id) loaded.productNames)
             )
@@ -606,16 +611,55 @@ headerView env model =
         Loaded loaded ->
             UiPage.pageHeader env.theme
                 { leading =
-                    loaded.meal.nutritionSummary
-                        |> Maybe.map
-                            (View.Nutrients.macroDot env << Nutrition.summaryToNutrients)
-                , title = Typography.truncatedHeader env.theme loaded.meal.name
+                    Just
+                        (Element.row [ Element.spacing DesignTokens.space8 ]
+                            [ backButton env
+                            , loaded.meal.nutritionSummary
+                                |> Maybe.map
+                                    (View.Nutrients.macroDot env << Nutrition.summaryToNutrients)
+                                |> Maybe.withDefault Element.none
+                            ]
+                        )
+                , title = responsiveTitle env loaded.meal.name
                 , subtitle = Nothing
                 , actions = []
                 }
 
         _ ->
-            Typography.truncatedHeader env.theme (I18n.t env.language TidTitleMeal)
+            UiPage.pageHeader env.theme
+                { leading = Just (backButton env)
+                , title =
+                    if UiCommon.isSmall env.device then
+                        Element.none
+
+                    else
+                        Typography.pageTitle env.theme (I18n.t env.language TidTitleMeal)
+                , subtitle = Nothing
+                , actions = []
+                }
+
+
+{-| The Phone top bar already names the page, so the meal name drops to the
+section level there instead of a second h1.
+-}
+responsiveTitle : Env -> String -> Element msg
+responsiveTitle env title =
+    if UiCommon.isSmall env.device then
+        Typography.sectionTitle env.theme title
+
+    else
+        Typography.pageTitle env.theme title
+
+
+backButton : Env -> Element Msg
+backButton env =
+    Button.iconButton env.device
+        env.theme
+        { icon = Icon.ChevronLeft
+        , title = I18n.t env.language TidNavBack
+        , onPress = Just BackClicked
+        , tone = Button.Primary
+        }
 
 
 loadedView : Env -> LoadedModel -> Element Msg
@@ -675,7 +719,7 @@ componentView env loaded component =
         , Element.column
             [ Element.width Element.fill, Element.spacing DesignTokens.space4, Element.alignTop ]
             [ componentNameView env.theme loaded component.item.id
-            , Element.el [ Font.color env.theme.textMuted ] (Element.text quantityText)
+            , Element.el [ Font.color env.theme.muted ] (Element.text quantityText)
             ]
         ]
 
@@ -716,7 +760,7 @@ bottomActionsView env =
           }
         , { label = I18n.t env.language TidMealDelete
           , onPress = DeleteClicked
-          , tone = Button.Danger
+          , tone = Button.Destructive
           }
         ]
 

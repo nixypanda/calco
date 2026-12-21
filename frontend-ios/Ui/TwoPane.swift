@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Two equal-status columns, or the leading one alone. Unlike a split-view sidebar, both keep opaque
-/// grouped colours. The trailing pane draws last, so it also covers a Diary day
+/// Two equal-status columns, or the leading one alone. Both panes sit on
+/// `paper`. The trailing pane draws last, so it also covers a Diary day
 /// preview that slides past the leading edge while paging.
 struct TwoPane<Leading: View, Trailing: View>: View {
     private let leadingWidth: CGFloat
@@ -34,6 +34,6 @@ struct TwoPane<Leading: View, Trailing: View>: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(FamilyPalette.paper)
     }
 }

@@ -102,7 +102,9 @@ apply : Route -> Journey -> Journey
 apply route journey =
     { journey
         | model =
-            Page.initPreserving { route = route, today = Just Fixtures.today } journey.model
+            Page.initPreserving
+                { route = route, today = Just Fixtures.today, sessionExpired = False }
+                journey.model
                 |> Fixtures.tupleFirst
     }
 
@@ -340,4 +342,4 @@ keysLoadedMsg generation keys =
 
 ctx : Page.InitCtx
 ctx =
-    { route = SettingsApiKeys, today = Just Fixtures.today }
+    { route = SettingsApiKeys, today = Just Fixtures.today, sessionExpired = False }

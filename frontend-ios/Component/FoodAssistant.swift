@@ -1069,7 +1069,7 @@ public extension FoodAssistant {
                             )
                         }
                         if let quantity = draft.defaultQuantity, let unit = draft.defaultUnit {
-                            labeledValue(
+                            labeledNumeral(
                                 String(localized: "assistant.draft.defaultPortion"),
                                 "\(DisplayNumberFormat.decimal(quantity)) \(unit)",
                             )
@@ -1085,8 +1085,7 @@ public extension FoodAssistant {
                                     amount: nutrient.amountPer100g,
                                     unit: nutrientUnit(nutrient),
                                 )
-                            })
-                            .font(.caption)
+                            }, numeralStyle: .caption)
                         }
 
                         if !draft.servings.isEmpty {
@@ -1098,13 +1097,13 @@ public extension FoodAssistant {
                                         verbatim: "1 \(serving.unit) = "
                                             + "\(DisplayNumberFormat.decimal(serving.gramsPerUnit)) g",
                                     )
-                                    .font(.caption)
+                                    .numeral(.caption)
                                 }
                             }
                         }
 
                         if let suggested = draft.suggestedLog {
-                            labeledValue(
+                            labeledNumeral(
                                 String(localized: "assistant.draft.suggestedLog"),
                                 "\(DisplayNumberFormat.decimal(suggested.amount)) \(suggested.unit) "
                                     + "(\(DisplayNumberFormat.decimal(suggested.totalWeightGrams)) g)",
@@ -1404,6 +1403,19 @@ public extension FoodAssistant {
                     .font(.subheadline.weight(.semibold))
                 Spacer(minLength: 12)
                 Text(value)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+
+        /// A labelled metric: the value uses the shared rounded numeral.
+        private func labeledNumeral(_ label: String, _ value: String) -> some View {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label)
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 12)
+                Text(value)
+                    .numeral(.subheadline)
                     .multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)
             }

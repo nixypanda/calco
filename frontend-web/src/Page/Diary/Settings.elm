@@ -13,6 +13,7 @@ module Page.Diary.Settings exposing
 import Api.Client as Client
 import Data.DiaryPrefs exposing (DiaryPrefs)
 import Data.MealSlot as MealSlot exposing (MealSlot)
+import Data.Route as Route
 import Element exposing (Element)
 import I18n
 import Translations.Ids exposing (TranslationId(..))
@@ -26,12 +27,13 @@ import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 
 
 type Model
     = Loading
     | Ready { selected : List MealSlot, saveState : SaveState }
-    | Failed String
+    | Failed Client.ApiError
 
 
 type SaveState
@@ -89,7 +91,7 @@ update msg model =
                     Client.failure
                         { noOp = NoOp
                         , sessionExpired = SessionExpired
-                        , applyError = \message _ -> Failed message
+                        , applyError = \_ _ -> Failed error
                         }
                         error
                         model
@@ -174,20 +176,27 @@ view env model =
     UiPage.pageContainer
         (case model of
             Loading ->
-                [ Skeleton.busy
+                [ header env
+                , Skeleton.busy
                     { label = I18n.t env.language TidCommonLoading }
                     [ skeletonView env ]
                 ]
 
-            Failed message ->
-                [ Feedback.errorRetry env.theme
+            Failed error ->
+                [ header env
+                , Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = message, onRetry = RetryClicked }
+                    { message = Client.displayError error
+                    , pose = ApiProblem.pose error
+                    , title = ApiProblem.title env.language error
+                    , onRetry = RetryClicked
+                    }
                 ]
 
             Ready loaded ->
-                [ Surface.section env.theme
+                [ header env
+                , Surface.section env.theme
                     { header =
                         Just
                             (Surface.sectionHeader
@@ -242,6 +251,16 @@ view env model =
         )
 
 
+header : Env -> Element Msg
+header env =
+    UiPage.titledHeaderLink env
+        { backHref = Route.routeToPath (Route.DiaryDay Nothing Nothing)
+        , backTitle = I18n.t env.language TidNavBack
+        , title = I18n.t env.language TidTitleDiarySettings
+        , actions = []
+        }
+
+
 slotCheckbox : Env -> List MealSlot -> MealSlot -> Element Msg
 slotCheckbox env selected slot =
     UiInput.checkbox env.theme
@@ -261,7 +280,8 @@ skeletonView env =
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space16
         ]
-        [ Surface.section env.theme
+        [ responsiveHeaderSkeleton env
+        , Surface.section env.theme
             { header =
                 Just
                     (Surface.sectionHeader
@@ -285,3 +305,12 @@ skeletonView env =
         , Skeleton.buttonWithAttributes env.theme
             [ UiCommon.testId "action-primary" ]
         ]
+
+
+responsiveHeaderSkeleton : Env -> Element msg
+responsiveHeaderSkeleton env =
+    if UiCommon.isSmall env.device then
+        Skeleton.icon env.theme
+
+    else
+        Skeleton.elLine env.theme { size = 34, width = Element.px 180 }

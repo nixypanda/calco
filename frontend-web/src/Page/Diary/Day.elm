@@ -1,5 +1,6 @@
 module Page.Diary.Day exposing
-    ( CopyRefresh(..)
+    ( CelebrationState(..)
+    , CopyRefresh(..)
     , CopyState(..)
     , DiaryState(..)
     , LatestSlotSource
@@ -11,15 +12,20 @@ module Page.Diary.Day exposing
     , Msg(..)
     , OutMsg(..)
     , PrefsState(..)
+    , ProteinProgress
     , SlotSection
     , asMain
+    , calorieFraction
     , contentView
     , currentLogs
     , init
     , isBusy
+    , macroColor
     , prefsForView
+    , reachedProteinGoal
     , skeletonSlots
     , skeletonView
+    , summaryMacros
     , update
     , visibleSlotSections
     )
@@ -42,15 +48,18 @@ import Html.Attributes
 import I18n
 import Lib.Date as LocalDate exposing (LocalDate)
 import Lib.Number as Number
+import Process
+import Task
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
 import Ui.Button as Button
-import Ui.Color as UiColor
 import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
 import Ui.Env as Env exposing (Env)
 import Ui.Feedback as Feedback
 import Ui.Icon as Icon
+import Ui.Level as Level exposing (Level)
+import Ui.Ringo as Ringo
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
@@ -65,6 +74,22 @@ import View.Nutrients
 type MacroMode
     = Grams
     | Percent
+
+
+{-| The one-shot protein celebration is session-local: it starts uncelebrated,
+shows once, then stays done for the life of this diary model.
+-}
+type CelebrationState
+    = NotCelebrated
+    | Showing
+    | Done
+
+
+{-| The protein value and its goal at one point in time. Compared before and
+after a completed user action to detect a goal crossing.
+-}
+type alias ProteinProgress =
+    { value : Float, goal : Float }
 
 
 type DiaryState
@@ -90,6 +115,7 @@ type alias Model =
     , copyState : CopyState
     , macroMode : MacroMode
     , prefs : PrefsState
+    , celebration : CelebrationState
     }
 
 
@@ -184,6 +210,7 @@ init args =
       , copyState = CopyIdle
       , macroMode = Grams
       , prefs = PrefsLoading
+      , celebration = NotCelebrated
       }
     , RequestDiaryData
     )
@@ -228,6 +255,7 @@ type Msg
     | MealsClicked
     | MealSlotsClicked
     | TodayChanged LocalDate
+    | CelebrationEnded
 
 
 type OutMsg
@@ -257,10 +285,13 @@ update msg model =
             else
                 case result of
                     Ok logs ->
-                        ( { model | diary = applyLogsLoaded requestDate logs model.diary }
-                        , Cmd.none
-                        , NoOp
-                        )
+                        let
+                            ( nextModel, cmd ) =
+                                applyCompletedLogs requestDate
+                                    model
+                                    (applyLogsLoaded requestDate logs model.diary)
+                        in
+                        ( nextModel, cmd, NoOp )
 
                     Err error ->
                         failure requestDate error model
@@ -335,17 +366,21 @@ update msg model =
                     Ok response ->
                         case applyCopiedLogs requestDate response.items model.diary of
                             Just diary ->
-                                ( { model
-                                    | copyState = CopyIdle
-                                    , diary = diary
-                                    , latestSlots =
-                                        removeLatestSlotSource requestDate
-                                            (copiedSlotFromState model.copyState)
-                                            model.latestSlots
-                                  }
-                                , Cmd.none
-                                , LogsCopied requestDate DiaryUpdated
-                                )
+                                let
+                                    settled : Model
+                                    settled =
+                                        { model
+                                            | copyState = CopyIdle
+                                            , latestSlots =
+                                                removeLatestSlotSource requestDate
+                                                    (copiedSlotFromState model.copyState)
+                                                    model.latestSlots
+                                        }
+
+                                    ( nextModel, cmd ) =
+                                        applyCompletedLogs requestDate settled diary
+                                in
+                                ( nextModel, cmd, LogsCopied requestDate DiaryUpdated )
 
                             Nothing ->
                                 ( { model
@@ -430,6 +465,85 @@ update msg model =
 
         TodayChanged today ->
             ( { model | today = today }, Cmd.none, NoOp )
+
+        CelebrationEnded ->
+            if model.celebration == Showing then
+                ( { model | celebration = Done }, Cmd.none, NoOp )
+
+            else
+                ( model, Cmd.none, NoOp )
+
+
+{-| After a user action updates a day that was already loaded, celebrate the
+first protein goal crossing of the session. Initial loads, reloads, past days,
+goal changes and repeat crossings never reach this branch.
+-}
+applyCompletedLogs : LocalDate -> Model -> DiaryState -> ( Model, Cmd Msg )
+applyCompletedLogs requestDate model nextDiary =
+    let
+        crossed : Bool
+        crossed =
+            case ( proteinProgress model.diary, proteinProgress nextDiary ) of
+                ( Just before, Just after ) ->
+                    reachedProteinGoal before after
+
+                _ ->
+                    False
+
+        celebrate : Bool
+        celebrate =
+            LocalDate.equals requestDate model.today
+                && model.celebration
+                == NotCelebrated
+                && crossed
+    in
+    if celebrate then
+        ( { model | diary = nextDiary, celebration = Showing }
+        , Process.sleep 2000 |> Task.perform (\_ -> CelebrationEnded)
+        )
+
+    else
+        ( { model | diary = nextDiary }, Cmd.none )
+
+
+proteinProgress : DiaryState -> Maybe ProteinProgress
+proteinProgress diary =
+    case diary of
+        Loaded loaded ->
+            Just
+                { value = Nutrition.macroTotals loaded.logs |> .protein
+                , goal = loaded.goal.targets.proteinTargetG
+                }
+
+        Loading _ ->
+            Nothing
+
+        Failed _ _ ->
+            Nothing
+
+
+{-| A protein goal is reached when the value moves from below the goal to at
+or above it. A missing goal (zero) is never reached, and a value that was
+already at the goal is not a new crossing.
+-}
+reachedProteinGoal : ProteinProgress -> ProteinProgress -> Bool
+reachedProteinGoal before after =
+    isFiniteProgress before
+        && isFiniteProgress after
+        && after.goal
+        > 0
+        && Level.level { value = before.value, target = before.goal }
+        /= Level.Met
+        && Level.level { value = after.value, target = after.goal }
+        == Level.Met
+
+
+isFiniteProgress : ProteinProgress -> Bool
+isFiniteProgress progress =
+    not (isNaN progress.value)
+        && not (isInfinite progress.value)
+        && not (isNaN progress.goal)
+        && not (isInfinite progress.goal)
 
 
 failure : LocalDate -> Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -630,14 +744,14 @@ contentView env model =
         Failed date message ->
             if LocalDate.equals date model.currentDate then
                 Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-                    [ dateCard env model
+                    [ failedDateHeader env model
                     , Feedback.errorBanner env.theme message
                     , manageMealSlotsButton env
                     ]
 
             else
                 Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-                    (dateCard env model :: fallbackViews)
+                    (failedDateHeader env model :: fallbackViews)
 
         _ ->
             if isBusy model then
@@ -652,30 +766,76 @@ contentView env model =
 
 dateCard : Env -> Model -> Element Msg
 dateCard env model =
+    Element.column
+        [ Element.width Element.fill
+        , Element.spacing DesignTokens.space12
+        , UiCommon.testId "diary-date-card"
+        ]
+        [ headerView env model
+        , summaryCard env model
+        , summaryActions env
+        ]
+
+
+{-| A failed diary has no trustworthy totals, so it keeps the date header and
+drops the summary card rather than showing a made-up zero day.
+-}
+failedDateHeader : Env -> Model -> Element Msg
+failedDateHeader env model =
+    Element.column
+        [ Element.width Element.fill
+        , Element.spacing DesignTokens.space12
+        , UiCommon.testId "diary-date-card"
+        ]
+        [ headerView env model ]
+
+
+headerView : Env -> Model -> Element Msg
+headerView env model =
     let
+        displayedDate : String
+        displayedDate =
+            LocalDate.display env.language model.currentDate
+
         canGoNext : Bool
         canGoNext =
             LocalDate.compare model.currentDate model.today == LT
 
-        logs : List FoodLog
-        logs =
-            diaryLogs model.currentDate model.diary
-
         previousButton : Element Msg
         previousButton =
-            Button.iconButton env.device
+            Button.iconButtonWithAttributes env.device
                 env.theme
+                [ UiCommon.testId "diary-prev-day" ]
                 { icon = Icon.ChevronLeft
                 , title = I18n.t env.language TidDiaryPreviousDay
                 , onPress = Just PreviousDayClicked
                 , tone = Button.Primary
                 }
 
+        calendarButton : Element Msg
+        calendarButton =
+            Button.iconButtonWithAttributes env.device
+                env.theme
+                [ UiCommon.testId "open-calendar"
+                , Element.htmlAttribute
+                    (Html.Attributes.title (I18n.t env.language TidDiaryOpenCalendar))
+                , Element.htmlAttribute
+                    (Html.Attributes.attribute "aria-label"
+                        (I18n.t env.language (TidDiaryOpenCalendarFor displayedDate))
+                    )
+                ]
+                { icon = Icon.Calendar
+                , title = ""
+                , onPress = Just CalendarClicked
+                , tone = Button.Primary
+                }
+
         nextButton : Element Msg
         nextButton =
             if canGoNext then
-                Button.iconButton env.device
+                Button.iconButtonWithAttributes env.device
                     env.theme
+                    [ UiCommon.testId "diary-next-day" ]
                     { icon = Icon.ChevronRight
                     , title = I18n.t env.language TidDiaryNextDay
                     , onPress = Just NextDayClicked
@@ -683,127 +843,174 @@ dateCard env model =
                     }
 
             else
-                Button.iconButton env.device
+                Button.iconButtonWithAttributes env.device
                     env.theme
+                    [ UiCommon.testId "diary-next-day"
+                    , Element.htmlAttribute
+                        (Html.Attributes.title (I18n.t env.language TidDiaryNextDay))
+                    , Element.htmlAttribute
+                        (Html.Attributes.attribute "aria-label"
+                            (I18n.t env.language TidDiaryNextDay)
+                        )
+                    , Element.htmlAttribute (Html.Attributes.attribute "aria-disabled" "true")
+                    ]
                     { icon = Icon.ChevronRight
                     , title = ""
                     , onPress = Nothing
                     , tone = Button.Primary
                     }
 
-        centeredDate : Element Msg
-        centeredDate =
-            Element.el [ Element.width Element.fill ]
-                (Element.el [ Element.centerX ] (dateButton env model))
+        titleBlock : Element Msg
+        titleBlock =
+            Element.column
+                [ Element.width Element.fill
+                , Element.spacing DesignTokens.space4
+                , UiCommon.minWidthZero
+                ]
+                [ Typography.eyebrow env.theme
+                    (String.toUpper (longDate env.language model.currentDate))
+                , responsivePageTitle env
+                    (if LocalDate.equals model.currentDate model.today then
+                        I18n.t env.language TidDiaryToday
 
-        header : Element Msg
-        header =
-            if dateNavigationInline env then
-                Element.row
-                    [ Element.width Element.fill
-                    , Element.spacing DesignTokens.space12
-                    , Element.centerY
-                    ]
-                    [ previousButton
-                    , centeredDate
-                    , nextButton
-                    ]
+                     else
+                        shortDate env.language model.currentDate
+                    )
+                ]
+    in
+    if dateNavigationInline env then
+        Element.row
+            [ Element.width Element.fill
+            , Element.spacing DesignTokens.space12
+            , Element.centerY
+            , UiCommon.minWidthZero
+            ]
+            [ titleBlock
+            , Element.row [ Element.spacing DesignTokens.space8 ]
+                [ previousButton, calendarButton, nextButton ]
+            ]
+
+    else
+        Element.column
+            [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+            [ titleBlock
+            , Element.row [ Element.spacing DesignTokens.space8 ]
+                [ previousButton, calendarButton, nextButton ]
+            ]
+
+
+{-| The chrome bar owns the Phone h1, so the diary header drops to h2 there
+while keeping the 34px page-title look. Desktop has no bar title and keeps h1.
+-}
+responsivePageTitle : Env -> String -> Element Msg
+responsivePageTitle env title =
+    if UiCommon.isSmall env.device then
+        Typography.secondaryPageTitle env.theme title
+
+    else
+        Typography.pageTitle env.theme title
+
+
+{-| "MONDAY, DECEMBER 21": the localised weekday, then the long month and day.
+The year is dropped because the page title already says which day this is.
+-}
+longDate : Language -> LocalDate -> String
+longDate language date =
+    let
+        parts : { year : Int, month : Int, day : Int }
+        parts =
+            dateParts date
+
+        monthName : String
+        monthName =
+            Calendar.monthLabel language (Calendar.monthKey date)
+                |> String.replace (" " ++ String.fromInt parts.year) ""
+    in
+    weekdayName language (weekdayIndex parts.year parts.month parts.day)
+        ++ ", "
+        ++ monthName
+        ++ " "
+        ++ String.fromInt parts.day
+
+
+{-| "Jul 20": the short month and day, used as the page title away from today.
+-}
+shortDate : Language -> LocalDate -> String
+shortDate language date =
+    LocalDate.display language date
+        |> String.replace (", " ++ String.fromInt (dateParts date).year) ""
+
+
+dateParts : LocalDate -> { year : Int, month : Int, day : Int }
+dateParts date =
+    case String.split "-" (LocalDate.format date) of
+        [ year, month, day ] ->
+            { year = Maybe.withDefault 0 (String.toInt year)
+            , month = Maybe.withDefault 0 (String.toInt month)
+            , day = Maybe.withDefault 0 (String.toInt day)
+            }
+
+        _ ->
+            { year = 0, month = 0, day = 0 }
+
+
+{-| Sakamoto's day-of-week: 0 is Sunday, matching the calendar grid.
+-}
+weekdayIndex : Int -> Int -> Int -> Int
+weekdayIndex year month day =
+    let
+        offsets : List Int
+        offsets =
+            [ 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 ]
+
+        offset : Int
+        offset =
+            offsets |> List.drop (month - 1) |> List.head |> Maybe.withDefault 0
+
+        adjustedYear : Int
+        adjustedYear =
+            if month < 3 then
+                year - 1
 
             else
-                Element.column
-                    [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-                    [ centeredDate
-                    , Element.row
-                        [ Element.centerX, Element.spacing DesignTokens.space12 ]
-                        [ previousButton, nextButton ]
-                    ]
+                year
     in
-    Element.el [ Element.width Element.fill, UiCommon.testId "diary-date-card" ]
-        (Surface.section env.theme
-            { header = Just header
-            , body =
-                [ case loadedGoalTargets model.currentDate model.diary of
-                    Just targets ->
-                        totalsView env targets (Nutrition.totalsFromLogs logs)
-
-                    Nothing ->
-                        totalsView env loadingGoalTargets (Nutrition.totalsFromLogs logs)
-                ]
-            , footer = Nothing
-            }
+    modBy 7
+        (adjustedYear
+            + adjustedYear
+            // 4
+            - adjustedYear
+            // 100
+            + adjustedYear
+            // 400
+            + offset
+            + day
         )
 
 
-{-| The date is a ghost trigger, not a second navigation bar: it keeps the
-heading typography and gains the calendar affordance and hover/focus target.
-The two 44px day-navigation targets share the date's row whenever the card has
-room. Truly narrow phones use a compact two-line header with the date centered
-above a centered arrow pair; see `dateNavigationInline`.
--}
-dateButton : Env -> Model -> Element Msg
-dateButton env model =
-    let
-        displayedDate : String
-        displayedDate =
-            LocalDate.display env.language model.currentDate
+weekdayName : Language -> Int -> String
+weekdayName language index =
+    case modBy 7 index of
+        0 ->
+            I18n.t language TidDateWeekdaySunday
 
-        compact : Bool
-        compact =
-            UiCommon.isSmall env.device
+        1 ->
+            I18n.t language TidDateWeekdayMonday
 
-        horizontalPadding : Int
-        horizontalPadding =
-            if compact then
-                DesignTokens.space8
+        2 ->
+            I18n.t language TidDateWeekdayTuesday
 
-            else
-                DesignTokens.space12
+        3 ->
+            I18n.t language TidDateWeekdayWednesday
 
-        title : Element Msg
-        title =
-            if compact then
-                Typography.sectionTitleCompact env.theme displayedDate
+        4 ->
+            I18n.t language TidDateWeekdayThursday
 
-            else
-                Typography.sectionTitle env.theme displayedDate
-    in
-    Input.button
-        [ Element.width Element.shrink
-        , Element.paddingEach
-            { top = 10
-            , right = horizontalPadding
-            , bottom = 10
-            , left = horizontalPadding
-            }
-        , Element.htmlAttribute
-            (Html.Attributes.style
-                "min-height"
-                (String.fromInt DesignTokens.minimumTargetSize ++ "px")
-            )
-        , Border.rounded DesignTokens.radiusPill
-        , Background.color (Element.rgba 0 0 0 0)
-        , UiCommon.uiClass "ui-motion ui-pressable"
-        , UiCommon.hoverEffect env.device
-            [ Background.color env.theme.brandBlueSoft ]
-        , UiCommon.testId "open-calendar"
-        , Element.htmlAttribute
-            (Html.Attributes.title (I18n.t env.language TidDiaryOpenCalendar))
-        , Element.htmlAttribute
-            (Html.Attributes.attribute "aria-label"
-                (I18n.t env.language (TidDiaryOpenCalendarFor displayedDate))
-            )
-        ]
-        { onPress = Just CalendarClicked
-        , label =
-            Element.row [ Element.spacing DesignTokens.space8, Element.centerY ]
-                [ title
-                , Icon.view
-                    { icon = Icon.Calendar
-                    , size = 18
-                    , color = env.theme.brandBlue
-                    }
-                ]
-        }
+        5 ->
+            I18n.t language TidDateWeekdayFriday
+
+        _ ->
+            I18n.t language TidDateWeekdaySaturday
 
 
 {-| A phone-width card has `windowWidth - 32px` of page gutter and `- 40px`
@@ -824,17 +1031,591 @@ dateNavigationInline env =
             True
 
 
-{-| Shared by the loaded balance row and its skeleton so the two recipes keep
-the same compact width and right-edge alignment.
+{-| The spec's 900 px summary breakpoint is not in `Env`, so the row is kept
+for the desktop classes only and tablets stack with phones.
 -}
-phoneBalanceMaxWidth : Int
-phoneBalanceMaxWidth =
-    260
+summaryWide : Env -> Bool
+summaryWide env =
+    case env.device.class of
+        Element.Desktop ->
+            True
+
+        Element.BigDesktop ->
+            True
+
+        Element.Tablet ->
+            False
+
+        Element.Phone ->
+            False
 
 
-phoneBalanceRowMaxWidth : Int
-phoneBalanceRowMaxWidth =
-    phoneBalanceMaxWidth + DesignTokens.space8 + DesignTokens.minimumTargetSize
+{-| One summary card: the calories block, Ringo on his plate and the macro
+legend. The card's own text states every number; Ringo is decorative.
+-}
+summaryCard : Env -> Model -> Element Msg
+summaryCard env model =
+    let
+        theme : Theme
+        theme =
+            env.theme
+
+        logs : List FoodLog
+        logs =
+            diaryLogs model.currentDate model.diary
+
+        summary : List NutrientAmount
+        summary =
+            Nutrition.totalsFromLogs logs
+
+        targets : GoalTargets
+        targets =
+            Maybe.withDefault loadingGoalTargets
+                (loadedGoalTargets model.currentDate model.diary)
+
+        calories : Float
+        calories =
+            Nutrition.caloriesFrom summary
+
+        target : Float
+        target =
+            targets.calorieTarget
+
+        status : Level.CalorieStatus
+        status =
+            Level.calorieStatus calories target
+
+        overKcal : Float
+        overKcal =
+            overKcalFrom status
+
+        macros : { fat : Float, protein : Float, carbs : Float }
+        macros =
+            summaryMacros targets summary
+
+        pose : Ringo.Pose
+        pose =
+            if model.celebration == Showing then
+                Ringo.Celebrate
+
+            else if Level.isStuffed overKcal then
+                Ringo.Stuffed
+
+            else
+                Ringo.Idle
+
+        ringo : Element Msg
+        ringo =
+            Ringo.view theme
+                (Ringo.config pose 156
+                    |> Ringo.withRing (Ringo.Macros macros)
+                    |> Ringo.withBody (Ringo.Fat (Level.ringoFat overKcal))
+                )
+
+        plate : Element Msg
+        plate =
+            Element.el
+                [ UiCommon.testId "ringo-plate"
+                , UiCommon.dataAttribute "data-size" "168"
+                ]
+                (Surface.plate 168 ringo)
+
+        body : Element Msg
+        body =
+            if summaryWide env then
+                Element.row
+                    [ Element.width Element.fill
+                    , Element.spacing DesignTokens.space16
+                    , Element.centerY
+                    , UiCommon.dataAttribute "data-summary-layout" "row"
+                    ]
+                    [ caloriesBlock env calories target status
+                    , plate
+                    , macroLegend env model.macroMode targets summary
+                    ]
+
+            else
+                Element.column
+                    [ Element.width Element.fill
+                    , Element.spacing DesignTokens.space16
+                    , UiCommon.dataAttribute "data-summary-layout" "stacked"
+                    ]
+                    [ caloriesBlock env calories target status
+                    , Element.el [ Element.centerX ] plate
+                    , macroLegend env model.macroMode targets summary
+                    ]
+    in
+    Element.el [ Element.width Element.fill, UiCommon.testId "diary-summary" ]
+        (Surface.card theme
+            [ body
+            , celebrationStatus env model.celebration
+            ]
+        )
+
+
+overKcalFrom : Level.CalorieStatus -> Float
+overKcalFrom status =
+    case status of
+        Level.Over _ over ->
+            over
+
+        _ ->
+            0
+
+
+caloriesBlock : Env -> Float -> Float -> Level.CalorieStatus -> Element Msg
+caloriesBlock env calories target status =
+    let
+        theme : Theme
+        theme =
+            env.theme
+
+        targetLine : List (Element Msg)
+        targetLine =
+            if target > 0 then
+                [ Element.el [ Typography.body, Font.color theme.muted ]
+                    (Element.text
+                        (I18n.t env.language (TidDiaryOfKcal (formatWhole target)))
+                    )
+                ]
+
+            else
+                []
+
+        hero : Element Msg
+        hero =
+            Element.row
+                [ Element.spacing DesignTokens.space8
+                , Element.centerY
+                , UiCommon.minWidthZero
+                ]
+                (Typography.heroNumeral theme (formatWhole calories) :: targetLine)
+
+        statusLine : Element Msg
+        statusLine =
+            if target > 0 then
+                calorieStatusLine env status
+
+            else
+                Element.none
+
+        summaryRow : Element Msg
+        summaryRow =
+            if summaryWide env then
+                Element.row
+                    [ Element.width Element.fill
+                    , Element.spacing DesignTokens.space12
+                    , Element.centerY
+                    ]
+                    [ Element.el [ Element.width Element.fill, UiCommon.minWidthZero ] hero
+                    , statusLine
+                    ]
+
+            else
+                Element.column
+                    [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
+                    [ hero, Element.el [ Element.alignRight ] statusLine ]
+    in
+    Element.column
+        [ Element.width Element.fill
+        , Element.spacing DesignTokens.space8
+        , UiCommon.minWidthZero
+        ]
+        [ Typography.eyebrow theme (I18n.t env.language TidDiaryCalories)
+        , summaryRow
+        , calorieBar env status calories target
+        ]
+
+
+calorieStatusLine : Env -> Level.CalorieStatus -> Element Msg
+calorieStatusLine env status =
+    let
+        theme : Theme
+        theme =
+            env.theme
+
+        withUnit : Element.Color -> String -> String -> Element Msg
+        withUnit color value unit =
+            Element.row [ Element.spacing DesignTokens.space4, Element.centerY ]
+                [ Element.el
+                    (Typography.numeral 28 ++ [ Font.bold, Font.color color ])
+                    (Element.text value)
+                , Element.el [ Typography.body, Font.color color ]
+                    (Element.text (" " ++ unit))
+                ]
+    in
+    case status of
+        Level.Under _ remaining ->
+            withUnit theme.accentInk
+                (formatWhole remaining)
+                (I18n.t env.language TidDiaryKcalLeftUnit)
+
+        Level.OnTarget ->
+            Element.el
+                [ Font.size 20, Font.semiBold, Font.color theme.accentInk ]
+                (Element.text (I18n.t env.language TidDiaryOnTarget))
+
+        Level.Over _ over ->
+            withUnit theme.overText
+                (formatWhole over)
+                (I18n.t env.language TidDiaryKcalOverUnit)
+
+
+{-| The eaten-over-target fraction, clamped to 0...1. A missing target has no
+width.
+-}
+calorieFraction : Float -> Float -> Float
+calorieFraction calories target =
+    if target > 0 && not (isNaN calories) && not (isInfinite calories) then
+        clamp 0 1 (calories / target)
+
+    else
+        0
+
+
+type alias CalorieBarStyle =
+    { color : Element.Color, name : String }
+
+
+calorieBar : Env -> Level.CalorieStatus -> Float -> Float -> Element Msg
+calorieBar env status calories target =
+    let
+        theme : Theme
+        theme =
+            env.theme
+
+        fraction : Float
+        fraction =
+            calorieFraction calories target
+
+        style : CalorieBarStyle
+        style =
+            calorieBarStyle theme status
+
+        filled : Int
+        filled =
+            round (fraction * 1000)
+
+        fill : Element Msg
+        fill =
+            if filled <= 0 then
+                Element.none
+
+            else
+                Element.el
+                    [ Element.height Element.fill
+                    , Element.width (Element.fillPortion filled)
+                    , Background.color style.color
+                    , Border.rounded DesignTokens.radiusPill
+                    , UiCommon.testId "calorie-bar-fill"
+                    ]
+                    Element.none
+
+        rest : List (Element Msg)
+        rest =
+            if filled >= 1000 then
+                []
+
+            else
+                [ Element.el
+                    [ Element.width (Element.fillPortion (1000 - filled)) ]
+                    Element.none
+                ]
+    in
+    Element.row
+        [ Element.width Element.fill
+        , Element.height (Element.px 12)
+        , Background.color theme.track
+        , Border.rounded DesignTokens.radiusPill
+        , Element.clip
+        , UiCommon.testId "calorie-bar"
+        , UiCommon.dataAttribute "data-fill" style.name
+        , UiCommon.dataAttribute "data-width" (String.fromFloat fraction)
+        ]
+        (fill :: rest)
+
+
+calorieBarStyle : Theme -> Level.CalorieStatus -> CalorieBarStyle
+calorieBarStyle theme status =
+    case status of
+        Level.Under levelValue _ ->
+            { color = Level.fill theme levelValue, name = levelName levelValue }
+
+        Level.OnTarget ->
+            { color = theme.levelMet, name = "levelMet" }
+
+        Level.Over band _ ->
+            case band of
+                1 ->
+                    { color = theme.over1, name = "over1" }
+
+                2 ->
+                    { color = theme.over2, name = "over2" }
+
+                _ ->
+                    { color = theme.over3, name = "over3" }
+
+
+levelName : Level -> String
+levelName levelValue =
+    case levelValue of
+        Level.Far ->
+            "levelFar"
+
+        Level.Mid ->
+            "levelMid"
+
+        Level.Almost ->
+            "levelAlmost"
+
+        Level.Met ->
+            "levelMet"
+
+
+{-| Ringo's three macro fractions: each value over its target, clamped to
+0...1. A macro with no target is 0.
+-}
+summaryMacros :
+    GoalTargets
+    -> List NutrientAmount
+    -> { fat : Float, protein : Float, carbs : Float }
+summaryMacros targets summary =
+    { fat = macroFraction (summaryAmount "FAT_G" summary) targets.fatTargetG
+    , protein = macroFraction (summaryAmount "PROTEIN_G" summary) targets.proteinTargetG
+    , carbs = macroFraction (summaryAmount "CARBS_G" summary) targets.carbsTargetG
+    }
+
+
+macroFraction : Float -> Float -> Float
+macroFraction value target =
+    if target > 0 then
+        clamp 0 1 (value / target)
+
+    else
+        0
+
+
+macroColor : Theme -> Nutrition.Macro -> Element.Color
+macroColor theme macro =
+    case macro of
+        Nutrition.Protein ->
+            theme.protein
+
+        Nutrition.Carbs ->
+            theme.carbs
+
+        Nutrition.Fat ->
+            theme.fat
+
+
+macroLegend :
+    Env
+    -> MacroMode
+    -> GoalTargets
+    -> List NutrientAmount
+    -> Element Msg
+macroLegend env mode targets summary =
+    let
+        theme : Theme
+        theme =
+            env.theme
+
+        width : Element.Length
+        width =
+            if summaryWide env then
+                Element.px 190
+
+            else
+                Element.fill
+    in
+    Element.column
+        [ Element.width width
+        , Element.spacing DesignTokens.space8
+        , UiCommon.testId "macro-legend"
+        ]
+        [ Element.row [ Element.width Element.fill, Element.centerY ]
+            [ Typography.eyebrow theme (I18n.t env.language TidDiaryMacros)
+            , Element.el [ Element.alignRight ] (macroModeToggle env mode)
+            ]
+        , macroLegendRow env
+            mode
+            Nutrition.Protein
+            (I18n.t env.language TidNutrientProtein)
+            (summaryAmount "PROTEIN_G" summary)
+            targets.proteinTargetG
+        , macroLegendRow env
+            mode
+            Nutrition.Carbs
+            (I18n.t env.language TidDiaryCarbs)
+            (summaryAmount "CARBS_G" summary)
+            targets.carbsTargetG
+        , macroLegendRow env
+            mode
+            Nutrition.Fat
+            (I18n.t env.language TidNutrientFat)
+            (summaryAmount "FAT_G" summary)
+            targets.fatTargetG
+        ]
+
+
+macroModeToggle : Env -> MacroMode -> Element Msg
+macroModeToggle env mode =
+    Input.button
+        [ Element.height (Element.px DesignTokens.minimumTargetSize)
+        , Element.paddingEach
+            { top = 0
+            , right = DesignTokens.space8
+            , bottom = 0
+            , left = DesignTokens.space8
+            }
+        , Border.width 1
+        , Border.color env.theme.divider
+        , Border.rounded DesignTokens.radiusPill
+        , UiCommon.hoverEffect env.device
+            [ Background.color env.theme.accentSoft ]
+        , UiCommon.testId "macro-mode-toggle"
+        ]
+        { onPress = Just MacroModeToggled
+        , label =
+            Element.el
+                [ Font.size 12
+                , Font.semiBold
+                , Font.color env.theme.accentInk
+                , Element.centerX
+                , Element.centerY
+                ]
+                (Element.text
+                    (case mode of
+                        Grams ->
+                            I18n.t env.language TidDiaryMacroModeGrams
+
+                        Percent ->
+                            I18n.t env.language TidDiaryMacroModePercent
+                    )
+                )
+        }
+
+
+macroLegendRow :
+    Env
+    -> MacroMode
+    -> Nutrition.Macro
+    -> String
+    -> Float
+    -> Float
+    -> Element Msg
+macroLegendRow env mode macro label value target =
+    let
+        theme : Theme
+        theme =
+            env.theme
+
+        valueNodes : List (Element Msg)
+        valueNodes =
+            if mode == Percent && target > 0 then
+                [ macroValue theme
+                    (String.fromInt (round (value / target * 100)) ++ "%")
+                ]
+
+            else
+                macroValue theme (formatWhole value)
+                    :: (if target > 0 then
+                            [ Element.el [ Font.size 14, Font.color theme.muted ]
+                                (Element.text (" / " ++ formatWhole target ++ " g"))
+                            ]
+
+                        else
+                            [ Element.el [ Font.size 14, Font.color theme.muted ]
+                                (Element.text " g")
+                            ]
+                       )
+    in
+    Element.row
+        [ Element.width Element.fill
+        , Element.spacing DesignTokens.space8
+        , Element.centerY
+        , UiCommon.testId "macro-row"
+        ]
+        [ Element.el
+            [ Element.width (Element.px 10)
+            , Element.height (Element.px 10)
+            , Background.color (macroColor theme macro)
+            , Border.rounded DesignTokens.radiusPill
+            ]
+            Element.none
+        , Element.el
+            [ Element.width Element.fill, Font.size 14, Font.color theme.muted ]
+            (Element.text label)
+        , Element.row [ Element.spacing 0, Element.centerY ] valueNodes
+        ]
+
+
+macroValue : Theme -> String -> Element msg
+macroValue theme value =
+    Element.el
+        (Typography.numeral 14 ++ [ Font.semiBold, Font.color theme.text ])
+        (Element.text value)
+
+
+{-| A persistent live region: empty until the one-shot celebration starts, so
+the announcement happens once and never by re-creating the region.
+-}
+celebrationStatus : Env -> CelebrationState -> Element Msg
+celebrationStatus env celebration =
+    Element.el
+        [ UiCommon.dataAttribute "role" "status"
+        , UiCommon.testId "celebration-status"
+        , UiCommon.uiClass "ui-visually-hidden"
+        ]
+        (Element.text
+            (if celebration == Showing then
+                I18n.t env.language TidDiaryProteinGoalReached
+
+             else
+                ""
+            )
+        )
+
+
+summaryActions : Env -> Element Msg
+summaryActions env =
+    Element.wrappedRow
+        [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+        [ Button.textButton env.device
+            env.theme
+            { tone = Button.Soft
+            , width = Button.ContentWidth
+            , label = I18n.t env.language TidDiaryDetails
+            , onPress = DetailsClicked
+            , submitState = Nothing
+            , submittingLabel = Nothing
+            , trailing = Nothing
+            }
+        , Button.textButtonWithAttributes env.device
+            env.theme
+            [ Element.htmlAttribute
+                (Html.Attributes.title (I18n.t env.language TidDiaryEditGoals))
+            , Element.htmlAttribute
+                (Html.Attributes.attribute "aria-label"
+                    (I18n.t env.language TidDiaryEditGoals)
+                )
+            ]
+            { tone = Button.Soft
+            , width = Button.ContentWidth
+            , label = I18n.t env.language TidDiaryEditGoals
+            , onPress = GoalsClicked
+            , submitState = Nothing
+            , submittingLabel = Nothing
+            , trailing =
+                Just
+                    (Icon.view
+                        { icon = Icon.Pencil
+                        , size = 16
+                        , color = env.theme.accentInk
+                        }
+                    )
+            }
+        ]
 
 
 {-| The page-shaped loading body. The caller owns the single `Skeleton.busy`
@@ -868,13 +1649,14 @@ skeletonSlots maybePrefs =
 
 skeletonDateCard : Env -> Element msg
 skeletonDateCard env =
-    Element.el [ Element.width Element.fill, UiCommon.testId "diary-date-card" ]
-        (Surface.section env.theme
-            { header = Just (skeletonDateHeader env)
-            , body = [ skeletonTotals env ]
-            , footer = Nothing
-            }
-        )
+    Element.column
+        [ Element.width Element.fill
+        , Element.spacing DesignTokens.space12
+        , UiCommon.testId "diary-date-card"
+        ]
+        [ skeletonDateHeader env
+        , skeletonSummary env
+        ]
 
 
 skeletonDateHeader : Env -> Element msg
@@ -884,173 +1666,144 @@ skeletonDateHeader env =
         theme =
             env.theme
 
-        previousIcon : Element msg
-        previousIcon =
-            Skeleton.icon theme
+        titleBlock : Element msg
+        titleBlock =
+            Element.column
+                [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
+                [ Skeleton.elLine theme { size = 12, width = Element.px 140 }
+                , Skeleton.elLine theme { size = 34, width = Element.px 180 }
+                ]
 
-        nextIcon : Element msg
-        nextIcon =
-            Skeleton.icon theme
+        controls : Element msg
+        controls =
+            Element.row [ Element.spacing DesignTokens.space8 ]
+                [ Skeleton.icon theme, Skeleton.icon theme, Skeleton.icon theme ]
     in
     if dateNavigationInline env then
-        Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-            [ previousIcon
-            , Element.el [ Element.width Element.fill ]
-                (Element.el [ Element.centerX ]
-                    (Skeleton.elLine theme { size = 24, width = Element.px 160 })
-                )
-            , nextIcon
-            ]
+        Element.row
+            [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+            [ titleBlock, controls ]
 
     else
         Element.column
-            [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-            [ Element.el
+            [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
+            [ titleBlock, controls ]
+
+
+skeletonSummary : Env -> Element msg
+skeletonSummary env =
+    let
+        theme : Theme
+        theme =
+            env.theme
+
+        calories : Element msg
+        calories =
+            Element.column
+                [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+                [ Skeleton.elLine theme { size = 12, width = Element.px 80 }
+                , Skeleton.elLine theme { size = 44, width = Element.px 160 }
+                , Skeleton.elLine theme { size = 16, width = Element.px 120 }
+                , skeletonProgressBar theme 12
+                ]
+
+        plate : Element msg
+        plate =
+            Element.el
+                [ Element.width (Element.px 168)
+                , Element.height (Element.px 168)
+                , Background.color theme.inset
+                , Border.rounded DesignTokens.plateRadiusLarge
+                , UiCommon.uiClass "ui-skeleton"
+                , UiCommon.skeletonRegion
+                , UiCommon.testId "ringo-plate-skeleton"
+                ]
+                Element.none
+
+        legendDot : Element msg
+        legendDot =
+            Element.el
+                [ Element.width (Element.px 10)
+                , Element.height (Element.px 10)
+                , Background.color theme.inset
+                , Border.rounded DesignTokens.radiusPill
+                , UiCommon.uiClass "ui-skeleton"
+                , UiCommon.skeletonRegion
+                ]
+                Element.none
+
+        legendRow : Element msg
+        legendRow =
+            Element.row
                 [ Element.width Element.fill
-                , Element.height (Element.px DesignTokens.minimumTargetSize)
+                , Element.spacing DesignTokens.space8
+                , Element.centerY
+                , UiCommon.testId "macro-row-skeleton"
                 ]
-                (Element.el [ Element.centerX, Element.centerY ]
-                    (Skeleton.elLine theme { size = 20, width = Element.px 160 })
-                )
-            , Element.row
-                [ Element.centerX, Element.spacing DesignTokens.space12 ]
-                [ previousIcon
-                , nextIcon
+                [ legendDot
+                , Skeleton.elLine theme { size = 14, width = Element.fill }
+                , Skeleton.elLine theme { size = 14, width = Element.px 64 }
                 ]
-            ]
 
+        legend : Element msg
+        legend =
+            Element.column
+                [ Element.width
+                    (if summaryWide env then
+                        Element.px 190
 
-skeletonTotals : Env -> Element msg
-skeletonTotals env =
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-        [ Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-            [ skeletonCalorieHero env
-            , skeletonProgressBar env.theme 12
-            , Element.el [ Element.width Element.fill ]
-                (Element.el [ Element.alignRight ]
-                    (Skeleton.elLine env.theme { size = 16, width = Element.px 120 })
+                     else
+                        Element.fill
+                    )
+                , Element.spacing DesignTokens.space8
+                ]
+                (Skeleton.elLine theme { size = 12, width = Element.px 70 }
+                    :: List.repeat 3 legendRow
                 )
-            ]
-        , Surface.hairline env.theme
-        , skeletonMacroRow env.theme
-        , skeletonDetailsAction env.theme
-        ]
+
+        body : Element msg
+        body =
+            if summaryWide env then
+                Element.row
+                    [ Element.width Element.fill
+                    , Element.spacing DesignTokens.space16
+                    , Element.centerY
+                    ]
+                    [ calories, plate, legend ]
+
+            else
+                Element.column
+                    [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
+                    [ calories
+                    , Element.el [ Element.centerX ] plate
+                    , legend
+                    ]
+
+        actions : Element msg
+        actions =
+            Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+                [ Skeleton.button theme, Skeleton.button theme ]
+    in
+    Element.el [ Element.width Element.fill ]
+        (Surface.card theme
+            [ body, actions ]
+        )
 
 
-{-| The loaded details action measures 52px because its trailing chevron row
-overflows the shared 48px button height. Keep the date-card body height stable
-with a local 52px placeholder rather than changing every `Skeleton.button`.
--}
-skeletonDetailsAction : Theme -> Element msg
-skeletonDetailsAction theme =
-    Element.el
-        [ Element.width Element.fill
-        , Element.height (Element.px 52)
-        , Background.color theme.inputFill
-        , Border.rounded DesignTokens.radiusPill
-        , UiCommon.uiClass "ui-skeleton"
-        , UiCommon.skeletonRegion
-        ]
-        Element.none
-
-
-{-| Pill-shaped skeleton bar, matching the loaded calorie and macro progress
-bars rather than the generic `barCustom` radius.
+{-| Pill-shaped skeleton bar, matching the loaded calorie progress bar rather
+than the generic `barCustom` radius.
 -}
 skeletonProgressBar : Theme -> Int -> Element msg
 skeletonProgressBar theme height =
     Element.el
         [ Element.width Element.fill
         , Element.height (Element.px height)
-        , Background.color theme.inputFill
+        , Background.color theme.inset
         , Border.rounded DesignTokens.radiusPill
         , UiCommon.uiClass "ui-skeleton"
         , UiCommon.skeletonRegion
         ]
         Element.none
-
-
-skeletonCalorieHero : Env -> Element msg
-skeletonCalorieHero env =
-    let
-        theme : Theme
-        theme =
-            env.theme
-
-        summary : Element msg
-        summary =
-            Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space2 ]
-                [ Skeleton.elLine theme { size = 13, width = Element.px 80 }
-                , Skeleton.elLine theme { size = 44, width = Element.px 160 }
-                , Skeleton.elLine theme { size = 16, width = Element.px 110 }
-                ]
-
-        pill : Element.Length -> Element msg
-        pill width =
-            Element.el
-                [ Element.width width
-                , Element.height (Element.px 40)
-                , Background.color theme.inputFill
-                , Border.rounded DesignTokens.radiusPill
-                , UiCommon.uiClass "ui-skeleton"
-                , UiCommon.skeletonRegion
-                ]
-                Element.none
-    in
-    if UiCommon.isSmall env.device then
-        Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-            [ summary
-            , Element.row
-                [ Element.width (Element.fill |> Element.maximum phoneBalanceRowMaxWidth)
-                , Element.alignRight
-                , Element.spacing DesignTokens.space8
-                , Element.centerY
-                ]
-                [ pill Element.fill
-                , Skeleton.icon theme
-                ]
-            ]
-
-    else
-        Element.row
-            [ Element.width Element.fill
-            , Element.spacing DesignTokens.space12
-            , Element.centerY
-            ]
-            [ summary
-            , Element.row [ Element.spacing DesignTokens.space8, Element.centerY ]
-                [ pill (Element.px 96)
-                , Skeleton.icon theme
-                ]
-            ]
-
-
-skeletonMacroRow : Theme -> Element msg
-skeletonMacroRow theme =
-    let
-        divider : Element msg
-        divider =
-            Element.el
-                [ Element.width (Element.px 1)
-                , Element.height Element.fill
-                , Background.color theme.divider
-                ]
-                Element.none
-
-        item : Element msg
-        item =
-            Element.column
-                [ Element.width (Element.fillPortion 1)
-                , Element.spacing DesignTokens.space8
-                ]
-                [ Skeleton.elLine theme { size = 16, width = Element.fill }
-                , Skeleton.elLine theme { size = 16, width = Element.fill }
-                , skeletonProgressBar theme 8
-                ]
-    in
-    List.repeat 3 item
-        |> List.intersperse divider
-        |> Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
 
 
 skeletonMealSlot : Env -> Element msg
@@ -1069,7 +1822,7 @@ skeletonMealSlot env =
             , mediaHeader =
                 Just
                     { height = DesignTokens.heroHeaderHeight
-                    , backgroundAttrs = [ Background.color env.theme.inputFill ]
+                    , backgroundAttrs = [ Background.color env.theme.inset ]
                     , fade = False
                     , contentPadding =
                         { top = DesignTokens.heroHeaderPaddingTop
@@ -1095,330 +1848,6 @@ skeletonSlotHeader theme =
             ]
         , Skeleton.elLine theme { size = 13, width = Element.px 40 }
         ]
-
-
-totalsView : Env -> GoalTargets -> List NutrientAmount -> Element Msg
-totalsView env targets summary =
-    let
-        calories : Float
-        calories =
-            Nutrition.caloriesFrom summary
-    in
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-        [ calorieHero env calories targets.calorieTarget
-        , Surface.hairline env.theme
-        , macroSummaryRow env
-            [ { label = I18n.t env.language TidNutrientProtein
-              , value = summaryAmount "PROTEIN_G" summary
-              , color = env.theme.proteinAccent
-              , target = targets.proteinTargetG
-              , tolerance = macroTolerance targets.proteinTargetG
-              }
-            , { label = I18n.t env.language TidDiaryCarbs
-              , value = summaryAmount "CARBS_G" summary
-              , color = env.theme.carbsAccent
-              , target = targets.carbsTargetG
-              , tolerance = macroTolerance targets.carbsTargetG
-              }
-            , { label = I18n.t env.language TidNutrientFat
-              , value = summaryAmount "FAT_G" summary
-              , color = env.theme.fatAccent
-              , target = targets.fatTargetG
-              , tolerance = macroTolerance targets.fatTargetG
-              }
-            ]
-        , detailsAction env
-        ]
-
-
-detailsAction : Env -> Element Msg
-detailsAction env =
-    Button.textButton env.device
-        env.theme
-        { tone = Button.GhostFilled
-        , width = Button.FullWidth
-        , label = I18n.t env.language TidDiaryDetails
-        , onPress = DetailsClicked
-        , submitState = Nothing
-        , submittingLabel = Nothing
-        , trailing =
-            Just (Icon.view { icon = Icon.ChevronRight, size = 18, color = env.theme.brandBlue })
-        }
-
-
-calorieHero : Env -> Float -> Float -> Element Msg
-calorieHero env calories target =
-    let
-        summary : Element Msg
-        summary =
-            Element.column
-                [ Element.width Element.fill
-                , Element.spacing DesignTokens.space2
-                , UiCommon.minWidthZero
-                ]
-                [ Element.el [ Font.bold, Font.color env.theme.textMedium, Typography.caption ]
-                    (Element.text (I18n.t env.language TidDiaryCalories))
-                , Typography.heroStat env.theme (formatWhole calories)
-                , Element.el [ Typography.body, Font.color env.theme.textMuted ]
-                    (Element.text (I18n.t env.language TidDiaryKcalEaten))
-                ]
-
-        desktopBalance : Element Msg
-        desktopBalance =
-            Element.row
-                [ Element.spacing DesignTokens.space8, Element.centerY ]
-                [ calorieBalancePill env False target calories
-                , editGoalsButton env
-                ]
-
-        phoneBalance : Element Msg
-        phoneBalance =
-            Element.row
-                [ Element.width (Element.fill |> Element.maximum phoneBalanceRowMaxWidth)
-                , Element.alignRight
-                , Element.spacing DesignTokens.space8
-                , Element.centerY
-                ]
-                [ calorieBalancePill env True target calories
-                , editGoalsButton env
-                ]
-    in
-    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-        [ if UiCommon.isSmall env.device then
-            Element.column
-                [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-                [ summary, phoneBalance ]
-
-          else
-            Element.row
-                [ Element.width Element.fill
-                , Element.spacing DesignTokens.space12
-                , Element.centerY
-                ]
-                [ summary, desktopBalance ]
-        , progressBar env.theme
-            (if target > 0 && calories > target then
-                env.theme.dangerSolid
-
-             else
-                env.theme.brandBlue
-            )
-            DesignTokens.space12
-            calories
-            target
-        , if target > 0 then
-            Element.el [ Typography.body, Font.color env.theme.textMuted, Element.alignRight ]
-                (Element.text (I18n.t env.language (TidDiaryOfKcal (formatWhole target))))
-
-          else
-            Element.none
-        ]
-
-
-{-| The balance pill stays read-only. On Phone its row is capped at
-`phoneBalanceRowMaxWidth` and aligned to the right edge of the calorie card;
-the pill fills the room left by the 44px edit action, so a long localized
-“kcal left/over” label wraps instead of pushing the action off the card.
--}
-calorieBalancePill : Env -> Bool -> Float -> Float -> Element msg
-calorieBalancePill env fullWidth target calories =
-    if target <= 0 then
-        Element.none
-
-    else
-        let
-            difference : Int
-            difference =
-                round (target - calories)
-
-            statusColor : Element.Color
-            statusColor =
-                goalScaleColor env.theme (calorieTolerance target) calories target
-
-            label : String
-            label =
-                if difference > 0 then
-                    I18n.t env.language (TidDiaryKcalLeft (formatWhole (toFloat difference)))
-
-                else if difference < 0 then
-                    I18n.t env.language (TidDiaryKcalOver (formatWhole (toFloat (abs difference))))
-
-                else
-                    I18n.t env.language TidDiaryGoalMet
-
-            widthAttrs : List (Element.Attribute msg)
-            widthAttrs =
-                if fullWidth then
-                    [ Element.width Element.fill, UiCommon.minWidthZero ]
-
-                else
-                    [ Element.alignRight ]
-
-            labelView : Element msg
-            labelView =
-                if fullWidth then
-                    Element.paragraph
-                        [ Element.width Element.fill, UiCommon.minWidthZero ]
-                        [ Element.text label ]
-
-                else
-                    Element.text label
-        in
-        Element.el
-            ([ Background.color (UiColor.withAlpha 0.2 statusColor)
-             , Font.color statusColor
-             , Border.rounded DesignTokens.radiusPill
-             , Element.paddingXY DesignTokens.space16 DesignTokens.space12
-             , Typography.body
-             , Font.bold
-             ]
-                ++ widthAttrs
-            )
-            labelView
-
-
-{-| The balance pill stays read-only. This separate icon button is the edit
-affordance, with a tooltip and an explicit accessible name.
--}
-editGoalsButton : Env -> Element Msg
-editGoalsButton env =
-    Button.iconButton env.device
-        env.theme
-        { icon = Icon.Pencil
-        , title = I18n.t env.language TidDiaryEditGoals
-        , onPress = Just GoalsClicked
-        , tone = Button.Primary
-        }
-
-
-type alias MacroSummary =
-    { label : String, value : Float, color : Element.Color, target : Float, tolerance : Float }
-
-
-macroSummaryRow : Env -> List MacroSummary -> Element msg
-macroSummaryRow env macros =
-    let
-        divider : Element msg
-        divider =
-            Element.el
-                [ Element.width (Element.px 1)
-                , Element.height Element.fill
-                , Background.color env.theme.divider
-                ]
-                Element.none
-    in
-    macros
-        |> List.map (macroSummaryItem env)
-        |> List.intersperse divider
-        |> Element.row
-            [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-
-
-macroSummaryItem : Env -> MacroSummary -> Element msg
-macroSummaryItem env macro =
-    Element.column [ Element.width (Element.fillPortion 1), Element.spacing DesignTokens.space8 ]
-        [ Element.el [ Font.bold, Font.color env.theme.textPrimary, Typography.body ]
-            (Element.text macro.label)
-        , Element.el
-            ([ Font.bold, Typography.body ]
-                ++ (if macro.target > 0 then
-                        [ Font.color
-                            (goalScaleColor env.theme macro.tolerance macro.value macro.target)
-                        ]
-
-                    else
-                        [ Font.color env.theme.textMuted ]
-                   )
-            )
-            (Element.text (macroAmountLabel env.language macro))
-        , progressBar env.theme macro.color DesignTokens.space8 macro.value macro.target
-        ]
-
-
-macroAmountLabel : Language -> MacroSummary -> String
-macroAmountLabel language macro =
-    if macro.target > 0 then
-        I18n.t language
-            (TidDiaryMacroGramsWithTarget (formatWhole macro.value) (formatWhole macro.target))
-
-    else
-        I18n.t language (TidDiaryMacroGrams (formatWhole macro.value))
-
-
-progressBar : Theme -> Element.Color -> Int -> Float -> Float -> Element msg
-progressBar theme color height value target =
-    let
-        filled : Int
-        filled =
-            if target > 0 then
-                value / target |> clamp 0 1 |> (*) 100 |> round
-
-            else
-                0
-
-        remaining : Int
-        remaining =
-            100 - filled
-    in
-    Element.row
-        [ Element.width Element.fill
-        , Element.height (Element.px height)
-        , Background.color theme.inputFill
-        , Border.rounded DesignTokens.radiusPill
-        , Element.clip
-        ]
-        [ Element.el
-            [ Element.width (Element.fillPortion filled)
-            , Element.height Element.fill
-            , Background.color color
-            , Border.rounded DesignTokens.radiusPill
-            ]
-            Element.none
-        , Element.el [ Element.width (Element.fillPortion remaining) ] Element.none
-        ]
-
-
-goalScaleColor : Theme -> Float -> Float -> Float -> Element.Color
-goalScaleColor theme tolerance value target =
-    let
-        lowerBound : Float
-        lowerBound =
-            max 0 (target - tolerance)
-
-        upperBound : Float
-        upperBound =
-            target + tolerance
-
-        underProgress : Float
-        underProgress =
-            if lowerBound > 0 then
-                clamp 0 1 (value / lowerBound)
-
-            else
-                1
-
-        overProgress : Float
-        overProgress =
-            clamp 0 1 ((value - upperBound) / tolerance)
-    in
-    if value < lowerBound then
-        UiColor.mix theme.goalUnder theme.statusGreen underProgress
-
-    else if value <= upperBound then
-        theme.statusGreen
-
-    else
-        UiColor.mix theme.statusGreen theme.dangerFg overProgress
-
-
-calorieTolerance : Float -> Float
-calorieTolerance target =
-    clamp 30 75 (target * 0.025)
-
-
-macroTolerance : Float -> Float
-macroTolerance target =
-    max 2 (target * 0.05)
 
 
 formatWhole : Float -> String
@@ -1610,13 +2039,20 @@ slotView env model section =
                         ++ [ Surface.hairline env.theme
                            , Button.textButton env.device
                                 env.theme
-                                { tone = Button.Ghost
+                                { tone = Button.Soft
                                 , width = Button.FullWidth
                                 , label = I18n.t env.language TidDiaryAddFood
                                 , onPress = AddFoodClicked slot
                                 , submitState = Nothing
                                 , submittingLabel = Nothing
-                                , trailing = Nothing
+                                , trailing =
+                                    Just
+                                        (Icon.view
+                                            { icon = Icon.Plus
+                                            , size = 18
+                                            , color = env.theme.accent
+                                            }
+                                        )
                                 }
                            ]
 
@@ -1693,16 +2129,24 @@ mealSlotHeader env macroMode section totals =
         , Element.padding DesignTokens.space12
         , Element.spacing DesignTokens.space12
         ]
-        [ Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
+        [ Element.column [ Element.width Element.fill, Element.spacing 0 ]
             [ Typography.sectionTitle env.theme (sectionTitle env.language section.slot)
-            , Input.button []
+            , Input.button
+                [ Element.height (Element.px DesignTokens.minimumTargetSize)
+                , Element.paddingEach { top = 0, right = 0, bottom = 0, left = 0 }
+                , UiCommon.testId "meal-macro-mode-toggle"
+                ]
                 { onPress = Just MacroModeToggled
                 , label =
-                    Typography.mutedCaption env.theme (macroSummary env.language macroMode totals)
+                    Element.el [ Element.centerY ]
+                        (Typography.mutedCaption env.theme
+                            (macroSummary env.language macroMode totals)
+                        )
                 }
             ]
-        , Typography.mutedCaption env.theme
-            (I18n.t env.language (TidDiaryKcal (String.fromInt (round sectionKcal))))
+        , Element.el
+            (Typography.numeral 14 ++ [ Font.semiBold, Font.color env.theme.text2 ])
+            (Element.text (I18n.t env.language (TidDiaryKcal (String.fromInt (round sectionKcal)))))
         ]
 
 
@@ -1792,15 +2236,15 @@ macroSummary language mode totals =
     case mode of
         Grams ->
             I18n.t language
-                (TidDiaryMacroSummaryGrams (Number.toFixedTrimmed 2 totals.carbs)
-                    (Number.toFixedTrimmed 2 totals.protein)
+                (TidDiaryMacroLineGrams (Number.toFixedTrimmed 2 totals.protein)
+                    (Number.toFixedTrimmed 2 totals.carbs)
                     (Number.toFixedTrimmed 2 totals.fat)
                 )
 
         Percent ->
             I18n.t language
-                (TidDiaryMacroSummaryPercent (String.fromInt (round totals.carbsPct))
-                    (String.fromInt (round totals.proteinPct))
+                (TidDiaryMacroLinePercent (String.fromInt (round totals.proteinPct))
+                    (String.fromInt (round totals.carbsPct))
                     (String.fromInt (round totals.fatPct))
                 )
 
@@ -1810,17 +2254,37 @@ logRow env log =
     Input.button [ Element.width Element.fill, Element.padding DesignTokens.space12 ]
         { onPress = Just (LogClicked log.id)
         , label =
-            Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-                [ View.Nutrients.macroDot env log.nutrients
+            Element.row
+                [ Element.width Element.fill
+                , Element.spacing DesignTokens.space12
+                , Element.centerY
+                ]
+                [ View.Nutrients.macroDotSmall env log.nutrients
                 , Element.el [ Element.width Element.fill, UiCommon.minWidthZero ]
-                    (Typography.wrappedListItemTitle env.theme (FoodLog.itemName log.item))
-                , Element.row [ Element.alignRight, Element.spacing DesignTokens.space12 ]
-                    [ Typography.mutedCaption env.theme
-                        (Nutrition.displayQuantityText log.quantity)
-                    , Typography.mutedCaption env.theme
-                        (I18n.t env.language
-                            (TidDiaryKcal
-                                (String.fromInt (round (Nutrition.caloriesFrom log.nutrients)))
+                    (Element.paragraph
+                        [ Element.width Element.fill
+                        , UiCommon.minWidthZero
+                        , Typography.body
+                        , Font.semiBold
+                        , Font.color env.theme.text
+                        ]
+                        [ Element.text (FoodLog.itemName log.item) ]
+                    )
+                , Element.row
+                    [ Element.alignRight
+                    , Element.spacing DesignTokens.space12
+                    , Element.centerY
+                    ]
+                    [ Element.el
+                        (Typography.numeral 13 ++ [ Font.color env.theme.muted ])
+                        (Element.text (Nutrition.displayQuantityText log.quantity))
+                    , Element.el
+                        (Typography.numeral 14 ++ [ Font.semiBold, Font.color env.theme.text ])
+                        (Element.text
+                            (I18n.t env.language
+                                (TidDiaryKcal
+                                    (String.fromInt (round (Nutrition.caloriesFrom log.nutrients)))
+                                )
                             )
                         )
                     ]

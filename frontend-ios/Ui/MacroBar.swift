@@ -10,7 +10,7 @@ struct MacroBarStyle: ProgressViewStyle {
             let clamped = min(max(configuration.fractionCompleted ?? 0, 0), 1)
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.secondary.opacity(0.18))
+                    .fill(FamilyPalette.track)
                 Capsule()
                     .fill(color)
                     .frame(width: proxy.size.width * clamped)

@@ -7,6 +7,7 @@ import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Expect
 import Page.CustomFood.Edit as CustomFoodEdit
+import Support.ErrorState as ErrorState
 import Support.Story as Story
 import Test exposing (Test, describe, test)
 
@@ -70,6 +71,24 @@ tests =
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal (CustomFoodEdit.RequestInitialData "food-1")
                         )
+        , test "a failed load shows the unreachable Ringo" <|
+            \_ ->
+                failedModel Client.NetworkError
+                    |> CustomFoodEdit.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "unreachable"
+                        , title = "Can't reach your server"
+                        , retry = CustomFoodEdit.RetryClicked
+                        }
+        , test "a missing food shows the not-found Ringo" <|
+            \_ ->
+                failedModel (Client.BadStatus 404 "not_found" "No such food")
+                    |> CustomFoodEdit.view ErrorState.viewEnv
+                    |> ErrorState.expectErrorRing
+                        { pose = "not-found"
+                        , title = "Page not found"
+                        , retry = CustomFoodEdit.RetryClicked
+                        }
         ]
 
 
@@ -177,6 +196,16 @@ loadedFood =
         |> step (CustomFoodEdit.FoodLoaded "food-1" (Ok food))
         |> step (CustomFoodEdit.NutrientsLoaded (Ok { items = nutrientItems }))
         |> step (CustomFoodEdit.UnitsLoaded (Ok { items = [ gram ] }))
+
+
+failedModel : Client.ApiError -> CustomFoodEdit.Model
+failedModel error =
+    CustomFoodEdit.init "food-1"
+        |> Tuple.first
+        |> (\model ->
+                CustomFoodEdit.update (CustomFoodEdit.FoodLoaded "food-1" (Err error)) model
+                    |> (\( next, _, _ ) -> next)
+           )
 
 
 editedFood : Journey

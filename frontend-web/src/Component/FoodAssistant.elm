@@ -787,7 +787,7 @@ modalView env model =
                                   }
                                 , { label = I18n.t env.language TidAssistantStartNewSession
                                   , onPress = ConfirmNewSessionClicked
-                                  , tone = Button.Danger
+                                  , tone = Button.Destructive
                                   }
                                 ]
                         , onBackgroundPress = Just CancelNewSessionClicked
@@ -807,7 +807,7 @@ turnView env turn =
         [ Element.width Element.fill
         , Element.padding DesignTokens.space12
         , Border.rounded DesignTokens.radiusControl
-        , Background.color env.theme.inputFill
+        , Background.color env.theme.inset
         , Element.spacing DesignTokens.space4
         ]
         [ Element.el [ Font.bold ]
@@ -831,7 +831,7 @@ descriptionInput env chat =
         [ Element.width Element.fill
         , Element.height (Element.px 120)
         , Border.rounded DesignTokens.radiusControl
-        , Background.color env.theme.cardBg
+        , Background.color env.theme.card
         , Element.padding DesignTokens.space12
         ]
         { onChange = DescriptionChanged
@@ -912,7 +912,7 @@ choosePhotosButton env chat =
     in
     Button.textButton env.device
         env.theme
-        { tone = Button.PrimaryOutline
+        { tone = Button.Ghost
         , width = Button.FullWidth
         , label = label
         , onPress = ChoosePhotos
@@ -987,7 +987,7 @@ photoPreview env index photo maybeUrl =
             , Typography.mutedParagraph env.theme (formatPhotoSize (File.size photo))
             , Button.textButton env.device
                 env.theme
-                { tone = Button.DangerOutline
+                { tone = Button.DestructiveGhost
                 , width = Button.ContentWidth
                 , label = I18n.t env.language TidAssistantRemovePhoto
                 , onPress = RemovePhoto index
@@ -1073,7 +1073,7 @@ warningView env warnings =
                         [ Element.width Element.fill
                         , Element.padding DesignTokens.space12
                         , Border.rounded DesignTokens.radiusControl
-                        , Background.color env.theme.brandBlueSoft
+                        , Background.color env.theme.accentSoft
                         ]
                         [ Element.text
                             (I18n.t env.language (TidAssistantReviewEstimatePrefix warning))
@@ -1113,7 +1113,7 @@ draftPreviewView env purpose formHasManualInput chat =
                         Element.el [ Element.alignRight ]
                             (Button.textButton env.device
                                 env.theme
-                                { tone = Button.DangerOutline
+                                { tone = Button.DestructiveGhost
                                 , width = Button.ContentWidth
                                 , label = I18n.t env.language TidAssistantNewSession
                                 , onPress = NewSessionClicked
@@ -1154,7 +1154,7 @@ previewRows theme rows =
 previewRow : Theme -> ( String, String ) -> Element Msg
 previewRow theme ( label, value ) =
     Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-        [ Element.el [ Font.color theme.textMuted ] (Element.text label)
+        [ Element.el [ Font.color theme.muted ] (Element.text label)
         , Element.paragraph [ Element.width Element.fill, Font.alignRight ] [ Element.text value ]
         ]
 
@@ -1254,7 +1254,7 @@ draftActionView env purpose formHasManualInput chat =
                             }
                         , Button.textButton env.device
                             env.theme
-                            { tone = Button.Danger
+                            { tone = Button.Destructive
                             , width = Button.ResponsiveWidth
                             , label = I18n.t env.language TidAssistantReplaceFormValues
                             , onPress = ConfirmOverwriteClicked
@@ -1270,7 +1270,7 @@ draftActionView env purpose formHasManualInput chat =
                     [ Element.el [ Element.width Element.fill ]
                         (Button.textButton env.device
                             env.theme
-                            { tone = Button.PrimaryOutline
+                            { tone = Button.Ghost
                             , width = Button.FullWidth
                             , label =
                                 if chat.askingForChanges then

@@ -32,6 +32,7 @@ module Page exposing
     , photoPreviewUrls
     , reconcile
     , update
+    , updateDiaryPanes
     , view
     )
 
@@ -80,6 +81,7 @@ import Page.Meal.Create as MealCreate
 import Page.Meal.Edit as MealEdit
 import Page.Meal.List as MealList
 import Page.Meal.Show as MealShow
+import Page.NotFound as NotFound
 import Page.NutritionDetails as NutritionDetails
 import Page.Settings.ApiKeyCreate as SettingsApiKeyCreate
 import Page.Settings.ApiKeys as SettingsApiKeys
@@ -93,9 +95,11 @@ import Set exposing (Set)
 import Store exposing (Store)
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
+import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
 import Ui.Page as UiPage
+import Ui.Ringo as Ringo
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme as Theme
@@ -142,6 +146,7 @@ type Pane
     | MealCreatePane MealCreate.Model
     | MealEditPane String MealEdit.Model
     | MealDetailPane String MealShow.Model
+    | NotFoundPane NotFound.Model
     | PlaceholderPane String
 
 
@@ -172,7 +177,7 @@ type alias ReconcileResult pane effect =
 
 
 type alias InitCtx =
-    { route : Route, today : Maybe LocalDate }
+    { route : Route, today : Maybe LocalDate, sessionExpired : Bool }
 
 
 type OutMsg
@@ -338,7 +343,7 @@ layout must read the route plan instead.
 -}
 bootPaneKeys : Route -> List String
 bootPaneKeys route =
-    panePlanForRoute { route = route, today = Nothing } []
+    panePlanForRoute { route = route, today = Nothing, sessionExpired = False } []
         |> List.map .key
 
 
@@ -442,6 +447,9 @@ paneKey pane =
 
         MealDetailPane mealId _ ->
             "meal-detail:" ++ mealId
+
+        NotFoundPane _ ->
+            "not-found"
 
         PlaceholderPane _ ->
             "placeholder:unmigrated"
@@ -775,7 +783,7 @@ can be open on the same date at once.
 type alias DateResource a =
     { access : LocalDate -> Store.Access a
     , fetch : LocalDate -> Store.RequestToken -> Cmd Msg
-    , apply : LocalDate -> Result Api.Client.ApiError a -> List Pane -> List Pane
+    , apply : LocalDate -> Result Api.Client.ApiError a -> List Pane -> ( List Pane, Cmd Msg )
     }
 
 
@@ -808,15 +816,21 @@ diaryLogsResource =
     { access = Store.diaryLogsAt
     , fetch = \date token -> Api.Logs.listLogs date (DiaryLogsStoreLoaded token date)
     , apply =
-        \date result ->
-            updateDiaryPanes date (DiaryDay.LogsLoaded date result)
-                >> (case result of
+        \date result panes ->
+            let
+                ( updated, cmds ) =
+                    updateDiaryPanes date (DiaryDay.LogsLoaded date result) panes
+
+                withTotals : List Pane
+                withTotals =
+                    case result of
                         Ok logs ->
-                            applyDayTotals date logs
+                            applyDayTotals date logs updated
 
                         Err _ ->
-                            identity
-                   )
+                            updated
+            in
+            ( withTotals, Cmd.batch cmds )
     }
 
 
@@ -825,9 +839,12 @@ diaryGoalResource =
     { access = Store.diaryGoalAt
     , fetch = \date token -> Api.Goals.getGoal date (DiaryGoalStoreLoaded token date)
     , apply =
-        \date result ->
-            updateDiaryPanes date (DiaryDay.GoalLoaded date result)
-                >> updateGoalSettingsPanes date result
+        \date result panes ->
+            let
+                ( updated, cmds ) =
+                    updateDiaryPanes date (DiaryDay.GoalLoaded date result) panes
+            in
+            ( updateGoalSettingsPanes date result updated, Cmd.batch cmds )
     }
 
 
@@ -838,7 +855,13 @@ latestSlotsResource =
         \date token ->
             Api.Logs.latestSlots { before = date, lookbackDays = latestSlotsLookbackDays }
                 (LatestSlotsStoreLoaded token date)
-    , apply = \date result -> updateDiaryPanes date (DiaryDay.LatestSlotsReceived date result)
+    , apply =
+        \date result panes ->
+            let
+                ( updated, cmds ) =
+                    updateDiaryPanes date (DiaryDay.LatestSlotsReceived date result) panes
+            in
+            ( updated, Cmd.batch cmds )
     }
 
 
@@ -944,6 +967,9 @@ needsSessionData pane =
             False
 
         PlaceholderPane _ ->
+            False
+
+        NotFoundPane _ ->
             False
 
         DiaryPane _ _ ->
@@ -1073,10 +1099,18 @@ panePlanForRoute context existing =
             placeholderPlans
 
         NotFound ->
-            placeholderPlans
+            [ readyPlan
+                (simpleDesired "not-found"
+                    (NotFoundPane (NotFound.init context.today))
+                )
+            ]
 
         AuthLogin ->
-            [ readyPlan (simpleDesired "login" (LoginPane AuthLogin.init)) ]
+            [ readyPlan
+                (simpleDesired "login"
+                    (LoginPane (AuthLogin.init context.sessionExpired))
+                )
+            ]
 
         BootstrapSetup ->
             [ readyPlan (simpleDesired "setup" (SetupPane BootstrapSetup.init)) ]
@@ -1845,6 +1879,7 @@ type Msg
     | GotMealCreateMsg MealCreate.Msg
     | GotMealEditMsg MealEdit.Msg
     | GotMealDetailMsg MealShow.Msg
+    | GotNotFoundMsg NotFound.Msg
 
 
 update : InitCtx -> Msg -> Model -> Maybe ( Model, Cmd Msg, OutMsg )
@@ -1981,8 +2016,12 @@ settleDate resource token date result model =
             ( model, Cmd.none, NoOutMsg )
 
         Just store ->
-            ( { model | store = store, panes = resource.apply date result model.panes }
-            , Cmd.none
+            let
+                ( panes, cmd ) =
+                    resource.apply date result model.panes
+            in
+            ( { model | store = store, panes = panes }
+            , cmd
             , outMsgForResult result
             )
 
@@ -2001,22 +2040,51 @@ outMsgForResult result =
             NoOutMsg
 
 
-updateDiaryPanes : LocalDate -> DiaryDay.Msg -> List Pane -> List Pane
+{-| Update every diary pane on the date and keep the sub-commands they return.
+The celebration's 2 s timer is one of these commands, so dropping them here
+would leave Ringo celebrating forever after a store refresh.
+-}
+updateDiaryPanes :
+    LocalDate
+    -> DiaryDay.Msg
+    -> List Pane
+    -> ( List Pane, List (Cmd Msg) )
 updateDiaryPanes date msg panes =
-    List.map
-        (\pane ->
+    let
+        step : Pane -> ( List Pane, List (Cmd Msg) ) -> ( List Pane, List (Cmd Msg) )
+        step pane ( updated, cmds ) =
             case pane of
                 DiaryPane paneId diary ->
                     if LocalDate.equals paneId.date date then
-                        DiaryPane paneId (modelOnly (DiaryDay.update msg diary))
+                        let
+                            ( next, cmd, _ ) =
+                                DiaryDay.update msg diary
+
+                            commands : List (Cmd Msg)
+                            commands =
+                                if
+                                    next.celebration
+                                        == DiaryDay.Showing
+                                        && diary.celebration
+                                        == DiaryDay.NotCelebrated
+                                then
+                                    [ Cmd.map GotDiaryMsg cmd ]
+
+                                else
+                                    []
+                        in
+                        ( DiaryPane paneId next :: updated, commands ++ cmds )
 
                     else
-                        pane
+                        ( pane :: updated, cmds )
 
                 _ ->
-                    pane
-        )
-        panes
+                    ( pane :: updated, cmds )
+
+        ( reversed, reversedCmds ) =
+            List.foldl step ( [], [] ) panes
+    in
+    ( List.reverse reversed, List.reverse reversedCmds )
 
 
 updateGoalSettingsPanes : LocalDate -> DiaryGoalResult -> List Pane -> List Pane
@@ -2465,6 +2533,14 @@ updatePane allPanes context msg pane =
                     applyMealDetailOutMsg
                     NoMutation
                     (MealShow.update subMsg sub)
+
+        ( GotNotFoundMsg subMsg, NotFoundPane sub ) ->
+            stepPane context
+                NotFoundPane
+                GotNotFoundMsg
+                applyNotFoundOutMsg
+                NoMutation
+                (NotFound.update subMsg sub)
 
         _ ->
             Nothing
@@ -2932,6 +3008,13 @@ applyLibraryOutMsg : InitCtx -> Library.OutMsg -> ( Cmd Msg, OutMsg )
 applyLibraryOutMsg _ outMsg =
     case outMsg of
         Library.Navigate route ->
+            ( Cmd.none, Navigate route )
+
+
+applyNotFoundOutMsg : InitCtx -> NotFound.OutMsg -> ( Cmd Msg, OutMsg )
+applyNotFoundOutMsg _ outMsg =
+    case outMsg of
+        NotFound.Navigate route ->
             ( Cmd.none, Navigate route )
 
 
@@ -3600,7 +3683,7 @@ bootstrapView env route =
     let
         panes : List ( String, Workspace.PaneRole, Element msg )
         panes =
-            panePlanForRoute { route = route, today = Nothing } []
+            panePlanForRoute { route = route, today = Nothing, sessionExpired = False } []
                 |> List.map
                     (\plan ->
                         ( plan.key
@@ -3637,7 +3720,19 @@ neutralPane env =
     , Workspace.MainPane
     , Skeleton.busy
         { label = I18n.t env.language TidCommonLoading }
-        [ genericPaneSkeleton env ]
+        [ Element.el
+            [ Element.width Element.fill
+            , Element.height Element.fill
+            , Element.padding DesignTokens.space24
+            ]
+            (Element.el
+                [ Element.centerX
+                , Element.centerY
+                , UiCommon.testId "boot-ringo-center"
+                ]
+                (Ringo.view env.theme (Ringo.config Ringo.Loading 120))
+            )
+        ]
     )
 
 
@@ -3760,6 +3855,9 @@ paneView env selectedDate paneCount index pane =
 
         MealDetailPane _ sub ->
             Element.map GotMealDetailMsg (MealShow.view env sub)
+
+        NotFoundPane sub ->
+            Element.map GotNotFoundMsg (NotFound.view env sub)
 
         PlaceholderPane message ->
             Element.el [ Element.padding DesignTokens.space24 ] (Element.text message)

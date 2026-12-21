@@ -91,6 +91,7 @@ type Msg
     | CategorySuggestionsLoaded Ticket (Result Client.ApiError CategorySuggestionResponse)
     | SubmitClicked
     | SaveCompleted (Result Client.ApiError CreateFoodResponse)
+    | BackClicked
 
 
 type OutMsg
@@ -162,6 +163,9 @@ update msg model =
                         model.form
             in
             ( { model | form = nextForm }, Cmd.map FormMsg subCmd, NoOp )
+
+        BackClicked ->
+            ( model, Cmd.none, Navigate CustomFoodList )
 
         SubmitClicked ->
             case Form.toInitialCreateFoodRequest model.form of
@@ -289,7 +293,26 @@ view env model =
                     }
                 ]
     in
-    UiPage.pageContainer (Feedback.maybeErrorBanner env.theme model.error :: content)
+    UiPage.pageContainer
+        (UiPage.titledHeader env
+            { back =
+                Just
+                    { title = I18n.t env.language TidNavBack
+                    , onPress = BackClicked
+                    }
+            , title =
+                I18n.t env.language
+                    (if model.assistantOnly then
+                        TidTitleCreateWithAi
+
+                     else
+                        TidTitleCreateFood
+                    )
+            , actions = []
+            }
+            :: Feedback.maybeErrorBanner env.theme model.error
+            :: content
+        )
 
 
 modalView : Env -> Model -> Maybe (Element Msg)

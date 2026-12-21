@@ -1,17 +1,22 @@
 module Ui.Typography exposing
     ( body
+    , buttonLabel
     , caption
     , decimalNumber
-    , heroStat
+    , eyebrow
+    , fontFamily
+    , heroNumeral
     , maybeMutedParagraph
     , mutedBodyParagraph
     , mutedCaption
     , mutedCaptionParagraph
     , mutedParagraph
+    , numeral
     , pageTitle
     , screenTitle
+    , secondaryNumeral
+    , secondaryPageTitle
     , sectionTitle
-    , sectionTitleCompact
     , subsectionTitle
     , tableHeader
     , truncatedHeader
@@ -26,6 +31,21 @@ import Ui.Common exposing (minWidthZero, uiClass)
 import Ui.Theme exposing (Theme)
 
 
+{-| The family text stack: the platform's own UI face, with no bundled or
+remote font.
+-}
+fontFamily : Element.Attribute msg
+fontFamily =
+    Font.family
+        [ Font.typeface "-apple-system"
+        , Font.typeface "BlinkMacSystemFont"
+        , Font.typeface "SF Pro Text"
+        , Font.typeface "Segoe UI"
+        , Font.typeface "system-ui"
+        , Font.sansSerif
+        ]
+
+
 body : Element.Attribute msg
 body =
     Font.size 16
@@ -36,24 +56,63 @@ caption =
     Font.size 13
 
 
+buttonLabel : List (Element.Attribute msg)
+buttonLabel =
+    [ Font.size 15, Font.semiBold ]
+
+
+
+-- Numerals
+
+
+{-| Rounded, fixed-width digits at an arbitrary size. The `ui-numeral` class
+carries the rounded family and `tabular-nums`; the size stays a parameter.
+-}
+numeral : Int -> List (Element.Attribute msg)
+numeral size =
+    [ Font.size size, Font.variant Font.tabularNumbers, uiClass "ui-numeral" ]
+
+
+heroNumeral : Theme -> String -> Element msg
+heroNumeral theme value =
+    Element.el (numeral 52 ++ [ Font.bold, Font.color theme.text ]) (Element.text value)
+
+
+secondaryNumeral : Theme -> String -> Element msg
+secondaryNumeral theme value =
+    Element.el (numeral 28 ++ [ Font.bold, Font.color theme.text ]) (Element.text value)
+
+
+{-| The small uppercase label above a metric or a page title.
+-}
+eyebrow : Theme -> String -> Element msg
+eyebrow theme label =
+    Element.el
+        [ Font.size 12
+        , Font.semiBold
+        , Font.color theme.muted
+        , uiClass "ui-eyebrow"
+        ]
+        (Element.text label)
+
+
 decimalNumber : String -> Element msg
 decimalNumber value =
-    Element.el [ body, Font.alignRight, Font.variant Font.tabularNumbers ] (Element.text value)
+    Element.el (numeral 16 ++ [ Font.alignRight ]) (Element.text value)
+
+
+
+-- Titles
 
 
 sizePageTitle : Element.Attribute msg
 sizePageTitle =
-    Font.size 32
-
-
-sizeHeroStat : Element.Attribute msg
-sizeHeroStat =
-    Font.size 44
+    Font.size 34
 
 
 sizeSectionTitle : Element.Attribute msg
 sizeSectionTitle =
-    Font.size 24
+    Font.size 22
 
 
 sizeSubsectionTitle : Element.Attribute msg
@@ -62,49 +121,59 @@ sizeSubsectionTitle =
 
 
 pageTitle : Theme -> String -> Element msg
-pageTitle theme text =
-    Element.el [ sizePageTitle, Font.bold, Font.color theme.textPrimary, Region.heading 1 ]
-        (Element.text text)
+pageTitle theme label =
+    Element.el
+        [ sizePageTitle
+        , Font.bold
+        , Font.letterSpacing -0.68
+        , Font.color theme.text
+        , Region.heading 1
+        ]
+        (Element.text label)
 
 
-heroStat : Theme -> String -> Element msg
-heroStat theme text =
-    Element.el [ sizeHeroStat, Font.bold, Font.color theme.textPrimary ] (Element.text text)
+{-| The page-title look at heading level 2. Phone pages use it when the
+chrome bar already provides the page's h1.
+-}
+secondaryPageTitle : Theme -> String -> Element msg
+secondaryPageTitle theme label =
+    Element.el
+        [ sizePageTitle
+        , Font.bold
+        , Font.letterSpacing -0.68
+        , Font.color theme.text
+        , Region.heading 2
+        ]
+        (Element.text label)
 
 
 {-| Screen title in the top app bar. Emits the page's h1 while keeping the
 compact bar size.
 -}
 screenTitle : Theme -> String -> Element msg
-screenTitle theme text =
-    Element.el [ sizeSubsectionTitle, Font.bold, Font.color theme.textPrimary, Region.heading 1 ]
-        (Element.text text)
+screenTitle theme label =
+    Element.el
+        [ sizeSubsectionTitle, Font.bold, Font.color theme.text, Region.heading 1 ]
+        (Element.text label)
 
 
 sectionTitle : Theme -> String -> Element msg
-sectionTitle theme text =
-    Element.el [ sizeSectionTitle, Font.bold, Font.color theme.textPrimary, Region.heading 2 ]
-        (Element.text text)
-
-
-{-| Keeps the section-heading semantics while using the 20px subsection size.
-Phone headers use this when the 24px line plus its controls cannot fit.
--}
-sectionTitleCompact : Theme -> String -> Element msg
-sectionTitleCompact theme text =
-    Element.el [ sizeSubsectionTitle, Font.bold, Font.color theme.textPrimary, Region.heading 2 ]
-        (Element.text text)
+sectionTitle theme label =
+    Element.el
+        [ sizeSectionTitle, Font.bold, Font.color theme.text, Region.heading 2 ]
+        (Element.text label)
 
 
 subsectionTitle : Theme -> String -> Element msg
-subsectionTitle theme text =
-    Element.el [ sizeSubsectionTitle, Font.bold, Font.color theme.textPrimary, Region.heading 3 ]
-        (Element.text text)
+subsectionTitle theme label =
+    Element.el
+        [ sizeSubsectionTitle, Font.bold, Font.color theme.text, Region.heading 3 ]
+        (Element.text label)
 
 
 listItemTitle : Theme -> Element msg -> Element msg
 listItemTitle theme child =
-    Element.el [ body, Font.bold, Font.color theme.textPrimary ] child
+    Element.el [ body, Font.bold, Font.color theme.text ] child
 
 
 truncatedListItemTitle : Theme -> String -> Element msg
@@ -125,20 +194,20 @@ wrappedListItemTitle theme name =
 
 
 mutedCaption : Theme -> String -> Element msg
-mutedCaption theme text =
-    Element.el [ caption, Font.color theme.textMuted ] (Element.text text)
+mutedCaption theme label =
+    Element.el [ caption, Font.color theme.muted ] (Element.text label)
 
 
 mutedCaptionParagraph : Theme -> String -> Element msg
-mutedCaptionParagraph theme text =
+mutedCaptionParagraph theme label =
     Element.paragraph
-        [ caption, Font.color theme.textMuted, Element.width Element.fill, minWidthZero ]
-        [ Element.text text ]
+        [ caption, Font.color theme.muted, Element.width Element.fill, minWidthZero ]
+        [ Element.text label ]
 
 
 tableHeader : Theme -> String -> Element msg
-tableHeader theme text =
-    Element.el [ body, Font.bold, Font.color theme.textMuted ] (Element.text text)
+tableHeader theme label =
+    Element.el [ body, Font.bold, Font.color theme.muted ] (Element.text label)
 
 
 truncatedHeader : Theme -> String -> Element msg
@@ -146,7 +215,7 @@ truncatedHeader theme heading =
     Element.paragraph
         [ sizeSectionTitle
         , Font.bold
-        , Font.color theme.textPrimary
+        , Font.color theme.text
         , Region.heading 2
         , Element.width Element.fill
         , minWidthZero
@@ -155,21 +224,21 @@ truncatedHeader theme heading =
 
 
 mutedBodyParagraph : Theme -> String -> Element msg
-mutedBodyParagraph theme text =
-    Element.paragraph [ Font.color theme.textMuted, body, Element.width Element.fill, minWidthZero ]
-        [ Element.text text ]
+mutedBodyParagraph theme label =
+    Element.paragraph [ Font.color theme.muted, body, Element.width Element.fill, minWidthZero ]
+        [ Element.text label ]
 
 
 mutedParagraph : Theme -> String -> Element msg
-mutedParagraph theme text =
-    Element.paragraph [ Font.color theme.textMuted, body ] [ Element.text text ]
+mutedParagraph theme label =
+    Element.paragraph [ Font.color theme.muted, body ] [ Element.text label ]
 
 
 maybeMutedParagraph : Theme -> Maybe String -> Element msg
 maybeMutedParagraph theme maybeText =
     case maybeText of
-        Just text ->
-            mutedParagraph theme text
+        Just label ->
+            mutedParagraph theme label
 
         Nothing ->
             Element.none

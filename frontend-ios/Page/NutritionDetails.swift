@@ -38,6 +38,9 @@ public struct NutritionDetails {
         /// Last loaded report, kept across refreshes of the same day so the
         /// screen does not flicker back to a spinner while reloading.
         public var lastReport: NutritionDetailsReport?
+        /// Ringo's face retained from a failed load. The phase only keeps the
+        /// message, so the pose is stored beside it.
+        var failurePose: RingoFailurePose?
 
         public var selectedDate: LocalDiaryDate {
             phase.requestDate
@@ -79,7 +82,12 @@ public struct NutritionDetails {
         case todayChanged(LocalDiaryDate)
         case toggleGuidance(String)
         case reportReceived(requestDate: LocalDiaryDate, requestID: UUID, report: NutritionDetailsReport)
-        case reportFailed(requestDate: LocalDiaryDate, requestID: UUID, failure: Failure)
+        case reportFailed(
+            requestDate: LocalDiaryDate,
+            requestID: UUID,
+            failure: Failure,
+            pose: RingoFailurePose? = nil,
+        )
         case delegate(Delegate)
     }
 
@@ -116,6 +124,7 @@ public struct NutritionDetails {
                 let requestID = uuid()
                 let date = state.selectedDate
                 state.phase = .loading(requestDate: date, requestID: requestID)
+                state.failurePose = nil
                 return .run { send in
                     do {
                         let report = try await nutritionDetailsClient.fetch(date)
@@ -125,6 +134,7 @@ public struct NutritionDetails {
                             requestDate: date,
                             requestID: requestID,
                             failure: Self.map(error),
+                            pose: RingoFailurePose.from(error),
                         ))
                     }
                 }
@@ -187,14 +197,16 @@ public struct NutritionDetails {
                         message: NutritionDetailsCopy.invalidResponse,
                         requestID: requestID,
                     )
+                    state.failurePose = .serverError
                     return .none
                 }
                 state.expandedNutrientCodes = []
                 state.phase = .loaded(report: report, requestDate: requestDate)
+                state.failurePose = nil
                 state.lastReport = report
                 return .none
 
-            case let .reportFailed(requestDate, requestID, failure):
+            case let .reportFailed(requestDate, requestID, failure, pose):
                 guard requestDate == state.selectedDate else { return .none }
                 guard case let .loading(loadingDate, loadingID) = state.phase,
                       loadingDate == requestDate,
@@ -211,6 +223,7 @@ public struct NutritionDetails {
                     return expireSession(state: &state, requestDate: requestDate)
 
                 case let .message(message):
+                    state.failurePose = pose
                     state.phase = .failed(
                         requestDate: requestDate,
                         message: message,
@@ -304,7 +317,7 @@ public extension NutritionDetails {
                     onToggle: { store.send(.toggleGuidance($0)) },
                 )
             case let .failed(_, message, _):
-                failureView(message)
+                failureView(message, pose: store.failurePose)
             case .sessionExpired:
                 sessionExpiredView
             }
@@ -317,14 +330,17 @@ public extension NutritionDetails {
                 .accessibilityIdentifier("nutrition.loading")
         }
 
-        private func failureView(_ message: String) -> some View {
-            ContentState(kind: .failed(
+        private func failureView(_ message: String, pose: RingoFailurePose?) -> some View {
+            let mascot = pose?.resolvedPose ?? .serverError
+            return ContentState(kind: .failed(
                 message: message,
                 retry: UiAction(
                     NutritionDetailsCopy.retry,
                     identifier: "nutrition.retry",
                     prominence: .prominent,
                 ) { store.send(.retry) },
+                mascot: mascot,
+                title: mascot.ringoErrorTitle,
             ))
             .frame(maxWidth: .infinity)
             .padding(.vertical, 36)
@@ -337,6 +353,7 @@ public extension NutritionDetails {
                 message: NutritionDetailsCopy.sessionExpiredMessage,
                 systemImage: "person.crop.circle.badge.exclamationmark",
                 action: nil,
+                mascot: .signedOut,
             ))
             .accessibilityIdentifier("nutrition.sessionExpired")
         }

@@ -43,6 +43,9 @@ public struct FoodLogCreate {
         public let lookupNote: String?
 
         public var load: FoodDetailLoadState = .loading
+        /// Ringo's face for a failed load. Kept beside the phase because the
+        /// phase itself only retains the message.
+        var loadFailureMascot: RingoPose?
         public var loadedFood: FoodDetail?
         public var units: [FoodUnit] = []
         public var amount = ""
@@ -266,6 +269,7 @@ public struct FoodLogCreate {
             case .load:
                 guard !state.isBusy, !state.didSubmitSuccessfully else { return .none }
                 state.load = .loading
+                state.loadFailureMascot = nil
                 state.loadedFood = nil
                 state.lastUsedNotice = nil
                 state.quantityWasEdited = false
@@ -316,6 +320,7 @@ public struct FoodLogCreate {
                     }
                     state.loadedFood = payload.food
                     state.load = .loaded
+                    state.loadFailureMascot = nil
                     guard state.initialQuantity == nil else { return .none }
                     let lastUsedID = uuid()
                     state.lastUsedRequestID = lastUsedID
@@ -347,6 +352,7 @@ public struct FoodLogCreate {
                     .cancellable(id: CancelID.lastUsed, cancelInFlight: true)
 
                 case let .failure(failure):
+                    state.loadFailureMascot = failure.ringoPose
                     switch failure {
                     case .unauthorized:
                         state.load = .failed(String(localized: "foodDetail.error.sessionExpired"))
@@ -639,27 +645,35 @@ public extension FoodLogCreate {
         public var body: some View {
             NavigationStack {
                 Form {
-                    switch store.load {
-                    case .loading:
-                        ContentState(
-                            kind: .loading(message: String(localized: "foodDetail.loading")),
-                            placement: .row,
-                        )
-                        .accessibilityIdentifier("foodDetail.loading")
-                    case let .failed(message):
-                        Section {
-                            ContentState(kind: .failed(
-                                message: message,
-                                retry: UiAction(
-                                    String(localized: "foodDetail.retry"),
-                                    identifier: "foodDetail.retry",
-                                ) { store.send(.load) },
-                            ))
+                    Group {
+                        switch store.load {
+                        case .loading:
+                            ContentState(
+                                kind: .loading(message: String(localized: "foodDetail.loading")),
+                                placement: .row,
+                            )
+                            .accessibilityIdentifier("foodDetail.loading")
+                        case let .failed(message):
+                            Section {
+                                let mascot = store.loadFailureMascot ?? .serverError
+                                ContentState(kind: .failed(
+                                    message: message,
+                                    retry: UiAction(
+                                        String(localized: "foodDetail.retry"),
+                                        identifier: "foodDetail.retry",
+                                    ) { store.send(.load) },
+                                    mascot: mascot,
+                                    title: mascot.ringoErrorTitle,
+                                ))
+                            }
+                        case .loaded:
+                            loadedContent
                         }
-                    case .loaded:
-                        loadedContent
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
+                .scrollContentBackground(.hidden)
+                .background(FamilyPalette.paper)
                 .adaptiveContentWidth(560)
                 .scrollDismissesKeyboard(.interactively)
                 .navigationTitle(String(localized: "foodDetail.log.section"))
@@ -765,7 +779,7 @@ public extension FoodLogCreate {
                                         store.send(.shortcutSelected(quantity))
                                     } label: {
                                         Text(quantity.described)
-                                            .font(.subheadline)
+                                            .numeral(.subheadline)
                                             .frame(minHeight: 44)
                                             .padding(.horizontal, 8)
                                             .contentShape(Rectangle())

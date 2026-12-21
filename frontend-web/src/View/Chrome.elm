@@ -1,10 +1,8 @@
 module View.Chrome exposing
-    ( LeadingAction(..)
-    , ScreenMeta
-    , bottomNavBar
-    , drawerOverlay
-    , drawerVisible
+    ( bottomNavBar
+    , profileClickAwayDecoder
     , profileMenu
+    , profileTriggerId
     , shouldReserveBottomNav
     , showBottomNav
     , showsAppChrome
@@ -22,7 +20,9 @@ import Element.Font as Font
 import Element.Input as Input
 import Element.Region as Region
 import Html.Attributes
+import Html.Events
 import I18n
+import Json.Decode as Decode exposing (Decoder)
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language(..))
 import Ui.Button as Button
@@ -31,7 +31,6 @@ import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
 import Ui.Icon as Icon exposing (Icon)
 import Ui.Input as UiInput
-import Ui.Surface as Surface
 import Ui.Theme as Theme exposing (Theme)
 import Ui.ThemeChoice
 import Ui.Typography as Typography
@@ -41,15 +40,11 @@ import Ui.Typography as Typography
 -- TYPES
 
 
-type LeadingAction
-    = OpenMenu
-    | GoBack Route
-    | NoLeadingAction
-    | ShowAppIcon
-
-
-type alias ScreenMeta =
-    { title : String, leading : LeadingAction }
+type alias Destination =
+    { route : Route
+    , label : TranslationId
+    , navTarget : String
+    }
 
 
 
@@ -100,11 +95,15 @@ showBottomNav env session chromeSuppressed route =
 -- TOP BAR
 
 
+{-| The web chrome has three shapes: the signed-out/auth bar, the Phone bar
+(brand and page name only), and the >= 600px bar with the family navigation.
+The page title lives in each page's own header from W5/W6 on, so the desktop
+bar carries no title.
+-}
 topBarView :
     Env
     -> Session
     -> Route
-    -> Bool
     -> Bool
     ->
         { open : Bool
@@ -113,94 +112,457 @@ topBarView :
         , onClose : msg
         }
     -> msg
-    -> msg
     -> (Language -> msg)
     -> (Route -> msg)
-    -> { profileLabel : String, profileMenu : Maybe (Element msg) }
+    -> { profileLabel : String, profileMenu : Maybe (Element msg), onClose : msg }
     -> Element msg
-topBarView env session route hidden menuOpen themeMenu onMenu onProfile onLang onNavigate profile =
-    let
-        chromeShown : Bool
-        chromeShown =
-            showsAppChrome session hidden route
+topBarView env session route hidden themeMenu onProfile onLang onNavigate profile =
+    if not (showsAppChrome session hidden route) then
+        authBar env session themeMenu onLang
 
-        meta : ScreenMeta
-        meta =
-            screenMeta env session route
+    else if UiCommon.isSmall env.device then
+        phoneBar env session route themeMenu onProfile onNavigate profile
 
-        themeControl : List (Element msg)
-        themeControl =
-            if offersThemeChoice session then
-                [ Element.el
-                    [ Element.paddingEach
-                        { top = 0, right = DesignTokens.space8, bottom = 0, left = 0 }
-                    ]
-                    (themeChoice env themeMenu)
+    else
+        desktopBar env session route themeMenu onProfile onNavigate profile
+
+
+barAttrs : Env -> List (Element.Attribute msg)
+barAttrs env =
+    [ Element.width Element.fill
+    , Element.height (Element.px 58)
+    , Element.paddingXY 20 0
+    , Element.spacing DesignTokens.space12
+    , Background.color env.theme.card
+    , Border.widthEach { top = 0, right = 0, bottom = 1, left = 0 }
+    , Border.color env.theme.divider
+    , Font.color env.theme.text
+    , UiCommon.testId "app-topbar"
+    ]
+
+
+brandImage : Element msg
+brandImage =
+    Element.image
+        [ Element.width (Element.px 28), Element.height (Element.px 28) ]
+        { src = "/favicon.svg", description = "CalCo" }
+
+
+brandLink : Env -> (Route -> msg) -> Element msg
+brandLink env onNavigate =
+    Input.button
+        [ Element.padding 0
+        , Element.htmlAttribute (Html.Attributes.id "app-brand-link")
+        , UiCommon.uiClass "ui-motion ui-pressable"
+        ]
+        { onPress = Just (onNavigate (DiaryDay Nothing Nothing))
+        , label =
+            Element.row [ Element.spacing DesignTokens.space8, Element.centerY ]
+                [ brandImage
+                , Element.el
+                    [ Font.size 18, Font.bold, Font.color env.theme.text ]
+                    (Element.text "CalCo")
                 ]
+        }
 
-            else
-                []
 
-        languageControl : List (Element msg)
-        languageControl =
-            if offersLanguageSwitch session then
-                [ languageToggle env onLang ]
+authBar :
+    Env
+    -> Session
+    -> { open : Bool, onToggle : msg, onSelect : Theme.Preference -> msg, onClose : msg }
+    -> (Language -> msg)
+    -> Element msg
+authBar env session themeMenu onLang =
+    Element.row (barAttrs env)
+        ([ brandImage
+         , Element.el [ Element.width Element.fill, Element.clip ]
+            (Typography.pageTitle env.theme "CalCo")
+         ]
+            ++ (if offersLanguageSwitch session then
+                    [ languageToggle env onLang ]
 
-            else
-                []
+                else
+                    []
+               )
+            ++ [ themeMenuCluster env themeMenu ]
+        )
 
-        profileControl : List (Element msg)
-        profileControl =
-            if Auth.isAdmin session then
-                [ profileButton env onProfile profile ]
+
+desktopBar :
+    Env
+    -> Session
+    -> Route
+    -> { open : Bool, onToggle : msg, onSelect : Theme.Preference -> msg, onClose : msg }
+    -> msg
+    -> (Route -> msg)
+    -> { profileLabel : String, profileMenu : Maybe (Element msg), onClose : msg }
+    -> Element msg
+desktopBar env session route themeMenu onProfile onNavigate profile =
+    -- No stacking context on the bar itself: page dialogs render at the
+    -- layout root above it, and the popover anchors carry their own z-index.
+    Element.row (barAttrs env)
+        [ brandLink env onNavigate
+        , navLinks env session route onNavigate
+        , Element.el [ Element.width Element.fill ] Element.none
+        , appThemeMenuCluster env themeMenu
+        , profileCluster env onProfile profile
+        ]
+
+
+phoneBar :
+    Env
+    -> Session
+    -> Route
+    -> { open : Bool, onToggle : msg, onSelect : Theme.Preference -> msg, onClose : msg }
+    -> msg
+    -> (Route -> msg)
+    -> { profileLabel : String, profileMenu : Maybe (Element msg), onClose : msg }
+    -> Element msg
+phoneBar env session route themeMenu onProfile onNavigate profile =
+    -- Same layering rule as the desktop bar: no z-index of its own.
+    Element.row (barAttrs env)
+        ([ brandImage
+         , Element.el [ Element.width Element.fill, Element.clip ]
+            (Typography.screenTitle env.theme (pageName env route))
+         ]
+            ++ (if Auth.isAdmin session then
+                    -- Admins have no bottom nav, so the Phone bar keeps their
+                    -- one destination plus the theme and account controls.
+                    [ navLinks env session route onNavigate
+                    , appThemeMenuCluster env themeMenu
+                    , profileCluster env onProfile profile
+                    ]
+
+                else
+                    []
+               )
+        )
+
+
+navLinks : Env -> Session -> Route -> (Route -> msg) -> Element msg
+navLinks env session route onNavigate =
+    Element.row
+        [ Region.navigation
+        , UiCommon.testId "app-nav"
+        ]
+        (List.map (navLink env route onNavigate) (navDestinations session))
+
+
+navDestinations : Session -> List Destination
+navDestinations session =
+    if Auth.isAdmin session then
+        [ { route = AdminDashboard, label = TidNavAdmin, navTarget = "admin" } ]
+
+    else
+        [ { route = DiaryDay Nothing Nothing, label = TidNavDiary, navTarget = "diary" }
+        , { route = FoodSearch Nothing Nothing, label = TidNavSearch, navTarget = "search" }
+        , { route = Library, label = TidNavLibrary, navTarget = "library" }
+        ]
+
+
+navLink : Env -> Route -> (Route -> msg) -> Destination -> Element msg
+navLink env route onNavigate destination =
+    let
+        selected : Bool
+        selected =
+            primaryRoute route == primaryRoute destination.route
+    in
+    Input.button
+        ([ Element.height (Element.px 40)
+         , Element.paddingXY 14 0
+         , Border.rounded DesignTokens.radiusPill
+         , Font.size 15
+         , Font.color
+            (if selected then
+                env.theme.accentInk
+
+             else
+                env.theme.text2
+            )
+         , if selected then
+            Font.semiBold
+
+           else
+            Font.regular
+         , UiCommon.uiClass "ui-motion ui-pressable"
+         , Element.htmlAttribute
+            (Html.Attributes.id ("app-nav-" ++ destination.navTarget))
+         , UiCommon.dataAttribute "data-nav-target" destination.navTarget
+         ]
+            ++ (if selected then
+                    [ Background.color env.theme.accentSoft
+                    , Element.htmlAttribute
+                        (Html.Attributes.attribute "aria-current" "page")
+                    ]
+
+                else
+                    []
+               )
+        )
+        { onPress = Just (onNavigate destination.route)
+        , label = Element.text (I18n.t env.language destination.label)
+        }
+
+
+{-| Signed-out screens keep the compact trigger; the app bars use the 44px
+circular icon button from the design system.
+-}
+themeMenuCluster :
+    Env
+    -> { open : Bool, onToggle : msg, onSelect : Theme.Preference -> msg, onClose : msg }
+    -> Element msg
+themeMenuCluster env config =
+    themeMenuAnchor env
+        config
+        (Ui.ThemeChoice.compactTrigger env.theme
+            env.language
+            { expanded = config.open
+            , onToggle = config.onToggle
+            , onClose = config.onClose
+            }
+        )
+
+
+appThemeMenuCluster :
+    Env
+    -> { open : Bool, onToggle : msg, onSelect : Theme.Preference -> msg, onClose : msg }
+    -> Element msg
+appThemeMenuCluster env config =
+    themeMenuAnchor env config (appThemeTrigger env config)
+
+
+themeMenuAnchor :
+    Env
+    -> { open : Bool, onToggle : msg, onSelect : Theme.Preference -> msg, onClose : msg }
+    -> Element msg
+    -> Element msg
+themeMenuAnchor env config trigger =
+    Element.el
+        (if config.open then
+            [ Element.below
+                (Ui.ThemeChoice.menu env.theme
+                    env.language
+                    { onSelect = config.onSelect, onClose = config.onClose }
+                )
+            , UiCommon.uiClass "ui-select-anchor ui-select-anchor--open"
+            ]
+
+         else
+            [ UiCommon.uiClass "ui-select-anchor" ]
+        )
+        trigger
+
+
+appThemeTrigger :
+    Env
+    -> { open : Bool, onToggle : msg, onSelect : Theme.Preference -> msg, onClose : msg }
+    -> Element msg
+appThemeTrigger env config =
+    let
+        label : String
+        label =
+            I18n.t env.language TidSettingsThemeTitle
+                ++ ": "
+                ++ preferenceLabel env.language env.theme.preference
+
+        closeOnFocusOut : List (Element.Attribute msg)
+        closeOnFocusOut =
+            if config.open then
+                [ Element.htmlAttribute
+                    (Html.Events.on "focusout"
+                        (Ui.ThemeChoice.focusOutDecoder config.onClose)
+                    )
+                ]
 
             else
                 []
     in
-    Element.row
-        [ Element.width Element.fill
-        , Element.height (Element.px 58)
-        , Element.paddingXY DesignTokens.space16 0
-        , Element.spacing DesignTokens.space12
-        , Background.color env.theme.cardBg
-        , Font.color env.theme.textPrimary
-        , UiCommon.testId "app-topbar"
-        ]
-        (if chromeShown then
-            [ leadingButton env menuOpen meta.leading onMenu onNavigate
-            , Element.el [ Element.width Element.fill, Element.clip ]
-                (Typography.screenTitle env.theme meta.title)
-            ]
-                ++ themeControl
-                ++ profileControl
+    Button.iconButtonWithAttributes env.device
+        env.theme
+        ([ Element.htmlAttribute (Html.Attributes.id Ui.ThemeChoice.compactTriggerId)
+         , UiCommon.testId "theme-menu-trigger"
+         , Element.htmlAttribute
+            (Html.Attributes.attribute "aria-expanded" (boolString config.open))
+         ]
+            ++ (if config.open then
+                    [ Element.htmlAttribute
+                        (Html.Attributes.attribute "aria-controls" Ui.ThemeChoice.menuId)
+                    ]
 
-         else
-            Element.row
-                [ Element.width Element.fill
-                , Element.spacing DesignTokens.space8
-                , Element.centerY
-                ]
-                [ Element.image
-                    [ Element.width (Element.px 28), Element.height (Element.px 28) ]
-                    { src = "/android-chrome-192x192.png", description = "CalCo" }
-                , Element.el [ Element.width Element.fill, Element.clip ]
-                    (Typography.pageTitle env.theme "CalCo")
-                ]
-                :: (languageControl ++ themeControl)
+                else
+                    []
+               )
+            ++ closeOnFocusOut
+        )
+        { icon = preferenceIcon env.theme.preference
+        , title = label
+        , onPress = Just config.onToggle
+        , tone = Button.Primary
+        }
+
+
+preferenceIcon : Theme.Preference -> Icon
+preferenceIcon preference =
+    case preference of
+        Theme.System ->
+            Icon.System
+
+        Theme.LightMode ->
+            Icon.Sun
+
+        Theme.DarkMode ->
+            Icon.Moon
+
+
+preferenceLabel : Language -> Theme.Preference -> String
+preferenceLabel language preference =
+    I18n.t language
+        (case preference of
+            Theme.System ->
+                TidCommonThemeSystem
+
+            Theme.LightMode ->
+                TidCommonThemeLight
+
+            Theme.DarkMode ->
+                TidCommonThemeDark
         )
 
 
-{-| The top bar only offers the theme choice to signed-out auth screens and to
-admins, who cannot open the normal-user Settings page where the preference now
-lives.
+profileTriggerId : String
+profileTriggerId =
+    "app-profile-menu-trigger"
+
+
+profileMenuId : String
+profileMenuId =
+    "profile-menu"
+
+
+{-| Same click-away contract as the theme menu: a click inside the trigger or
+the menu is ignored, anything else dismisses it.
 -}
-offersThemeChoice : Session -> Bool
-offersThemeChoice session =
-    not (Auth.isAuthenticated session) || Auth.isAdmin session
+profileClickAwayDecoder : msg -> Decoder msg
+profileClickAwayDecoder msg =
+    Decode.oneOf
+        [ Decode.field "target" (insideIds [ profileTriggerId, profileMenuId ])
+        , Decode.succeed False
+        ]
+        |> Decode.andThen
+            (\inside ->
+                if inside then
+                    Decode.fail "click inside the profile menu"
+
+                else
+                    Decode.succeed msg
+            )
 
 
-{-| Login and setup are the only signed-out screens, and they have no account
-menu or Settings page to hold a language choice.
+{-| Tab and other focus moves take focus to the next control before `focusout`
+fires. Keep the menu open while focus moves between its trigger and rows, and
+close it once focus lands anywhere else.
+-}
+profileFocusOutDecoder : msg -> Decoder msg
+profileFocusOutDecoder msg =
+    Decode.oneOf
+        [ Decode.field "relatedTarget"
+            (Decode.nullable
+                (Decode.lazy (\_ -> insideIds [ profileTriggerId, profileMenuId ]))
+            )
+        , Decode.succeed Nothing
+        ]
+        |> Decode.map (Maybe.withDefault False)
+        |> Decode.andThen
+            (\inside ->
+                if inside then
+                    Decode.fail "focus stayed inside the profile menu"
+
+                else
+                    Decode.succeed msg
+            )
+
+
+insideIds : List String -> Decoder Bool
+insideIds ids =
+    Decode.oneOf
+        [ Decode.field "id" Decode.string
+            |> Decode.andThen
+                (\id ->
+                    if List.member id ids then
+                        Decode.succeed True
+
+                    else
+                        Decode.fail "not a menu id"
+                )
+        , Decode.field "parentElement"
+            (Decode.nullable (Decode.lazy (\_ -> insideIds ids)))
+            |> Decode.map (Maybe.withDefault False)
+        ]
+
+
+profileCluster :
+    Env
+    -> msg
+    -> { profileLabel : String, profileMenu : Maybe (Element msg), onClose : msg }
+    -> Element msg
+profileCluster env onPress profile =
+    let
+        expanded : Bool
+        expanded =
+            case profile.profileMenu of
+                Just _ ->
+                    True
+
+                Nothing ->
+                    False
+    in
+    Element.el
+        (case profile.profileMenu of
+            Just menu ->
+                [ Element.below menu ]
+
+            Nothing ->
+                []
+        )
+        (profileTrigger env expanded onPress profile.onClose profile.profileLabel)
+
+
+profileTrigger : Env -> Bool -> msg -> msg -> String -> Element msg
+profileTrigger env expanded onPress onClose label =
+    Input.button
+        ([ Element.width (Element.px 40)
+         , Element.height (Element.px 40)
+         , Background.color env.theme.accentSoft
+         , Font.color env.theme.accentInk
+         , Font.size 16
+         , Font.semiBold
+         , Font.center
+         , Border.rounded DesignTokens.radiusPill
+         , UiCommon.uiClass "ui-motion ui-pressable"
+         , Element.htmlAttribute (Html.Attributes.id profileTriggerId)
+         , Element.htmlAttribute
+            (Html.Attributes.attribute "aria-label" (I18n.t env.language TidCommonProfile))
+         , Element.htmlAttribute
+            (Html.Attributes.attribute "aria-expanded" (boolString expanded))
+         ]
+            ++ (if expanded then
+                    [ Element.htmlAttribute
+                        (Html.Attributes.attribute "aria-controls" profileMenuId)
+                    , Element.htmlAttribute
+                        (Html.Events.on "focusout" (profileFocusOutDecoder onClose))
+                    ]
+
+                else
+                    []
+               )
+        )
+        { onPress = Just onPress
+        , label = Element.el [ Element.centerX, Element.centerY ] (Element.text label)
+        }
+
+
+{-| The top bar's theme menu is the only theme control on signed-out screens
+and a shortcut everywhere else; normal Phone users reach it through Settings.
 -}
 offersLanguageSwitch : Session -> Bool
 offersLanguageSwitch session =
@@ -214,46 +576,6 @@ boolString value =
 
     else
         "false"
-
-
-themeChoice :
-    Env
-    ->
-        { open : Bool
-        , onToggle : msg
-        , onSelect : Theme.Preference -> msg
-        , onClose : msg
-        }
-    -> Element msg
-themeChoice env config =
-    let
-        trigger : Element msg
-        trigger =
-            Ui.ThemeChoice.compactTrigger env.theme
-                env.language
-                { expanded = config.open
-                , onToggle = config.onToggle
-                , onClose = config.onClose
-                }
-
-        menu : Element msg
-        menu =
-            Ui.ThemeChoice.menu env.theme
-                env.language
-                { onSelect = config.onSelect
-                , onClose = config.onClose
-                }
-    in
-    Element.el
-        (if config.open then
-            [ Element.below menu
-            , UiCommon.uiClass "ui-select-anchor ui-select-anchor--open"
-            ]
-
-         else
-            [ UiCommon.uiClass "ui-select-anchor" ]
-        )
-        trigger
 
 
 {-| A compact auth-screen control that names the language it switches to. The
@@ -286,8 +608,8 @@ languageToggle env onSetLanguage =
         , Border.rounded DesignTokens.radiusPill
         , Border.width 1
         , Border.color env.theme.divider
-        , Background.color env.theme.cardBg
-        , Font.color env.theme.textPrimary
+        , Background.color env.theme.card
+        , Font.color env.theme.text
         , Font.medium
         , Font.size 14
         , Region.description description
@@ -297,280 +619,6 @@ languageToggle env onSetLanguage =
         { onPress = Just (onSetLanguage target)
         , label = Element.text targetName
         }
-
-
-leadingButton : Env -> Bool -> LeadingAction -> msg -> (Route -> msg) -> Element msg
-leadingButton env menuExpanded leading onMenuClick onNavigate =
-    case leading of
-        OpenMenu ->
-            Button.iconButtonWithAttributes env.device
-                env.theme
-                [ Element.htmlAttribute (Html.Attributes.id "app-menu-trigger")
-                , Element.htmlAttribute
-                    (Html.Attributes.attribute "aria-expanded" (boolString menuExpanded))
-                , Element.htmlAttribute (Html.Attributes.attribute "aria-controls" "app-drawer")
-                ]
-                { icon = Icon.Menu
-                , title = I18n.t env.language TidNavMenu
-                , onPress = Just onMenuClick
-                , tone = Button.Primary
-                }
-
-        GoBack route ->
-            Button.iconButton env.device
-                env.theme
-                { icon = Icon.ChevronLeft
-                , title = I18n.t env.language TidNavBack
-                , onPress = Just (onNavigate route)
-                , tone = Button.Primary
-                }
-
-        NoLeadingAction ->
-            Element.el [ Element.width (Element.px 40) ] Element.none
-
-        ShowAppIcon ->
-            Element.image [ Element.width (Element.px 28), Element.height (Element.px 28) ]
-                { src = "/android-chrome-192x192.png", description = "CalCo" }
-
-
-profileButton :
-    Env
-    -> msg
-    -> { profileLabel : String, profileMenu : Maybe (Element msg) }
-    -> Element msg
-profileButton env onPress profile =
-    let
-        anchor : List (Element.Attribute msg)
-        anchor =
-            case profile.profileMenu of
-                Just menu ->
-                    [ Element.below menu ]
-
-                Nothing ->
-                    []
-    in
-    Element.el anchor (profileInitialButton env onPress profile.profileLabel)
-
-
-profileInitialButton : Env -> msg -> String -> Element msg
-profileInitialButton env onPress label =
-    Input.button
-        [ Element.width (Element.px 44)
-        , Element.height (Element.px 44)
-        , Background.color env.theme.cardBg
-        , Font.color env.theme.textPrimary
-        , Font.center
-        , Border.rounded DesignTokens.radiusPill
-        , Border.width 1
-        , Border.color env.theme.divider
-        , Element.htmlAttribute (Html.Attributes.title (I18n.t env.language TidCommonProfile))
-        , Region.description (I18n.t env.language TidCommonProfile)
-        ]
-        { onPress = Just onPress, label = Element.text label }
-
-
-
--- UPDATE BANNER
-
-
-updateBanner : Env -> msg -> Element msg
-updateBanner env onPress =
-    Input.button
-        [ Element.width Element.fill
-        , Element.paddingXY DesignTokens.space16 DesignTokens.space12
-        , Background.color env.theme.brandBlueSoft
-        , Font.color env.theme.brandBlue
-        , Typography.body
-        , UiCommon.testId "update-banner"
-        ]
-        { onPress = Just onPress
-        , label =
-            Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-                [ Element.el [ Element.centerY ]
-                    (Element.text (I18n.t env.language TidCommonNewVersionAvailable))
-                , Element.el [ Element.alignRight, Element.centerY, Font.bold ]
-                    (Element.text (I18n.t env.language TidCommonTapToRefresh))
-                ]
-        }
-
-
-
--- HELPERS
-
-
-screenMeta : Env -> Session -> Route -> ScreenMeta
-screenMeta env session route =
-    let
-        phoneNonAdmin : Bool
-        phoneNonAdmin =
-            UiCommon.isSmall env.device && not (Auth.isAdmin session)
-    in
-    case route of
-        Root ->
-            { title = I18n.t env.language TidTitleDiary
-            , leading =
-                if phoneNonAdmin then
-                    ShowAppIcon
-
-                else
-                    OpenMenu
-            }
-
-        DiaryDay _ maybeCalendarMonth ->
-            { title = I18n.t env.language TidTitleDiary
-            , leading =
-                case maybeCalendarMonth of
-                    Just month ->
-                        GoBack (DiaryCalendar (Just month))
-
-                    Nothing ->
-                        if phoneNonAdmin then
-                            ShowAppIcon
-
-                        else
-                            OpenMenu
-            }
-
-        DiaryCalendar _ ->
-            { title = I18n.t env.language TidTitleCalendar
-            , leading = GoBack (DiaryDay Nothing Nothing)
-            }
-
-        NutritionDetails maybeDate ->
-            { title = I18n.t env.language TidTitleNutritionDetails
-            , leading = GoBack (DiaryDay maybeDate Nothing)
-            }
-
-        AdminDashboard ->
-            { title = I18n.t env.language TidTitleAdmin, leading = OpenMenu }
-
-        AdminCreateUser ->
-            { title = I18n.t env.language TidTitleCreateUser, leading = GoBack AdminDashboard }
-
-        AdminEditUser _ ->
-            { title = I18n.t env.language TidTitleEditUser, leading = GoBack AdminDashboard }
-
-        GoalSettings maybeDate maybeCalendarMonth ->
-            { title = I18n.t env.language TidTitleGoals
-            , leading = GoBack (DiaryDay maybeDate maybeCalendarMonth)
-            }
-
-        DiarySettings ->
-            { title = I18n.t env.language TidTitleDiarySettings
-            , leading = GoBack (DiaryDay Nothing Nothing)
-            }
-
-        Library ->
-            { title = I18n.t env.language TidTitleLibrary
-            , leading =
-                if phoneNonAdmin then
-                    ShowAppIcon
-
-                else
-                    OpenMenu
-            }
-
-        Settings ->
-            { title = I18n.t env.language TidTitleSettings
-            , leading =
-                if phoneNonAdmin then
-                    ShowAppIcon
-
-                else
-                    OpenMenu
-            }
-
-        SettingsApiKeys ->
-            { title = I18n.t env.language TidTitleApiKeys
-            , leading = GoBack Settings
-            }
-
-        SettingsApiKeyCreate ->
-            { title = I18n.t env.language TidApiKeysCreateTitle
-            , leading = GoBack SettingsApiKeys
-            }
-
-        FoodSearch maybeDate maybeSlot ->
-            { title =
-                case maybeSlot of
-                    Just slot ->
-                        I18n.t env.language
-                            (TidTitleAddToMealSlot (MealSlot.label env.language slot))
-
-                    Nothing ->
-                        I18n.t env.language TidTitleSearchFoods
-            , leading =
-                case maybeSlot of
-                    Just _ ->
-                        GoBack (DiaryDay maybeDate Nothing)
-
-                    Nothing ->
-                        if phoneNonAdmin then
-                            ShowAppIcon
-
-                        else
-                            OpenMenu
-            }
-
-        FoodShow _ maybeDate maybeSlot _ ->
-            { title = I18n.t env.language TidTitleLogFood
-            , leading = GoBack (FoodSearch maybeDate maybeSlot)
-            }
-
-        FoodLogEntry _ maybeDate maybeCalendarMonth ->
-            { title = I18n.t env.language TidTitleEditLog
-            , leading = GoBack (DiaryDay maybeDate maybeCalendarMonth)
-            }
-
-        AdHocLogCreate maybeDate maybeSlot ->
-            { title = I18n.t env.language TidTitleManualFoodLog
-            , leading = GoBack (FoodSearch maybeDate maybeSlot)
-            }
-
-        AiLogCreate maybeDate maybeSlot ->
-            { title = I18n.t env.language TidTitleLogWithAi
-            , leading = GoBack (FoodSearch maybeDate maybeSlot)
-            }
-
-        CustomFoodCreate ->
-            { title = I18n.t env.language TidTitleCreateFood, leading = GoBack CustomFoodList }
-
-        CustomFoodCreateWithAi ->
-            { title = I18n.t env.language TidTitleCreateWithAi, leading = GoBack CustomFoodList }
-
-        CustomFoodEdit _ ->
-            { title = I18n.t env.language TidTitleEditFood, leading = GoBack CustomFoodList }
-
-        CustomFoodShow _ ->
-            { title = I18n.t env.language TidTitleFood, leading = GoBack CustomFoodList }
-
-        CustomFoodList ->
-            { title = I18n.t env.language TidTitleMyFoods
-            , leading = GoBack Library
-            }
-
-        MealList ->
-            { title = I18n.t env.language TidTitleMyMeals
-            , leading = GoBack Library
-            }
-
-        MealCreate ->
-            { title = I18n.t env.language TidTitleCreateMeal, leading = GoBack MealList }
-
-        MealShow _ ->
-            { title = I18n.t env.language TidTitleMeal, leading = GoBack MealList }
-
-        MealEdit _ ->
-            { title = I18n.t env.language TidTitleEditMeal, leading = GoBack MealList }
-
-        AuthLogin ->
-            { title = I18n.t env.language TidTitleLogin, leading = NoLeadingAction }
-
-        BootstrapSetup ->
-            { title = I18n.t env.language TidTitleSetup, leading = NoLeadingAction }
-
-        NotFound ->
-            { title = I18n.t env.language TidTitleDiary, leading = OpenMenu }
 
 
 
@@ -586,7 +634,7 @@ bottomNavBar env route onNavigate =
             { label = I18n.t env.language TidNavDiary
             , target = DiaryDay Nothing Nothing
             , navTarget = "diary"
-            , icon = Icon.Home
+            , icon = Icon.Book
             }
         , tabButton env
             route
@@ -610,7 +658,7 @@ bottomNavBar env route onNavigate =
             { label = I18n.t env.language TidNavSettings
             , target = Settings
             , navTarget = "settings"
-            , icon = Icon.Settings
+            , icon = Icon.Gear
             }
         ]
 
@@ -641,7 +689,7 @@ bottomNavContainer theme items =
     Element.row
         [ Element.width Element.fill
         , Element.height (Element.px 56)
-        , Background.color theme.cardBg
+        , Background.color theme.card
         , Border.widthEach { top = 1, bottom = 0, left = 0, right = 0 }
         , Border.color theme.divider
         , Region.navigation
@@ -664,32 +712,40 @@ bottomNavTab :
     -> Element msg
 bottomNavTab theme config =
     let
-        iconColor : Element.Color
-        iconColor =
+        foreground : Element.Color
+        foreground =
             if config.active then
-                theme.brandBlue
+                theme.accentInk
 
             else
-                theme.textMuted
+                theme.muted
+
+        pillAttrs : List (Element.Attribute msg)
+        pillAttrs =
+            [ Element.width (Element.px 32)
+            , Element.height (Element.px 22)
+            , Border.rounded DesignTokens.radiusPill
+            , Element.centerX
+            ]
+                ++ (if config.active then
+                        [ Background.color theme.accentSoft
+                        , UiCommon.testId "bottom-nav-pill"
+                        ]
+
+                    else
+                        []
+                   )
     in
     Input.button
         ([ Element.width (Element.fillPortion 1)
          , Element.height Element.fill
          , Element.paddingEach
-            { top = DesignTokens.space8, right = 0, bottom = DesignTokens.space4, left = 0 }
-         , Font.color iconColor
-         , Border.widthEach
-            { top =
-                if config.active then
-                    2
-
-                else
-                    0
-            , bottom = 0
-            , left = 0
+            { top = DesignTokens.space8
             , right = 0
+            , bottom = DesignTokens.space4
+            , left = 0
             }
-         , Border.color theme.brandBlue
+         , Font.color foreground
          , UiCommon.dataAttribute "data-nav-target" config.navTarget
          ]
             ++ (if config.active then
@@ -703,232 +759,21 @@ bottomNavTab theme config =
         )
         { onPress = Just config.onPress
         , label =
-            Element.column [ Element.centerX, Element.centerY, Element.spacing DesignTokens.space2 ]
-                [ Element.el [ Element.centerX ]
-                    (Icon.view { icon = config.icon, size = 22, color = iconColor })
+            Element.column
+                [ Element.centerX, Element.centerY, Element.spacing DesignTokens.space2 ]
+                [ Element.el pillAttrs
+                    (Icon.view { icon = config.icon, size = 22, color = foreground })
                 , Element.el
-                    ([ Element.centerX, Typography.caption ]
-                        ++ (if config.active then
-                                [ Font.semiBold ]
+                    [ Element.centerX
+                    , Font.size 12
+                    , if config.active then
+                        Font.semiBold
 
-                            else
-                                []
-                           )
-                    )
+                      else
+                        Font.regular
+                    ]
                     (Element.text config.label)
                 ]
-        }
-
-
-
--- DRAWER
-
-
-drawerOverlay :
-    Env
-    -> Session
-    -> Route
-    -> Bool
-    -> Bool
-    -> msg
-    -> (Route -> msg)
-    -> List (Element.Attribute msg)
-drawerOverlay env session route chromeSuppressed drawerOpen onClose onNavigate =
-    if drawerVisible session chromeSuppressed route drawerOpen then
-        [ Element.inFront
-            (Element.row [ Element.width Element.fill, Element.height Element.fill ]
-                [ drawerView env session route onClose onNavigate
-                , scrimOverlay env.theme (I18n.t env.language TidCommonClose) (Just onClose)
-                ]
-            )
-        ]
-
-    else
-        []
-
-
-{-| The drawer is an overlay, so the rest of the shell must be inert while it
-renders. Both the overlay and the inert state follow this one predicate.
--}
-drawerVisible : Session -> Bool -> Route -> Bool -> Bool
-drawerVisible session chromeSuppressed route drawerOpen =
-    drawerOpen && showsAppChrome session chromeSuppressed route
-
-
-drawerView : Env -> Session -> Route -> msg -> (Route -> msg) -> Element msg
-drawerView env session route onClose onNavigate =
-    drawerPanel env.theme
-        (Element.row [ Element.spacing DesignTokens.space8 ]
-            [ Button.iconButtonWithAttributes env.device
-                env.theme
-                [ Element.htmlAttribute (Html.Attributes.id "app-drawer-close") ]
-                { icon = Icon.Menu
-                , title = I18n.t env.language TidCommonClose
-                , onPress = Just onClose
-                , tone = Button.Primary
-                }
-            , Typography.sectionTitle env.theme "CalCo"
-            ]
-            :: Surface.hairline env.theme
-            :: drawerItems env session route onNavigate
-        )
-
-
-drawerItems : Env -> Session -> Route -> (Route -> msg) -> List (Element msg)
-drawerItems env session route onNavigate =
-    if Auth.isAdmin session then
-        [ drawerItem env.theme
-            route
-            onNavigate
-            { icon = Nothing
-            , label = I18n.t env.language TidNavAdmin
-            , navTarget = "admin"
-            , target = AdminDashboard
-            }
-        ]
-
-    else
-        [ drawerItem env.theme
-            route
-            onNavigate
-            { icon = Just Icon.Home
-            , label = I18n.t env.language TidNavDiary
-            , navTarget = "diary"
-            , target = DiaryDay Nothing Nothing
-            }
-        , drawerItem env.theme
-            route
-            onNavigate
-            { icon = Just Icon.Search
-            , label = I18n.t env.language TidNavSearch
-            , navTarget = "search"
-            , target = FoodSearch Nothing Nothing
-            }
-        , drawerItem env.theme
-            route
-            onNavigate
-            { icon = Just Icon.Library
-            , label = I18n.t env.language TidNavLibrary
-            , navTarget = "library"
-            , target = Library
-            }
-        , drawerItem env.theme
-            route
-            onNavigate
-            { icon = Just Icon.Settings
-            , label = I18n.t env.language TidNavSettings
-            , navTarget = "settings"
-            , target = Settings
-            }
-        ]
-
-
-drawerItem :
-    Theme
-    -> Route
-    -> (Route -> msg)
-    -> { icon : Maybe Icon, label : String, navTarget : String, target : Route }
-    -> Element msg
-drawerItem theme current onNavigate config =
-    let
-        selected : Bool
-        selected =
-            primaryRoute current == primaryRoute config.target
-    in
-    drawerItemButton theme
-        { icon = config.icon
-        , label = config.label
-        , selected = selected
-        , navTarget = config.navTarget
-        , onPress = onNavigate config.target
-        }
-
-
-scrimOverlay : Theme -> String -> Maybe msg -> Element msg
-scrimOverlay theme label onPress =
-    Input.button
-        [ Element.width Element.fill
-        , Element.height Element.fill
-        , Background.color theme.scrim
-        , Element.htmlAttribute (Html.Attributes.attribute "aria-label" label)
-        , UiCommon.testId "app-drawer-scrim"
-        ]
-        { onPress = onPress, label = Element.none }
-
-
-drawerPanel : Theme -> List (Element msg) -> Element msg
-drawerPanel theme children =
-    Element.column
-        [ Element.width (Element.fill |> Element.maximum 320)
-        , Element.height Element.fill
-        , Element.paddingXY DesignTokens.space16 DesignTokens.space8
-        , Element.spacing DesignTokens.space12
-        , Background.color theme.cardSurfaceBg
-        , UiCommon.uiClass "ui-card-shadow"
-        , Region.navigation
-        , Element.htmlAttribute (Html.Attributes.id "app-drawer")
-        , UiCommon.testId "app-drawer"
-        ]
-        children
-
-
-drawerItemButton :
-    Theme
-    -> { icon : Maybe Icon, label : String, selected : Bool, navTarget : String, onPress : msg }
-    -> Element msg
-drawerItemButton theme config =
-    let
-        itemColor : Element.Color
-        itemColor =
-            if config.selected then
-                theme.brandBlue
-
-            else
-                theme.textPrimary
-
-        iconEl : Element msg
-        iconEl =
-            case config.icon of
-                Just icon ->
-                    Icon.view { icon = icon, size = 20, color = itemColor }
-
-                Nothing ->
-                    Element.none
-
-        labelAttrs : List (Element.Attribute msg)
-        labelAttrs =
-            if config.selected then
-                [ Font.semiBold ]
-
-            else
-                []
-    in
-    Input.button
-        ([ Element.width Element.fill
-         , Element.paddingXY DesignTokens.space16 DesignTokens.space12
-         , Border.rounded DesignTokens.radiusControl
-         , Background.color
-            (if config.selected then
-                theme.drawerSelectionBg
-
-             else
-                theme.cardBg
-            )
-         , Font.color itemColor
-         , Font.medium
-         , UiCommon.dataAttribute "data-nav-target" config.navTarget
-         ]
-            ++ (if config.selected then
-                    [ Element.htmlAttribute (Html.Attributes.attribute "aria-current" "page") ]
-
-                else
-                    []
-               )
-        )
-        { onPress = Just config.onPress
-        , label =
-            Element.row [ Element.spacing DesignTokens.space12, Element.centerY ]
-                [ iconEl, Element.el labelAttrs (Element.text config.label) ]
         }
 
 
@@ -936,13 +781,91 @@ drawerItemButton theme config =
 -- PROFILE MENU
 
 
-profileMenu : Env -> Session -> msg -> (Language -> msg) -> Element msg
-profileMenu env session onLogout onSetLanguage =
+profileMenu :
+    Env
+    -> Session
+    -> { onSettings : msg, onLogout : msg, onClose : msg }
+    -> (Language -> msg)
+    -> Element msg
+profileMenu env session actions onSetLanguage =
     menuCard env.theme
-        { width = 240, children = profileMenuContent env session onLogout onSetLanguage }
+        { width = 240
+        , onClose = actions.onClose
+        , children =
+            Typography.mutedCaption env.theme
+                (case session of
+                    Auth.Authenticated identity ->
+                        I18n.t env.language (TidCommonSignedInAs identity.username)
+
+                    _ ->
+                        I18n.t env.language TidCommonSignedIn
+                )
+                :: settingsRow env session actions.onSettings
+                ++ languageOptions env session onSetLanguage
+                ++ [ signOutRow env actions.onLogout ]
+        }
 
 
-menuCard : Theme -> { width : Int, children : List (Element msg) } -> Element msg
+{-| Admins have no Settings route (Access redirects them to the dashboard), so
+the row is only offered where it can actually navigate.
+-}
+settingsRow : Env -> Session -> msg -> List (Element msg)
+settingsRow env session onSettings =
+    if Auth.isAdmin session then
+        []
+
+    else
+        [ profileMenuRow env
+            { icon = Icon.Gear
+            , label = I18n.t env.language TidNavSettings
+            , onPress = onSettings
+            }
+        ]
+
+
+{-| Language stays in the admin's menu: the admin cannot open the Settings page
+that holds the normal-user control.
+-}
+languageOptions : Env -> Session -> (Language -> msg) -> List (Element msg)
+languageOptions env session onSetLanguage =
+    if Auth.isAdmin session then
+        [ Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
+            [ languageOption env onSetLanguage EN_US
+            , languageOption env onSetLanguage HI_IN
+            ]
+        ]
+
+    else
+        []
+
+
+profileMenuRow : Env -> { icon : Icon, label : String, onPress : msg } -> Element msg
+profileMenuRow env config =
+    Input.button
+        [ Element.width Element.fill
+        , Element.height (Element.px DesignTokens.minimumTargetSize)
+        , Element.paddingXY DesignTokens.space8 0
+        , Border.rounded DesignTokens.radiusPill
+        , Font.color env.theme.text
+        , Font.size 14
+        , Font.medium
+        , UiCommon.uiClass "ui-motion ui-pressable"
+        ]
+        { onPress = Just config.onPress
+        , label =
+            Element.row
+                [ Element.width Element.fill
+                , Element.spacing DesignTokens.space8
+                , Element.alignLeft
+                ]
+                [ Icon.view { icon = config.icon, size = 20, color = env.theme.text }
+                , Element.el [ Element.width Element.fill, Element.alignLeft ]
+                    (Element.text config.label)
+                ]
+        }
+
+
+menuCard : Theme -> { width : Int, onClose : msg, children : List (Element msg) } -> Element msg
 menuCard theme config =
     Element.column
         [ Element.alignRight
@@ -950,43 +873,39 @@ menuCard theme config =
         , Element.width (Element.px config.width)
         , Element.padding DesignTokens.space12
         , Element.spacing DesignTokens.space12
-        , Background.color theme.cardSurfaceBg
+        , Background.color theme.card
         , Border.rounded DesignTokens.radiusCard
-        , UiCommon.uiClass "ui-card-shadow"
+        , Border.width 1
+        , Border.color theme.divider
+        , Element.htmlAttribute (Html.Attributes.id profileMenuId)
+        , Element.htmlAttribute
+            (Html.Events.on "focusout" (profileFocusOutDecoder config.onClose))
+        , UiCommon.testId "profile-menu"
         ]
         config.children
 
 
-profileMenuContent :
-    Env
-    -> Session
-    -> msg
-    -> (Language -> msg)
-    -> List (Element msg)
-profileMenuContent env session onLogout onSetLanguage =
-    [ Typography.mutedCaption env.theme
-        (case session of
-            Auth.Authenticated identity ->
-                I18n.t env.language (TidCommonSignedInAs identity.username)
-
-            _ ->
-                I18n.t env.language TidCommonSignedIn
-        )
-    , Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
-        [ languageOption env onSetLanguage EN_US
-        , languageOption env onSetLanguage HI_IN
+{-| The destructive ghost from design-spec §6.3: danger text, no fill and no
+border, on the same 44px row as the other menu actions.
+-}
+signOutRow : Env -> msg -> Element msg
+signOutRow env onLogout =
+    Input.button
+        [ Element.width Element.fill
+        , Element.height (Element.px DesignTokens.minimumTargetSize)
+        , Element.paddingXY DesignTokens.space8 0
+        , Border.rounded DesignTokens.radiusPill
+        , Font.color env.theme.dangerFg
+        , Font.size 14
+        , Font.medium
+        , UiCommon.uiClass "ui-motion ui-pressable"
+        , UiCommon.testId "profile-menu-logout"
         ]
-    , Button.textButton env.device
-        env.theme
-        { tone = Button.DangerOutline
-        , width = Button.FullWidth
-        , label = I18n.t env.language TidNavLogout
-        , onPress = onLogout
-        , submitState = Nothing
-        , submittingLabel = Nothing
-        , trailing = Nothing
+        { onPress = Just onLogout
+        , label =
+            Element.el [ Element.width Element.fill, Element.alignLeft ]
+                (Element.text (I18n.t env.language TidNavLogout))
         }
-    ]
 
 
 languageOption : Env -> (Language -> msg) -> Language -> Element msg
@@ -998,3 +917,135 @@ languageOption env onSetLanguage language =
         , disabled = False
         , trailing = Nothing
         }
+
+
+
+-- UPDATE BANNER
+
+
+updateBanner : Env -> msg -> Element msg
+updateBanner env onPress =
+    Input.button
+        [ Element.width Element.fill
+        , Element.paddingXY DesignTokens.space16 DesignTokens.space12
+        , Background.color env.theme.accentSoft
+        , Font.color env.theme.accent
+        , Typography.body
+        , UiCommon.testId "update-banner"
+        ]
+        { onPress = Just onPress
+        , label =
+            Element.row [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
+                [ Element.el [ Element.centerY ]
+                    (Element.text (I18n.t env.language TidCommonNewVersionAvailable))
+                , Element.el [ Element.alignRight, Element.centerY, Font.bold ]
+                    (Element.text (I18n.t env.language TidCommonTapToRefresh))
+                ]
+        }
+
+
+
+-- HELPERS
+
+
+{-| The page name shown in the Phone top bar. Pages render their own full
+header; this is the compact bar label only.
+-}
+pageName : Env -> Route -> String
+pageName env route =
+    case route of
+        Root ->
+            I18n.t env.language TidTitleDiary
+
+        DiaryDay _ _ ->
+            I18n.t env.language TidTitleDiary
+
+        DiaryCalendar _ ->
+            I18n.t env.language TidTitleCalendar
+
+        NutritionDetails _ ->
+            I18n.t env.language TidTitleNutritionDetails
+
+        AdminDashboard ->
+            I18n.t env.language TidTitleAdmin
+
+        AdminCreateUser ->
+            I18n.t env.language TidTitleCreateUser
+
+        AdminEditUser _ ->
+            I18n.t env.language TidTitleEditUser
+
+        GoalSettings _ _ ->
+            I18n.t env.language TidTitleGoals
+
+        DiarySettings ->
+            I18n.t env.language TidTitleDiarySettings
+
+        Library ->
+            I18n.t env.language TidTitleLibrary
+
+        Settings ->
+            I18n.t env.language TidTitleSettings
+
+        SettingsApiKeys ->
+            I18n.t env.language TidTitleApiKeys
+
+        SettingsApiKeyCreate ->
+            I18n.t env.language TidApiKeysCreateTitle
+
+        FoodSearch _ maybeSlot ->
+            case maybeSlot of
+                Just slot ->
+                    I18n.t env.language
+                        (TidTitleAddToMealSlot (MealSlot.label env.language slot))
+
+                Nothing ->
+                    I18n.t env.language TidTitleSearchFoods
+
+        FoodShow _ _ _ _ ->
+            I18n.t env.language TidTitleLogFood
+
+        FoodLogEntry _ _ _ ->
+            I18n.t env.language TidTitleEditLog
+
+        AdHocLogCreate _ _ ->
+            I18n.t env.language TidTitleManualFoodLog
+
+        AiLogCreate _ _ ->
+            I18n.t env.language TidTitleLogWithAi
+
+        CustomFoodCreate ->
+            I18n.t env.language TidTitleCreateFood
+
+        CustomFoodCreateWithAi ->
+            I18n.t env.language TidTitleCreateWithAi
+
+        CustomFoodEdit _ ->
+            I18n.t env.language TidTitleEditFood
+
+        CustomFoodShow _ ->
+            I18n.t env.language TidTitleFood
+
+        CustomFoodList ->
+            I18n.t env.language TidTitleMyFoods
+
+        MealList ->
+            I18n.t env.language TidTitleMyMeals
+
+        MealCreate ->
+            I18n.t env.language TidTitleCreateMeal
+
+        MealShow _ ->
+            I18n.t env.language TidTitleMeal
+
+        MealEdit _ ->
+            I18n.t env.language TidTitleEditMeal
+
+        AuthLogin ->
+            I18n.t env.language TidTitleLogin
+
+        BootstrapSetup ->
+            I18n.t env.language TidTitleSetup
+
+        NotFound ->
+            I18n.t env.language TidRingoTitleNotFound

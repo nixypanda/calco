@@ -18,8 +18,10 @@ import Translations.Ids exposing (TranslationId(..))
 import Ui.Button as Button
 import Ui.Chip as Chip
 import Ui.Common as UiCommon
+import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
+import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
@@ -98,7 +100,14 @@ update msg model =
 
 contentView : Env -> Model -> Element Msg
 contentView env model =
-    bodyView env model
+    Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
+        [ UiPage.titledHeader env
+            { back = Nothing
+            , title = I18n.t env.language TidTitleAdmin
+            , actions = []
+            }
+        , bodyView env model
+        ]
 
 
 bodyView : Env -> Model -> Element Msg

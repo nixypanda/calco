@@ -5,6 +5,8 @@ module Ui.DesignTokens exposing
     , heroHeaderPaddingXSmall
     , heroHeaderPaddingXWide
     , minimumTargetSize
+    , plateRadiusLarge
+    , plateRadiusSmall
     , radiusCard
     , radiusControl
     , radiusHairline
@@ -13,7 +15,6 @@ module Ui.DesignTokens exposing
     , space12
     , space16
     , space2
-    , space20
     , space24
     , space4
     , space8
@@ -85,11 +86,6 @@ space16 =
     16
 
 
-space20 : Int
-space20 =
-    20
-
-
 space24 : Int
 space24 =
     24
@@ -116,9 +112,23 @@ radiusControl =
 
 radiusCard : Int
 radiusCard =
-    20
+    16
 
 
 radiusPill : Int
 radiusPill =
     999
+
+
+
+-- Ringo's Plate: 28 at 120px and above, 20 below.
+
+
+plateRadiusLarge : Int
+plateRadiusLarge =
+    28
+
+
+plateRadiusSmall : Int
+plateRadiusSmall =
+    20

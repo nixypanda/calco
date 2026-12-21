@@ -1,3 +1,4 @@
+import Accessibility
 import ComposableArchitecture
 import Foundation
 import SwiftUI
@@ -57,6 +58,10 @@ public struct DiaryDay {
         public var rowMutationsBlocked = false
         public var sessionExpiryForwarded: UInt64?
         public var copiedRequestIDs: Set<UUID>
+        /// True for the two seconds the summary Ringo plays the celebration.
+        public var isCelebratingProteinGoal = false
+        /// The protein celebration is at most once per `DiaryDay` lifetime.
+        public var didCelebrateProteinGoal = false
         public var highlightedLogID: String?
         var highlightTargetDate: LocalDiaryDate?
         var highlightRevision: UUID?
@@ -136,6 +141,7 @@ public struct DiaryDay {
         case highlightLog(id: String, date: LocalDiaryDate)
         case highlightScrollCompleted(id: String, revision: UUID)
         case clearHighlight(id: String, revision: UUID)
+        case proteinCelebrationFinished
         case delegate(Delegate)
     }
 
@@ -163,9 +169,15 @@ public struct DiaryDay {
 
     private enum CancelID: Hashable {
         case highlight
+        case proteinCelebration
     }
 
     public var body: some ReducerOf<Self> {
+        // Runs before the child scopes so a saved/deleted log is judged against
+        // the day as it was before this action applies it.
+        Reduce { state, action in
+            proteinCelebration(&state, action: action)
+        }
         Scope(state: \.diary, action: \.diary) {
             DiaryEntries()
         }
@@ -408,6 +420,9 @@ public struct DiaryDay {
                 }
                 clearHighlight(&state)
                 return .cancel(id: CancelID.highlight)
+
+            case .proteinCelebrationFinished:
+                return .none
             }
         }
         .ifLet(\.$calendar, action: \.calendar) {
@@ -525,6 +540,412 @@ public struct DiaryDay {
         state.highlightRevision = nil
         state.highlightTimerArmed = false
     }
+
+    struct ProteinGoalReading: Equatable, Sendable {
+        let grams: Double
+        let target: Double
+    }
+
+    /// A user action crosses the protein goal when the day was below it and is
+    /// now at or above it. Both readings must have a real goal and finite
+    /// grams; already reaching or staying short is not a crossing.
+    static func reachedProteinGoal(
+        before: ProteinGoalReading,
+        after: ProteinGoalReading,
+    ) -> Bool {
+        guard before.grams.isFinite, after.grams.isFinite,
+              before.target.isFinite, before.target > 0,
+              after.target.isFinite, after.target > 0 else { return false }
+        return ProgressLevel.level(value: before.grams, target: before.target) != .met
+            && ProgressLevel.level(value: after.grams, target: after.target) == .met
+    }
+
+    /// The success haptic fires on entry into the celebration only, never on
+    /// the 2 s clear or a repeated true value.
+    static func celebratesOnEntry(wasCelebrating: Bool, isCelebrating: Bool) -> Bool {
+        !wasCelebrating && isCelebrating
+    }
+
+    private func proteinCelebration(_ state: inout State, action: Action) -> Effect<Action> {
+        switch action {
+        case .proteinCelebrationFinished:
+            state.isCelebratingProteinGoal = false
+            return .none
+
+        case let .diary(.applySavedLog(generation, log, replacingID, onDate)):
+            guard canCelebrate(on: onDate, generation: generation, state: state),
+                  let day = state.displayedDay(for: onDate) else { return .none }
+            let before = day.logs.reduce(0) { $0 + $1.proteinG }
+            // Mirrors DiaryEntries.applySavedLog: replace the first matching
+            // row, otherwise append.
+            let replaced = day.logs.first { $0.id == replacingID || $0.id == log.id }
+            let after = before - (replaced?.proteinG ?? 0) + log.proteinG
+            return startProteinCelebration(
+                &state,
+                before: ProteinGoalReading(grams: before, target: day.goal.proteinTargetG),
+                after: ProteinGoalReading(grams: after, target: day.goal.proteinTargetG),
+            )
+
+        case let .diary(.applyDeletedLog(generation, id, onDate)):
+            guard canCelebrate(on: onDate, generation: generation, state: state),
+                  let day = state.displayedDay(for: onDate),
+                  let deleted = day.logs.first(where: { $0.id == id }) else { return .none }
+            let before = day.logs.reduce(0) { $0 + $1.proteinG }
+            return startProteinCelebration(
+                &state,
+                before: ProteinGoalReading(grams: before, target: day.goal.proteinTargetG),
+                after: ProteinGoalReading(
+                    grams: before - deleted.proteinG,
+                    target: day.goal.proteinTargetG,
+                ),
+            )
+
+        default:
+            return .none
+        }
+    }
+
+    private func canCelebrate(
+        on date: LocalDiaryDate,
+        generation: UInt64,
+        state: State,
+    ) -> Bool {
+        generation == state.sessionGeneration
+            && !state.diary.isSessionExpired
+            && !state.didCelebrateProteinGoal
+            && date == state.diary.today
+            && state.diary.selectedDate == state.diary.today
+    }
+
+    private func startProteinCelebration(
+        _ state: inout State,
+        before: ProteinGoalReading,
+        after: ProteinGoalReading,
+    ) -> Effect<Action> {
+        guard Self.reachedProteinGoal(before: before, after: after) else { return .none }
+        state.isCelebratingProteinGoal = true
+        state.didCelebrateProteinGoal = true
+        return .run { [clock] send in
+            do {
+                try await clock.sleep(for: .seconds(2))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await send(.proteinCelebrationFinished)
+        }
+        .cancellable(id: CancelID.proteinCelebration, cancelInFlight: true)
+    }
+}
+
+// MARK: - Diary presentation helpers
+
+/// The header's date line and title (design-spec.md §4).
+enum DiaryHeaderPresentation {
+    static func eyebrowDate(
+        _ date: LocalDiaryDate,
+        compact: Bool,
+        locale: Locale = .current,
+    ) -> String {
+        guard let foundationDate = validDate(date) else { return date.formatted }
+        return foundationDate.formatted(
+            Date.FormatStyle()
+                .weekday(compact ? .abbreviated : .wide)
+                .month(compact ? .abbreviated : .wide)
+                .day()
+                .locale(locale),
+        )
+    }
+
+    static func title(
+        _ date: LocalDiaryDate,
+        today: LocalDiaryDate,
+        locale: Locale = .current,
+    ) -> String {
+        if date == today {
+            return String(localized: "diary.today")
+        }
+        guard let foundationDate = validDate(date) else { return date.formatted }
+        return foundationDate.formatted(
+            Date.FormatStyle()
+                .weekday(.abbreviated)
+                .month(.abbreviated)
+                .day()
+                .locale(locale),
+        )
+    }
+
+    /// A date Foundation would silently normalise (month 13, day 40) falls
+    /// back to the stored `YYYY-MM-DD` text instead of showing another day.
+    private static func validDate(_ date: LocalDiaryDate) -> Date? {
+        let calendar = DiaryDateConversion.diaryCalendar
+        guard let foundationDate = DiaryDateConversion.date(from: date, calendar: calendar) else {
+            return nil
+        }
+        let components = calendar.dateComponents([.year, .month, .day], from: foundationDate)
+        guard components.year == date.year,
+              components.month == date.month,
+              components.day == date.day else { return nil }
+        return foundationDate
+    }
+}
+
+/// The calorie half of the summary card: status copy, bar fill and Ringo's
+/// over-target body (design-spec.md §3.3).
+struct DiaryCaloriePresentation: Equatable, Sendable {
+    enum Fill: Equatable, Sendable {
+        case level(ProgressLevel)
+        case over(band: Int)
+    }
+
+    let eaten: Double
+    let target: Double
+    let status: CalorieStatus
+
+    init(eaten: Double, target: Double) {
+        self.eaten = eaten
+        self.target = target
+        status = CalorieStatus.calorieStatus(eaten: eaten, target: target)
+    }
+
+    var hasTarget: Bool {
+        target.isFinite && target > 0
+    }
+
+    var statusText: String? {
+        guard hasTarget else { return nil }
+        switch status {
+        case let .under(_, remaining):
+            return String(
+                format: String(localized: "diary.summary.status.left"),
+                DiarySummaryPresentation.number(remaining),
+            )
+        case .onTarget:
+            return String(localized: "diary.summary.status.onTarget")
+        case let .over(_, overKcal):
+            return String(
+                format: String(localized: "diary.summary.status.over"),
+                DiarySummaryPresentation.number(overKcal),
+            )
+        }
+    }
+
+    var fill: Fill {
+        switch status {
+        case let .under(level, _): .level(level)
+        case .onTarget: .level(.met)
+        case let .over(band, _): .over(band: band)
+        }
+    }
+
+    var barFraction: Double {
+        guard hasTarget, eaten.isFinite else { return 0 }
+        return min(max(eaten / target, 0), 1)
+    }
+
+    var isStuffed: Bool {
+        guard case let .over(_, overKcal) = status else { return false }
+        return CalorieStatus.isStuffed(overKcal: overKcal)
+    }
+
+    var ringoBody: RingoBody {
+        guard case let .over(_, overKcal) = status else { return .normal }
+        return .fat(CalorieStatus.ringoFat(overKcal: overKcal))
+    }
+
+    /// Ringo's macro arcs use the real fractions; an unset goal shows no arc.
+    static func macroFraction(_ value: Double, target: Double) -> Double {
+        guard value.isFinite, target.isFinite, target > 0 else { return 0 }
+        return min(max(value / target, 0), 1)
+    }
+}
+
+/// Copy shared by the summary card's visual and accessible presentations.
+enum DiarySummaryPresentation {
+    static func accessibilityLabel(
+        eaten: Double,
+        target: Double,
+        protein: Double,
+        carbs: Double,
+        fat: Double,
+        goal: DiaryGoalTargets,
+    ) -> String {
+        let eatenText = number(eaten)
+        let calorieText: String
+        if target.isFinite, target > 0 {
+            let targetText = number(target)
+            switch CalorieStatus.calorieStatus(eaten: eaten, target: target) {
+            case let .under(_, remaining):
+                calorieText = String(
+                    format: String(localized: "diary.summary.a11y.under"),
+                    eatenText,
+                    targetText,
+                    number(remaining),
+                )
+            case .onTarget:
+                calorieText = String(
+                    format: String(localized: "diary.summary.a11y.onTarget"),
+                    eatenText,
+                    targetText,
+                )
+            case let .over(_, overKcal):
+                calorieText = String(
+                    format: String(localized: "diary.summary.a11y.over"),
+                    eatenText,
+                    targetText,
+                    number(overKcal),
+                )
+            }
+        } else {
+            calorieText = String(
+                format: String(localized: "diary.summary.a11y.noTarget"),
+                eatenText,
+            )
+        }
+
+        let macroText = [
+            macroSentence(
+                label: String(localized: "diary.macro.protein"),
+                value: protein,
+                target: goal.proteinTargetG,
+            ),
+            macroSentence(
+                label: String(localized: "diary.macro.carbs"),
+                value: carbs,
+                target: goal.carbsTargetG,
+            ),
+            macroSentence(
+                label: String(localized: "diary.macro.fat"),
+                value: fat,
+                target: goal.fatTargetG,
+            ),
+        ]
+        return ([calorieText] + macroText).joined(separator: " ")
+    }
+
+    /// The status line always carries the difference, so the existing AX
+    /// consumers can still read the remaining number when on target.
+    static func remainingAccessibilityLabel(_ presentation: DiaryCaloriePresentation) -> String {
+        guard presentation.hasTarget else { return presentation.statusText ?? "" }
+        switch presentation.status {
+        case let .under(_, remaining):
+            return String(
+                format: String(localized: "diary.summary.status.left"),
+                number(remaining),
+            )
+        case .onTarget:
+            return "0 " + String(localized: "diary.summary.status.onTarget")
+        case let .over(_, overKcal):
+            return String(
+                format: String(localized: "diary.summary.status.over"),
+                number(overKcal),
+            )
+        }
+    }
+
+    private static func macroSentence(label: String, value: Double, target: Double) -> String {
+        let valueText = number(value)
+        guard target.isFinite, target > 0 else {
+            return String(
+                format: String(localized: "diary.summary.a11y.macroNoTarget"),
+                label,
+                valueText,
+            )
+        }
+        return String(
+            format: String(localized: "diary.summary.a11y.macro"),
+            label,
+            valueText,
+            number(target),
+        )
+    }
+
+    /// Whole grouped numbers; a non-finite value reads as 0.
+    static func number(_ value: Double) -> String {
+        guard value.isFinite else { return "0" }
+        let rounded = value.rounded()
+        guard rounded != 0 else { return "0" }
+        if abs(rounded) < 9_000_000_000_000_000 {
+            return Int64(rounded).formatted(.number)
+        }
+        return String(format: "%.0f", rounded)
+    }
+}
+
+/// Meal hero copy and the macro dot beside each logged row.
+enum DiaryMealPresentation {
+    /// The macro with the largest calorie share (4/4/9), ties going to
+    /// protein, then carbs, then fat. Negative and non-finite values count 0.
+    static func dominantMacro(protein: Double, carbs: Double, fat: Double) -> DiaryMacroKind? {
+        let shares: [(macro: DiaryMacroKind, share: Double)] = [
+            (.protein, sanitized(protein) * 4),
+            (.carbs, sanitized(carbs) * 4),
+            (.fat, sanitized(fat) * 9),
+        ]
+        guard shares.contains(where: { $0.share > 0 }) else { return nil }
+        var best = shares[0]
+        for share in shares.dropFirst() where share.share > best.share {
+            best = share
+        }
+        return best.macro
+    }
+
+    /// The hero macro line. `compact` is the phone-width short form; the full
+    /// form is also what the text announces to assistive technology.
+    static func macroLine(
+        for logs: [DiaryLog],
+        mode: DiaryMacroDisplayMode = .grams,
+        goal: DiaryGoalTargets? = nil,
+        compact: Bool,
+    ) -> String? {
+        guard let full = DiarySectionMacros.line(for: logs, mode: mode, goal: goal) else { return nil }
+        guard compact, let totals = totals(logs) else { return full }
+        switch mode {
+        case .grams:
+            return String(
+                format: String(localized: "diary.section.macros.compact"),
+                grams(totals.protein),
+                grams(totals.carbs),
+                grams(totals.fat),
+            )
+        case .percent:
+            return String(
+                format: String(localized: "diary.section.macros.compact.percent"),
+                percent(totals.protein, target: goal?.proteinTargetG),
+                percent(totals.carbs, target: goal?.carbsTargetG),
+                percent(totals.fat, target: goal?.fatTargetG),
+            )
+        }
+    }
+
+    private static func totals(_ logs: [DiaryLog]) -> (protein: Double, carbs: Double, fat: Double)? {
+        guard !logs.isEmpty else { return nil }
+        let protein = logs.reduce(0) { $0 + $1.proteinG }
+        let carbs = logs.reduce(0) { $0 + $1.carbsG }
+        let fat = logs.reduce(0) { $0 + $1.fatG }
+        guard [protein, carbs, fat].allSatisfy(\.isFinite) else { return nil }
+        guard [protein, carbs, fat].map({ $0.rounded() }).contains(where: { $0 != 0 }) else { return nil }
+        return (protein, carbs, fat)
+    }
+
+    private static func grams(_ value: Double) -> String {
+        let rounded = value.rounded()
+        if abs(rounded) < 9_000_000_000_000_000 {
+            return Int64(rounded).formatted(.number)
+        }
+        return String(format: "%.0f", rounded)
+    }
+
+    private static func percent(_ value: Double, target: Double?) -> String {
+        DiaryMacroDisplay.text(
+            for: DiaryGoalProgress(current: value, target: target ?? 0),
+            mode: .percent,
+        )
+    }
+
+    private static func sanitized(_ value: Double) -> Double {
+        value.isFinite ? max(value, 0) : 0
+    }
 }
 
 import UIKit
@@ -579,8 +1000,10 @@ public extension DiaryDay {
         @Bindable private var store: StoreOf<DiaryDay>
 
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+        @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
         @Environment(\.scenePhase) private var scenePhase
         @Environment(\.layoutDirection) private var layoutDirection
 
@@ -596,19 +1019,21 @@ public extension DiaryDay {
             reduceMotion ? nil : .easeInOut(duration: 0.18)
         }
 
-        @ScaledMetric(relativeTo: .largeTitle) private var loggedFontSize: CGFloat = 52
-        @ScaledMetric(relativeTo: .title) private var remainingFontSize: CGFloat = 32
-        @ScaledMetric(relativeTo: .title3) private var dateFontSize: CGFloat = 21
-        @ScaledMetric(relativeTo: .body) private var macroValueFontSize: CGFloat = 18
-
         private var usesAccessibilityLayout: Bool {
             dynamicTypeSize.isAccessibilitySize
         }
 
+        /// Short copy for phone-width and accessibility layouts.
+        private var usesCompactWidth: Bool {
+            horizontalSizeClass == .compact || usesAccessibilityLayout
+        }
+
+        private var isCelebratingProteinGoal: Bool {
+            store.isCelebratingProteinGoal
+        }
+
         private var briefSurfaceFill: Color {
-            // Grouped variant: the Diary is an inset-grouped List, whose
-            // background is the plain secondary colour.
-            Color(uiColor: .secondarySystemGroupedBackground)
+            FamilyPalette.card
         }
 
         private func briefNumber(_ value: Double) -> String {
@@ -622,13 +1047,6 @@ public extension DiaryDay {
             }
             if let date = DiaryDateConversion.date(from: page.date) {
                 return date.formatted(.dateTime.weekday(.wide).month(.wide).day().year())
-            }
-            return page.date.formatted
-        }
-
-        private func compactDateTitle(_ page: PageContext) -> String {
-            if let date = DiaryDateConversion.date(from: page.date) {
-                return date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
             }
             return page.date.formatted
         }
@@ -696,15 +1114,6 @@ public extension DiaryDay {
 
         private var displayedLatestError: String? {
             latest.copyErrorMessage ?? latest.errorMessage
-        }
-
-        private func isOverGoal(_ page: PageContext) -> Bool {
-            let progress = calorieProgress(page)
-            return progress.hasTarget && progress.current > progress.target
-        }
-
-        private func calorieProgress(_ page: PageContext) -> DiaryGoalProgress {
-            DiaryGoalProgress(current: totalCalories(page), target: page.day?.goal.calorieTarget ?? 0)
         }
 
         private func proteinProgress(_ page: PageContext) -> DiaryGoalProgress {
@@ -791,8 +1200,8 @@ public extension DiaryDay {
                 switch phase {
                 case .idle, .initialLoading:
                     dayList(showsPlaceholder: true)
-                case let .initialFailed(_, _, message):
-                    errorView(message: message)
+                case let .initialFailed(requestDate, _, message):
+                    errorView(message: message, requestDate: requestDate)
                 case .sessionExpired:
                     sessionExpiredView
                 case .loaded:
@@ -843,6 +1252,19 @@ public extension DiaryDay {
             }
             .task {
                 store.send(.diary(.loadIfNeeded))
+            }
+            .sensoryFeedback(.success, trigger: isCelebratingProteinGoal) { wasCelebrating, isCelebrating in
+                // Only the entry into the celebration; the 2 s clear is silent.
+                DiaryDay.celebratesOnEntry(
+                    wasCelebrating: wasCelebrating,
+                    isCelebrating: isCelebrating,
+                )
+            }
+            .onChange(of: isCelebratingProteinGoal) { _, celebrating in
+                guard celebrating else { return }
+                AccessibilityNotification.Announcement(
+                    String(localized: "diary.celebration.proteinGoalReached"),
+                ).post()
             }
             // The root already refreshes on foreground and day changes; doing it here would double-fetch.
         }
@@ -901,6 +1323,8 @@ public extension DiaryDay {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .contentMargins(.top, 0, for: .scrollContent)
         }
 
@@ -909,7 +1333,7 @@ public extension DiaryDay {
         /// accessibility so no `diary.*` element of the preview leaks out.
         private func previewPageView(_ page: PageContext, direction: PreviewDirection) -> some View {
             ZStack {
-                Color(uiColor: .systemGroupedBackground)
+                FamilyPalette.paper
                 pageList(page)
                     .scrollDisabled(true)
                     .allowsHitTesting(false)
@@ -1335,18 +1759,30 @@ public extension DiaryDay {
                 .map { DiarySection(id: $0.rawValue, slot: $0, logs: []) }
         }
 
-        private func errorView(message: String) -> some View {
-            ContentState(kind: .failed(
+        private func errorView(message: String, requestDate: LocalDiaryDate) -> some View {
+            let mascot = initialFailurePose(requestDate: requestDate)
+            return ContentState(kind: .failed(
                 message: message,
                 retry: UiAction(
                     String(localized: "diary.retry"),
                     identifier: "diary.retry",
                     prominence: .prominent,
                 ) { store.send(.diary(.retry)) },
+                mascot: mascot,
+                title: mascot.ringoErrorTitle,
             ))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding()
             .accessibilityIdentifier("diary.error")
+        }
+
+        /// The diary cache retains the typed failure that produced the phase,
+        /// so Ringo can show the matching pose instead of a generic error.
+        private func initialFailurePose(requestDate: LocalDiaryDate) -> RingoPose {
+            guard case let .failure(error)? = diary.cache.cached(requestDate) else {
+                return .serverError
+            }
+            return error.ringoPose ?? .serverError
         }
 
         private var sessionExpiredView: some View {
@@ -1355,6 +1791,7 @@ public extension DiaryDay {
                 message: String(localized: "diary.error.sessionExpired"),
                 systemImage: "person.crop.circle.badge.exclamationmark",
                 action: nil,
+                mascot: .signedOut,
             ))
             .accessibilityIdentifier("diary.sessionExpired")
         }
@@ -1438,11 +1875,14 @@ public extension DiaryDay {
         }
 
         private func dateNavigationRow(_ page: PageContext) -> some View {
-            Group {
+            VStack(alignment: .leading, spacing: 2) {
+                DiaryEyebrow(
+                    text: DiaryHeaderPresentation.eyebrowDate(page.date, compact: usesCompactWidth),
+                )
                 if usesAccessibilityLayout {
-                    VStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) {
                         dateButton(page)
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         HStack {
                             previousButton(page)
                             Spacer(minLength: 12)
@@ -1450,16 +1890,16 @@ public extension DiaryDay {
                         }
                     }
                 } else {
-                    HStack(spacing: 12) {
-                        previousButton(page)
-                        Spacer(minLength: 8)
+                    HStack(alignment: .center, spacing: 12) {
                         dateButton(page)
                         Spacer(minLength: 8)
-                        nextButton(page)
+                        HStack(spacing: 8) {
+                            previousButton(page)
+                            nextButton(page)
+                        }
                     }
                 }
             }
-            .buttonStyle(.borderless)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.dateNavigation"))
         }
@@ -1468,12 +1908,14 @@ public extension DiaryDay {
             Button {
                 store.send(.calendarTapped)
             } label: {
-                HStack(spacing: 4) {
-                    Text(page.date == page.today
-                        ? String(localized: "diary.today")
-                        : compactDateTitle(page))
-                        .contentTransition(.opacity)
+                HStack(spacing: 6) {
+                    Text(DiaryHeaderPresentation.title(page.date, today: page.today))
+                        .font(.largeTitle.bold())
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
                         .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
                     if page.isChangingDate {
                         ProgressView()
                             .controlSize(.small)
@@ -1481,15 +1923,16 @@ public extension DiaryDay {
                             .accessibilityHidden(true)
                     } else {
                         Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.semibold))
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
                             .frame(width: 14, height: 14)
                     }
                 }
-                .font(.system(size: dateFontSize, weight: .bold))
                 .foregroundStyle(.primary)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             .animation(valueTransition, value: page.date)
             .animation(valueTransition, value: page.isChangingDate)
             .disabled(diary.isSessionExpired)
@@ -1509,19 +1952,15 @@ public extension DiaryDay {
         }
 
         private func previousButton(_ page: PageContext) -> some View {
-            Button {
+            dayNavigationButton(
+                page,
+                systemImage: "chevron.left",
+                label: String(localized: "diary.previousDay"),
+                identifier: "diary.previousDay",
+                disabled: diary.isSessionExpired,
+            ) {
                 store.send(.diary(.previousDay))
-            } label: {
-                Image(systemName: "arrow.left")
-                    .frame(minWidth: 44, minHeight: 44)
-                    .background(Circle().fill(briefSurfaceFill))
-                    .contentShape(Rectangle())
             }
-            .disabled(diary.isSessionExpired)
-            .opacity(diary.isSessionExpired ? 0.4 : 1)
-            .accessibilityLabel(String(localized: "diary.previousDay"))
-            .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.previousDay"))
-            .help(String(localized: "diary.previousDay"))
         }
 
         private func nextDayDisabled(_ page: PageContext) -> Bool {
@@ -1536,147 +1975,54 @@ public extension DiaryDay {
 
         private func nextButton(_ page: PageContext) -> some View {
             let isDisabled = nextDayDisabled(page)
-            return Button {
+            return dayNavigationButton(
+                page,
+                systemImage: "chevron.right",
+                label: String(localized: "diary.nextDay"),
+                identifier: "diary.nextDay",
+                disabled: isDisabled,
+            ) {
                 store.send(.diary(.nextDay))
-            } label: {
-                Image(systemName: "arrow.right")
-                    .frame(minWidth: 44, minHeight: 44)
-                    .background(Circle().fill(briefSurfaceFill))
+            }
+        }
+
+        private func dayNavigationButton(
+            _ page: PageContext,
+            systemImage: String,
+            label: String,
+            identifier: String,
+            disabled: Bool,
+            action: @escaping () -> Void,
+        ) -> some View {
+            Button(action: action) {
+                Image(systemName: systemImage)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(FamilyPalette.card))
+                    .overlay(Circle().strokeBorder(FamilyPalette.divider, lineWidth: 1))
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .disabled(isDisabled)
-            .opacity(isDisabled ? 0.4 : 1)
-            .accessibilityLabel(String(localized: "diary.nextDay"))
-            .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.nextDay"))
-            .help(String(localized: "diary.nextDay"))
+            .buttonStyle(.plain)
+            .disabled(disabled)
+            .opacity(disabled ? 0.55 : 1)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(ifPresent: pageIdentifier(page, identifier))
+            .help(label)
         }
 
         @ViewBuilder
         private func summaryCard(_ page: PageContext) -> some View {
-            let card = VStack(alignment: .leading, spacing: 10) {
-                calorieBrief(page)
-                Divider()
-                macroBrief(page)
-            }
-            .padding(14)
-            .background(briefSurfaceFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            if page.isPlaceholder {
-                card
-                    .redacted(reason: .placeholder)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(String(localized: "diary.loading"))
-                    .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.skeleton"))
-            } else {
-                card.accessibilityElement(children: .contain)
-            }
-        }
-
-        private func calorieBrief(_ page: PageContext) -> some View {
-            VStack(alignment: .leading, spacing: 8) {
-                let progress = calorieProgress(page)
-                let layout = usesAccessibilityLayout
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                    : AnyLayout(HStackLayout(alignment: .top))
-                layout {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(briefNumber(progress.current))
-                            .font(.system(size: loggedFontSize, weight: .bold))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .foregroundStyle(.primary)
-                            .contentTransition(.opacity)
-                            .animation(valueTransition, value: progress.current)
-                        Text(String(localized: "diary.brief.kcalLogged"))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    if !usesAccessibilityLayout {
-                        Spacer(minLength: 8)
-                    }
-                    remainingView(
-                        page,
-                        identifier: page.isPlaceholder ? nil : pageIdentifier(page, "diary.summary.remaining"),
-                    )
-                }
-
-                // The progress track and goal line stay in the tree while
-                // placeholder/loading so the loaded card never changes height.
-                ProgressView(value: progress.fraction ?? 0)
-                    .progressViewStyle(MacroBarStyle(
-                        color: isOverGoal(page) ? Color.red : Color.accentColor,
-                        height: 10,
-                    ))
-                    .opacity(progress.fraction == nil ? 0 : 1)
-                    .accessibilityHidden(progress.fraction == nil)
-                    .accessibilityIdentifier(
-                        ifPresent: page.isPlaceholder ? nil : pageIdentifier(page, "diary.summary.progress"),
-                    )
-                Text(String(format: String(localized: "diary.brief.ofGoal"), progress.targetText ?? ""))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .opacity(progress.targetText == nil ? 0 : 1)
-                    .accessibilityHidden(progress.targetText == nil)
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier(ifPresent: page.isPlaceholder ? nil : pageIdentifier(
-                page,
-                "diary.summary.calories",
-            ))
-        }
-
-        private func remainingView(_ page: PageContext, identifier: String?) -> some View {
-            let progress = calorieProgress(page)
-            return VStack(alignment: usesAccessibilityLayout ? .leading : .trailing, spacing: 2) {
-                if progress.hasTarget {
-                    Text(remainingNumberText(progress))
-                        .font(.system(size: remainingFontSize, weight: .bold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .foregroundStyle(.primary)
-                        .contentTransition(.opacity)
-                        .animation(valueTransition, value: progress.current)
-                    Text(remainingCaptionText(progress))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(minHeight: 44, alignment: usesAccessibilityLayout ? .leading : .trailing)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier(ifPresent: identifier)
-        }
-
-        private func remainingNumberText(_ progress: DiaryGoalProgress) -> String {
-            guard let calorieDifference = difference(progress) else { return "—" }
-            return briefNumber(abs(calorieDifference))
-        }
-
-        private func remainingCaptionText(_ progress: DiaryGoalProgress) -> String {
-            guard let calorieDifference = difference(progress) else {
-                return String(localized: "diary.brief.remaining")
-            }
-            if calorieDifference > 0 {
-                return String(localized: "diary.brief.remaining")
-            }
-            if calorieDifference < 0 {
-                return String(localized: "diary.brief.overGoal")
-            }
-            return String(localized: "diary.brief.onTarget")
-        }
-
-        private func difference(_ progress: DiaryGoalProgress) -> Double? {
-            guard progress.hasTarget else { return nil }
-            let difference = progress.target - progress.current
-            return difference.isFinite ? difference : nil
-        }
-
-        private func macroBrief(_ page: PageContext) -> some View {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Spacer(minLength: 0)
+            let presentation = DiaryCaloriePresentation(
+                eaten: totalCalories(page),
+                target: page.day?.goal.calorieTarget ?? 0,
+            )
+            return VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 8) {
+                    DiaryEyebrow(text: String(localized: "diary.summary.caloriesEyebrow"))
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 8)
                     if page.isPlaceholder {
                         // Same slot as the macro-mode button, no tap target.
                         Color.clear
@@ -1686,38 +2032,289 @@ public extension DiaryDay {
                         macroModeButton(page)
                     }
                 }
-                if usesAccessibilityLayout {
-                    VStack(alignment: .leading, spacing: 12) {
-                        macroColumns(page)
+                summaryBody(page, presentation: presentation)
+            }
+            .padding(16)
+            .background(FamilyPalette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+
+        @ViewBuilder
+        private func summaryBody(
+            _ page: PageContext,
+            presentation: DiaryCaloriePresentation,
+        ) -> some View {
+            let content = VStack(alignment: .leading, spacing: 12) {
+                calorieSummary(page, presentation: presentation)
+                Divider()
+                macroRow(page)
+            }
+
+            if page.isPlaceholder {
+                content
+                    .redacted(reason: .placeholder)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(String(localized: "diary.loading"))
+                    .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.skeleton"))
+            } else if voiceOverEnabled {
+                // VoiceOver reads one card; with it off the numeric children
+                // stay addressable for the native UI tests' AX parsing.
+                content
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(summaryAccessibilityLabel(page))
+                    .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.summary.calories"))
+            } else {
+                content
+                    .accessibilityElement(children: .contain)
+            }
+        }
+
+        private func calorieSummary(
+            _ page: PageContext,
+            presentation: DiaryCaloriePresentation,
+        ) -> some View {
+            VStack(alignment: .leading, spacing: 12) {
+                let layout = usesAccessibilityLayout
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                layout {
+                    HeroNumeral(briefNumber(presentation.eaten))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .contentTransition(.opacity)
+                        .animation(valueTransition, value: presentation.eaten)
+                    if !usesAccessibilityLayout {
+                        Spacer(minLength: 8)
                     }
-                } else {
-                    HStack(alignment: .top, spacing: 8) {
-                        macroColumns(page)
-                    }
+                    remainingView(
+                        page,
+                        presentation: presentation,
+                        identifier: page.isPlaceholder
+                            ? nil
+                            : pageIdentifier(page, "diary.summary.remaining"),
+                    )
                 }
+
+                // The bar and goal line keep their height while placeholder so
+                // the loaded card never changes size.
+                ProgressView(value: presentation.barFraction)
+                    .progressViewStyle(MacroBarStyle(
+                        color: calorieFillColor(presentation.fill),
+                        height: 12,
+                    ))
+                    .opacity(presentation.hasTarget ? 1 : 0)
+                    .accessibilityHidden(!presentation.hasTarget)
+                    .accessibilityIdentifier(
+                        ifPresent: page.isPlaceholder ? nil : pageIdentifier(page, "diary.summary.progress"),
+                    )
+                if let caption = targetCaption(presentation) {
+                    Text(caption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    // Keep the caption's line in the layout for a target-less day.
+                    Text(verbatim: " ")
+                        .font(.caption)
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(
+                ifPresent: page.isPlaceholder ? nil : pageIdentifier(page, "diary.summary.calories"),
+            )
+        }
+
+        private func summaryAccessibilityLabel(_ page: PageContext) -> String {
+            DiarySummaryPresentation.accessibilityLabel(
+                eaten: totalCalories(page),
+                target: page.day?.goal.calorieTarget ?? 0,
+                protein: totalProteinG(page),
+                carbs: totalCarbsG(page),
+                fat: totalFatG(page),
+                goal: page.day?.goal ?? DiaryGoalTargets(),
+            )
+        }
+
+        @ViewBuilder
+        private func remainingView(
+            _ page: PageContext,
+            presentation: DiaryCaloriePresentation,
+            identifier: String?,
+        ) -> some View {
+            if page.isPlaceholder {
+                Text("0")
+                    .numeral(.subheadline, weight: .semibold)
+                    .redacted(reason: .placeholder)
+            } else if let statusText = presentation.statusText {
+                Text(statusText)
+                    .numeral(.subheadline, weight: .semibold)
+                    .foregroundStyle(isOver(presentation) ? FamilyPalette.overText : FamilyPalette.accentInk)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+                    .animation(valueTransition, value: presentation.eaten)
+                    .accessibilityLabel(DiarySummaryPresentation.remainingAccessibilityLabel(presentation))
+                    .accessibilityIdentifier(ifPresent: identifier)
+            }
+        }
+
+        private func isOver(_ presentation: DiaryCaloriePresentation) -> Bool {
+            if case .over = presentation.status {
+                true
+            } else {
+                false
+            }
+        }
+
+        private func targetCaption(_ presentation: DiaryCaloriePresentation) -> String? {
+            guard presentation.hasTarget else { return nil }
+            return String(
+                format: String(localized: "diary.brief.ofGoal"),
+                DiarySummaryPresentation.number(presentation.target),
+            )
+        }
+
+        private func calorieFillColor(_ fill: DiaryCaloriePresentation.Fill) -> Color {
+            switch fill {
+            case let .level(level): FamilyPalette.level(level)
+            case let .over(band): FamilyPalette.over(band: band)
             }
         }
 
         @ViewBuilder
-        private func macroColumns(_ page: PageContext) -> some View {
-            macroColumn(
-                page,
-                .protein,
-                progress: proteinProgress(page),
-                identifier: page.isPlaceholder ? nil : "diary.summary.protein",
+        private func macroRow(_ page: PageContext) -> some View {
+            let plate = summaryPlate(page)
+            let legend = macroLegend(page)
+            if usesAccessibilityLayout {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        plate
+                        Spacer(minLength: 0)
+                    }
+                    legend
+                }
+            } else {
+                HStack(alignment: .center, spacing: 16) {
+                    plate
+                    legend
+                }
+            }
+        }
+
+        private func summaryPlate(_ page: PageContext) -> some View {
+            DiarySummaryPlate(size: 116) {
+                let ringoSize: CGFloat = usesAccessibilityLayout ? 88 : 108
+                if page.isPlaceholder {
+                    Circle()
+                        .fill(FamilyPalette.inset)
+                        .frame(width: ringoSize, height: ringoSize)
+                } else {
+                    RingoView(
+                        pose: summaryRingoPose(page),
+                        size: ringoSize,
+                        ring: summaryRingoRing(page),
+                        body: summaryCalories(page).ringoBody,
+                    )
+                }
+            }
+        }
+
+        private func summaryRingoPose(_ page: PageContext) -> RingoPose {
+            if page.mode == .live, page.date == page.today, isCelebratingProteinGoal {
+                return .celebrate
+            }
+            return summaryCalories(page).isStuffed ? .stuffed : .idle
+        }
+
+        private func summaryRingoRing(_ page: PageContext) -> RingoRing {
+            let goal = page.day?.goal ?? DiaryGoalTargets()
+            return .macros(
+                fat: DiaryCaloriePresentation.macroFraction(totalFatG(page), target: goal.fatTargetG),
+                protein: DiaryCaloriePresentation.macroFraction(
+                    totalProteinG(page),
+                    target: goal.proteinTargetG,
+                ),
+                carbs: DiaryCaloriePresentation.macroFraction(
+                    totalCarbsG(page),
+                    target: goal.carbsTargetG,
+                ),
             )
-            macroColumn(
-                page,
-                .carbs,
-                progress: carbsProgress(page),
-                identifier: page.isPlaceholder ? nil : "diary.summary.carbs",
+        }
+
+        private func summaryCalories(_ page: PageContext) -> DiaryCaloriePresentation {
+            DiaryCaloriePresentation(
+                eaten: totalCalories(page),
+                target: page.day?.goal.calorieTarget ?? 0,
             )
-            macroColumn(
-                page,
-                .fat,
-                progress: fatProgress(page),
-                identifier: page.isPlaceholder ? nil : "diary.summary.fat",
-            )
+        }
+
+        private func macroLegend(_ page: PageContext) -> some View {
+            VStack(alignment: .leading, spacing: 6) {
+                macroLegendRow(
+                    page,
+                    .protein,
+                    progress: proteinProgress(page),
+                    identifier: "diary.summary.protein",
+                )
+                macroLegendRow(
+                    page,
+                    .carbs,
+                    progress: carbsProgress(page),
+                    identifier: "diary.summary.carbs",
+                )
+                macroLegendRow(
+                    page,
+                    .fat,
+                    progress: fatProgress(page),
+                    identifier: "diary.summary.fat",
+                )
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+
+        private func macroLegendRow(
+            _ page: PageContext,
+            _ kind: DiaryMacroKind,
+            progress: DiaryGoalProgress,
+            identifier: String,
+        ) -> some View {
+            HStack(alignment: .center, spacing: 8) {
+                Circle()
+                    .fill(macroColor(kind))
+                    .frame(width: 10, height: 10)
+                    .accessibilityHidden(true)
+                Text(kind.fullLabel)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 8)
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(macroCurrentText(progress))
+                        .numeral(.subheadline, weight: .bold)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .accessibilityHidden(true)
+                    Text(macroTargetText(progress))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityHidden(true)
+                }
+            }
+            .redacted(reason: page.isPlaceholder ? .placeholder : [])
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(legendAccessibilityLabel(kind, progress: progress))
+            .accessibilityIdentifier(ifPresent: page.isPlaceholder ? nil : pageIdentifier(page, identifier))
+        }
+
+        private func legendAccessibilityLabel(
+            _ kind: DiaryMacroKind,
+            progress: DiaryGoalProgress,
+        ) -> String {
+            "\(kind.fullLabel), \(macroCurrentText(progress))\(macroTargetText(progress))"
         }
 
         private var macroModeText: String {
@@ -1767,44 +2364,6 @@ public extension DiaryDay {
             return " / \(briefNumber(progress.target)) g"
         }
 
-        private func macroColumn(
-            _ page: PageContext,
-            _ kind: DiaryMacroKind,
-            progress: DiaryGoalProgress,
-            identifier: String?,
-        ) -> some View {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(kind.fullLabel)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline, spacing: 1) {
-                    Text(macroCurrentText(progress))
-                        .font(.system(size: macroValueFontSize, weight: .bold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Text(macroTargetText(progress))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                ProgressView(value: progress.fraction ?? 0)
-                    .progressViewStyle(MacroBarStyle(color: macroColor(kind), height: 7))
-                    .opacity(progress.fraction == nil ? 0 : 1)
-                    .accessibilityHidden(progress.fraction == nil)
-                    .accessibilityLabel(
-                        kind.voiceOverLabel(progress: progress, mode: diary.macroMode),
-                    )
-            }
-            .frame(maxWidth: usesAccessibilityLayout ? nil : .infinity, alignment: .leading)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-                kind.voiceOverLabel(progress: progress, mode: diary.macroMode),
-            )
-            .accessibilityIdentifier(ifPresent: pageIdentifier(page, identifier))
-        }
-
         @ViewBuilder
         private func mealSection(_ page: PageContext, section: DiarySection) -> some View {
             if let slot = section.slot {
@@ -1849,6 +2408,7 @@ public extension DiaryDay {
                     .redacted(reason: .placeholder)
                     .accessibilityHidden(true)
                     .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .listRowBackground(FamilyPalette.card)
                     .listRowSeparator(.hidden)
                 }
             }
@@ -1860,6 +2420,7 @@ public extension DiaryDay {
                 .frame(minHeight: 44)
                 .accessibilityHidden(true)
                 .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                .listRowBackground(FamilyPalette.card)
                 .listRowSeparator(.hidden)
         }
 
@@ -1879,13 +2440,24 @@ public extension DiaryDay {
             slot: MealSlot,
             mode: MealHeroMode = .live,
         ) -> some View {
-            let hero = MealHeroRow(
+            let fullMacros = mode == .placeholder
+                ? placeholderMacros
+                : DiarySectionMacros.line(for: section.logs, mode: diary.macroMode, goal: page.day?.goal)
+            let compactMacros = mode == .placeholder
+                ? placeholderMacros
+                : DiaryMealPresentation.macroLine(
+                    for: section.logs,
+                    mode: diary.macroMode,
+                    goal: page.day?.goal,
+                    compact: usesCompactWidth,
+                )
+            let hero = DiaryMealHeroText(
                 mode: mode,
-                surfaceFill: briefSurfaceFill,
                 slot: slot,
                 title: DiaryLabels.mealSlotName(slot),
                 calories: sectionCalories(section),
-                macros: mode == .placeholder ? placeholderMacros : sectionMacros(page, section),
+                macros: compactMacros,
+                spokenMacros: fullMacros,
             )
             .accessibilityElement(children: mode == .placeholder ? .ignore : .contain)
             .accessibilityIdentifier(
@@ -1895,9 +2467,15 @@ public extension DiaryDay {
             .listRowSeparator(.hidden)
 
             if usesAccessibilityLayout {
-                hero
+                VStack(spacing: 0) {
+                    DiaryMealArt(slot: slot)
+                        .frame(height: 88)
+                        .clipped()
+                    hero
+                }
+                .listRowBackground(FamilyPalette.card)
             } else {
-                hero.listRowBackground(MealArtBackground(slot: slot))
+                hero.listRowBackground(DiaryMealArtBackground(slot: slot))
             }
         }
 
@@ -1930,6 +2508,7 @@ public extension DiaryDay {
                 logRowButton(page, log, isHighlighted: isHighlighted)
                     .id(log.id)
                     .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .listRowBackground(FamilyPalette.card)
                     .listRowSeparator(.hidden)
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         if canActOnRow(page, log) {
@@ -1948,6 +2527,7 @@ public extension DiaryDay {
             } else {
                 logRowButton(page, log, isHighlighted: isHighlighted)
                     .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .listRowBackground(FamilyPalette.card)
                     .listRowSeparator(.hidden)
             }
         }
@@ -1964,42 +2544,35 @@ public extension DiaryDay {
             return Button {
                 store.send(.diary(.openLogEditor(log.id)))
             } label: {
-                NutritionSummaryRow(
-                    title: log.title,
-                    trailing: isBusy ? nil : caloriesText(log.calories),
-                    trailingDetail: log.quantity?.described,
-                    trailingProgress: isBusy,
-                    emphasizeTrailing: true,
-                )
-                .frame(minHeight: 44)
-                .background {
-                    if page.mode == .live {
-                        // Fills the label; the pager rejects row touches by
-                        // querying these markers live at touch time.
-                        DiaryLogRowMarker()
+                logRowLabel(log, isBusy: isBusy)
+                    .background {
+                        if page.mode == .live {
+                            // Fills the label; the pager rejects row touches by
+                            // querying these markers live at touch time.
+                            DiaryLogRowMarker()
+                        }
                     }
-                }
-                .contentShape(Rectangle())
-                .background {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.accentColor)
-                        .opacity(isHighlighted ? 0.2 : 0)
-                        .padding(.horizontal, -6)
-                }
-                .background {
-                    if isSelected {
+                    .contentShape(Rectangle())
+                    .background {
                         RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.accentColor.opacity(0.12))
+                            .fill(Color.accentColor)
+                            .opacity(isHighlighted ? 0.2 : 0)
                             .padding(.horizontal, -6)
                     }
-                }
-                .overlay {
-                    if isHighlighted, differentiateWithoutColor {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Color.accentColor, lineWidth: 1)
+                    .background {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color.accentColor.opacity(0.12))
+                                .padding(.horizontal, -6)
+                        }
                     }
-                }
-                .animation(valueTransition, value: isHighlighted)
+                    .overlay {
+                        if isHighlighted, differentiateWithoutColor {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(Color.accentColor, lineWidth: 1)
+                        }
+                    }
+                    .animation(valueTransition, value: isHighlighted)
             }
             .buttonStyle(.plain)
             .disabled(!canActOnRow(page, log))
@@ -2014,6 +2587,39 @@ public extension DiaryDay {
                 isHighlighted ? String(localized: "diary.log.justLogged") : "",
             )
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+
+        /// A logged row: an 8 pt dominant-macro dot, the food name and its
+        /// quantity, and the kcal as a semibold numeral.
+        private func logRowLabel(_ log: DiaryLog, isBusy: Bool) -> some View {
+            let dominant = DiaryMealPresentation.dominantMacro(
+                protein: log.proteinG,
+                carbs: log.carbsG,
+                fat: log.fatG,
+            )
+            return HStack(alignment: .center, spacing: 8) {
+                Circle()
+                    .fill(dominant.map(macroColor) ?? Color.clear)
+                    .frame(width: 8, height: 8)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(log.title)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let quantity = log.quantity?.described {
+                        Text(quantity)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                if isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Text(caloriesText(log.calories))
+                        .numeral(.subheadline, weight: .semibold)
+                }
+            }
+            .frame(minHeight: 44)
         }
 
         @ViewBuilder
@@ -2110,34 +2716,31 @@ public extension DiaryDay {
             }
             .frame(minHeight: 44, alignment: .leading)
             .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+            .listRowBackground(FamilyPalette.card)
             .listRowSeparator(.hidden)
         }
 
         private func addFoodRow(_ page: PageContext, _ slot: MealSlot) -> some View {
             VStack(spacing: 0) {
                 Divider()
-                Button(String(localized: "diary.addFood")) {
+                Button {
                     store.send(.diary(.addFood(slot)))
+                } label: {
+                    Label(String(localized: "diary.addFood"), systemImage: "plus")
+                        .foregroundStyle(FamilyPalette.accentInk)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
                 .disabled(diary.isSessionExpired || page.isChangingDate)
                 .accessibilityLabel(DiaryLabels.addFood(for: slot))
                 .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.addFood.\(slot.rawValue)"))
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
             .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+            .listRowBackground(FamilyPalette.card)
             .listRowSeparator(.hidden)
         }
 
         private func sectionCalories(_ section: DiarySection) -> Double {
             section.logs.reduce(0) { $0 + $1.calories }
-        }
-
-        private func sectionMacros(_ page: PageContext, _ section: DiarySection) -> String? {
-            DiarySectionMacros.line(
-                for: section.logs,
-                mode: diary.macroMode,
-                goal: page.day?.goal,
-            )
         }
 
         private func caloriesText(_ value: Double) -> String {
@@ -2206,6 +2809,198 @@ public extension DiaryDay {
                 .interactiveDismissDisabled(latest.isSubmitting)
             }
         }
+    }
+}
+
+// MARK: - Diary views
+
+/// The small uppercase label above a title (design-spec.md §4).
+private struct DiaryEyebrow: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .tracking(0.5)
+            .textCase(.uppercase)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+    }
+}
+
+/// Ringo's stage on the summary card: `plate`, radius 28 at 120+ and 20 below.
+private struct DiarySummaryPlate<Content: View>: View {
+    let size: CGFloat
+    private let content: Content
+
+    init(size: CGFloat, @ViewBuilder content: () -> Content) {
+        self.size = size
+        self.content = content()
+    }
+
+    private var radius: CGFloat {
+        size >= 120 ? 28 : 20
+    }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(FamilyPalette.plate)
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(.black.opacity(0.08), lineWidth: 0.5)
+            content
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// The meal slot artwork drawn behind a meal hero row.
+private struct DiaryMealArt: View {
+    let slot: MealSlot
+
+    private var assetName: String {
+        switch slot {
+        case .breakfast: "breakfast"
+        case .lunch: "lunch"
+        case .dinner: "dinner"
+        case .snack: "snacks"
+        case .lateNightSnack: "late-night-snack"
+        }
+    }
+
+    private var imageAspect: CGFloat {
+        switch slot {
+        case .breakfast: 3432.0 / 364.0
+        case .lunch: 3432.0 / 382.0
+        case .dinner: 3432.0 / 380.0
+        case .snack: 3434.0 / 374.0
+        case .lateNightSnack: 3432.0 / 382.0
+        }
+    }
+
+    private var focusX: CGFloat {
+        switch slot {
+        case .breakfast: 0.13
+        case .lunch: 0.50
+        case .dinner: 0.47
+        case .snack: 0.82
+        case .lateNightSnack: 0.73
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let containerWidth = geometry.size.width
+            let containerHeight = geometry.size.height
+            let overscan: CGFloat = 8
+            let renderedHeight = max(containerHeight, containerWidth / imageAspect) + overscan
+            let renderedWidth = renderedHeight * imageAspect
+            let focusedLeading = containerWidth / 2 - focusX * renderedWidth
+            let leadingOffset = min(0, max(focusedLeading, containerWidth - renderedWidth))
+            let verticalOffset = (containerHeight - renderedHeight) / 2
+
+            Image(decorative: assetName)
+                .resizable()
+                .scaledToFill()
+                .frame(width: renderedWidth, height: renderedHeight)
+                .offset(x: leadingOffset, y: verticalOffset)
+                .frame(width: containerWidth, height: containerHeight, alignment: .topLeading)
+                .clipped()
+                .accessibilityHidden(true)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The meal art under the hero copy, fading into the card instead of the old
+/// black scrim (design-spec.md §1).
+private struct DiaryMealArtBackground: View {
+    let slot: MealSlot
+
+    var body: some View {
+        DiaryMealArt(slot: slot)
+            .overlay {
+                LinearGradient(
+                    stops: [
+                        .init(color: FamilyPalette.card.opacity(0), location: 0),
+                        .init(color: FamilyPalette.card.opacity(0.85), location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom,
+                )
+                .allowsHitTesting(false)
+            }
+    }
+}
+
+private struct DiaryMealHeroText: View {
+    let mode: MealHeroMode
+    let slot: MealSlot
+    let title: String
+    let calories: Double
+    let macros: String?
+    let spokenMacros: String?
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var usesAccessibilityLayout: Bool {
+        dynamicTypeSize.isAccessibilitySize
+    }
+
+    private var caloriesText: String {
+        "\(DiaryValueFormat.amount(calories)) kcal"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            AdaptiveLabeledRow(
+                usesAccessibilityLayout,
+                horizontal: {
+                    HStack(alignment: .firstTextBaseline) {
+                        titleText
+                        Spacer(minLength: 8)
+                        caloriesLabel
+                    }
+                },
+                vertical: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        titleText
+                        caloriesLabel
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                },
+            )
+            if let macros {
+                Text(macros)
+                    .numeral(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityLabel(spokenMacros ?? macros)
+                    .accessibilityIdentifier(
+                        ifPresent: mode == .live ? "diary.section.macros.\(slot.rawValue)" : nil,
+                    )
+                    .accessibilityHidden(mode == .placeholder)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 120, alignment: .bottomLeading)
+        .redacted(reason: mode == .placeholder ? .placeholder : [])
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityHidden(mode == .placeholder)
+    }
+
+    private var caloriesLabel: some View {
+        Text(caloriesText)
+            .numeral(.subheadline, weight: .semibold)
+            .foregroundStyle(.primary)
+            .accessibilityHidden(mode == .placeholder)
     }
 }
 

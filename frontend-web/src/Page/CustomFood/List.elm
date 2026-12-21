@@ -23,6 +23,7 @@ import Ui.Chip as Chip
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
+import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Typography as Typography
@@ -72,6 +73,7 @@ type Msg
     | OpenFoodClicked String
     | CreateWithAiClicked
     | CreateManuallyClicked
+    | BackClicked
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -94,6 +96,9 @@ update msg model =
         CreateManuallyClicked ->
             ( model, Cmd.none, Navigate CustomFoodCreate )
 
+        BackClicked ->
+            ( model, Cmd.none, Navigate Library )
+
 
 failure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
 failure =
@@ -111,7 +116,16 @@ failure =
 contentView : Env -> Model -> Element Msg
 contentView env model =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-        [ case model of
+        [ UiPage.titledHeader env
+            { back =
+                Just
+                    { title = I18n.t env.language TidNavBack
+                    , onPress = BackClicked
+                    }
+            , title = I18n.t env.language TidTitleMyFoods
+            , actions = []
+            }
+        , case model of
             Loaded _ ->
                 Element.none
 
@@ -133,7 +147,7 @@ bodyView env model =
                     Just (createActions env)
                 , body =
                     if List.isEmpty foods then
-                        [ Typography.mutedBodyParagraph env.theme
+                        [ Feedback.emptyState env.theme
                             (I18n.t env.language TidCustomFoodListEmpty)
                         ]
 
@@ -169,7 +183,7 @@ createActions env =
         , Element.el [ Element.width Element.fill ]
             (Button.textButton env.device
                 env.theme
-                { tone = Button.PrimaryOutline
+                { tone = Button.Ghost
                 , width = Button.FullWidth
                 , label = I18n.t env.language TidCustomFoodEnterManually
                 , onPress = CreateManuallyClicked

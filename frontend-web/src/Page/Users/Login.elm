@@ -15,7 +15,10 @@ import I18n
 import Lib.Text as Text
 import Translations.Ids exposing (TranslationId(..))
 import Translations.Util exposing (Language)
+import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
+import Ui.Feedback as Feedback
+import Ui.Ringo as Ringo
 
 
 
@@ -23,7 +26,9 @@ import Ui.Env exposing (Env)
 
 
 type alias Model =
-    CredentialForm.Model
+    { form : CredentialForm.Model
+    , sessionExpired : Bool
+    }
 
 
 type OutMsg
@@ -32,9 +37,14 @@ type OutMsg
     | LoginSucceeded Auth.LoginSession
 
 
-init : Model
-init =
-    CredentialForm.init
+{-| `sessionExpired` is carried from the app so an expired session lands on
+the signed-out pose with a notice instead of the plain sign-in screen.
+-}
+init : Bool -> Model
+init sessionExpired =
+    { form = CredentialForm.init
+    , sessionExpired = sessionExpired
+    }
 
 
 
@@ -74,21 +84,27 @@ update msg model =
     case msg of
         FormMsg formMsg ->
             let
-                ( newModel, formOut ) =
-                    CredentialForm.update (config I18n.defaultLanguage) formMsg model
+                ( newForm, formOut ) =
+                    CredentialForm.update
+                        (config I18n.defaultLanguage)
+                        formMsg
+                        model.form
             in
             case formOut of
                 CredentialForm.NoOp ->
-                    ( newModel, Cmd.none, NoOp )
+                    ( { model | form = newForm }, Cmd.none, NoOp )
 
                 CredentialForm.RequestSubmit request ->
-                    ( newModel, Cmd.none, RequestLogin request )
+                    ( { model | form = newForm }, Cmd.none, RequestLogin request )
 
         LoginCompleted (Ok loginSession) ->
             ( model, Cmd.none, LoginSucceeded loginSession )
 
         LoginCompleted (Err error) ->
-            ( CredentialForm.markFailed (Client.displayError error) model, Cmd.none, NoOp )
+            ( { model | form = CredentialForm.markFailed (Client.displayError error) model.form }
+            , Cmd.none
+            , NoOp
+            )
 
 
 
@@ -97,4 +113,27 @@ update msg model =
 
 view : Env -> Model -> Element Msg
 view env model =
-    Element.map FormMsg (CredentialForm.view env (config env.language) model)
+    Element.column
+        [ Element.width Element.fill
+        , Element.height Element.fill
+        , Element.spacing DesignTokens.space16
+        ]
+        [ Element.el [ Element.centerX ]
+            (Ringo.view env.theme
+                (Ringo.config
+                    (if model.sessionExpired then
+                        Ringo.SignedOut
+
+                     else
+                        Ringo.Idle
+                    )
+                    96
+                )
+            )
+        , if model.sessionExpired then
+            Feedback.infoBanner env.theme (I18n.t env.language TidLoginSessionExpired)
+
+          else
+            Element.none
+        , Element.map FormMsg (CredentialForm.view env (config env.language) model.form)
+        ]

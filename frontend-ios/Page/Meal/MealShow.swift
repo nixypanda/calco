@@ -13,6 +13,9 @@ public struct MealShow {
         public let preferredPortion: NutritionQuantity?
 
         public var loadState: MealDetailLoadState = .loading
+        /// Ringo's face retained from the load failure. The load state only
+        /// keeps the message, so the pose is stored beside it.
+        var loadFailurePose: RingoFailurePose?
         public var componentNames: [String: String] = [:]
         public var missingComponentIDs: Set<String> = []
         public var units: [ProductUnit] = []
@@ -186,7 +189,13 @@ public struct MealShow {
             units: [ProductUnit],
             unitsFallback: Bool,
         )
-        case loadFailed(context: MealsRequestContext, token: Int, message: String, missingComponents: Bool)
+        case loadFailed(
+            context: MealsRequestContext,
+            token: Int,
+            message: String,
+            missingComponents: Bool,
+            pose: RingoFailurePose? = nil,
+        )
         case loadUnauthorized(context: MealsRequestContext, token: Int)
         case portionAmountChanged(String)
         case portionUnitChanged(String)
@@ -243,6 +252,7 @@ public struct MealShow {
                 state.lastUsedToken += 1
                 let token = state.loadToken
                 state.loadState = .loading
+                state.loadFailurePose = nil
                 state.componentNames = [:]
                 state.missingComponentIDs = []
                 state.previewState = .idle
@@ -310,6 +320,7 @@ public struct MealShow {
                 }
                 Self.applyDefaultPortion(&state, for: meal)
                 state.loadState = .loaded
+                state.loadFailurePose = nil
                 var effects: [Effect<Action>] = []
                 if state.preferredPortion == nil {
                     effects.append(Self.lastUsedLookup(&state, client: client, uuid: uuid, token: token))
@@ -320,11 +331,12 @@ public struct MealShow {
                 effects.append(Self.schedulePreview(&state, client: client, uuid: uuid, immediate: true))
                 return .merge(effects)
 
-            case let .loadFailed(request, token, message, missingComponents):
+            case let .loadFailed(request, token, message, missingComponents, pose):
                 guard Self.isAuthorized(state, request: request),
                       token == state.loadToken,
                       state.activeLoadRequestID == request.requestID else { return .none }
                 state.activeLoadRequestID = nil
+                state.loadFailurePose = pose
                 state.loadState = .failed(message: message, missingComponents: missingComponents)
                 return .none
 
@@ -333,6 +345,7 @@ public struct MealShow {
                       token == state.loadToken,
                       state.activeLoadRequestID == request.requestID else { return .none }
                 state.activeLoadRequestID = nil
+                state.loadFailurePose = .signedOut
                 state.loadState = .failed(
                     message: String(localized: "meals.error.sessionExpired"),
                     missingComponents: false,
@@ -766,6 +779,7 @@ public struct MealShow {
                 token: token,
                 message: message.isEmpty ? String(localized: "meals.error.loadFailed") : message,
                 missingComponents: isMissingComponentsMealError(error),
+                pose: RingoFailurePose.from(error),
             ))
         }
     }
@@ -834,7 +848,11 @@ public extension MealShow {
                     ContentState(kind: .loading(message: String(localized: "meals.detail.loading")))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case let .failed(message: message, missingComponents: missingComponents):
-                    failedView(message: message, missingComponents: missingComponents)
+                    failedView(
+                        message: message,
+                        missingComponents: missingComponents,
+                        pose: store.loadFailurePose,
+                    )
                 case .loaded:
                     loadedView
                         .scrollDismissesKeyboard(.interactively)
@@ -897,8 +915,13 @@ public extension MealShow {
             }
         }
 
-        private func failedView(message: String, missingComponents: Bool) -> some View {
-            Form {
+        private func failedView(
+            message: String,
+            missingComponents: Bool,
+            pose: RingoFailurePose?,
+        ) -> some View {
+            let mascot = pose?.resolvedPose ?? .serverError
+            return Form {
                 Section {
                     ContentState(kind: .failed(
                         message: missingComponents
@@ -909,10 +932,13 @@ public extension MealShow {
                             identifier: "meals.detail.retry",
                             prominence: .prominent,
                         ) { store.send(.retryLoad) },
+                        mascot: mascot,
+                        title: mascot.ringoErrorTitle,
                     ))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                 }
+                .listRowBackground(FamilyPalette.card)
                 .accessibilityIdentifier("meals.detail.error")
 
                 Section {
@@ -928,7 +954,10 @@ public extension MealShow {
                     Text(String(localized: "meals.detail.delete.snapshotNote"))
                         .font(.footnote)
                 }
+                .listRowBackground(FamilyPalette.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
         }
 
         private var loadedView: some View {
@@ -943,15 +972,21 @@ public extension MealShow {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
 
+                        if let kcal = MealNutrientDisplay.kcal(meal.nutritionSummary) {
+                            HeroNumeral(kcal)
+                                .accessibilityIdentifier("meals.detail.energy")
+                        }
                         if let total = MealNutrientDisplay.quantity(meal.totalQuantity) {
-                            LabeledContent(
-                                String(localized: "meals.detail.total"),
-                                value: total,
-                            )
+                            LabeledContent {
+                                SecondaryNumeral(total)
+                            } label: {
+                                Text(String(localized: "meals.detail.total"))
+                            }
                         }
                     } header: {
                         Text(String(localized: "meals.detail.recipe"))
                     }
+                    .listRowBackground(FamilyPalette.card)
 
                     Section {
                         ForEach(meal.components) { component in
@@ -967,12 +1002,16 @@ public extension MealShow {
                     } header: {
                         Text(String(localized: "meals.detail.components"))
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
 
                 Section {
                     deleteButton
                 }
+                .listRowBackground(FamilyPalette.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .accessibilityIdentifier("meals.detail")
         }
 
@@ -1050,6 +1089,7 @@ struct MealLog: View {
                         }
                     }
                 }
+                .listRowBackground(FamilyPalette.card)
                 FoodLogForm(
                     amount: amountBinding,
                     unit: unitBinding,
@@ -1064,6 +1104,7 @@ struct MealLog: View {
                 previewSection
                 if let notice = store.portionFallbackNotice ?? store.unitFallbackNotice {
                     Section { Notice(message: notice, tone: .info) }
+                        .listRowBackground(FamilyPalette.card)
                 }
                 if let error = store.logErrorMessage {
                     Section {
@@ -1074,8 +1115,11 @@ struct MealLog: View {
                             messageIdentifier: "meals.detail.log.error",
                         )
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(FamilyPalette.paper)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(String(localized: "meals.detail.logTitle"))
             .navigationBarTitleDisplayMode(.inline)
@@ -1145,6 +1189,7 @@ struct MealLog: View {
                 Spacer()
             }
         }
+        .listRowBackground(FamilyPalette.card)
     }
 
     private var previewPlaceholder: some View {

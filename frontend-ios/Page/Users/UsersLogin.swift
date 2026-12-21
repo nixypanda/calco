@@ -17,17 +17,23 @@ struct UsersLogin {
         var password: String = ""
         var phase: Phase = .editing
         var hasLoadedSavedCredentials = false
+        /// Why the session ended, threaded from the root's session snapshot.
+        /// Only `.expired` changes the sign-in screen; the other reasons keep
+        /// it plain.
+        var sessionUnavailableReason: SessionUnavailableReason?
 
         init(
             server: String = "",
             username: String = "",
             password: String = "",
             phase: Phase = .editing,
+            sessionUnavailableReason: SessionUnavailableReason? = nil,
         ) {
             self.server = server
             self.username = username
             self.password = password
             self.phase = phase
+            self.sessionUnavailableReason = sessionUnavailableReason
         }
 
         var isSubmitting: Bool {
@@ -36,6 +42,20 @@ struct UsersLogin {
             } else {
                 false
             }
+        }
+
+        /// Whether the form's current phase is a failure with an error Notice.
+        var hasFailure: Bool {
+            if case .failed = phase {
+                true
+            } else {
+                false
+            }
+        }
+
+        /// Ringo's pose and the winning header notice above the form.
+        var presentation: UsersLoginPresentation {
+            UsersLoginPresentation(reason: sessionUnavailableReason, hasFailure: hasFailure)
         }
     }
 
@@ -202,6 +222,28 @@ struct UsersLogin {
     }
 }
 
+/// The sign-in header's rendered state: Ringo's pose and which notice (if
+/// any) wins. Pure so the precedence is unit-tested instead of living in the
+/// view expression.
+struct UsersLoginPresentation: Equatable {
+    /// Ringo's canvas size above the form.
+    static let ringoSize: CGFloat = 96
+
+    enum Notice: Equatable {
+        case expiredSession
+    }
+
+    let ringoPose: RingoPose
+    let notice: Notice?
+
+    init(reason: SessionUnavailableReason?, hasFailure: Bool) {
+        ringoPose = reason == .expired ? .signedOut : .idle
+        // A failed sign-in explains itself in the form footer, so its error
+        // Notice wins over the stale-session notice.
+        notice = reason == .expired && !hasFailure ? .expiredSession : nil
+    }
+}
+
 extension UsersLogin {
     struct Content: View {
         @Bindable var store: StoreOf<UsersLogin>
@@ -235,8 +277,31 @@ extension UsersLogin {
         }
 
         var body: some View {
+            let presentation = store.presentation
             NavigationStack {
                 Form {
+                    Section {
+                        VStack(spacing: 12) {
+                            RingoView(
+                                pose: presentation.ringoPose,
+                                size: UsersLoginPresentation.ringoSize,
+                            )
+                            if presentation.notice == .expiredSession {
+                                Notice(
+                                    message: String(
+                                        localized: "auth.login.expired",
+                                        comment: "Shown on sign-in when the session expired",
+                                    ),
+                                    tone: .info,
+                                    messageIdentifier: "auth.login.expired",
+                                )
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
+
                     Section {
                         TextField(
                             String(localized: "auth.login.server",
@@ -285,6 +350,7 @@ extension UsersLogin {
                             )
                         }
                     }
+                    .listRowBackground(FamilyPalette.card)
 
                     Section {
                         Button {
@@ -308,7 +374,10 @@ extension UsersLogin {
                         .disabled(store.isSubmitting)
                         .accessibilityIdentifier("auth.login.submit")
                     }
+                    .listRowBackground(FamilyPalette.card)
                 }
+                .scrollContentBackground(.hidden)
+                .background(FamilyPalette.paper)
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
                         Spacer()

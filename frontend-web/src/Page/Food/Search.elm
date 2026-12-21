@@ -51,6 +51,7 @@ import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
 import Ui.Icon as Icon
 import Ui.Input as UiInput
+import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
@@ -828,7 +829,15 @@ contentView env model =
         , Element.height Element.fill
         , Element.spacing DesignTokens.space24
         ]
-        (searchInputView env model :: searchContentView env model :: adHocLogSection env model)
+        (UiPage.titledHeader env
+            { back = Nothing
+            , title = I18n.t env.language TidNavSearch
+            , actions = []
+            }
+            :: searchInputView env model
+            :: searchContentView env model
+            :: adHocLogSection env model
+        )
 
 
 {-| The route-boot body. The search controls are synchronous in the loaded
@@ -845,7 +854,12 @@ skeletonView env =
         , Element.height Element.fill
         , Element.spacing DesignTokens.space24
         ]
-        [ searchControlsSkeleton env
+        [ if UiCommon.isSmall env.device then
+            Element.none
+
+          else
+            Skeleton.elLine env.theme { size = 34, width = Element.px 160 }
+        , searchControlsSkeleton env
         , recentsSectionSkeleton env
         ]
 
@@ -871,9 +885,9 @@ scopeControlSkeleton theme =
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space4
         , Element.padding DesignTokens.space4
-        , Background.color theme.inputFill
+        , Background.color theme.inset
         , Border.width 1
-        , Border.color theme.chipBorder
+        , Border.color theme.divider
         , Border.rounded DesignTokens.radiusControl
         ]
         (List.repeat 4
@@ -936,8 +950,8 @@ recentsSectionSkeleton env =
 
 
 {-| A recent item row plus its quick-add chip row. The loaded row is a 47px
-list row with a 13px caption line (14px line box), followed by a 56px chip block
-(48px buttons with 4px padding). `Surface.staticRow` still reserves the 12px
+list row with a 13px caption line (14px line box), followed by a 52px chip block
+(44px buttons with 4px padding). `Surface.staticRow` still reserves the 12px
 leading slot even with no dot, matching the loaded `macroDotGhost`.
 -}
 recentRowSkeleton : Theme -> Element msg
@@ -967,8 +981,8 @@ quickAddChipSkeleton : Theme -> Element msg
 quickAddChipSkeleton theme =
     Element.el
         [ Element.width (Element.px 80)
-        , Element.height (Element.px 48)
-        , Background.color theme.inputFill
+        , Element.height (Element.px 44)
+        , Background.color theme.inset
         , Border.rounded DesignTokens.radiusPill
         , UiCommon.skeletonRegion
         ]
@@ -1112,7 +1126,7 @@ adHocLogView env =
             , Element.el [ Element.width Element.fill ]
                 (Button.textButton env.device
                     env.theme
-                    { tone = Button.PrimaryOutline
+                    { tone = Button.Ghost
                     , width = Button.FullWidth
                     , label = I18n.t env.language TidFoodSearchEnterManually
                     , onPress = CreateAdHocLogClicked
@@ -1177,7 +1191,7 @@ barcodeInputView env model =
         searchButton =
             Button.textButton env.device
                 env.theme
-                { tone = Button.PrimaryOutline
+                { tone = Button.Ghost
                 , width = Button.FullWidth
                 , label = I18n.t env.language TidNavSearch
                 , onPress = BarcodeSubmitted
@@ -1214,7 +1228,7 @@ barcodeInputView env model =
                 ScannerActive ->
                     Button.textButton env.device
                         env.theme
-                        { tone = Button.Danger
+                        { tone = Button.Destructive
                         , width = Button.FullWidth
                         , label = I18n.t env.language TidCommonCancel
                         , onPress = BarcodeScanCancelClicked
@@ -1271,9 +1285,9 @@ barcodeScannerPreview theme caption =
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space8
         , Element.padding DesignTokens.space8
-        , Background.color theme.cardSurfaceBg
+        , Background.color theme.card
         , Border.width 1
-        , Border.color theme.chipBorder
+        , Border.color theme.divider
         , Border.rounded DesignTokens.radiusCard
         ]
         [ Element.el
@@ -1301,7 +1315,7 @@ barcodeScannerGuide theme =
             , Element.width Element.fill
             , Element.height (Element.px 96)
             , Border.rounded DesignTokens.radiusControl
-            , Border.color theme.focusRing
+            , Border.color theme.accent
             , Border.widthEach { top = 2, right = 0, bottom = 2, left = 0 }
             ]
             Element.none
@@ -1334,9 +1348,9 @@ scopeControl env selectedScope =
         [ Element.width Element.fill
         , Element.spacing DesignTokens.space4
         , Element.padding DesignTokens.space4
-        , Background.color env.theme.inputFill
+        , Background.color env.theme.inset
         , Border.width 1
-        , Border.color env.theme.chipBorder
+        , Border.color env.theme.divider
         , Border.rounded DesignTokens.radiusControl
         ]
         (List.map (scopeSegment env selectedScope) searchScopes)
@@ -1352,18 +1366,18 @@ scopeSegment env selectedScope scope =
         foreground : Element.Color
         foreground =
             if selected then
-                Element.rgb255 255 255 255
+                env.theme.accentInk
 
             else
-                env.theme.textMedium
+                env.theme.text2
 
         background : Element.Color
         background =
             if selected then
-                env.theme.brandBlue
+                env.theme.accentSoft
 
             else
-                env.theme.inputFill
+                env.theme.inset
     in
     Input.button
         [ Element.width (Element.fillPortion 1)
@@ -1373,12 +1387,21 @@ scopeSegment env selectedScope scope =
         , Font.color foreground
         , Font.medium
         , Typography.caption
+        , Element.htmlAttribute
+            (Html.Attributes.attribute "aria-pressed"
+                (if selected then
+                    "true"
+
+                 else
+                    "false"
+                )
+            )
         , UiCommon.uiClass "ui-motion ui-pressable"
         , if selected then
             Element.mouseOver []
 
           else
-            Element.mouseOver [ Background.color env.theme.brandBlueSoft ]
+            Element.mouseOver [ Background.color env.theme.accentSoft ]
         ]
         { onPress = Just (ScopeSelected scope)
         , label =
@@ -1710,10 +1733,10 @@ quickAddChip env model item quantity =
         ( tone, submitState, submittingLabel ) =
             case state of
                 QuickAddCanAdd ->
-                    ( Button.GhostFilled, Nothing, Nothing )
+                    ( Button.Soft, Nothing, Nothing )
 
                 QuickAddAdding ->
-                    ( Button.GhostFilled
+                    ( Button.Soft
                     , Just Button.Submitting
                     , Just (I18n.t env.language TidFoodSearchAdding)
                     )
@@ -1722,7 +1745,7 @@ quickAddChip env model item quantity =
                     ( Button.Primary, Just Button.Submitted, Nothing )
 
                 QuickAddBlocked ->
-                    ( Button.GhostFilled, Just Button.Disabled, Nothing )
+                    ( Button.Soft, Just Button.Disabled, Nothing )
     in
     Button.textButton env.device
         env.theme

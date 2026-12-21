@@ -21,6 +21,7 @@ import Ui.Button as Button
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
+import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Typography as Typography
@@ -69,6 +70,7 @@ type Msg
     = MealsLoaded (Result Client.ApiError MealsApi.MealListResponse)
     | OpenMealClicked String
     | CreateMealClicked
+    | BackClicked
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -88,6 +90,9 @@ update msg model =
         CreateMealClicked ->
             ( model, Cmd.none, Navigate MealCreate )
 
+        BackClicked ->
+            ( model, Cmd.none, Navigate Library )
+
 
 failure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
 failure =
@@ -105,7 +110,16 @@ failure =
 contentView : Env -> Model -> Element Msg
 contentView env model =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
-        [ case model of
+        [ UiPage.titledHeader env
+            { back =
+                Just
+                    { title = I18n.t env.language TidNavBack
+                    , onPress = BackClicked
+                    }
+            , title = I18n.t env.language TidTitleMyMeals
+            , actions = []
+            }
+        , case model of
             Loaded _ ->
                 Element.none
 
@@ -138,7 +152,7 @@ bodyView env model =
                         )
                 , body =
                     if List.isEmpty meals then
-                        [ Typography.mutedBodyParagraph env.theme
+                        [ Feedback.emptyState env.theme
                             (I18n.t env.language TidCustomFoodListEmpty)
                         ]
 

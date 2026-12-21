@@ -8,17 +8,23 @@ is asserted deterministically inside that property, not as a separate example.
 
 -}
 
+import Api.Client as Client
 import Chrome
+import Data.Auth as Auth exposing (LoginSession, Session(..))
 import Data.MealSlot exposing (MealSlot(..))
 import Data.Route exposing (Route(..))
 import Element exposing (DeviceClass(..), Orientation(..))
 import Expect exposing (Expectation)
 import Fuzz exposing (Fuzzer)
+import Html.Attributes as Attr
 import Main
 import Page
+import Support.ErrorState as ErrorState
 import Support.Fixtures as Fixtures
 import Support.Fuzz as FuzzSupport
 import Test exposing (Test, describe, fuzz, fuzz2, fuzz3, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector exposing (Selector)
 import Translations.Util exposing (Language(..))
 import Ui.Env as UiEnv exposing (Env, Viewport(..))
 import Ui.Theme as Theme exposing (Theme)
@@ -42,11 +48,13 @@ tests =
             [ genericSearchNavigation
             , navigationIsUnchangedOtherwise
             ]
-        , describe "drawer focus" [ drawerFocusFollowsVisibility ]
         , describe "theme menu focus" [ themeMenuFocusFollowsExplicitClose ]
         , describe "environment derivation" [ environmentComesFromCanonicalState ]
         , describe "rendersOnePane" [ renderedPaneLayoutDrivesScrollReset ]
         , describe "logoutStillApplies" [ staleLogoutIsIgnored ]
+        , describe "boot decision" [ bootDecisionTable, bootPanelShowsUnreachable ]
+        , describe "boot requests" [ bootRequestsAreThePair ]
+        , describe "expired notice" [ expiredNoticeTransitions ]
         ]
 
 
@@ -220,36 +228,6 @@ navigationIsUnchangedOtherwise =
         )
 
 
-{-| A closing drawer can happen through Escape, the scrim, browser Back, or a
-layout change; all of them return focus to the trigger. Opening it moves focus
-to the drawer's close control. No other transition steals focus.
--}
-drawerFocusFollowsVisibility : Test
-drawerFocusFollowsVisibility =
-    test "focus follows the drawer lifecycle" <|
-        \_ ->
-            let
-                opened : Chrome.Model
-                opened =
-                    Chrome.update Chrome.MenuClicked Chrome.init
-                        |> Tuple.first
-
-                closed : Chrome.Model
-                closed =
-                    Chrome.close opened
-            in
-            Expect.all
-                [ \_ ->
-                    Main.drawerFocusTarget Chrome.init opened
-                        |> Expect.equal (Just "app-drawer-close")
-                , \_ ->
-                    Main.drawerFocusTarget opened closed
-                        |> Expect.equal (Just "app-menu-trigger")
-                , \_ -> Main.drawerFocusTarget opened opened |> Expect.equal Nothing
-                ]
-                ()
-
-
 {-| Escape and a preference choice remove the focused menu row, so focus must
 return to the compact trigger. Outside clicks, focus leaving the chooser, and
 explicit navigation actions leave focus with whatever the user chose instead.
@@ -300,28 +278,28 @@ themeMenuFocusFollowsExplicitClose =
             in
             Expect.all
                 [ \_ ->
-                    Main.themeMenuFocusTarget Chrome.EscapePressed opened escaped
+                    Chrome.focusTargetAfter Chrome.EscapePressed opened escaped
                         |> Expect.equal (Just ThemeChoice.compactTriggerId)
                 , \_ ->
-                    Main.themeMenuFocusTarget
+                    Chrome.focusTargetAfter
                         (Chrome.ThemePreferenceClicked Theme.DarkMode)
                         opened
                         chosen
                         |> Expect.equal (Just ThemeChoice.compactTriggerId)
                 , \_ ->
-                    Main.themeMenuFocusTarget Chrome.ThemeMenuClosed opened dismissed
+                    Chrome.focusTargetAfter Chrome.ThemeMenuClosed opened dismissed
                         |> Expect.equal Nothing
                 , \_ ->
-                    Main.themeMenuFocusTarget
+                    Chrome.focusTargetAfter
                         (Chrome.NavigateClicked Settings)
                         opened
                         navigated
                         |> Expect.equal Nothing
                 , \_ ->
-                    Main.themeMenuFocusTarget Chrome.ThemeMenuClicked opened toggled
+                    Chrome.focusTargetAfter Chrome.ThemeMenuClicked opened toggled
                         |> Expect.equal Nothing
                 , \_ ->
-                    Main.themeMenuFocusTarget Chrome.EscapePressed Chrome.init Chrome.init
+                    Chrome.focusTargetAfter Chrome.EscapePressed Chrome.init Chrome.init
                         |> Expect.equal Nothing
                 , \_ ->
                     Main.themeMenuImplicitFocusTarget opened implicitlyClosed
@@ -426,7 +404,7 @@ renderedPaneLayoutDrivesScrollReset =
 
                 bootPage : Page.Model
                 bootPage =
-                    Page.init { route = twoPaneRoute, today = Nothing }
+                    Page.init { route = twoPaneRoute, today = Nothing, sessionExpired = False }
                         |> Fixtures.tupleFirst
             in
             Expect.all
@@ -457,9 +435,199 @@ staleLogoutIsIgnored =
                 ()
 
 
+{-| The boot decision table: transport failures on the session request show the
+unreachable panel, every other failure keeps the old unauthenticated path, and
+either side missing keeps waiting.
+-}
+bootDecisionTable : Test
+bootDecisionTable =
+    test "network failures are unreachable, other failures keep the old path" <|
+        \_ ->
+            let
+                identity : Auth.Identity
+                identity =
+                    { id = "user-1", username = "user", role = Auth.User }
+
+                loginSession : LoginSession
+                loginSession =
+                    { identity = identity, profile = Nothing }
+
+                adminStatus : Auth.BootstrapStatus
+                adminStatus =
+                    { adminExists = True }
+
+                noAdminStatus : Auth.BootstrapStatus
+                noAdminStatus =
+                    { adminExists = False }
+
+                session : Maybe (Result Client.ApiError LoginSession)
+                session =
+                    Just (Ok loginSession)
+
+                status : Maybe (Result Client.ApiError Auth.BootstrapStatus)
+                status =
+                    Just (Ok adminStatus)
+
+                table : List BootRow
+                table =
+                    [ bootRow "session NetworkError"
+                        (Just (Err Client.NetworkError))
+                        status
+                        Main.BootUnreachable
+                    , bootRow "session Timeout"
+                        (Just (Err Client.Timeout))
+                        (Just (Err Client.BadBody))
+                        Main.BootUnreachable
+                    , bootRow "401"
+                        (Just (Err (Client.BadStatus 401 "" "unknown")))
+                        status
+                        (Main.BootDone Unauthenticated True)
+                    , bootRow "403"
+                        (Just (Err (Client.BadStatus 403 "forbidden" "no")))
+                        (Just (Err Client.BadBody))
+                        (Main.BootDone Unauthenticated True)
+                    , bootRow "404"
+                        (Just (Err (Client.BadStatus 404 "not_found" "gone")))
+                        (Just (Err Client.BadBody))
+                        (Main.BootDone Unauthenticated True)
+                    , bootRow "500"
+                        (Just (Err (Client.BadStatus 500 "server_error" "boom")))
+                        (Just (Err Client.BadBody))
+                        (Main.BootDone Unauthenticated True)
+                    , bootRow "503"
+                        (Just (Err (Client.BadStatus 503 "unavailable" "")))
+                        (Just (Err Client.BadBody))
+                        (Main.BootDone Unauthenticated True)
+                    , bootRow "RateLimited"
+                        (Just (Err (Client.RateLimited (Just 10))))
+                        (Just (Err Client.BadBody))
+                        (Main.BootDone Unauthenticated True)
+                    , bootRow "BadUrl"
+                        (Just (Err Client.BadUrl))
+                        (Just (Err Client.BadBody))
+                        (Main.BootDone Unauthenticated True)
+                    , bootRow "BadBody"
+                        (Just (Err Client.BadBody))
+                        (Just (Err Client.BadBody))
+                        (Main.BootDone Unauthenticated True)
+                    , bootRow "signed in without an admin"
+                        session
+                        (Just (Ok noAdminStatus))
+                        (Main.BootDone (Authenticated identity) False)
+                    , bootRow "signed in with a failed status check"
+                        session
+                        (Just (Err Client.NetworkError))
+                        (Main.BootDone (Authenticated identity) True)
+                    , bootRow "waiting for the session"
+                        Nothing
+                        status
+                        Main.BootWaiting
+                    , bootRow "waiting for the status"
+                        session
+                        Nothing
+                        Main.BootWaiting
+                    ]
+            in
+            table
+                |> List.map
+                    (\entry ->
+                        Main.bootDecision entry.session entry.status
+                            |> Expect.equal entry.expected
+                            |> Expect.onFail entry.label
+                    )
+                |> expectAll
+
+
+bootPanelShowsUnreachable : Test
+bootPanelShowsUnreachable =
+    test "the unreachable boot panel is a Ringo state panel with Retry, not the boot skeleton" <|
+        \_ ->
+            let
+                html : Query.Single Main.Msg
+                html =
+                    Main.bootPanel ErrorState.viewEnv
+                        |> Element.layout []
+                        |> Query.fromHtml
+
+                ringoSelector : Selector
+                ringoSelector =
+                    Selector.attribute (Attr.attribute "data-testid" "ringo")
+            in
+            Expect.all
+                [ \_ ->
+                    html
+                        |> Query.findAll [ ringoSelector ]
+                        |> Query.count (Expect.equal 1)
+                , \_ ->
+                    html
+                        |> Query.find [ ringoSelector ]
+                        |> Query.has
+                            [ Selector.attribute
+                                (Attr.attribute "data-ringo-pose" "unreachable")
+                            ]
+                , \_ -> html |> Query.has [ Selector.text "Retry" ]
+                , \_ ->
+                    html
+                        |> Query.has
+                            [ Selector.attribute
+                                (Attr.attribute "data-testid" "state-panel")
+                            ]
+                , \_ ->
+                    html
+                        |> Query.findAll
+                            [ Selector.attribute (Attr.attribute "role" "status") ]
+                        |> Query.count (Expect.equal 0)
+                ]
+                ()
+
+
+bootRequestsAreThePair : Test
+bootRequestsAreThePair =
+    test "cold start and Retry send the session and bootstrap-status requests" <|
+        \_ ->
+            Main.bootRequests
+                |> Expect.equal [ Main.RequestSession, Main.RequestBootstrapStatus ]
+
+
+type alias BootRow =
+    { label : String
+    , session : Maybe (Result Client.ApiError LoginSession)
+    , status : Maybe (Result Client.ApiError Auth.BootstrapStatus)
+    , expected : Main.BootOutcome
+    }
+
+
+bootRow :
+    String
+    -> Maybe (Result Client.ApiError LoginSession)
+    -> Maybe (Result Client.ApiError Auth.BootstrapStatus)
+    -> Main.BootOutcome
+    -> BootRow
+bootRow label session status expected =
+    { label = label, session = session, status = status, expected = expected }
+
+
+expiredNoticeTransitions : Test
+expiredNoticeTransitions =
+    test "only session expiry raises the notice and sign-out clears it" <|
+        \_ ->
+            Expect.all
+                [ \_ -> Main.expiredNotice Page.SessionExpired False |> Expect.equal True
+                , \_ -> Main.expiredNotice Page.SessionExpired True |> Expect.equal True
+                , \_ -> Main.expiredNotice Page.Logout True |> Expect.equal False
+                , \_ -> Main.expiredNotice Page.Logout False |> Expect.equal False
+                , \_ -> Main.expiredNotice Page.NoOutMsg True |> Expect.equal True
+                , \_ -> Main.expiredNotice Page.NoOutMsg False |> Expect.equal False
+                , \_ ->
+                    Main.expiredNotice (Page.Navigate Settings) True
+                        |> Expect.equal True
+                ]
+                ()
+
+
 pageFor : Route -> Page.Model
 pageFor route =
-    Page.init { route = route, today = Just Fixtures.today }
+    Page.init { route = route, today = Just Fixtures.today, sessionExpired = False }
         |> Fixtures.tupleFirst
 
 

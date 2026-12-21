@@ -257,7 +257,12 @@ subscriptions model =
 view : Env -> Model -> Element Msg
 view env model =
     UiPage.pageContainer
-        [ accessSection env
+        [ UiPage.titledHeader env
+            { back = Nothing
+            , title = I18n.t env.language TidTitleSettings
+            , actions = []
+            }
+        , accessSection env
         , preferencesSection env model
         , accountSection env
         ]
@@ -278,7 +283,7 @@ accessSection env =
                     [ Icon.view
                         { icon = Icon.Key
                         , size = 20
-                        , color = env.theme.textMuted
+                        , color = env.theme.muted
                         }
                     ]
                 , title =
@@ -292,7 +297,7 @@ accessSection env =
                     [ Icon.view
                         { icon = Icon.ChevronRight
                         , size = 20
-                        , color = env.theme.textMuted
+                        , color = env.theme.muted
                         }
                     ]
                 }
@@ -441,7 +446,7 @@ accountSection env =
                 (I18n.t env.language TidSettingsAccountDescription)
             , Button.textButton env.device
                 env.theme
-                { tone = Button.DangerOutline
+                { tone = Button.DestructiveGhost
                 , width = Button.FullWidth
                 , label = I18n.t env.language TidNavLogout
                 , onPress = LogoutClicked

@@ -18,7 +18,11 @@ tests =
     describe "Page.isBusy"
         [ test "is busy while waiting for today" <|
             \_ ->
-                Page.init { route = DiaryDay Nothing Nothing, today = Nothing }
+                Page.init
+                    { route = DiaryDay Nothing Nothing
+                    , today = Nothing
+                    , sessionExpired = False
+                    }
                     |> Fixtures.tupleFirst
                     |> Page.isBusy
                     |> Expect.equal True
@@ -27,6 +31,7 @@ tests =
                 Page.init
                     { route = FoodSearch (Just (Fixtures.date "2026-05-29")) Nothing
                     , today = Nothing
+                    , sessionExpired = False
                     }
                     |> Fixtures.tupleFirst
                     |> Page.isBusy
@@ -63,13 +68,18 @@ tests =
 
 pageFor : Route -> Page.Model
 pageFor route =
-    Page.init { route = route, today = Nothing }
+    Page.init { route = route, today = Nothing, sessionExpired = False }
         |> Fixtures.tupleFirst
 
 
 apply : Page.Msg -> Page.Model -> Page.Model
 apply msg model =
-    case Page.update { route = AdminDashboard, today = Nothing } msg model of
+    case
+        Page.update
+            { route = AdminDashboard, today = Nothing, sessionExpired = False }
+            msg
+            model
+    of
         Just ( next, _, _ ) ->
             next
 

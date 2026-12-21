@@ -16,10 +16,8 @@ BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
 LINE_COMMENT_RE = re.compile(r"//[^\n]*")
 OBJECT_RE = re.compile(r"(?ms)^\t\t([0-9A-F]{24})(?: /\*.*?\*/)? = \{\n(.*?)^\t\t\};")
 
-# The remaining direct colours are intentional non-notice presentation.
-STATUS_COLOUR_ALLOWLIST: dict[str, int] = {
-    "Page/Settings/SettingsApiKeys.swift": 1,  # uncertain-create heading; not a status notice
-}
+# Every status colour goes through Notice/ContentState and the status tokens.
+STATUS_COLOUR_ALLOWLIST: dict[str, int] = {}
 
 UI_TYPES_BY_FILE = {
     "UiAction": ["UiAction"],
@@ -32,6 +30,8 @@ UI_TYPES_BY_FILE = {
     "AdaptiveWidth": ["adaptiveContentWidth", "centeredContentWidth"],
     "Sidebar": ["SidebarSplit", "sidebarListStyle", "sidebarSelection"],
     "TwoPane": ["TwoPane"],
+    "Numerals": ["numeral", "HeroNumeral", "SecondaryNumeral"],
+    "Ringo": ["RingoView"],
 }
 
 SINGLE_HOST_EXCEPTIONS = set()
@@ -432,6 +432,57 @@ def settings_root_failures(source: SwiftSource) -> list[str]:
                 token.startswith('"') and (token.strip('"') == "Save" or token.strip('"').endswith(".save"))
             ):
                 failures.append(source.diagnostic(index, f"settings.root: Save action {token}"))
+    return failures
+
+
+FORBIDDEN_ACCESSIBILITY_MODIFIERS = (
+    "accessibilityIdentifier",
+    "accessibilityLabel",
+    "accessibilityElement",
+    "focusable",
+    "focusEffect",
+    "onTapGesture",
+    "gesture",
+)
+
+
+def ringo_view_span(source: SwiftSource) -> tuple[int, int] | None:
+    """Token range inside `struct RingoView { ... }`, or None."""
+    tokens = source.tokens
+    for index in range(len(tokens) - 1):
+        if tokens[index:index + 2] != ["struct", "RingoView"]:
+            continue
+        opening = index + 2
+        while opening < len(tokens) and tokens[opening] != "{":
+            opening += 1
+        if opening in source.pairs:
+            return opening + 1, source.pairs[opening]
+    return None
+
+
+def ringo_accessibility_failures(source: SwiftSource) -> list[str]:
+    """Ringo is decorative: hidden once, and never focusable or interactive."""
+    span = ringo_view_span(source)
+    if span is None:
+        return [f"{source.path}:1: RingoView struct not found"]
+    start, end = span
+    tokens = source.tokens
+    failures: list[str] = []
+    hidden = 0
+    for index in range(start, end - 3):
+        if tokens[index] != "." or tokens[index + 2:index + 3] != ["("]:
+            continue
+        name = tokens[index + 1]
+        if name == "accessibilityHidden":
+            argument = tokens[index + 3]
+            if argument == "true":
+                hidden += 1
+            else:
+                failures.append(source.diagnostic(index, f"RingoView uses .accessibilityHidden({argument})"))
+        elif name in FORBIDDEN_ACCESSIBILITY_MODIFIERS:
+            failures.append(source.diagnostic(index, f"RingoView uses .{name}("))
+    if hidden != 1:
+        failures.append(f"{source.path}:1: RingoView has {hidden} .accessibilityHidden(true); requires 1")
     return failures
 
 
@@ -909,6 +960,22 @@ class DesignSystemRegressionTests(unittest.TestCase):
                 )
         self.assertEqual(failures, [], "\n".join(failures))
 
+    def test_ui_status_colours_use_tokens(self):
+        # Ui primitives (Notice, ContentState) are the token readers: they
+        # must not fall back to raw system status colours.
+        pattern = re.compile(
+            r"\.foreground(?:Style|Color)\(\s*(?:Color)?\."
+            r"(?:red|green|orange)\s*\)"
+        )
+        failures = []
+        for path in swift_files(UI_DIR):
+            source = source_code(path)
+            failures.extend(
+                location(path, source, match, match.group())
+                for match in pattern.finditer(source)
+            )
+        self.assertEqual(failures, [], "\n".join(failures))
+
     def test_ui_primitives_are_reused(self):
         failures = []
         ui_paths = swift_files(UI_DIR)
@@ -964,6 +1031,55 @@ class DesignSystemRegressionTests(unittest.TestCase):
                     for match in pattern.finditer(source)
                 )
         self.assertEqual(failures, [], "\n".join(failures))
+
+    def test_ringo_is_decorative_for_accessibility(self):
+        path = os.path.join(UI_DIR, "Ringo.swift")
+        with open(path, encoding="utf-8") as handle:
+            failures = ringo_accessibility_failures(SwiftSource(handle.read(), "Ui/Ringo.swift"))
+        self.assertEqual(failures, [], "\n".join(failures))
+
+    def test_ringo_accessibility_scanner_detects_duplicates_and_forbidden_modifiers(self):
+        valid = '''
+            struct RingoView: View {
+                var body: some View {
+                    Group { content }
+                        .accessibilityHidden(true)
+                }
+            }
+        '''
+        self.assertEqual(ringo_accessibility_failures(SwiftSource(valid)), [])
+
+        duplicate = valid.replace(
+            ".accessibilityHidden(true)",
+            ".accessibilityHidden(true).accessibilityHidden(true)",
+        )
+        self.assertTrue(
+            any("has 2" in failure for failure in ringo_accessibility_failures(SwiftSource(duplicate))),
+        )
+
+        missing = valid.replace(".accessibilityHidden(true)", "")
+        self.assertTrue(
+            any("has 0" in failure for failure in ringo_accessibility_failures(SwiftSource(missing))),
+        )
+
+        for forbidden in ("accessibilityLabel", "accessibilityIdentifier", "focusable", "onTapGesture"):
+            with self.subTest(forbidden=forbidden):
+                labelled = valid.replace(
+                    ".accessibilityHidden(true)",
+                    f'.accessibilityHidden(true).{forbidden}("Ringo")',
+                )
+                self.assertTrue(
+                    any(
+                        forbidden in failure
+                        for failure in ringo_accessibility_failures(SwiftSource(labelled))
+                    ),
+                )
+
+        # Modifier names inside strings or comments are not modifiers.
+        in_string = valid.replace("content", 'Text("accessibilityLabel(.gesture()")')
+        self.assertEqual(ringo_accessibility_failures(SwiftSource(in_string)), [])
+        no_struct = ringo_accessibility_failures(SwiftSource("struct Other: View {}"))
+        self.assertTrue(any("not found" in failure for failure in no_struct))
 
     def test_ui_group_is_app_only(self):
         project = os.path.join(IOS_ROOT, "CalCo.xcodeproj", "project.pbxproj")

@@ -68,7 +68,7 @@ struct SearchResultRow: View {
             }
         }
         Text(mealSubtitle(meal))
-            .font(.subheadline)
+            .numeral(.subheadline)
             .foregroundStyle(.secondary)
             .lineLimit(1)
     }
@@ -93,7 +93,7 @@ struct SearchResultRow: View {
     private func lastUsedContent(_ lastUsed: LastUsed?) -> some View {
         if let lastUsed {
             Text(lastUsed.quantity.described)
-                .font(.subheadline)
+                .numeral(.subheadline)
                 .foregroundStyle(.secondary)
             Text(String(
                 format: String(localized: "search.recents.lastUsed"),

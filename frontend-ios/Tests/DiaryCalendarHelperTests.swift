@@ -66,4 +66,33 @@ final class DiaryCalendarHelperTests: XCTestCase {
         XCTAssertEqual(arcs[1].start, 32, accuracy: 0.0001)
         XCTAssertEqual(arcs[1].end, 264, accuracy: 0.0001)
     }
+
+    func testMacroSegmentsUseProteinCarbsFatOrderAndCalorieWeights() {
+        let segments = DiaryCalendar.macroSegments(
+            protein: Decimal(10),
+            carbs: Decimal(20),
+            fat: Decimal(5),
+        )
+        XCTAssertEqual(segments.map(\.macro), [.protein, .carbs, .fat])
+        XCTAssertEqual(segments.map(\.value), [40, 80, 45])
+    }
+
+    func testDayCellStyleKeepsTodayOutlineWhenSelectedOrUnlogged() {
+        XCTAssertEqual(
+            DiaryCalendar.dayCellStyle(isToday: true, isSelected: true, hasSummary: true),
+            DiaryCalendarDayCellStyle(fill: .accentSoft, outline: .accent, showsCalories: true),
+        )
+        XCTAssertEqual(
+            DiaryCalendar.dayCellStyle(isToday: true, isSelected: false, hasSummary: false),
+            DiaryCalendarDayCellStyle(fill: .none, outline: .accent, showsCalories: false),
+        )
+        XCTAssertEqual(
+            DiaryCalendar.dayCellStyle(isToday: false, isSelected: true, hasSummary: false),
+            DiaryCalendarDayCellStyle(fill: .accentSoft, outline: .none, showsCalories: false),
+        )
+        XCTAssertEqual(
+            DiaryCalendar.dayCellStyle(isToday: false, isSelected: false, hasSummary: true),
+            DiaryCalendarDayCellStyle(fill: .none, outline: .none, showsCalories: true),
+        )
+    }
 }

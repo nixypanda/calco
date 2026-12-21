@@ -20,7 +20,10 @@ final class AppRootTests: XCTestCase {
             await store.send(.task)
             await store.receive(\.sessionSnapshot)
             await store.receive(\.sessionSnapshot) {
-                $0.phase = .signedOut(.signedOut, UsersLogin.State())
+                $0.phase = .signedOut(
+                    .signedOut,
+                    UsersLogin.State(sessionUnavailableReason: .signedOut),
+                )
                 $0.sessionGeneration = 1
             }
             await store.finish()
@@ -138,10 +141,43 @@ final class AppRootTests: XCTestCase {
                     username: "user",
                     password: "secret",
                     phase: .failed(.authentication(.invalidCredentials)),
+                    sessionUnavailableReason: .signedOut,
                 ))
                 $0.sessionGeneration = 2
             }
         }
+    }
+
+    func testSignedOutSnapshotThreadsAndClearsExpiredLoginReason() async {
+        let store = TestStore(
+            initialState: AppRoot.State(
+                phase: .signedOut(nil, UsersLogin.State()),
+                sessionGeneration: 0,
+            ),
+        ) {
+            AppRoot()
+        } withDependencies: {
+            $0.sessionClient = SessionClient.unimplemented
+            $0.date = .constant(todayDate)
+        }
+
+        await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedOut(.expired), generation: 1))) {
+            $0.phase = .signedOut(
+                .expired,
+                UsersLogin.State(sessionUnavailableReason: .expired),
+            )
+            $0.sessionGeneration = 1
+        }
+        XCTAssertEqual(store.state.login?.presentation.notice, .expiredSession)
+
+        await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedOut(.signedOut), generation: 2))) {
+            $0.phase = .signedOut(
+                .signedOut,
+                UsersLogin.State(sessionUnavailableReason: .signedOut),
+            )
+            $0.sessionGeneration = 2
+        }
+        XCTAssertNil(store.state.login?.presentation.notice)
     }
 
     func testSessionReplacementDropsDeleteRecordsAndRejectsLateResults() async throws {
@@ -194,7 +230,10 @@ final class AppRootTests: XCTestCase {
                     expected.diaryTab.diary.deletions.accountID = replacementUser.id
                     $0.phase = .signedIn(AppRoot.SignedInState(user: replacementUser, window: expected))
                 } else {
-                    $0.phase = .signedOut(.signedOut, UsersLogin.State())
+                    $0.phase = .signedOut(
+                        .signedOut,
+                        UsersLogin.State(sessionUnavailableReason: .signedOut),
+                    )
                 }
             }
             if switchAccount {
@@ -352,7 +391,10 @@ final class AppRootTests: XCTestCase {
 
         await store.send(.dismissUnsupportedAccount)
         await store.receive(\.sessionSnapshot) {
-            $0.phase = .signedOut(.signedOut, UsersLogin.State())
+            $0.phase = .signedOut(
+                .signedOut,
+                UsersLogin.State(sessionUnavailableReason: .signedOut),
+            )
             $0.sessionGeneration = 1
         }
 

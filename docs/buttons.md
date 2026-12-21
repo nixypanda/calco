@@ -6,6 +6,10 @@ All interactive buttons in the UI go through two unified entry points in
 outside this system because they have structural constraints that prevent
 using `Input.button` from elm-ui.
 
+The visual contract is the Co family design language,
+[`docs/plans/co-family-design/design-spec.md`](plans/co-family-design/design-spec.md)
+§6.3. Buttons are capsules with a minimum height of 44px and 15/600 text.
+
 ## Unified API
 
 ### textButton
@@ -24,10 +28,11 @@ type alias ButtonConfig msg =
     }
 ```
 
-All text buttons are 48px tall, pill-shaped (`radiusPill`), and use
-`Font.medium` at 14px. Ghost and GhostFilled tones are left-aligned;
-all other tones are centered. Hover effects are suppressed when the
-button is not active (`Disabled`, `Submitting`, or `Submitted`).
+All text buttons are 44px tall, pill-shaped (`radiusPill`), and use
+`Typography.buttonLabel` (15/600). Content-width Soft and Ghost buttons keep
+their label at the start; full-width buttons of every tone are centered.
+Hover effects are suppressed when the button is not active (`Disabled`,
+`Submitting`, or `Submitted`).
 
 ### iconButton
 
@@ -39,8 +44,9 @@ iconButton :
     -> Element msg
 ```
 
-44x44px square, pill-shaped. `onPress = Nothing` renders a disabled
-state (muted colors, no interaction).
+44x44px circle, `card` fill with a 1px `divider` inset ring and a 20px glyph
+(18px for Close). `onPress = Nothing` renders a disabled state (muted colors,
+no interaction).
 
 ## ADTs
 
@@ -48,12 +54,14 @@ state (muted colors, no interaction).
 
 | Tone | Background | Text | Border | Use case |
 |------|-----------|------|--------|----------|
-| `Primary` | brandBlue | white | none | Primary actions (Submit, Save, Create) |
-| `PrimaryOutline` | cardBg | brandBlue | 1px brandBlue | Secondary actions (Cancel, Choose photos) |
-| `Danger` | dangerSolid | white | none | Destructive actions (Delete, Confirm) |
-| `DangerOutline` | cardBg | dangerFg | 1px dangerFg | Destructive secondary (Remove photo, Logout) |
-| `Ghost` | transparent | brandBlue (muted when disabled) | none | Text links ("+ Add Food", "+ Create Meal") |
-| `GhostFilled` | brandBlueSoft | brandBlue | none | Filled links ("Details", "Load earlier") |
+| `Primary` | `accent` | `onAccent` | none | The one primary action on a screen (Submit, Save, Create) |
+| `Soft` | `accentSoft` | `accentInk` | none | Filled links and secondary actions ("Details", "Add food") |
+| `Ghost` | transparent | `accentInk` | 1px `divider` | Secondary actions beside a primary one (Cancel, Choose photos) |
+| `Destructive` | `dangerSolid` | `onDanger` | none | Destructive actions (Delete, Confirm) |
+| `DestructiveGhost` | `card` | `dangerFg` | 1px `dangerFg` | Destructive secondary actions (Remove photo, Logout) |
+
+Disabled buttons at 55% opacity; a submitting button shows its verb
+("Saving").
 
 ### ButtonWidth
 
@@ -75,21 +83,21 @@ state (muted colors, no interaction).
 ## Buttons outside the unified system
 
 The following components use `Input.button` directly or raw HTML instead
-of `Ui.Button.textButton` / `Ui.Button.iconButton`. Each has a specific structural
-reason.
+of `Ui.Button.textButton` / `Ui.Button.iconButton`. Each has a specific
+structural reason.
 
 ### Camera input (`Page/CustomFood/Assistant.elm`)
 
 The "Take photo" button renders a hidden `<input type="file"
 capture="environment">` inside an `Html.label`. This is the only way to
-trigger the native camera picker on mobile. The CSS classes
-`.photo-capture-label` match the `PrimaryOutline` visual style (blue
-border, blue text, card bg, pill shape, 48px height).
+trigger the native camera picker on mobile. `.photo-capture-label` is a
+one-off accent-outline control (accent text, 1px accent border, card fill, pill
+shape, 44px minimum height), not one of the §6.3 tones.
 
 ### Macro mode toggle (`Page/Diary/Day.elm`)
 
 An unstyled text tap target. Renders as `Typography.mutedCaption` with
-no background, border, or padding. Intentionally minimal — adding
+no background, border, or padding. Intentionally minimal: adding
 button styling would change its visual identity.
 
 ### Log row (`Page/Diary/Day.elm`)
@@ -100,8 +108,8 @@ accepts a `String` label, not a multi-element layout.
 
 ### Scope segment toggle (`Page/Food/Search.elm`)
 
-A segmented control with two visual states (selected: solid blue bg +
-white text; unselected: neutral bg + medium text). Structurally a
+A segmented control with two visual states (selected: `accentSoft` bg +
+`accentInk` text; unselected: neutral bg + secondary text). Structurally a
 toggle group, not a standalone button.
 
 ### Calendar day cell (`Page/Diary/Calendar.elm`)

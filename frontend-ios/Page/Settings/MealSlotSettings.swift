@@ -442,6 +442,8 @@ public extension MealSlotSettings {
 
         public var body: some View {
             Form { mealSlotSection }
+                .scrollContentBackground(.hidden)
+                .background(FamilyPalette.paper)
                 .accessibilityIdentifier("settings.slots")
                 .navigationTitle(String(localized: "settings.slots.title"))
                 .navigationBarTitleDisplayMode(.inline)
@@ -534,6 +536,7 @@ public extension MealSlotSettings {
             } footer: {
                 Text(String(localized: "settings.slots.description"))
             }
+            .listRowBackground(FamilyPalette.card)
         }
 
         @ViewBuilder

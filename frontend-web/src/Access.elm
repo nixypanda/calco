@@ -57,9 +57,6 @@ resolveKnownSession session adminExists route =
             Root ->
                 Navigate (DiaryDay Nothing Nothing)
 
-            NotFound ->
-                Navigate Root
-
             BootstrapSetup ->
                 Navigate Root
 
@@ -74,6 +71,9 @@ resolveKnownSession session adminExists route =
 
             AdminEditUser _ ->
                 Navigate (DiaryDay Nothing Nothing)
+
+            NotFound ->
+                Render route
 
             DiaryDay _ _ ->
                 Render route

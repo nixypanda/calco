@@ -38,6 +38,7 @@ import Ui.DesignTokens
 import Ui.Icon as Icon exposing (Icon)
 import Ui.Input as UiInput
 import Ui.Theme as Theme exposing (Theme)
+import Ui.Typography as Typography
 
 
 preferences : List Theme.Preference
@@ -57,7 +58,7 @@ view theme language onSelect =
         , Border.rounded radiusPill
         , Border.width 1
         , Border.color theme.divider
-        , Background.color theme.cardBg
+        , Background.color theme.card
         , Element.htmlAttribute (Html.Attributes.attribute "role" "group")
         , Element.htmlAttribute
             (Html.Attributes.attribute "aria-label"
@@ -86,44 +87,40 @@ option theme language onSelect preference =
         foreground : Element.Color
         foreground =
             if selected then
-                theme.chipSelectedFg
+                theme.accentInk
 
             else
-                theme.textPrimary
+                theme.text
     in
     Input.button
-        [ Element.height (Element.px minimumTargetSize)
-        , Element.width Element.fill
-        , Element.paddingEach
+        ([ Element.height (Element.px minimumTargetSize)
+         , Element.width Element.fill
+         , Element.paddingEach
             { top = 0
             , right = space12
             , bottom = 0
             , left = space12
             }
-        , Border.rounded radiusPill
-        , Background.color
+         , Border.rounded radiusPill
+         , Background.color
             (if selected then
-                theme.chipSelectedBg
+                theme.accentSoft
 
              else
-                theme.cardBg
+                theme.card
             )
-        , Font.color foreground
-        , Font.size 14
-        , if selected then
-            Font.bold
-
-          else
-            Font.medium
-        , uiClass "ui-motion ui-pressable"
-        , testId ("theme-choice-" ++ Theme.preferenceToString preference)
-        , Element.htmlAttribute (Html.Attributes.title label)
-        , Element.htmlAttribute (Html.Attributes.attribute "aria-label" label)
-        , Element.htmlAttribute
+         , Font.color foreground
+         , uiClass "ui-motion ui-pressable"
+         , testId ("theme-choice-" ++ Theme.preferenceToString preference)
+         , Element.htmlAttribute (Html.Attributes.title label)
+         , Element.htmlAttribute (Html.Attributes.attribute "aria-label" label)
+         , Element.htmlAttribute
             (Html.Attributes.attribute "aria-pressed"
                 (boolString selected)
             )
-        ]
+         ]
+            ++ Typography.buttonLabel
+        )
         { onPress = Just (onSelect preference)
         , label =
             Element.el [ Element.width Element.fill, Font.center ]
@@ -251,12 +248,12 @@ compactTrigger theme language config =
          , Border.color theme.divider
          , Background.color
             (if config.expanded then
-                theme.chipBg
+                theme.inset
 
              else
-                theme.cardBg
+                theme.card
             )
-         , Font.color theme.textPrimary
+         , Font.color theme.text
          , uiClass "ui-motion ui-pressable"
          , testId "theme-menu-trigger"
          , Element.htmlAttribute (Html.Attributes.id compactTriggerId)
@@ -273,7 +270,7 @@ compactTrigger theme language config =
             Icon.view
                 { icon = preferenceIcon theme.preference
                 , size = 18
-                , color = theme.textPrimary
+                , color = theme.text
                 }
         }
 
@@ -290,9 +287,10 @@ menu theme language config =
         , Element.width (Element.px 200)
         , Element.padding space8
         , Element.spacing space4
-        , Background.color theme.cardSurfaceBg
+        , Background.color theme.card
         , Border.rounded radiusCard
-        , uiClass "ui-card-shadow"
+        , Border.width 1
+        , Border.color theme.divider
         , Element.htmlAttribute (Html.Attributes.id menuId)
         , Element.htmlAttribute (Html.Attributes.attribute "role" "group")
         , Element.htmlAttribute
@@ -338,7 +336,7 @@ menuOption theme language onSelect preference =
                         (Icon.view
                             { icon = Icon.Check
                             , size = 18
-                            , color = theme.chipSelectedFg
+                            , color = theme.accentInk
                             }
                         )
 
