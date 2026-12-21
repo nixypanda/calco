@@ -1050,6 +1050,46 @@ summaryWide env =
             False
 
 
+{-| The mascot stage shrinks on phones, where the summary card only has the
+page gutter and its own padding to work with. Narrow phones (under 360px) get
+the compact stage so the plate and the macro legend still fit side by side.
+-}
+summaryPlateSize : Env -> Int
+summaryPlateSize env =
+    if env.viewport == Env.NarrowViewport then
+        96
+
+    else if UiCommon.isSmall env.device then
+        116
+
+    else
+        168
+
+
+summaryRingoSize : Env -> Int
+summaryRingoSize env =
+    if env.viewport == Env.NarrowViewport then
+        88
+
+    else if UiCommon.isSmall env.device then
+        108
+
+    else
+        156
+
+
+{-| The narrowest stacked row tightens its gap too, since every pixel left over
+belongs to the macro legend.
+-}
+summaryStackedSpacing : Env -> Int
+summaryStackedSpacing env =
+    if env.viewport == Env.NarrowViewport then
+        DesignTokens.space12
+
+    else
+        DesignTokens.space16
+
+
 {-| One summary card: the calories block, Ringo on his plate and the macro
 legend. The card's own text states every number; Ringo is decorative.
 -}
@@ -1107,7 +1147,7 @@ summaryCard env model =
         ringo : Element Msg
         ringo =
             Ringo.view theme
-                (Ringo.config pose 156
+                (Ringo.config pose (summaryRingoSize env)
                     |> Ringo.withRing (Ringo.Macros macros)
                     |> Ringo.withBody (Ringo.Fat (Level.ringoFat overKcal))
                 )
@@ -1116,9 +1156,10 @@ summaryCard env model =
         plate =
             Element.el
                 [ UiCommon.testId "ringo-plate"
-                , UiCommon.dataAttribute "data-size" "168"
+                , UiCommon.dataAttribute "data-size"
+                    (String.fromInt (summaryPlateSize env))
                 ]
-                (Surface.plate 168 ringo)
+                (Surface.plate (summaryPlateSize env) ringo)
 
         body : Element Msg
         body =
@@ -1141,8 +1182,13 @@ summaryCard env model =
                     , UiCommon.dataAttribute "data-summary-layout" "stacked"
                     ]
                     [ caloriesBlock env calories target status
-                    , Element.el [ Element.centerX ] plate
-                    , macroLegend env model.macroMode targets summary
+                    , Element.row
+                        [ Element.width Element.fill
+                        , Element.spacing (summaryStackedSpacing env)
+                        , Element.centerY
+                        , UiCommon.dataAttribute "data-summary-stacked-row" "plate-legend"
+                        ]
+                        [ plate, macroLegend env model.macroMode targets summary ]
                     ]
     in
     Element.el [ Element.width Element.fill, UiCommon.testId "diary-summary" ]
@@ -1709,11 +1755,22 @@ skeletonSummary env =
 
         plate : Element msg
         plate =
+            let
+                size : Int
+                size =
+                    summaryPlateSize env
+            in
             Element.el
-                [ Element.width (Element.px 168)
-                , Element.height (Element.px 168)
+                [ Element.width (Element.px size)
+                , Element.height (Element.px size)
                 , Background.color theme.inset
-                , Border.rounded DesignTokens.plateRadiusLarge
+                , Border.rounded
+                    (if size >= 120 then
+                        DesignTokens.plateRadiusLarge
+
+                     else
+                        DesignTokens.plateRadiusSmall
+                    )
                 , UiCommon.uiClass "ui-skeleton"
                 , UiCommon.skeletonRegion
                 , UiCommon.testId "ringo-plate-skeleton"
@@ -1773,10 +1830,18 @@ skeletonSummary env =
 
             else
                 Element.column
-                    [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
+                    [ Element.width Element.fill
+                    , Element.spacing DesignTokens.space16
+                    , UiCommon.dataAttribute "data-summary-layout" "stacked"
+                    ]
                     [ calories
-                    , Element.el [ Element.centerX ] plate
-                    , legend
+                    , Element.row
+                        [ Element.width Element.fill
+                        , Element.spacing (summaryStackedSpacing env)
+                        , Element.centerY
+                        , UiCommon.testId "summary-skeleton-row"
+                        ]
+                        [ plate, legend ]
                     ]
 
         actions : Element msg

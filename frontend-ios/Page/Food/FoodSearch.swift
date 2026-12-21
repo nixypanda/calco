@@ -941,17 +941,35 @@ public extension FoodSearch {
             }
         }
 
+        /// Empty states sit on a card so the mascot has breathing room before
+        /// the ad-hoc section. The minimum height centres short states, while
+        /// the flexible frame lets Dynamic Type grow the card instead of
+        /// clipping it.
+        private func emptyCard(@ViewBuilder content: () -> some View) -> some View {
+            content()
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .frame(minHeight: 240, alignment: .center)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(FamilyPalette.card),
+                )
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+        }
+
         private func emptyState(title: String, systemImage: String, identifier: String) -> some View {
-            ContentState(kind: .empty(
-                title: title,
-                message: nil,
-                systemImage: systemImage,
-                action: nil,
-                mascot: .empty,
-            ))
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding()
-            .accessibilityIdentifier(identifier)
+            emptyCard {
+                ContentState(kind: .empty(
+                    title: title,
+                    message: nil,
+                    systemImage: systemImage,
+                    action: nil,
+                    mascot: .empty,
+                ))
+                .accessibilityIdentifier(identifier)
+            }
         }
 
         private func resultsView(_ items: [LogItemSearchResult]) -> some View {
@@ -1395,16 +1413,16 @@ public extension FoodSearch {
         }
 
         private var emptyView: some View {
-            ContentState(kind: .empty(
-                title: String(localized: "search.empty.noResults"),
-                message: nil,
-                systemImage: "magnifyingglass",
-                action: nil,
-                mascot: .empty,
-            ))
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding()
-            .accessibilityIdentifier("search.empty")
+            emptyCard {
+                ContentState(kind: .empty(
+                    title: String(localized: "search.empty.noResults"),
+                    message: nil,
+                    systemImage: "magnifyingglass",
+                    action: nil,
+                    mascot: .empty,
+                ))
+                .accessibilityIdentifier("search.empty")
+            }
         }
 
         /// Only a non-unauthorized search failure reaches this view: an

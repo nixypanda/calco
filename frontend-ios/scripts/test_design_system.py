@@ -519,6 +519,34 @@ class DesignSystemRegressionTests(unittest.TestCase):
         failures = barcode_control_failures(sources)
         self.assertEqual(failures, [], "\n".join(failures))
 
+    def test_food_search_identifiers_have_one_site_each(self):
+        # The browse empties pass their identifier through emptyState(...), so
+        # SwiftSource.identifiers (direct accessibilityIdentifier calls) would
+        # miss them. Count both forms, but not the matching localization keys.
+        path = os.path.join(IOS_ROOT, "Page", "Food", "FoodSearch.swift")
+        with open(path, encoding="utf-8") as handle:
+            source = SwiftSource(handle.read(), "Page/Food/FoodSearch.swift")
+        for identifier in (
+            "search.empty",
+            "search.myFoods.empty",
+            "search.myMeals.empty",
+            "search.adHoc",
+        ):
+            with self.subTest(identifier=identifier):
+                sites = [
+                    index
+                    for index, token in enumerate(source.tokens)
+                    if token == f'"{identifier}"'
+                    and source.tokens[max(0, index - 2):index]
+                    in (["accessibilityIdentifier", "("], ["identifier", ":"])
+                ]
+                self.assertEqual(
+                    len(sites),
+                    1,
+                    f"Page/Food/FoodSearch.swift: {identifier} has {len(sites)} "
+                    "identifier site(s); expected one",
+                )
+
     def test_settings_root_has_no_save_action(self):
         path = os.path.join(IOS_ROOT, "App", "SettingsTab.swift")
         with open(path, encoding="utf-8") as handle:

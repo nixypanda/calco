@@ -220,6 +220,18 @@ tests =
                                             ]
                                 ]
                                 ()
+                    , stackedStructureTest "tablet" tabletEnv
+                    , stackedStructureTest "phone" phoneEnv
+                    , stackedStructureTest "narrow phone" narrowPhoneEnv
+                    , summaryStageTest "phone"
+                        phoneEnv
+                        { ringo = 108, plate = 116, plateClass = "ui-plate-small" }
+                    , summaryStageTest "narrow phone"
+                        narrowPhoneEnv
+                        { ringo = 88, plate = 96, plateClass = "ui-plate-small" }
+                    , summaryStageTest "tablet"
+                        tabletEnv
+                        { ringo = 156, plate = 168, plateClass = "ui-plate-large" }
                     ]
                , describe "states"
                     [ test "a failed diary keeps the header but drops the summary" <|
@@ -696,8 +708,16 @@ tests =
                                     page
                                         |> Query.findAll [ byTestId "macro-bar" ]
                                         |> Query.count (Expect.equal 0)
+                                , \_ ->
+                                    page
+                                        |> Query.hasNot [ byTestId "summary-skeleton-row" ]
                                 ]
                                 ()
+                    , skeletonStackedTest "tablet" tabletEnv
+                    , skeletonStackedTest "phone" phoneEnv
+                    , skeletonStackedTest "narrow phone" narrowPhoneEnv
+                    , skeletonPlateSizeTest "phone" phoneEnv 116
+                    , skeletonPlateSizeTest "narrow phone" narrowPhoneEnv 96
                     ]
                , describe "meal cards"
                     [ test "the slot header rounds the sum while each row keeps its own value" <|
@@ -1048,6 +1068,162 @@ summaryCaseTest testCase =
                 ()
 
 
+stackedStructureTest : String -> Env -> Test
+stackedStructureTest name viewEnv =
+    test ("the stacked summary keeps the plate and macro legend in one row on " ++ name) <|
+        \_ ->
+            let
+                page : Query.Single Day.Msg
+                page =
+                    html viewEnv (loadedModel today today [] targets)
+
+                stackedRow : Query.Single Day.Msg
+                stackedRow =
+                    page
+                        |> Query.find
+                            [ Selector.attribute
+                                (Attr.attribute "data-summary-stacked-row" "plate-legend")
+                            ]
+            in
+            Expect.all
+                [ \_ ->
+                    page
+                        |> Query.find
+                            [ Selector.attribute
+                                (Attr.attribute "data-summary-layout" "stacked")
+                            ]
+                        |> Query.children []
+                        |> Query.count (Expect.equal 2)
+                , \_ ->
+                    stackedRow
+                        |> Query.children []
+                        |> Query.count (Expect.equal 2)
+                , \_ -> stackedRow |> Query.has [ byTestId "ringo-plate" ]
+                , \_ -> stackedRow |> Query.has [ byTestId "macro-legend" ]
+                , \_ ->
+                    page
+                        |> Query.findAll [ byTestId "plate" ]
+                        |> Query.count (Expect.equal 1)
+                , \_ ->
+                    page
+                        |> Query.findAll [ byTestId "macro-legend" ]
+                        |> Query.count (Expect.equal 1)
+                ]
+                ()
+
+
+summaryStageTest :
+    String
+    -> Env
+    -> { ringo : Int, plate : Int, plateClass : String }
+    -> Test
+summaryStageTest name viewEnv expected =
+    test ("the " ++ name ++ " summary sizes the Ringo stage") <|
+        \_ ->
+            let
+                page : Query.Single Day.Msg
+                page =
+                    html viewEnv (loadedModel today today [] targets)
+            in
+            Expect.all
+                [ \_ ->
+                    page
+                        |> Query.find [ byTestId "ringo" ]
+                        |> Query.has
+                            [ Selector.attribute
+                                (Attr.attribute "width" (String.fromInt expected.ringo))
+                            , Selector.attribute
+                                (Attr.attribute "height" (String.fromInt expected.ringo))
+                            ]
+                , \_ ->
+                    page
+                        |> Query.find [ byTestId "plate" ]
+                        |> Query.has
+                            [ Selector.class ("width-px-" ++ String.fromInt expected.plate)
+                            , Selector.class
+                                ("height-px-" ++ String.fromInt expected.plate ++ "px")
+                            , Selector.class expected.plateClass
+                            ]
+                , \_ ->
+                    page
+                        |> Query.find [ byTestId "ringo-plate" ]
+                        |> Query.has
+                            [ Selector.attribute
+                                (Attr.attribute "data-size" (String.fromInt expected.plate))
+                            ]
+                ]
+                ()
+
+
+skeletonStackedTest : String -> Env -> Test
+skeletonStackedTest name viewEnv =
+    test ("the stacked skeleton keeps the plate and legend in one row on " ++ name) <|
+        \_ ->
+            let
+                model : Day.Model
+                model =
+                    Day.init
+                        { date = today
+                        , calendarMonth = Nothing
+                        , today = today
+                        }
+                        |> Tuple.first
+
+                page : Query.Single Day.Msg
+                page =
+                    html viewEnv model
+
+                row : Query.Single Day.Msg
+                row =
+                    page |> Query.find [ byTestId "summary-skeleton-row" ]
+            in
+            Expect.all
+                [ \_ ->
+                    page
+                        |> Query.find
+                            [ Selector.attribute
+                                (Attr.attribute "data-summary-layout" "stacked")
+                            ]
+                        |> Query.children []
+                        |> Query.count (Expect.equal 2)
+                , \_ ->
+                    row
+                        |> Query.children []
+                        |> Query.count (Expect.equal 2)
+                , \_ ->
+                    row
+                        |> Query.findAll [ byTestId "ringo-plate-skeleton" ]
+                        |> Query.count (Expect.equal 1)
+                , \_ ->
+                    row
+                        |> Query.findAll [ byTestId "macro-row-skeleton" ]
+                        |> Query.count (Expect.equal 3)
+                ]
+                ()
+
+
+skeletonPlateSizeTest : String -> Env -> Int -> Test
+skeletonPlateSizeTest name viewEnv size =
+    test ("the " ++ name ++ " skeleton plate uses the " ++ String.fromInt size ++ "px plate") <|
+        \_ ->
+            let
+                model : Day.Model
+                model =
+                    Day.init
+                        { date = today
+                        , calendarMonth = Nothing
+                        , today = today
+                        }
+                        |> Tuple.first
+            in
+            html viewEnv model
+                |> Query.find [ byTestId "ringo-plate-skeleton" ]
+                |> Query.has
+                    [ Selector.class ("width-px-" ++ String.fromInt size)
+                    , Selector.class ("height-px-" ++ String.fromInt size ++ "px")
+                    ]
+
+
 type alias ReachedCase =
     { name : String
     , before : Day.ProteinProgress
@@ -1265,3 +1441,8 @@ tabletEnv =
 phoneEnv : Env
 phoneEnv =
     { env | device = { class = Element.Phone, orientation = Element.Portrait } }
+
+
+narrowPhoneEnv : Env
+narrowPhoneEnv =
+    { phoneEnv | viewport = NarrowViewport }

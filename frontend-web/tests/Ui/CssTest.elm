@@ -22,6 +22,7 @@ tests =
                 in
                 Expect.all
                     [ \_ -> css |> contains "--ui-paper: rgba(244, 242, 237, 1)"
+                    , \_ -> css |> contains "--ui-plate: rgba(251, 250, 246, 1)"
                     , \_ -> css |> contains "--ui-accent: rgba(19, 122, 114, 1)"
                     , \_ -> css |> contains "--ui-macro-carbs: rgba(140, 216, 103, 1)"
                     ]
@@ -43,6 +44,18 @@ tests =
             \_ ->
                 Css.themeCssVariables darkTheme
                     |> contains "--ui-paper: rgba(18, 22, 20, 1)"
+        , test "dark puts the plate on the dark inset stage" <|
+            \_ ->
+                let
+                    css : String
+                    css =
+                        Css.themeCssVariables darkTheme
+                in
+                Expect.all
+                    [ \_ -> css |> contains "--ui-plate: rgba(35, 42, 38, 1)"
+                    , \_ -> css |> contains "--ui-inset: rgba(35, 42, 38, 1)"
+                    ]
+                    ()
         ]
 
 

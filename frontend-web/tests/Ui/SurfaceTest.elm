@@ -1,7 +1,7 @@
 module Ui.SurfaceTest exposing (tests)
 
 {-| DOM seams for the flat card, the plain section header and the Plate. The
-0.5px inner stroke and the desktop hero inset stay manual screenshot checks.
+desktop hero inset stays a manual screenshot check.
 -}
 
 import Element
@@ -72,6 +72,15 @@ tests =
                             |> Query.has
                                 [ Selector.attribute (Attr.attribute "data-testid" "plate")
                                 , Selector.text "x"
+                                ]
+                    , \_ ->
+                        root
+                            |> Query.find
+                                [ Selector.attribute (Attr.attribute "data-testid" "plate") ]
+                            |> Query.has
+                                [ Selector.style "background-color" "var(--ui-plate)"
+                                , Selector.style "box-shadow"
+                                    "inset 0 0 0 0.5px rgba(0, 0, 0, 0.08)"
                                 ]
                     , \_ ->
                         root

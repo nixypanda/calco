@@ -142,7 +142,7 @@ dark =
     , preference = DarkMode
     , paper = rgb255 18 22 20
     , card = rgb255 28 34 31
-    , plate = rgb255 248 246 241
+    , plate = rgb255 35 42 38
     , inset = rgb255 35 42 38
     , divider = rgb255 43 51 46
     , track = rgb255 47 56 51
@@ -277,8 +277,9 @@ preferenceToString preference =
             "dark"
 
 
-{-| The 0.5px inner hairline of the Plate. It stays dark in both modes because
-the Plate itself stays light (design-spec §5).
+{-| The 0.5px inner hairline of the Plate. The Plate follows the mode's stage
+colour, so the hairline is a subtle black edge on both the light and dark
+fills.
 -}
 plateStroke : Color
 plateStroke =

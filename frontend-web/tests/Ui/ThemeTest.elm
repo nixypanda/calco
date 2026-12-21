@@ -246,7 +246,7 @@ tests =
                     expectColors
                         [ ( darkTheme.paper, ( 18, 22, 20 ) )
                         , ( darkTheme.card, ( 28, 34, 31 ) )
-                        , ( darkTheme.plate, ( 248, 246, 241 ) )
+                        , ( darkTheme.plate, ( 35, 42, 38 ) )
                         , ( darkTheme.inset, ( 35, 42, 38 ) )
                         , ( darkTheme.divider, ( 43, 51, 46 ) )
                         , ( darkTheme.track, ( 47, 56, 51 ) )
@@ -333,16 +333,13 @@ tests =
                         , ( darkTheme.successFg, ( 175, 245, 195 ) )
                         , ( darkTheme.successBg, ( 30, 58, 38 ) )
                         ]
-            , test "the dark plate stays light" <|
+            , test "the dark plate uses the dark inset stage" <|
                 \_ ->
-                    let
-                        ( red, green, blue ) =
-                            rgbTriple darkTheme.plate
-                    in
                     Expect.all
-                        [ \_ -> red |> Expect.greaterThan 200
-                        , \_ -> green |> Expect.greaterThan 200
-                        , \_ -> blue |> Expect.greaterThan 200
+                        [ \_ -> rgbTriple darkTheme.plate |> Expect.equal ( 35, 42, 38 )
+                        , \_ ->
+                            rgbTriple darkTheme.plate
+                                |> Expect.equal (rgbTriple darkTheme.inset)
                         ]
                         ()
             ]
