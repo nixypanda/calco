@@ -7,8 +7,8 @@ use calco_backend::auth::domain::{
 use calco_backend::auth::infra::db::{SqliteIdentityRepo, SqliteUserProfileRepo};
 use calco_backend::catalog::domain::calculation::Quantity;
 use calco_backend::catalog::domain::{
-    ExternalProductBatch, ExternalProductBuilder, ExternalSource, NutrientCatalog, NutrientCode,
-    Product, ProductRepo, UnitCode,
+    ExternalProductBatch, ExternalProductBuilder, ExternalSource, Nutrient, NutrientCatalog,
+    NutrientCode, Product, ProductRepo, UnitCode,
 };
 use calco_backend::catalog::error::CatalogError;
 use calco_backend::catalog::infra::SqliteProductRepo;
@@ -51,6 +51,23 @@ async fn seed_identity_and_profile(pool: &DbPool, label: &str) -> (Uuid, Uuid) {
     (identity_id, user_id)
 }
 
+fn ad_hoc_nutrient_catalog() -> NutrientCatalog {
+    [
+        ("ENERGY_KCAL", "kcal"),
+        ("PROTEIN_G", "g"),
+        ("CARBS_G", "g"),
+        ("FAT_G", "g"),
+    ]
+    .into_iter()
+    .map(|(code, unit)| Nutrient {
+        code: NutrientCode(code.into()),
+        name: code.into(),
+        unit: UnitCode(unit.into()),
+        category: "test".into(),
+    })
+    .collect()
+}
+
 fn ad_hoc_log(
     user_id: Uuid,
     idempotency_key: Option<&str>,
@@ -86,6 +103,7 @@ fn ad_hoc_log(
         None,
         quantity,
         snapshots,
+        &ad_hoc_nutrient_catalog(),
     )
     .expect("valid ad-hoc builder")
     .meal_slot(Some(MealSlot::Breakfast))

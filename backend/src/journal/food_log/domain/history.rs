@@ -1190,6 +1190,7 @@ mod tests {
             None,
             Quantity::new(Amount::from_scaled(amount, 0), UnitCode("g".to_string())).unwrap(),
             required_ad_hoc_snapshots(),
+            &crate::journal::food_log::domain::required_macro_catalog(),
         )
         .expect("generated ad-hoc logs must be valid")
         .meal_slot(Some(MealSlot::Snack))
