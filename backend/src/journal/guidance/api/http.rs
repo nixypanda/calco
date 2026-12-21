@@ -11,11 +11,9 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::auth::api::http::ReadUser;
 use crate::journal::error::JournalError;
-use crate::journal::guidance::app::{
-    NutrientCoverage, NutritionDetails, NutritionDetailsEntry, NutritionDetailsStatus,
-};
 use crate::journal::guidance::domain::{
-    NutrientDetailsSection, NutrientGuidanceKind, NutrientGuidanceSet,
+    NutrientCoverage, NutrientDetailsSection, NutrientGuidanceKind, NutrientGuidanceSet,
+    NutritionDetails, NutritionDetailsEntry, NutritionDetailsStatus,
 };
 use crate::journal::module::GuidanceModule;
 
