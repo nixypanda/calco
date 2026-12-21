@@ -1,6 +1,7 @@
 use crate::shared::amount::Amount;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
+use chrono_tz::Tz;
 use uuid::Uuid;
 
 use crate::journal::error::JournalError;
@@ -109,6 +110,29 @@ impl GoalTarget {
             updated_at: now,
         }
     }
+
+    /// Creates today's target, rejecting a date that is not today in
+    /// `device_timezone`. Timezone validity is checked first.
+    pub fn create_for_today(
+        user_id: Uuid,
+        local_date: NaiveDate,
+        device_timezone: &str,
+        targets: GoalTargets,
+        now: DateTime<Utc>,
+    ) -> Result<Self, JournalError> {
+        let tz: Tz = device_timezone
+            .parse()
+            .map_err(|_| JournalError::Validation("invalid device_timezone".into()))?;
+        let today_in_timezone = now.with_timezone(&tz).date_naive();
+
+        if local_date != today_in_timezone {
+            return Err(JournalError::Validation(
+                "local_date must match today's date in device_timezone".into(),
+            ));
+        }
+
+        Ok(Self::create(user_id, local_date, targets, now))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -117,6 +141,31 @@ pub struct GoalTargetSnapshot {
     pub effective_from: Option<NaiveDate>,
     pub source: GoalTargetSource,
     pub targets: GoalTargets,
+}
+
+impl GoalTargetSnapshot {
+    /// Snapshot for a requested date: the saved goal when effective, else defaults.
+    pub fn resolve(requested_date: NaiveDate, goal: Option<GoalTarget>) -> Self {
+        match goal {
+            Some(goal) => Self::saved(requested_date, &goal),
+            None => Self {
+                requested_date,
+                effective_from: None,
+                source: GoalTargetSource::Default,
+                targets: GoalTargets::defaults(),
+            },
+        }
+    }
+
+    /// Snapshot of a saved goal, effective from the goal's own date.
+    pub fn saved(requested_date: NaiveDate, goal: &GoalTarget) -> Self {
+        Self {
+            requested_date,
+            effective_from: Some(goal.effective_from),
+            source: GoalTargetSource::Saved,
+            targets: goal.targets.clone(),
+        }
+    }
 }
 
 #[async_trait]
@@ -132,6 +181,129 @@ pub trait GoalTargetRepo: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
+
+    fn fixed_now() -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 1, 1, 20, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn create_for_today_rejects_invalid_timezone() {
+        // 1999-01-01 is today in no timezone, so only the tz check can reject.
+        let err = GoalTarget::create_for_today(
+            Uuid::new_v4(),
+            NaiveDate::from_ymd_opt(1999, 1, 1).unwrap(),
+            "Mars/Olympus",
+            GoalTargets::defaults(),
+            fixed_now(),
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, JournalError::Validation(msg) if msg == "invalid device_timezone"));
+    }
+
+    #[test]
+    fn create_for_today_rejects_date_not_today_in_timezone() {
+        // 2026-01-01T20:00Z is already 2026-01-02 in Asia/Kolkata (UTC+5:30).
+        let err = GoalTarget::create_for_today(
+            Uuid::new_v4(),
+            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+            "Asia/Kolkata",
+            GoalTargets::defaults(),
+            fixed_now(),
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, JournalError::Validation(msg)
+                if msg == "local_date must match today's date in device_timezone"));
+    }
+
+    #[test]
+    fn create_for_today_accepts_timezone_boundary_and_stamps_now() {
+        let now = fixed_now();
+        let local_date = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+        let targets = GoalTargets::defaults();
+
+        let goal = GoalTarget::create_for_today(
+            Uuid::new_v4(),
+            local_date,
+            "Asia/Kolkata",
+            targets.clone(),
+            now,
+        )
+        .unwrap();
+
+        assert_eq!(goal.effective_from, local_date);
+        assert_eq!(goal.created_at, now);
+        assert_eq!(goal.updated_at, now);
+        assert_eq!(goal.targets, targets);
+    }
+
+    #[test]
+    fn create_for_today_accepts_negative_offset_boundary() {
+        // 2026-01-01T04:00Z is still 2025-12-31 in America/Los_Angeles (UTC-8).
+        let now = Utc.with_ymd_and_hms(2026, 1, 1, 4, 0, 0).unwrap();
+
+        let goal = GoalTarget::create_for_today(
+            Uuid::new_v4(),
+            NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
+            "America/Los_Angeles",
+            GoalTargets::defaults(),
+            now,
+        )
+        .unwrap();
+        assert_eq!(
+            goal.effective_from,
+            NaiveDate::from_ymd_opt(2025, 12, 31).unwrap()
+        );
+
+        let err = GoalTarget::create_for_today(
+            Uuid::new_v4(),
+            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+            "America/Los_Angeles",
+            GoalTargets::defaults(),
+            now,
+        )
+        .unwrap_err();
+        assert!(matches!(err, JournalError::Validation(msg)
+                if msg == "local_date must match today's date in device_timezone"));
+    }
+
+    #[test]
+    fn goal_snapshot_resolve_preserves_default_and_saved_shapes() {
+        let requested_date = NaiveDate::from_ymd_opt(2026, 6, 20).unwrap();
+        let effective_from = NaiveDate::from_ymd_opt(2026, 6, 15).unwrap();
+        let saved_targets = GoalTargets::new(
+            Amount::from(1620),
+            Amount::from(100),
+            Amount::from(125),
+            Amount::from(80),
+        )
+        .unwrap();
+        let goal = GoalTarget::create(
+            Uuid::new_v4(),
+            effective_from,
+            saved_targets.clone(),
+            fixed_now(),
+        );
+
+        let default_snapshot = GoalTargetSnapshot::resolve(requested_date, None);
+        assert_eq!(default_snapshot.requested_date, requested_date);
+        assert_eq!(default_snapshot.effective_from, None);
+        assert_eq!(default_snapshot.source, GoalTargetSource::Default);
+        assert_eq!(default_snapshot.targets, GoalTargets::defaults());
+
+        let saved_snapshot = GoalTargetSnapshot::resolve(requested_date, Some(goal.clone()));
+        assert_eq!(saved_snapshot.requested_date, requested_date);
+        assert_eq!(saved_snapshot.effective_from, Some(effective_from));
+        assert_eq!(saved_snapshot.source, GoalTargetSource::Saved);
+        assert_eq!(saved_snapshot.targets, saved_targets);
+
+        assert_eq!(
+            GoalTargetSnapshot::saved(requested_date, &goal),
+            saved_snapshot
+        );
+    }
 
     #[test]
     fn goal_targets_accept_decimal_exact_formula_at_canonical_precision() {
