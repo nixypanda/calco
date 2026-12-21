@@ -691,3 +691,62 @@ async fn batch_log_creation_rejects_item_idempotency_keys(pool: DbPool) {
     assert_eq!(created["items"].as_array().unwrap().len(), 2);
     assert_eq!(logs_on(&router, &user, "2026-06-07").await.len(), 2);
 }
+
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn latest_slots_defaults_lookback_to_30_days_at_the_boundary(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let product_id = seed_product(&router, &user).await;
+
+    // Exactly 30 days before `before` is inside the default window; 31 days is not.
+    post_product_log(&router, &user, &product_id, "2026-05-23", "breakfast", 50).await;
+    post_product_log(&router, &user, &product_id, "2026-05-22", "lunch", 50).await;
+
+    let latest: Value = get_json(&router, "/api/logs/latest-slots?before=2026-06-22", &user).await;
+    let slots = latest["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 1);
+    assert_eq!(slots[0]["meal_slot"], "breakfast");
+    assert_eq!(slots[0]["source_date"], "2026-05-23");
+}
+
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn batch_log_creation_rejects_empty_and_oversized_batches(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+
+    let empty: Value = post_json(
+        &router,
+        "/api/logs/batch",
+        &user,
+        &json!({ "items": [] }),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    assert_eq!(empty["error"]["code"], "validation");
+    assert_eq!(
+        empty["error"]["message"],
+        "batch must contain at least one log"
+    );
+
+    let product_id = seed_product(&router, &user).await;
+    let item = json!({
+        "log_date": "2026-06-08",
+        "meal_slot": "breakfast",
+        "item": { "type": "product", "id": product_id },
+        "quantity": { "amount": 50, "unit": "g" }
+    });
+    let oversized: Value = post_json(
+        &router,
+        "/api/logs/batch",
+        &user,
+        &json!({ "items": vec![item; 51] }),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    assert_eq!(oversized["error"]["code"], "validation");
+    assert_eq!(
+        oversized["error"]["message"],
+        "batch cannot contain more than 50 logs"
+    );
+    assert!(logs_on(&router, &user, "2026-06-08").await.is_empty());
+}

@@ -141,22 +141,6 @@ impl FoodLogService {
         input: LogAdHocFoodInput,
     ) -> Result<FoodLog, JournalError> {
         let nutrient_catalog = self.nutrient_catalog.nutrient_catalog().await?;
-        for snapshot in &input.nutrients {
-            let nutrient = nutrient_catalog
-                .get(&snapshot.nutrient_code.0)
-                .ok_or_else(|| {
-                    JournalError::Validation(format!(
-                        "unknown ad-hoc nutrient code: {}",
-                        snapshot.nutrient_code.0
-                    ))
-                })?;
-            if snapshot.unit != nutrient.unit {
-                return Err(JournalError::Validation(format!(
-                    "{} must use unit {}",
-                    snapshot.nutrient_code.0, nutrient.unit.0
-                )));
-            }
-        }
         let log = FoodLogBuilder::new_ad_hoc(
             actor_id,
             input.log_date,
@@ -164,6 +148,7 @@ impl FoodLogService {
             input.brand,
             input.quantity,
             input.nutrients,
+            &nutrient_catalog,
         )?
         .meal_slot(input.meal_slot)
         .device_timezone(input.device_timezone)
@@ -178,6 +163,7 @@ impl FoodLogService {
         actor_id: Uuid,
         inputs: Vec<LogFoodInput>,
     ) -> Result<Vec<FoodLog>, JournalError> {
+        validate_log_batch_len(inputs.len())?;
         let mut logs = Vec::with_capacity(inputs.len());
         for input in inputs {
             logs.push(self.build_log(actor_id, input, None).await?);
@@ -475,6 +461,76 @@ mod tests {
             Ok(_) => panic!("unknown nutrient must be rejected"),
             Err(other) => panic!("unexpected error: {other}"),
         }
+    }
+
+    #[tokio::test]
+    async fn log_ad_hoc_rejects_nutrient_unit_mismatch() {
+        let services = make_services(None);
+        let snapshot = |code: &str, amount: i64, unit: &str| FoodLogNutrientSnapshot {
+            nutrient_code: NutrientCode(code.into()),
+            amount: Amount::from(amount),
+            unit: UnitCode(unit.into()),
+        };
+
+        let result = services
+            .log_ad_hoc_food(
+                Uuid::new_v4(),
+                LogAdHocFoodInput {
+                    log_date: sample_log_date(),
+                    meal_slot: None,
+                    device_timezone: None,
+                    name: "Mystery food".into(),
+                    brand: None,
+                    quantity: Quantity::new(Amount::ONE, UnitCode("serving".into())).unwrap(),
+                    nutrients: vec![
+                        snapshot("ENERGY_KCAL", 100, "kcal"),
+                        snapshot("PROTEIN_G", 1, "g"),
+                        snapshot("CARBS_G", 1, "g"),
+                        snapshot("FAT_G", 1, "g"),
+                        snapshot("FIBER_G", 1, "kcal"),
+                    ],
+                    notes: None,
+                },
+            )
+            .await;
+
+        match result {
+            Err(JournalError::Validation(message)) => {
+                assert_eq!(message, "FIBER_G must use unit g")
+            }
+            Ok(_) => panic!("unit mismatch must be rejected"),
+            Err(other) => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn log_items_rejects_empty_and_oversized_batches_before_building_logs() {
+        let services = make_services(None);
+
+        let empty = services.log_items(Uuid::new_v4(), Vec::new()).await;
+        assert!(matches!(
+            empty,
+            Err(JournalError::Validation(message)) if message == "batch must contain at least one log"
+        ));
+
+        // The catalog has no products, so building any log would fail with
+        // NotFound; the length error proves the batch bound is checked first.
+        let oversized = (0..51)
+            .map(|_| LogFoodInput {
+                log_date: sample_log_date(),
+                meal_slot: None,
+                device_timezone: None,
+                item: FoodLogItemRef::Product(ProductId(Uuid::new_v4())),
+                quantity: Quantity::new(Amount::from_scaled(100, 0), UnitCode("g".to_string()))
+                    .unwrap(),
+                notes: None,
+            })
+            .collect();
+        let result = services.log_items(Uuid::new_v4(), oversized).await;
+        assert!(matches!(
+            result,
+            Err(JournalError::Validation(message)) if message == "batch cannot contain more than 50 logs"
+        ));
     }
 
     fn fingerprint_input(amount: Amount) -> LogFoodInput {

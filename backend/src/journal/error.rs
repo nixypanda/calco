@@ -1,4 +1,5 @@
 use crate::catalog::error::CatalogError;
+use crate::db::batch::NutrientIdError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum JournalError {
@@ -34,6 +35,15 @@ impl From<CatalogError> for JournalError {
             CatalogError::ExternalUnavailable => JournalError::ExternalUnavailable,
             CatalogError::ExternalInvalidResponse => JournalError::ExternalInvalidResponse,
             CatalogError::Internal(msg) => JournalError::Internal(msg),
+        }
+    }
+}
+
+impl From<NutrientIdError> for JournalError {
+    fn from(err: NutrientIdError) -> Self {
+        match err {
+            NutrientIdError::UnknownCode(message) => JournalError::Validation(message),
+            NutrientIdError::Database(error) => JournalError::Database(error),
         }
     }
 }

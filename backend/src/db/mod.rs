@@ -13,6 +13,8 @@ use sqlx::encode::{Encode, IsNull};
 use sqlx::error::BoxDynError;
 use sqlx::types::Type;
 
+pub mod batch;
+
 pub type Db = sqlx::Sqlite;
 pub type DbPool = sqlx::Pool<Db>;
 pub type DbRow = sqlx::sqlite::SqliteRow;

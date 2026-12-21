@@ -6,9 +6,13 @@ use std::str::FromStr;
 use uuid::Uuid;
 
 use crate::catalog::domain::calculation::{CalculatedNutrition, Quantity};
+use crate::catalog::domain::nutrient_codes::REQUIRED_MACROS;
 use crate::catalog::domain::units::UnitConverter;
-use crate::catalog::domain::{NutrientCode, Product, ProductId, UnitCode};
+use crate::catalog::domain::{NutrientCatalog, NutrientCode, Product, ProductId, UnitCode};
 use crate::journal::meal::domain::{Meal, MealId};
+
+mod history;
+pub use history::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FoodLogId(pub Uuid);
@@ -117,6 +121,14 @@ pub enum FoodLogItemRef {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MealLogRecency {
     pub meal_id: MealId,
+    pub last_log_date: NaiveDate,
+    pub last_logged_at: DateTime<Utc>,
+}
+
+/// How recently a user logged a product: the latest log day and creation time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductLogRecency {
+    pub product_id: ProductId,
     pub last_log_date: NaiveDate,
     pub last_logged_at: DateTime<Utc>,
 }
@@ -248,7 +260,24 @@ impl FoodLogBuilder {
         brand: Option<String>,
         quantity: Quantity,
         nutrient_snapshots: Vec<FoodLogNutrientSnapshot>,
+        nutrient_catalog: &NutrientCatalog,
     ) -> Result<Self, JournalError> {
+        for snapshot in &nutrient_snapshots {
+            let nutrient = nutrient_catalog
+                .get(&snapshot.nutrient_code.0)
+                .ok_or_else(|| {
+                    JournalError::Validation(format!(
+                        "unknown ad-hoc nutrient code: {}",
+                        snapshot.nutrient_code.0
+                    ))
+                })?;
+            if snapshot.unit != nutrient.unit {
+                return Err(JournalError::Validation(format!(
+                    "{} must use unit {}",
+                    snapshot.nutrient_code.0, nutrient.unit.0
+                )));
+            }
+        }
         if quantity.unit().0.trim().is_empty() {
             return Err(JournalError::Validation(
                 "ad-hoc quantity unit must not be blank".into(),
@@ -627,13 +656,6 @@ fn snapshots_from_calculated(nutrition: CalculatedNutrition) -> Vec<FoodLogNutri
 }
 
 fn validate_ad_hoc_nutrients(snapshots: &[FoodLogNutrientSnapshot]) -> Result<(), JournalError> {
-    const REQUIRED: [(&str, &str); 4] = [
-        ("ENERGY_KCAL", "kcal"),
-        ("PROTEIN_G", "g"),
-        ("CARBS_G", "g"),
-        ("FAT_G", "g"),
-    ];
-
     for (index, snapshot) in snapshots.iter().enumerate() {
         if snapshot.nutrient_code.0.trim().is_empty() {
             return Err(JournalError::Validation(
@@ -655,7 +677,7 @@ fn validate_ad_hoc_nutrients(snapshots: &[FoodLogNutrientSnapshot]) -> Result<()
                 snapshot.nutrient_code.0
             )));
         }
-        if let Some((_, expected_unit)) = REQUIRED
+        if let Some((_, expected_unit)) = REQUIRED_MACROS
             .iter()
             .find(|(code, _)| *code == snapshot.nutrient_code.0)
             && snapshot.unit.0 != *expected_unit
@@ -673,7 +695,7 @@ fn validate_ad_hoc_nutrients(snapshots: &[FoodLogNutrientSnapshot]) -> Result<()
         }
     }
 
-    for (code, _) in REQUIRED {
+    for (code, _) in REQUIRED_MACROS {
         let count = snapshots
             .iter()
             .filter(|snapshot| snapshot.nutrient_code.0 == code)
@@ -690,6 +712,26 @@ fn validate_ad_hoc_nutrients(snapshots: &[FoodLogNutrientSnapshot]) -> Result<()
     }
 
     Ok(())
+}
+
+/// Build a nutrient catalog for tests from `(code, unit)` pairs.
+#[cfg(test)]
+fn test_nutrient_catalog(entries: &[(&str, &str)]) -> NutrientCatalog {
+    entries
+        .iter()
+        .map(|(code, unit)| crate::catalog::domain::Nutrient {
+            code: NutrientCode((*code).into()),
+            name: (*code).into(),
+            unit: UnitCode((*unit).into()),
+            category: "test".into(),
+        })
+        .collect()
+}
+
+/// Catalog containing the four required macros with their canonical units.
+#[cfg(test)]
+fn required_macro_catalog() -> NutrientCatalog {
+    test_nutrient_catalog(&REQUIRED_MACROS)
 }
 
 pub use crate::journal::error::JournalError;
@@ -719,6 +761,14 @@ pub trait FoodLogRepo: Send + Sync {
         &self,
         user_id: Uuid,
     ) -> Result<Vec<MealLogRecency>, JournalError>;
+    /// Most recent log date and creation time per product the user has logged.
+    /// MAX(log_date) and MAX(created_at) are computed independently (a backdated
+    /// log can pair an old date with a new timestamp). Deleted products are kept;
+    /// the catalog layer drops them.
+    async fn list_product_recency_by_user(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<ProductLogRecency>, JournalError>;
     /// The single latest log (greatest (log_date, created_at)) for each of the given
     /// items, for this user. Items never logged are omitted.
     async fn list_latest_by_user_and_items(
@@ -800,6 +850,7 @@ mod tests {
             None,
             serving_quantity(Amount::ONE),
             required_snapshots(),
+            &required_macro_catalog(),
         )
         .unwrap()
         .build()
@@ -878,6 +929,7 @@ mod tests {
             None,
             serving_quantity(Amount::ONE),
             nutrients,
+            &required_macro_catalog(),
         );
 
         match result {
@@ -886,6 +938,36 @@ mod tests {
                     message.contains(expected_message),
                     "unexpected message: {message}"
                 );
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn missing_required_ad_hoc_nutrient_reports_canonical_first() {
+        let nutrients = required_snapshots()
+            .into_iter()
+            .filter(|nutrient| {
+                !matches!(
+                    nutrient.nutrient_code.0.as_str(),
+                    "ENERGY_KCAL" | "PROTEIN_G"
+                )
+            })
+            .collect();
+
+        let result = FoodLogBuilder::new_ad_hoc(
+            Uuid::nil(),
+            ad_hoc_date(),
+            "Paneer tikka wrap".into(),
+            None,
+            serving_quantity(Amount::ONE),
+            nutrients,
+            &required_macro_catalog(),
+        );
+
+        match result {
+            Err(JournalError::Validation(message)) => {
+                assert_eq!(message, "missing required ad-hoc nutrient: ENERGY_KCAL");
             }
             other => panic!("expected validation error, got {other:?}"),
         }
@@ -906,11 +988,163 @@ mod tests {
             None,
             serving_quantity(Amount::ONE),
             nutrients,
+            &test_nutrient_catalog(&[
+                ("ENERGY_KCAL", "kcal"),
+                ("PROTEIN_G", "g"),
+                ("CARBS_G", "g"),
+                ("FAT_G", "g"),
+                ("FIBER_G", "g"),
+            ]),
         )
         .unwrap()
         .build();
 
         assert_eq!(log.nutrient_snapshots().len(), 5);
+    }
+
+    #[test]
+    fn new_ad_hoc_catalog_unknown_code_precedes_all_other_validation() {
+        // Blank quantity unit and missing macros are both invalid, but the
+        // catalog loop runs first and reports the unknown code.
+        let result = FoodLogBuilder::new_ad_hoc(
+            Uuid::nil(),
+            ad_hoc_date(),
+            "Paneer tikka wrap".into(),
+            None,
+            Quantity::new(Amount::ONE, UnitCode("  ".into())).unwrap(),
+            vec![snapshot("NOT_A_NUTRIENT", Amount::ONE, "g")],
+            &required_macro_catalog(),
+        );
+
+        match result {
+            Err(JournalError::Validation(message)) => {
+                assert_eq!(message, "unknown ad-hoc nutrient code: NOT_A_NUTRIENT");
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn new_ad_hoc_catalog_unit_mismatch_uses_catalog_unit() {
+        // FIBER_G is not a required macro, so only the catalog check can
+        // produce this message; it must name the catalog's unit, not the
+        // snapshot's.
+        let result = FoodLogBuilder::new_ad_hoc(
+            Uuid::nil(),
+            ad_hoc_date(),
+            "Paneer tikka wrap".into(),
+            None,
+            serving_quantity(Amount::ONE),
+            vec![snapshot("FIBER_G", Amount::ONE, "kcal")],
+            &test_nutrient_catalog(&[("FIBER_G", "g")]),
+        );
+
+        match result {
+            Err(JournalError::Validation(message)) => {
+                assert_eq!(message, "FIBER_G must use unit g");
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn new_ad_hoc_catalog_check_precedes_missing_required_macro() {
+        let result = FoodLogBuilder::new_ad_hoc(
+            Uuid::nil(),
+            ad_hoc_date(),
+            "Paneer tikka wrap".into(),
+            None,
+            serving_quantity(Amount::ONE),
+            vec![
+                snapshot("ENERGY_KCAL", Amount::ONE, "kcal"),
+                snapshot("NOT_A_NUTRIENT", Amount::ONE, "g"),
+            ],
+            &test_nutrient_catalog(&[("ENERGY_KCAL", "kcal")]),
+        );
+
+        match result {
+            Err(JournalError::Validation(message)) => {
+                assert_eq!(message, "unknown ad-hoc nutrient code: NOT_A_NUTRIENT");
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn new_ad_hoc_enforces_required_macro_canonical_unit_despite_catalog() {
+        // The catalog agrees with the snapshot (kJ), so the catalog loop
+        // passes and the REQUIRED_MACROS branch of validate_ad_hoc_nutrients
+        // must still reject the non-canonical unit.
+        let result = FoodLogBuilder::new_ad_hoc(
+            Uuid::nil(),
+            ad_hoc_date(),
+            "Paneer tikka wrap".into(),
+            None,
+            serving_quantity(Amount::ONE),
+            vec![
+                snapshot("ENERGY_KCAL", Amount::ONE, "kJ"),
+                snapshot("PROTEIN_G", Amount::ONE, "g"),
+                snapshot("CARBS_G", Amount::ONE, "g"),
+                snapshot("FAT_G", Amount::ONE, "g"),
+            ],
+            &test_nutrient_catalog(&[
+                ("ENERGY_KCAL", "kJ"),
+                ("PROTEIN_G", "g"),
+                ("CARBS_G", "g"),
+                ("FAT_G", "g"),
+            ]),
+        );
+
+        match result {
+            Err(JournalError::Validation(message)) => {
+                assert_eq!(message, "ENERGY_KCAL must use unit kcal");
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn new_ad_hoc_catalog_checks_snapshots_in_order() {
+        let catalog = test_nutrient_catalog(&[
+            ("ENERGY_KCAL", "kcal"),
+            ("PROTEIN_G", "g"),
+            ("CARBS_G", "g"),
+            ("FAT_G", "g"),
+            ("FIBER_G", "g"),
+        ]);
+        let build = |nutrients| {
+            FoodLogBuilder::new_ad_hoc(
+                Uuid::nil(),
+                ad_hoc_date(),
+                "Paneer tikka wrap".into(),
+                None,
+                serving_quantity(Amount::ONE),
+                nutrients,
+                &catalog,
+            )
+        };
+
+        // Unknown code first: the unknown check wins over the later mismatch.
+        match build(vec![
+            snapshot("NOT_A_NUTRIENT", Amount::ONE, "g"),
+            snapshot("FIBER_G", Amount::ONE, "kcal"),
+        ]) {
+            Err(JournalError::Validation(message)) => {
+                assert_eq!(message, "unknown ad-hoc nutrient code: NOT_A_NUTRIENT");
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+
+        // Mismatch first: the same pair reversed reports the mismatch.
+        match build(vec![
+            snapshot("FIBER_G", Amount::ONE, "kcal"),
+            snapshot("NOT_A_NUTRIENT", Amount::ONE, "g"),
+        ]) {
+            Err(JournalError::Validation(message)) => {
+                assert_eq!(message, "FIBER_G must use unit g");
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
     }
 
     #[test]
@@ -1020,6 +1254,7 @@ mod tests {
             None,
             serving_quantity(quantity_amount),
             snapshots_from_generated(nutrients),
+            &required_macro_catalog(),
         )
         .expect("valid ad-hoc input must be accepted")
         .build()

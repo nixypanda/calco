@@ -664,7 +664,7 @@ carbs_target_g
 fat_target_g
 ```
 
-The backend validates that `local_date` matches today's date in `device_timezone` and that calories equal `protein*4 + carbs*4 + fat*9`.
+The backend validates that `local_date` matches today's date in `device_timezone` and that calories equal `protein*4 + carbs*4 + fat*9`. The service reads the current time from an injected `shared::clock::Clock` (`SystemClock` in production), once per save.
 
 ### Diary Preferences
 
@@ -768,6 +768,16 @@ Important tables:
 Catalog search fetches storage-filtered candidate rows (scope and category
 filters) from the repository. Matching and ranking are pure Rust in
 `catalog/domain/search_ranking.rs`.
+
+History search does not query journal tables. `CatalogService` depends on the
+catalog-owned `ProductLogHistory` port for per-product recency and then loads
+only those product ids through `ProductRepo::list_search_candidates_by_ids`.
+The journal implements the port in `journal/food_log/infra/product_history.rs`,
+and `lib.rs` wires the two contexts together (the composition root is the only
+place that knows both). Shared batch helpers (nutrient-id resolution, chunked
+inserts) live in `crate::db` (`backend/src/db/batch.rs`), and the required-macro
+and summary nutrient code sets are named constants in
+`catalog/domain/nutrient_codes.rs`.
 
 Product search orders by tier: barcode exact → barcode prefix → name prefix →
 name substring → brand prefix → brand substring → fuzzy, then similarity, then

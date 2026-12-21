@@ -8,6 +8,8 @@ pub mod journal;
 pub mod mcp;
 pub mod shared;
 
+use std::sync::Arc;
+
 use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::{Router, routing::get};
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -19,6 +21,7 @@ use crate::auth::api::http::auth_routes;
 use crate::auth::domain::SessionPolicy;
 use crate::auth::module::AuthModule;
 use crate::catalog::api::http::catalog_routes;
+use crate::catalog::domain::ProductLogHistory;
 use crate::catalog::module::CatalogModule;
 use crate::config::{AppConfig, ServerConfig};
 use crate::db::DbPool;
@@ -26,6 +29,7 @@ use crate::import::api::http::import_routes;
 use crate::import::module::ImportModule;
 use crate::journal::diary_prefs::api::http::diary_prefs_routes;
 use crate::journal::food_log::api::http::food_log_routes;
+use crate::journal::food_log::infra::{FoodLogProductHistory, SqliteFoodLogRepo};
 use crate::journal::goals::api::http::goal_target_routes;
 use crate::journal::guidance::api::http::nutrition_details_routes;
 use crate::journal::item_search::api::http::item_search_routes;
@@ -58,7 +62,10 @@ pub async fn build_app_state(pool: DbPool, config: AppConfig) -> Result<AppState
         },
         SessionPolicy::new(chrono::Duration::seconds(config.session.ttl_seconds))?,
     );
-    let catalog = CatalogModule::build(&pool).await?;
+    let product_history = Arc::new(FoodLogProductHistory::new(Arc::new(
+        SqliteFoodLogRepo::new(pool.clone()),
+    ))) as Arc<dyn ProductLogHistory>;
+    let catalog = CatalogModule::build(&pool, product_history).await?;
     let journal = JournalModule::build(&pool, &catalog).await?;
     let import = ImportModule::build(&pool, catalog.services.clone(), catalog.services.clone());
     let assistant = AssistantComponents::from_config(&config.assistant, &catalog)?;

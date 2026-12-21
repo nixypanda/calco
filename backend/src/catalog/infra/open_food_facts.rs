@@ -7,9 +7,9 @@ use reqwest::{Client, StatusCode, Url};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::catalog::app::ExternalProductCatalog;
 use crate::catalog::domain::{
-    CatalogError, ExternalProductBuilder, ProductNutrientInput, ProductServingInput,
+    CatalogError, ExternalProductBuilder, ExternalProductCatalog, ProductNutrientInput,
+    ProductServingInput,
 };
 
 const ENDPOINT: &str = "https://world.openfoodfacts.org/api/v3/product/";

@@ -697,6 +697,22 @@ pub fn rank_names<K: Ord>(query: &str, candidates: Vec<(K, String)>) -> Vec<(K, 
     ranked
 }
 
+/// Custom foods for empty-text browse: ordered by (normalized name, id).
+pub fn order_by_normalized_name(candidates: Vec<ProductSearchFields>) -> Vec<ProductId> {
+    let matcher = TextMatcher::default();
+    let mut sorted: Vec<_> = candidates
+        .into_iter()
+        .map(|fields| {
+            let normalized = matcher.normalize(fields.name().as_str());
+            (normalized, fields.id())
+        })
+        .collect();
+    sorted.sort_by(|(a_name, a_id), (b_name, b_id)| {
+        a_name.cmp(b_name).then_with(|| a_id.0.cmp(&b_id.0))
+    });
+    sorted.into_iter().map(|(_, id)| id).collect()
+}
+
 pub fn rank_category_suggestions(
     query: &str,
     counts: Vec<CategoryCount>,
@@ -1345,6 +1361,52 @@ mod tests {
     }
 
     #[test]
+    fn order_by_normalized_name_orders_case_insensitively_without_folding_accents() {
+        let apple = fields(1, "  Apple   Crumble", None, None);
+        let zucchini = fields(2, "Zucchini Bar", None, None);
+        let eclair = fields(3, "Éclair", None, None);
+
+        // normalize() collapses whitespace and lowercases but does not fold
+        // accents, so "éclair" sorts after "zucchini" by lowercase char order.
+        assert_eq!(
+            order_by_normalized_name(vec![zucchini, eclair, apple]),
+            vec![product_id(1), product_id(2), product_id(3)]
+        );
+
+        // Raw byte order puts "Banana" first ('B' < 'a'); lowercase order
+        // puts "apple" first.
+        assert_eq!(
+            order_by_normalized_name(vec![
+                fields(2, "Banana", None, None),
+                fields(1, "apple", None, None),
+            ]),
+            vec![product_id(1), product_id(2)]
+        );
+
+        // Both normalize to "apple crumble", so the id tie-break decides.
+        // Without whitespace collapsing, "Apple  Crumble" (double space)
+        // would sort before "Apple Crumble".
+        assert_eq!(
+            order_by_normalized_name(vec![
+                fields(2, "Apple  Crumble", None, None),
+                fields(1, "Apple Crumble", None, None),
+            ]),
+            vec![product_id(1), product_id(2)]
+        );
+    }
+
+    #[test]
+    fn order_by_normalized_name_breaks_equal_normalized_names_by_id_bytes() {
+        let high = fields(u128::MAX, "Apple", None, None);
+        let low = fields(1, "apple", None, None);
+
+        assert_eq!(
+            order_by_normalized_name(vec![high, low]),
+            vec![product_id(1), product_id(u128::MAX)]
+        );
+    }
+
+    #[test]
     fn rank_catalog_wrapper_matches_scored_prefix() {
         let candidates = vec![
             fields(1, "A", None, Some("yogurt")),
@@ -1649,6 +1711,57 @@ mod tests {
                 bounded_string(),
             )
         })
+    }
+
+    type GeneratedHistory = (String, Option<String>, (i32, u32, u32), u32, Vec<String>);
+
+    fn history_candidate_generator() -> impl Strategy<Value = GeneratedHistory> {
+        (
+            bounded_string(),
+            proptest::option::of(bounded_string()),
+            (0i32..3, 1u32..4, 1u32..4),
+            0u32..4,
+            proptest::collection::vec(bounded_string(), 0..3),
+        )
+    }
+
+    fn history_case()
+    -> impl Strategy<Value = (Vec<HistorySearchCandidate>, String, usize, Vec<u64>)> {
+        (
+            proptest::collection::vec(history_candidate_generator(), 1..10),
+            bounded_string(),
+            any::<usize>(),
+        )
+            .prop_flat_map(|(generated, query, limit_seed)| {
+                let candidates: Vec<HistorySearchCandidate> = generated
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (name, brand, date, hour, categories))| {
+                        HistorySearchCandidate::new(
+                            fields(
+                                index as u128 + 1,
+                                &format!("Item {index} {name}"),
+                                brand.as_deref(),
+                                None,
+                            ),
+                            categories
+                                .iter()
+                                .map(|category| Category(category.clone()))
+                                .collect(),
+                            recency(date, hour),
+                        )
+                    })
+                    .collect();
+                let order_keys = (0..candidates.len())
+                    .map(|index| (index as u64 * 7919) % 13)
+                    .collect();
+                (
+                    Just(candidates),
+                    Just(query),
+                    Just(limit_seed),
+                    Just(order_keys),
+                )
+            })
     }
 
     fn fields_for(
@@ -2048,6 +2161,29 @@ mod tests {
                 prop_assert_ne!(identifier.kind, MatchKind::Fuzzy);
                 prop_assert_eq!(identifier.similarity.value(), 0.0);
             }
+        }
+
+        // Property: History ranking ignores candidate order and respects limits by taking a
+        // prefix of the full ranking.
+        // Why: The journal recency port returns rows in unspecified order; the catalog ranking
+        // must not depend on that order, and a limit must only truncate.
+        #[test]
+        fn history_ranking_is_permutation_invariant_and_limit_prefix(
+            (candidates, query, limit_seed, order_keys) in history_case(),
+        ) {
+            let limit = limit_seed % (candidates.len() + 4);
+            let unlimited = rank_history_candidates(&query, candidates.clone(), usize::MAX);
+            let limited = rank_history_candidates(&query, candidates.clone(), limit);
+
+            prop_assert_eq!(limited.len(), unlimited.len().min(limit));
+            prop_assert_eq!(&limited[..], &unlimited[..limited.len()]);
+
+            let permuted = permute(&candidates, &order_keys);
+            prop_assert_eq!(
+                rank_history_candidates(&query, permuted, usize::MAX),
+                unlimited,
+                "history ranking must not depend on candidate order"
+            );
         }
     }
 }

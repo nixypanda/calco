@@ -6,9 +6,10 @@ use axum::extract::FromRef;
 use crate::AppState;
 use crate::BoxError;
 use crate::catalog::app::CatalogService;
-use crate::catalog::app::ExternalProductCatalog;
 use crate::catalog::domain::units::UnitConverter;
-use crate::catalog::domain::{NutrientRepo, ProductRepo, UnitRepo};
+use crate::catalog::domain::{
+    ExternalProductCatalog, NutrientRepo, ProductLogHistory, ProductRepo, UnitRepo,
+};
 use crate::catalog::infra::{
     OpenFoodFactsClient, SqliteNutrientRepo, SqliteProductRepo, SqliteUnitRepo,
 };
@@ -21,7 +22,10 @@ pub struct CatalogModule {
 }
 
 impl CatalogModule {
-    pub async fn build(pool: &DbPool) -> Result<Self, BoxError> {
+    pub async fn build(
+        pool: &DbPool,
+        product_history: Arc<dyn ProductLogHistory>,
+    ) -> Result<Self, BoxError> {
         let product_repo = Arc::new(SqliteProductRepo::new(pool.clone())) as Arc<dyn ProductRepo>;
         let nutrient_repo =
             Arc::new(SqliteNutrientRepo::new(pool.clone())) as Arc<dyn NutrientRepo>;
@@ -38,6 +42,7 @@ impl CatalogModule {
             unit_repo,
             unit_converter.clone(),
             external_catalog,
+            product_history,
         ));
 
         Ok(Self {

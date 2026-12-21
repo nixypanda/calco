@@ -1,12 +1,8 @@
-use chrono::NaiveDate;
-
 use crate::db::DbTimestamp;
 use crate::shared::amount::Amount;
 use uuid::Uuid;
 
-use crate::catalog::domain::search_ranking::{
-    HistorySearchCandidate, ProductSearchFields, SearchRecency,
-};
+use crate::catalog::domain::search_ranking::ProductSearchFields;
 use crate::catalog::domain::*;
 
 // ─── Row Types ─────────────────────────────────────────────────
@@ -84,16 +80,6 @@ pub(super) struct ProductSearchCandidateRow {
 }
 
 #[derive(sqlx::FromRow)]
-pub(super) struct HistorySearchCandidateRow {
-    pub(super) id: Uuid,
-    pub(super) name: String,
-    pub(super) brand: Option<String>,
-    pub(super) barcode: Option<String>,
-    pub(super) last_log_date: NaiveDate,
-    pub(super) last_logged_at: DbTimestamp,
-}
-
-#[derive(sqlx::FromRow)]
 pub(super) struct CategoryCountRow {
     pub(super) value: String,
     pub(super) count: i64,
@@ -116,34 +102,6 @@ pub(super) fn product_search_fields_from_row(
     };
 
     Some(ProductSearchFields::new(id, name, row.brand, row.barcode))
-}
-
-pub(super) fn history_search_candidate_from_row(
-    row: HistorySearchCandidateRow,
-    stored_categories: Vec<String>,
-) -> Option<HistorySearchCandidate> {
-    let HistorySearchCandidateRow {
-        id,
-        name,
-        brand,
-        barcode,
-        last_log_date,
-        last_logged_at,
-    } = row;
-    let fields = product_search_fields_from_row(ProductSearchCandidateRow {
-        id,
-        name,
-        brand,
-        barcode,
-    })?;
-    let product_id = fields.id().0;
-    let categories = stored_categories_to_domain(product_id, stored_categories);
-
-    Some(HistorySearchCandidate::new(
-        fields,
-        categories,
-        SearchRecency::new(last_log_date, last_logged_at.into()),
-    ))
 }
 
 /// Convert stored child-table category strings to domain categories.

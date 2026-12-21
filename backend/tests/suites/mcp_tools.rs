@@ -418,6 +418,46 @@ async fn history_tools_match_rest(pool: DbPool) {
 }
 
 #[sqlx::test(migrations = "migrations/sqlite")]
+async fn get_latest_slots_defaults_lookback_to_30_days_at_the_boundary(pool: DbPool) {
+    let router = app(pool).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let product = seed_product(&router, &user, "MCP Lookback Food", 100).await;
+
+    // Exactly 30 days before `before` is inside the default window; 31 days is not.
+    for (log_date, meal_slot) in [("2026-05-23", "breakfast"), ("2026-05-22", "lunch")] {
+        let _: Value = post_json(
+            &router,
+            "/api/logs",
+            &user,
+            &json!({
+                "log_date": log_date,
+                "meal_slot": meal_slot,
+                "item": {"type": "product", "id": product},
+                "quantity": {"amount": 50, "unit": "g"}
+            }),
+            StatusCode::CREATED,
+        )
+        .await;
+    }
+    let key = create_mcp_api_key(&router, &user, "MCP lookback", Some("read")).await;
+
+    let latest = tool_call_ok(
+        &router,
+        &key.token,
+        1,
+        "get_latest_slots",
+        json!({"before": "2026-06-22"}),
+    )
+    .await;
+    let rest: Value = get_json(&router, "/api/logs/latest-slots?before=2026-06-22", &user).await;
+    assert_eq!(latest, rest);
+    let slots = latest["slots"].as_array().unwrap();
+    assert_eq!(slots.len(), 1);
+    assert_eq!(slots[0]["meal_slot"], "breakfast");
+    assert_eq!(slots[0]["source_date"], "2026-05-23");
+}
+
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn custom_food_tools_roundtrip_and_are_creator_only(pool: DbPool) {
     let router = app(pool).await;
     let (admin, user) = bootstrap_and_user(&router).await;

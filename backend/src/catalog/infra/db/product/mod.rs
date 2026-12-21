@@ -11,9 +11,7 @@ use sqlx::Row;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
-use crate::catalog::domain::search_ranking::{
-    CategoryCount, HistorySearchCandidate, ProductSearchFields,
-};
+use crate::catalog::domain::search_ranking::{CategoryCount, ProductSearchFields};
 use crate::catalog::domain::*;
 
 use children::{
@@ -21,10 +19,10 @@ use children::{
     replace_product_categories, replace_product_nutrients, replace_product_servings,
 };
 use rows::{
-    CategoryCountRow, HistorySearchCandidateRow, ProductCategoryRow, ProductNutrientRow,
-    ProductNutrientWithProductRow, ProductRow, ProductSearchCandidateRow, ProductServingRow,
-    ProductServingWithProductRow, SearchNutrientRow, history_search_candidate_from_row,
-    product_row_to_product, product_search_fields_from_row, stored_categories_to_domain,
+    CategoryCountRow, ProductCategoryRow, ProductNutrientRow, ProductNutrientWithProductRow,
+    ProductRow, ProductSearchCandidateRow, ProductServingRow, ProductServingWithProductRow,
+    SearchNutrientRow, product_row_to_product, product_search_fields_from_row,
+    stored_categories_to_domain,
 };
 use statements::{
     nutrient_ids_by_code_statement, product_categories_load_by_product_ids_statement,
@@ -34,7 +32,7 @@ use statements::{
     product_insert_statement, product_list_by_ids_statement, product_list_custom_statement,
     product_nutrient_delete_by_product_id_statement, product_nutrient_load_by_product_id_statement,
     product_nutrient_load_by_product_ids_statement, product_resolve_external_ids_statement,
-    product_search_catalog_candidates_statement, product_search_history_candidates_statement,
+    product_search_candidates_by_ids_statement, product_search_catalog_candidates_statement,
     product_search_summary_nutrients_statement, product_serving_delete_by_product_id_statement,
     product_serving_load_by_product_id_statement, product_serving_load_by_product_ids_statement,
     product_soft_delete_statement, product_update_statement,
@@ -310,11 +308,14 @@ impl ProductRepo for SqliteProductRepo {
             .collect())
     }
 
-    async fn search_history_candidates(
+    async fn list_search_candidates_by_ids(
         &self,
         spec: &ProductSearchSpec,
-        user_id: Uuid,
-    ) -> Result<Vec<HistorySearchCandidate>, CatalogError> {
+        ids: &[ProductId],
+    ) -> Result<Vec<(ProductSearchFields, Vec<Category>)>, CatalogError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         let include: Vec<String> = spec
             .include_categories
             .iter()
@@ -325,31 +326,37 @@ impl ProductRepo for SqliteProductRepo {
             .iter()
             .map(|category| category.0.clone())
             .collect();
-        let (sql, values) =
-            product_search_history_candidates_statement(user_id, &include, &exclude).build_sqlx(QB);
-        let rows = sqlx::query_as_with::<_, HistorySearchCandidateRow, _>(
-            sqlx::AssertSqlSafe(sql.as_str()),
-            values,
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let raw: Vec<Uuid> = ids.iter().map(|product| product.0).collect();
+        let raw = unique_product_ids(&raw);
+        let mut rows = Vec::new();
+        for chunk in raw.chunks(PRODUCT_LOAD_BATCH_SIZE) {
+            let (sql, values) =
+                product_search_candidates_by_ids_statement(chunk, &include, &exclude)
+                    .build_sqlx(QB);
+            let chunk_rows = sqlx::query_as_with::<_, ProductSearchCandidateRow, _>(
+                sqlx::AssertSqlSafe(sql.as_str()),
+                values,
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            rows.extend(chunk_rows);
+        }
 
-        let product_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        let fields: Vec<ProductSearchFields> = rows
+            .into_iter()
+            .filter_map(product_search_fields_from_row)
+            .collect();
+        let product_ids: Vec<Uuid> = fields.iter().map(|fields| fields.id().0).collect();
         let categories_by_product = self.load_categories(&product_ids).await?;
 
-        Ok(rows
+        Ok(fields
             .into_iter()
-            .filter_map(|row| {
-                let stored: Vec<String> = categories_by_product
-                    .get(&row.id)
-                    .map(|categories| {
-                        categories
-                            .iter()
-                            .map(|category| category.0.clone())
-                            .collect()
-                    })
+            .map(|fields| {
+                let categories = categories_by_product
+                    .get(&fields.id().0)
+                    .cloned()
                     .unwrap_or_default();
-                history_search_candidate_from_row(row, stored)
+                (fields, categories)
             })
             .collect())
     }

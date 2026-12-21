@@ -519,6 +519,114 @@ async fn deleted_products_disappear_from_search_and_category_counts(pool: DbPool
     );
 }
 
+async fn tester_profile_id(pool: &DbPool) -> uuid::Uuid {
+    sqlx::query_scalar(
+        "SELECT up.id FROM user_profiles up \
+         JOIN identities i ON i.id = up.identity_id WHERE i.username = 'tester'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("tester profile id")
+}
+
+async fn insert_product_log(
+    pool: &DbPool,
+    user_id: uuid::Uuid,
+    product_id: &str,
+    product_name: &str,
+    log_date: chrono::NaiveDate,
+    created_at: chrono::DateTime<chrono::Utc>,
+) {
+    sqlx::query(
+        r#"
+        INSERT INTO food_logs (
+            id, user_id, log_date, meal_slot, device_timezone, item_product_id,
+            item_name, quantity, unit, created_at, updated_at
+        )
+        VALUES ($1, $2, $3, 'breakfast', 'UTC', $4, $5, 100, 'g', $6, $6)
+        "#,
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(user_id)
+    .bind(log_date)
+    .bind(uuid::Uuid::parse_str(product_id).expect("product id"))
+    .bind(product_name)
+    .bind(DbTimestamp::from_datetime(created_at))
+    .execute(pool)
+    .await
+    .expect("insert food log");
+}
+
+/// Characterization test: history search ranks by (log_date desc, logged_at
+/// desc) before any name/brand rank. It must pass unchanged across the
+/// ProductLogHistory port refactor.
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn history_search_orders_by_recency_then_rank(pool: DbPool) {
+    let router = app(pool.clone()).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+    let user_id = tester_profile_id(&pool).await;
+
+    let a = create_custom_product(&router, &user, "Recency Order A", "Recency Lab", &[]).await;
+    let b = create_custom_product(&router, &user, "Recency Order B", "Recency Lab", &[]).await;
+    let c = create_custom_product(&router, &user, "Recency Order C", "Recency Lab", &[]).await;
+    let d = create_custom_product(&router, &user, "Recency Order D", "Recency Lab", &[]).await;
+
+    let date = |month, day| chrono::NaiveDate::from_ymd_opt(2026, month, day).unwrap();
+    let created = |month, day| date(month, day).and_hms_opt(8, 0, 0).unwrap().and_utc();
+
+    // A: older date, newer creation; B/C: same date, C created later;
+    // D: oldest date but newest creation. Expected order: C, B, A, D.
+    // C's name sorts after B's, so a name tie-break would put B first: the
+    // same-date pair can only be ordered by logged_at.
+    for (id, name, log_date, created_at) in [
+        (&a, "Recency Order A", date(6, 1), created(6, 3)),
+        (&b, "Recency Order B", date(6, 2), created(6, 1)),
+        (&c, "Recency Order C", date(6, 2), created(6, 3)),
+        (&d, "Recency Order D", date(5, 1), created(6, 4)),
+    ] {
+        insert_product_log(&pool, user_id, id, name, log_date, created_at).await;
+    }
+
+    let ids = search_ids(&router, &user, "recency", "history").await;
+
+    assert_eq!(
+        ids,
+        vec![c, b, a, d],
+        "history must order by log_date desc, then logged_at desc"
+    );
+}
+
+/// Characterization test: history search drops soft-deleted products and rows
+/// whose stored name is blank, while keeping valid logged products.
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn history_search_drops_deleted_and_blank_named_products(pool: DbPool) {
+    let router = app(pool.clone()).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
+
+    let kept = create_custom_product(&router, &user, "Drop Kept", "Drop Lab", &[]).await;
+    let deleted = create_custom_product(&router, &user, "Drop Deleted", "Drop Lab", &[]).await;
+    let blank = create_custom_product(&router, &user, "Drop Blank", "Drop Lab", &[]).await;
+
+    for id in [&kept, &deleted, &blank] {
+        log_product(&router, &user, id, "2026-06-01").await;
+    }
+
+    delete_no_content(&router, &format!("/api/foods/custom/{deleted}"), &user).await;
+    sqlx::query("UPDATE products SET name = '   ' WHERE id = $1")
+        .bind(uuid::Uuid::parse_str(&blank).expect("product id"))
+        .execute(&pool)
+        .await
+        .expect("blank stored product name");
+
+    let ids = search_ids(&router, &user, "", "history").await;
+
+    assert_eq!(
+        ids,
+        vec![kept],
+        "history must drop deleted and blank-named products"
+    );
+}
+
 #[sqlx::test(migrations = "migrations/sqlite")]
 async fn category_counts_ignore_space_only_product_names(pool: DbPool) {
     let router = app(pool.clone()).await;

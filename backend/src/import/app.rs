@@ -1,52 +1,14 @@
-use crate::shared::amount::Amount;
 use std::collections::BTreeMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
 use crate::catalog::app::{ExternalProductWritePort, NutrientCatalogReadPort};
 use crate::catalog::domain::{
-    AmountPer100g, ExternalProductBuilder, ExternalSource, NutrientCatalog, Product,
-    ProductNutrientInput, ProductServingInput,
+    ExternalProductBuilder, ExternalSource, NutrientCatalog, Product, ProductNutrientInput,
+    ProductServingInput,
 };
 use crate::catalog::error::CatalogError;
 use crate::import::domain::*;
-
-fn validate_staged_food(food: &StagedImportProduct) -> Result<(), String> {
-    ExternalSource::from_str(&food.source)?;
-    if food.source_id.trim().is_empty() {
-        return Err("source_id is required".into());
-    }
-    if food.name.trim().is_empty() {
-        return Err("name is required".into());
-    }
-    Ok(())
-}
-
-fn validate_staged_nutrient(nutrient: &StagedImportNutrient) -> Result<(), String> {
-    ExternalSource::from_str(&nutrient.source)?;
-    if nutrient.source_id.trim().is_empty() {
-        return Err("source_id is required".into());
-    }
-    if nutrient.nutrient_code.trim().is_empty() {
-        return Err("nutrient_code is required".into());
-    }
-    AmountPer100g::new(nutrient.amount_per_100g).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-fn validate_staged_serving(serving: &StagedImportServing) -> Result<(), String> {
-    ExternalSource::from_str(&serving.source)?;
-    if serving.source_id.trim().is_empty() {
-        return Err("source_id is required".into());
-    }
-    if serving.unit.trim().is_empty() {
-        return Err("unit is required".into());
-    }
-    if serving.grams_per_unit <= Amount::ZERO {
-        return Err("grams_per_unit must be positive".into());
-    }
-    Ok(())
-}
 
 #[derive(Clone)]
 pub struct ImportService {
@@ -79,17 +41,13 @@ impl ImportService {
             .await?
             .ok_or_else(|| ImportError::NotFound("import job not found".into()))?;
 
-        if job.status != ImportStatus::Pending {
-            return Err(ImportError::InvalidStatus(
-                "can only stage foods on a pending import".into(),
-            ));
-        }
+        job.ensure_stageable("foods")?;
 
         let mut valid_foods = Vec::new();
         let mut errors = Vec::new();
 
         for food in foods {
-            match validate_staged_food(&food) {
+            match food.validate() {
                 Ok(()) => valid_foods.push(food),
                 Err(error) => errors.push(ImportErrorRecord {
                     row_number: food.row_number,
@@ -120,17 +78,13 @@ impl ImportService {
             .await?
             .ok_or_else(|| ImportError::NotFound("import job not found".into()))?;
 
-        if job.status != ImportStatus::Pending {
-            return Err(ImportError::InvalidStatus(
-                "can only stage nutrients on a pending import".into(),
-            ));
-        }
+        job.ensure_stageable("nutrients")?;
 
         let mut valid = Vec::new();
         let mut errors = Vec::new();
 
         for nutrient in nutrients {
-            match validate_staged_nutrient(&nutrient) {
+            match nutrient.validate() {
                 Ok(()) => valid.push(nutrient),
                 Err(error) => errors.push(ImportErrorRecord {
                     row_number: nutrient.row_number,
@@ -161,17 +115,13 @@ impl ImportService {
             .await?
             .ok_or_else(|| ImportError::NotFound("import job not found".into()))?;
 
-        if job.status != ImportStatus::Pending {
-            return Err(ImportError::InvalidStatus(
-                "can only stage servings on a pending import".into(),
-            ));
-        }
+        job.ensure_stageable("servings")?;
 
         let mut valid = Vec::new();
         let mut errors = Vec::new();
 
         for serving in servings {
-            match validate_staged_serving(&serving) {
+            match serving.validate() {
                 Ok(()) => valid.push(serving),
                 Err(error) => errors.push(ImportErrorRecord {
                     row_number: serving.row_number,
@@ -372,6 +322,7 @@ mod tests {
     use std::sync::Mutex;
 
     use crate::catalog::domain::*;
+    use crate::shared::amount::Amount;
 
     struct MockImportRepo {
         jobs: Mutex<Vec<ImportJob>>,
@@ -573,6 +524,13 @@ mod tests {
         job
     }
 
+    fn assert_invalid_status(error: ImportError, expected: &str) {
+        match error {
+            ImportError::InvalidStatus(message) => assert_eq!(message, expected),
+            other => panic!("expected invalid status, got {other:?}"),
+        }
+    }
+
     #[tokio::test]
     async fn test_stage_nutrients_rejects_invalid() {
         let services = make_services();
@@ -754,56 +712,92 @@ mod tests {
         let food_error = services
             .stage_foods(
                 job.id,
-                vec![StagedImportProduct {
-                    source: "USDA".into(),
-                    source_id: "food-1".into(),
-                    barcode: None,
-                    name: "Food".into(),
-                    brand: None,
-                    categories: vec![],
-                    raw_payload: None,
-                    row_number: Some(1),
-                }],
+                vec![
+                    StagedImportProduct {
+                        source: "USDA".into(),
+                        source_id: "food-1".into(),
+                        barcode: None,
+                        name: "Food".into(),
+                        brand: None,
+                        categories: vec![],
+                        raw_payload: None,
+                        row_number: Some(1),
+                    },
+                    StagedImportProduct {
+                        source: String::new(),
+                        source_id: String::new(),
+                        barcode: None,
+                        name: String::new(),
+                        brand: None,
+                        categories: vec![],
+                        raw_payload: Some(serde_json::json!({ "invalid": true })),
+                        row_number: Some(2),
+                    },
+                ],
             )
             .await
             .unwrap_err();
-        assert!(matches!(food_error, ImportError::InvalidStatus(_)));
+        assert_invalid_status(food_error, "can only stage foods on a pending import");
 
         let nutrient_error = services
             .stage_nutrients(
                 job.id,
-                vec![StagedImportNutrient {
-                    source: "USDA".into(),
-                    source_id: "food-1".into(),
-                    nutrient_code: "ENERGY_KCAL".into(),
-                    amount_per_100g: Amount::ONE,
-                    raw_payload: None,
-                    row_number: Some(1),
-                }],
+                vec![
+                    StagedImportNutrient {
+                        source: "USDA".into(),
+                        source_id: "food-1".into(),
+                        nutrient_code: "ENERGY_KCAL".into(),
+                        amount_per_100g: Amount::ONE,
+                        raw_payload: None,
+                        row_number: Some(1),
+                    },
+                    StagedImportNutrient {
+                        source: String::new(),
+                        source_id: String::new(),
+                        nutrient_code: String::new(),
+                        amount_per_100g: Amount::from_scaled(-1, 0),
+                        raw_payload: Some(serde_json::json!({ "invalid": true })),
+                        row_number: Some(2),
+                    },
+                ],
             )
             .await
             .unwrap_err();
-        assert!(matches!(nutrient_error, ImportError::InvalidStatus(_)));
+        assert_invalid_status(
+            nutrient_error,
+            "can only stage nutrients on a pending import",
+        );
 
         let serving_error = services
             .stage_servings(
                 job.id,
-                vec![StagedImportServing {
-                    source: "USDA".into(),
-                    source_id: "food-1".into(),
-                    unit: "cup".into(),
-                    grams_per_unit: Amount::ONE,
-                    raw_payload: None,
-                    row_number: Some(1),
-                }],
+                vec![
+                    StagedImportServing {
+                        source: "USDA".into(),
+                        source_id: "food-1".into(),
+                        unit: "cup".into(),
+                        grams_per_unit: Amount::ONE,
+                        raw_payload: None,
+                        row_number: Some(1),
+                    },
+                    StagedImportServing {
+                        source: String::new(),
+                        source_id: String::new(),
+                        unit: String::new(),
+                        grams_per_unit: Amount::ZERO,
+                        raw_payload: Some(serde_json::json!({ "invalid": true })),
+                        row_number: Some(2),
+                    },
+                ],
             )
             .await
             .unwrap_err();
-        assert!(matches!(serving_error, ImportError::InvalidStatus(_)));
+        assert_invalid_status(serving_error, "can only stage servings on a pending import");
 
         assert!(import_repo.foods.lock().unwrap().is_empty());
         assert!(import_repo.nutrients.lock().unwrap().is_empty());
         assert!(import_repo.servings.lock().unwrap().is_empty());
+        assert!(import_repo.errors.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

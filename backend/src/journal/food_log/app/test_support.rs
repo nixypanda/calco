@@ -130,6 +130,36 @@ impl FoodLogRepo for MockFoodLogRepo {
         Ok(by_meal.into_values().collect())
     }
 
+    async fn list_product_recency_by_user(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<ProductLogRecency>, JournalError> {
+        let logs = self.logs.lock().unwrap();
+        let mut by_product: std::collections::HashMap<ProductId, ProductLogRecency> =
+            std::collections::HashMap::new();
+        for log in logs.iter().filter(|log| log.user_id() == user_id) {
+            let FoodLogItemSnapshot::Product { id, .. } = log.item() else {
+                continue;
+            };
+            by_product
+                .entry(*id)
+                .and_modify(|recency| {
+                    if log.log_date() > recency.last_log_date {
+                        recency.last_log_date = log.log_date();
+                    }
+                    if log.created_at() > recency.last_logged_at {
+                        recency.last_logged_at = log.created_at();
+                    }
+                })
+                .or_insert(ProductLogRecency {
+                    product_id: *id,
+                    last_log_date: log.log_date(),
+                    last_logged_at: log.created_at(),
+                });
+        }
+        Ok(by_product.into_values().collect())
+    }
+
     async fn list_latest_by_user_and_items(
         &self,
         user_id: Uuid,

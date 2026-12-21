@@ -336,7 +336,7 @@ mod tests {
     use crate::catalog::error::CatalogError;
     use crate::journal::food_log::domain::{
         FoodLog, FoodLogId, FoodLogItemRef, FoodLogItemSnapshot, FoodLogListFilter, FoodLogRepo,
-        IdempotencyKey, MealLogRecency, MealSlot,
+        IdempotencyKey, MealLogRecency, MealSlot, ProductLogRecency,
     };
     use crate::journal::meal::domain::{
         Meal, MealComponent, MealComponentItem, MealId, MealName, MealRepo, MealSearchFields,
@@ -688,6 +688,13 @@ mod tests {
         ) -> Result<Vec<MealLogRecency>, JournalError> {
             self.recency_calls.fetch_add(1, Ordering::SeqCst);
             Ok(self.meal_recency.lock().unwrap().clone())
+        }
+
+        async fn list_product_recency_by_user(
+            &self,
+            _user_id: Uuid,
+        ) -> Result<Vec<ProductLogRecency>, JournalError> {
+            Ok(Vec::new())
         }
 
         async fn list_latest_by_user_and_items(

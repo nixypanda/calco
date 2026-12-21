@@ -1,21 +1,24 @@
 use std::sync::Arc;
 
-use chrono::{NaiveDate, Utc};
-use chrono_tz::Tz;
+use chrono::NaiveDate;
 
 use crate::journal::error::JournalError;
-use crate::journal::goals::domain::{
-    GoalTarget, GoalTargetRepo, GoalTargetSnapshot, GoalTargetSource, GoalTargets,
-};
+use crate::journal::goals::domain::{GoalTarget, GoalTargetRepo, GoalTargetSnapshot, GoalTargets};
+use crate::shared::clock::{Clock, SystemClock};
 
 #[derive(Clone)]
 pub struct GoalTargetService {
     repo: Arc<dyn GoalTargetRepo>,
+    clock: Arc<dyn Clock>,
 }
 
 impl GoalTargetService {
     pub fn new(repo: Arc<dyn GoalTargetRepo>) -> Self {
-        Self { repo }
+        Self::with_clock(repo, Arc::new(SystemClock))
+    }
+
+    pub fn with_clock(repo: Arc<dyn GoalTargetRepo>, clock: Arc<dyn Clock>) -> Self {
+        Self { repo, clock }
     }
 
     pub async fn get_goal_for_date(
@@ -23,24 +26,11 @@ impl GoalTargetService {
         actor_id: uuid::Uuid,
         requested_date: NaiveDate,
     ) -> Result<GoalTargetSnapshot, JournalError> {
-        match self
+        let goal_target = self
             .repo
             .find_effective_for_date(actor_id, requested_date)
-            .await?
-        {
-            Some(goal_target) => Ok(GoalTargetSnapshot {
-                requested_date,
-                effective_from: Some(goal_target.effective_from),
-                source: GoalTargetSource::Saved,
-                targets: goal_target.targets,
-            }),
-            None => Ok(GoalTargetSnapshot {
-                requested_date,
-                effective_from: None,
-                source: GoalTargetSource::Default,
-                targets: GoalTargets::defaults(),
-            }),
-        }
+            .await?;
+        Ok(GoalTargetSnapshot::resolve(requested_date, goal_target))
     }
 
     pub async fn save_goal_for_today(
@@ -50,26 +40,12 @@ impl GoalTargetService {
         device_timezone: &str,
         targets: GoalTargets,
     ) -> Result<GoalTargetSnapshot, JournalError> {
-        let tz: Tz = device_timezone
-            .parse()
-            .map_err(|_| JournalError::Validation("invalid device_timezone".into()))?;
-        let today_in_timezone = Utc::now().with_timezone(&tz).date_naive();
-
-        if local_date != today_in_timezone {
-            return Err(JournalError::Validation(
-                "local_date must match today's date in device_timezone".into(),
-            ));
-        }
-
-        let goal = GoalTarget::create(actor_id, local_date, targets, Utc::now());
+        let now = self.clock.now();
+        let goal =
+            GoalTarget::create_for_today(actor_id, local_date, device_timezone, targets, now)?;
         self.repo.upsert(&goal).await?;
 
-        Ok(GoalTargetSnapshot {
-            requested_date: local_date,
-            effective_from: Some(goal.effective_from),
-            source: GoalTargetSource::Saved,
-            targets: goal.targets,
-        })
+        Ok(GoalTargetSnapshot::saved(local_date, &goal))
     }
 }
 
@@ -78,11 +54,34 @@ mod tests {
     use super::*;
     use crate::shared::amount::Amount;
     use async_trait::async_trait;
-    use chrono::{Duration, NaiveDate};
+    use chrono::{Duration, NaiveDate, TimeZone, Utc};
+    use chrono_tz::Tz;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use uuid::Uuid;
 
-    use crate::journal::goals::domain::GoalTarget;
+    use crate::journal::goals::domain::{GoalTarget, GoalTargetSource};
+
+    struct CountingClock {
+        now: chrono::DateTime<Utc>,
+        calls: AtomicUsize,
+    }
+
+    impl CountingClock {
+        fn new(now: chrono::DateTime<Utc>) -> Self {
+            Self {
+                now,
+                calls: AtomicUsize::new(0),
+            }
+        }
+    }
+
+    impl Clock for CountingClock {
+        fn now(&self) -> chrono::DateTime<Utc> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.now
+        }
+    }
 
     struct MockGoalTargetRepo {
         goal_targets: Mutex<Vec<GoalTarget>>,
@@ -176,10 +175,12 @@ mod tests {
 
     #[tokio::test]
     async fn save_today_does_not_overwrite_another_users_goal() {
+        // Fixed instant: 2026-01-01T20:00Z is already 2026-01-02 in Asia/Kolkata.
+        let now = Utc.with_ymd_and_hms(2026, 1, 1, 20, 0, 0).unwrap();
         let actor_id = Uuid::new_v4();
         let other_user_id = Uuid::new_v4();
         let timezone = "Asia/Kolkata";
-        let local_date = Utc::now()
+        let local_date = now
             .with_timezone(&timezone.parse::<Tz>().unwrap())
             .date_naive();
         let other_users_targets = sample_targets(2100, 150, 240, 60);
@@ -187,9 +188,10 @@ mod tests {
             other_user_id,
             local_date,
             other_users_targets.clone(),
-            Utc::now() - Duration::days(1),
+            now - Duration::days(1),
         )]));
-        let service = GoalTargetService::new(repo.clone());
+        let service =
+            GoalTargetService::with_clock(repo.clone(), Arc::new(CountingClock::new(now)));
 
         service
             .save_goal_for_today(
@@ -212,10 +214,15 @@ mod tests {
 
     #[tokio::test]
     async fn save_rejects_non_today_local_date() {
-        let services = GoalTargetService::new(Arc::new(MockGoalTargetRepo::new(vec![])));
+        // Fixed instant so the "yesterday" date cannot race a real midnight.
+        let now = Utc.with_ymd_and_hms(2026, 1, 1, 20, 0, 0).unwrap();
+        let services = GoalTargetService::with_clock(
+            Arc::new(MockGoalTargetRepo::new(vec![])),
+            Arc::new(CountingClock::new(now)),
+        );
         let user_id = Uuid::new_v4();
         let timezone = "Asia/Kolkata";
-        let local_date = Utc::now()
+        let local_date = now
             .with_timezone(&timezone.parse::<Tz>().unwrap())
             .date_naive()
             - Duration::days(1);
@@ -230,5 +237,35 @@ mod tests {
             .await;
 
         assert!(matches!(result, Err(JournalError::Validation(_))));
+    }
+
+    #[tokio::test]
+    async fn save_with_fixed_clock_reads_clock_once_and_stamps_now() {
+        // 2026-01-01T20:00Z is already 2026-01-02 in Asia/Kolkata (UTC+5:30).
+        let now = Utc.with_ymd_and_hms(2026, 1, 1, 20, 0, 0).unwrap();
+        let clock = Arc::new(CountingClock::new(now));
+        let repo = Arc::new(MockGoalTargetRepo::new(vec![]));
+        let service = GoalTargetService::with_clock(repo.clone(), clock.clone());
+        let actor_id = Uuid::new_v4();
+        let local_date = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+
+        service
+            .save_goal_for_today(
+                actor_id,
+                local_date,
+                "Asia/Kolkata",
+                sample_targets(1620, 100, 125, 80),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(clock.calls.load(Ordering::SeqCst), 1);
+        let stored = repo
+            .find_by_user_id_and_effective_from(actor_id, local_date)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.created_at, now);
+        assert_eq!(stored.updated_at, now);
     }
 }

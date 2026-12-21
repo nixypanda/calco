@@ -4,10 +4,10 @@ use axum::response::{IntoResponse, Json, Response};
 use schemars::JsonSchema;
 use serde::Serialize;
 
+use crate::catalog::domain::nutrient_codes::{
+    CARBS_G, ENERGY_KCAL, FAT_G, FIBER_G, PROTEIN_G, SUMMARY_NUTRIENT_CODES,
+};
 use crate::catalog::error::CatalogError;
-
-pub const SUMMARY_NUTRIENT_CODES: [&str; 5] =
-    ["ENERGY_KCAL", "PROTEIN_G", "CARBS_G", "FAT_G", "FIBER_G"];
 
 #[derive(Serialize, Clone, Default, JsonSchema)]
 pub struct NutrientSummaryDto {
@@ -29,11 +29,11 @@ where
     let mut summary = NutrientSummaryDto::default();
     for (code, amount) in entries {
         match code.as_str() {
-            "ENERGY_KCAL" => summary.energy_kcal = Some(amount),
-            "PROTEIN_G" => summary.protein_g = Some(amount),
-            "CARBS_G" => summary.carbs_g = Some(amount),
-            "FAT_G" => summary.fat_g = Some(amount),
-            "FIBER_G" => summary.fiber_g = Some(amount),
+            ENERGY_KCAL => summary.energy_kcal = Some(amount),
+            PROTEIN_G => summary.protein_g = Some(amount),
+            CARBS_G => summary.carbs_g = Some(amount),
+            FAT_G => summary.fat_g = Some(amount),
+            FIBER_G => summary.fiber_g = Some(amount),
             _ => {}
         }
     }
@@ -104,5 +104,41 @@ impl IntoResponse for CatalogError {
                 internal_error(self).into_response()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn amount(mantissa: i64) -> Amount {
+        Amount::from_scaled(mantissa, 0)
+    }
+
+    #[test]
+    fn nutrient_summary_maps_each_summary_code_and_ignores_others() {
+        let summary = nutrient_summary_from_entries([
+            (ENERGY_KCAL.to_string(), amount(1)),
+            (PROTEIN_G.to_string(), amount(2)),
+            (CARBS_G.to_string(), amount(3)),
+            (FAT_G.to_string(), amount(4)),
+            (FIBER_G.to_string(), amount(5)),
+            ("SUGAR_G".to_string(), amount(6)),
+        ]);
+
+        assert_eq!(summary.energy_kcal, Some(amount(1)));
+        assert_eq!(summary.protein_g, Some(amount(2)));
+        assert_eq!(summary.carbs_g, Some(amount(3)));
+        assert_eq!(summary.fat_g, Some(amount(4)));
+        assert_eq!(summary.fiber_g, Some(amount(5)));
+    }
+
+    #[test]
+    fn is_summary_nutrient_code_accepts_exactly_the_summary_set() {
+        for code in ["ENERGY_KCAL", "PROTEIN_G", "CARBS_G", "FAT_G", "FIBER_G"] {
+            assert!(is_summary_nutrient_code(code), "{code} must be accepted");
+        }
+        assert!(!is_summary_nutrient_code("SUGAR_G"));
+        assert!(!is_summary_nutrient_code(""));
     }
 }

@@ -1,4 +1,5 @@
 pub mod calculation;
+pub mod nutrient_codes;
 pub mod nutrient_order;
 pub mod search_ranking;
 pub mod units;
@@ -13,9 +14,7 @@ use std::str::FromStr;
 use uuid::Uuid;
 
 use crate::catalog::domain::calculation::{CalculatedNutrition, NutritionCalculator, Quantity};
-use crate::catalog::domain::search_ranking::{
-    CategoryCount, HistorySearchCandidate, ProductSearchFields,
-};
+use crate::catalog::domain::search_ranking::{CategoryCount, ProductSearchFields, SearchRecency};
 use crate::catalog::domain::units::UnitConverter;
 
 #[derive(Debug, Clone, Default)]
@@ -844,8 +843,12 @@ impl ProductServing {
     }
 }
 
-pub const REQUIRED_CUSTOM_FOOD_NUTRIENT_CODES: &[&str] =
-    &["ENERGY_KCAL", "PROTEIN_G", "CARBS_G", "FAT_G"];
+pub const REQUIRED_CUSTOM_FOOD_NUTRIENT_CODES: &[&str] = &[
+    nutrient_codes::ENERGY_KCAL,
+    nutrient_codes::PROTEIN_G,
+    nutrient_codes::CARBS_G,
+    nutrient_codes::FAT_G,
+];
 
 fn validate_required_nutrients(nutrients: &[ProductNutrient]) -> Result<(), CatalogError> {
     let missing: Vec<&str> = REQUIRED_CUSTOM_FOOD_NUTRIENT_CODES
@@ -992,6 +995,24 @@ pub struct ProductUpsertResult {
     pub servings_written: i64,
 }
 
+/// Outbound port for an external product catalog (Open Food Facts).
+#[async_trait]
+pub trait ExternalProductCatalog: Send + Sync {
+    async fn find_by_barcode(
+        &self,
+        barcode: &str,
+    ) -> Result<Option<ExternalProductBuilder>, CatalogError>;
+}
+
+/// Per-product logging recency for a user, supplied by the journal context.
+#[async_trait]
+pub trait ProductLogHistory: Send + Sync {
+    async fn list_product_recency(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<(ProductId, SearchRecency)>, CatalogError>;
+}
+
 #[async_trait]
 pub trait ProductRepo: Send + Sync {
     async fn search_catalog_candidates(
@@ -999,11 +1020,13 @@ pub trait ProductRepo: Send + Sync {
         spec: &ProductSearchSpec,
         scope: CatalogSearchScope,
     ) -> Result<Vec<ProductSearchFields>, CatalogError>;
-    async fn search_history_candidates(
+    /// Search fields + categories for the given (non-deleted) ids that pass the
+    /// spec's category filters. Order unspecified.
+    async fn list_search_candidates_by_ids(
         &self,
         spec: &ProductSearchSpec,
-        user_id: Uuid,
-    ) -> Result<Vec<HistorySearchCandidate>, CatalogError>;
+        ids: &[ProductId],
+    ) -> Result<Vec<(ProductSearchFields, Vec<Category>)>, CatalogError>;
     async fn category_counts(&self) -> Result<Vec<CategoryCount>, CatalogError>;
     /// Loads search-result product summaries by ID. The caller owns the
     /// ranked ordering; the returned order is unspecified.

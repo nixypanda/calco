@@ -9,10 +9,9 @@ use crate::catalog::api::shared::{
 };
 use crate::catalog::domain::compare_nutrient_codes;
 use crate::journal::error::JournalError;
-use crate::journal::food_log::app::{FoodLogDaySummary, LatestSlotLogs};
 use crate::journal::food_log::domain::{
-    FoodLog, FoodLogItemSnapshot, FoodLogNutrientSnapshot, MealSlot, QuantityUsage,
-    RecentFoodLogItem,
+    FoodLog, FoodLogDaySummary, FoodLogItemSnapshot, FoodLogNutrientSnapshot, LatestSlotLogs,
+    MealSlot, QuantityUsage, RecentFoodLogItem,
 };
 
 #[derive(Serialize, JsonSchema)]
