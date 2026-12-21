@@ -178,6 +178,7 @@ impl FoodLogService {
         actor_id: Uuid,
         inputs: Vec<LogFoodInput>,
     ) -> Result<Vec<FoodLog>, JournalError> {
+        validate_log_batch_len(inputs.len())?;
         let mut logs = Vec::with_capacity(inputs.len());
         for input in inputs {
             logs.push(self.build_log(actor_id, input, None).await?);
@@ -475,6 +476,36 @@ mod tests {
             Ok(_) => panic!("unknown nutrient must be rejected"),
             Err(other) => panic!("unexpected error: {other}"),
         }
+    }
+
+    #[tokio::test]
+    async fn log_items_rejects_empty_and_oversized_batches_before_building_logs() {
+        let services = make_services(None);
+
+        let empty = services.log_items(Uuid::new_v4(), Vec::new()).await;
+        assert!(matches!(
+            empty,
+            Err(JournalError::Validation(message)) if message == "batch must contain at least one log"
+        ));
+
+        // The catalog has no products, so building any log would fail with
+        // NotFound; the length error proves the batch bound is checked first.
+        let oversized = (0..51)
+            .map(|_| LogFoodInput {
+                log_date: sample_log_date(),
+                meal_slot: None,
+                device_timezone: None,
+                item: FoodLogItemRef::Product(ProductId(Uuid::new_v4())),
+                quantity: Quantity::new(Amount::from_scaled(100, 0), UnitCode("g".to_string()))
+                    .unwrap(),
+                notes: None,
+            })
+            .collect();
+        let result = services.log_items(Uuid::new_v4(), oversized).await;
+        assert!(matches!(
+            result,
+            Err(JournalError::Validation(message)) if message == "batch cannot contain more than 50 logs"
+        ));
     }
 
     fn fingerprint_input(amount: Amount) -> LogFoodInput {

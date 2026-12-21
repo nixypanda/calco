@@ -21,7 +21,8 @@ use crate::journal::food_log::api::dto::{
 };
 use crate::journal::food_log::app::{LogAdHocFoodInput, LogFoodInput, UpdateFoodInput};
 use crate::journal::food_log::domain::{
-    FoodLogId, FoodLogItemRef, FoodLogNutrientSnapshot, IdempotencyKey, MealSlot,
+    FoodLogId, FoodLogItemRef, FoodLogNutrientSnapshot, IdempotencyKey, MAX_LOG_BATCH_SIZE,
+    MealSlot, validate_log_batch_len,
 };
 use crate::journal::meal::domain::MealId;
 use crate::journal::module::FoodLogModule;
@@ -30,9 +31,6 @@ use crate::mcp::auth::{read_user, write_user};
 use crate::mcp::tool::{
     catalog_error_to_tool_error, journal_error_to_tool_error, parse_strict_date, tool_error,
 };
-
-const DEFAULT_LATEST_SLOTS_LOOKBACK_DAYS: i64 = 30;
-const MAX_BATCH_LOGS: usize = 50;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct GetDailySummaryParams {
@@ -154,7 +152,7 @@ pub struct NutrientSnapshotParam {
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CreateLogsBatchParams {
     /// Logs to create. The batch must contain between 1 and 50 entries.
-    #[schemars(length(min = 1, max = 50))]
+    #[schemars(length(min = 1, max = MAX_LOG_BATCH_SIZE))]
     pub items: Vec<BatchLogItemParam>,
 }
 
@@ -485,12 +483,9 @@ impl McpServer {
         let user = read_user(&context)?;
         let module = FoodLogModule::from_ref(&self.state);
         let before = parse_strict_date("before", &params.before)?;
-        let lookback_days = params
-            .lookback_days
-            .unwrap_or(DEFAULT_LATEST_SLOTS_LOOKBACK_DAYS);
         let slots = module
             .food_log_history_services
-            .latest_slots_before(user.profile_id, before, lookback_days)
+            .latest_slots_before(user.profile_id, before, params.lookback_days)
             .await
             .map_err(journal_error_to_tool_error)?;
 
@@ -659,16 +654,7 @@ fn log_quantity_param_to_quantity(quantity: LogQuantityParam) -> Result<Quantity
 }
 
 fn validate_batch_len(len: usize) -> Result<(), CallToolResult> {
-    if len == 0 {
-        return Err(tool_error("batch must contain at least one log"));
-    }
-    if len > MAX_BATCH_LOGS {
-        return Err(tool_error(format!(
-            "batch cannot contain more than {MAX_BATCH_LOGS} logs"
-        )));
-    }
-
-    Ok(())
+    validate_log_batch_len(len).map_err(journal_error_to_tool_error)
 }
 
 fn recent_item_scope(

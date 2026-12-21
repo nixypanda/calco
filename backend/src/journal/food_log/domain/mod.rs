@@ -11,6 +11,9 @@ use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::{NutrientCode, Product, ProductId, UnitCode};
 use crate::journal::meal::domain::{Meal, MealId};
 
+mod history;
+pub use history::*;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FoodLogId(pub Uuid);
 

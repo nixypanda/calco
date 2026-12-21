@@ -200,16 +200,8 @@ async fn create_logs_batch_handler(
     State(state): State<FoodLogModule>,
     Json(req): Json<CreateLogsBatchRequest>,
 ) -> impl IntoResponse {
-    if req.items.is_empty() {
-        return error_response("validation", "batch must contain at least one log".into())
-            .into_response();
-    }
-    if req.items.len() > 50 {
-        return error_response(
-            "validation",
-            "batch cannot contain more than 50 logs".into(),
-        )
-        .into_response();
+    if let Err(e) = validate_log_batch_len(req.items.len()) {
+        return e.into_response();
     }
 
     let inputs = match req
@@ -243,11 +235,10 @@ async fn latest_slots_handler(
         Ok(date) => date,
         Err(err) => return err.into_response(),
     };
-    let lookback_days = query.lookback_days.unwrap_or(30);
 
     match state
         .food_log_history_services
-        .latest_slots_before(auth.0.id, before_date, lookback_days)
+        .latest_slots_before(auth.0.id, before_date, query.lookback_days)
         .await
     {
         Ok(slots) => Json(LatestSlotsResponse {
