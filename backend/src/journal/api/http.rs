@@ -4,9 +4,10 @@ use axum::response::{IntoResponse, Json, Response};
 use crate::journal::error::JournalError;
 
 pub use crate::catalog::api::shared::{
-    ErrorBody, ErrorResponse, NutrientSummaryDto, SUMMARY_NUTRIENT_CODES, error_response,
-    internal_error, is_summary_nutrient_code, nutrient_summary_from_entries,
+    ErrorBody, ErrorResponse, NutrientSummaryDto, error_response, internal_error,
+    is_summary_nutrient_code, nutrient_summary_from_entries,
 };
+pub use crate::catalog::domain::nutrient_codes::SUMMARY_NUTRIENT_CODES;
 
 fn conflict_error_response(message: String) -> Response {
     (

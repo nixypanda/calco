@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
+use crate::catalog::domain::nutrient_codes::{CARBS_G, ENERGY_KCAL, FAT_G, PROTEIN_G};
 use crate::journal::food_log::domain::*;
 
 const MAX_HISTORY_RANGE_DAYS: i64 = 366;
@@ -225,10 +226,10 @@ fn summarize_logs_by_date(logs: Vec<FoodLog>) -> Vec<FoodLogDaySummary> {
 
         for snapshot in log.nutrient_snapshots() {
             match snapshot.nutrient_code.0.as_str() {
-                "ENERGY_KCAL" => summary.energy_kcal += snapshot.amount,
-                "PROTEIN_G" => summary.protein_g += snapshot.amount,
-                "CARBS_G" => summary.carbs_g += snapshot.amount,
-                "FAT_G" => summary.fat_g += snapshot.amount,
+                ENERGY_KCAL => summary.energy_kcal += snapshot.amount,
+                PROTEIN_G => summary.protein_g += snapshot.amount,
+                CARBS_G => summary.carbs_g += snapshot.amount,
+                FAT_G => summary.fat_g += snapshot.amount,
                 _ => {}
             }
         }
@@ -379,7 +380,7 @@ mod tests {
     use super::super::{FoodLogService, LogFoodInput};
     use super::{
         FoodLogHistoryService, MAX_TOP_QUANTITIES, item_name, latest_slots_from_logs,
-        recent_items_from_logs,
+        recent_items_from_logs, summarize_logs_by_date,
     };
     use crate::catalog::domain::calculation::Quantity;
     use crate::catalog::domain::{NutrientCode, ProductId, UnitCode};
@@ -483,6 +484,44 @@ mod tests {
                 Uuid::from_u128(10)
             ]
         );
+    }
+
+    #[test]
+    fn summarize_by_date_sums_all_macros_and_ignores_other_codes() {
+        let log_date = reference_date();
+        let nutrient_snapshots = [
+            ("ENERGY_KCAL", 100, "kcal"),
+            ("PROTEIN_G", 10, "g"),
+            ("CARBS_G", 20, "g"),
+            ("FAT_G", 5, "g"),
+            ("FIBER_G", 7, "g"),
+            ("SUGAR_G", 3, "g"),
+        ]
+        .into_iter()
+        .map(|(code, amount, unit)| FoodLogNutrientSnapshot {
+            nutrient_code: NutrientCode(code.to_string()),
+            amount: Amount::from_scaled(amount, 0),
+            unit: UnitCode(unit.to_string()),
+        })
+        .collect();
+        let log = item_log_with_snapshots(
+            product_snapshot("Summary Food", 1),
+            log_date,
+            MealSlot::Breakfast,
+            100,
+            "g",
+            1_780_000_000,
+            nutrient_snapshots,
+        );
+
+        let summaries = summarize_logs_by_date(vec![log]);
+
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].log_date, log_date);
+        assert_eq!(summaries[0].energy_kcal, Amount::from_scaled(100, 0));
+        assert_eq!(summaries[0].protein_g, Amount::from_scaled(10, 0));
+        assert_eq!(summaries[0].carbs_g, Amount::from_scaled(20, 0));
+        assert_eq!(summaries[0].fat_g, Amount::from_scaled(5, 0));
     }
 
     #[tokio::test]

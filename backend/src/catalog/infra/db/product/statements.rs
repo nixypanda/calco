@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::db::DbTimestamp;
 
+use crate::catalog::domain::nutrient_codes::SUMMARY_NUTRIENT_CODES;
 use crate::catalog::domain::{CatalogSearchScope, Category, Product};
 
 use super::super::iden::Nutrients;
@@ -73,9 +74,6 @@ enum ProductServings {
     GramsPerUnit,
     Position,
 }
-
-const SEARCH_NUTRIENT_CODES: [&str; 5] =
-    ["ENERGY_KCAL", "PROTEIN_G", "CARBS_G", "FAT_G", "FIBER_G"];
 
 // Ranking lives in `domain/search_ranking.rs`. These candidate queries only
 // apply storage filters; they intentionally contain no text matching, ranking,
@@ -334,7 +332,7 @@ pub(super) fn product_serving_load_by_product_ids_statement(
 }
 
 pub(super) fn product_search_summary_nutrients_statement(product_ids: &[Uuid]) -> SelectStatement {
-    let nutrient_codes = SEARCH_NUTRIENT_CODES
+    let nutrient_codes = SUMMARY_NUTRIENT_CODES
         .iter()
         .map(|code| (*code).to_owned())
         .collect::<Vec<_>>();

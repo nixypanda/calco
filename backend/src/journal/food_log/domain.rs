@@ -6,6 +6,7 @@ use std::str::FromStr;
 use uuid::Uuid;
 
 use crate::catalog::domain::calculation::{CalculatedNutrition, Quantity};
+use crate::catalog::domain::nutrient_codes::REQUIRED_MACROS;
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::{NutrientCode, Product, ProductId, UnitCode};
 use crate::journal::meal::domain::{Meal, MealId};
@@ -627,13 +628,6 @@ fn snapshots_from_calculated(nutrition: CalculatedNutrition) -> Vec<FoodLogNutri
 }
 
 fn validate_ad_hoc_nutrients(snapshots: &[FoodLogNutrientSnapshot]) -> Result<(), JournalError> {
-    const REQUIRED: [(&str, &str); 4] = [
-        ("ENERGY_KCAL", "kcal"),
-        ("PROTEIN_G", "g"),
-        ("CARBS_G", "g"),
-        ("FAT_G", "g"),
-    ];
-
     for (index, snapshot) in snapshots.iter().enumerate() {
         if snapshot.nutrient_code.0.trim().is_empty() {
             return Err(JournalError::Validation(
@@ -655,7 +649,7 @@ fn validate_ad_hoc_nutrients(snapshots: &[FoodLogNutrientSnapshot]) -> Result<()
                 snapshot.nutrient_code.0
             )));
         }
-        if let Some((_, expected_unit)) = REQUIRED
+        if let Some((_, expected_unit)) = REQUIRED_MACROS
             .iter()
             .find(|(code, _)| *code == snapshot.nutrient_code.0)
             && snapshot.unit.0 != *expected_unit
@@ -673,7 +667,7 @@ fn validate_ad_hoc_nutrients(snapshots: &[FoodLogNutrientSnapshot]) -> Result<()
         }
     }
 
-    for (code, _) in REQUIRED {
+    for (code, _) in REQUIRED_MACROS {
         let count = snapshots
             .iter()
             .filter(|snapshot| snapshot.nutrient_code.0 == code)
@@ -886,6 +880,35 @@ mod tests {
                     message.contains(expected_message),
                     "unexpected message: {message}"
                 );
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn missing_required_ad_hoc_nutrient_reports_canonical_first() {
+        let nutrients = required_snapshots()
+            .into_iter()
+            .filter(|nutrient| {
+                !matches!(
+                    nutrient.nutrient_code.0.as_str(),
+                    "ENERGY_KCAL" | "PROTEIN_G"
+                )
+            })
+            .collect();
+
+        let result = FoodLogBuilder::new_ad_hoc(
+            Uuid::nil(),
+            ad_hoc_date(),
+            "Paneer tikka wrap".into(),
+            None,
+            serving_quantity(Amount::ONE),
+            nutrients,
+        );
+
+        match result {
+            Err(JournalError::Validation(message)) => {
+                assert_eq!(message, "missing required ad-hoc nutrient: ENERGY_KCAL");
             }
             other => panic!("expected validation error, got {other:?}"),
         }

@@ -1,4 +1,5 @@
 pub mod calculation;
+pub mod nutrient_codes;
 pub mod nutrient_order;
 pub mod search_ranking;
 pub mod units;
@@ -844,8 +845,12 @@ impl ProductServing {
     }
 }
 
-pub const REQUIRED_CUSTOM_FOOD_NUTRIENT_CODES: &[&str] =
-    &["ENERGY_KCAL", "PROTEIN_G", "CARBS_G", "FAT_G"];
+pub const REQUIRED_CUSTOM_FOOD_NUTRIENT_CODES: &[&str] = &[
+    nutrient_codes::ENERGY_KCAL,
+    nutrient_codes::PROTEIN_G,
+    nutrient_codes::CARBS_G,
+    nutrient_codes::FAT_G,
+];
 
 fn validate_required_nutrients(nutrients: &[ProductNutrient]) -> Result<(), CatalogError> {
     let missing: Vec<&str> = REQUIRED_CUSTOM_FOOD_NUTRIENT_CODES
