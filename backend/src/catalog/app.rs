@@ -7,13 +7,11 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 #[cfg(test)]
+use crate::catalog::domain::search_ranking::{CategoryCount, ProductSearchFields};
 use crate::catalog::domain::search_ranking::{
-    CategoryCount, HistorySearchCandidate, ProductSearchFields,
-};
-use crate::catalog::domain::search_ranking::{
-    PRODUCT_SEARCH_LIMIT, SearchRank, SearchRecency, order_by_normalized_name,
-    rank_catalog_candidates, rank_catalog_scored, rank_category_suggestions,
-    rank_history_candidates, rank_history_scored,
+    HistorySearchCandidate, PRODUCT_SEARCH_LIMIT, SearchRank, SearchRecency,
+    order_by_normalized_name, rank_catalog_candidates, rank_catalog_scored,
+    rank_category_suggestions, rank_history_candidates, rank_history_scored,
 };
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::*;
@@ -102,6 +100,7 @@ pub struct CatalogService {
     unit_repo: Arc<dyn UnitRepo>,
     unit_converter: Arc<UnitConverter>,
     external_catalog: Arc<dyn ExternalProductCatalog>,
+    product_history: Arc<dyn ProductLogHistory>,
     policy: CatalogPolicy,
 }
 
@@ -112,6 +111,7 @@ impl CatalogService {
         unit_repo: Arc<dyn UnitRepo>,
         unit_converter: Arc<UnitConverter>,
         external_catalog: Arc<dyn ExternalProductCatalog>,
+        product_history: Arc<dyn ProductLogHistory>,
     ) -> Self {
         Self {
             product_repo,
@@ -119,8 +119,35 @@ impl CatalogService {
             unit_repo,
             unit_converter,
             external_catalog,
+            product_history,
             policy: CatalogPolicy,
         }
+    }
+
+    /// History candidates: products the user logged (recency from the journal
+    /// port), filtered by the spec's category filters and non-deleted.
+    async fn history_candidates(
+        &self,
+        spec: &ProductSearchSpec,
+        actor_id: Uuid,
+    ) -> Result<Vec<HistorySearchCandidate>, CatalogError> {
+        let recency = self.product_history.list_product_recency(actor_id).await?;
+        if recency.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<ProductId> = recency.iter().map(|(id, _)| *id).collect();
+        let recency_by_id: HashMap<ProductId, SearchRecency> = recency.into_iter().collect();
+        let rows = self
+            .product_repo
+            .list_search_candidates_by_ids(spec, &ids)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(fields, categories)| {
+                let recency = recency_by_id.get(&fields.id()).copied()?;
+                Some(HistorySearchCandidate::new(fields, categories, recency))
+            })
+            .collect())
     }
 
     pub async fn search(
@@ -138,10 +165,7 @@ impl CatalogService {
                 rank_catalog_candidates(&spec.text, candidates, PRODUCT_SEARCH_LIMIT)
             }
             None => {
-                let candidates = self
-                    .product_repo
-                    .search_history_candidates(&spec, actor_id)
-                    .await?;
+                let candidates = self.history_candidates(&spec, actor_id).await?;
                 rank_history_candidates(&spec.text, candidates, PRODUCT_SEARCH_LIMIT)
             }
         };
@@ -434,10 +458,7 @@ impl CatalogSearchPort for CatalogService {
         actor_id: Uuid,
         spec: &ProductSearchSpec,
     ) -> Result<Vec<(ProductId, SearchRank, SearchRecency)>, CatalogError> {
-        let candidates = self
-            .product_repo
-            .search_history_candidates(spec, actor_id)
-            .await?;
+        let candidates = self.history_candidates(spec, actor_id).await?;
         Ok(rank_history_scored(&spec.text, candidates))
     }
 
@@ -489,7 +510,8 @@ mod tests {
         upserted: Mutex<Vec<Product>>,
         products: Vec<Product>,
         catalog_candidates: Vec<ProductSearchFields>,
-        history_candidates: Vec<HistorySearchCandidate>,
+        search_candidates: Vec<(ProductSearchFields, Vec<Category>)>,
+        search_candidate_calls: AtomicUsize,
     }
 
     #[async_trait]
@@ -502,12 +524,13 @@ mod tests {
             Ok(self.catalog_candidates.clone())
         }
 
-        async fn search_history_candidates(
+        async fn list_search_candidates_by_ids(
             &self,
             _spec: &ProductSearchSpec,
-            _user_id: Uuid,
-        ) -> Result<Vec<HistorySearchCandidate>, CatalogError> {
-            Ok(self.history_candidates.clone())
+            _ids: &[ProductId],
+        ) -> Result<Vec<(ProductSearchFields, Vec<Category>)>, CatalogError> {
+            self.search_candidate_calls.fetch_add(1, Ordering::Relaxed);
+            Ok(self.search_candidates.clone())
         }
 
         async fn category_counts(&self) -> Result<Vec<CategoryCount>, CatalogError> {
@@ -633,6 +656,23 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct MockProductLogHistory {
+        recency: Vec<(ProductId, SearchRecency)>,
+        calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl ProductLogHistory for MockProductLogHistory {
+        async fn list_product_recency(
+            &self,
+            _user_id: Uuid,
+        ) -> Result<Vec<(ProductId, SearchRecency)>, CatalogError> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            Ok(self.recency.clone())
+        }
+    }
+
     fn local_product(barcode: &str) -> Product {
         Product::new_external(
             ExternalSource::Off,
@@ -659,12 +699,25 @@ mod tests {
         product_repo: Arc<MockProductRepo>,
         external: Arc<MockExternalCatalog>,
     ) -> CatalogService {
+        service_with_history(
+            product_repo,
+            external,
+            Arc::new(MockProductLogHistory::default()),
+        )
+    }
+
+    fn service_with_history(
+        product_repo: Arc<MockProductRepo>,
+        external: Arc<MockExternalCatalog>,
+        product_history: Arc<MockProductLogHistory>,
+    ) -> CatalogService {
         CatalogService::new(
             product_repo,
             Arc::new(MockNutrientRepo),
             Arc::new(MockUnitRepo),
             Arc::new(UnitConverter::from_entries([])),
             external,
+            product_history,
         )
     }
 
@@ -676,7 +729,8 @@ mod tests {
             upserted: Mutex::new(vec![]),
             products: vec![],
             catalog_candidates: vec![],
-            history_candidates: vec![],
+            search_candidates: vec![],
+            search_candidate_calls: AtomicUsize::new(0),
         });
         let external = Arc::new(MockExternalCatalog {
             product: Some(external_input("3017620422003")),
@@ -703,7 +757,8 @@ mod tests {
             upserted: Mutex::new(vec![]),
             products: vec![],
             catalog_candidates: vec![],
-            history_candidates: vec![],
+            search_candidates: vec![],
+            search_candidate_calls: AtomicUsize::new(0),
         });
         let external = Arc::new(MockExternalCatalog {
             product: Some(external_input("3017620422003")),
@@ -737,7 +792,8 @@ mod tests {
             upserted: Mutex::new(vec![]),
             products: vec![],
             catalog_candidates: vec![],
-            history_candidates: vec![],
+            search_candidates: vec![],
+            search_candidate_calls: AtomicUsize::new(0),
         });
         let external = Arc::new(MockExternalCatalog {
             product: None,
@@ -762,7 +818,8 @@ mod tests {
             upserted: Mutex::new(vec![]),
             products: vec![],
             catalog_candidates: vec![],
-            history_candidates: vec![],
+            search_candidates: vec![],
+            search_candidate_calls: AtomicUsize::new(0),
         });
         let external = Arc::new(MockExternalCatalog {
             product: None,
@@ -798,7 +855,8 @@ mod tests {
                     None,
                 ),
             ],
-            history_candidates: vec![],
+            search_candidates: vec![],
+            search_candidate_calls: AtomicUsize::new(0),
         });
         let zucchini = repo.catalog_candidates[0].id();
         let apple = repo.catalog_candidates[1].id();
@@ -826,7 +884,8 @@ mod tests {
             upserted: Mutex::new(vec![]),
             products: vec![first.clone(), second.clone()],
             catalog_candidates: vec![],
-            history_candidates: vec![],
+            search_candidates: vec![],
+            search_candidate_calls: AtomicUsize::new(0),
         });
         let external = Arc::new(MockExternalCatalog {
             product: None,
@@ -858,7 +917,8 @@ mod tests {
             upserted: Mutex::new(vec![]),
             products: vec![first.clone(), second.clone()],
             catalog_candidates: vec![],
-            history_candidates: vec![],
+            search_candidates: vec![],
+            search_candidate_calls: AtomicUsize::new(0),
         });
         let external = Arc::new(MockExternalCatalog {
             product: None,
@@ -872,5 +932,82 @@ mod tests {
 
         let ids: Vec<ProductId> = summaries.iter().map(|product| product.id).collect();
         assert_eq!(ids, vec![second.id, first.id]);
+    }
+
+    #[tokio::test]
+    async fn history_search_with_empty_recency_does_not_query_product_repo() {
+        let repo = Arc::new(MockProductRepo {
+            found: None,
+            created: Mutex::new(vec![]),
+            upserted: Mutex::new(vec![]),
+            products: vec![],
+            catalog_candidates: vec![],
+            search_candidates: vec![],
+            search_candidate_calls: AtomicUsize::new(0),
+        });
+        let external = Arc::new(MockExternalCatalog {
+            product: None,
+            calls: AtomicUsize::new(0),
+        });
+        let history = Arc::new(MockProductLogHistory::default());
+
+        let ranked = service_with_history(repo.clone(), external, history.clone())
+            .rank_history(Uuid::new_v4(), &ProductSearchSpec::parse("anything"))
+            .await
+            .unwrap();
+
+        assert!(ranked.is_empty());
+        assert_eq!(
+            repo.search_candidate_calls.load(Ordering::Relaxed),
+            0,
+            "empty recency must short-circuit before the product repo"
+        );
+        assert_eq!(history.calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn history_search_attaches_recency_and_drops_unjoined_products() {
+        let a = ProductId::new();
+        let b = ProductId::new();
+        let c = ProductId::new();
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+        let a_recency = SearchRecency::new(date, date.and_hms_opt(8, 0, 0).unwrap().and_utc());
+        let b_recency = SearchRecency::new(date, date.and_hms_opt(9, 0, 0).unwrap().and_utc());
+
+        let repo = Arc::new(MockProductRepo {
+            found: None,
+            created: Mutex::new(vec![]),
+            upserted: Mutex::new(vec![]),
+            products: vec![],
+            catalog_candidates: vec![],
+            search_candidates: vec![
+                (
+                    ProductSearchFields::new(a, ProductName::new("Apple").unwrap(), None, None),
+                    vec![Category("fruit".into())],
+                ),
+                (
+                    ProductSearchFields::new(c, ProductName::new("Cherry").unwrap(), None, None),
+                    vec![],
+                ),
+            ],
+            search_candidate_calls: AtomicUsize::new(0),
+        });
+        let external = Arc::new(MockExternalCatalog {
+            product: None,
+            calls: AtomicUsize::new(0),
+        });
+        let history = Arc::new(MockProductLogHistory {
+            recency: vec![(a, a_recency), (b, b_recency)],
+            calls: AtomicUsize::new(0),
+        });
+
+        let ranked = service_with_history(repo, external, history)
+            .rank_history(Uuid::new_v4(), &ProductSearchSpec::parse(""))
+            .await
+            .unwrap();
+
+        assert_eq!(ranked.len(), 1, "only products present in recency survive");
+        assert_eq!(ranked[0].0, a);
+        assert_eq!(ranked[0].2, a_recency);
     }
 }

@@ -339,6 +339,24 @@ fn food_log_list_meal_recency_by_user_statement(user_id: Uuid) -> SelectStatemen
         .to_owned()
 }
 
+fn food_log_list_product_recency_by_user_statement(user_id: Uuid) -> SelectStatement {
+    Query::select()
+        .column((FoodLogs::Table, FoodLogs::ItemProductId))
+        .expr_as(
+            Func::max(Expr::col((FoodLogs::Table, FoodLogs::LogDate))),
+            Alias::new("last_log_date"),
+        )
+        .expr_as(
+            Func::max(Expr::col((FoodLogs::Table, FoodLogs::CreatedAt))),
+            Alias::new("last_logged_at"),
+        )
+        .from(FoodLogs::Table)
+        .and_where(Expr::col((FoodLogs::Table, FoodLogs::UserId)).eq(user_id))
+        .and_where(Expr::col((FoodLogs::Table, FoodLogs::ItemProductId)).is_not_null())
+        .group_by_col((FoodLogs::Table, FoodLogs::ItemProductId))
+        .to_owned()
+}
+
 fn food_log_list_latest_by_user_and_items_statement(
     user_id: Uuid,
     items: &[FoodLogItemRef],
@@ -680,6 +698,29 @@ impl FoodLogRepo for SqliteFoodLogRepo {
             .collect())
     }
 
+    async fn list_product_recency_by_user(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<ProductLogRecency>, JournalError> {
+        let statement = food_log_list_product_recency_by_user_statement(user_id);
+        let (sql, values) = statement.build_sqlx(QB);
+        let rows = sqlx::query_as_with::<_, ProductLogRecencyRow, _>(
+            sqlx::AssertSqlSafe(sql.as_str()),
+            values,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|row| ProductLogRecency {
+                product_id: ProductId(row.item_product_id),
+                last_log_date: row.last_log_date,
+                last_logged_at: row.last_logged_at.into(),
+            })
+            .collect())
+    }
+
     async fn list_latest_by_user_and_items(
         &self,
         user_id: Uuid,
@@ -776,6 +817,13 @@ struct NutrientSnapshotRow {
 #[derive(sqlx::FromRow)]
 struct MealLogRecencyRow {
     item_meal_id: Uuid,
+    last_log_date: NaiveDate,
+    last_logged_at: DbTimestamp,
+}
+
+#[derive(sqlx::FromRow)]
+struct ProductLogRecencyRow {
+    item_product_id: Uuid,
     last_log_date: NaiveDate,
     last_logged_at: DbTimestamp,
 }
@@ -1654,6 +1702,36 @@ mod tests {
         )
     }
 
+    fn product_item_log_with_times(
+        id: Uuid,
+        user_id: Uuid,
+        log_date: NaiveDate,
+        created_at: DateTime<Utc>,
+        updated_at: DateTime<Utc>,
+        product_id: Uuid,
+    ) -> FoodLog {
+        FoodLog::restore(
+            FoodLogId(id),
+            user_id,
+            log_date,
+            Some(MealSlot::Breakfast),
+            Some("UTC".to_owned()),
+            FoodLogItemSnapshot::Product {
+                id: ProductId(product_id),
+                name: "Logged Product".to_owned(),
+                brand: None,
+            },
+            Amount::from(100),
+            UnitCode("g".to_owned()),
+            Vec::new(),
+            None,
+            None,
+            None,
+            created_at,
+            updated_at,
+        )
+    }
+
     #[sqlx::test(migrations = "migrations/sqlite")]
     async fn list_meal_recency_by_user_is_empty_without_logs(pool: DbPool) {
         let user_id = seed_identity_and_profile(&pool, "food-log-recency-empty").await;
@@ -1826,6 +1904,202 @@ mod tests {
             vec![MealId(kept_meal_id)],
             "logs of a hard-deleted meal must not surface recency"
         );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_product_recency_by_user_is_empty_without_logs(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-product-recency-empty").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+
+        assert!(
+            repository
+                .list_product_recency_by_user(user_id)
+                .await
+                .unwrap()
+                .is_empty(),
+            "a user with no product logs has no product recency"
+        );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_product_recency_by_user_returns_max_log_date(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-product-recency-dates").await;
+        let product_id = seed_product_row(&pool, user_id, "Recency Product").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let earlier_date = date(2026, 12, 1);
+        let later_date = date(2026, 12, 10);
+        let earlier_created = timestamp(earlier_date, 8);
+        let later_created = timestamp(later_date, 8);
+        repository
+            .create_many(&[
+                product_item_log_with_times(
+                    Uuid::new_v4(),
+                    user_id,
+                    earlier_date,
+                    earlier_created,
+                    earlier_created,
+                    product_id,
+                ),
+                product_item_log_with_times(
+                    Uuid::new_v4(),
+                    user_id,
+                    later_date,
+                    later_created,
+                    later_created,
+                    product_id,
+                ),
+            ])
+            .await
+            .unwrap();
+
+        let recency = repository
+            .list_product_recency_by_user(user_id)
+            .await
+            .unwrap();
+        assert_eq!(recency.len(), 1);
+        assert_eq!(recency[0].product_id, ProductId(product_id));
+        assert_eq!(recency[0].last_log_date, later_date);
+        assert_eq!(recency[0].last_logged_at, later_created);
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_product_recency_by_user_computes_backdated_maxima_independently(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-product-recency-backdated").await;
+        let product_id = seed_product_row(&pool, user_id, "Backdated Product").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let earlier_created = timestamp(date(2026, 12, 1), 8);
+        let later_created = timestamp(date(2026, 12, 10), 8);
+        // Both updated_at values are earlier than the newest created_at, so a
+        // MAX(updated_at) regression cannot pass this test.
+        let updated_at = timestamp(date(2026, 12, 1), 9);
+
+        // Log A carries the newer log_date but the older creation time; log B is
+        // backdated to an earlier day yet created later.
+        repository
+            .create_many(&[
+                product_item_log_with_times(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 10),
+                    earlier_created,
+                    updated_at,
+                    product_id,
+                ),
+                product_item_log_with_times(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 1),
+                    later_created,
+                    updated_at,
+                    product_id,
+                ),
+            ])
+            .await
+            .unwrap();
+
+        let recency = repository
+            .list_product_recency_by_user(user_id)
+            .await
+            .unwrap();
+        assert_eq!(recency.len(), 1);
+        assert_eq!(
+            recency[0].last_log_date,
+            date(2026, 12, 10),
+            "MAX(log_date) must come from log A"
+        );
+        assert_eq!(
+            recency[0].last_logged_at, later_created,
+            "MAX(created_at) must come from log B, not from updated_at"
+        );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_product_recency_by_user_excludes_other_users_meals_and_ad_hoc(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-product-recency-owner").await;
+        let other_user_id =
+            seed_identity_and_profile(&pool, "food-log-product-recency-other").await;
+        let product_id = seed_product_row(&pool, user_id, "Own Product").await;
+        let other_product_id = seed_product_row(&pool, other_user_id, "Other Product").await;
+        let meal_id = seed_meal_row(&pool, user_id, "Own Meal").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let log_date = date(2026, 12, 2);
+        let created_at = timestamp(log_date, 8);
+
+        repository
+            .create_many(&[
+                product_item_log(Uuid::new_v4(), user_id, log_date, created_at, product_id),
+                product_item_log(
+                    Uuid::new_v4(),
+                    other_user_id,
+                    date(2026, 12, 9),
+                    created_at,
+                    other_product_id,
+                ),
+                meal_item_log(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 9),
+                    created_at,
+                    meal_id,
+                ),
+                ad_hoc_log(
+                    Uuid::new_v4(),
+                    user_id,
+                    date(2026, 12, 9),
+                    Some(MealSlot::Breakfast),
+                ),
+            ])
+            .await
+            .unwrap();
+
+        let recency = repository
+            .list_product_recency_by_user(user_id)
+            .await
+            .unwrap();
+        assert_eq!(
+            recency.len(),
+            1,
+            "only this user's product logs count as recency"
+        );
+        assert_eq!(recency[0].product_id, ProductId(product_id));
+        assert_eq!(recency[0].last_log_date, log_date);
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn list_product_recency_by_user_keeps_deleted_products(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-product-recency-deleted").await;
+        let product_id = seed_product_row(&pool, user_id, "Deleted Product").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let log_date = date(2026, 12, 2);
+        let created_at = timestamp(log_date, 8);
+        repository
+            .create(&product_item_log(
+                Uuid::new_v4(),
+                user_id,
+                log_date,
+                created_at,
+                product_id,
+            ))
+            .await
+            .unwrap();
+
+        sqlx::query("UPDATE products SET deleted_at = $1 WHERE id = $2")
+            .bind(DbTimestamp::from_datetime(created_at))
+            .bind(product_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let recency = repository
+            .list_product_recency_by_user(user_id)
+            .await
+            .unwrap();
+        assert_eq!(
+            recency.len(),
+            1,
+            "the journal query does not join products; the catalog layer drops deleted ones"
+        );
+        assert_eq!(recency[0].product_id, ProductId(product_id));
     }
 
     #[sqlx::test(migrations = "migrations/sqlite")]

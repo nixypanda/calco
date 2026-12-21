@@ -7,7 +7,7 @@ use crate::catalog::domain::search_ranking::ProductSearchFields;
 use crate::catalog::domain::*;
 use crate::db::DbTimestamp;
 
-use super::SqliteProductRepo;
+use super::{PRODUCT_LOAD_BATCH_SIZE, SqliteProductRepo};
 
 fn timestamp(day: u32, hour: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 6, day, hour, 0, 0).unwrap()
@@ -274,7 +274,7 @@ async fn serving_loads_return_position_order_without_normalizing(pool: DbPool) {
 }
 
 #[sqlx::test(migrations = "migrations/sqlite")]
-async fn history_candidates_use_latest_same_day_creation_time(pool: DbPool) {
+async fn list_search_candidates_by_ids_returns_sorted_categories(pool: DbPool) {
     let user_id = seed_identity_and_profile(&pool, "catalog-history-recency").await;
     let created_at = timestamp(1, 8);
     let product = product_fixture(
@@ -292,54 +292,189 @@ async fn history_candidates_use_latest_same_day_creation_time(pool: DbPool) {
     );
     seed_product(&pool, &product).await;
 
-    let log_date = timestamp(10, 0).date_naive();
-    let older = timestamp(10, 8);
-    let newer = timestamp(10, 20);
-    // Both updated_at values are earlier than the newest created_at, so a
-    // MAX(updated_at) regression cannot pass this test.
-    let updated_at = timestamp(10, 9);
-    for (log_id, created_at) in [(Uuid::new_v4(), older), (Uuid::new_v4(), newer)] {
-        sqlx::query(
-            r#"
-            INSERT INTO food_logs (
-                id, user_id, log_date, meal_slot, device_timezone, item_product_id,
-                item_name, quantity, unit, created_at, updated_at
-            )
-            VALUES ($1, $2, $3, 'breakfast', 'UTC', $4, $5, 100, 'g', $6, $7)
-            "#,
-        )
-        .bind(log_id)
-        .bind(user_id)
-        .bind(log_date)
-        .bind(product.id.0)
-        .bind(product.name.as_str())
-        .bind(DbTimestamp::from_datetime(created_at))
-        .bind(DbTimestamp::from_datetime(updated_at))
-        .execute(&pool)
-        .await
-        .expect("insert food log");
-    }
-
+    // The recency half of this test's old assertions (MAX(log_date) and
+    // MAX(created_at) computed independently of updated_at) now lives in the
+    // journal `list_product_recency_by_user` tests; catalog only attaches
+    // categories to already-fetched ids.
     let candidates = SqliteProductRepo::new(pool)
-        .search_history_candidates(
+        .list_search_candidates_by_ids(
             &ProductSearchSpec::parse("category:history-recency"),
-            user_id,
+            &[product.id],
         )
         .await
-        .expect("search history candidates");
+        .expect("list search candidates by ids");
 
-    assert_eq!(candidates.len(), 1, "one product should have history");
+    assert_eq!(candidates.len(), 1, "one product should match");
+    assert_eq!(candidates[0].0.id(), product.id);
     assert_eq!(
-        candidates[0].categories(),
-        &[
+        candidates[0].1,
+        vec![
             Category("aaa-history".into()),
             Category("history-recency".into())
         ],
-        "history candidate categories must attach sorted in Rust byte order"
+        "categories must attach sorted in Rust byte order"
     );
-    let recency = candidates[0].recency();
-    assert_eq!(recency.last_log_date(), log_date);
-    assert_eq!(recency.last_logged_at(), newer);
+}
+
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn list_search_candidates_by_ids_applies_category_filters_and_skips_deleted_and_unknown(
+    pool: DbPool,
+) {
+    let user_id = seed_identity_and_profile(&pool, "catalog-by-ids").await;
+    let created_at = timestamp(4, 8);
+    let repository = SqliteProductRepo::new(pool.clone());
+
+    let fixture = |name: &str, categories: &[&str]| {
+        product_fixture(
+            Uuid::new_v4(),
+            custom_origin(user_id),
+            name,
+            None,
+            categories,
+            None,
+            None,
+            vec![],
+            vec![],
+            created_at,
+            created_at,
+        )
+    };
+    let alpha_beta = fixture("Alpha Beta", &["alpha", "beta"]);
+    let beta_only = fixture("Beta Only", &["beta"]);
+    let gamma = fixture("Gamma", &["gamma"]);
+    let deleted = fixture("Deleted Alpha", &["alpha"]);
+    for product in [&alpha_beta, &beta_only, &gamma, &deleted] {
+        seed_product(&pool, product).await;
+    }
+    sqlx::query("UPDATE products SET deleted_at = $1 WHERE id = $2")
+        .bind(DbTimestamp::from_datetime(created_at))
+        .bind(deleted.id.0)
+        .execute(&pool)
+        .await
+        .expect("soft-delete product");
+
+    let spec = |include: &[&str], exclude: &[&str]| ProductSearchSpec {
+        text: String::new(),
+        include_categories: include
+            .iter()
+            .map(|value| Category((*value).to_owned()))
+            .collect(),
+        exclude_categories: exclude
+            .iter()
+            .map(|value| Category((*value).to_owned()))
+            .collect(),
+    };
+    let ids_for = |rows: &[(ProductSearchFields, Vec<Category>)]| {
+        rows.iter()
+            .map(|(fields, _)| fields.id())
+            .collect::<std::collections::HashSet<_>>()
+    };
+    let ids = [
+        alpha_beta.id,
+        beta_only.id,
+        gamma.id,
+        deleted.id,
+        ProductId(Uuid::new_v4()),
+    ];
+
+    let all = repository
+        .list_search_candidates_by_ids(&spec(&[], &[]), &ids)
+        .await
+        .unwrap();
+    assert_eq!(
+        ids_for(&all),
+        std::collections::HashSet::from([alpha_beta.id, beta_only.id, gamma.id]),
+        "deleted and unknown ids must be dropped"
+    );
+
+    let included = repository
+        .list_search_candidates_by_ids(&spec(&["alpha"], &[]), &ids)
+        .await
+        .unwrap();
+    assert_eq!(
+        ids_for(&included),
+        std::collections::HashSet::from([alpha_beta.id]),
+        "the deleted alpha product must stay excluded"
+    );
+
+    let excluded = repository
+        .list_search_candidates_by_ids(&spec(&[], &["beta"]), &ids)
+        .await
+        .unwrap();
+    assert_eq!(
+        ids_for(&excluded),
+        std::collections::HashSet::from([gamma.id])
+    );
+
+    let alpha_row = all
+        .iter()
+        .find(|(fields, _)| fields.id() == alpha_beta.id)
+        .expect("alpha row present");
+    assert_eq!(
+        alpha_row.1,
+        vec![Category("alpha".into()), Category("beta".into())],
+        "categories must attach sorted in Rust byte order"
+    );
+}
+
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn list_search_candidates_by_ids_returns_empty_for_empty_ids(pool: DbPool) {
+    let repository = SqliteProductRepo::new(pool.clone());
+    pool.close().await;
+
+    let rows = repository
+        .list_search_candidates_by_ids(&ProductSearchSpec::parse(""), &[])
+        .await
+        .expect("empty ids must return an empty result");
+    assert!(rows.is_empty());
+}
+
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn list_search_candidates_by_ids_queries_every_chunk(pool: DbPool) {
+    let user_id = seed_identity_and_profile(&pool, "catalog-by-ids-chunks").await;
+    let created_at = timestamp(5, 8);
+    let fixture = |name: &str| {
+        product_fixture(
+            Uuid::new_v4(),
+            custom_origin(user_id),
+            name,
+            None,
+            &["chunk-cat"],
+            None,
+            None,
+            vec![],
+            vec![],
+            created_at,
+            created_at,
+        )
+    };
+    let p1 = fixture("Chunk One");
+    let p2 = fixture("Chunk Two");
+    for product in [&p1, &p2] {
+        seed_product(&pool, product).await;
+    }
+
+    // p1 lands in the first chunk, p2 in the second, and p1 repeats across
+    // chunks: this only returns both rows once when every chunk is queried
+    // into one shared result and ids are deduped first.
+    let mut ids = vec![p1.id];
+    ids.extend((0..PRODUCT_LOAD_BATCH_SIZE).map(|_| ProductId(Uuid::new_v4())));
+    ids.push(p2.id);
+    ids.push(p1.id);
+
+    let rows = SqliteProductRepo::new(pool)
+        .list_search_candidates_by_ids(&ProductSearchSpec::parse(""), &ids)
+        .await
+        .unwrap();
+
+    let returned: std::collections::HashSet<ProductId> =
+        rows.iter().map(|(fields, _)| fields.id()).collect();
+    assert_eq!(
+        returned,
+        std::collections::HashSet::from([p1.id, p2.id]),
+        "both products must be found across chunks"
+    );
+    assert_eq!(rows.len(), 2, "each product must be returned exactly once");
 }
 
 /// Reads, search filters, history candidates and category counts follow
@@ -517,48 +652,24 @@ async fn reads_search_and_counts_source_from_child_categories(pool: DbPool) {
         "exclude other-cat must drop exactly the other-cat product"
     );
 
-    // History candidates follow the child set too.
-    let log_date = timestamp(11, 0).date_naive();
-    for (product_id, name, hour, minute) in [
-        (custom.id.0, custom.name.as_str(), 11, 9),
-        (other.id.0, other.name.as_str(), 11, 10),
-    ] {
-        sqlx::query(
-            "INSERT INTO food_logs (id, user_id, log_date, meal_slot, device_timezone, item_product_id, item_name, quantity, unit, created_at, updated_at) \
-             VALUES ($1, $2, $3, 'breakfast', 'UTC', $4, $5, 100, 'g', $6, $6)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(user_id)
-        .bind(log_date)
-        .bind(product_id)
-        .bind(name)
-        .bind(DbTimestamp::from_datetime(timestamp(hour, minute)))
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-
+    // History candidate rows follow the child set too (the caller supplies the
+    // ids; recency itself comes from the journal port).
+    let history_ids = [custom.id, other.id];
     let history_child = repository
-        .search_history_candidates(&spec(&["child-cat"], &[]), user_id)
+        .list_search_candidates_by_ids(&spec(&["child-cat"], &[]), &history_ids)
         .await
         .unwrap();
     assert_eq!(history_child.len(), 1);
-    assert_eq!(history_child[0].fields().id(), custom.id);
-    assert_eq!(
-        history_child[0].categories(),
-        &[Category("child-cat".into())]
-    );
+    assert_eq!(history_child[0].0.id(), custom.id);
+    assert_eq!(history_child[0].1, vec![Category("child-cat".into())]);
 
     let history_other = repository
-        .search_history_candidates(&spec(&["other-cat"], &[]), user_id)
+        .list_search_candidates_by_ids(&spec(&["other-cat"], &[]), &history_ids)
         .await
         .unwrap();
     assert_eq!(history_other.len(), 1);
-    assert_eq!(history_other[0].fields().id(), other.id);
-    assert_eq!(
-        history_other[0].categories(),
-        &[Category("other-cat".into())]
-    );
+    assert_eq!(history_other[0].0.id(), other.id);
+    assert_eq!(history_other[0].1, vec![Category("other-cat".into())]);
 
     // Category counts follow the child set (and still skip blank names).
     let counts = repository.category_counts().await.unwrap();

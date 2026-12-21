@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use sea_query::{
-    Alias, CommonTableExpression, DeleteStatement, Expr, ExprTrait, Func, Iden, InsertStatement,
-    JoinType, OnConflict, Order, Query, SelectStatement, UpdateStatement,
+    Alias, DeleteStatement, Expr, ExprTrait, Func, Iden, InsertStatement, JoinType, OnConflict,
+    Order, Query, SelectStatement, UpdateStatement,
 };
 use uuid::Uuid;
 
@@ -29,23 +29,6 @@ enum Products {
     DeletedAt,
     CreatedAt,
     UpdatedAt,
-}
-
-#[derive(Iden)]
-enum FoodLogs {
-    Table,
-    UserId,
-    LogDate,
-    ItemProductId,
-    CreatedAt,
-}
-
-#[derive(Iden)]
-enum LatestLogs {
-    Table,
-    ProductId,
-    LastLogDate,
-    LastLoggedAt,
 }
 
 #[derive(Iden)]
@@ -102,48 +85,20 @@ pub(super) fn product_search_catalog_candidates_statement(
     statement.to_owned()
 }
 
-pub(super) fn product_search_history_candidates_statement(
-    user_id: Uuid,
+pub(super) fn product_search_candidates_by_ids_statement(
+    ids: &[Uuid],
     include: &[String],
     exclude: &[String],
 ) -> SelectStatement {
-    let latest_logs = Query::select()
-        .expr_as(Expr::col(FoodLogs::ItemProductId), Alias::new("product_id"))
-        .expr_as(
-            Func::max(Expr::col(FoodLogs::LogDate)),
-            Alias::new("last_log_date"),
-        )
-        .expr_as(
-            Func::max(Expr::col(FoodLogs::CreatedAt)),
-            Alias::new("last_logged_at"),
-        )
-        .from(FoodLogs::Table)
-        .and_where(Expr::col(FoodLogs::UserId).eq(user_id))
-        .and_where(Expr::col(FoodLogs::ItemProductId).is_not_null())
-        .group_by_col(FoodLogs::ItemProductId)
-        .to_owned();
-    let latest_logs = CommonTableExpression::new()
-        .table_name(LatestLogs::Table)
-        .query(latest_logs)
-        .to_owned();
-
     let mut statement = Query::select();
     statement
         .column((Products::Table, Products::Id))
         .column((Products::Table, Products::Name))
         .column((Products::Table, Products::Brand))
         .column((Products::Table, Products::Barcode))
-        .column((LatestLogs::Table, LatestLogs::LastLogDate))
-        .column((LatestLogs::Table, LatestLogs::LastLoggedAt))
         .from(Products::Table)
-        .join(
-            JoinType::InnerJoin,
-            LatestLogs::Table,
-            Expr::col((LatestLogs::Table, LatestLogs::ProductId))
-                .equals((Products::Table, Products::Id)),
-        )
-        .and_where(Expr::col(Products::DeletedAt).is_null())
-        .with_cte(latest_logs);
+        .and_where(Expr::col(Products::Id).is_in(ids.iter().copied()))
+        .and_where(Expr::col(Products::DeletedAt).is_null());
 
     apply_category_filters(&mut statement, include, exclude);
     statement.to_owned()

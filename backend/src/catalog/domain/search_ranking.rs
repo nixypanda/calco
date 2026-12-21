@@ -1713,6 +1713,57 @@ mod tests {
         })
     }
 
+    type GeneratedHistory = (String, Option<String>, (i32, u32, u32), u32, Vec<String>);
+
+    fn history_candidate_generator() -> impl Strategy<Value = GeneratedHistory> {
+        (
+            bounded_string(),
+            proptest::option::of(bounded_string()),
+            (0i32..3, 1u32..4, 1u32..4),
+            0u32..4,
+            proptest::collection::vec(bounded_string(), 0..3),
+        )
+    }
+
+    fn history_case()
+    -> impl Strategy<Value = (Vec<HistorySearchCandidate>, String, usize, Vec<u64>)> {
+        (
+            proptest::collection::vec(history_candidate_generator(), 1..10),
+            bounded_string(),
+            any::<usize>(),
+        )
+            .prop_flat_map(|(generated, query, limit_seed)| {
+                let candidates: Vec<HistorySearchCandidate> = generated
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (name, brand, date, hour, categories))| {
+                        HistorySearchCandidate::new(
+                            fields(
+                                index as u128 + 1,
+                                &format!("Item {index} {name}"),
+                                brand.as_deref(),
+                                None,
+                            ),
+                            categories
+                                .iter()
+                                .map(|category| Category(category.clone()))
+                                .collect(),
+                            recency(date, hour),
+                        )
+                    })
+                    .collect();
+                let order_keys = (0..candidates.len())
+                    .map(|index| (index as u64 * 7919) % 13)
+                    .collect();
+                (
+                    Just(candidates),
+                    Just(query),
+                    Just(limit_seed),
+                    Just(order_keys),
+                )
+            })
+    }
+
     fn fields_for(
         index: usize,
         (suffix, brand, barcode): &GeneratedProduct,
@@ -2110,6 +2161,29 @@ mod tests {
                 prop_assert_ne!(identifier.kind, MatchKind::Fuzzy);
                 prop_assert_eq!(identifier.similarity.value(), 0.0);
             }
+        }
+
+        // Property: History ranking ignores candidate order and respects limits by taking a
+        // prefix of the full ranking.
+        // Why: The journal recency port returns rows in unspecified order; the catalog ranking
+        // must not depend on that order, and a limit must only truncate.
+        #[test]
+        fn history_ranking_is_permutation_invariant_and_limit_prefix(
+            (candidates, query, limit_seed, order_keys) in history_case(),
+        ) {
+            let limit = limit_seed % (candidates.len() + 4);
+            let unlimited = rank_history_candidates(&query, candidates.clone(), usize::MAX);
+            let limited = rank_history_candidates(&query, candidates.clone(), limit);
+
+            prop_assert_eq!(limited.len(), unlimited.len().min(limit));
+            prop_assert_eq!(&limited[..], &unlimited[..limited.len()]);
+
+            let permuted = permute(&candidates, &order_keys);
+            prop_assert_eq!(
+                rank_history_candidates(&query, permuted, usize::MAX),
+                unlimited,
+                "history ranking must not depend on candidate order"
+            );
         }
     }
 }

@@ -14,9 +14,7 @@ use std::str::FromStr;
 use uuid::Uuid;
 
 use crate::catalog::domain::calculation::{CalculatedNutrition, NutritionCalculator, Quantity};
-use crate::catalog::domain::search_ranking::{
-    CategoryCount, HistorySearchCandidate, ProductSearchFields,
-};
+use crate::catalog::domain::search_ranking::{CategoryCount, ProductSearchFields, SearchRecency};
 use crate::catalog::domain::units::UnitConverter;
 
 #[derive(Debug, Clone, Default)]
@@ -1006,6 +1004,15 @@ pub trait ExternalProductCatalog: Send + Sync {
     ) -> Result<Option<ExternalProductBuilder>, CatalogError>;
 }
 
+/// Per-product logging recency for a user, supplied by the journal context.
+#[async_trait]
+pub trait ProductLogHistory: Send + Sync {
+    async fn list_product_recency(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<(ProductId, SearchRecency)>, CatalogError>;
+}
+
 #[async_trait]
 pub trait ProductRepo: Send + Sync {
     async fn search_catalog_candidates(
@@ -1013,11 +1020,13 @@ pub trait ProductRepo: Send + Sync {
         spec: &ProductSearchSpec,
         scope: CatalogSearchScope,
     ) -> Result<Vec<ProductSearchFields>, CatalogError>;
-    async fn search_history_candidates(
+    /// Search fields + categories for the given (non-deleted) ids that pass the
+    /// spec's category filters. Order unspecified.
+    async fn list_search_candidates_by_ids(
         &self,
         spec: &ProductSearchSpec,
-        user_id: Uuid,
-    ) -> Result<Vec<HistorySearchCandidate>, CatalogError>;
+        ids: &[ProductId],
+    ) -> Result<Vec<(ProductSearchFields, Vec<Category>)>, CatalogError>;
     async fn category_counts(&self) -> Result<Vec<CategoryCount>, CatalogError>;
     /// Loads search-result product summaries by ID. The caller owns the
     /// ranked ordering; the returned order is unspecified.

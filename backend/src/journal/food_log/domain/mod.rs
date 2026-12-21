@@ -125,6 +125,14 @@ pub struct MealLogRecency {
     pub last_logged_at: DateTime<Utc>,
 }
 
+/// How recently a user logged a product: the latest log day and creation time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProductLogRecency {
+    pub product_id: ProductId,
+    pub last_log_date: NaiveDate,
+    pub last_logged_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FoodLogItemSnapshot {
     Product {
@@ -753,6 +761,14 @@ pub trait FoodLogRepo: Send + Sync {
         &self,
         user_id: Uuid,
     ) -> Result<Vec<MealLogRecency>, JournalError>;
+    /// Most recent log date and creation time per product the user has logged.
+    /// MAX(log_date) and MAX(created_at) are computed independently (a backdated
+    /// log can pair an old date with a new timestamp). Deleted products are kept;
+    /// the catalog layer drops them.
+    async fn list_product_recency_by_user(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<ProductLogRecency>, JournalError>;
     /// The single latest log (greatest (log_date, created_at)) for each of the given
     /// items, for this user. Items never logged are omitted.
     async fn list_latest_by_user_and_items(
