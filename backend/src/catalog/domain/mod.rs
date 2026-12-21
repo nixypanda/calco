@@ -992,6 +992,15 @@ pub struct ProductUpsertResult {
     pub servings_written: i64,
 }
 
+/// Outbound port for an external product catalog (Open Food Facts).
+#[async_trait]
+pub trait ExternalProductCatalog: Send + Sync {
+    async fn find_by_barcode(
+        &self,
+        barcode: &str,
+    ) -> Result<Option<ExternalProductBuilder>, CatalogError>;
+}
+
 #[async_trait]
 pub trait ProductRepo: Send + Sync {
     async fn search_catalog_candidates(

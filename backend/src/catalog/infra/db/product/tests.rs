@@ -677,6 +677,44 @@ async fn create_persists_supplied_timestamps_exactly(pool: DbPool) {
 }
 
 #[sqlx::test(migrations = "migrations/sqlite")]
+async fn create_with_unknown_nutrient_code_is_a_validation_error(pool: DbPool) {
+    let user_id = seed_identity_and_profile(&pool, "catalog-unknown-nutrient").await;
+    let product = product_fixture(
+        Uuid::new_v4(),
+        custom_origin(user_id),
+        "Unknown nutrient product",
+        None,
+        &[],
+        None,
+        None,
+        vec![ProductNutrient {
+            nutrient_code: NutrientCode("NOT_A_CODE".to_owned()),
+            amount_per_100g: AmountPer100g::new(Amount::ONE).unwrap(),
+            unit: UnitCode("g".to_owned()),
+            source: None,
+            confidence: None,
+        }],
+        vec![],
+        timestamp(1, 0),
+        timestamp(1, 0),
+    );
+
+    let repository = SqliteProductRepo::new(pool.clone());
+    let error = repository
+        .create(&product)
+        .await
+        .expect_err("unknown nutrient code must be rejected");
+
+    match error {
+        CatalogError::Validation(message) => assert_eq!(
+            message,
+            "unknown nutrient code in product (expected 1 rows, inserted 0)"
+        ),
+        other => panic!("expected CatalogError::Validation, got {other:?}"),
+    }
+}
+
+#[sqlx::test(migrations = "migrations/sqlite")]
 async fn external_upsert_preserves_created_at_and_advances_updated_at_only_when_changed(
     pool: DbPool,
 ) {

@@ -1,3 +1,5 @@
+use crate::db::batch::NutrientIdError;
+
 #[derive(Debug, thiserror::Error)]
 pub enum CatalogError {
     #[error("not_found: {0}")]
@@ -14,4 +16,13 @@ pub enum CatalogError {
     ExternalInvalidResponse,
     #[error("internal: {0}")]
     Internal(String),
+}
+
+impl From<NutrientIdError> for CatalogError {
+    fn from(err: NutrientIdError) -> Self {
+        match err {
+            NutrientIdError::UnknownCode(message) => CatalogError::Validation(message),
+            NutrientIdError::Database(error) => CatalogError::Database(error),
+        }
+    }
 }

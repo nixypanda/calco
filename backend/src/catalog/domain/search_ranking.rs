@@ -697,6 +697,22 @@ pub fn rank_names<K: Ord>(query: &str, candidates: Vec<(K, String)>) -> Vec<(K, 
     ranked
 }
 
+/// Custom foods for empty-text browse: ordered by (normalized name, id).
+pub fn order_by_normalized_name(candidates: Vec<ProductSearchFields>) -> Vec<ProductId> {
+    let matcher = TextMatcher::default();
+    let mut sorted: Vec<_> = candidates
+        .into_iter()
+        .map(|fields| {
+            let normalized = matcher.normalize(fields.name().as_str());
+            (normalized, fields.id())
+        })
+        .collect();
+    sorted.sort_by(|(a_name, a_id), (b_name, b_id)| {
+        a_name.cmp(b_name).then_with(|| a_id.0.cmp(&b_id.0))
+    });
+    sorted.into_iter().map(|(_, id)| id).collect()
+}
+
 pub fn rank_category_suggestions(
     query: &str,
     counts: Vec<CategoryCount>,
@@ -1342,6 +1358,52 @@ mod tests {
             assert_eq!(rank.tier, ProductTier::NamePrefix);
             assert_eq!(rank.similarity.value(), 0.0);
         }
+    }
+
+    #[test]
+    fn order_by_normalized_name_orders_case_insensitively_without_folding_accents() {
+        let apple = fields(1, "  Apple   Crumble", None, None);
+        let zucchini = fields(2, "Zucchini Bar", None, None);
+        let eclair = fields(3, "Éclair", None, None);
+
+        // normalize() collapses whitespace and lowercases but does not fold
+        // accents, so "éclair" sorts after "zucchini" by lowercase char order.
+        assert_eq!(
+            order_by_normalized_name(vec![zucchini, eclair, apple]),
+            vec![product_id(1), product_id(2), product_id(3)]
+        );
+
+        // Raw byte order puts "Banana" first ('B' < 'a'); lowercase order
+        // puts "apple" first.
+        assert_eq!(
+            order_by_normalized_name(vec![
+                fields(2, "Banana", None, None),
+                fields(1, "apple", None, None),
+            ]),
+            vec![product_id(1), product_id(2)]
+        );
+
+        // Both normalize to "apple crumble", so the id tie-break decides.
+        // Without whitespace collapsing, "Apple  Crumble" (double space)
+        // would sort before "Apple Crumble".
+        assert_eq!(
+            order_by_normalized_name(vec![
+                fields(2, "Apple  Crumble", None, None),
+                fields(1, "Apple Crumble", None, None),
+            ]),
+            vec![product_id(1), product_id(2)]
+        );
+    }
+
+    #[test]
+    fn order_by_normalized_name_breaks_equal_normalized_names_by_id_bytes() {
+        let high = fields(u128::MAX, "Apple", None, None);
+        let low = fields(1, "apple", None, None);
+
+        assert_eq!(
+            order_by_normalized_name(vec![high, low]),
+            vec![product_id(1), product_id(u128::MAX)]
+        );
     }
 
     #[test]

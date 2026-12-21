@@ -1,3 +1,4 @@
+use crate::db::batch::{insert_chunked, resolve_nutrient_ids};
 use crate::db::{DbPool, DbTimestamp, DbTransaction, QB};
 use crate::shared::amount::Amount;
 use async_trait::async_trait;
@@ -11,7 +12,6 @@ use std::ops::Bound;
 use uuid::Uuid;
 
 use crate::catalog::domain::*;
-use crate::catalog::infra::db as nutrient_batch;
 use crate::journal::food_log::domain::*;
 use crate::journal::meal::domain::MealId;
 
@@ -870,11 +870,10 @@ async fn insert_food_log_nutrients(
         .iter()
         .map(|s| s.nutrient_code.0.clone())
         .collect();
-    let nutrient_ids =
-        nutrient_batch::resolve_nutrient_ids(tx, &codes, "food log snapshot").await?;
+    let nutrient_ids = resolve_nutrient_ids(tx, &codes, "food log snapshot").await?;
 
     let n = snapshots.len();
-    let written = nutrient_batch::insert_chunked(tx, n, 100, |start, end| {
+    let written = insert_chunked(tx, n, 100, |start, end| {
         let mut statement = Query::insert();
         statement.into_table(FoodLogNutrients::Table).columns([
             FoodLogNutrients::FoodLogId,
@@ -1351,6 +1350,38 @@ mod tests {
             later,
             "updated_at must be the supplied value"
         );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn create_with_unknown_nutrient_code_is_a_validation_error(pool: DbPool) {
+        let user_id = seed_identity_and_profile(&pool, "food-log-unknown-nutrient").await;
+        let repository = SqliteFoodLogRepo::new(pool.clone());
+        let stamp = sentinel_dt(2026, 0);
+        let log = log_with_details(
+            Uuid::new_v4(),
+            user_id,
+            stamp,
+            stamp,
+            vec![FoodLogNutrientSnapshot {
+                nutrient_code: NutrientCode("NOT_A_CODE".to_owned()),
+                amount: Amount::from(100),
+                unit: UnitCode("g".to_owned()),
+            }],
+            None,
+        );
+
+        let error = repository
+            .create(&log)
+            .await
+            .expect_err("unknown nutrient code must be rejected");
+
+        match error {
+            JournalError::Validation(message) => assert_eq!(
+                message,
+                "unknown nutrient code in food log snapshot (expected 1 rows, inserted 0)"
+            ),
+            other => panic!("expected JournalError::Validation, got {other:?}"),
+        }
     }
 
     #[sqlx::test(migrations = "migrations/sqlite")]

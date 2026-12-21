@@ -1,3 +1,4 @@
+use crate::db::batch::{insert_chunked, resolve_nutrient_ids};
 use crate::db::{DbTimestamp, DbTransaction, QB};
 use std::collections::{BTreeSet, HashMap};
 
@@ -6,7 +7,6 @@ use sea_query_sqlx::SqlxBinder;
 use uuid::Uuid;
 
 use crate::catalog::domain::{CatalogError, Category, Product, ProductNutrient, ProductServing};
-use crate::catalog::infra::db as nutrient_batch;
 use crate::shared::amount::Amount;
 
 use super::statements::{
@@ -253,7 +253,7 @@ pub(super) async fn insert_product_nutrients(
         .iter()
         .map(|n| n.nutrient_code.0.clone())
         .collect();
-    let nutrient_ids = nutrient_batch::resolve_nutrient_ids(tx, &codes, "product").await?;
+    let nutrient_ids = resolve_nutrient_ids(tx, &codes, "product").await?;
 
     let rows: Vec<ProductNutrientInsertRow> = nutrients
         .iter()
@@ -265,7 +265,7 @@ pub(super) async fn insert_product_nutrients(
         })
         .collect();
 
-    let written = nutrient_batch::insert_chunked(
+    let written = insert_chunked(
         tx,
         rows.len(),
         super::PRODUCT_NUTRIENT_INSERT_BATCH_SIZE,
@@ -309,7 +309,7 @@ pub(super) async fn insert_product_servings(
         })
         .collect::<Result<_, CatalogError>>()?;
 
-    let _written = nutrient_batch::insert_chunked(
+    let _written = insert_chunked(
         tx,
         rows.len(),
         super::PRODUCT_SERVING_INSERT_BATCH_SIZE,
@@ -348,7 +348,7 @@ pub(super) async fn replace_product_nutrients(
         return Ok(0);
     }
 
-    let written_usize = nutrient_batch::insert_chunked(
+    let written_usize = insert_chunked(
         tx,
         rows.len(),
         super::PRODUCT_NUTRIENT_INSERT_BATCH_SIZE,
@@ -389,7 +389,7 @@ pub(super) async fn replace_product_servings(
         return Ok(0);
     }
 
-    let written_usize = nutrient_batch::insert_chunked(
+    let written_usize = insert_chunked(
         tx,
         rows.len(),
         super::PRODUCT_SERVING_INSERT_BATCH_SIZE,

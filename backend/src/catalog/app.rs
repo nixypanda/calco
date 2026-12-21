@@ -11,19 +11,12 @@ use crate::catalog::domain::search_ranking::{
     CategoryCount, HistorySearchCandidate, ProductSearchFields,
 };
 use crate::catalog::domain::search_ranking::{
-    PRODUCT_SEARCH_LIMIT, SearchRank, SearchRecency, TextMatcher, rank_catalog_candidates,
-    rank_catalog_scored, rank_category_suggestions, rank_history_candidates, rank_history_scored,
+    PRODUCT_SEARCH_LIMIT, SearchRank, SearchRecency, order_by_normalized_name,
+    rank_catalog_candidates, rank_catalog_scored, rank_category_suggestions,
+    rank_history_candidates, rank_history_scored,
 };
 use crate::catalog::domain::units::UnitConverter;
 use crate::catalog::domain::*;
-
-#[async_trait]
-pub trait ExternalProductCatalog: Send + Sync {
-    async fn find_by_barcode(
-        &self,
-        barcode: &str,
-    ) -> Result<Option<ExternalProductBuilder>, CatalogError>;
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarcodeLookupOrigin {
@@ -457,18 +450,7 @@ impl CatalogSearchPort for CatalogService {
             .product_repo
             .search_catalog_candidates(&spec, CatalogSearchScope::Custom)
             .await?;
-        let matcher = TextMatcher::default();
-        let mut sorted: Vec<_> = candidates
-            .into_iter()
-            .map(|fields| {
-                let normalized = matcher.normalize(fields.name().as_str());
-                (normalized, fields.id())
-            })
-            .collect();
-        sorted.sort_by(|(a_name, a_id), (b_name, b_id)| {
-            a_name.cmp(b_name).then_with(|| a_id.0.cmp(&b_id.0))
-        });
-        Ok(sorted.into_iter().map(|(_, id)| id).collect())
+        Ok(order_by_normalized_name(candidates))
     }
 
     async fn find_search_summaries(
