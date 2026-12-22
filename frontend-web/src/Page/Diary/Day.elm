@@ -64,6 +64,7 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 import View.Nutrients
 
 
@@ -95,7 +96,9 @@ type alias ProteinProgress =
 type DiaryState
     = Loading LoadingState
     | Loaded LoadedState
-    | Failed LocalDate String
+      -- Keeps the half that did load: logs and goal answer in either order, and a
+      -- success must not put the day back to loading when the other has failed.
+    | Failed LoadingState Client.ApiError
 
 
 type alias LoadingState =
@@ -127,7 +130,7 @@ not turn the page into a diary error or leave the skeleton up forever. Only
 type PrefsState
     = PrefsLoading
     | PrefsLoaded DiaryPrefs
-    | PrefsFailed String
+    | PrefsFailed Client.ApiError
 
 
 {-| The view only needs prefs when they resolved successfully.
@@ -193,7 +196,7 @@ type LatestSlotsState
 type CopyState
     = CopyIdle
     | Copying MealSlot
-    | CopyFailed String
+    | CopyFailed Client.ApiError
 
 
 type alias LatestSlotSource =
@@ -256,6 +259,7 @@ type Msg
     | MealSlotsClicked
     | TodayChanged LocalDate
     | CelebrationEnded
+    | RetryClicked
 
 
 type OutMsg
@@ -294,7 +298,7 @@ update msg model =
                         ( nextModel, cmd, NoOp )
 
                     Err error ->
-                        failure requestDate error model
+                        failure (\load -> { load | logs = Nothing }) requestDate error model
 
         GoalLoaded requestDate result ->
             if not (LocalDate.equals requestDate model.currentDate) then
@@ -309,7 +313,7 @@ update msg model =
                         )
 
                     Err error ->
-                        failure requestDate error model
+                        failure (\load -> { load | goal = Nothing }) requestDate error model
 
         PrefsReceived result ->
             case result of
@@ -321,8 +325,8 @@ update msg model =
                         { noOp = NoOp
                         , sessionExpired = SessionExpired
                         , applyError =
-                            \message current ->
-                                { current | prefs = PrefsFailed message }
+                            \_ current ->
+                                { current | prefs = PrefsFailed error }
                         }
                         error
                         model
@@ -397,7 +401,7 @@ update msg model =
                             ( { model | copyState = CopyIdle }, Cmd.none, SessionExpired )
 
                         else
-                            ( { model | copyState = CopyFailed (Client.displayError error) }
+                            ( { model | copyState = CopyFailed error }
                             , Cmd.none
                             , NoOp
                             )
@@ -473,6 +477,30 @@ update msg model =
             else
                 ( model, Cmd.none, NoOp )
 
+        RetryClicked ->
+            ( { model
+                | diary = loadingState model.currentDate
+                , latestSlots = LatestSlotsLoading
+                , copyState = CopyIdle
+                , prefs = prefsForRetry model.prefs
+              }
+            , Cmd.none
+            , RequestDiaryData
+            )
+
+
+prefsForRetry : PrefsState -> PrefsState
+prefsForRetry prefs =
+    case prefs of
+        PrefsFailed _ ->
+            PrefsLoading
+
+        PrefsLoading ->
+            prefs
+
+        PrefsLoaded _ ->
+            prefs
+
 
 {-| After a user action updates a day that was already loaded, celebrate the
 first protein goal crossing of the session. Initial loads, reloads, past days,
@@ -546,13 +574,37 @@ isFiniteProgress progress =
         && not (isInfinite progress.goal)
 
 
-failure : LocalDate -> Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-failure requestDate =
+failure :
+    (LoadingState -> LoadingState)
+    -> LocalDate
+    -> Client.ApiError
+    -> Model
+    -> ( Model, Cmd Msg, OutMsg )
+failure withoutFailedHalf requestDate error =
     Client.failure
         { noOp = NoOp
         , sessionExpired = SessionExpired
-        , applyError = \message model -> { model | diary = Failed requestDate message }
+        , applyError =
+            \_ model ->
+                { model
+                    | diary =
+                        Failed (withoutFailedHalf (partialLoad requestDate model.diary)) error
+                }
         }
+        error
+
+
+partialLoad : LocalDate -> DiaryState -> LoadingState
+partialLoad date diary =
+    case diary of
+        Loading load ->
+            { load | date = date }
+
+        Loaded loaded ->
+            { date = date, logs = Just loaded.logs, goal = Just loaded.goal }
+
+        Failed load _ ->
+            { load | date = date }
 
 
 loadingState : LocalDate -> DiaryState
@@ -676,8 +728,8 @@ applyLogsLoaded requestDate logs diary =
             toLoadedOrLoading
                 { date = requestDate, logs = Just filteredLogs, goal = Just loaded.goal }
 
-        Failed _ _ ->
-            toLoadedOrLoading { date = requestDate, logs = Just filteredLogs, goal = Nothing }
+        Failed load error ->
+            recoverOrStayFailed error { load | date = requestDate, logs = Just filteredLogs }
 
 
 applyGoalLoaded : LocalDate -> GoalSnapshot -> DiaryState -> DiaryState
@@ -689,8 +741,18 @@ applyGoalLoaded requestDate snapshot diary =
         Loaded loaded ->
             toLoadedOrLoading { date = requestDate, logs = Just loaded.logs, goal = Just snapshot }
 
-        Failed _ _ ->
-            toLoadedOrLoading { date = requestDate, logs = Nothing, goal = Just snapshot }
+        Failed load error ->
+            recoverOrStayFailed error { load | date = requestDate, goal = Just snapshot }
+
+
+recoverOrStayFailed : Client.ApiError -> LoadingState -> DiaryState
+recoverOrStayFailed error load =
+    case toLoadedOrLoading load of
+        Loading _ ->
+            Failed load error
+
+        recovered ->
+            recovered
 
 
 toLoadedOrLoading : LoadingState -> DiaryState
@@ -726,13 +788,13 @@ contentView env model =
 
         fallbackViews : List (Element Msg)
         fallbackViews =
-            copyErrorView env.theme model.copyState ++ [ logGroupsView env model logs ]
+            copyErrorView env model.copyState ++ [ logGroupsView env model logs ]
 
         prefsWarning : List (Element Msg)
         prefsWarning =
             case model.prefs of
-                PrefsFailed message ->
-                    [ Feedback.warningBanner env.theme message ]
+                PrefsFailed error ->
+                    [ Feedback.warningBanner env.theme (Client.displayError env.language error) ]
 
                 PrefsLoading ->
                     []
@@ -741,11 +803,18 @@ contentView env model =
                     []
     in
     case model.diary of
-        Failed date message ->
+        Failed { date } error ->
             if LocalDate.equals date model.currentDate then
                 Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
                     [ failedDateHeader env model
-                    , Feedback.errorBanner env.theme message
+                    , Feedback.errorRetry env.theme
+                        env.language
+                        env.device
+                        { message = Client.displayError env.language error
+                        , pose = ApiProblem.pose error
+                        , title = ApiProblem.title env.language error
+                        , onRetry = RetryClicked
+                        }
                     , manageMealSlotsButton env
                     ]
 
@@ -2005,11 +2074,11 @@ loadingGoalTargets =
     { calorieTarget = 0, proteinTargetG = 0, carbsTargetG = 0, fatTargetG = 0 }
 
 
-copyErrorView : Theme -> CopyState -> List (Element Msg)
-copyErrorView theme copyState =
+copyErrorView : Env -> CopyState -> List (Element Msg)
+copyErrorView env copyState =
     case copyState of
-        CopyFailed message ->
-            [ Feedback.errorBanner theme message ]
+        CopyFailed error ->
+            [ Feedback.errorBanner env.theme (Client.displayError env.language error) ]
 
         _ ->
             []

@@ -10,6 +10,7 @@ import Page.Meal.Edit as MealEdit
 import Support.ErrorState as ErrorState
 import Support.Story as Story
 import Test exposing (Test, describe, test)
+import Translations.Util exposing (Language(..))
 
 
 tests : Test
@@ -118,7 +119,7 @@ submitError : Common.SubmitState -> Maybe String
 submitError state =
     case state of
         Common.SubmitFailed message ->
-            Just message
+            Just (Client.messageText EN_US message)
 
         _ ->
             Nothing

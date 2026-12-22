@@ -46,7 +46,7 @@ import View.ApiProblem as ApiProblem
 type Model
     = Loading LoadingModel
     | Loaded LoadedModel
-    | LoadFailed { productId : String, message : String, error : Client.ApiError }
+    | LoadFailed { productId : String, error : Client.ApiError }
 
 
 type alias LoadingModel =
@@ -262,7 +262,10 @@ submitLoaded loaded =
             ( Loaded
                 { loaded
                     | form =
-                        withSubmit (Form.SubmitFailed (validationMessage validationError))
+                        withSubmit
+                            (Form.SubmitFailed
+                                (Client.Literal (validationMessage validationError))
+                            )
                             loaded.form
                 }
             , Cmd.none
@@ -305,8 +308,7 @@ completeSave result model =
                 { noOp = NoOp
                 , sessionExpired = SessionExpired
                 , applyError =
-                    \message current ->
-                        applySubmitError message current
+                    applySubmitError
                 }
                 error
                 model
@@ -375,11 +377,16 @@ completeLoading loading =
             Loading loading
 
 
-applySubmitError : String -> Model -> Model
-applySubmitError message model =
+applySubmitError : Client.ApiError -> Model -> Model
+applySubmitError error model =
     case model of
         Loaded loaded ->
-            Loaded { loaded | form = withSubmit (Form.SubmitFailed message) loaded.form }
+            Loaded
+                { loaded
+                    | form =
+                        withSubmit (Form.SubmitFailed (Client.FromApi error))
+                            loaded.form
+                }
 
         _ ->
             model
@@ -391,15 +398,15 @@ failure error model =
         { noOp = NoOp
         , sessionExpired = SessionExpired
         , applyError =
-            \message current ->
+            \_ current ->
                 case current of
                     Loading loading ->
                         LoadFailed
-                            { productId = loading.productId, message = message, error = error }
+                            { productId = loading.productId, error = error }
 
                     Loaded loaded ->
                         LoadFailed
-                            { productId = loaded.productId, message = message, error = error }
+                            { productId = loaded.productId, error = error }
 
                     LoadFailed _ ->
                         current
@@ -452,7 +459,7 @@ bodyView env model =
             Feedback.errorRetry env.theme
                 env.language
                 env.device
-                { message = failed.message
+                { message = Client.displayError env.language failed.error
                 , pose = ApiProblem.pose failed.error
                 , title = ApiProblem.title env.language failed.error
                 , onRetry = RetryClicked

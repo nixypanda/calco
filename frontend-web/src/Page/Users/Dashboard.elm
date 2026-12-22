@@ -26,6 +26,7 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 
 
 
@@ -63,6 +64,7 @@ type Msg
     = UsersLoaded (Result Client.ApiError (List User))
     | NavigateCreateUser
     | NavigateEditUser String
+    | RetryClicked
 
 
 type OutMsg
@@ -92,6 +94,9 @@ update msg model =
 
         NavigateEditUser userId ->
             ( model, Cmd.none, Navigate (AdminEditUser userId) )
+
+        RetryClicked ->
+            ( Loading, Cmd.none, RequestUsers )
 
 
 
@@ -150,7 +155,14 @@ bodyView env model =
                 [ skeletonView env ]
 
         LoadFailed error ->
-            Feedback.errorBanner env.theme (Client.displayError error)
+            Feedback.errorRetry env.theme
+                env.language
+                env.device
+                { message = Client.displayError env.language error
+                , pose = ApiProblem.pose error
+                , title = ApiProblem.title env.language error
+                , onRetry = RetryClicked
+                }
 
 
 userListRow : Theme -> { user : User, onSelect : String -> msg } -> Element msg

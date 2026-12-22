@@ -314,7 +314,7 @@ toScreen model =
     , error =
         case model.status of
             Calendar.Failed error ->
-                Just (Client.displayError error)
+                Just (Client.displayError EN_US error)
 
             _ ->
                 Nothing

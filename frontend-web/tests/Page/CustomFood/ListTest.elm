@@ -1,5 +1,6 @@
 module Page.CustomFood.ListTest exposing (tests)
 
+import Api.Client as Client
 import Api.Foods exposing (ProductDetail)
 import Data.Route exposing (Route(..))
 import Expect
@@ -37,6 +38,17 @@ tests =
                     |> finish
                         (\( _, outMsg ) ->
                             outMsg |> Expect.equal (CustomFoodList.Navigate CustomFoodCreateWithAi)
+                        )
+        , test "a failed load can be retried" <|
+            \_ ->
+                CustomFoodList.init
+                    |> Story.start
+                    |> step (CustomFoodList.FoodsLoaded (Err Client.NetworkError))
+                    |> step CustomFoodList.RetryClicked
+                    |> finish
+                        (\( model, outMsg ) ->
+                            ( CustomFoodList.isBusy model, outMsg )
+                                |> Expect.equal ( True, CustomFoodList.RequestFoods )
                         )
         , test "an empty list shows one empty Ringo with the existing copy" <|
             \_ ->

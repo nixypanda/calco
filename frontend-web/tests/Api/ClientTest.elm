@@ -15,6 +15,7 @@ import Expect exposing (Expectation)
 import Fuzz exposing (Fuzzer)
 import Support.Fuzz as FuzzSupport
 import Test exposing (Test, describe, fuzz)
+import Translations.Util exposing (Language(..))
 
 
 type OutMsg
@@ -88,7 +89,7 @@ displayErrorIsNeverBlank : Test
 displayErrorIsNeverBlank =
     fuzz displayErrorInput "displayError never returns a blank message" <|
         \error ->
-            Client.displayError error |> String.trim |> Expect.notEqual ""
+            Client.displayError EN_US error |> String.trim |> Expect.notEqual ""
 
 
 displayErrorInput : Fuzzer ApiError
@@ -101,11 +102,13 @@ displayErrorInput =
         ]
 
 
-config : { noOp : OutMsg, sessionExpired : OutMsg, applyError : String -> Model -> Model }
+config : { noOp : OutMsg, sessionExpired : OutMsg, applyError : ApiError -> Model -> Model }
 config =
     { noOp = NoOp
     , sessionExpired = SessionExpired
-    , applyError = \message model -> { model | appliedError = Just message }
+    , applyError =
+        \error model ->
+            { model | appliedError = Just (Client.displayError EN_US error) }
     }
 
 

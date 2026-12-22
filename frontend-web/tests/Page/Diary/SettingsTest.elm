@@ -10,6 +10,7 @@ import Support.ErrorState as ErrorState
 import Support.Story as Story
 import Test exposing (Test, describe, test)
 import Translations.Ids exposing (TranslationId(..))
+import Translations.Util exposing (Language(..))
 
 
 tests : Test
@@ -105,7 +106,7 @@ toScreen model =
             emptyScreen
 
         S.Failed error ->
-            { emptyScreen | error = Just (Client.displayError error) }
+            { emptyScreen | error = Just (Client.displayError EN_US error) }
 
         S.Ready ready ->
             { selected = List.map (MealSlot.label I18n.defaultLanguage) ready.selected
@@ -120,8 +121,8 @@ errorText state =
         S.ValidationFailed message ->
             Just message
 
-        S.SaveFailed message ->
-            Just message
+        S.SaveFailed error ->
+            Just (Client.displayError EN_US error)
 
         _ ->
             Nothing

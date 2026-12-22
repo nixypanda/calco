@@ -53,7 +53,7 @@ type alias LoadedModel =
 
 type Model
     = LoadingEdit LoadingModel
-    | EditLoadFailed { mealId : String, message : String, error : Client.ApiError }
+    | EditLoadFailed { mealId : String, error : Client.ApiError }
     | Editing LoadedModel
 
 
@@ -169,19 +169,17 @@ update msg model =
                             { noOp = NoOp
                             , sessionExpired = SessionExpired
                             , applyError =
-                                \message current ->
+                                \_ current ->
                                     case current of
                                         LoadingEdit loading ->
                                             EditLoadFailed
                                                 { mealId = loading.mealId
-                                                , message = message
                                                 , error = error
                                                 }
 
                                         Editing loaded ->
                                             EditLoadFailed
                                                 { mealId = loaded.mealId
-                                                , message = message
                                                 , error = error
                                                 }
 
@@ -204,7 +202,7 @@ update msg model =
                         Client.failure
                             { noOp = NoOp
                             , sessionExpired = SessionExpired
-                            , applyError = \message current -> applyNutritionError message current
+                            , applyError = applyNutritionError
                             }
                             error
                             model
@@ -226,7 +224,7 @@ update msg model =
                                     | fields =
                                         withSubmit
                                             (Common.SubmitFailed
-                                                (I18n.en TidCustomFoodNameRequired)
+                                                (Client.Literal (I18n.en TidCustomFoodNameRequired))
                                             )
                                             loaded.fields
                                 }
@@ -238,7 +236,10 @@ update msg model =
                             ( Editing
                                 { loaded
                                     | fields =
-                                        withSubmit (Common.SubmitFailed componentRequiredMessage)
+                                        withSubmit
+                                            (Common.SubmitFailed
+                                                (Client.Literal componentRequiredMessage)
+                                            )
                                             loaded.fields
                                 }
                             , Cmd.none
@@ -269,10 +270,13 @@ update msg model =
                                         { noOp = NoOp
                                         , sessionExpired = SessionExpired
                                         , applyError =
-                                            \message current ->
+                                            \_ current ->
                                                 { current
                                                     | fields =
-                                                        withSubmit (Common.SubmitFailed message)
+                                                        withSubmit
+                                                            (Common.SubmitFailed
+                                                                (Client.FromApi error)
+                                                            )
                                                             current.fields
                                                 }
                                         }
@@ -360,21 +364,21 @@ applyNutritionOk nutrients model =
             model
 
 
-applyNutritionError : String -> Model -> Model
-applyNutritionError message model =
+applyNutritionError : Client.ApiError -> Model -> Model
+applyNutritionError error model =
     case model of
         Editing loaded ->
             Editing
                 { loaded
                     | nutrition =
-                        NutritionFailed (nutritionInput loaded.nutrition) message
+                        NutritionFailed (nutritionInput loaded.nutrition) error
                 }
 
         LoadingEdit loading ->
             LoadingEdit
                 { loading
                     | nutrition =
-                        NutritionFailed (nutritionInput loading.nutrition) message
+                        NutritionFailed (nutritionInput loading.nutrition) error
                 }
 
         EditLoadFailed _ ->
@@ -506,7 +510,7 @@ view env model =
                 , Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = failed.message
+                    { message = Client.displayError env.language failed.error
                     , pose = ApiProblem.pose failed.error
                     , title = ApiProblem.title env.language failed.error
                     , onRetry = RetryClicked
@@ -516,7 +520,7 @@ view env model =
         Editing loaded ->
             UiPage.pageContainer
                 [ header env
-                , Common.submitErrorBanner env.theme loaded.fields.submit
+                , Common.submitErrorBanner env loaded.fields.submit
                 , Common.viewFormFields env FormMsg loaded.fields
                 , nutritionView env loaded
                 , Button.textButtonWithAttributes env.device

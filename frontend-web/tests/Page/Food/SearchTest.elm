@@ -82,6 +82,76 @@ tests =
                                         FoodSearch.Navigate (AdHocLogCreate (Just day) (Just Lunch))
                                     }
                         )
+        , test "a failed text search shows only the error, and Retry searches again" <|
+            \_ ->
+                page
+                    |> step (FoodSearch.QueryChanged "apple")
+                    |> step (FoodSearch.DebounceElapsed (ticket 1) "apple")
+                    |> step
+                        (FoodSearch.SearchCompleted (ticket 1) (Err Client.NetworkError))
+                    |> finish
+                        (\( model, _ ) ->
+                            Expect.all
+                                [ \_ ->
+                                    FoodSearch.contentView env model
+                                        |> ErrorState.expectErrorRing
+                                            { pose = "unreachable"
+                                            , title = "Can't reach your server"
+                                            , retry = FoodSearch.RetrySearchClicked
+                                            }
+                                , \_ ->
+                                    FoodSearch.contentView env model
+                                        |> Element.layout []
+                                        |> Query.fromHtml
+                                        |> Query.hasNot [ Selector.text "No foods found" ]
+                                , \_ ->
+                                    FoodSearch.update FoodSearch.RetrySearchClicked model
+                                        |> (\( _, _, outMsg ) -> searchQuery outMsg)
+                                        |> Expect.equal (Just "apple")
+                                ]
+                                ()
+                        )
+        , test "failed recents show an error with a Retry that asks for them again" <|
+            \_ ->
+                page
+                    |> step
+                        (FoodSearch.RecentItemsLoaded (Just day)
+                            (Just Lunch)
+                            (Err Client.NetworkError)
+                        )
+                    |> finish
+                        (\( model, _ ) ->
+                            Expect.all
+                                [ \_ ->
+                                    FoodSearch.contentView env model
+                                        |> ErrorState.expectErrorRing
+                                            { pose = "unreachable"
+                                            , title = "Can't reach your server"
+                                            , retry = FoodSearch.RetryRecentsClicked
+                                            }
+                                , \_ ->
+                                    FoodSearch.update FoodSearch.RetryRecentsClicked model
+                                        |> (\( _, _, outMsg ) -> outMsg)
+                                        |> Expect.equal
+                                            (FoodSearch.RequestRecentItems (Just day) (Just Lunch))
+                                ]
+                                ()
+                        )
+        , test "request errors follow the chosen language" <|
+            \_ ->
+                page
+                    |> step
+                        (FoodSearch.RecentItemsLoaded (Just day)
+                            (Just Lunch)
+                            (Err Client.NetworkError)
+                        )
+                    |> finish
+                        (\( model, _ ) ->
+                            FoodSearch.contentView { env | language = HI_IN } model
+                                |> Element.layout []
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text hindiNetworkError ]
+                        )
         , test "a user quick-adds a recent food" <|
             \_ ->
                 recentsPage
@@ -363,6 +433,23 @@ recentPreciseProduct =
 preciseProductLog : FoodLog
 preciseProductLog =
     { productLog | quantity = { amount = "33.333333", unit = "serving" } }
+
+
+searchQuery : FoodSearch.OutMsg -> Maybe String
+searchQuery outMsg =
+    case outMsg of
+        FoodSearch.RequestSearch _ request ->
+            Just request.query
+
+        _ ->
+            Nothing
+
+
+{-| A literal for the same reason as `Fixtures.networkErrorMessage`.
+-}
+hindiNetworkError : String
+hindiNetworkError =
+    "सर्वर तक पहुँच नहीं सका। अपना कनेक्शन जाँचें और दोबारा प्रयास करें।"
 
 
 env : Env

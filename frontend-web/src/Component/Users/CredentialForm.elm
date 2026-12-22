@@ -10,6 +10,7 @@ module Component.Users.CredentialForm exposing
     , view
     )
 
+import Api.Client as Client
 import Element exposing (Element)
 import I18n
 import Translations.Ids exposing (TranslationId(..))
@@ -34,7 +35,7 @@ type Model
     = Editing Form
     | Invalid Form String
     | Submitting Form
-    | Failed Form String
+    | Failed Form Client.ApiError
 
 
 type OutMsg request
@@ -105,11 +106,11 @@ update config msg model =
                     ( Invalid form message, NoOp )
 
 
-markFailed : String -> Model -> Model
-markFailed message model =
+markFailed : Client.ApiError -> Model -> Model
+markFailed error model =
     case model of
         Submitting form ->
-            Failed form message
+            Failed form error
 
         _ ->
             model
@@ -151,8 +152,8 @@ view env config model =
                         Invalid _ message ->
                             Feedback.errorBanner env.theme message
 
-                        Failed _ message ->
-                            Feedback.errorBanner env.theme message
+                        Failed _ error ->
+                            Feedback.errorBanner env.theme (Client.displayError env.language error)
 
                         Editing _ ->
                             Element.none

@@ -36,6 +36,7 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 import View.DeleteModal exposing (DeleteState(..))
 import View.Nutrients exposing (NutritionInput, NutritionState(..), defaultNutritionInput)
 import View.QuantityInput
@@ -47,7 +48,7 @@ import View.QuantityInput
 
 type Model
     = Loading LoadingModel
-    | LoadFailed { mealId : String, message : String }
+    | LoadFailed { mealId : String, error : Client.ApiError }
     | Loaded LoadedModel
 
 
@@ -116,6 +117,7 @@ type Msg
     | DeleteCompleted (Result Client.ApiError ())
     | EditClicked
     | BackClicked
+    | RetryClicked
 
 
 modelId : Model -> String
@@ -316,9 +318,7 @@ update msg model =
                                 Client.failure
                                     { noOp = NoOp
                                     , sessionExpired = SessionExpired
-                                    , applyError =
-                                        \message current ->
-                                            applyDeleteError message current
+                                    , applyError = applyDeleteError
                                     }
                                     error
                                     model
@@ -331,6 +331,18 @@ update msg model =
 
         BackClicked ->
             ( model, Cmd.none, Navigate MealList )
+
+        RetryClicked ->
+            case model of
+                LoadFailed failed ->
+                    let
+                        ( loading, outMsg ) =
+                            init failed.mealId
+                    in
+                    ( loading, Cmd.none, outMsg )
+
+                _ ->
+                    ( model, Cmd.none, NoOp )
 
         EditClicked ->
             case model of
@@ -507,9 +519,9 @@ applyNutritionResult result model =
                 { noOp = NoOp
                 , sessionExpired = SessionExpired
                 , applyError =
-                    \message current ->
+                    \_ current ->
                         mapNutrition
-                            (\nutrition -> NutritionFailed (nutritionInput nutrition) message)
+                            (\nutrition -> NutritionFailed (nutritionInput nutrition) error)
                             current
                 }
                 error
@@ -529,11 +541,11 @@ mapNutrition transform model =
             model
 
 
-applyDeleteError : String -> Model -> Model
-applyDeleteError message model =
+applyDeleteError : Client.ApiError -> Model -> Model
+applyDeleteError error model =
     case model of
         Loaded loaded ->
-            Loaded { loaded | delete = DeleteFailed message }
+            Loaded { loaded | delete = DeleteFailed error }
 
         _ ->
             model
@@ -545,14 +557,14 @@ fallbackUnits =
 
 
 failure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-failure =
+failure error =
     Client.failure
         { noOp = NoOp
         , sessionExpired = SessionExpired
         , applyError =
-            \message current ->
-                LoadFailed { mealId = modelId current, message = message }
+            \_ current -> LoadFailed { mealId = modelId current, error = error }
         }
+        error
 
 
 
@@ -582,8 +594,16 @@ view env model =
             LoadFailed failed ->
                 [ Surface.section env.theme
                     { header = Just (headerView env model)
-                    , body = [ Feedback.errorBanner env.theme failed.message ]
+                    , body = []
                     , footer = Nothing
+                    }
+                , Feedback.errorRetry env.theme
+                    env.language
+                    env.device
+                    { message = Client.displayError env.language failed.error
+                    , pose = ApiProblem.pose failed.error
+                    , title = ApiProblem.title env.language failed.error
+                    , onRetry = RetryClicked
                     }
                 ]
 

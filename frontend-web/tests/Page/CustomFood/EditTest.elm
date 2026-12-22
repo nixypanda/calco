@@ -10,6 +10,7 @@ import Page.CustomFood.Edit as CustomFoodEdit
 import Support.ErrorState as ErrorState
 import Support.Story as Story
 import Test exposing (Test, describe, test)
+import Translations.Util exposing (Language(..))
 
 
 tests : Test
@@ -117,7 +118,7 @@ toScreen model =
             , categories = []
             , nutrients = []
             , unitOptions = []
-            , error = Just failed.message
+            , error = Just (Client.displayError EN_US failed.error)
             }
 
         CustomFoodEdit.Loading _ ->
@@ -142,7 +143,7 @@ submitError : Form.SubmitState -> Maybe String
 submitError state =
     case state of
         Form.SubmitFailed message ->
-            Just message
+            Just (Client.messageText EN_US message)
 
         _ ->
             Nothing

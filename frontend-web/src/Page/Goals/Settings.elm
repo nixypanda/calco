@@ -64,7 +64,7 @@ type SaveState
     | ValidationFailed String
     | AwaitingLocalCtx GoalTargets
     | Saving
-    | SaveFailed String
+    | SaveFailed Client.ApiError
 
 
 type OutMsg
@@ -209,8 +209,8 @@ update msg model =
                                 { noOp = NoOp
                                 , sessionExpired = SessionExpired
                                 , applyError =
-                                    \message _ ->
-                                        Ready { ready | save = SaveFailed message }
+                                    \_ _ ->
+                                        Ready { ready | save = SaveFailed error }
                                 }
                                 error
                                 model
@@ -349,7 +349,7 @@ view env model =
                 , Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = Client.displayError error
+                    { message = Client.displayError env.language error
                     , pose = ApiProblem.pose error
                     , title = ApiProblem.title env.language error
                     , onRetry = RetryClicked
@@ -359,8 +359,8 @@ view env model =
             Ready ready ->
                 [ header env
                 , case ready.save of
-                    SaveFailed message ->
-                        Feedback.errorBanner env.theme message
+                    SaveFailed error ->
+                        Feedback.errorBanner env.theme (Client.displayError env.language error)
 
                     Idle ->
                         Element.none

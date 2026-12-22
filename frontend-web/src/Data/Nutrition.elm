@@ -267,16 +267,46 @@ scaledSnapshotForQuantity :
     -> List NutrientAmount
     -> Maybe (List NutrientAmount)
 scaledSnapshotForQuantity saved current nutrients =
-    if saved.unit == current.unit then
-        case ( positiveAmount saved.amount, positiveAmount current.amount ) of
-            ( Just savedAmount, Just currentAmount ) ->
-                Just (scaleNutrients (currentAmount / savedAmount) nutrients)
+    Maybe.map3
+        (\savedAmount currentAmount unitRatio ->
+            scaleNutrients (currentAmount * unitRatio / savedAmount) nutrients
+        )
+        (positiveAmount saved.amount)
+        (positiveAmount current.amount)
+        (unitsPerSavedUnit saved.unit current.unit)
 
-            _ ->
-                Nothing
+
+{-| How many of the saved unit one current unit is worth. Only mass units are
+related by definition; a serving, cup or piece has no size the snapshot records.
+-}
+unitsPerSavedUnit : String -> String -> Maybe Float
+unitsPerSavedUnit savedUnit currentUnit =
+    if savedUnit == currentUnit then
+        Just 1
 
     else
-        Nothing
+        Maybe.map2 (\savedGrams currentGrams -> currentGrams / savedGrams)
+            (massUnitGrams savedUnit)
+            (massUnitGrams currentUnit)
+
+
+massUnitGrams : String -> Maybe Float
+massUnitGrams unit =
+    case unit of
+        "g" ->
+            Just 1
+
+        "kg" ->
+            Just 1000
+
+        "mg" ->
+            Just 0.001
+
+        "ug" ->
+            Just 0.000001
+
+        _ ->
+            Nothing
 
 
 scaleNutrients : Float -> List NutrientAmount -> List NutrientAmount

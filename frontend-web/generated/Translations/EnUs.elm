@@ -279,9 +279,6 @@ enUsTranslations tid =
         TidAssistantRetryLastRequest ->
             "Retry last request"
 
-        TidAssistantRetryStatusCheck ->
-            "Retry availability check"
-
         TidAssistantReviewEstimate ->
             "Review estimate"
 
@@ -1041,9 +1038,6 @@ enUsTranslations tid =
         TidLibraryBrowseTitle ->
             "Browse"
 
-        TidLibraryDescription ->
-            "Your saved foods and meals, ready to reuse."
-
         TidLibraryFoodsDescription ->
             "Custom foods you've saved."
 
@@ -1448,9 +1442,6 @@ enUsTranslations tid =
 
         TidSettingsAccessTitle ->
             "Access"
-
-        TidSettingsAccountDescription ->
-            "Sign out of CalCo on this device."
 
         TidSettingsAccountTitle ->
             "Account"

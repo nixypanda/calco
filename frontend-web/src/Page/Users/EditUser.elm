@@ -33,6 +33,7 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 import View.DeleteModal
 
 
@@ -61,7 +62,7 @@ type ActionState
     | DisableConfirming
     | DisablingUser
     | EnablingUser
-    | ActionFailed String
+    | ActionFailed Client.ApiError
 
 
 type Problem
@@ -100,6 +101,7 @@ type Msg
     | DisableCompleted (Result Client.ApiError ())
     | EnableClicked
     | EnableCompleted (Result Client.ApiError ())
+    | RetryClicked
 
 
 type OutMsg
@@ -226,6 +228,14 @@ update msg model =
         EnableCompleted result ->
             completePendingAction EnablingUser result model (\loadedUser -> Loaded loadedUser Idle)
 
+        RetryClicked ->
+            case model.status of
+                LoadFailed _ ->
+                    ( { model | status = Loading }, Cmd.none, RequestUser model.userId )
+
+                _ ->
+                    ( model, Cmd.none, NoOp )
+
 
 actionStateAfterEdit : ActionState -> ActionState
 actionStateAfterEdit actionState =
@@ -275,8 +285,8 @@ completePendingAction pendingAction result model successStatus =
                             { noOp = NoOp
                             , sessionExpired = SessionExpired
                             , applyError =
-                                \message current ->
-                                    { current | status = Loaded loadedUser (ActionFailed message) }
+                                \_ current ->
+                                    { current | status = Loaded loadedUser (ActionFailed error) }
                             }
                             error
                             model
@@ -344,8 +354,16 @@ userDetailsView env model =
             []
 
         LoadFailed error ->
-            [ Feedback.errorBanner env.theme
-                (I18n.t env.language (TidUsersLoadFailed (Client.displayError error)))
+            [ Feedback.errorRetry env.theme
+                env.language
+                env.device
+                { message =
+                    I18n.t env.language
+                        (TidUsersLoadFailed (Client.displayError env.language error))
+                , pose = ApiProblem.pose error
+                , title = ApiProblem.title env.language error
+                , onRetry = RetryClicked
+                }
             ]
 
         Loaded loadedUser _ ->
@@ -550,8 +568,8 @@ errorView env status =
         Loaded _ (Invalid problem) ->
             [ Feedback.errorBanner env.theme (problemMessage env.language problem) ]
 
-        Loaded _ (ActionFailed message) ->
-            [ Feedback.errorBanner env.theme message ]
+        Loaded _ (ActionFailed error) ->
+            [ Feedback.errorBanner env.theme (Client.displayError env.language error) ]
 
         _ ->
             []

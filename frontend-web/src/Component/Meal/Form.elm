@@ -70,7 +70,7 @@ type alias ComponentRow =
     , unit : String
     , unitOpen : Bool
     , search : QueryState
-    , searchResults : Loadable () (List SearchResult)
+    , searchResults : Loadable Client.ApiError (List SearchResult)
     , completionSelection : Maybe Completion
     }
 
@@ -106,7 +106,7 @@ type alias FormFields =
 type SubmitState
     = Idle
     | Submitting
-    | SubmitFailed String
+    | SubmitFailed Client.Message
 
 
 isSubmitting : SubmitState -> Bool
@@ -119,11 +119,11 @@ isSubmitting state =
             False
 
 
-submitErrorBanner : Theme -> SubmitState -> Element msg
-submitErrorBanner theme state =
+submitErrorBanner : Env -> SubmitState -> Element msg
+submitErrorBanner env state =
     case state of
         SubmitFailed message ->
-            Feedback.errorBanner theme message
+            Feedback.errorBanner env.theme (Client.messageText env.language message)
 
         Idle ->
             Element.none
@@ -261,7 +261,8 @@ updateFormField msg form =
                                 { noOp = Nothing
                                 , sessionExpired = Just FormSessionExpired
                                 , applyError =
-                                    \_ current -> updateComponent rowId SetSearchFailed current
+                                    \_ current ->
+                                        updateComponent rowId (SetSearchFailed token error) current
                                 }
                                 error
                                 form
@@ -640,7 +641,7 @@ type ComponentPatch
     | SetSearch QueryState
     | SetSearchResults Ticket (List SearchResult)
     | SetSearchLoading
-    | SetSearchFailed
+    | SetSearchFailed Ticket Client.ApiError
     | SetCompletionSelection (Maybe Completion)
 
 
@@ -678,8 +679,12 @@ patchRow rowId patch row =
             SetSearchLoading ->
                 { row | searchResults = Loading }
 
-            SetSearchFailed ->
-                { row | searchResults = Failure () }
+            SetSearchFailed token error ->
+                if row.search.searchToken == token then
+                    { row | searchResults = Failure error }
+
+                else
+                    row
 
             SetCompletionSelection selection ->
                 { row | completionSelection = selection }
@@ -737,7 +742,8 @@ componentRowView env toMsg units row =
 
             Success results ->
                 if List.isEmpty results then
-                    Element.none
+                    Typography.mutedParagraph env.theme
+                        (I18n.t env.language TidFoodSearchNoFoods)
 
                 else
                     Element.column [ Element.width Element.fill, Element.spacing 0 ]
@@ -750,8 +756,8 @@ componentRowView env toMsg units row =
                             results
                         )
 
-            Failure () ->
-                Element.none
+            Failure error ->
+                Feedback.errorBanner env.theme (Client.displayError env.language error)
 
             NotAsked ->
                 Element.none

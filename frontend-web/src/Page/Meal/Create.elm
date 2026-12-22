@@ -69,7 +69,10 @@ update msg fields =
                     ( { fields | submit = Common.Submitting }, Cmd.none, RequestCreateMeal request )
 
                 Err Common.MealNameRequired ->
-                    ( { fields | submit = Common.SubmitFailed (I18n.en TidCustomFoodNameRequired) }
+                    ( { fields
+                        | submit =
+                            Common.SubmitFailed (Client.Literal (I18n.en TidCustomFoodNameRequired))
+                      }
                     , Cmd.none
                     , NoOp
                     )
@@ -77,7 +80,7 @@ update msg fields =
                 Err Common.ComponentRequired ->
                     ( { fields
                         | submit =
-                            Common.SubmitFailed (I18n.en TidMealComponentRequired)
+                            Common.SubmitFailed (Client.Literal (I18n.en TidMealComponentRequired))
                       }
                     , Cmd.none
                     , NoOp
@@ -93,8 +96,8 @@ update msg fields =
                         { noOp = NoOp
                         , sessionExpired = SessionExpired
                         , applyError =
-                            \message current ->
-                                { current | submit = Common.SubmitFailed message }
+                            \_ current ->
+                                { current | submit = Common.SubmitFailed (Client.FromApi error) }
                         }
                         error
                         fields
@@ -149,7 +152,7 @@ view env model =
             , title = I18n.t env.language TidTitleCreateMeal
             , actions = []
             }
-        , Common.submitErrorBanner env.theme model.submit
+        , Common.submitErrorBanner env model.submit
         , Common.viewFormFields env FormMsg model
         , Button.textButton env.device
             env.theme

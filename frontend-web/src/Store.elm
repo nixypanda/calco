@@ -3,6 +3,7 @@ module Store exposing
     , RequestToken
     , Store
     , cached
+    , clearFailed
     , clearGoals
     , clearLatestSlots
     , diaryGoalAt
@@ -235,6 +236,36 @@ seed (Access access) value store =
 invalidate : Access a -> Store -> Store
 invalidate (Access access) store =
     access.set NotRequested store
+
+
+{-| Forgets every cached failure, so that the next `request` for it goes out
+again. Successful and in-flight entries are untouched.
+-}
+clearFailed : Store -> Store
+clearFailed (Store fields) =
+    let
+        keep : Entry a -> Entry a
+        keep entry =
+            case entry of
+                Settled (Err _) ->
+                    NotRequested
+
+                _ ->
+                    entry
+
+        keepAll : Dict String (Entry a) -> Dict String (Entry a)
+        keepAll =
+            Dict.map (\_ entry -> keep entry)
+    in
+    Store
+        { fields
+            | diaryLogs = keepAll fields.diaryLogs
+            , diaryGoals = keepAll fields.diaryGoals
+            , latestSlots = keepAll fields.latestSlots
+            , prefs = keep fields.prefs
+            , units = keep fields.units
+            , nutrients = keep fields.nutrients
+        }
 
 
 clearGoals : Store -> Store

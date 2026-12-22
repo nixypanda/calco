@@ -138,7 +138,7 @@ type OpenDropdown
 type SubmitState
     = Idle
     | Submitting
-    | SubmitFailed String
+    | SubmitFailed Client.Message
 
 
 isSubmitting : SubmitState -> Bool
@@ -151,11 +151,11 @@ isSubmitting state =
             False
 
 
-submitErrorBanner : Theme -> SubmitState -> Element Msg
-submitErrorBanner theme state =
+submitErrorBanner : Env -> SubmitState -> Element Msg
+submitErrorBanner env state =
     case state of
         SubmitFailed message ->
-            Feedback.errorBanner theme message
+            Feedback.errorBanner env.theme (Client.messageText env.language message)
 
         Idle ->
             Element.none
@@ -1553,7 +1553,7 @@ validationErrorMessage error =
 view : Env -> List NutrientItem -> List UnitItem -> FormModel -> Element Msg
 view env nutrients units form =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-        [ submitErrorBanner env.theme form.submit
+        [ submitErrorBanner env form.submit
         , basicInfoCard env True form
         , nutrientsCard env Per100Grams AllNutrients form nutrients
         , servingsCard env form units
@@ -1740,7 +1740,7 @@ defaultPortionFieldsSkeleton env =
 viewForCreate : Env -> List NutrientItem -> FormModel -> Element Msg
 viewForCreate env nutrients form =
     Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-        [ submitErrorBanner env.theme form.submit
+        [ submitErrorBanner env form.submit
         , basicInfoCard env True form
         , nutrientsCard env Per100Grams AllNutrients form nutrients
         ]

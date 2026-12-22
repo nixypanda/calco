@@ -1,11 +1,13 @@
 module Api.Client exposing
     ( ApiError(..)
+    , Message(..)
     , delete
     , displayError
     , failure
     , get
     , getWithTimeout
     , isUnauthorized
+    , messageText
     , post
     , postEmpty
     , postMultipart
@@ -19,6 +21,7 @@ import I18n
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Translations.Ids exposing (TranslationId(..))
+import Translations.Util exposing (Language)
 
 
 type ApiError
@@ -172,21 +175,40 @@ isUnauthorized error =
             False
 
 
-displayError : ApiError -> String
-displayError error =
+{-| For a slot that shows either a request failure or a sentence the page wrote
+itself. The failure stays structured so the view can render it in the user's
+language.
+-}
+type Message
+    = FromApi ApiError
+    | Literal String
+
+
+messageText : Language -> Message -> String
+messageText language message =
+    case message of
+        FromApi error ->
+            displayError language error
+
+        Literal text ->
+            text
+
+
+displayError : Language -> ApiError -> String
+displayError language error =
     case error of
         BadUrl ->
-            I18n.en TidApiErrorBadUrl
+            I18n.t language TidApiErrorBadUrl
 
         Timeout ->
-            I18n.en TidApiErrorTimeout
+            I18n.t language TidApiErrorTimeout
 
         NetworkError ->
-            I18n.en TidApiErrorNetwork
+            I18n.t language TidApiErrorNetwork
 
         BadStatus _ code message ->
             if String.isEmpty code || code == "unknown" || String.trim message == "" then
-                I18n.en TidApiErrorServer
+                I18n.t language TidApiErrorServer
 
             else
                 -- Backend-supplied message is rendered verbatim until the error
@@ -196,17 +218,17 @@ displayError error =
         RateLimited maybeSeconds ->
             case maybeSeconds of
                 Just seconds ->
-                    I18n.en (TidApiErrorRateLimitedSeconds (String.fromInt seconds))
+                    I18n.t language (TidApiErrorRateLimitedSeconds (String.fromInt seconds))
 
                 Nothing ->
-                    I18n.en TidApiErrorRateLimited
+                    I18n.t language TidApiErrorRateLimited
 
         BadBody ->
-            I18n.en TidApiErrorBadBody
+            I18n.t language TidApiErrorBadBody
 
 
 failure :
-    { noOp : outMsg, sessionExpired : outMsg, applyError : String -> model -> model }
+    { noOp : outMsg, sessionExpired : outMsg, applyError : ApiError -> model -> model }
     -> ApiError
     -> model
     -> ( model, Cmd msg, outMsg )
@@ -214,7 +236,7 @@ failure config error model =
     let
         updatedModel : model
         updatedModel =
-            config.applyError (displayError error) model
+            config.applyError error model
     in
     ( updatedModel
     , Cmd.none

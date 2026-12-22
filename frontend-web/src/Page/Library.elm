@@ -66,8 +66,6 @@ view env _ =
             , title = I18n.t env.language TidTitleLibrary
             , actions = []
             }
-        , Typography.mutedBodyParagraph env.theme
-            (I18n.t env.language TidLibraryDescription)
         , Surface.section env.theme
             { header =
                 Just

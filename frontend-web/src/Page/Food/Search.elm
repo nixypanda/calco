@@ -56,6 +56,7 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 import View.Product
 import View.Search as SearchView
 
@@ -128,7 +129,7 @@ type QuickAddState
     = QuickAddIdle
     | QuickAddRequestingCtx QuickAddTarget
     | QuickAddSubmitting QuickAddTarget
-    | QuickAddFailed String
+    | QuickAddFailed Client.Message
 
 
 type alias QuickAddTarget =
@@ -230,6 +231,9 @@ type Msg
     | ResultClicked String
     | CreateAdHocLogClicked
     | CreateAiLogClicked
+    | RetrySearchClicked
+    | RetryRecentsClicked
+    | RetryBarcodeClicked
 
 
 type alias RecentItemsResult =
@@ -241,6 +245,7 @@ type OutMsg
     | RequestSearch Ticket Foods.SearchRequest
     | RequestBarcodeScanStopAndSearch Ticket Foods.SearchRequest
     | RequestBarcodeLookup Ticket String
+    | RequestRecentItems (Maybe LocalDate) (Maybe MealSlot)
     | RequestBarcodeScanStart
     | RequestBarcodeScanStop
     | RequestCategorySuggestions Ticket Foods.CategorySuggestionRequest
@@ -607,7 +612,10 @@ update msg model =
                         Nothing ->
                             ( { model
                                 | quickAdd =
-                                    QuickAddFailed (I18n.en TidFoodSearchErrorCouldNotReadDate)
+                                    QuickAddFailed
+                                        (Client.Literal
+                                            (I18n.en TidFoodSearchErrorCouldNotReadDate)
+                                        )
                               }
                             , Cmd.none
                             , NoOp
@@ -669,7 +677,7 @@ update msg model =
                     else
                         ( { model
                             | quickAdd =
-                                QuickAddFailed (Client.displayError error)
+                                QuickAddFailed (Client.FromApi error)
                           }
                         , Cmd.none
                         , NoOp
@@ -696,6 +704,36 @@ update msg model =
 
         CreateAiLogClicked ->
             ( model, Cmd.none, Navigate (AiLogCreate model.date model.mealSlot) )
+
+        RetrySearchClicked ->
+            retrySearch model
+
+        RetryRecentsClicked ->
+            ( { model | recentItems = Loading }
+            , Cmd.none
+            , RequestRecentItems model.date model.mealSlot
+            )
+
+        RetryBarcodeClicked ->
+            applyBarcodeSubmit model
+
+
+retrySearch : Model -> ( Model, Cmd Msg, OutMsg )
+retrySearch model =
+    let
+        search : QueryState
+        search =
+            model.search
+
+        token : Ticket
+        token =
+            Ticket.next search.searchToken
+    in
+    ( { model | search = { search | searchToken = token }, results = Loading }
+    , Cmd.none
+    , RequestSearch token
+        { query = String.trim search.query, scope = searchRequestScope model.scope }
+    )
 
 
 applyBarcodeScannerEvent :
@@ -1425,10 +1463,7 @@ bodyView env model =
             resultsSectionSkeleton env
 
         Failure error ->
-            Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space12 ]
-                [ Feedback.errorBanner env.theme (Client.displayError error)
-                , Feedback.emptyState env.theme (I18n.t env.language TidFoodSearchNoFoods)
-                ]
+            loadFailedView env error RetrySearchClicked
 
         Success items ->
             if List.isEmpty items then
@@ -1493,10 +1528,22 @@ barcodeBodyView env body =
                 { icon = Icon.SearchX, message = I18n.t env.language TidFoodSearchBarcodeNotFound }
 
         BarcodeLookupFailed error ->
-            Feedback.errorBanner env.theme (Client.displayError error)
+            loadFailedView env error RetryBarcodeClicked
 
         BarcodeOpening ->
             Feedback.emptyState env.theme (I18n.t env.language TidFoodSearchOpeningFood)
+
+
+loadFailedView : Env -> Client.ApiError -> Msg -> Element Msg
+loadFailedView env error onRetry =
+    Feedback.errorRetry env.theme
+        env.language
+        env.device
+        { message = Client.displayError env.language error
+        , pose = ApiProblem.pose error
+        , title = ApiProblem.title env.language error
+        , onRetry = onRetry
+        }
 
 
 textEmptyState : Env -> SearchScope -> Element Msg
@@ -1597,7 +1644,7 @@ recentsView env model =
         ]
         [ case model.quickAdd of
             QuickAddFailed message ->
-                Feedback.errorBanner env.theme message
+                Feedback.errorBanner env.theme (Client.messageText env.language message)
 
             QuickAddIdle ->
                 Element.none
@@ -1614,8 +1661,8 @@ recentsView env model =
             Loading ->
                 recentsSectionSkeleton env
 
-            Failure _ ->
-                Element.none
+            Failure error ->
+                loadFailedView env error RetryRecentsClicked
 
             Success items ->
                 if List.isEmpty items then

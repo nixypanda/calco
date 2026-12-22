@@ -15,7 +15,7 @@ import Time
 
 
 type alias Model =
-    { currentVersion : Maybe String, updateAvailable : Bool, versionError : Maybe String }
+    { currentVersion : Maybe String, updateAvailable : Bool, versionError : Maybe Client.ApiError }
 
 
 type Msg
@@ -64,7 +64,7 @@ update msg model =
                     )
 
                 Err error ->
-                    ( { model | versionError = Just (Client.displayError error) }
+                    ( { model | versionError = Just error }
                     , Cmd.none
                     , NoOutMsg
                     )

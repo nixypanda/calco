@@ -4,6 +4,7 @@ module View.DeleteModal exposing
     , deleteModalView
     )
 
+import Api.Client as Client
 import Element exposing (Element)
 import I18n
 import Translations.Ids exposing (TranslationId(..))
@@ -18,7 +19,7 @@ type DeleteState
     = DeleteIdle
     | DeleteConfirming
     | Deleting
-    | DeleteFailed String
+    | DeleteFailed Client.ApiError
 
 
 deleteModalView :
@@ -41,8 +42,12 @@ deleteModalView env config deleteState =
         Deleting ->
             Just (confirmModalView env config { pending = True, error = Nothing })
 
-        DeleteFailed message ->
-            Just (confirmModalView env config { pending = False, error = Just message })
+        DeleteFailed error ->
+            Just
+                (confirmModalView env
+                    config
+                    { pending = False, error = Just (Client.displayError env.language error) }
+                )
 
         DeleteIdle ->
             Nothing
