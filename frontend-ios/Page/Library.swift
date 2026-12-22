@@ -862,16 +862,30 @@ public extension Library {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {
-                        Button(String(localized: "library.add.custom")) {
-                            store.send(.openCreation(entry: .editor))
+                        Section {
+                            Button {
+                                store.send(.openCreation(entry: .editor))
+                            } label: {
+                                Label(
+                                    String(localized: "foodCreation.manually"),
+                                    systemImage: "square.and.pencil",
+                                )
+                            }
+                            .accessibilityIdentifier("library.add.custom")
+                            Button {
+                                store.send(.openCreation(
+                                    entry: .assistant(purpose: .customFood),
+                                ))
+                            } label: {
+                                Label(
+                                    String(localized: "foodCreation.usingAI"),
+                                    systemImage: "sparkles",
+                                )
+                            }
+                            .accessibilityIdentifier("library.createWithAI")
+                        } header: {
+                            Text(String(localized: "foodCreation.customFoodTitle"))
                         }
-                        .accessibilityIdentifier("library.add.custom")
-                        Button(String(localized: "library.createWithAI")) {
-                            store.send(.openCreation(
-                                entry: .assistant(purpose: .customFood),
-                            ))
-                        }
-                        .accessibilityIdentifier("library.createWithAI")
                     } label: {
                         Image(systemName: "plus")
                     }

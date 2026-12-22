@@ -112,7 +112,7 @@ is unavailable. Never modify the seed admin or normal test user for this flow.
   and confirm it replaces the open form.
 - Rotate with an editor open: in portrait it stays a page with Back; in
   landscape it shows in the pane with Cancel. Entered values remain.
-- Start a Library "Create with AI" draft on iPad, switch to another tab and
+- Start a Library "Using AI" draft on iPad, switch to another tab and
   back, and confirm the draft remains.
 
 On both clients, verify menus, fields, loading/error/empty states, and

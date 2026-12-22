@@ -17,7 +17,7 @@ land and keep the evidence current.
 
 ### 1. iOS: ad-hoc and AI logging entry points
 
-- [x] Expose "Create with AI" and "Enter manually" from Search on every text
+- [x] Expose "Using AI" and "Manually" from Search's add toolbar menu in every
   scope, as web does (`Page/Food/Search.elm:1068-1125`).
 - [x] Enable "Save to Foods" (create custom food, then log) in the ad-hoc flow.
   Web: `Page/FoodLog/CreateAdHoc.elm:230-233`.

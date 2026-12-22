@@ -342,6 +342,220 @@ def _menu_range(source: SwiftSource, start: int) -> tuple[int, int] | None:
     return start, end
 
 
+def _modifier_calls(
+    source: SwiftSource,
+    start: int,
+    limit: int,
+) -> list[tuple[int, int, int]]:
+    """Named `.modifier(args)` calls starting at token `start`."""
+    calls: list[tuple[int, int, int]] = []
+    index = start
+    while index < limit and source.tokens[index] == ".":
+        name = index + 1
+        opening = index + 2
+        if (
+            opening >= limit
+            or source.tokens[opening:opening + 1] != ["("]
+            or opening not in source.pairs
+        ):
+            break
+        closing = source.pairs[opening]
+        calls.append((name, opening, closing))
+        index = closing + 1
+    return calls
+
+
+def _toolbar_menus(
+    source: SwiftSource,
+    placement: str,
+) -> list[tuple[int, int, list[tuple[int, int, int]], int, int]]:
+    """Primary-action toolbar Menus with modifier calls and body bounds."""
+    menus: list[tuple[int, int, list[tuple[int, int, int]], int, int]] = []
+    for call, start, end in source.closures("ToolbarItem"):
+        header = source.tokens[call:start - 1]
+        if not any(
+            header[index:index + 4] == ["placement", ":", ".", placement]
+            for index in range(len(header) - 3)
+        ):
+            continue
+        for index in range(start, end):
+            if source.tokens[index] != "Menu":
+                continue
+            menu = _menu_range(source, index)
+            if menu is None:
+                continue
+            menu_start, menu_end = menu
+            opening = index + 1
+            if source.tokens[opening:opening + 1] == ["("] and opening in source.pairs:
+                opening = source.pairs[opening] + 1
+            if (
+                source.tokens[opening:opening + 1] != ["{"]
+                or opening not in source.pairs
+            ):
+                continue
+            body_close = source.pairs[opening]
+            if body_close >= end:
+                continue
+            menus.append((
+                menu_start,
+                menu_end,
+                _modifier_calls(source, menu_end, end),
+                opening + 1,
+                body_close,
+            ))
+    return menus
+
+
+def _modifier_identifier_matches(
+    source: SwiftSource,
+    call: tuple[int, int, int],
+    identifier: str,
+) -> bool:
+    name, opening, closing = call
+    return (
+        source.tokens[name] == "accessibilityIdentifier"
+        and source.tokens[opening + 1:closing] == [f'"{identifier}"']
+    )
+
+
+def _modifier_label_matches(
+    source: SwiftSource,
+    call: tuple[int, int, int],
+    localization_key: str,
+) -> bool:
+    name, opening, closing = call
+    if source.tokens[name] != "accessibilityLabel":
+        return False
+    expected = ["String", "(", "localized", ":", f'"{localization_key}"', ")"]
+    arguments = source.tokens[opening + 1:closing]
+    return any(
+        arguments[index:index + len(expected)] == expected
+        for index in range(len(arguments) - len(expected) + 1)
+    )
+
+
+def _menu_sections(
+    source: SwiftSource,
+    body_start: int,
+    body_end: int,
+) -> list[tuple[int, int, tuple[int, int] | None]]:
+    """Menu Section bodies with optional trailing header token ranges."""
+    sections: list[tuple[int, int, tuple[int, int] | None]] = []
+    for index in range(body_start, body_end):
+        if source.tokens[index] != "Section":
+            continue
+        opening = index + 1
+        if (
+            source.tokens[opening:opening + 1] != ["{"]
+            or opening not in source.pairs
+        ):
+            continue
+        closing = source.pairs[opening]
+        if closing >= body_end:
+            continue
+        header: tuple[int, int] | None = None
+        after = closing + 1
+        if (
+            source.tokens[after:after + 3] == ["header", ":", "{"]
+            and after + 2 in source.pairs
+            and source.pairs[after + 2] < body_end
+        ):
+            header = (after + 3, source.pairs[after + 2])
+        sections.append((opening + 1, closing, header))
+    return sections
+
+
+def creation_menu_failures(search: SwiftSource, library: SwiftSource) -> list[str]:
+    failures: list[str] = []
+    targets = (
+        (
+            search,
+            "search.add",
+            "search.add",
+            "foodCreation.customFoodLogTitle",
+            ("search.adHoc.enterManually", "search.adHoc.createWithAI"),
+        ),
+        (
+            library,
+            "library.add",
+            "library.add",
+            "foodCreation.customFoodTitle",
+            ("library.add.custom", "library.createWithAI"),
+        ),
+    )
+    for source, trigger, trigger_key, header_key, action_ids in targets:
+        menus = _toolbar_menus(source, "primaryAction")
+        menu: tuple[int, int, list[tuple[int, int, int]], int, int] | None = None
+        for candidate in menus:
+            if any(
+                _modifier_identifier_matches(source, call, trigger)
+                for call in candidate[2]
+            ):
+                menu = candidate
+                break
+        trigger_sites = source.identifiers(trigger)
+        if len(trigger_sites) != 1:
+            failures.append(
+                f"{source.path}:1: {trigger}: expected one identifier site, "
+                f"found {len(trigger_sites)}"
+            )
+        header_sections: list[tuple[int, int]] = []
+        if menu is None:
+            failures.append(
+                f"{source.path}:1: {trigger}: no primaryAction toolbar Menu "
+                "attaches it as a trigger modifier"
+            )
+        else:
+            calls = menu[2]
+            if not any(
+                _modifier_label_matches(source, call, trigger_key)
+                for call in calls
+            ):
+                failures.append(
+                    f"{source.path}:1: {trigger}: Menu trigger is missing "
+                    f'accessibilityLabel(String(localized: "{trigger_key}"))'
+                )
+            sections = _menu_sections(source, menu[3], menu[4])
+            header_sections = [
+                (section_start, section_end)
+                for section_start, section_end, header in sections
+                if header is not None
+                and f'"{header_key}"' in source.tokens[header[0]:header[1]]
+            ]
+            if not header_sections:
+                failures.append(
+                    f"{source.path}:1: {trigger}: Menu Section is missing header "
+                    f"{header_key}"
+                )
+        buttons = source.button_ranges()
+        for identifier in action_ids:
+            sites = source.identifiers(identifier)
+            if len(sites) != 1:
+                failures.append(
+                    f"{source.path}:1: {identifier}: expected one identifier site, "
+                    f"found {len(sites)}"
+                )
+                continue
+            if menu is None:
+                continue
+            site = sites[0]
+            if not any(
+                section_start <= button_start
+                and button_end <= section_end
+                and button_start < site < button_end
+                for section_start, section_end in header_sections
+                for button_start, button_end in buttons
+            ):
+                failures.append(
+                    source.diagnostic(
+                        site,
+                        f"{identifier} is not attached to a Button inside the "
+                        f"{header_key} Section",
+                    )
+                )
+    return failures
+
+
 def destructive_button_failures(sources: list[SwiftSource]) -> list[str]:
     # Known blind spots: a red/tinted containing view (for example `.tint(.red)`
     # on a parent), `Color.red`, `.red.opacity(...)`, and qualified
@@ -530,7 +744,9 @@ class DesignSystemRegressionTests(unittest.TestCase):
             "search.empty",
             "search.myFoods.empty",
             "search.myMeals.empty",
-            "search.adHoc",
+            "search.add",
+            "search.adHoc.enterManually",
+            "search.adHoc.createWithAI",
         ):
             with self.subTest(identifier=identifier):
                 sites = [
@@ -546,6 +762,32 @@ class DesignSystemRegressionTests(unittest.TestCase):
                     f"Page/Food/FoodSearch.swift: {identifier} has {len(sites)} "
                     "identifier site(s); expected one",
                 )
+        legacy_sites = [
+            index
+            for index, token in enumerate(source.tokens)
+            if token == '"search.adHoc"'
+            and source.tokens[max(0, index - 2):index]
+            in (["accessibilityIdentifier", "("], ["identifier", ":"])
+        ]
+        self.assertEqual(
+            legacy_sites,
+            [],
+            "Page/Food/FoodSearch.swift: the retired search.adHoc container identifier returned",
+        )
+
+    def test_create_menus_have_required_toolbar_identifiers(self):
+        with open(
+            os.path.join(IOS_ROOT, "Page", "Food", "FoodSearch.swift"),
+            encoding="utf-8",
+        ) as handle:
+            search = SwiftSource(handle.read(), "Page/Food/FoodSearch.swift")
+        with open(
+            os.path.join(IOS_ROOT, "Page", "Library.swift"),
+            encoding="utf-8",
+        ) as handle:
+            library = SwiftSource(handle.read(), "Page/Library.swift")
+        failures = creation_menu_failures(search, library)
+        self.assertEqual(failures, [], "\n".join(failures))
 
     def test_settings_root_has_no_save_action(self):
         path = os.path.join(IOS_ROOT, "App", "SettingsTab.swift")
@@ -953,6 +1195,7 @@ class DesignSystemRegressionTests(unittest.TestCase):
         patterns = (
             re.compile(r"\bBriefCapsuleProgressStyle\b"),
             re.compile(r"\bnoticeRow\s*\("),
+            re.compile(r"\badHocSection\b"),
         )
         for path in hosts() + swift_files(UI_DIR):
             source = source_code(path)

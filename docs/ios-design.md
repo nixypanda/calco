@@ -112,7 +112,7 @@ Selection controls (`Picker`, chips) are not buttons.
   non-scrolling status content.
 - `EditorPresentation` (`.sheet` / `.page` / `.pane`) decides the exit:
   Cancel in sheets and panes, Back on pages.
-- Library manual custom-food creation and "Create with AI" are pages on one
+- Library "Manually" and "Using AI" custom-food creation are pages on one
   Library navigation path — pushed on iPhone, in the detail pane on iPad —
   and saving a custom food (create or edit) opens its detail. Choosing
   another food or creation entry over unsaved work asks before replacing it.
@@ -134,7 +134,7 @@ Selection controls (`Picker`, chips) are not buttons.
   food replaces the open form unless a write is running or another sheet is
   open. Outside two-pane width, Diary and Search stay single column, and
   ad-hoc logging from Diary/Search remains a sheet.
-- A Library "Create with AI" draft survives tab and segment switches.
+- A Library "Using AI" draft survives tab and segment switches.
 
 ## Diary and fast logging
 

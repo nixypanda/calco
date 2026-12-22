@@ -3397,6 +3397,233 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         }
     }
 
+    private enum CreationMenu {
+        typealias Action = (identifier: String, label: String)
+
+        static let searchTrigger = "search.add"
+        static let searchTriggerLabel = "Add custom food log"
+        static let searchHeader = "Create custom food log"
+        static let searchActions: [Action] = [
+            (identifier: "search.adHoc.enterManually", label: "Manually"),
+            (identifier: "search.adHoc.createWithAI", label: "Using AI"),
+        ]
+
+        static let libraryTrigger = "library.add"
+        static let libraryTriggerLabel = "Add"
+        static let libraryHeader = "Create custom food"
+        static let libraryActions: [Action] = [
+            (identifier: "library.add.custom", label: "Manually"),
+            (identifier: "library.createWithAI", label: "Using AI"),
+        ]
+
+        static let triggerLabels: [String: String] = [
+            searchTrigger: searchTriggerLabel,
+            libraryTrigger: libraryTriggerLabel,
+        ]
+    }
+
+    private func assertCreationMenuTriggerLabel(
+        _ trigger: String,
+        expectedLabel: String,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+    ) throws {
+        let query = app.buttons.matching(identifier: trigger)
+        _ = CalCoE2E.waitUntil(timeout: Timeout.long) {
+            query.allElementsBoundByIndex.filter {
+                $0.exists && $0.isHittable && $0.isEnabled
+                    && $0.descendants(matching: .button).matching(identifier: trigger).count == 0
+            }.count == 1
+        }
+        let leaves = query.allElementsBoundByIndex.filter {
+            $0.exists && $0.isHittable && $0.isEnabled
+                && $0.descendants(matching: .button).matching(identifier: trigger).count == 0
+        }
+        guard leaves.count == 1, let triggerElement = leaves.first else {
+            XCTFail(
+                "Expected one actionable \(trigger) menu trigger, found \(leaves.count).\n"
+                    + app.debugDescription,
+                file: file,
+                line: line,
+            )
+            throw HarnessError(description: "Creation menu trigger \(trigger) missing.")
+        }
+        XCTAssertEqual(
+            triggerElement.label,
+            expectedLabel,
+            "The \(trigger) menu trigger label changed.\n\(app.debugDescription)",
+            file: file,
+            line: line,
+        )
+    }
+
+    private func openCreationMenu(
+        trigger: String,
+        header: String,
+        actions: [CreationMenu.Action],
+        file: StaticString = #filePath,
+        line: UInt = #line,
+    ) throws -> [String: XCUIElement] {
+        guard let triggerLabel = CreationMenu.triggerLabels[trigger] else {
+            XCTFail(
+                "No expected label is defined for creation trigger \(trigger).\n\(app.debugDescription)",
+                file: file,
+                line: line,
+            )
+            throw HarnessError(description: "Unknown creation menu trigger \(trigger).")
+        }
+        try assertCreationMenuTriggerLabel(trigger, expectedLabel: triggerLabel, file: file, line: line)
+        try tapFanoutButton(trigger)
+        let headerElement = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label ==[c] %@", header),
+        ).firstMatch
+        guard headerElement.waitForExistence(timeout: Timeout.normal) else {
+            XCTFail(
+                "The \(trigger) menu header \(header) did not appear.\n\(app.debugDescription)",
+                file: file,
+                line: line,
+            )
+            throw HarnessError(description: "Creation menu header \(header) missing after \(trigger).")
+        }
+        var elements: [String: XCUIElement] = [:]
+        for action in actions {
+            let query = app.buttons.matching(identifier: action.identifier)
+            _ = CalCoE2E.waitUntil(timeout: Timeout.normal) {
+                query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }.count == 1
+            }
+            let matches = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+            guard matches.count == 1, let element = matches.first else {
+                XCTFail(
+                    "Expected one actionable \(action.identifier) in the \(trigger) menu, "
+                        + "found \(matches.count).\n\(app.debugDescription)",
+                    file: file,
+                    line: line,
+                )
+                throw HarnessError(description: "Creation menu action \(action.identifier) missing.")
+            }
+            XCTAssertEqual(
+                element.label,
+                action.label,
+                "The \(action.identifier) menu label changed.\n\(app.debugDescription)",
+                file: file,
+                line: line,
+            )
+            elements[action.identifier] = element
+        }
+        return elements
+    }
+
+    private func tapCreationMenuAction(
+        trigger: String,
+        header: String,
+        actions: [CreationMenu.Action],
+        identifier: String,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+    ) throws {
+        let elements = try openCreationMenu(
+            trigger: trigger,
+            header: header,
+            actions: actions,
+            file: file,
+            line: line,
+        )
+        guard let action = elements[identifier] else {
+            XCTFail(
+                "The \(trigger) menu did not expose \(identifier).\n\(app.debugDescription)",
+                file: file,
+                line: line,
+            )
+            throw HarnessError(description: "Creation menu action \(identifier) missing.")
+        }
+        action.tap()
+    }
+
+    private func openSearchAdHocActionWithRaisedKeyboard(
+        _ identifier: String,
+        settledControls: [XCUIElement],
+        file: StaticString = #filePath,
+        line: UInt = #line,
+    ) throws {
+        let field = try focusSearchField()
+        field.typeText("oats")
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: Timeout.normal),
+            "The Search field did not raise the keyboard before \(identifier).\n\(app.debugDescription)",
+            file: file,
+            line: line,
+        )
+        try tapCreationMenuAction(
+            trigger: CreationMenu.searchTrigger,
+            header: CreationMenu.searchHeader,
+            actions: CreationMenu.searchActions,
+            identifier: identifier,
+            file: file,
+            line: line,
+        )
+        guard CalCoE2E.waitUntil(timeout: Timeout.long, condition: {
+            settledControls.allSatisfy { $0.exists && $0.isHittable }
+        }) else {
+            XCTFail(
+                "The \(identifier) sheet did not settle.\n\(app.debugDescription)",
+                file: file,
+                line: line,
+            )
+            throw HarnessError(description: "The \(identifier) sheet did not settle.")
+        }
+        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            !self.app.keyboards.firstMatch.exists
+        }) else {
+            XCTFail(
+                "The Search keyboard remained after \(identifier).\n\(app.debugDescription)",
+                file: file,
+                line: line,
+            )
+            throw HarnessError(description: "The Search keyboard remained after \(identifier).")
+        }
+        XCTAssertTrue(
+            settledControls.allSatisfy { $0.exists && $0.isHittable },
+            "The \(identifier) sheet lost its settled controls.\n\(app.debugDescription)",
+            file: file,
+            line: line,
+        )
+        XCTAssertFalse(
+            app.keyboards.firstMatch.exists,
+            "The Search keyboard returned after \(identifier).\n\(app.debugDescription)",
+            file: file,
+            line: line,
+        )
+    }
+
+    private func dismissSearchCreationMenu(
+        actions: [CreationMenu.Action],
+        file: StaticString = #filePath,
+        line: UInt = #line,
+    ) throws {
+        let context = app.descendants(matching: .any)["search.loggingContext"].firstMatch
+        let outside = if context.exists, !context.frame.isEmpty {
+            context.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.35))
+        }
+        outside.tap()
+        guard CalCoE2E.waitUntil(timeout: Timeout.normal, condition: {
+            !actions.contains { action in
+                self.app.buttons.matching(identifier: action.identifier)
+                    .allElementsBoundByIndex
+                    .contains { $0.exists && $0.isHittable }
+            }
+        }) else {
+            XCTFail(
+                "The Search creation menu did not dismiss after tapping outside.\n"
+                    + app.debugDescription,
+                file: file,
+                line: line,
+            )
+            throw HarnessError(description: "Search creation menu did not dismiss after tapping outside.")
+        }
+    }
+
     @discardableResult
     private func setMacroMode(_ word: String) -> Bool {
         let toggle = app.descendants(matching: .any)[Identifier.macroMode]
@@ -4511,8 +4738,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["library.empty"]
             .waitForExistence(timeout: Timeout.long), "The reset Library should be empty.")
         captureVisual("library-empty")
-        try tapFanoutButton("library.add")
-        try tapFanoutButton("library.add.custom")
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.add.custom",
+        )
         let name = app.textFields["library.editor.name"]
         XCTAssertTrue(name.waitForExistence(timeout: Timeout.long),
                       "Manual Library editor did not open.\n\(app.debugDescription)")
@@ -5232,10 +5463,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
         selectLibrarySegment(0)
-        try tapFanoutButton("library.add")
-        let createWithAI = app.buttons["library.createWithAI"]
-        XCTAssertTrue(createWithAI.waitForExistence(timeout: Timeout.normal))
-        createWithAI.tap()
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.createWithAI",
+        )
         XCTAssertTrue(app.descendants(matching: .any)["assistant.status.disabled"]
             .waitForExistence(timeout: Timeout.long),
             "The disabled assistant gate did not render.")
@@ -5248,8 +5481,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let beforeManual = try mockCounts()
         XCTAssertTrue(tapTab("Library"))
         selectLibrarySegment(0)
-        try tapFanoutButton("library.add")
-        XCTAssertTrue(tap("library.add.custom"), "Manual create is not reachable.")
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.add.custom",
+        )
         let manualName = app.textFields["library.editor.name"]
         XCTAssertTrue(manualName.waitForExistence(timeout: Timeout.normal))
         XCTAssertTrue(libraryCreationEditorExit().exists)
@@ -5262,8 +5499,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try settleFoodEditorDiscard(confirm: true)
         XCTAssertTrue(app.buttons["library.add"].waitForExistence(timeout: Timeout.normal))
         XCTAssertEqual(try mockCounts().foodCreates, beforeManual.foodCreates)
-        try tapFanoutButton("library.add")
-        XCTAssertTrue(tap("library.add.custom"))
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.add.custom",
+        )
         XCTAssertTrue(manualName.waitForExistence(timeout: Timeout.normal))
         manualName.tap()
         manualName.typeText("Manual QA Food")
@@ -5302,8 +5543,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let baseline = try mockCounts()
         XCTAssertTrue(tapTab("Library"))
         selectLibrarySegment(0)
-        try tapFanoutButton("library.add")
-        XCTAssertTrue(tap("library.createWithAI"))
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.createWithAI",
+        )
         XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
             .waitForExistence(timeout: Timeout.normal))
         sendAssistantPrompt("Draft a 100 g oat food with four macros for review.")
@@ -6294,8 +6539,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     /// returns its row identifier suffix. Used by the swipe-delete journey so
     /// the fixture reset starts from its documented zero-custom-food baseline.
     private func createLibraryFoodForSwipeJourney(named name: String, existingRows: Int = 0) throws -> String {
-        try tapFanoutButton("library.add")
-        try tapFanoutButton("library.add.custom")
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.add.custom",
+        )
         let nameField = app.textFields["library.editor.name"]
         XCTAssertTrue(nameField.waitForExistence(timeout: Timeout.long),
                       "The manual Library editor did not open.\n\(app.debugDescription)")
@@ -6401,8 +6650,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         let beforeCounters = try fanoutLibraryCounters()
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
         selectLibrarySegment(0)
-        try tapFanoutButton("library.add")
-        XCTAssertTrue(tap("library.add.custom"), "Manual create is not reachable.")
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.add.custom",
+        )
         let name = app.textFields["library.editor.name"]
         XCTAssertTrue(name.waitForExistence(timeout: Timeout.long),
                       "The manual Library editor did not open.")
@@ -7296,31 +7549,52 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(baseline.logAttempts, 0)
         XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
         XCTAssertTrue(searchField().waitForExistence(timeout: Timeout.normal))
-        let adHocSection = app.descendants(matching: .any)["search.adHoc"]
-        XCTAssertTrue(adHocSection.waitForExistence(timeout: Timeout.normal))
-        XCTAssertTrue(app.buttons["search.adHoc.createWithAI"].exists)
-        XCTAssertTrue(app.buttons["search.adHoc.enterManually"].exists)
-        XCTAssertEqual(app.buttons["search.adHoc.createWithAI"].label, "Create with AI")
-        XCTAssertEqual(app.buttons["search.adHoc.enterManually"].label, "Enter manually")
-        XCTAssertTrue(app.staticTexts["Create an ad-hoc food log"].exists)
-        XCTAssertTrue(
+        XCTAssertFalse(
+            app.descendants(matching: .any)["search.adHoc"].exists,
+            "The removed inline ad-hoc section is still rendered.\n\(app.debugDescription)",
+        )
+        XCTAssertFalse(
+            app.staticTexts["Create an ad-hoc food log"].exists,
+            "The removed ad-hoc section title is still rendered.\n\(app.debugDescription)",
+        )
+        XCTAssertFalse(
             app.staticTexts["Log a one-off food, or save it to My Foods while logging."].exists,
+            "The removed ad-hoc section description is still rendered.\n\(app.debugDescription)",
+        )
+        let searchAdd = app.buttons["search.add"]
+        XCTAssertTrue(
+            searchAdd.waitForExistence(timeout: Timeout.normal) && searchAdd.isHittable,
+            "The Search toolbar add menu is missing.\n\(app.debugDescription)",
+        )
+        XCTAssertEqual(
+            searchAdd.label,
+            CreationMenu.searchTriggerLabel,
+            "The Search toolbar add menu label changed.\n\(app.debugDescription)",
         )
 
         for scope in ["History", "My Foods", "All", "My Meals"] {
             try selectSearchScope(scope)
+            try dismissSearchKeyboardIfNeeded(contentMarker: "search.loggingContext")
+            let scopeAdd = app.buttons["search.add"]
             XCTAssertTrue(
-                app.buttons["search.adHoc.createWithAI"].exists,
-                "Create with AI is missing in the \(scope) scope.",
+                scopeAdd.exists && scopeAdd.isHittable,
+                "The Search add menu is missing in the \(scope) scope.\n\(app.debugDescription)",
             )
-            XCTAssertTrue(
-                app.buttons["search.adHoc.enterManually"].exists,
-                "Enter manually is missing in the \(scope) scope.",
+            _ = try openCreationMenu(
+                trigger: CreationMenu.searchTrigger,
+                header: CreationMenu.searchHeader,
+                actions: CreationMenu.searchActions,
             )
+            try dismissSearchCreationMenu(actions: CreationMenu.searchActions)
         }
 
-        let manual = try revealFanoutControl("search.adHoc.enterManually", marker: "search.adHoc")
-        manual.tap()
+        try openSearchAdHocActionWithRaisedKeyboard(
+            "search.adHoc.enterManually",
+            settledControls: [
+                app.switches["library.adHoc.saveToFoods"],
+                app.textFields["Food name"],
+            ],
+        )
         XCTAssertTrue(app.descendants(matching: .any)["library.adHoc"]
             .waitForExistence(timeout: Timeout.long))
         XCTAssertTrue(app.navigationBars["Ad-hoc food"].exists)
@@ -7443,8 +7717,14 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(baseline.logAttempts, 0)
         XCTAssertTrue(tapTab("Search"), "The Search tab is not reachable.")
         XCTAssertTrue(searchField().waitForExistence(timeout: Timeout.normal))
-        let createAI = try revealFanoutControl("search.adHoc.createWithAI", marker: "search.adHoc")
-        createAI.tap()
+        XCTAssertFalse(
+            app.descendants(matching: .any)["search.adHoc"].exists,
+            "The removed inline ad-hoc section is still rendered.\n\(app.debugDescription)",
+        )
+        try openSearchAdHocActionWithRaisedKeyboard(
+            "search.adHoc.createWithAI",
+            settledControls: [app.textFields["assistant.composer"]],
+        )
         XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
             .waitForExistence(timeout: Timeout.long))
         XCTAssertTrue(app.buttons["assistant.send"].exists)
@@ -7753,8 +8033,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         selectLibrarySegment(0)
 
         // Create in the detail pane, then drive the split detail.
-        try tapFanoutButton("library.add")
-        XCTAssertTrue(tap("library.add.custom"), "Manual create is not reachable.")
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.add.custom",
+        )
         let name = app.textFields["library.editor.name"]
         XCTAssertTrue(name.waitForExistence(timeout: Timeout.long),
                       "The manual Library editor did not open.")
@@ -7859,8 +8143,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
         selectLibrarySegment(0)
-        try tapFanoutButton("library.add")
-        XCTAssertTrue(tap("library.createWithAI"), "Create with AI is not reachable.")
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.createWithAI",
+        )
         XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
             .waitForExistence(timeout: Timeout.normal))
         XCTAssertTrue(app.buttons["assistant.send"].waitForExistence(timeout: Timeout.normal))
@@ -7881,8 +8169,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(try launchSignedIn())
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
         selectLibrarySegment(0)
-        try tapFanoutButton("library.add")
-        XCTAssertTrue(tap("library.createWithAI"), "Create with AI is not reachable.")
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.createWithAI",
+        )
         XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
             .waitForExistence(timeout: Timeout.normal))
         XCTAssertTrue(app.buttons["assistant.send"].waitForExistence(timeout: Timeout.normal))
@@ -7915,8 +8207,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         try XCTSkipUnless(app.frame.width >= 700, "The assistant pane requires regular width.")
         XCTAssertTrue(tapTab("Library"), "The Library tab is not reachable.")
         selectLibrarySegment(0)
-        try tapFanoutButton("library.add")
-        XCTAssertTrue(tap("library.createWithAI"), "Create with AI is not reachable.")
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.createWithAI",
+        )
         XCTAssertTrue(app.descendants(matching: .any)["assistant.composer"]
             .waitForExistence(timeout: Timeout.normal),
             "The assistant composer did not open in the detail pane.\n\(app.debugDescription)")
@@ -7939,8 +8235,12 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try mockCounts().draftRequests, afterDraft.draftRequests,
                        "Leaving and returning issued a new draft request.")
 
-        try tapFanoutButton("library.add")
-        XCTAssertTrue(tap("library.add.custom"), "Manual create is not reachable.")
+        try tapCreationMenuAction(
+            trigger: CreationMenu.libraryTrigger,
+            header: CreationMenu.libraryHeader,
+            actions: CreationMenu.libraryActions,
+            identifier: "library.add.custom",
+        )
         // The alert button appears as nested elements; one match keeps isHittable defined.
         let replaceCancel = app.buttons["library.replace.cancel"].firstMatch
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.normal) {

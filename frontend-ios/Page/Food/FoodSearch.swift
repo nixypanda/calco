@@ -677,6 +677,40 @@ public extension FoodSearch {
                 }
                 .navigationTitle(String(localized: "search.title"))
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu {
+                            Section {
+                                Button {
+                                    dismissSearchKeyboard()
+                                    store.send(.adHocEnterManuallyTapped)
+                                } label: {
+                                    Label(
+                                        String(localized: "foodCreation.manually"),
+                                        systemImage: "square.and.pencil",
+                                    )
+                                }
+                                .accessibilityIdentifier("search.adHoc.enterManually")
+                                Button {
+                                    dismissSearchKeyboard()
+                                    store.send(.adHocCreateWithAITapped)
+                                } label: {
+                                    Label(
+                                        String(localized: "foodCreation.usingAI"),
+                                        systemImage: "sparkles",
+                                    )
+                                }
+                                .accessibilityIdentifier("search.adHoc.createWithAI")
+                            } header: {
+                                Text(String(localized: "foodCreation.customFoodLogTitle"))
+                            }
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel(String(localized: "search.add"))
+                        .accessibilityIdentifier("search.add")
+                    }
+                }
                 .task { store.send(.appeared) }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .background {
@@ -710,7 +744,6 @@ public extension FoodSearch {
                         categorySuggestions
                     }
                     content
-                    adHocSection
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -941,10 +974,9 @@ public extension FoodSearch {
             }
         }
 
-        /// Empty states sit on a card so the mascot has breathing room before
-        /// the ad-hoc section. The minimum height centres short states, while
-        /// the flexible frame lets Dynamic Type grow the card instead of
-        /// clipping it.
+        /// Empty states sit on a card so the mascot has breathing room. The
+        /// minimum height centres short states, while the flexible frame lets
+        /// Dynamic Type grow the card instead of clipping it.
         private func emptyCard(@ViewBuilder content: () -> some View) -> some View {
             content()
                 .frame(maxWidth: .infinity)
@@ -1195,39 +1227,6 @@ public extension FoodSearch {
             case .product, .meal: true
             case .adHoc: false
             }
-        }
-
-        private var adHocSection: some View {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(String(localized: "search.adHoc.title"))
-                    .font(.subheadline.weight(.semibold))
-                Text(String(localized: "search.adHoc.description"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                actionButton(
-                    String(localized: "library.createWithAI"),
-                    systemImage: "sparkles",
-                    identifier: "search.adHoc.createWithAI",
-                ) {
-                    dismissSearchKeyboard()
-                    store.send(.adHocCreateWithAITapped)
-                }
-                .buttonStyle(.borderedProminent)
-                actionButton(
-                    String(localized: "barcode.notFound.enterManually"),
-                    systemImage: "square.and.pencil",
-                    identifier: "search.adHoc.enterManually",
-                ) {
-                    dismissSearchKeyboard()
-                    store.send(.adHocEnterManuallyTapped)
-                }
-                .buttonStyle(.bordered)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("search.adHoc")
         }
 
         private var barcodeContent: some View {

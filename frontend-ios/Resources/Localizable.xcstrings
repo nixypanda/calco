@@ -2321,22 +2321,52 @@
         }
       }
     },
-    "search.adHoc.description" : {
+    "foodCreation.customFoodLogTitle" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log a one-off food, or save it to My Foods while logging."
+            "value" : "Create custom food log"
           }
         }
       }
     },
-    "search.adHoc.title" : {
+    "foodCreation.customFoodTitle" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create an ad-hoc food log"
+            "value" : "Create custom food"
+          }
+        }
+      }
+    },
+    "foodCreation.manually" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manually"
+          }
+        }
+      }
+    },
+    "foodCreation.usingAI" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Using AI"
+          }
+        }
+      }
+    },
+    "search.add" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add custom food log"
           }
         }
       }
@@ -6221,16 +6251,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Add"
-          }
-        }
-      }
-    },
-    "library.add.custom" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Custom food"
           }
         }
       }

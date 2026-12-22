@@ -134,6 +134,39 @@ class LocalizationCatalogContractTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertTrue(english_values(self.strings[key]))
 
+    def test_custom_food_creation_menu_keys_are_in_sync(self):
+        # library.add.custom stays a Swift accessibility identifier only.
+        for removed in (
+            "search.adHoc.title",
+            "search.adHoc.description",
+            "library.add.custom",
+        ):
+            with self.subTest(removed=removed):
+                self.assertNotIn(removed, self.strings)
+                self.assertNotIn(removed, self.refs)
+        for key in (
+            "library.createWithAI",
+            "barcode.notFound.adHoc.title",
+            "barcode.notFound.adHoc.description",
+            "barcode.notFound.enterManually",
+            "foodCreation.manually",
+            "foodCreation.usingAI",
+            "foodCreation.customFoodLogTitle",
+            "foodCreation.customFoodTitle",
+            "search.add",
+        ):
+            with self.subTest(key=key):
+                self.assertIn(key, self.strings)
+                self.assertTrue(english_values(self.strings[key]))
+                self.assertIn(key, self.refs)
+        self.assertTrue(
+            any(
+                ref.startswith("Page/Food/FoodSearch.swift:")
+                for ref in self.refs["library.createWithAI"]
+            ),
+            "library.createWithAI must remain referenced by the Search barcode fallback.",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
