@@ -1,6 +1,7 @@
+import Foundation
 import SwiftUI
+import Testing
 import UIKit
-import XCTest
 
 /// Shared colour-resolution helpers for the palette tests.
 enum PaletteTestSupport {
@@ -36,52 +37,48 @@ enum PaletteTestSupport {
         _ color: Color,
         light: UInt32,
         dark: UInt32,
-        file: StaticString = #filePath,
-        line: UInt = #line,
+        sourceLocation: SourceLocation = #_sourceLocation,
     ) {
-        assertColor(color, expected: light, in: .light, file: file, line: line)
-        assertColor(color, expected: dark, in: .dark, file: file, line: line)
+        assertColor(color, expected: light, in: .light, sourceLocation: sourceLocation)
+        assertColor(color, expected: dark, in: .dark, sourceLocation: sourceLocation)
     }
 
     static func assertColor(
         _ color: Color,
         expected hex: UInt32,
         in style: UIUserInterfaceStyle,
-        file: StaticString = #filePath,
-        line: UInt = #line,
+        sourceLocation: SourceLocation = #_sourceLocation,
     ) {
-        assertColor(resolvedUIColor(color, in: style), expected: hex, file: file, line: line)
+        assertColor(resolvedUIColor(color, in: style), expected: hex, sourceLocation: sourceLocation)
     }
 
     static func assertColor(
         _ actual: Color,
         equals expected: Color,
         in style: UIUserInterfaceStyle,
-        file: StaticString = #filePath,
-        line: UInt = #line,
+        sourceLocation: SourceLocation = #_sourceLocation,
     ) {
         let lhs = rgba(actual, in: style)
         let rhs = rgba(expected, in: style)
         let accuracy = 1.0 / 255
-        XCTAssertEqual(lhs.red, rhs.red, accuracy: accuracy, "red", file: file, line: line)
-        XCTAssertEqual(lhs.green, rhs.green, accuracy: accuracy, "green", file: file, line: line)
-        XCTAssertEqual(lhs.blue, rhs.blue, accuracy: accuracy, "blue", file: file, line: line)
-        XCTAssertEqual(lhs.alpha, rhs.alpha, accuracy: accuracy, "alpha", file: file, line: line)
+        #expect(abs(lhs.red - rhs.red) <= accuracy, "red", sourceLocation: sourceLocation)
+        #expect(abs(lhs.green - rhs.green) <= accuracy, "green", sourceLocation: sourceLocation)
+        #expect(abs(lhs.blue - rhs.blue) <= accuracy, "blue", sourceLocation: sourceLocation)
+        #expect(abs(lhs.alpha - rhs.alpha) <= accuracy, "alpha", sourceLocation: sourceLocation)
     }
 
     static func assertColor(
         _ color: UIColor,
         expected hex: UInt32,
-        file: StaticString = #filePath,
-        line: UInt = #line,
+        sourceLocation: SourceLocation = #_sourceLocation,
     ) {
         let actual = rgba(color)
         let expected = components(hex)
         let accuracy = 1.0 / 255
-        XCTAssertEqual(actual.red, expected.red, accuracy: accuracy, "red \(hex)", file: file, line: line)
-        XCTAssertEqual(actual.green, expected.green, accuracy: accuracy, "green \(hex)", file: file, line: line)
-        XCTAssertEqual(actual.blue, expected.blue, accuracy: accuracy, "blue \(hex)", file: file, line: line)
-        XCTAssertEqual(actual.alpha, 1, accuracy: accuracy, "alpha \(hex)", file: file, line: line)
+        #expect(abs(actual.red - expected.red) <= accuracy, "red \(hex)", sourceLocation: sourceLocation)
+        #expect(abs(actual.green - expected.green) <= accuracy, "green \(hex)", sourceLocation: sourceLocation)
+        #expect(abs(actual.blue - expected.blue) <= accuracy, "blue \(hex)", sourceLocation: sourceLocation)
+        #expect(abs(actual.alpha - 1) <= accuracy, "alpha \(hex)", sourceLocation: sourceLocation)
     }
 
     static func relativeLuminance(_ color: UIColor) -> CGFloat {

@@ -1,8 +1,10 @@
 @testable import CalCo
+import Foundation
 import SwiftUI
-import XCTest
+import Testing
 
-final class NutritionDetailsReportPaletteTests: XCTestCase {
+@MainActor
+final class NutritionDetailsReportPaletteTests {
     private func nutrient(_ json: String) throws -> NutritionDetailsNutrient {
         try JSONDecoder().decode(
             NutritionDetailsNutrient.self,
@@ -34,30 +36,30 @@ final class NutritionDetailsReportPaletteTests: XCTestCase {
         """)
     }
 
-    func testDangerToneWinsForAnOverLimitMaximum() throws {
+    @Test func dangerToneWinsForAnOverLimitMaximum() throws {
         let item = try nutrient(
             guidance: "maximum",
             status: "over_limit",
         )
-        XCTAssertEqual(item.progressTone, .danger)
-        XCTAssertEqual(item.guidanceTone, .danger)
+        #expect(item.progressTone == .danger)
+        #expect(item.guidanceTone == .danger)
     }
 
-    func testMacroIdentityOnlyTintsTheProgressBar() throws {
+    @Test func macroIdentityOnlyTintsTheProgressBar() throws {
         let item = try nutrient(code: "PROTEIN_G")
-        XCTAssertEqual(item.progressTone, .macro(.protein))
-        XCTAssertEqual(item.guidanceTone, .secondary)
+        #expect(item.progressTone == .macro(.protein))
+        #expect(item.guidanceTone == .secondary)
     }
 
-    func testCompleteAdequacyAndWithinLimitAreSuccess() throws {
+    @Test func completeAdequacyAndWithinLimitAreSuccess() throws {
         for status in ["met_reference", "within_limit"] {
             let item = try nutrient(status: status)
-            XCTAssertEqual(item.progressTone, .success)
-            XCTAssertEqual(item.guidanceTone, .success)
+            #expect(item.progressTone == .success)
+            #expect(item.guidanceTone == .success)
         }
     }
 
-    func testProgressFallsBackToTheCalmLevelRamp() throws {
+    @Test func progressFallsBackToTheCalmLevelRamp() throws {
         let expected: [(String, String, ProgressLevel)] = [
             ("40", "100", .far),
             ("50", "100", .mid),
@@ -66,18 +68,18 @@ final class NutritionDetailsReportPaletteTests: XCTestCase {
         ]
         for (known, reference, level) in expected {
             let item = try nutrient(known: known, reference: reference)
-            XCTAssertEqual(item.progressTone, .level(level), "\(known)/\(reference)")
-            XCTAssertEqual(item.guidanceTone, .secondary)
+            #expect(item.progressTone == .level(level), "\(known)/\(reference)")
+            #expect(item.guidanceTone == .secondary)
         }
     }
 
-    func testPartialCoverageKeepsGuidanceNeutral() throws {
+    @Test func partialCoverageKeepsGuidanceNeutral() throws {
         let item = try nutrient(coverage: "partial", status: "partial_data")
-        XCTAssertEqual(item.progressTone, .level(.far))
-        XCTAssertEqual(item.guidanceTone, .secondary)
+        #expect(item.progressTone == .level(.far))
+        #expect(item.guidanceTone == .secondary)
     }
 
-    func testToneColoursResolveToTheDesignTokens() {
+    @Test func toneColoursResolveToTheDesignTokens() {
         PaletteTestSupport.assertColor(
             NutritionDetailsStatusTone.danger.color,
             light: 0xBE2832,

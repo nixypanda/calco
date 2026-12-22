@@ -1,11 +1,11 @@
 @testable import CalCo
 import Foundation
-import XCTest
+import Testing
 
-final class RingoErrorPoseTests: XCTestCase {
+final class RingoErrorPoseTests {
     // MARK: - API
 
-    func testCalCoAPIErrorMapping() {
+    @Test func calCoAPIErrorMapping() {
         let payload = APIErrorPayload(code: "problem", message: "Problem")
         assertMapping([
             (CalCoAPIError.network("offline"), .unreachable),
@@ -31,7 +31,7 @@ final class RingoErrorPoseTests: XCTestCase {
 
     // MARK: - Diary
 
-    func testDiaryServiceErrorMapping() {
+    @Test func diaryServiceErrorMapping() {
         assertMapping([
             (DiaryServiceError.networkUnavailable, .unreachable),
             (.unauthorized, .signedOut),
@@ -41,7 +41,7 @@ final class RingoErrorPoseTests: XCTestCase {
         ], pose: \DiaryServiceError.ringoPose)
     }
 
-    func testDiarySettingsFailureMapping() {
+    @Test func diarySettingsFailureMapping() {
         assertMapping([
             (DiarySettings.Failure.unauthorized, .signedOut),
             (.unreachable, .unreachable),
@@ -54,7 +54,7 @@ final class RingoErrorPoseTests: XCTestCase {
 
     // MARK: - Nutrition
 
-    func testNutritionDetailsServiceErrorMapping() {
+    @Test func nutritionDetailsServiceErrorMapping() {
         assertMapping([
             (NutritionDetailsServiceError.networkUnavailable, .unreachable),
             (.unauthorized, .signedOut),
@@ -65,25 +65,25 @@ final class RingoErrorPoseTests: XCTestCase {
         ], pose: \NutritionDetailsServiceError.ringoPose)
     }
 
-    func testNutritionDetailsFailureMapping() {
+    @Test func nutritionDetailsFailureMapping() {
         let cases: [(NutritionDetails.Failure, RingoPose?)] = [
             (.unauthorized, .signedOut),
             (.message("boom"), .serverError),
             (.cancelled, nil),
         ]
         for (failure, expected) in cases {
-            XCTAssertEqual(failure.ringoPose, expected, "\(failure)")
+            #expect(failure.ringoPose == expected, "\(failure)")
             if let expected {
-                XCTAssertEqual(failure.ringoTitle, expected.ringoErrorTitle, "\(failure)")
+                #expect(failure.ringoTitle == expected.ringoErrorTitle, "\(failure)")
             } else {
-                XCTAssertNil(failure.ringoTitle, "\(failure)")
+                #expect(failure.ringoTitle == nil, "\(failure)")
             }
         }
     }
 
     // MARK: - Meals
 
-    func testMealServiceErrorMapping() {
+    @Test func mealServiceErrorMapping() {
         assertMapping([
             (MealServiceError.network, .unreachable),
             (.unauthorized, .signedOut),
@@ -100,7 +100,7 @@ final class RingoErrorPoseTests: XCTestCase {
 
     // MARK: - Food detail and library
 
-    func testFoodDetailServiceErrorMapping() {
+    @Test func foodDetailServiceErrorMapping() {
         assertMapping([
             (FoodDetailServiceError.unauthorized, .signedOut),
             (.unreachable, .unreachable),
@@ -111,7 +111,7 @@ final class RingoErrorPoseTests: XCTestCase {
         ], pose: \FoodDetailServiceError.ringoPose)
     }
 
-    func testCustomFoodServiceErrorMapping() {
+    @Test func customFoodServiceErrorMapping() {
         assertMapping([
             (CustomFoodServiceError.unauthorized, .signedOut),
             (.unreachable, .unreachable),
@@ -123,7 +123,7 @@ final class RingoErrorPoseTests: XCTestCase {
         ], pose: \CustomFoodServiceError.ringoPose)
     }
 
-    func testLibraryFailureMapping() {
+    @Test func libraryFailureMapping() {
         assertMapping([
             (LibraryFailure.unauthorized, .signedOut),
             (.unreachable, .unreachable),
@@ -135,7 +135,7 @@ final class RingoErrorPoseTests: XCTestCase {
         ], pose: \LibraryFailure.ringoPose)
     }
 
-    func testFoodDetailLoadFailureMapping() {
+    @Test func foodDetailLoadFailureMapping() {
         assertMapping([
             (FoodDetailLoadFailure.unauthorized, .signedOut),
             (.message("boom"), .serverError),
@@ -144,7 +144,7 @@ final class RingoErrorPoseTests: XCTestCase {
         ], pose: \FoodDetailLoadFailure.ringoPose)
     }
 
-    func testFoodSearchServiceErrorMapping() {
+    @Test func foodSearchServiceErrorMapping() {
         assertMapping([
             (FoodSearchServiceError.unauthorized, .signedOut),
             (FoodSearchServiceError("offline", cause: .unreachable), .unreachable),
@@ -159,7 +159,7 @@ final class RingoErrorPoseTests: XCTestCase {
 
     // MARK: - Settings and API keys
 
-    func testAPIKeyServiceErrorMapping() {
+    @Test func apiKeyServiceErrorMapping() {
         assertMapping([
             (APIKeyServiceError.networkUnavailable, .unreachable),
             (.timedOut, .unreachable),
@@ -177,7 +177,7 @@ final class RingoErrorPoseTests: XCTestCase {
 
     // MARK: - Transport
 
-    func testURLErrorMapping() {
+    @Test func urlErrorMapping() {
         assertMapping([
             (URLError(.timedOut), .unreachable),
             (URLError(.notConnectedToInternet), .unreachable),
@@ -191,15 +191,15 @@ final class RingoErrorPoseTests: XCTestCase {
         ], pose: \URLError.ringoPose)
     }
 
-    func testUnknownErrorHasNoPose() {
+    @Test func unknownErrorHasNoPose() {
         struct Unknown: Error {}
-        XCTAssertNil(Unknown().ringoPose)
-        XCTAssertNil(Unknown().ringoTitle)
+        #expect(Unknown().ringoPose == nil)
+        #expect(Unknown().ringoTitle == nil)
     }
 
     // MARK: - Titles
 
-    func testFailureTitlesMatchTheSpecifiedEnglish() {
+    @Test func failureTitlesMatchTheSpecifiedEnglish() {
         let expected: [(RingoPose, String)] = [
             (.unreachable, "Can't reach your server"),
             (.signedOut, "Signed out"),
@@ -210,24 +210,24 @@ final class RingoErrorPoseTests: XCTestCase {
             (.serverError, "Something went wrong"),
         ]
         for (pose, title) in expected {
-            XCTAssertEqual(pose.ringoErrorTitle, title)
+            #expect(pose.ringoErrorTitle == title)
         }
     }
 
-    func testOnlyFailurePosesHaveTitles() {
+    @Test func onlyFailurePosesHaveTitles() {
         let failurePoses: Set<RingoPose> = [
             .unreachable, .signedOut, .forbidden, .notFound, .rateLimited, .maintenance, .serverError,
         ]
         for pose in RingoPose.allCases {
             if failurePoses.contains(pose) {
-                XCTAssertNotNil(pose.ringoErrorTitle, "\(pose)")
+                #expect(pose.ringoErrorTitle != nil, "\(pose)")
             } else {
-                XCTAssertNil(pose.ringoErrorTitle, "\(pose)")
+                #expect(pose.ringoErrorTitle == nil, "\(pose)")
             }
         }
     }
 
-    func testMapperNeverReturnsDecorativePoses() {
+    @Test func mapperNeverReturnsDecorativePoses() {
         let mapped: [RingoPose?] = [
             CalCoAPIError.network("x").ringoPose,
             CalCoAPIError.badStatus(statusCode: 503, payload: .init(code: "x", message: "y")).ringoPose,
@@ -238,7 +238,7 @@ final class RingoErrorPoseTests: XCTestCase {
         ]
         let decorative: Set<RingoPose> = [.offline, .celebrate, .stuffed, .empty, .loading, .idle]
         for pose in mapped.compactMap(\.self) {
-            XCTAssertFalse(decorative.contains(pose), "\(pose)")
+            #expect(!decorative.contains(pose), "\(pose)")
         }
     }
 
@@ -249,14 +249,18 @@ final class RingoErrorPoseTests: XCTestCase {
     private func assertMapping<E: Error>(
         _ cases: [(E, RingoPose?)],
         pose: KeyPath<E, RingoPose?>,
-        file: StaticString = #filePath,
-        line: UInt = #line,
+        sourceLocation: SourceLocation = #_sourceLocation,
     ) {
         for (error, expected) in cases {
-            XCTAssertEqual(error[keyPath: pose], expected, "\(error)", file: file, line: line)
-            XCTAssertEqual((error as Error).ringoPose, expected, "\(error)", file: file, line: line)
-            assertTitle(error[keyPath: pose].flatMap(\.ringoErrorTitle), expected, "\(error)", file: file, line: line)
-            assertTitle((error as Error).ringoTitle, expected, "\(error)", file: file, line: line)
+            #expect(error[keyPath: pose] == expected, "\(error)", sourceLocation: sourceLocation)
+            #expect((error as Error).ringoPose == expected, "\(error)", sourceLocation: sourceLocation)
+            assertTitle(
+                error[keyPath: pose].flatMap(\.ringoErrorTitle),
+                expected,
+                "\(error)",
+                sourceLocation: sourceLocation,
+            )
+            assertTitle((error as Error).ringoTitle, expected, "\(error)", sourceLocation: sourceLocation)
         }
     }
 
@@ -264,14 +268,13 @@ final class RingoErrorPoseTests: XCTestCase {
         _ title: String?,
         _ pose: RingoPose?,
         _ label: String,
-        file: StaticString = #filePath,
-        line: UInt = #line,
+        sourceLocation: SourceLocation = #_sourceLocation,
     ) {
         guard let pose else {
-            XCTAssertNil(title, label, file: file, line: line)
+            #expect(title == nil, Comment(rawValue: label), sourceLocation: sourceLocation)
             return
         }
-        XCTAssertNotNil(title, label, file: file, line: line)
-        XCTAssertEqual(title, pose.ringoErrorTitle, label, file: file, line: line)
+        #expect(title != nil, Comment(rawValue: label), sourceLocation: sourceLocation)
+        #expect(title == pose.ringoErrorTitle, Comment(rawValue: label), sourceLocation: sourceLocation)
     }
 }

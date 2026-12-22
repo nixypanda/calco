@@ -1,13 +1,14 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
-final class ContentStateTests: XCTestCase {
+final class ContentStateTests {
     // MARK: - Defaults
 
-    func testLegacyCallSitesKeepDefaults() {
+    @Test func legacyCallSitesKeepDefaults() {
         let failed = ContentState.Kind.failed(message: "Could not load", retry: nil)
-        XCTAssertNil(failed.mascot)
-        XCTAssertNil(failed.title)
+        #expect(failed.mascot == nil)
+        #expect(failed.title == nil)
 
         let empty = ContentState.Kind.empty(
             title: "Nothing yet",
@@ -15,18 +16,18 @@ final class ContentStateTests: XCTestCase {
             systemImage: "tray",
             action: nil,
         )
-        XCTAssertNil(empty.mascot)
+        #expect(empty.mascot == nil)
     }
 
-    func testMascotAndHeadlineAreExposed() {
+    @Test func mascotAndHeadlineAreExposed() {
         let failed = ContentState.Kind.failed(
             message: "Could not load",
             retry: nil,
             mascot: .unreachable,
             title: "Can't reach your server",
         )
-        XCTAssertEqual(failed.mascot, .unreachable)
-        XCTAssertEqual(failed.title, "Can't reach your server")
+        #expect(failed.mascot == .unreachable)
+        #expect(failed.title == "Can't reach your server")
 
         let empty = ContentState.Kind.empty(
             title: "Nothing yet",
@@ -35,97 +36,97 @@ final class ContentStateTests: XCTestCase {
             action: nil,
             mascot: .empty,
         )
-        XCTAssertEqual(empty.mascot, .empty)
+        #expect(empty.mascot == .empty)
     }
 
     // MARK: - Placement
 
-    func testRegionDrawsTheMascotAndRowIgnoresIt() {
+    @Test func regionDrawsTheMascotAndRowIgnoresIt() {
         let region = ContentState(
             kind: .failed(message: "m", retry: nil, mascot: .forbidden),
             placement: .region,
         )
-        XCTAssertEqual(region.artwork, .mascot(.forbidden))
+        #expect(region.artwork == .mascot(.forbidden))
 
         let row = ContentState(
             kind: .failed(message: "m", retry: nil, mascot: .forbidden),
             placement: .row,
         )
-        XCTAssertEqual(row.artwork, .warning)
+        #expect(row.artwork == .warning)
 
         let rowEmpty = ContentState(
             kind: .empty(title: "t", message: nil, systemImage: "s", action: nil, mascot: .empty),
             placement: .row,
         )
-        XCTAssertEqual(rowEmpty.artwork, .unavailable)
+        #expect(rowEmpty.artwork == .unavailable)
     }
 
-    func testStandardArtworkReturnsWithoutAMascot() {
-        XCTAssertEqual(ContentState(kind: .failed(message: "m", retry: nil)).artwork, .warning)
-        XCTAssertEqual(
-            ContentState(kind: .empty(title: "t", message: nil, systemImage: "s", action: nil)).artwork,
-            .unavailable,
+    @Test func standardArtworkReturnsWithoutAMascot() {
+        #expect(ContentState(kind: .failed(message: "m", retry: nil)).artwork == .warning)
+        #expect(
+            ContentState(kind: .empty(title: "t", message: nil, systemImage: "s", action: nil)).artwork ==
+                .unavailable,
         )
-        XCTAssertNil(ContentState(kind: .loading(message: "Loading")).artwork)
+        #expect(ContentState(kind: .loading(message: "Loading")).artwork == nil)
     }
 
     // MARK: - Identifier routing
 
-    func testIdentifierFollowsTheTextNode() {
-        XCTAssertEqual(
+    @Test func identifierFollowsTheTextNode() {
+        #expect(
             ContentState(kind: .loading(message: "Loading"), messageIdentifier: "library.loading")
-                .identifierTarget,
-            .message,
+                .identifierTarget ==
+                .message,
         )
-        XCTAssertEqual(
+        #expect(
             ContentState(
                 kind: .loading(message: "Loading"),
                 placement: .row,
                 messageIdentifier: "settings.apiKeys.loading",
-            ).identifierTarget,
-            .message,
+            ).identifierTarget ==
+                .message,
         )
-        XCTAssertEqual(
+        #expect(
             ContentState(kind: .failed(message: "m", retry: nil), messageIdentifier: "diary.error")
-                .identifierTarget,
-            .message,
+                .identifierTarget ==
+                .message,
         )
-        XCTAssertEqual(
+        #expect(
             ContentState(
                 kind: .empty(title: "t", message: "m", systemImage: "s", action: nil),
                 messageIdentifier: "meals.list.empty",
-            ).identifierTarget,
-            .description,
+            ).identifierTarget ==
+                .description,
         )
-        XCTAssertEqual(
+        #expect(
             ContentState(
                 kind: .empty(title: "t", message: nil, systemImage: "s", action: nil),
                 messageIdentifier: "library.empty",
-            ).identifierTarget,
-            .title,
+            ).identifierTarget ==
+                .title,
         )
-        XCTAssertNil(ContentState(kind: .failed(message: "m", retry: nil)).identifierTarget)
+        #expect(ContentState(kind: .failed(message: "m", retry: nil)).identifierTarget == nil)
     }
 
     // MARK: - Headline
 
-    func testTitleIsOnlyCarriedByFailures() {
-        XCTAssertEqual(
-            ContentState.Kind.failed(message: "m", retry: nil, title: "Headline").title,
-            "Headline",
+    @Test func titleIsOnlyCarriedByFailures() {
+        #expect(
+            ContentState.Kind.failed(message: "m", retry: nil, title: "Headline").title ==
+                "Headline",
         )
-        XCTAssertNil(ContentState.Kind.loading(message: "Loading").title)
+        #expect(ContentState.Kind.loading(message: "Loading").title == nil)
     }
 
-    func testTitleRendersWithoutAMascot() {
+    @Test func titleRendersWithoutAMascot() {
         let state = ContentState(kind: .failed(message: "m", retry: nil, title: "Headline"))
-        XCTAssertEqual(state.kind.title, "Headline")
-        XCTAssertEqual(state.artwork, .warning)
+        #expect(state.kind.title == "Headline")
+        #expect(state.artwork == .warning)
     }
 
     // MARK: - Status colour
 
-    func testWarningIconUsesTheDangerToken() {
+    @Test func warningIconUsesTheDangerToken() {
         PaletteTestSupport.assertColor(
             ContentState(kind: .failed(message: "m", retry: nil)).warningIconColor,
             light: 0xBE2832,

@@ -1,15 +1,17 @@
 @testable import CalCo
+import Foundation
 import SwiftUI
+import Testing
 import UIKit
-import XCTest
 
-final class MacroPaletteTests: XCTestCase {
-    func testMacroCases() {
-        XCTAssertEqual(WidgetMacro.allCases, [.protein, .carbs, .fat])
-        XCTAssertEqual(WidgetMacro.allCases.map(\.rawValue), ["protein", "carbs", "fat"])
+@MainActor
+final class MacroPaletteTests {
+    @Test func macroCases() {
+        #expect(WidgetMacro.allCases == [.protein, .carbs, .fat])
+        #expect(WidgetMacro.allCases.map(\.rawValue) == ["protein", "carbs", "fat"])
     }
 
-    func testMacroColorsAreOpaqueAndFixedAcrossAppearances() {
+    @Test func macroColorsAreOpaqueAndFixedAcrossAppearances() {
         let expected: [(WidgetMacro, UInt32)] = [
             (.protein, 0xFF6B8E),
             (.carbs, 0x8CD867),

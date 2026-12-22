@@ -1,10 +1,12 @@
 @testable import CalCo
+import Foundation
 import SwiftUI
+import Testing
 import UIKit
-import XCTest
 
-final class FamilyPaletteTests: XCTestCase {
-    func testNeutralTokens() {
+@MainActor
+final class FamilyPaletteTests {
+    @Test func neutralTokens() {
         PaletteTestSupport.assertColor(FamilyPalette.paper, light: 0xF4F2ED, dark: 0x121614)
         PaletteTestSupport.assertColor(FamilyPalette.card, light: 0xFFFFFF, dark: 0x1C221F)
         // Ringo's stage intentionally stays light in dark mode.
@@ -17,7 +19,7 @@ final class FamilyPaletteTests: XCTestCase {
         PaletteTestSupport.assertColor(FamilyPalette.muted, light: 0x626862, dark: 0xA6ADA6)
     }
 
-    func testPlateTextInksMeetWCAGAAInTheLightAppearance() {
+    @Test func plateTextInksMeetWCAGAAInTheLightAppearance() {
         // The plate stays light in both appearances, so plate content pins the
         // light appearance; only that pair has to meet AA.
         let plate = PaletteTestSupport.resolvedUIColor(FamilyPalette.plate, in: .light)
@@ -26,17 +28,17 @@ final class FamilyPaletteTests: XCTestCase {
                 PaletteTestSupport.resolvedUIColor(ink, in: .light),
                 plate,
             )
-            XCTAssertGreaterThanOrEqual(ratio, 4.5, "contrast \(ratio)")
+            #expect(ratio >= 4.5, "contrast \(ratio)")
         }
     }
 
-    func testIdentityTokens() {
+    @Test func identityTokens() {
         PaletteTestSupport.assertColor(FamilyPalette.accentInk, light: 0x106A63, dark: 0x6FDDD2)
         PaletteTestSupport.assertColor(FamilyPalette.accentSoft, light: 0xE0F4F1, dark: 0x173A37)
         PaletteTestSupport.assertColor(FamilyPalette.onAccent, light: 0xFFFFFF, dark: 0x121614)
     }
 
-    func testLevelTokens() {
+    @Test func levelTokens() {
         let expected: [(ProgressLevel, UInt32, UInt32)] = [
             (.far, 0xA9DED7, 0x2C5753),
             (.mid, 0x6CD6CB, 0x3B8C84),
@@ -48,7 +50,7 @@ final class FamilyPaletteTests: XCTestCase {
         }
     }
 
-    func testOverTokensClampBandsAndStayTheSameInBothModes() {
+    @Test func overTokensClampBandsAndStayTheSameInBothModes() {
         let expected: [(Int, UInt32)] = [
             (0, 0xF2A65E),
             (1, 0xF2A65E),
@@ -64,24 +66,24 @@ final class FamilyPaletteTests: XCTestCase {
         PaletteTestSupport.assertColor(FamilyPalette.overText, light: 0x8F4A12, dark: 0xF5B27A)
     }
 
-    func testScrimIsBlackAtTwentyEightPercentInBothModes() {
+    @Test func scrimIsBlackAtTwentyEightPercentInBothModes() {
         for style in [UIUserInterfaceStyle.light, .dark] {
             let rgba = PaletteTestSupport.rgba(FamilyPalette.scrim, in: style)
-            XCTAssertEqual(rgba.red, 0, accuracy: 1.0 / 255)
-            XCTAssertEqual(rgba.green, 0, accuracy: 1.0 / 255)
-            XCTAssertEqual(rgba.blue, 0, accuracy: 1.0 / 255)
-            XCTAssertEqual(rgba.alpha, 0.28, accuracy: 1.0 / 255)
+            #expect(abs(rgba.red - 0) <= 1.0 / 255)
+            #expect(abs(rgba.green - 0) <= 1.0 / 255)
+            #expect(abs(rgba.blue - 0) <= 1.0 / 255)
+            #expect(abs(rgba.alpha - 0.28) <= 1.0 / 255)
         }
     }
 
-    func testStatusAssetColours() throws {
+    @Test func statusAssetColours() throws {
         let expected: [(String, UInt32, UInt32)] = [
             ("DangerFg", 0xBE2832, 0xFF8A98),
             ("WarningFg", 0x7A4F00, 0xF5C878),
             ("SuccessFg", 0x326E3C, 0xAFF5C3),
         ]
         for (name, light, dark) in expected {
-            let color = try XCTUnwrap(UIColor(named: name), name)
+            let color = try #require(UIColor(named: name), Comment(rawValue: name))
             for (style, hex) in [(UIUserInterfaceStyle.light, light), (.dark, dark)] {
                 PaletteTestSupport.assertColor(
                     color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)),
@@ -91,9 +93,9 @@ final class FamilyPaletteTests: XCTestCase {
         }
     }
 
-    func testStatusTokensMeetWCAGAAOnCardAndPaper() throws {
+    @Test func statusTokensMeetWCAGAAOnCardAndPaper() throws {
         for name in ["DangerFg", "WarningFg", "SuccessFg"] {
-            let asset = try XCTUnwrap(UIColor(named: name), name)
+            let asset = try #require(UIColor(named: name), Comment(rawValue: name))
             for style in [UIUserInterfaceStyle.light, .dark] {
                 let foreground = asset.resolvedColor(
                     with: UITraitCollection(userInterfaceStyle: style),
@@ -103,9 +105,9 @@ final class FamilyPaletteTests: XCTestCase {
                         foreground,
                         PaletteTestSupport.resolvedUIColor(surface, in: style),
                     )
-                    XCTAssertGreaterThanOrEqual(
-                        ratio,
-                        4.5,
+                    #expect(
+                        ratio >=
+                            4.5,
                         "\(name) on a surface in \(style): \(ratio)",
                     )
                 }
@@ -113,8 +115,8 @@ final class FamilyPaletteTests: XCTestCase {
         }
     }
 
-    func testAccentAssetIsLagoon() throws {
-        let accent = try XCTUnwrap(UIColor(named: "AccentColor"))
+    @Test func accentAssetIsLagoon() throws {
+        let accent = try #require(UIColor(named: "AccentColor"))
         let expected: [(UIUserInterfaceStyle, UInt32)] = [(.light, 0x137A72), (.dark, 0x4FD1C5)]
         for (style, hex) in expected {
             PaletteTestSupport.assertColor(
@@ -124,22 +126,22 @@ final class FamilyPaletteTests: XCTestCase {
         }
     }
 
-    func testAccentContrastMeetsWCAGAA() throws {
-        let accentAsset = try XCTUnwrap(UIColor(named: "AccentColor"))
+    @Test func accentContrastMeetsWCAGAA() throws {
+        let accentAsset = try #require(UIColor(named: "AccentColor"))
         for style in [UIUserInterfaceStyle.light, .dark] {
             let traits = UITraitCollection(userInterfaceStyle: style)
             let accent = accentAsset.resolvedColor(with: traits)
             let onAccent = PaletteTestSupport.resolvedUIColor(FamilyPalette.onAccent, in: style)
             let accentInk = PaletteTestSupport.resolvedUIColor(FamilyPalette.accentInk, in: style)
             let card = PaletteTestSupport.resolvedUIColor(FamilyPalette.card, in: style)
-            XCTAssertGreaterThanOrEqual(
-                PaletteTestSupport.contrastRatio(onAccent, accent),
-                4.5,
+            #expect(
+                PaletteTestSupport.contrastRatio(onAccent, accent) >=
+                    4.5,
                 "onAccent on accent in \(style)",
             )
-            XCTAssertGreaterThanOrEqual(
-                PaletteTestSupport.contrastRatio(accentInk, card),
-                4.5,
+            #expect(
+                PaletteTestSupport.contrastRatio(accentInk, card) >=
+                    4.5,
                 "accentInk on card in \(style)",
             )
         }

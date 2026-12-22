@@ -1,8 +1,9 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
-final class PaneLayoutTests: XCTestCase {
-    func testResolve() {
+final class PaneLayoutTests {
+    @Test func testResolve() {
         let cases: [(CGFloat, Bool, Bool, PaneLayout)] = [
             (375, false, false, .stack),
             (834, true, false, .sidebar),
@@ -16,13 +17,13 @@ final class PaneLayoutTests: XCTestCase {
             (956, true, false, .sidebar),
         ]
         for (width, isRegular, isAccessibilitySize, expected) in cases {
-            XCTAssertEqual(
+            #expect(
                 PaneLayout.resolve(
                     width: width,
                     isRegular: isRegular,
                     isAccessibilitySize: isAccessibilitySize,
-                ),
-                expected,
+                ) ==
+                    expected,
                 "\(width) regular=\(isRegular) accessibility=\(isAccessibilitySize)",
             )
         }
