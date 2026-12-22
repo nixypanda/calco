@@ -17,7 +17,7 @@ struct AuthRestoreFailure: View {
     let onReturnToLogin: () -> Void
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Spacing.l) {
             RingoView(pose: failure.restorePose, size: 120)
 
             Text(

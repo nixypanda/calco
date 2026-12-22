@@ -924,7 +924,7 @@ public extension FoodAssistant {
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: Spacing.l) {
                             Text(introText)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -1021,7 +1021,7 @@ public extension FoodAssistant {
                             ? String(localized: "assistant.transcript.you")
                             : String(localized: "assistant.transcript.assistant")) + ", " + message.text,
                     )
-                    .padding(10)
+                    .padding(Spacing.m)
                     .frame(
                         maxWidth: .infinity,
                         alignment: message.role == .user ? .trailing : .leading,
@@ -1030,7 +1030,7 @@ public extension FoodAssistant {
                         message.role == .user
                             ? AnyShapeStyle(Color.accentColor.opacity(0.12))
                             : AnyShapeStyle(.quaternary.opacity(0.4)),
-                        in: RoundedRectangle(cornerRadius: 10),
+                        in: RoundedRectangle(cornerRadius: CornerRadius.control),
                     )
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("assistant.message.\(message.id)")
@@ -1041,7 +1041,7 @@ public extension FoodAssistant {
         private var draftReview: some View {
             if let draft = store.reviewedDraft {
                 GroupBox {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: Spacing.m) {
                         Text(String(localized: "assistant.draft.note"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -1070,7 +1070,7 @@ public extension FoodAssistant {
                             )
                         }
 
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: Spacing.xs) {
                             Text(String(localized: "assistant.draft.per100g"))
                                 .font(.subheadline.weight(.semibold))
                             NutritionTable(rows: draft.nutrientsPer100g.map { nutrient in
@@ -1084,7 +1084,7 @@ public extension FoodAssistant {
                         }
 
                         if !draft.servings.isEmpty {
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: Spacing.xs) {
                                 Text(String(localized: "assistant.draft.servings"))
                                     .font(.subheadline.weight(.semibold))
                                 ForEach(draft.servings, id: \.unit) { serving in
@@ -1106,7 +1106,7 @@ public extension FoodAssistant {
                         }
 
                         if !draft.warnings.isEmpty {
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: Spacing.xs) {
                                 Text(String(localized: "assistant.draft.warnings"))
                                     .font(.subheadline.weight(.semibold))
                                 ForEach(draft.warnings, id: \.self) { warning in
@@ -1120,8 +1120,8 @@ public extension FoodAssistant {
                         }
 
                         let actionsLayout = dynamicTypeSize.isAccessibilitySize
-                            ? AnyLayout(VStackLayout(spacing: 10))
-                            : AnyLayout(HStackLayout(spacing: 10))
+                            ? AnyLayout(VStackLayout(spacing: Spacing.s))
+                            : AnyLayout(HStackLayout(spacing: Spacing.s))
                         actionsLayout {
                             Button {
                                 store.send(.beginChanges)
@@ -1169,7 +1169,7 @@ public extension FoodAssistant {
         }
 
         private var sendingRow: some View {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Spacing.m) {
                 ContentState(
                     kind: .loading(message: String(localized: "assistant.sending")), placement: .row,
                 )
@@ -1197,7 +1197,7 @@ public extension FoodAssistant {
         }
 
         private var composer: some View {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Spacing.s) {
                 if store.supportsImages {
                     photoSection
                 }
@@ -1209,7 +1209,7 @@ public extension FoodAssistant {
                         messageIdentifier: "assistant.composer.error",
                     )
                 }
-                HStack(alignment: .bottom, spacing: 10) {
+                HStack(alignment: .bottom, spacing: Spacing.s) {
                     TextField(
                         String(localized: "assistant.composer.placeholder"),
                         text: Binding(
@@ -1234,7 +1234,7 @@ public extension FoodAssistant {
         }
 
         private var photoSection: some View {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Spacing.s) {
                 Text(String(localized: "assistant.photos.optional"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -1249,7 +1249,7 @@ public extension FoodAssistant {
                 }
 
                 if store.photoProcessingID != nil {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Spacing.s) {
                         ProgressView()
                             .controlSize(.small)
                         Text(String(localized: "assistant.photos.processing"))
@@ -1286,7 +1286,7 @@ public extension FoodAssistant {
         }
 
         private var photoActions: some View {
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
                     Button {
                         isCameraPresented = true
@@ -1325,12 +1325,12 @@ public extension FoodAssistant {
 
         private var photoThumbnails: some View {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                HStack(spacing: Spacing.s) {
                     ForEach(Array(store.photos.enumerated()), id: \.element.id) { index, photo in
                         photoThumbnail(photo, index: index)
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Spacing.xs)
             }
         }
 
@@ -1346,7 +1346,7 @@ public extension FoodAssistant {
                     }
                 }
                 .frame(width: 64, height: 64)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.small))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(String(
                     format: String(localized: "assistant.photos.item"),
@@ -1391,7 +1391,7 @@ public extension FoodAssistant {
             HStack(alignment: .firstTextBaseline) {
                 Text(label)
                     .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 12)
+                Spacer(minLength: Spacing.m)
                 Text(value)
                     .multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1403,7 +1403,7 @@ public extension FoodAssistant {
             HStack(alignment: .firstTextBaseline) {
                 Text(label)
                     .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 12)
+                Spacer(minLength: Spacing.m)
                 Text(value)
                     .numeral(.subheadline)
                     .multilineTextAlignment(.trailing)

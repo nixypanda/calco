@@ -93,17 +93,17 @@ public struct BarcodeCameraView: UIViewControllerRepresentable {
 
     /// The inline scanner, including its SwiftUI framing guide and hint.
     public var framedPreview: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Spacing.s) {
             frame(height: 220)
                 .frame(maxWidth: .infinity)
                 .background(.black)
-                .clipShape(.rect(cornerRadius: 12))
+                .clipShape(.rect(cornerRadius: CornerRadius.control))
                 .overlay {
                     Capsule()
                         .fill(.white)
                         .frame(maxWidth: 280)
                         .frame(height: 2)
-                        .padding(.horizontal, 28)
+                        .padding(.horizontal, Spacing.xxl)
                         .shadow(color: .black, radius: 1)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)

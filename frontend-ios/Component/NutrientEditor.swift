@@ -69,14 +69,14 @@ struct NutrientEditor: View {
 
     private func rowView(_ row: NutrientEditorRow) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.m) {
                 nutrientLabel(row)
                     .fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 0)
                 amountField(row)
                     .frame(width: 96)
             }
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Spacing.s) {
                 nutrientLabel(row)
                 amountField(row)
             }
@@ -98,15 +98,15 @@ struct NutrientEditor: View {
     }
 
     private func nutrientLabel(_ row: NutrientEditorRow) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
             Text(row.name)
                 .fixedSize(horizontal: false, vertical: true)
             if row.isRequired {
                 Text(String(localized: "library.common.required"))
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, Spacing.s)
+                    .padding(.vertical, Spacing.xxs)
                     .background(.quaternary, in: Capsule())
                     .accessibilityLabel(String(localized: "library.common.required"))
             }
@@ -114,7 +114,7 @@ struct NutrientEditor: View {
     }
 
     private func amountField(_ row: NutrientEditorRow) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
             TextField(
                 "0",
                 text: Binding(

@@ -44,7 +44,7 @@ struct ContentState: View {
     }
 
     private func failed(message: String, retry: UiAction?, title: String?) -> some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Spacing.l) {
             if case let .mascot(pose)? = artwork {
                 RingoView(pose: pose, size: 120)
             }
@@ -79,7 +79,7 @@ struct ContentState: View {
         action: UiAction?,
     ) -> some View {
         if case let .mascot(pose)? = artwork {
-            VStack(spacing: 12) {
+            VStack(spacing: Spacing.m) {
                 RingoView(pose: pose, size: 120)
                 Text(title)
                     .font(.title3.weight(.semibold))
@@ -135,7 +135,7 @@ struct ContentState: View {
                 ProgressView()
             }
         case .row:
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 ProgressView()
                 if let message {
                     Text(message)

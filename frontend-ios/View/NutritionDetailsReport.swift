@@ -4,15 +4,15 @@ import SwiftUI
 /// appearances (design-spec.md §1, §5).
 struct GroupedCardGroupBoxStyle: GroupBoxStyle {
     func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Spacing.m) {
             configuration.label
             configuration.content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
+        .padding(Spacing.l)
         .background(
             FamilyPalette.card,
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous),
+            in: RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous),
         )
     }
 }
@@ -36,7 +36,7 @@ struct NutritionDetailsReportContent: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Spacing.l) {
             coverageBanner(report.coverageNotice)
             overviewSection(report)
             ForEach(
@@ -52,7 +52,7 @@ struct NutritionDetailsReportContent: View {
 
     private func coverageBanner(_ notice: NutritionDetailsCoverageNotice) -> some View {
         let isWarning = notice.severity == .warning
-        return HStack(alignment: .top, spacing: 10) {
+        return HStack(alignment: .top, spacing: Spacing.s) {
             Image(
                 systemName: isWarning
                     ? "exclamationmark.triangle.fill"
@@ -65,11 +65,11 @@ struct NutritionDetailsReportContent: View {
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(12)
+        .padding(Spacing.m)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             isWarning ? Color("WarningFg").opacity(0.12) : FamilyPalette.accentSoft,
-            in: RoundedRectangle(cornerRadius: 12),
+            in: RoundedRectangle(cornerRadius: CornerRadius.control),
         )
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("nutrition.coverage")
@@ -130,7 +130,7 @@ struct NutritionDetailsReportContent: View {
         _ nutrients: [NutritionDetailsNutrient],
         overview: Bool = false,
     ) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+        Grid(alignment: .leading, horizontalSpacing: Spacing.s, verticalSpacing: Spacing.s) {
             ForEach(nutrients, id: \.code) { nutrient in
                 let display = overview ? nutrient.overviewAmountDisplay : nutrient.amountDisplay
                 GridRow(alignment: .firstTextBaseline) {
@@ -163,7 +163,7 @@ struct NutritionDetailsReportContent: View {
                         .accessibilityHidden(true)
                 }
                 .font(.body)
-                .padding(.top, 4)
+                .padding(.top, Spacing.xs)
 
                 if overview {
                     if let caption = NutritionDetailsCopy.overviewCaption(for: nutrient.coverage) {
@@ -211,10 +211,10 @@ struct NutritionDetailsReportContent: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
+                .padding(Spacing.m)
                 .background(
                     Color.secondary.opacity(0.07),
-                    in: RoundedRectangle(cornerRadius: 8),
+                    in: RoundedRectangle(cornerRadius: CornerRadius.control),
                 )
                 .accessibilityIdentifier("nutrition.advice.\(nutrient.code)")
         } label: {
@@ -224,14 +224,14 @@ struct NutritionDetailsReportContent: View {
     }
 
     private func nutrientSummary(_ nutrient: NutritionDetailsNutrient) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
             if let percent = nutrient.progressPercent {
                 progressView(nutrient, percent: percent)
             }
 
             guidanceView(nutrient)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Spacing.xxs)
     }
 
     private func nutrientName(_ nutrient: NutritionDetailsNutrient) -> some View {
@@ -267,17 +267,17 @@ struct NutritionDetailsReportContent: View {
 
         if nutrient.coverage == .partial {
             if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
                     partialDataBadge
                     guidanceText(guidance, color: color)
                 }
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
                         partialDataBadge
                         guidanceText(guidance, color: color)
                     }
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
                         partialDataBadge
                         guidanceText(guidance, color: color)
                     }
@@ -292,8 +292,8 @@ struct NutritionDetailsReportContent: View {
         Text(NutritionDetailsCopy.partialData)
             .font(.caption2.weight(.semibold))
             .foregroundStyle(FamilyPalette.accentInk)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
+            .padding(.horizontal, Spacing.s)
+            .padding(.vertical, Spacing.xxs)
             .background(FamilyPalette.accentSoft, in: Capsule())
     }
 
@@ -316,7 +316,7 @@ struct NutritionDetailsReportContent: View {
 
     private func referenceSection(_ reference: NutritionDetailsReference) -> some View {
         GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Spacing.m) {
                 Text(NutritionDetailsCopy.referenceDescription(reference))
                     .font(.callout)
                     .foregroundStyle(.secondary)

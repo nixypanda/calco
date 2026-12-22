@@ -4,7 +4,7 @@ struct AdminUnsupported: View {
     var onDismiss: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: Spacing.xl) {
             Image(systemName: "lock.circle.fill")
                 .font(.largeTitle)
                 .foregroundStyle(.secondary)

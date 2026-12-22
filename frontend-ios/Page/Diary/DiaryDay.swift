@@ -1877,13 +1877,13 @@ public extension DiaryDay {
             content()
                 // The inset-grouped List already insets rows; zero horizontal
                 // insets keep the summary as wide as the meal cards.
-                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                .listRowInsets(EdgeInsets(top: Spacing.xs, leading: 0, bottom: Spacing.s, trailing: 0))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         }
 
         private func dateNavigationRow(_ page: PageContext) -> some View {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
                 DiaryEyebrow(
                     text: DiaryHeaderPresentation.eyebrowDate(page.date, compact: usesCompactWidth),
                 )
@@ -1892,20 +1892,20 @@ public extension DiaryDay {
                 .opacity(page.date == page.today ? 1 : 0)
                 .accessibilityHidden(page.date != page.today)
                 if usesAccessibilityLayout {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Spacing.s) {
                         dateButton(page)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         HStack {
                             previousButton(page)
-                            Spacer(minLength: 12)
+                            Spacer(minLength: Spacing.m)
                             nextButton(page)
                         }
                     }
                 } else {
-                    HStack(alignment: .center, spacing: 12) {
+                    HStack(alignment: .center, spacing: 0) {
                         dateButton(page)
-                        Spacer(minLength: 8)
-                        HStack(spacing: 8) {
+                        Spacer(minLength: Spacing.s)
+                        HStack(spacing: Spacing.s) {
                             previousButton(page)
                             nextButton(page)
                         }
@@ -1914,7 +1914,7 @@ public extension DiaryDay {
             }
             // The List clips each row to its rounded corners, which cut into
             // the first letter of the date at the very edge.
-            .padding(.leading, 16)
+            .padding(.leading, Spacing.l)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.dateNavigation"))
         }
@@ -1923,7 +1923,7 @@ public extension DiaryDay {
             Button {
                 store.send(.calendarTapped)
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Spacing.s) {
                     Text(DiaryHeaderPresentation.title(page.date, today: page.today))
                         .font(.largeTitle.bold())
                         .foregroundStyle(.primary)
@@ -2033,11 +2033,11 @@ public extension DiaryDay {
                 eaten: totalCalories(page),
                 target: page.day?.goal.calorieTarget ?? 0,
             )
-            return VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: 8) {
+            return VStack(alignment: .leading, spacing: Spacing.m) {
+                HStack(alignment: .center, spacing: Spacing.s) {
                     DiaryEyebrow(text: String(localized: "diary.summary.caloriesEyebrow"))
                         .accessibilityHidden(true)
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Spacing.s)
                     if page.isPlaceholder {
                         // Same slot as the macro-mode button, no tap target.
                         Color.clear
@@ -2049,8 +2049,8 @@ public extension DiaryDay {
                 }
                 summaryBody(page, presentation: presentation)
             }
-            .padding(16)
-            .background(FamilyPalette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(Spacing.l)
+            .background(FamilyPalette.card, in: RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous))
         }
 
         @ViewBuilder
@@ -2058,7 +2058,7 @@ public extension DiaryDay {
             _ page: PageContext,
             presentation: DiaryCaloriePresentation,
         ) -> some View {
-            let content = VStack(alignment: .leading, spacing: 12) {
+            let content = VStack(alignment: .leading, spacing: Spacing.m) {
                 calorieSummary(page, presentation: presentation)
                 Divider()
                 macroRow(page)
@@ -2087,10 +2087,10 @@ public extension DiaryDay {
             _ page: PageContext,
             presentation: DiaryCaloriePresentation,
         ) -> some View {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Spacing.m) {
                 let layout = usesAccessibilityLayout
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.xs))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Spacing.s))
                 layout {
                     HeroNumeral(briefNumber(presentation.eaten))
                         .lineLimit(1)
@@ -2098,7 +2098,7 @@ public extension DiaryDay {
                         .contentTransition(.opacity)
                         .animation(valueTransition, value: presentation.eaten)
                     if !usesAccessibilityLayout {
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Spacing.s)
                     }
                     remainingView(
                         page,
@@ -2202,7 +2202,7 @@ public extension DiaryDay {
             let plate = summaryPlate(page)
             let legend = macroLegend(page)
             if usesAccessibilityLayout {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Spacing.m) {
                     HStack(spacing: 0) {
                         Spacer(minLength: 0)
                         plate
@@ -2211,7 +2211,7 @@ public extension DiaryDay {
                     legend
                 }
             } else {
-                HStack(alignment: .center, spacing: 16) {
+                HStack(alignment: .center, spacing: Spacing.l) {
                     plate
                     legend
                 }
@@ -2266,7 +2266,7 @@ public extension DiaryDay {
         }
 
         private func macroLegend(_ page: PageContext) -> some View {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Spacing.s) {
                 macroLegendRow(
                     page,
                     .protein,
@@ -2295,7 +2295,7 @@ public extension DiaryDay {
             progress: DiaryGoalProgress,
             identifier: String,
         ) -> some View {
-            HStack(alignment: .center, spacing: 8) {
+            HStack(alignment: .center, spacing: Spacing.s) {
                 Circle()
                     .fill(macroColor(kind))
                     .frame(width: 10, height: 10)
@@ -2304,7 +2304,7 @@ public extension DiaryDay {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                Spacer(minLength: 8)
+                Spacer(minLength: Spacing.s)
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text(macroCurrentText(progress))
                         .numeral(.subheadline, weight: .bold)
@@ -2343,7 +2343,7 @@ public extension DiaryDay {
             let button = Button {
                 store.send(.diary(.toggleMacroMode))
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: Spacing.xs) {
                     Text(macroModeText)
                     Image(systemName: "arrow.left.arrow.right")
                         .font(.caption2.weight(.semibold))
@@ -2422,7 +2422,7 @@ public extension DiaryDay {
                     }
                     .redacted(reason: .placeholder)
                     .accessibilityHidden(true)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
                     .listRowBackground(FamilyPalette.card)
                     .listRowSeparator(.hidden)
                 }
@@ -2434,7 +2434,7 @@ public extension DiaryDay {
                 .redacted(reason: .placeholder)
                 .frame(minHeight: 44)
                 .accessibilityHidden(true)
-                .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
                 .listRowBackground(FamilyPalette.card)
                 .listRowSeparator(.hidden)
         }
@@ -2507,7 +2507,7 @@ public extension DiaryDay {
                     .foregroundStyle(.primary)
                     .monospacedDigit()
             }
-            .padding(16)
+            .padding(Spacing.l)
             .listRowInsets(EdgeInsets())
             .listRowBackground(briefSurfaceFill)
             .listRowSeparator(.hidden)
@@ -2522,7 +2522,7 @@ public extension DiaryDay {
             if page.mode == .live {
                 logRowButton(page, log, isHighlighted: isHighlighted)
                     .id(log.id)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
                     .listRowBackground(FamilyPalette.card)
                     .listRowSeparator(.hidden)
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -2541,7 +2541,7 @@ public extension DiaryDay {
                     }
             } else {
                 logRowButton(page, log, isHighlighted: isHighlighted)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+                    .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
                     .listRowBackground(FamilyPalette.card)
                     .listRowSeparator(.hidden)
             }
@@ -2569,22 +2569,23 @@ public extension DiaryDay {
                     }
                     .contentShape(Rectangle())
                     .background {
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: CornerRadius.small)
                             .fill(Color.accentColor)
                             .opacity(isHighlighted ? 0.2 : 0)
-                            .padding(.horizontal, -6)
+                            .padding(.horizontal, -Spacing.s)
                     }
                     .background {
                         if isSelected {
-                            RoundedRectangle(cornerRadius: 8)
+                            RoundedRectangle(cornerRadius: CornerRadius.small)
                                 .fill(Color.accentColor.opacity(0.12))
-                                .padding(.horizontal, -6)
+                                .padding(.horizontal, -Spacing.s)
                         }
                     }
                     .overlay {
                         if isHighlighted, differentiateWithoutColor {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            RoundedRectangle(cornerRadius: CornerRadius.small, style: .continuous)
                                 .stroke(Color.accentColor, lineWidth: 1)
+                                .padding(.horizontal, -Spacing.s)
                         }
                     }
                     .animation(valueTransition, value: isHighlighted)
@@ -2612,11 +2613,11 @@ public extension DiaryDay {
                 carbs: log.carbsG,
                 fat: log.fatG,
             )
-            return HStack(alignment: .center, spacing: 8) {
+            return HStack(alignment: .center, spacing: Spacing.s) {
                 Circle()
                     .fill(dominant.map(macroColor) ?? Color.clear)
                     .frame(width: 8, height: 8)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(log.title)
                         .fixedSize(horizontal: false, vertical: true)
                     if let quantity = log.quantity?.described {
@@ -2625,7 +2626,7 @@ public extension DiaryDay {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Spacing.s)
                 if isBusy {
                     ProgressView()
                         .controlSize(.small)
@@ -2706,7 +2707,7 @@ public extension DiaryDay {
                         store.send(.latest(.prepareLatest(slot)))
                     } label: {
                         if latest.loadingSlot == slot {
-                            HStack(spacing: 8) {
+                            HStack(spacing: Spacing.s) {
                                 ProgressView()
                                 Text(String(localized: "diary.latest.loading"))
                             }
@@ -2726,11 +2727,11 @@ public extension DiaryDay {
                 } else {
                     Text(String(localized: "diary.slot.empty"))
                         .foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
+                        .padding(.vertical, Spacing.xs)
                 }
             }
             .frame(minHeight: 44, alignment: .leading)
-            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
             .listRowBackground(FamilyPalette.card)
             .listRowSeparator(.hidden)
         }
@@ -2749,7 +2750,7 @@ public extension DiaryDay {
                 .accessibilityLabel(DiaryLabels.addFood(for: slot))
                 .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.addFood.\(slot.rawValue)"))
             }
-            .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: Spacing.m))
             .listRowBackground(FamilyPalette.card)
             .listRowSeparator(.hidden)
         }
@@ -2779,7 +2780,7 @@ public extension DiaryDay {
                     }
                     Section(String(localized: "diary.latest.items")) {
                         ForEach(review.items) { item in
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: Spacing.xxs) {
                                 Text(item.title)
                                     .fixedSize(horizontal: false, vertical: true)
                                 if let quantity = item.quantity {
@@ -2966,18 +2967,18 @@ private struct DiaryMealHeroText: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
             AdaptiveLabeledRow(
                 usesAccessibilityLayout,
                 horizontal: {
                     HStack(alignment: .firstTextBaseline) {
                         titleText
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Spacing.s)
                         caloriesLabel
                     }
                 },
                 vertical: {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
                         titleText
                         caloriesLabel
                     }
@@ -2997,7 +2998,7 @@ private struct DiaryMealHeroText: View {
                     .accessibilityHidden(mode == .placeholder)
             }
         }
-        .padding(12)
+        .padding(Spacing.m)
         .frame(maxWidth: .infinity, minHeight: 120, alignment: .bottomLeading)
         .redacted(reason: mode == .placeholder ? .placeholder : [])
     }

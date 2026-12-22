@@ -281,12 +281,12 @@ public extension NutritionDetails {
         @Bindable var store: StoreOf<NutritionDetails>
         public var body: some View {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Spacing.l) {
                     stateContent
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal)
-                .padding(.vertical, 12)
+                .padding(.vertical, Spacing.m)
             }
             .navigationTitle(NutritionDetailsCopy.title)
             .onAppear {
@@ -326,7 +326,7 @@ public extension NutritionDetails {
         private var loadingView: some View {
             ContentState(kind: .loading(message: NutritionDetailsCopy.loading))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 48)
+                .padding(.vertical, Spacing.xxl)
                 .accessibilityIdentifier("nutrition.loading")
         }
 
@@ -343,7 +343,7 @@ public extension NutritionDetails {
                 title: mascot.ringoErrorTitle,
             ))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 36)
+            .padding(.vertical, Spacing.xxl)
             .accessibilityIdentifier("nutrition.error")
         }
 

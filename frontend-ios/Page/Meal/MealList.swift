@@ -680,7 +680,7 @@ public extension MealList {
         }
 
         var emptyView: some View {
-            VStack(spacing: 16) {
+            VStack(spacing: Spacing.l) {
                 deleteErrorNotice
                     .padding(.horizontal)
                 ContentState(kind: .empty(
@@ -722,7 +722,7 @@ public extension MealList {
         private func failedView(_ message: String, pose: RingoFailurePose?) -> some View {
             let mascot = pose?.resolvedPose ?? .serverError
             return ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: Spacing.l) {
                     ContentState(kind: .failed(
                         message: message,
                         retry: UiAction(
@@ -814,7 +814,7 @@ public extension MealList {
                 if store.phase.isRefreshing {
                     ProgressView()
                         .controlSize(.small)
-                        .padding(6)
+                        .padding(Spacing.s)
                         .accessibilityHidden(true)
                 }
             }
@@ -822,12 +822,12 @@ public extension MealList {
         }
 
         private func mealRow(_ meal: Meal) -> some View {
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: Spacing.m) {
                 Button {
                     store.send(.openMeal(meal))
                 } label: {
-                    HStack(alignment: .center, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .center, spacing: Spacing.s) {
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
                             Text(meal.name)
                                 .font(.body.weight(.medium))
                                 .foregroundStyle(.primary)
@@ -848,7 +848,7 @@ public extension MealList {
                                 )
                             }
                         }
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Spacing.s)
                         if !isSidebar {
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
@@ -889,7 +889,7 @@ public extension MealList {
                     .disabled(store.quickAddMessage != nil)
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, Spacing.xxs)
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button(role: .destructive) {
                     store.send(.deleteRequested(mealID: meal.id))

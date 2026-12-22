@@ -40,6 +40,22 @@ with the widget) and in `Resources/Assets.xcassets`:
 `Ui/Numerals.swift`: `numeral(_:weight:)` (SF Rounded, fixed-width digits),
 `HeroNumeral` (52 scaled) and `SecondaryNumeral` (28 scaled).
 
+Layout uses `Shared/Geometry.swift` (design-spec §5): `Spacing` (`xxs` 2,
+`xs` 4, `s` 8, `m` 12, `l` 16, `xl` 20, `xxl` 24) and `CornerRadius` (`small`
+8, `control` 12, `card` 16). `scripts/test_design_system.py` rejects literal
+values in spacing, padding, margin and corner arguments, a `VStack` with no
+`spacing`, and fixed font sizes. It cannot see a literal hidden behind a named
+constant, and it ignores `.frame` and `.offset`. Plain `.padding()` stays: it is the system
+default. The widget and Ringo are exempt, because they draw at fixed sizes.
+
+| Gap | Token |
+| --- | --- |
+| Title above its detail in a list row, read-only metric label above its value | `xxs` |
+| Editable field label above its value, lines within a multi-line row | `xs` |
+| Spinner or icon beside its text, title beside its pill | `s` |
+| Padding inside a banner, message bubble or nested block | `m` |
+| Padding inside a card | `l` |
+
 Lists keep native structure, sit on `paper` and give rows a `card` background;
 a system sidebar list keeps its native row appearance. Sheets and menus keep
 system materials. Status messages use the status coloursets through `Notice`

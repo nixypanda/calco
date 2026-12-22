@@ -6,8 +6,8 @@ struct LogItemKindPill: View {
         Text(String(localized: "search.meal.pill"))
             .font(.caption2.weight(.semibold))
             .foregroundStyle(Color.accentColor)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            .padding(.horizontal, Spacing.s)
+            .padding(.vertical, Spacing.xxs)
             .background(Color.accentColor.opacity(0.15), in: Capsule())
     }
 }

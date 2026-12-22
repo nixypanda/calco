@@ -163,7 +163,7 @@ struct FoodLogForm: View {
 
     private var amountSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(String(localized: "foodDetail.amount"))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -204,7 +204,7 @@ struct FoodLogForm: View {
 
     private var notesSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(String(localized: "foodDetail.notes"))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)

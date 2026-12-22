@@ -527,8 +527,8 @@ public extension MealSlotSettings {
 
                     if store.prefsSave.isReconciliation {
                         ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 12) { preferencesSaveControls }
-                            VStack(alignment: .leading, spacing: 8) { preferencesSaveControls }
+                            HStack(spacing: Spacing.m) { preferencesSaveControls }
+                            VStack(alignment: .leading, spacing: Spacing.s) { preferencesSaveControls }
                         }
                     }
                 }
@@ -581,7 +581,7 @@ public extension MealSlotSettings {
         }
 
         private func saveButtonLabel(title: String, saving: Bool) -> some View {
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 if saving {
                     ProgressView()
                         .accessibilityHidden(true)

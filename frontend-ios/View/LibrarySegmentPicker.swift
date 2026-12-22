@@ -19,6 +19,6 @@ struct LibrarySegmentPicker: View {
         // shared with the Add and sidebar buttons, so it gets what fits.
         .frame(minWidth: paneLayout == .stack ? 240 : 190, maxWidth: paneLayout == .stack ? 320 : 190)
         .accessibilityIdentifier("library.segment")
-        .padding(.top, 8)
+        .padding(.top, Spacing.s)
     }
 }

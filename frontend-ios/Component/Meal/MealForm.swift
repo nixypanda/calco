@@ -1068,7 +1068,7 @@ public extension MealForm {
                             store.send(.save)
                         } label: {
                             if store.isSaving {
-                                HStack(spacing: 6) {
+                                HStack(spacing: Spacing.s) {
                                     ProgressView()
                                         .controlSize(.small)
                                     Text(String(localized: "meals.editor.saving"))
@@ -1148,7 +1148,7 @@ public extension MealForm {
 
         private var basicSection: some View {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text(String(localized: "meals.editor.name"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
@@ -1160,7 +1160,7 @@ public extension MealForm {
                         .accessibilityIdentifier("meals.editor.name")
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text(String(localized: "meals.editor.notes"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
@@ -1183,7 +1183,7 @@ public extension MealForm {
 
         private var recipeTotalSection: some View {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text(String(localized: "foodDetail.amount"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
@@ -1250,14 +1250,14 @@ public extension MealForm {
         }
 
         private func componentView(_ row: MealComponentRow) -> some View {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Spacing.s) {
                 Button {
                     focusedField = nil
                     selectingIngredient = row.id
                 } label: {
                     HStack {
                         Text(row.hasSelection ? row.displayName : String(localized: "meals.editor.searchFood"))
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Spacing.s)
                         Image(systemName: "chevron.right")
                     }
                     .frame(minHeight: 44)
@@ -1285,17 +1285,17 @@ public extension MealForm {
                 }
 
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .bottom, spacing: 8) {
+                    HStack(alignment: .bottom, spacing: Spacing.s) {
                         componentAmountField(rowID: row.id)
                         componentUnitPicker(rowID: row.id)
                     }
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Spacing.s) {
                         componentAmountField(rowID: row.id)
                         componentUnitPicker(rowID: row.id)
                     }
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, Spacing.xxs)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("meals.editor.component.\(row.id)")
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -1304,7 +1304,7 @@ public extension MealForm {
         }
 
         private func componentAmountField(rowID: Int) -> some View {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(String(localized: "meals.editor.quantity"))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -1378,7 +1378,7 @@ public extension MealForm {
                                 trailing: MealNutrientDisplay.kcal(product.nutritionSummary),
                             )
                             .contentShape(Rectangle())
-                            .padding(.vertical, 6)
+                            .padding(.vertical, Spacing.s)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier(

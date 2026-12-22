@@ -25,7 +25,7 @@ struct NutritionTable: View {
     }
 
     private func table(scope: String?) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+        Grid(alignment: .leading, horizontalSpacing: Spacing.m, verticalSpacing: Spacing.s) {
             ForEach(rows) { row in
                 if let scope {
                     cells(row, prefix: "\(scope).\(row.id)")

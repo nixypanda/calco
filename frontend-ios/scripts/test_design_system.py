@@ -36,6 +36,50 @@ UI_TYPES_BY_FILE = {
 
 SINGLE_HOST_EXCEPTIONS = {"SecondaryNumeral"}
 
+# Ringo draws in its own canvas units, not in layout points.
+GEOMETRY_EXEMPT = {"Ui/Ringo.swift"}
+FIXED_FONT_EXEMPT = {"Ui/Ringo.swift", "Ui/Numerals.swift"}
+
+GEOMETRY_ARGUMENT_RE = re.compile(
+    r"\b(?:spacing|horizontalSpacing|verticalSpacing|minLength|cornerRadius)\s*:"
+)
+GEOMETRY_CALL_RE = re.compile(
+    r"(?:\.(?:padding|safeAreaPadding|contentMargins|listRowSpacing"
+    r"|listSectionSpacing|cornerRadius)|\bEdgeInsets)\s*\("
+)
+BARE_VSTACK_RE = re.compile(r"\bVStack\s*(?:\(\s*(?:alignment:\s*[.\w]+\s*)?\)\s*)?\{")
+# Zero is allowed: it means "no gap", not a step on the scale.
+NONZERO_NUMBER_RE = re.compile(r"(?<![\w.])(?=[\d.]*[1-9])\d[\d.]*")
+FIXED_FONT_RE = re.compile(r"\.system\(\s*size\s*:|\.custom\(")
+
+
+def argument_end(source: str, start: int, stop_at_comma: bool) -> int:
+    depth = 0
+    for index in range(start, len(source)):
+        character = source[index]
+        if character in "([{":
+            depth += 1
+        elif character in ")]}":
+            if depth == 0:
+                return index
+            depth -= 1
+        elif character == "," and depth == 0 and stop_at_comma:
+            return index
+    return len(source)
+
+
+def raw_geometry(source: str) -> list[re.Match[str]]:
+    failures = list(BARE_VSTACK_RE.finditer(source))
+    for pattern, stop_at_comma in (
+        (GEOMETRY_ARGUMENT_RE, True),
+        (GEOMETRY_CALL_RE, False),
+    ):
+        for match in pattern.finditer(source):
+            end = argument_end(source, match.end(), stop_at_comma)
+            if NONZERO_NUMBER_RE.search(source, match.end(), end):
+                failures.append(match)
+    return failures
+
 
 def swift_files(directory: str) -> list[str]:
     found: list[str] = []
@@ -1244,6 +1288,68 @@ class DesignSystemRegressionTests(unittest.TestCase):
             failures.extend(
                 location(path, source, match, match.group())
                 for match in pattern.finditer(source)
+            )
+        self.assertEqual(failures, [], "\n".join(failures))
+
+    def test_layout_uses_geometry_tokens(self):
+        failures = []
+        for path in hosts() + swift_files(UI_DIR):
+            if os.path.relpath(path, IOS_ROOT) in GEOMETRY_EXEMPT:
+                continue
+            source = source_code(path)
+            failures.extend(
+                location(path, source, match, match.group())
+                for match in raw_geometry(source)
+            )
+        self.assertEqual(
+            failures,
+            [],
+            "use Spacing/CornerRadius from Shared/Geometry.swift:\n"
+            + "\n".join(failures),
+        )
+
+    def test_geometry_scanner_separates_raw_values_from_tokens(self):
+        for raw in (
+            "VStack(spacing: 8) {",
+            "Grid(horizontalSpacing: 12, verticalSpacing: 0) {",
+            "Spacer(minLength: 0.5)",
+            "RoundedRectangle(cornerRadius: 16, style: .continuous)",
+            ".padding(10)",
+            ".padding(.horizontal, -6)",
+            ".padding([.top, .leading], 4)",
+            "EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 0)",
+            "EdgeInsets(top: 0.5, leading: 0, bottom: 0, trailing: 0)",
+            "HStack(spacing: compact ? 10 : Spacing.s) {",
+            ".padding(.top, Spacing.s + 2)",
+            ".padding(.init(top: 10, leading: 0, bottom: 0, trailing: 0))",
+            ".contentMargins(.top, 10, for: .scrollContent)",
+            ".listRowSpacing(10)",
+            ".cornerRadius(10)",
+            "VStack(alignment: .leading) {",
+            "VStack {",
+        ):
+            self.assertTrue(raw_geometry(raw), raw)
+        for allowed in (
+            "VStack(spacing: 0) {",
+            "VStack(spacing: Spacing.s) {",
+            "Spacer(minLength: 0)",
+            ".padding()",
+            ".padding(.horizontal)",
+            ".padding(.horizontal, -Spacing.s)",
+            "RoundedRectangle(cornerRadius: radius)",
+            "EdgeInsets(top: 0, leading: Spacing.m, bottom: 0, trailing: 0)",
+        ):
+            self.assertEqual(raw_geometry(allowed), [], allowed)
+
+    def test_text_uses_scalable_fonts(self):
+        failures = []
+        for path in hosts() + swift_files(UI_DIR):
+            if os.path.relpath(path, IOS_ROOT) in FIXED_FONT_EXEMPT:
+                continue
+            source = source_code(path)
+            failures.extend(
+                location(path, source, match, match.group())
+                for match in FIXED_FONT_RE.finditer(source)
             )
         self.assertEqual(failures, [], "\n".join(failures))
 

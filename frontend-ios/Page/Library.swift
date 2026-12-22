@@ -773,15 +773,15 @@ public extension Library {
                         Button {
                             store.send(.openDetail(id: food.id))
                         } label: {
-                            HStack(alignment: .center, spacing: 8) {
-                                VStack(alignment: .leading) {
+                            HStack(alignment: .center, spacing: Spacing.s) {
+                                VStack(alignment: .leading, spacing: Spacing.xxs) {
                                     Text(food.name)
                                         .foregroundStyle(.primary)
                                     if let brand = food.brand, !brand.isEmpty {
                                         Text(brand).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
-                                Spacer(minLength: 8)
+                                Spacer(minLength: Spacing.s)
                                 if !isSidebar {
                                     Image(systemName: "chevron.right")
                                         .font(.caption.weight(.semibold))

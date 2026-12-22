@@ -24,7 +24,7 @@ struct SessionStatus: View {
         Group {
             switch status {
             case .restoring:
-                VStack(spacing: 16) {
+                VStack(spacing: Spacing.l) {
                     RingoView(pose: status.ringoPose, size: 120)
                     ProgressView()
                     Text(
@@ -36,7 +36,7 @@ struct SessionStatus: View {
                 .accessibilityIdentifier("auth.session.restoring")
 
             case let .unavailable(reason):
-                VStack(spacing: 16) {
+                VStack(spacing: Spacing.l) {
                     RingoView(pose: status.ringoPose, size: 120)
 
                     Text(

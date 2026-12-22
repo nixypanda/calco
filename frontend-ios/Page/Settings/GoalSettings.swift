@@ -829,7 +829,7 @@ public extension GoalSettings {
             }
 
             if showsGoalSaveControls {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: Spacing.s) {
                     goalSaveControls
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -876,7 +876,7 @@ public extension GoalSettings {
         ) -> some View {
             // Match the app's other labelled fields (e.g. FoodLogForm Amount):
             // a secondary caption over a plain, borderless value, not a box.
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -924,7 +924,7 @@ public extension GoalSettings {
         }
 
         private func saveButtonLabel(title: String, saving: Bool) -> some View {
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 if saving {
                     ProgressView()
                         .accessibilityHidden(true)

@@ -19,7 +19,7 @@ struct MacroSummary: View {
 
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Spacing.m) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     summaryItem(item, at: index)
                 }
@@ -27,9 +27,9 @@ struct MacroSummary: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 100), spacing: 16, alignment: .leading)],
+                columns: [GridItem(.adaptive(minimum: 100), spacing: Spacing.l, alignment: .leading)],
                 alignment: .leading,
-                spacing: 12,
+                spacing: Spacing.m,
             ) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     summaryItem(item, at: index)
@@ -42,7 +42,7 @@ struct MacroSummary: View {
         _ item: (label: String, value: String, color: Color?),
         at index: Int,
     ) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(item.label)
                 .font(.caption)
                 .foregroundStyle(.secondary)

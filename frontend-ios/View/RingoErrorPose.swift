@@ -109,7 +109,7 @@ extension ContentState {
             kind: .failed(message: message, retry: retry, mascot: mascot, title: mascot.ringoErrorTitle),
             messageIdentifier: messageIdentifier,
         )
-        .padding(.vertical, 8)
+        .padding(.vertical, Spacing.s)
     }
 }
 

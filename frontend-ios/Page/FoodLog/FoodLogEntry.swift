@@ -568,7 +568,7 @@ public extension FoodLogEntry {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button { save() } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: Spacing.s) {
                             if case .saving = store.phase {
                                 ProgressView().controlSize(.small)
                             }
@@ -719,7 +719,7 @@ public extension FoodLogEntry {
 
         private var headerSection: some View {
             Section {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text(store.title)
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
@@ -751,7 +751,7 @@ public extension FoodLogEntry {
                     store.send(.deleteRequested)
                 } label: {
                     if case .deleting = store.phase {
-                        HStack(spacing: 6) {
+                        HStack(spacing: Spacing.s) {
                             ProgressView().controlSize(.small)
                             Text(String(localized: "diary.editor.deleting"))
                         }

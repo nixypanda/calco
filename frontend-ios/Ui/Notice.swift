@@ -43,12 +43,12 @@ struct Notice: View {
         } else {
             let stacked = dynamicTypeSize.isAccessibilitySize
             let layout = stacked
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(spacing: 10))
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s))
+                : AnyLayout(HStackLayout(spacing: Spacing.s))
             layout {
                 leaf
                 if !stacked {
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Spacing.s)
                 }
                 if let action {
                     UiActionButton(action: action)

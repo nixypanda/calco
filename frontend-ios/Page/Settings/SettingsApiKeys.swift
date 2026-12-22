@@ -862,34 +862,36 @@ public extension SettingsApiKeys {
         }
 
         private func keyRow(_ key: APIKey) -> some View {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(key.name)
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityValue(
-                        dynamicTypeSize.isAccessibilitySize ? metadataLabel(for: key) : "",
-                    )
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(key.name)
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityValue(
+                            dynamicTypeSize.isAccessibilitySize ? metadataLabel(for: key) : "",
+                        )
 
-                Text(scopeLabel(key.scope))
-                    .font(.caption.weight(.semibold))
+                    Text(scopeLabel(key.scope))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(
+                        String(
+                            format: String(localized: "apiKeys.hint"),
+                            key.tokenHint,
+                        ),
+                    )
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text(
-                    String(
-                        format: String(localized: "apiKeys.hint"),
-                        key.tokenHint,
-                    ),
-                )
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-                if !dynamicTypeSize.isAccessibilitySize {
-                    Text(metadataLabel(for: key))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Text(metadataLabel(for: key))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 if key.isExpired(at: store.now) {
@@ -901,7 +903,7 @@ public extension SettingsApiKeys {
                     )
                 }
 
-                HStack(spacing: 10) {
+                HStack(spacing: Spacing.s) {
                     if store.revokingKeyID == key.id {
                         ProgressView()
                         Text(String(localized: "apiKeys.revoking"))
@@ -921,7 +923,7 @@ public extension SettingsApiKeys {
                     }
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Spacing.xs)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings.apiKeys.row.\(key.id)")
         }
@@ -1153,13 +1155,13 @@ public extension SettingsApiKeys {
                 Rectangle()
                     .fill(.ultraThinMaterial)
                     .ignoresSafeArea()
-                VStack(spacing: 12) {
+                VStack(spacing: Spacing.m) {
                     ProgressView()
                     Text(String(localized: "apiKeys.create.submitting"))
                         .font(.headline)
                 }
-                .padding(24)
-                .background(FamilyPalette.card, in: RoundedRectangle(cornerRadius: 14))
+                .padding(Spacing.xxl)
+                .background(FamilyPalette.card, in: RoundedRectangle(cornerRadius: CornerRadius.card))
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("settings.apiKeys.create.submitting")
@@ -1183,7 +1185,7 @@ public extension SettingsApiKeys {
 
         private func secretReveal(_ created: CreatedAPIKey) -> some View {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Spacing.l) {
                     Notice(
                         message: String(localized: "apiKeys.secret.warning"),
                         tone: .warning,
@@ -1198,8 +1200,8 @@ public extension SettingsApiKeys {
                             .textSelection(.enabled)
                             .privacySensitive()
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                            .padding(Spacing.m)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
                             .accessibilityIdentifier("settings.apiKeys.secret")
 
                         Button(String(localized: "apiKeys.secret.hide")) {
@@ -1212,8 +1214,8 @@ public extension SettingsApiKeys {
                             .font(.system(.body, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                            .padding(Spacing.m)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
                             .accessibilityIdentifier("settings.apiKeys.secret.hidden")
 
                         Button(String(localized: "apiKeys.secret.reveal")) {
@@ -1223,7 +1225,7 @@ public extension SettingsApiKeys {
                         .accessibilityIdentifier("settings.apiKeys.secret.reveal")
                     }
 
-                    HStack(spacing: 12) {
+                    HStack(spacing: Spacing.m) {
                         Button {
                             store.send(.copySecret)
                         } label: {
@@ -1255,15 +1257,15 @@ public extension SettingsApiKeys {
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Spacing.s) {
                         Text(String(localized: "apiKeys.secret.usage"))
                             .font(.subheadline)
                         Text(String(localized: "apiKeys.secret.usageExample"))
                             .font(.system(.footnote, design: .monospaced))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                            .padding(Spacing.m)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: CornerRadius.control))
                     }
 
                     Text(String(localized: "apiKeys.secret.storage"))

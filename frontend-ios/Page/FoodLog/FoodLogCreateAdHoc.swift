@@ -1231,7 +1231,7 @@ public extension FoodLogCreateAdHoc {
                         .accessibilityIdentifier("library.adHoc.categories")
                     }
                 } footer: {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text(String(localized: "library.adHoc.saveToFoods.description"))
                         if store.mode == .saveAndLog {
                             Text(String(localized: "library.adHoc.categories.hint"))

@@ -82,7 +82,7 @@ struct CalCoApp: App {
                 // dependencies while tests run, producing false failures.
                 Color.clear
             } else if let message = CalCoRuntimeConfiguration.startupConfigurationError {
-                VStack(spacing: 12) {
+                VStack(spacing: Spacing.m) {
                     RingoView(pose: .unreachable, size: 120)
                     Text(String(localized: "app.config.error.title"))
                         .font(.headline)

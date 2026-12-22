@@ -39,7 +39,7 @@ extension View {
         listRowBackground(
             isSelected
                 ? AnyView(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
                         .fill(FamilyPalette.accentSoft),
                 )
                 : onSidebar ? AnyView(Color.clear) : AnyView(FamilyPalette.card),

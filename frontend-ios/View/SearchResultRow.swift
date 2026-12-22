@@ -8,7 +8,7 @@ struct SearchResultRow: View {
 
     var body: some View {
         Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
                 switch result {
                 case let .product(product, lastUsed):
                     productContent(product)
@@ -21,7 +21,7 @@ struct SearchResultRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .padding(.horizontal)
-            .padding(.vertical, 8)
+            .padding(.vertical, Spacing.s)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(accessibilityIdentifier)
@@ -57,7 +57,7 @@ struct SearchResultRow: View {
 
     @ViewBuilder
     private func mealContent(_ meal: MealSearchResult) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
             Text(meal.name)
                 .font(.body)
                 .foregroundStyle(.primary)

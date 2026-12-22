@@ -471,13 +471,13 @@ extension DiaryCalendar {
         }
 
         private var columns: [GridItem] {
-            Array(repeating: GridItem(.flexible(minimum: columnMinWidth), spacing: 2), count: 7)
+            Array(repeating: GridItem(.flexible(minimum: columnMinWidth), spacing: Spacing.xxs), count: 7)
         }
 
         var body: some View {
             NavigationStack {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: Spacing.l) {
                         if case .loading = store.phase {
                             loadingRow
                         }
@@ -497,8 +497,8 @@ extension DiaryCalendar {
                         }
                     }
                     .scrollTargetLayout()
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, Spacing.m)
+                    .padding(.vertical, Spacing.s)
                 }
                 .scrollPosition(id: $scrollPositionID, anchor: .top)
                 .adaptiveContentWidth(560)
@@ -533,7 +533,7 @@ extension DiaryCalendar {
         }
 
         private var loadingRow: some View {
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 ProgressView()
                     .controlSize(.small)
                     .accessibilityHidden(true)
@@ -542,7 +542,7 @@ extension DiaryCalendar {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("diary.calendar.loading")
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, Spacing.xs)
         }
 
         private func loadFailure(_ message: String, pose: RingoFailurePose?) -> some View {
@@ -584,10 +584,10 @@ extension DiaryCalendar {
         }
 
         private func monthSection(_ month: DiaryMonth) -> some View {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Spacing.s) {
                 Text(monthTitle(month))
                     .font(.headline)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Spacing.xs)
                 LazyVGrid(columns: columns, spacing: 0) {
                     ForEach(Array(orderedWeekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                         Text(symbol)
@@ -604,7 +604,7 @@ extension DiaryCalendar {
                     }
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, Spacing.s)
             .id(month.id)
         }
 
@@ -646,7 +646,7 @@ extension DiaryCalendar {
             )
 
             if isFuture {
-                VStack(spacing: 2) {
+                VStack(spacing: Spacing.xxs) {
                     Text("\(date.day)")
                         .numeral(.footnote, weight: .semibold)
                         .lineLimit(1)
@@ -670,7 +670,7 @@ extension DiaryCalendar {
                         .frame(minWidth: columnMinWidth, maxWidth: .infinity, minHeight: cellMinHeight)
                         .background {
                             if style.fill == .accentSoft {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
                                     .fill(FamilyPalette.accentSoft)
                             }
                         }
@@ -688,7 +688,7 @@ extension DiaryCalendar {
             summary: DiaryDaySummary?,
             style: DiaryCalendarDayCellStyle,
         ) -> some View {
-            VStack(spacing: 2) {
+            VStack(spacing: Spacing.xxs) {
                 ZStack {
                     if let summary {
                         MacroRing(

@@ -572,7 +572,7 @@ public extension FoodEditor {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button { store.send(.submit) } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: Spacing.s) {
                             if store.isSaving {
                                 ProgressView().controlSize(.small)
                             }

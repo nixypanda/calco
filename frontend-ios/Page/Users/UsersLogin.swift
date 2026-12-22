@@ -281,7 +281,7 @@ extension UsersLogin {
             NavigationStack {
                 Form {
                     Section {
-                        VStack(spacing: 12) {
+                        VStack(spacing: Spacing.m) {
                             RingoView(
                                 pose: presentation.ringoPose,
                                 size: UsersLoginPresentation.ringoSize,

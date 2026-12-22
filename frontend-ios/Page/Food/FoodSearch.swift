@@ -758,8 +758,8 @@ public extension FoodSearch {
         /// Toolbar search can outlive the popped Add Food page on iPhone and iPad,
         /// leaving its scope bar, field and keyboard over Diary. Keep it inside this page.
         private var inlineSearch: some View {
-            VStack(spacing: 8) {
-                HStack(spacing: 8) {
+            VStack(spacing: Spacing.s) {
+                HStack(spacing: Spacing.s) {
                     InlineSearchBar(
                         text: searchText,
                         isFocused: $inlineSearchIsFocused,
@@ -793,7 +793,7 @@ public extension FoodSearch {
                 }
             }
             .padding(.horizontal)
-            .padding(.bottom, 8)
+            .padding(.bottom, Spacing.s)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
             .background(.bar)
@@ -802,7 +802,7 @@ public extension FoodSearch {
         private var scannerSheet: some View {
             NavigationStack {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: Spacing.m) {
                         InlineSearchBar(
                             text: barcodeText,
                             isFocused: $scannerSearchIsFocused,
@@ -864,7 +864,7 @@ public extension FoodSearch {
         }
 
         private var loggingContext: some View {
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 Label(
                     String(format: String(localized: "search.loggingContext"), contextSubtitle),
                     systemImage: "calendar",
@@ -881,12 +881,12 @@ public extension FoodSearch {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal)
-            .padding(.top, 8)
+            .padding(.top, Spacing.s)
         }
 
         private var categorySuggestions: some View {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: Spacing.s) {
                     ForEach(history.visibleCategorySuggestions) { suggestion in
                         Button {
                             store.send(.categorySuggestionSelected(suggestion))
@@ -907,7 +907,7 @@ public extension FoodSearch {
                 }
                 .padding(.horizontal)
             }
-            .padding(.top, 8)
+            .padding(.top, Spacing.s)
             .accessibilityIdentifier("search.categories")
         }
 
@@ -980,15 +980,15 @@ public extension FoodSearch {
         private func emptyCard(@ViewBuilder content: () -> some View) -> some View {
             content()
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                .padding(.horizontal, Spacing.xl)
+                .padding(.vertical, Spacing.l)
                 .frame(minHeight: 240, alignment: .center)
                 .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: CornerRadius.card, style: .continuous)
                         .fill(FamilyPalette.card),
                 )
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, Spacing.l)
+                .padding(.vertical, Spacing.m)
         }
 
         private func emptyState(title: String, systemImage: String, identifier: String) -> some View {
@@ -1058,7 +1058,7 @@ public extension FoodSearch {
         private var resultsPlaceholder: some View {
             LazyVStack(spacing: 0) {
                 ForEach(0 ..< 3, id: \.self) { index in
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text("Placeholder")
                             .font(.body)
                         Text("Placeholder")
@@ -1068,7 +1068,7 @@ public extension FoodSearch {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, Spacing.s)
                     .redacted(reason: .placeholder)
                     if index < 2 {
                         Divider().padding(.leading)
@@ -1126,7 +1126,7 @@ public extension FoodSearch {
 
         private func recentsHeader(isLoading: Bool = false) -> some View {
             let title = String(localized: "search.recents.title")
-            return HStack(spacing: 8) {
+            return HStack(spacing: Spacing.s) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -1138,7 +1138,7 @@ public extension FoodSearch {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal)
-            .padding(.top, 12)
+            .padding(.top, Spacing.m)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
                 isLoading
@@ -1153,7 +1153,7 @@ public extension FoodSearch {
             LazyVStack(spacing: 0) {
                 recentsHeader()
                 ForEach(0 ..< 3, id: \.self) { index in
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text("Placeholder")
                             .font(.body)
                         Text("Placeholder")
@@ -1164,7 +1164,7 @@ public extension FoodSearch {
                             .font(.caption)
                     }
                     .padding(.horizontal)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, Spacing.s)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .redacted(reason: .placeholder)
                     if index < 2 {
@@ -1182,8 +1182,8 @@ public extension FoodSearch {
                 dismissSearchKeyboard()
                 store.send(.selectRecent(item: item))
             } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
                         Text(item.name)
                             .font(.body)
                             .foregroundStyle(.primary)
@@ -1212,7 +1212,7 @@ public extension FoodSearch {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal)
-                .padding(.vertical, 8)
+                .padding(.vertical, Spacing.s)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -1231,7 +1231,7 @@ public extension FoodSearch {
         }
 
         private var barcodeContent: some View {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Spacing.m) {
                 barcodeControls
                 cameraContent
                 barcodeLookupContent
@@ -1242,8 +1242,8 @@ public extension FoodSearch {
 
         private var barcodeControls: some View {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { scanControl; lookupControl }
-                VStack(spacing: 8) { scanControl; lookupControl }
+                HStack(spacing: Spacing.m) { scanControl; lookupControl }
+                VStack(spacing: Spacing.s) { scanControl; lookupControl }
             }
         }
 
@@ -1345,7 +1345,7 @@ public extension FoodSearch {
                 Text("barcode.notFound.title")
                     .font(.headline)
                     .accessibilityIdentifier("search.barcode.notFound")
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Spacing.s) {
                     Text("barcode.notFound.adHoc.title").font(.subheadline.weight(.semibold))
                     Text("barcode.notFound.adHoc.description").foregroundStyle(.secondary)
                     actionButton(
@@ -1403,7 +1403,7 @@ public extension FoodSearch {
         }
 
         private var idleView: some View {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Spacing.s) {
                 Text(String(localized: "search.empty.prompt"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

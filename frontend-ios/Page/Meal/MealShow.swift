@@ -935,7 +935,7 @@ public extension MealShow {
                         title: mascot.ringoErrorTitle,
                     ))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, Spacing.s)
                 }
                 .listRowBackground(FamilyPalette.card)
                 .accessibilityIdentifier("meals.detail.error")
@@ -1046,7 +1046,7 @@ public extension MealShow {
                 confirmDelete = true
             } label: {
                 if store.isDeleting {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Spacing.s) {
                         ProgressView().controlSize(.small)
                         Text(String(localized: "meals.detail.delete.deleting"))
                     }
@@ -1174,7 +1174,7 @@ struct MealLog: View {
                 }
             }
         } header: {
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.s) {
                 Text(String(localized: "foodDetail.nutritionPreview"))
                     .accessibilityIdentifier("meals.log.preview.title")
                 if case .loading = store.previewState {
@@ -1189,7 +1189,7 @@ struct MealLog: View {
     }
 
     private var previewPlaceholder: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Spacing.l) {
             MacroSummary(items: [
                 (label: String(localized: "meals.nutrient.energy"), value: "0 kcal", color: nil),
                 (label: String(localized: "meals.nutrient.protein"), value: "0 g", color: macroColor(.protein)),
@@ -1230,7 +1230,7 @@ struct MealLog: View {
     }
 
     private func previewContent(_ response: MealNutritionResponse) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Spacing.l) {
             MacroSummary(items: [
                 macroItem(response.nutrients, code: NutrientCodes.energyKcal,
                           label: String(localized: "meals.nutrient.energy")),

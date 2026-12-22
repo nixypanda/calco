@@ -10,11 +10,11 @@ struct PinnedActionBar<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Spacing.s) {
             content
         }
         .padding(.horizontal)
-        .padding(.vertical, 10)
+        .padding(.vertical, Spacing.s)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
         .background(.bar)
@@ -27,7 +27,7 @@ struct PinnedActionLabel: View {
     var isBusy = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Spacing.s) {
             if isBusy {
                 ProgressView()
                     .accessibilityHidden(true)

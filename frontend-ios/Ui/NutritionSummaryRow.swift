@@ -34,24 +34,24 @@ struct NutritionSummaryRow<Badge: View>: View {
 
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize, trailingDetail != nil {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
                 titleColumn
                 HStack(alignment: .firstTextBaseline) {
-                    Spacer(minLength: 8)
+                    Spacer(minLength: Spacing.s)
                     trailingColumn
                 }
             }
         } else {
-            HStack(alignment: alignment, spacing: 8) {
+            HStack(alignment: alignment, spacing: Spacing.s) {
                 titleColumn
-                Spacer(minLength: 8)
+                Spacer(minLength: Spacing.s)
                 trailingColumn
             }
         }
     }
 
     private var titleColumn: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(title)
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -65,7 +65,7 @@ struct NutritionSummaryRow<Badge: View>: View {
     }
 
     private var trailingColumn: some View {
-        VStack(alignment: .trailing, spacing: 2) {
+        VStack(alignment: .trailing, spacing: Spacing.xxs) {
             if trailingProgress {
                 ProgressView().controlSize(.small)
             } else if let trailing {

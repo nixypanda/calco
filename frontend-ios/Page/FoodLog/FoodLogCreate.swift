@@ -775,7 +775,7 @@ public extension FoodLogCreate {
                 if !store.shortcuts.isEmpty {
                     Section {
                         ScrollView(.horizontal) {
-                            HStack(spacing: 8) {
+                            HStack(spacing: Spacing.s) {
                                 ForEach(Array(store.shortcuts.enumerated()), id: \.offset) { _, quantity in
                                     Button {
                                         store.send(.shortcutSelected(quantity))
@@ -783,7 +783,7 @@ public extension FoodLogCreate {
                                         Text(quantity.described)
                                             .numeral(.subheadline)
                                             .frame(minHeight: 44)
-                                            .padding(.horizontal, 8)
+                                            .padding(.horizontal, Spacing.s)
                                             .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.bordered)
