@@ -10,5 +10,7 @@ struct DaySummaryWidget: Widget {
         .configurationDisplayName(String(localized: "widget.daySummary.name"))
         .description(String(localized: "widget.daySummary.description"))
         .supportedFamilies([.systemSmall, .systemMedium])
+        // The small layout draws to the edges; `DaySummaryContent` restores the margins elsewhere.
+        .contentMarginsDisabled()
     }
 }

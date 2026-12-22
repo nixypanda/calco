@@ -26,6 +26,15 @@ enum DaySummaryAccessibility {
         }
     }
 
+    /// The one-letter macro label ("P", "C", "F") for widget rows.
+    static func macroInitial(_ macro: WidgetMacro) -> String {
+        switch macro {
+        case .protein: String(localized: "widget.daySummary.protein.initial")
+        case .carbs: String(localized: "widget.daySummary.carbs.initial")
+        case .fat: String(localized: "widget.daySummary.fat.initial")
+        }
+    }
+
     /// The widget's accessibility label: "Today", calories, then every macro.
     static func label(for layout: WidgetDayLayout) -> String {
         var parts = [String(localized: "widget.daySummary.a11y.today"), calorieText(for: layout)]

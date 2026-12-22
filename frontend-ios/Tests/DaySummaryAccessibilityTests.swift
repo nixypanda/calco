@@ -184,6 +184,10 @@ final class DaySummaryAccessibilityTests {
         #expect(DaySummaryAccessibility.statusText(for: noTargetLayout) == "800 kcal")
     }
 
+    @Test func macroInitials() {
+        #expect([WidgetMacro.protein, .carbs, .fat].map(DaySummaryAccessibility.macroInitial) == ["P", "C", "F"])
+    }
+
     @Test func macroAmountUsesSpacedTargetAndPlainGrams() {
         #expect(DaySummaryAccessibility.macroAmount(eatenG: 108, targetG: 120) == "108 / 120 g")
         #expect(DaySummaryAccessibility.macroAmount(eatenG: 48, targetG: 0) == "48 g")

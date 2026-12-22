@@ -6655,6 +6655,36 @@
         }
       }
     },
+    "widget.daySummary.carbs.initial" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C"
+          }
+        }
+      }
+    },
+    "widget.daySummary.fat.initial" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "F"
+          }
+        }
+      }
+    },
+    "widget.daySummary.protein.initial" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "P"
+          }
+        }
+      }
+    },
     "widget.daySummary.onTarget" : {
       "localizations" : {
         "en" : {
