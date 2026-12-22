@@ -11,6 +11,7 @@ import Lib.Ticket exposing (Ticket)
 import Page.CustomFood.Create as CustomFoodCreate
 import Support.Story as Story
 import Test exposing (Test, describe, test)
+import Translations.Util exposing (Language(..))
 
 
 tests : Test
@@ -91,7 +92,9 @@ toScreen model =
     { name = model.form.name
     , categories = model.form.categoryInput.selected
     , nutrients = List.filterMap nutrientRow model.form.nutrients
-    , error = firstError (Maybe.map Client.displayError model.catalogError) model.form.submit
+    , error =
+        firstError (Maybe.map (Client.displayError EN_US) model.catalogError)
+            model.form.submit
     }
 
 
@@ -104,7 +107,7 @@ firstError loadError submit =
         Nothing ->
             case submit of
                 Form.SubmitFailed message ->
-                    Just message
+                    Just (Client.messageText EN_US message)
 
                 _ ->
                     Nothing

@@ -15,6 +15,7 @@ module Component.FoodLogForm exposing
     , update
     )
 
+import Api.Client as Client
 import Api.Foods exposing (ProductDetail, UnitItem)
 import Api.Logs exposing (CreateLogRequest, UpdateLogRequest)
 import Data.FoodLog exposing (FoodLog)
@@ -26,6 +27,7 @@ import I18n
 import Lib.Date exposing (LocalDate)
 import Lib.Text as Text
 import Translations.Ids exposing (TranslationId(..))
+import Translations.Util exposing (Language)
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
 import Ui.Input as UiInput
@@ -79,7 +81,7 @@ type SubmitState
 
 type SubmitFailure
     = AmountRequiredMessage
-    | RequestFailed String
+    | RequestFailed Client.ApiError
 
 
 type ValidationError
@@ -234,14 +236,14 @@ createUpdateLogRequest model =
             }
 
 
-submitFailureMessage : SubmitFailure -> String
-submitFailureMessage failure =
+submitFailureMessage : Language -> SubmitFailure -> String
+submitFailureMessage language failure =
     case failure of
         AmountRequiredMessage ->
-            I18n.en TidFoodLogAmountRequired
+            I18n.t language TidFoodLogAmountRequired
 
-        RequestFailed message ->
-            message
+        RequestFailed error ->
+            Client.displayError language error
 
 
 setSubmitState : SubmitState -> Model -> Model
@@ -260,7 +262,7 @@ fields : Env -> Maybe ProductDetail -> List UnitItem -> Model -> List (Element M
 fields env food units model =
     (case model.submitState of
         SubmitFailed failure ->
-            [ Feedback.errorBanner env.theme (submitFailureMessage failure) ]
+            [ Feedback.errorBanner env.theme (submitFailureMessage env.language failure) ]
 
         SubmitIdle ->
             []

@@ -1,25 +1,42 @@
 module Page.Meal.CreateTest exposing (tests)
 
 import Api.Client as Client
-import Api.Foods exposing (SearchResult, SearchScope)
+import Api.Foods exposing (SearchResponse, SearchResult, SearchScope)
 import Api.Meals exposing (Meal)
 import Component.Meal.Form as Common
 import Data.ItemRef as ItemRef
 import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
+import Element
 import Expect
 import Lib.Loadable exposing (Loadable(..))
 import Lib.Ticket exposing (Ticket)
 import Page.Meal.Create as MealCreate
+import Support.ErrorState as ErrorState
 import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
+import Translations.Util exposing (Language(..))
 
 
 tests : Test
 tests =
     describe "Page.Meal.Create"
-        [ test "a user creates a meal from search results" <|
+        [ test "an ingredient search says when it failed and when it found nothing" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        searchedForApple (Err Client.NetworkError)
+                            |> Query.has [ Selector.text Fixtures.networkErrorMessage ]
+                    , \_ ->
+                        searchedForApple (Ok { items = [] })
+                            |> Query.has
+                                [ Selector.text "No foods found. Try a different search." ]
+                    ]
+                    ()
+        , test "a user creates a meal from search results" <|
             \_ ->
                 MealCreate.init
                     |> Story.start
@@ -121,7 +138,7 @@ rowProjection row =
     { productId = row.productId, quantity = row.quantity, unit = row.unit }
 
 
-resultsText : Loadable () (List SearchResult) -> List String
+resultsText : Loadable Client.ApiError (List SearchResult) -> List String
 resultsText results =
     case results of
         Success items ->
@@ -135,7 +152,7 @@ submitError : Common.SubmitState -> Maybe String
 submitError state =
     case state of
         Common.SubmitFailed message ->
-            Just message
+            Just (Client.messageText EN_US message)
 
         _ ->
             Nothing
@@ -270,3 +287,35 @@ meal =
     , createdAt = "2026-08-18T10:00:00Z"
     , updatedAt = "2026-08-18T10:00:00Z"
     }
+
+
+searchedForApple :
+    Result Client.ApiError SearchResponse
+    -> Query.Single MealCreate.Msg
+searchedForApple result =
+    let
+        ( initial, _ ) =
+            MealCreate.init
+
+        ( typed, _, out ) =
+            MealCreate.update
+                (MealCreate.FormMsg (Common.ComponentSearchChanged 1 "apple"))
+                initial
+
+        settled : MealCreate.Model
+        settled =
+            productSearch out
+                |> Maybe.map
+                    (\searchRequest ->
+                        MealCreate.update
+                            (MealCreate.FormMsg
+                                (Common.ComponentSearchCompleted 1 searchRequest.token result)
+                            )
+                            typed
+                            |> (\( next, _, _ ) -> next)
+                    )
+                |> Maybe.withDefault typed
+    in
+    MealCreate.view ErrorState.viewEnv settled
+        |> Element.layout []
+        |> Query.fromHtml

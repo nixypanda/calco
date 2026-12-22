@@ -55,7 +55,7 @@ type alias LoadedModel =
 
 type Dialog
     = NoDialog
-    | ConfirmRevoke ApiKey (Maybe String)
+    | ConfirmRevoke ApiKey (Maybe Client.ApiError)
     | Revoking Int ApiKey
 
 
@@ -286,14 +286,14 @@ findKey keyId keys =
     keys |> List.filter (\key -> key.id == keyId) |> List.head
 
 
-applyRevokeFailure : Int -> String -> String -> Model -> Model
-applyRevokeFailure requestId keyId message model =
+applyRevokeFailure : Int -> String -> Client.ApiError -> Model -> Model
+applyRevokeFailure requestId keyId error model =
     case model of
         Loaded loaded ->
             case loaded.dialog of
                 Revoking pendingRequestId current ->
                     if pendingRequestId == requestId && current.id == keyId then
-                        Loaded { loaded | dialog = ConfirmRevoke current (Just message) }
+                        Loaded { loaded | dialog = ConfirmRevoke current (Just error) }
 
                     else
                         model
@@ -326,7 +326,7 @@ view env model =
                 , Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = Client.displayError error
+                    { message = Client.displayError env.language error
                     , pose = ApiProblem.pose error
                     , title = ApiProblem.title env.language error
                     , onRetry = RetryClicked
@@ -519,7 +519,13 @@ modalView env model =
                     Nothing
 
                 ConfirmRevoke key maybeError ->
-                    Just (revokeModal env key { pending = False, error = maybeError })
+                    Just
+                        (revokeModal env
+                            key
+                            { pending = False
+                            , error = Maybe.map (Client.displayError env.language) maybeError
+                            }
+                        )
 
                 Revoking _ key ->
                     Just (revokeModal env key { pending = True, error = Nothing })

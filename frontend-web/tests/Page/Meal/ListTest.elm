@@ -9,6 +9,7 @@ import Support.ErrorState as ErrorState
 import Support.Fixtures as Fixtures
 import Support.Story as Story
 import Test exposing (Test, describe, test)
+import Translations.Util exposing (Language(..))
 
 
 tests : Test
@@ -69,7 +70,7 @@ toScreen model =
             { names = List.map .name meals, error = Nothing }
 
         MealList.LoadFailed error ->
-            { names = [], error = Just (Client.displayError error) }
+            { names = [], error = Just (Client.displayError EN_US error) }
 
         MealList.Loading ->
             { names = [], error = Nothing }

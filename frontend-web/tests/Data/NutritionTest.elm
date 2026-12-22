@@ -157,7 +157,7 @@ tests =
                             |> expectMaybeAmountLists (Just doubledNutrients)
                     , \_ ->
                         Nutrition.scaledSnapshotForQuantity saved
-                            { amount = amount, unit = otherUnit unit }
+                            { amount = amount, unit = "cup" }
                             nutrients
                             |> Expect.equal Nothing
                     , \_ ->
@@ -182,6 +182,17 @@ tests =
                             |> Expect.equal True
                     ]
                     ()
+        , fuzz3 positiveAmountString
+            (Fuzz.oneOfValues [ ( "g", "kg", 1000 ), ( "mg", "g", 1000 ), ( "ug", "mg", 1000 ) ])
+            (Fuzz.list nutrientFuzzer)
+            "scaledSnapshotForQuantity treats a mass written in another unit as the same totals"
+          <|
+            \amount ( smaller, larger, ratio ) nutrients ->
+                Nutrition.scaledSnapshotForQuantity
+                    { amount = String.fromFloat (parsedAmount amount * ratio), unit = smaller }
+                    { amount = amount, unit = larger }
+                    nutrients
+                    |> expectMaybeAmountLists (Just nutrients)
         , fuzz (Fuzz.list macroLogFuzzer)
             "macroTotals sums each macro across logs and applies 4/4/9 percentages"
           <|
@@ -557,12 +568,3 @@ unitFor code flattened =
         |> List.head
         |> Maybe.map .unit
         |> Maybe.withDefault ""
-
-
-otherUnit : String -> String
-otherUnit unit =
-    if unit == "g" then
-        "cup"
-
-    else
-        "g"

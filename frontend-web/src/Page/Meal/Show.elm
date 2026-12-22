@@ -318,9 +318,7 @@ update msg model =
                                 Client.failure
                                     { noOp = NoOp
                                     , sessionExpired = SessionExpired
-                                    , applyError =
-                                        \message current ->
-                                            applyDeleteError message current
+                                    , applyError = applyDeleteError
                                     }
                                     error
                                     model
@@ -521,9 +519,9 @@ applyNutritionResult result model =
                 { noOp = NoOp
                 , sessionExpired = SessionExpired
                 , applyError =
-                    \message current ->
+                    \_ current ->
                         mapNutrition
-                            (\nutrition -> NutritionFailed (nutritionInput nutrition) message)
+                            (\nutrition -> NutritionFailed (nutritionInput nutrition) error)
                             current
                 }
                 error
@@ -543,11 +541,11 @@ mapNutrition transform model =
             model
 
 
-applyDeleteError : String -> Model -> Model
-applyDeleteError message model =
+applyDeleteError : Client.ApiError -> Model -> Model
+applyDeleteError error model =
     case model of
         Loaded loaded ->
-            Loaded { loaded | delete = DeleteFailed message }
+            Loaded { loaded | delete = DeleteFailed error }
 
         _ ->
             model
@@ -602,7 +600,7 @@ view env model =
                 , Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = Client.displayError failed.error
+                    { message = Client.displayError env.language failed.error
                     , pose = ApiProblem.pose failed.error
                     , title = ApiProblem.title env.language failed.error
                     , onRetry = RetryClicked

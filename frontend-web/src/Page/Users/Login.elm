@@ -101,7 +101,7 @@ update msg model =
             ( model, Cmd.none, LoginSucceeded loginSession )
 
         LoginCompleted (Err error) ->
-            ( { model | form = CredentialForm.markFailed (Client.displayError error) model.form }
+            ( { model | form = CredentialForm.markFailed error model.form }
             , Cmd.none
             , NoOp
             )

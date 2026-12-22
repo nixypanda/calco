@@ -52,7 +52,7 @@ type SubmitState
     | LoggingAdHoc
     | SavingCustomFood
     | LoggingSavedFood String
-    | SubmitFailed String
+    | SubmitFailed Client.Message
     | LogFailedAfterFoodSaved { productId : String, message : String }
 
 
@@ -228,7 +228,7 @@ submitWithCtx model =
                 startSubmission model
 
         Editor.CustomFoodCtx ->
-            validationFailure (I18n.en TidFoodEditorErrorNotConfigured) model
+            validationFailure (Client.Literal (I18n.en TidFoodEditorErrorNotConfigured)) model
 
 
 startSubmission : Model -> ( Model, Cmd Msg, OutMsg )
@@ -240,7 +240,7 @@ startSubmission model =
                     ( { model | submit = LoggingAdHoc }, Cmd.none, RequestAdHocLog request )
 
                 Err message ->
-                    validationFailure message model
+                    validationFailure (Client.Literal message) model
 
         Editor.FoodLogCtx _ (Editor.SaveCustomFoodThenLog _) ->
             case Editor.toCustomFoodFromLogRequest model.form of
@@ -248,10 +248,10 @@ startSubmission model =
                     ( { model | submit = SavingCustomFood }, Cmd.none, RequestCreateFood request )
 
                 Err message ->
-                    validationFailure message model
+                    validationFailure (Client.Literal message) model
 
         Editor.CustomFoodCtx ->
-            validationFailure (I18n.en TidFoodEditorErrorNotConfigured) model
+            validationFailure (Client.Literal (I18n.en TidFoodEditorErrorNotConfigured)) model
 
 
 requestProductLog : String -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -261,7 +261,7 @@ requestProductLog productId model =
             ( { model | submit = LoggingSavedFood productId }, Cmd.none, RequestProductLog request )
 
         Err message ->
-            validationFailure message model
+            validationFailure (Client.Literal message) model
 
 
 setDateIfBlank : LocalDate -> Editor.FormModel -> Editor.FormModel
@@ -315,7 +315,7 @@ savedProductId state =
             Nothing
 
 
-validationFailure : String -> Model -> ( Model, Cmd Msg, OutMsg )
+validationFailure : Client.Message -> Model -> ( Model, Cmd Msg, OutMsg )
 validationFailure message model =
     ( { model | submit = SubmitFailed message }, Cmd.none, NoOp )
 
@@ -347,7 +347,7 @@ failure error model =
         ( model, Cmd.none, SessionExpired )
 
     else
-        validationFailure (Client.displayError error) model
+        validationFailure (Client.FromApi error) model
 
 
 view : Env -> Model -> Element Msg
@@ -390,7 +390,7 @@ viewForAiWithHeader env showOptional header model =
                         Feedback.errorRetry env.theme
                             env.language
                             env.device
-                            { message = Client.displayError error
+                            { message = Client.displayError env.language error
                             , pose = ApiProblem.pose error
                             , title = ApiProblem.title env.language error
                             , onRetry = RetryCatalogClicked
@@ -400,7 +400,7 @@ viewForAiWithHeader env showOptional header model =
                         Element.none
                , case model.submit of
                     SubmitFailed message ->
-                        Feedback.errorBanner env.theme message
+                        Feedback.errorBanner env.theme (Client.messageText env.language message)
 
                     LogFailedAfterFoodSaved saved ->
                         Feedback.errorBanner env.theme saved.message

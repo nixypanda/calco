@@ -42,7 +42,7 @@ import View.Product
 type Model
     = Loading LoadingModel
     | Loaded LoadedModel
-    | LoadFailed { productId : String, message : String, error : Client.ApiError }
+    | LoadFailed { productId : String, error : Client.ApiError }
 
 
 type alias LoadingModel =
@@ -205,9 +205,7 @@ update msg model =
                                 Client.failure
                                     { noOp = NoOp
                                     , sessionExpired = SessionExpired
-                                    , applyError =
-                                        \message current ->
-                                            applyDeleteError message current
+                                    , applyError = applyDeleteError
                                     }
                                     error
                                     model
@@ -276,15 +274,15 @@ failure error model =
         { noOp = NoOp
         , sessionExpired = SessionExpired
         , applyError =
-            \message current ->
+            \_ current ->
                 case current of
                     Loading loading ->
                         LoadFailed
-                            { productId = loading.productId, message = message, error = error }
+                            { productId = loading.productId, error = error }
 
                     Loaded loaded ->
                         LoadFailed
-                            { productId = loaded.productId, message = message, error = error }
+                            { productId = loaded.productId, error = error }
 
                     LoadFailed _ ->
                         current
@@ -293,11 +291,11 @@ failure error model =
         model
 
 
-applyDeleteError : String -> Model -> Model
-applyDeleteError message model =
+applyDeleteError : Client.ApiError -> Model -> Model
+applyDeleteError error model =
     case model of
         Loaded loaded ->
-            Loaded { loaded | delete = DeleteFailed message }
+            Loaded { loaded | delete = DeleteFailed error }
 
         _ ->
             model
@@ -324,7 +322,7 @@ view env model =
                 Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = failed.message
+                    { message = Client.displayError env.language failed.error
                     , pose = ApiProblem.pose failed.error
                     , title = ApiProblem.title env.language failed.error
                     , onRetry = RetryClicked

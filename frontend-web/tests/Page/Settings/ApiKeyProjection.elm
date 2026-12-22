@@ -18,6 +18,7 @@ import I18n
 import Page.Settings.ApiKeyCreate as ApiKeyCreate
 import Page.Settings.ApiKeys as ApiKeys
 import Translations.Ids exposing (TranslationId(..))
+import Translations.Util exposing (Language(..))
 
 
 type alias CreateScreen =
@@ -110,7 +111,7 @@ apiKeysScreen model =
 
         ApiKeys.LoadFailed error ->
             { names = []
-            , error = Just (Client.displayError error)
+            , error = Just (Client.displayError EN_US error)
             , dialog = Nothing
             }
 
@@ -123,7 +124,10 @@ apiKeysScreen model =
                         Nothing
 
                     ApiKeys.ConfirmRevoke key maybeError ->
-                        Just (confirmDialog key.name maybeError)
+                        Just
+                            (confirmDialog key.name
+                                (Maybe.map (Client.displayError EN_US) maybeError)
+                            )
 
                     ApiKeys.Revoking _ key ->
                         Just (revokingDialog key.name)
@@ -154,8 +158,8 @@ formError state =
         ApiKeyCreate.Invalid error ->
             Just (errorMessage error)
 
-        ApiKeyCreate.Failed message ->
-            Just message
+        ApiKeyCreate.Failed error ->
+            Just (Client.displayError EN_US error)
 
         ApiKeyCreate.Editing ->
             Nothing

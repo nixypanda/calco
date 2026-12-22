@@ -284,9 +284,7 @@ update msg model =
                                 Client.failure
                                     { noOp = NoOp
                                     , sessionExpired = SessionExpired
-                                    , applyError =
-                                        \message current ->
-                                            applyLoadedError message current
+                                    , applyError = applyLoadedError
                                     }
                                     error
                                     model
@@ -461,15 +459,15 @@ loadFailed error model =
             LoadFailed { failed | error = error }
 
 
-applyLoadedError : String -> Model -> Model
-applyLoadedError message model =
+applyLoadedError : Client.ApiError -> Model -> Model
+applyLoadedError error model =
     case model of
         Loaded loaded ->
             Loaded
                 { loaded
                     | form =
                         FoodLogForm.setSubmitState
-                            (FoodLogForm.SubmitFailed (FoodLogForm.RequestFailed message))
+                            (FoodLogForm.SubmitFailed (FoodLogForm.RequestFailed error))
                             loaded.form
                 }
 
@@ -495,7 +493,7 @@ contentView env model =
                 Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = Client.displayError failed.error
+                    { message = Client.displayError env.language failed.error
                     , pose = ApiProblem.pose failed.error
                     , title = ApiProblem.title env.language failed.error
                     , onRetry = RetryClicked

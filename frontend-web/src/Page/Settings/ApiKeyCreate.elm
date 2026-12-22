@@ -72,7 +72,7 @@ type CreateState
     = Editing
     | Invalid CreateError
     | Submitting Int
-    | Failed String
+    | Failed Client.ApiError
 
 
 type CreateError
@@ -328,8 +328,8 @@ isSubmitting state =
             False
 
 
-applyCreateFailure : Int -> String -> Model -> Model
-applyCreateFailure requestId message model =
+applyCreateFailure : Int -> Client.ApiError -> Model -> Model
+applyCreateFailure requestId error model =
     case model of
         Form formModel ->
             let
@@ -340,7 +340,7 @@ applyCreateFailure requestId message model =
             case form.state of
                 Submitting pendingRequestId ->
                     if pendingRequestId == requestId then
-                        Form { formModel | form = { form | state = Failed message } }
+                        Form { formModel | form = { form | state = Failed error } }
 
                     else
                         model
@@ -649,8 +649,8 @@ errorView env state =
         Invalid error ->
             [ errorAlert env (errorMessage env.language error) ]
 
-        Failed message ->
-            [ errorAlert env message ]
+        Failed error ->
+            [ errorAlert env (Client.displayError env.language error) ]
 
         Editing ->
             []

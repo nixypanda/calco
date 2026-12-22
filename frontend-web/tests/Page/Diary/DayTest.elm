@@ -370,8 +370,8 @@ copyScreen model =
             Day.Copying _ ->
                 ( Just loggingLabel, True )
 
-            Day.CopyFailed message ->
-                ( Just message, False )
+            Day.CopyFailed error ->
+                ( Just (Client.displayError EN_US error), False )
 
             Day.CopyIdle ->
                 ( Nothing, False )
@@ -429,7 +429,7 @@ visibleSlotSectionsProperty enabled logs =
 
         failedSections : List Day.SlotSection
         failedSections =
-            Day.visibleSlotSections (Day.PrefsFailed "offline") logs
+            Day.visibleSlotSections (Day.PrefsFailed Client.NetworkError) logs
 
         loggedSlots : List MealSlot
         loggedSlots =

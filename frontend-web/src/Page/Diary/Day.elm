@@ -128,7 +128,7 @@ not turn the page into a diary error or leave the skeleton up forever. Only
 type PrefsState
     = PrefsLoading
     | PrefsLoaded DiaryPrefs
-    | PrefsFailed String
+    | PrefsFailed Client.ApiError
 
 
 {-| The view only needs prefs when they resolved successfully.
@@ -194,7 +194,7 @@ type LatestSlotsState
 type CopyState
     = CopyIdle
     | Copying MealSlot
-    | CopyFailed String
+    | CopyFailed Client.ApiError
 
 
 type alias LatestSlotSource =
@@ -323,8 +323,8 @@ update msg model =
                         { noOp = NoOp
                         , sessionExpired = SessionExpired
                         , applyError =
-                            \message current ->
-                                { current | prefs = PrefsFailed message }
+                            \_ current ->
+                                { current | prefs = PrefsFailed error }
                         }
                         error
                         model
@@ -399,7 +399,7 @@ update msg model =
                             ( { model | copyState = CopyIdle }, Cmd.none, SessionExpired )
 
                         else
-                            ( { model | copyState = CopyFailed (Client.displayError error) }
+                            ( { model | copyState = CopyFailed error }
                             , Cmd.none
                             , NoOp
                             )
@@ -753,13 +753,13 @@ contentView env model =
 
         fallbackViews : List (Element Msg)
         fallbackViews =
-            copyErrorView env.theme model.copyState ++ [ logGroupsView env model logs ]
+            copyErrorView env model.copyState ++ [ logGroupsView env model logs ]
 
         prefsWarning : List (Element Msg)
         prefsWarning =
             case model.prefs of
-                PrefsFailed message ->
-                    [ Feedback.warningBanner env.theme message ]
+                PrefsFailed error ->
+                    [ Feedback.warningBanner env.theme (Client.displayError env.language error) ]
 
                 PrefsLoading ->
                     []
@@ -775,7 +775,7 @@ contentView env model =
                     , Feedback.errorRetry env.theme
                         env.language
                         env.device
-                        { message = Client.displayError error
+                        { message = Client.displayError env.language error
                         , pose = ApiProblem.pose error
                         , title = ApiProblem.title env.language error
                         , onRetry = RetryClicked
@@ -2039,11 +2039,11 @@ loadingGoalTargets =
     { calorieTarget = 0, proteinTargetG = 0, carbsTargetG = 0, fatTargetG = 0 }
 
 
-copyErrorView : Theme -> CopyState -> List (Element Msg)
-copyErrorView theme copyState =
+copyErrorView : Env -> CopyState -> List (Element Msg)
+copyErrorView env copyState =
     case copyState of
-        CopyFailed message ->
-            [ Feedback.errorBanner theme message ]
+        CopyFailed error ->
+            [ Feedback.errorBanner env.theme (Client.displayError env.language error) ]
 
         _ ->
             []

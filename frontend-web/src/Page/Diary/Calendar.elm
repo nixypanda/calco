@@ -322,7 +322,7 @@ contentViewWithSelection env selectedDate model =
                 [ Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = Client.displayError error
+                    { message = Client.displayError env.language error
                     , pose = ApiProblem.pose error
                     , title = ApiProblem.title env.language error
                     , onRetry = RetryClicked

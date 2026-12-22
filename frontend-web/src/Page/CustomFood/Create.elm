@@ -189,7 +189,10 @@ update msg model =
                 Err validationError ->
                     ( { model
                         | form =
-                            withSubmit (Form.SubmitFailed (validationMessage validationError))
+                            withSubmit
+                                (Form.SubmitFailed
+                                    (Client.Literal (validationMessage validationError))
+                                )
                                 model.form
                       }
                     , Cmd.none
@@ -206,10 +209,14 @@ update msg model =
                         { noOp = NoOp
                         , sessionExpired = SessionExpired
                         , applyError =
-                            \message current ->
+                            \_ current ->
                                 { current
                                     | form =
-                                        withSubmit (Form.SubmitFailed message) current.form
+                                        withSubmit
+                                            (Form.SubmitFailed
+                                                (Client.FromApi error)
+                                            )
+                                            current.form
                                 }
                         }
                         error
@@ -355,7 +362,7 @@ catalogErrorView env model =
             Feedback.errorRetry env.theme
                 env.language
                 env.device
-                { message = Client.displayError error
+                { message = Client.displayError env.language error
                 , pose = ApiProblem.pose error
                 , title = ApiProblem.title env.language error
                 , onRetry = RetryCatalogClicked

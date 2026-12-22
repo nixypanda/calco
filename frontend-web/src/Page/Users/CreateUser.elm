@@ -38,7 +38,7 @@ type Model
     = Editing Form
     | Invalid Form Problem
     | Submitting Form
-    | Failed Form String
+    | Failed Form Client.ApiError
     | Succeeded
 
 
@@ -131,7 +131,7 @@ update msg model =
                     Client.failure
                         { noOp = NoOp
                         , sessionExpired = SessionExpired
-                        , applyError = \message _ -> Failed form message
+                        , applyError = \_ _ -> Failed form error
                         }
                         error
                         model
@@ -245,8 +245,8 @@ errorView env model =
         Invalid _ problem ->
             [ Feedback.errorBanner env.theme (problemMessage env.language problem) ]
 
-        Failed _ message ->
-            [ Feedback.errorBanner env.theme message ]
+        Failed _ error ->
+            [ Feedback.errorBanner env.theme (Client.displayError env.language error) ]
 
         _ ->
             []

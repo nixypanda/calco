@@ -102,7 +102,7 @@ type RequestState
     = Ready
     | Sending
     | InputFailed String
-    | RequestFailed String
+    | RequestFailed Client.ApiError
 
 
 type Msg
@@ -251,7 +251,7 @@ updateFor purpose msg model =
                 Err error ->
                     updateChat
                         (\chat ->
-                            ( { chat | request = RequestFailed (draftErrorMessage error) }
+                            ( { chat | request = RequestFailed error }
                             , sessionOutMsg error
                             )
                         )
@@ -478,31 +478,31 @@ sessionOutMsg error =
         NoOutMsg
 
 
-draftErrorMessage : Client.ApiError -> String
-draftErrorMessage error =
+draftErrorMessage : Language -> Client.ApiError -> String
+draftErrorMessage language error =
     case error of
         Client.RateLimited maybeSeconds ->
             case maybeSeconds of
                 Just seconds ->
-                    I18n.en (TidAssistantRateLimitedRetry (String.fromInt seconds))
+                    I18n.t language (TidAssistantRateLimitedRetry (String.fromInt seconds))
 
                 Nothing ->
-                    I18n.en TidAssistantBusy
+                    I18n.t language TidAssistantBusy
 
         Client.Timeout ->
-            I18n.en TidAssistantTimeout
+            I18n.t language TidAssistantTimeout
 
         Client.NetworkError ->
-            I18n.en TidAssistantNetworkError
+            I18n.t language TidAssistantNetworkError
 
         Client.BadStatus 401 _ _ ->
-            I18n.en TidAssistantSessionExpired
+            I18n.t language TidAssistantSessionExpired
 
         Client.BadStatus _ _ message ->
             message
 
         _ ->
-            I18n.en TidAssistantDraftFailed
+            I18n.t language TidAssistantDraftFailed
 
 
 addSelectedPhotos : List File -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -1023,9 +1023,9 @@ sendButton env purpose request =
 requestErrorView : Env -> RequestState -> Element Msg
 requestErrorView env request =
     case request of
-        RequestFailed message ->
+        RequestFailed error ->
             Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space8 ]
-                [ Feedback.errorBanner env.theme message
+                [ Feedback.errorBanner env.theme (draftErrorMessage env.language error)
                 , Button.textButton env.device
                     env.theme
                     { tone = Button.Ghost

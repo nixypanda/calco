@@ -41,7 +41,7 @@ type SaveState
     | Saving
     | Saved
     | ValidationFailed String
-    | SaveFailed String
+    | SaveFailed Client.ApiError
 
 
 type Msg
@@ -153,8 +153,8 @@ update msg model =
                         { noOp = NoOp
                         , sessionExpired = SessionExpired
                         , applyError =
-                            \message _ ->
-                                Ready { loaded | saveState = SaveFailed message }
+                            \_ _ ->
+                                Ready { loaded | saveState = SaveFailed error }
                         }
                         error
                         model
@@ -187,7 +187,7 @@ view env model =
                 , Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = Client.displayError error
+                    { message = Client.displayError env.language error
                     , pose = ApiProblem.pose error
                     , title = ApiProblem.title env.language error
                     , onRetry = RetryClicked
@@ -220,8 +220,8 @@ view env model =
                     ValidationFailed message ->
                         Feedback.errorBanner env.theme message
 
-                    SaveFailed message ->
-                        Feedback.errorBanner env.theme message
+                    SaveFailed error ->
+                        Feedback.errorBanner env.theme (Client.displayError env.language error)
 
                     Editing ->
                         Element.none

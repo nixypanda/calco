@@ -10,8 +10,10 @@ module View.Nutrients exposing
     , nutritionInput
     , preview
     , skeletonCard
+    , unavailableCard
     )
 
+import Api.Client as Client
 import Data.Nutrition as Nutrition exposing (NutrientAmount, defaultCode)
 import Element exposing (Element)
 import Element.Background as Background
@@ -39,7 +41,7 @@ type alias NutritionInput =
 type NutritionState
     = NutritionLoading NutritionInput
     | NutritionLoaded NutritionInput (List NutrientAmount)
-    | NutritionFailed NutritionInput String
+    | NutritionFailed NutritionInput Client.ApiError
     | NutritionUnavailable NutritionInput
 
 
@@ -392,8 +394,8 @@ preview env state =
             NutritionLoaded _ nutrients ->
                 nutritionCard env nutrients
 
-            NutritionFailed _ errMsg ->
-                Feedback.errorBanner env.theme errMsg
+            NutritionFailed _ error ->
+                Feedback.errorBanner env.theme (Client.displayError env.language error)
 
             NutritionUnavailable _ ->
                 Feedback.errorBanner env.theme (I18n.t env.language TidNutrientUnavailable)
@@ -430,8 +432,8 @@ mapNutritionInput transform state =
         NutritionLoaded _ nutrients ->
             NutritionLoaded input nutrients
 
-        NutritionFailed _ message ->
-            NutritionFailed input message
+        NutritionFailed _ error ->
+            NutritionFailed input error
 
         NutritionUnavailable _ ->
             NutritionUnavailable input
@@ -663,6 +665,24 @@ nutritionCard env nutrients =
                 , Surface.hairline env.theme
                 , nutrientsTableInner env nutrients
                 ]
+            , footer = Nothing
+            }
+        )
+
+
+{-| Stands where `nutritionCard` would when there are no totals to show.
+-}
+unavailableCard : Env -> Element msg
+unavailableCard env =
+    Element.el [ Element.width Element.fill, UiCommon.testId "nutrition-card" ]
+        (Surface.section env.theme
+            { header =
+                Just
+                    (Typography.subsectionTitle env.theme
+                        (I18n.t env.language TidNutrientNutrition)
+                    )
+            , body =
+                [ Feedback.errorBanner env.theme (I18n.t env.language TidNutrientUnavailable) ]
             , footer = Nothing
             }
         )

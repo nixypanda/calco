@@ -222,7 +222,7 @@ update msg model =
                     Client.failure
                         { noOp = NoOp
                         , sessionExpired = SessionExpired
-                        , applyError = \message current -> applyLoadedError message current
+                        , applyError = applyLoadedError
                         }
                         error
                         model
@@ -288,9 +288,7 @@ update msg model =
                                 Client.failure
                                     { noOp = NoOp
                                     , sessionExpired = SessionExpired
-                                    , applyError =
-                                        \message current ->
-                                            applyLoadedDeleteError message current
+                                    , applyError = applyLoadedDeleteError
                                     }
                                     error
                                     model
@@ -479,15 +477,15 @@ productStateItem state =
             item
 
 
-applyLoadedError : String -> Model -> Model
-applyLoadedError message model =
+applyLoadedError : Client.ApiError -> Model -> Model
+applyLoadedError error model =
     case model of
         Loaded loaded ->
             Loaded
                 { loaded
                     | form =
                         FoodLogForm.setSubmitState
-                            (FoodLogForm.SubmitFailed (FoodLogForm.RequestFailed message))
+                            (FoodLogForm.SubmitFailed (FoodLogForm.RequestFailed error))
                             loaded.form
                     , delete = DeleteIdle
                 }
@@ -496,11 +494,11 @@ applyLoadedError message model =
             model
 
 
-applyLoadedDeleteError : String -> Model -> Model
-applyLoadedDeleteError message model =
+applyLoadedDeleteError : Client.ApiError -> Model -> Model
+applyLoadedDeleteError error model =
     case model of
         Loaded loaded ->
-            Loaded { loaded | delete = DeleteFailed message }
+            Loaded { loaded | delete = DeleteFailed error }
 
         _ ->
             model
@@ -550,7 +548,7 @@ contentView env model =
                 Feedback.errorRetry env.theme
                     env.language
                     env.device
-                    { message = Client.displayError failed.error
+                    { message = Client.displayError env.language failed.error
                     , pose = ApiProblem.pose failed.error
                     , title = ApiProblem.title env.language failed.error
                     , onRetry = RetryClicked
@@ -611,10 +609,6 @@ loadedView env model =
                 AdHocItem _ ->
                     Nothing
 
-        nutrients : List Nutrition.NutrientAmount
-        nutrients =
-            nutrientsForDisplay model.item model.log model.form
-
         categories : List (Element Msg)
         categories =
             itemCategories env.theme model.item
@@ -645,7 +639,12 @@ loadedView env model =
                        ]
             , footer = Just (detailActionsView env model)
             }
-        , View.Nutrients.nutritionCard env nutrients
+        , case nutrientsForDisplay model.item model.log model.form of
+            Just nutrients ->
+                View.Nutrients.nutritionCard env nutrients
+
+            Nothing ->
+                View.Nutrients.unavailableCard env
         ]
 
 
@@ -674,38 +673,50 @@ formHasChanges log form =
         || (form.notes /= original.notes)
 
 
+{-| Nothing when the form's quantity cannot be related to any known totals, so
+that totals for another quantity are never shown as current.
+-}
 nutrientsForDisplay :
     LoadedItem
     -> FoodLog
     -> FoodLogForm.Model
-    -> List Nutrition.NutrientAmount
+    -> Maybe (List Nutrition.NutrientAmount)
 nutrientsForDisplay item log form =
     let
         currentQuantity : { amount : String, unit : String }
         currentQuantity =
             { amount = form.amount, unit = form.unit }
 
-        savedSnapshot : List Nutrition.NutrientAmount
-        savedSnapshot =
+        scaledSaved : Maybe (List Nutrition.NutrientAmount)
+        scaledSaved =
             Nutrition.scaledSnapshotForQuantity log.quantity currentQuantity log.nutrients
-                |> Maybe.withDefault log.nutrients
     in
-    case item of
-        ProductItem (DetailLoaded food) ->
-            Nutrition.nutrientsForQuantity currentQuantity food.servings food.nutrients
-                |> Maybe.withDefault savedSnapshot
+    if currentQuantity == log.quantity then
+        Just log.nutrients
 
-        ProductItem (DetailLoading _) ->
-            savedSnapshot
+    else
+        case item of
+            ProductItem (DetailLoaded food) ->
+                case
+                    Nutrition.nutrientsForQuantity currentQuantity food.servings food.nutrients
+                of
+                    Just nutrients ->
+                        Just nutrients
 
-        ProductItem (DetailUnavailable _) ->
-            savedSnapshot
+                    Nothing ->
+                        scaledSaved
 
-        MealItem _ ->
-            savedSnapshot
+            ProductItem (DetailLoading _) ->
+                scaledSaved
 
-        AdHocItem _ ->
-            savedSnapshot
+            ProductItem (DetailUnavailable _) ->
+                scaledSaved
+
+            MealItem _ ->
+                scaledSaved
+
+            AdHocItem _ ->
+                scaledSaved
 
 
 itemHeaderElement : Env -> LoadedModel -> Element Msg

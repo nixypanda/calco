@@ -3239,6 +3239,9 @@ applyFoodSearchOutMsg _ outMsg =
         FoodSearch.RequestLocalCtx ->
             ( Cmd.none, RequestLocalCtx )
 
+        FoodSearch.RequestRecentItems date mealSlot ->
+            ( initialFoodSearchCmd date mealSlot, NoOutMsg )
+
         FoodSearch.RequestBarcodeScanStart ->
             ( Cmd.none, RequestBarcodeScanStart )
 

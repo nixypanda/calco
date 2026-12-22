@@ -1,5 +1,6 @@
 module Page.Meal.ShowTest exposing (tests)
 
+import Api.Client as Client
 import Api.Meals exposing (Meal, MealNutritionResponse)
 import Data.ItemRef as ItemRef
 import Data.Nutrition as Nutrition exposing (NutrientAmount)
@@ -151,8 +152,8 @@ nutritionAmounts nutrition =
 nutritionFailure : NutritionState -> Maybe String
 nutritionFailure nutrition =
     case nutrition of
-        NutritionFailed _ message ->
-            Just message
+        NutritionFailed _ error ->
+            Just (Client.displayError EN_US error)
 
         _ ->
             Nothing
