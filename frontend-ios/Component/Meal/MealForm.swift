@@ -1265,6 +1265,9 @@ public extension MealForm {
                     .frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("meals.editor.component.\(row.id).choose")
+                .accessibilityAction(named: Text(String(localized: "meals.editor.removeComponent"))) {
+                    store.send(.removeComponent(rowID: row.id))
+                }
 
                 if row.isResolvingName {
                     ContentState(
@@ -1299,9 +1302,6 @@ public extension MealForm {
             .accessibilityIdentifier("meals.editor.component.\(row.id)")
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 removeComponentButton(rowID: row.id)
-            }
-            .accessibilityAction(named: Text(String(localized: "meals.editor.removeComponent"))) {
-                store.send(.removeComponent(rowID: row.id))
             }
         }
 

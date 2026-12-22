@@ -41,6 +41,16 @@ public struct DiaryDay {
             )
         }
 
+        /// Refreshing counts too: retrying a day that failed to load has no
+        /// day to show until the request ends.
+        public var showsDayPlaceholder: Bool {
+            switch diary.phase {
+            case .idle, .initialLoading: true
+            case .loaded(_, .changingDate), .loaded(_, .refreshing): displayedDay == nil
+            default: false
+            }
+        }
+
         public var busyLogIDs: Set<String> {
             deletions.busyLogIDs.union(rowActions.busyLogIDs)
         }
@@ -1097,19 +1107,6 @@ public extension DiaryDay {
             store.canOpenNutrition
         }
 
-        private var showsDayPlaceholder: Bool {
-            switch phase {
-            case .idle, .initialLoading:
-                true
-            case .loaded(_, .changingDate):
-                // T4b seeds a cached target into this phase; only show the
-                // placeholder when the retained day is not the selected day.
-                visibleDay?.date != diary.selectedDate
-            default:
-                false
-            }
-        }
-
         private var refreshErrorMessage: String? {
             if case let .loaded(_, .failure(_, _, message)) = phase {
                 message
@@ -1211,7 +1208,7 @@ public extension DiaryDay {
                 case .sessionExpired:
                     sessionExpiredView
                 case .loaded:
-                    dayList(showsPlaceholder: showsDayPlaceholder)
+                    dayList(showsPlaceholder: store.showsDayPlaceholder)
                 }
             }
             .navigationTitle("")

@@ -135,6 +135,7 @@ public struct FoodLogEntry {
                 food: food,
                 amount: amount,
                 unit: unit,
+                isEdited: hasUnsavedChanges,
             )
         }
 
@@ -328,7 +329,7 @@ public struct FoodLogEntry {
                 let trimmedNotes = state.notes.trimmingCharacters(in: .whitespacesAndNewlines)
                 let request = UpdateLogRequest(
                     mealSlot: state.mealSlot.map { OptionalField<MealSlot>.value($0) } ?? .null,
-                    quantity: NutritionQuantity(amount: state.amount, unit: state.unit),
+                    quantity: NutritionQuantity(amount: wireLogAmount(state.amount), unit: state.unit),
                     notes: trimmedNotes.isEmpty ? .null : .value(trimmedNotes),
                 )
                 let client = client

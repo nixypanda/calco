@@ -15,19 +15,21 @@ final class FoodLogNutritionTests: XCTestCase {
     )
 
     private func energy(food: FoodDetail?, amount: String, unit: String) -> Double? {
-        makeEditedLogNutrition(saved: saved, food: food, amount: amount, unit: unit)?
-            .first.flatMap { Double($0.amount) }
+        makeEditedLogNutrition(
+            saved: saved, food: food, amount: amount, unit: unit,
+            isEdited: amount != saved.quantity.amount || unit != saved.quantity.unit,
+        )?.first.flatMap { Double($0.amount) }
     }
 
     func testEditedLogNutritionFollowsTheQuantity() {
         let cases: [(name: String, food: FoodDetail?, amount: String, unit: String, expected: Double?)] = [
             ("untouched keeps the saved figures", food, "150", "g", 300),
-            ("untouched ignores formatting", food, "150.0", "g", 300),
             ("changed amount uses the current food", food, "200", "g", 200),
             ("serving unit uses its weight", food, "3", "bowl", 150),
             ("kilograms convert", food, "1", "kg", 1000),
             ("a decimal comma is a decimal", food, "1,5", "bowl", 75),
             ("without the food the saved figures scale", nil, "75", "g", 150),
+            ("without the food another mass unit converts", nil, "0.3", "kg", 600),
             ("without the food another unit is unknown", nil, "3", "bowl", nil),
             ("a unit the food has no weight for is unknown", food, "3", "ml", nil),
             ("zero is not a portion", food, "0", "g", nil),
@@ -66,10 +68,22 @@ final class FoodLogNutritionTests: XCTestCase {
         await store.send(.task)
         await store.receive(.foodLoaded(context: state.requestContext, food: food)) { $0.food = food }
         XCTAssertEqual(store.state.nutritionPreview?.first?.amount, "300.0")
+        await store.send(.notesChanged("Late")) { $0.notes = "Late" }
+        XCTAssertEqual(store.state.nutritionPreview?.first?.amount, "150.0")
+        await store.send(.notesChanged("")) { $0.notes = "" }
         await store.send(.amountChanged("50")) { $0.amount = "50" }
         XCTAssertEqual(store.state.nutritionPreview?.first?.amount, "50.0")
         await store.send(.amountChanged("abc")) { $0.amount = "abc" }
         XCTAssertNil(store.state.nutritionPreview)
+    }
+
+    func testDecimalCommaIsSentAsAPoint() {
+        let request = LogCreateLineRequest(draft: LogSubmissionDraft(
+            item: .product(id: "food-1"),
+            date: LocalDiaryDate(year: 2026, month: 12, day: 22),
+            mealSlot: .lunch, amount: "1,5", unit: "bowl", notes: nil, timeZone: "UTC",
+        ))
+        XCTAssertEqual(request.quantity.amount, "1.5")
     }
 
     func testNutrientCodesReadAsNames() {

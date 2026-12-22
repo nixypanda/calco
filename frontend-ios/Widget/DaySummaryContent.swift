@@ -95,8 +95,17 @@ private extension WidgetDayLayout {
     }
 }
 
+private extension WidgetRenderingMode {
+    /// Tinted and clear widgets keep only opacity, so an opaque track would
+    /// look the same as the progress drawn on it.
+    var ringoTracksOpacity: Double {
+        self == .fullColor ? 1 : 0.3
+    }
+}
+
 private struct DaySummarySmall: View {
     let layout: WidgetDayLayout
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         let calories = DaySummaryCalories(layout: layout)
@@ -121,6 +130,7 @@ private struct DaySummarySmall: View {
                 ring: layout.ringoRing,
                 body: calories.ringoBody,
                 heldRing: RingoHeldRing(progress: calories.progress, color: calories.barColor),
+                tracksOpacity: renderingMode.ringoTracksOpacity,
                 animated: false,
             )
             // The canvas is empty above the held ring; give that room to Ringo.
@@ -143,6 +153,7 @@ private struct DaySummarySmall: View {
 
 private struct DaySummaryMedium: View {
     let layout: WidgetDayLayout
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         let calories = DaySummaryCalories(layout: layout)
@@ -175,6 +186,7 @@ private struct DaySummaryMedium: View {
                 size: 92,
                 ring: layout.ringoRing,
                 body: calories.ringoBody,
+                tracksOpacity: renderingMode.ringoTracksOpacity,
                 animated: false,
             )
 

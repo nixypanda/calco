@@ -77,7 +77,7 @@ struct LogCreateLineRequest: Encodable, Equatable, Sendable {
         deviceTimeZone = draft.timeZone
         mealSlot = draft.mealSlot
         item = LogCreateItemRef(draft.item)
-        quantity = NutritionQuantity(amount: draft.amount, unit: draft.unit)
+        quantity = NutritionQuantity(amount: wireLogAmount(draft.amount), unit: draft.unit)
         notes = draft.notes
     }
 
@@ -144,7 +144,7 @@ struct AdHocLogSubmissionRequest: Encodable, Equatable, Sendable {
         mealSlot = draft.mealSlot
         self.name = name
         self.brand = brand
-        quantity = NutritionQuantity(amount: draft.amount, unit: draft.unit)
+        quantity = NutritionQuantity(amount: wireLogAmount(draft.amount), unit: draft.unit)
         nutrients = (draft.nutrients ?? []).map(AdHocNutrientRequest.init)
         notes = draft.notes
     }

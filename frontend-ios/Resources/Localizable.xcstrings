@@ -1616,7 +1616,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nutrition isn't available for this unit."
+            "value" : "Can't preview nutrition for this amount."
           }
         }
       }

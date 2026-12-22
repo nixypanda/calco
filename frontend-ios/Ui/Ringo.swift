@@ -61,6 +61,7 @@ struct RingoView: View {
     private let ring: RingoRing
     private let ringoBody: RingoBody
     private let heldRing: RingoHeldRing?
+    private let tracksOpacity: Double
     private let animated: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -73,6 +74,7 @@ struct RingoView: View {
         ring: RingoRing = .decorative,
         body: RingoBody = .normal,
         heldRing: RingoHeldRing? = nil,
+        tracksOpacity: Double = 1,
         animated: Bool = true,
     ) {
         self.pose = pose
@@ -80,6 +82,7 @@ struct RingoView: View {
         self.ring = ring
         ringoBody = body
         self.heldRing = heldRing
+        self.tracksOpacity = tracksOpacity
         self.animated = animated
     }
 
@@ -96,6 +99,7 @@ struct RingoView: View {
                         ring: ring,
                         ringoBody: ringoBody,
                         heldRing: heldRing,
+                        tracksOpacity: tracksOpacity,
                         size: size,
                         colorScheme: colorScheme,
                         frame: RingoMotion.frame(
@@ -112,6 +116,7 @@ struct RingoView: View {
                     ring: ring,
                     ringoBody: ringoBody,
                     heldRing: heldRing,
+                    tracksOpacity: tracksOpacity,
                     size: size,
                     colorScheme: colorScheme,
                     frame: RingoMotion.keyFrame(pose: pose),
@@ -147,6 +152,7 @@ private struct RingoCanvas: View {
     let ring: RingoRing
     let ringoBody: RingoBody
     let heldRing: RingoHeldRing?
+    let tracksOpacity: Double
     let size: CGFloat
     let colorScheme: ColorScheme
     let frame: RingoFrame
@@ -188,6 +194,10 @@ private struct RingoCanvas: View {
         .offset(y: figureTransform.offset.height)
     }
 
+    private var track: Color {
+        RingoPalette.track(for: colorScheme).opacity(tracksOpacity)
+    }
+
     private var hands: (left: CGPoint, right: CGPoint) {
         heldRing == nil ? pose.hands : RingoPose.idle.hands
     }
@@ -195,13 +205,13 @@ private struct RingoCanvas: View {
     private var bodyGroup: some View {
         ZStack(alignment: .topLeading) {
             if let heldRing {
-                RingoHeldRingView(ring: heldRing, colorScheme: colorScheme)
+                RingoHeldRingView(ring: heldRing, track: track)
             }
             if RingoGeometry.showsRingAndFace(size: size) {
                 RingoRingView(
                     pose: pose,
                     ring: ring,
-                    colorScheme: colorScheme,
+                    track: track,
                     rotation: frame.ringRotation,
                     scale: frame.ringScale,
                 )
@@ -291,11 +301,11 @@ private struct RingoFace: View {
 
 private struct RingoHeldRingView: View {
     let ring: RingoHeldRing
-    let colorScheme: ColorScheme
+    let track: Color
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            circle(fraction: 1, color: RingoPalette.track(for: colorScheme))
+            circle(fraction: 1, color: track)
             if ring.progress.clampedUnit > 0 {
                 circle(fraction: ring.progress.clampedUnit, color: ring.color)
             }
@@ -316,14 +326,14 @@ private struct RingoHeldRingView: View {
 private struct RingoRingView: View {
     let pose: RingoPose
     let ring: RingoRing
-    let colorScheme: ColorScheme
+    let track: Color
     let rotation: Double
     let scale: CGFloat
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Circle()
-                .stroke(RingoPalette.track(for: colorScheme), lineWidth: RingoMetrics.ringWidth)
+                .stroke(track, lineWidth: RingoMetrics.ringWidth)
                 .frame(width: RingoMetrics.ringDiameter, height: RingoMetrics.ringDiameter)
                 .position(x: 100, y: 104)
             arcs

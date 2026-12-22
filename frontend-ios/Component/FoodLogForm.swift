@@ -21,6 +21,11 @@ func parsePositiveLogAmount(_ raw: String) -> Decimal? {
     return value
 }
 
+/// The server only reads a decimal point; some keypads type a comma.
+func wireLogAmount(_ raw: String) -> String {
+    raw.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: ",", with: ".")
+}
+
 /// Log amounts carry at most six fraction digits (the wire precision);
 /// longer inputs are rejected so a save never silently rounds typed input.
 func hasMoreThanSixFractionDigits(_ value: Decimal) -> Bool {

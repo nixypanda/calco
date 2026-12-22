@@ -1368,9 +1368,17 @@ public extension FoodSearch {
                     .buttonStyle(.bordered)
                 }
             case let .failed(_, error):
-                ContentState.loadFailure(message: error.message, pose: .from(error), retry: nil)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .accessibilityIdentifier("search.error")
+                ContentState.loadFailure(
+                    message: error.message,
+                    pose: .from(error),
+                    retry: UiAction(
+                        String(localized: "diary.common.retry"),
+                        identifier: "search.barcode.retry",
+                        isDisabled: barcodeLookupDisabled,
+                    ) { submitBarcodeLookup() },
+                )
+                .frame(maxWidth: .infinity, alignment: .center)
+                .accessibilityIdentifier("search.error")
             }
         }
 

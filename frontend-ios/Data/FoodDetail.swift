@@ -231,23 +231,29 @@ func makeNutritionPreview(for food: FoodDetail, amount: String, unit: String) ->
 }
 
 /// Nutrition for an edited log, or `nil` when it can't be known for this
-/// quantity. An untouched quantity keeps the saved figures; a changed one
-/// follows the food's current nutrition, which is what the server saves.
+/// quantity. An unedited log keeps the saved figures. Any edit, even to the
+/// notes, makes the server recalculate from the food's current nutrition.
 func makeEditedLogNutrition(
     saved: (quantity: NutritionQuantity, nutrients: [NutrientAmountValue]),
     food: FoodDetail?,
     amount: String,
     unit: String,
+    isEdited: Bool,
 ) -> [NutrientAmount]? {
-    guard let savedAmount = positiveAmount(saved.quantity.amount),
-          let currentAmount = positiveAmount(amount) else { return nil }
-    let isSameUnit = unit == saved.quantity.unit
-    let isUntouched = isSameUnit && currentAmount == savedAmount
-    if !isUntouched, let food {
+    if isEdited, let food {
         return makeNutritionPreview(for: food, amount: amount, unit: unit)
     }
-    guard isSameUnit else { return nil }
-    let factor = currentAmount / savedAmount
+    guard let savedAmount = positiveAmount(saved.quantity.amount),
+          let currentAmount = positiveAmount(amount) else { return nil }
+    let unitRatio: Double
+    if unit == saved.quantity.unit {
+        unitRatio = 1
+    } else if let current = gramsPerMassUnit[unit], let saved = gramsPerMassUnit[saved.quantity.unit] {
+        unitRatio = current / saved
+    } else {
+        return nil
+    }
+    let factor = currentAmount * unitRatio / savedAmount
     return saved.nutrients.map {
         NutrientAmount(code: $0.code, amount: String($0.amountValue * factor), unit: $0.unit)
     }

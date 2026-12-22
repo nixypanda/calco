@@ -281,6 +281,16 @@ final class DiaryLoadingTests: XCTestCase {
             changing.displayedDay,
             "An uncached date change must not return the retained previous day.",
         )
+        XCTAssertTrue(changing.showsDayPlaceholder)
+
+        changing.diary.phase = .loaded(
+            day: todayDay, activity: .refreshing(requestDate: history, token: token),
+        )
+        XCTAssertTrue(changing.showsDayPlaceholder, "Retrying a failed day has nothing to show yet.")
+        changing.diary.phase = .loaded(
+            day: todayDay, activity: .refreshing(requestDate: date, token: token),
+        )
+        XCTAssertFalse(changing.showsDayPlaceholder, "Refreshing the visible day keeps it on screen.")
     }
 
     private func diaryDay(date: LocalDiaryDate, logs: [DiaryLog]) -> DiaryDaySnapshot {
