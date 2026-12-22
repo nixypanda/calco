@@ -32,8 +32,8 @@ final class WidgetSummaryTriggerTests {
         AuthUser(id: "acct-2", username: "other", role: .user, displayName: "Other")
     }
 
-    private var admin: AuthUser {
-        AuthUser(id: "admin-1", username: "admin", role: .admin, displayName: "Admin")
+    private var unsupportedUser: AuthUser {
+        AuthUser(id: "other-1", username: "other", role: .other, displayName: "Other")
     }
 
     // MARK: - DiaryTab-level
@@ -473,7 +473,7 @@ final class WidgetSummaryTriggerTests {
         #expect(recorder.events.value == [.clear, .refresh(todayDate, 6)])
     }
 
-    @Test func appRootSignedInToUnsupportedAdminClears() async {
+    @Test func appRootSignedInToUnsupportedAccountClears() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -481,7 +481,7 @@ final class WidgetSummaryTriggerTests {
             recorder: recorder,
         )
 
-        await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedIn(admin), generation: 6)))
+        await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedIn(unsupportedUser), generation: 6)))
         await store.finish()
 
         #expect(recorder.events.value == [.clear])

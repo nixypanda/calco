@@ -48,14 +48,17 @@ impl AuthBootstrapService {
         let now = Utc::now();
         let identity = Identity::new_admin(username, password_hash, now);
 
-        self.identity_repo.create(&identity).await?;
+        let profile = UserProfile::new(identity.id, identity.username.as_str(), now);
+        self.identity_repo
+            .create_with_profile(&identity, &profile)
+            .await?;
 
         let (session_token, session) = create_session(&identity, &self.session_policy, now)?;
         self.session_repo.create(&session).await?;
 
         Ok(LoginResult {
             identity,
-            profile: None,
+            profile: Some(profile),
             session_token,
         })
     }

@@ -4,6 +4,7 @@ module Page.LibraryTest exposing (tests)
 click crosses `Page.update` into the list pane Main would reconcile.
 -}
 
+import Data.Auth as Auth
 import Data.Route exposing (Route(..))
 import Element
 import Expect
@@ -26,7 +27,7 @@ tests =
     describe "Page.Library"
         [ test "the page header is one h1 titled Library" <|
             \_ ->
-                Page.view desktopEnv Library (pageFor Library)
+                Page.view desktopEnv Auth.Loading Library (pageFor Library)
                     |> Element.layout []
                     |> Query.fromHtml
                     |> Query.find [ Selector.tag "h1" ]
@@ -92,7 +93,7 @@ clickRow label route model =
 pageClick : Route -> Selector -> Page.Model -> Click
 pageClick route selector model =
     case
-        Page.view env route model
+        Page.view env Auth.Loading route model
             |> Element.layout []
             |> Query.fromHtml
             |> Query.find [ selector ]

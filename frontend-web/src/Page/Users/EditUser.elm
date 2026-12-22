@@ -15,6 +15,7 @@ module Page.Users.EditUser exposing
     )
 
 import Api.Client as Client
+import Data.Auth as Auth
 import Data.Route as Route
 import Data.User as User exposing (User)
 import Element exposing (Element)
@@ -502,31 +503,35 @@ accountActionView : Env -> Model -> List (Element Msg)
 accountActionView env model =
     case model.status of
         Loaded loadedUser _ ->
-            [ Button.bottomActionButtons env.device
-                env.theme
-                [ if loadedUser.user.status == "active" then
-                    { label =
-                        if isDisablePending model.status then
-                            I18n.t env.language TidUsersDisabling
+            if loadedUser.user.role == Auth.Admin then
+                []
 
-                        else
-                            I18n.t env.language TidUsersDisableUser
-                    , onPress = DisableClicked
-                    , tone = Button.Destructive
-                    }
+            else
+                [ Button.bottomActionButtons env.device
+                    env.theme
+                    [ if loadedUser.user.status == "active" then
+                        { label =
+                            if isDisablePending model.status then
+                                I18n.t env.language TidUsersDisabling
 
-                  else
-                    { label =
-                        if isEnablePending model.status then
-                            I18n.t env.language TidUsersEnabling
+                            else
+                                I18n.t env.language TidUsersDisableUser
+                        , onPress = DisableClicked
+                        , tone = Button.Destructive
+                        }
 
-                        else
-                            I18n.t env.language TidUsersEnableUser
-                    , onPress = EnableClicked
-                    , tone = Button.Primary
-                    }
+                      else
+                        { label =
+                            if isEnablePending model.status then
+                                I18n.t env.language TidUsersEnabling
+
+                            else
+                                I18n.t env.language TidUsersEnableUser
+                        , onPress = EnableClicked
+                        , tone = Button.Primary
+                        }
+                    ]
                 ]
-            ]
 
         _ ->
             []

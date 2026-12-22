@@ -98,11 +98,10 @@ Auth separates login identity from application user ownership:
   its security stamp. Stored in `api_keys` with a SHA-256 token hash and display
   hint only; the raw token is returned once at creation.
 
-Admin identities are for account recovery and import operations. They do not
-own food logs, custom foods, or meals, and they cannot create or use personal
-API keys.
+The admin is a normal app user who also manages accounts and imports. There is
+exactly one, and it cannot be disabled.
 
-Personal API keys authenticate as the owning normal user and resolve to the same
+Personal API keys authenticate as the owning user and resolve to the same
 `UserProfile` as that user's browser session. See [api-access.md](api-access.md).
 
 ### Catalog And Journal

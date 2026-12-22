@@ -136,6 +136,7 @@ render env route =
     renderElement env
         route
         (Page.view env
+            Auth.Loading
             route
             (Page.init
                 { route = route

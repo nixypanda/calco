@@ -55,9 +55,10 @@ replacing the remembered edit.
 
 ### Web-only admin
 
-Verify an admin lands on `/admin`, is redirected there from normal-user routes,
-and sees only admin navigation. Check the theme and profile controls, including
-language and logout but no API keys. Exercise user-list/details and form
+Verify an admin lands on Diary and can use the normal routes, and reaches
+`/admin` from the top bar (tablet/desktop) or Settings (Phone). A normal user
+sees neither entry and is redirected from `/admin` to Diary. The admin's own
+account offers no Disable action. Exercise user-list/details and form
 validation. For a full regression, create a tagged test user, reset only that
 user's password, confirm the old password is rejected, then check disable and
 re-enable. Leave the tagged user disabled and record it because user deletion

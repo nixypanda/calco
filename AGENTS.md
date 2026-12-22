@@ -19,7 +19,7 @@
 ```bash
 just migrate-backend                # create/apply the SQLite dev DB
 just dev                            # backend + web frontend
-just test                           # backend + web frontend tests
+just test                           # backend + web frontend + SQLite tooling tests
 just test-backend                   # cargo test, no database service needed
 just test-frontend                  # or: cd frontend-web && elm-test
 just test-frontend-ios              # native unit tests (needs Xcode; not in `just test`)

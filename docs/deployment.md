@@ -356,7 +356,7 @@ mkdir -p /root/calco-restore
 "$ZSTD" -dc /var/backup/calco/calco-YYYYMMDD-HHMMSS.db.zst > /root/calco-restore/calco.db
 "$SQLITE3" /root/calco-restore/calco.db 'PRAGMA integrity_check;'   # ok
 "$SQLITE3" /root/calco-restore/calco.db 'PRAGMA foreign_key_check;' # empty
-"$SQLITE3" /root/calco-restore/calco.db 'SELECT version, success FROM _sqlx_migrations;' # 1|1
+"$SQLITE3" /root/calco-restore/calco.db 'SELECT version, success FROM _sqlx_migrations ORDER BY version;' # 1|1 and 2|1
 ```
 
 The module creates the backup directory via tmpfiles; if restoring outside
@@ -376,3 +376,31 @@ Tables worth treating as user-critical:
 - `food_log_nutrients`
 - `meals`
 - `meal_components`
+
+## Merging a separate admin login into a user account
+
+Admins used to be management-only logins, so older installs have an admin plus a
+normal account. `tools/sqlite/merge_admin.sh` promotes the normal account and
+deletes the old admin login. The promoted account keeps its username, password,
+sessions, API keys and data.
+
+Deploy the new backend and web app and install the new iOS build first: older
+clients refuse admin accounts. Do not use the old admin login after deploying: it
+now opens the app, and anything saved there blocks the merge. Then copy the script to the server and run:
+
+```bash
+sudo systemctl start calco-backup.service
+sudo systemctl stop calco-backend.service
+sudo nix shell nixpkgs#sqlite -c sudo -u calco \
+  bash /tmp/merge_admin.sh /var/lib/calco/calco.db <old-admin> <user>
+sudo systemctl start calco-backend.service
+```
+
+The script changes nothing and exits non-zero if either username does not match
+the expected role, the user is disabled, or the old admin owns any app data. In
+the last case, sign in as the old admin and delete its logs, meals and foods.
+Goals and diary preferences cannot be deleted in the app; if they are
+disposable, delete that profile's `goal_target_versions` and `diary_preferences`
+rows by hand, then retry.
+
+Web tabs that were already open show the Admin link after a reload.

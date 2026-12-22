@@ -169,10 +169,7 @@ async fn routes_require_user_auth_and_expose_text_only_status(pool: DbPool) {
     let (status, _, _) = send(&router, request).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    let (admin, user) = bootstrap_and_user(&router).await;
-    let request = empty_request(Method::GET, "/api/ai/food-assistant/status", Some(&admin));
-    let (status, _, _) = send(&router, request).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_admin, user) = bootstrap_and_user(&router).await;
 
     let status: Value = get_json(&router, "/api/ai/food-assistant/status", &user).await;
     assert_eq!(status, json!({"enabled": true, "supports_images": false}));

@@ -37,17 +37,17 @@ tests =
         [ describe "shouldReserveBottomNav"
             [ fuzz2 SupportFuzz.device
                 SupportFuzz.route
-                "authenticated non-admins reserve only on Phone app routes"
+                "authenticated users reserve only on Phone app routes"
                 (\device route ->
                     Chrome.shouldReserveBottomNav (envFor device) user route
                         |> Expect.equal (reservesOnPhone device route)
                 )
             , fuzz2 SupportFuzz.device
                 SupportFuzz.route
-                "admins never reserve"
+                "admins reserve exactly like normal users"
                 (\device route ->
                     Chrome.shouldReserveBottomNav (envFor device) admin route
-                        |> Expect.equal False
+                        |> Expect.equal (reservesOnPhone device route)
                 )
             , fuzz2 SupportFuzz.device
                 SupportFuzz.route
@@ -117,7 +117,7 @@ tests =
                         , \_ -> topbar |> Query.hasNot [ Selector.text (I18n.en TidNavSettings) ]
                         ]
                         ()
-            , test "an admin nav offers only the admin destination" <|
+            , test "an admin nav adds the admin destination to the family" <|
                 \_ ->
                     let
                         topbar : Query.Single ChromeState.Msg
@@ -126,9 +126,9 @@ tests =
                     in
                     Expect.all
                         [ \_ -> topbar |> expectCount 1 (navTarget "admin")
-                        , \_ -> topbar |> Query.hasNot [ Selector.text (I18n.en TidNavDiary) ]
-                        , \_ -> topbar |> Query.hasNot [ Selector.text (I18n.en TidNavSearch) ]
-                        , \_ -> topbar |> Query.hasNot [ Selector.text (I18n.en TidNavLibrary) ]
+                        , \_ -> topbar |> Query.has [ Selector.text (I18n.en TidNavDiary) ]
+                        , \_ -> topbar |> Query.has [ Selector.text (I18n.en TidNavSearch) ]
+                        , \_ -> topbar |> Query.has [ Selector.text (I18n.en TidNavLibrary) ]
                         ]
                         ()
             , test "the page title has left the bar" <|
@@ -247,17 +247,19 @@ tests =
                                     ]
                         ]
                         ()
-            , test "an admin phone keeps the admin destination and account controls" <|
+            , test "an admin phone reaches user management through the Settings tab" <|
                 \_ ->
                     let
-                        topbar : Query.Single ChromeState.Msg
-                        topbar =
-                            topbarAt phoneDevice admin AdminDashboard
+                        frame : Query.Single ChromeState.Msg
+                        frame =
+                            frameAt phoneDevice admin AdminDashboard ChromeState.init
                     in
                     Expect.all
-                        [ \_ -> topbar |> expectCount 1 (navTarget "admin")
-                        , \_ -> topbar |> Query.has [ themeTrigger ]
-                        , \_ -> topbar |> Query.has [ profileTrigger ]
+                        [ \_ -> frame |> expectCount 0 (navTarget "admin")
+                        , \_ ->
+                            frame
+                                |> Query.find [ navTarget "settings" ]
+                                |> Query.has [ ariaCurrentPage ]
                         ]
                         ()
             , test "the frame keeps exactly one nav landmark, in the bottom nav" <|
@@ -477,51 +479,6 @@ tests =
                                 |> Event.expect ChromeState.LogoutClicked
                         ]
                         ()
-            , test "the admin menu keeps language choices and distinct actions" <|
-                \_ ->
-                    let
-                        english : Query.Single ChromeState.Msg
-                        english =
-                            profileMenuFor EN_US admin
-
-                        hindi : Query.Single ChromeState.Msg
-                        hindi =
-                            profileMenuFor HI_IN admin
-                    in
-                    Expect.all
-                        [ \_ ->
-                            english
-                                |> Query.has
-                                    [ Selector.text (I18n.en (TidCommonSignedInAs "admin")) ]
-                        , \_ ->
-                            english
-                                |> Query.find [ buttonContaining "English" ]
-                                |> Query.has [ ariaPressed True ]
-                        , \_ ->
-                            english
-                                |> Query.find [ buttonContaining "हिन्दी" ]
-                                |> Query.has [ ariaPressed False ]
-                        , \_ ->
-                            english
-                                |> Query.find [ buttonContaining "हिन्दी" ]
-                                |> Event.simulate Event.click
-                                |> Event.expect (ChromeState.LanguageClicked HI_IN)
-                        , \_ ->
-                            hindi
-                                |> Query.find [ buttonContaining "English" ]
-                                |> Query.has [ ariaPressed False ]
-                        , \_ ->
-                            hindi
-                                |> Query.find [ buttonContaining "English" ]
-                                |> Event.simulate Event.click
-                                |> Event.expect (ChromeState.LanguageClicked EN_US)
-                        , \_ ->
-                            english
-                                |> Query.find [ buttonContaining (I18n.en TidNavLogout) ]
-                                |> Event.simulate Event.click
-                                |> Event.expect ChromeState.LogoutClicked
-                        ]
-                        ()
             ]
         , describe "no drawer"
             [ test "the shell renders no drawer, scrim, or inert content" <|
@@ -626,12 +583,6 @@ tests =
                                 themeOpen
                                 (ChromeState.close themeOpen)
                                 |> Expect.equal Nothing
-                        , \_ ->
-                            ChromeState.focusTargetAfter
-                                (ChromeState.LanguageClicked HI_IN)
-                                profileOpen
-                                (ChromeState.close profileOpen)
-                                |> Expect.equal (Just "app-profile-menu-trigger")
                         , \_ ->
                             ChromeState.focusTargetAfter
                                 (ChromeState.NavigateClicked Settings)
@@ -879,7 +830,7 @@ tests =
                         , \_ -> expectTabStop 5 profileTrigger topbar
                         ]
                         ()
-            , test "the admin tab order runs brand, admin, theme, profile" <|
+            , test "the admin tab order puts admin after the family nav" <|
                 \_ ->
                     let
                         topbar : Query.Single ChromeState.Msg
@@ -888,9 +839,10 @@ tests =
                     in
                     Expect.all
                         [ \_ -> expectTabStop 0 (Selector.id "app-brand-link") topbar
-                        , \_ -> expectTabStop 1 (navTarget "admin") topbar
-                        , \_ -> expectTabStop 2 themeTrigger topbar
-                        , \_ -> expectTabStop 3 profileTrigger topbar
+                        , \_ -> expectTabStop 3 (navTarget "library") topbar
+                        , \_ -> expectTabStop 4 (navTarget "admin") topbar
+                        , \_ -> expectTabStop 5 themeTrigger topbar
+                        , \_ -> expectTabStop 6 profileTrigger topbar
                         ]
                         ()
             ]
@@ -1228,20 +1180,6 @@ topbarRoutes device session route =
 bottomNavFor : Route -> Query.Single Route
 bottomNavFor route =
     Chrome.bottomNavBar (envFor phoneDevice) route identity
-        |> Element.layout []
-        |> Query.fromHtml
-
-
-profileMenuFor : Language -> Session -> Query.Single ChromeState.Msg
-profileMenuFor language session =
-    Chrome.profileMenu
-        (envForLanguage language)
-        session
-        { onSettings = ChromeState.NavigateClicked Settings
-        , onLogout = ChromeState.LogoutClicked
-        , onClose = ChromeState.ProfileMenuClosed
-        }
-        ChromeState.LanguageClicked
         |> Element.layout []
         |> Query.fromHtml
 

@@ -192,13 +192,14 @@ Consequences:
 `Identity` is for authentication. `UserProfile` is for application data ownership.
 
 Normal food-tracking data is keyed by `user_profiles.id`, not `identities.id`.
-Admin identities exist for account recovery and import operations and do not
-satisfy normal user extractors.
+Every identity, admin included, has a profile and satisfies the user extractors.
+The single admin additionally manages accounts and imports, and cannot be
+disabled: nobody else could re-enable it.
 
-Personal API keys belong to a normal user identity, store a snapshot of its
-security stamp, and resolve to the same `UserProfile` as a browser session.
-Admin identities cannot create or use them. Key authentication is never an
-alternative path to admin or import authorization.
+Personal API keys belong to an identity, store a snapshot of its security stamp,
+and resolve to the same `UserProfile` as a browser session. Key authentication
+is never an alternative path to admin or import authorization, even for a key
+owned by the admin.
 
 ### Imports As Anti-Corruption Layer
 
@@ -325,8 +326,7 @@ must be listed in `CORS_ALLOWED_ORIGINS`, while a request without an
 1. If an `Authorization` header is present, require a valid `Bearer <token>`
    form. Authenticate through `ApiKeyService`, which returns `ApiKeyAuth` with
    the resolved identity, profile, and scope. Do not fall back to a cookie.
-   Require a normal user role, an active identity, and a profile. Enforce the
-   scope shown above.
+   Require an active identity and a profile. Enforce the scope shown above.
 2. Otherwise, use the existing browser session path.
 
 An invalid bearer key returns `401 invalid_api_key`. A valid key with
@@ -446,8 +446,8 @@ rejection, normally `401 unauthorized`, not `invalid_api_key`.
 
 ### Security Behavior
 
-- Key authentication requires a normal, active user identity and an existing
-  profile. Admin identities and missing profiles fail closed.
+- Key authentication requires an active identity and an existing profile.
+  Missing profiles fail closed.
 - Keys remain subject to normal ownership checks, so cross-user access fails.
 - `AUTHORIZATION` is an allowed CORS header so trusted tools can send bearer
   tokens. `CORS_ALLOWED_ORIGINS` is a credential-minting trust boundary; see
@@ -493,6 +493,8 @@ POST /admin/users/{id}/reset-password
 POST /admin/users/{id}/disable
 POST /admin/users/{id}/enable
 ```
+
+Disabling the admin returns `409 cannot_disable_admin`.
 
 Planned:
 

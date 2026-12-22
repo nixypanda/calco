@@ -27,7 +27,7 @@ tests =
     describe "Access.resolveRoute"
         [ loadingHoldsEveryRoute
         , noAdminBootstrapsEveryRoute
-        , adminSeesOnlyAdminRoutes
+        , adminSeesUserAndAdminRoutes
         , unauthenticatedSeesOnlyLogin
         , authenticatedNonAdminSeesOnlyUserRoutes
         ]
@@ -70,9 +70,9 @@ noAdminBootstrapsEveryRoute =
                 |> expectAll
 
 
-adminSeesOnlyAdminRoutes : Test
-adminSeesOnlyAdminRoutes =
-    test "an admin renders only admin routes and otherwise lands on the dashboard" <|
+adminSeesUserAndAdminRoutes : Test
+adminSeesUserAndAdminRoutes =
+    test "an admin renders admin routes and otherwise follows the normal-user branch" <|
         \_ ->
             testRoutes
                 |> List.map
@@ -83,7 +83,7 @@ adminSeesOnlyAdminRoutes =
                                     Render route
 
                                  else
-                                    Navigate AdminDashboard
+                                    normalUserDecision route
                                 )
                     )
                 |> expectAll

@@ -6,9 +6,9 @@ import Testing
 final class SessionClientTests {
     private let baseURL = URL(string: "https://calco.example.com")!
 
-    private func makeSession() -> SessionCoordinator {
+    private func makeSession(service: FakeSessionService = FakeSessionService()) -> SessionCoordinator {
         SessionCoordinator(
-            service: FakeSessionService(),
+            service: service,
             cookieBaseURL: baseURL,
             cookieClearer: RecordingCookieClearer(),
         )
@@ -42,6 +42,27 @@ final class SessionClientTests {
         _ = await readyIterator.next()
         await operation()
         return await collector.value
+    }
+
+    @Test(arguments: [(IdentityRole.user, true), (.admin, true), (.other, false)])
+    func onlyUnknownRolesAreRejected(role: IdentityRole, isSupported: Bool) async {
+        let session = makeSession(service: FakeSessionService(session: LoginSession(
+            identity: AuthIdentity(id: "identity-1", username: "sam", role: role),
+            profile: AuthProfile(id: "profile-1", displayName: "Sam"),
+        )))
+
+        for phase in await [session.restore(), signInPhase(session)] {
+            switch phase {
+            case .signedIn: #expect(isSupported)
+            case .unsupportedAccount: #expect(!isSupported)
+            default: Issue.record("Unexpected phase \(phase)")
+            }
+        }
+    }
+
+    private func signInPhase(_ session: SessionCoordinator) async -> SessionCoordinator.Phase {
+        _ = await session.signIn(username: "sam", password: "secret")
+        return session.phase
     }
 
     @Test func eventStreamTracksRestoresAndSignOutGenerations() async {
@@ -170,14 +191,21 @@ final class SessionClientTests {
     }
 
     private final class FakeSessionService: SessionServicing, @unchecked Sendable {
+        private let session: LoginSession?
+
+        init(session: LoginSession? = nil) {
+            self.session = session
+        }
+
         func updateBaseURL(_: URL) {}
 
         func restoreSession() async throws -> SessionRestoreOutcome {
-            .unauthenticated(.signedOut)
+            session.map { .authenticated($0) } ?? .unauthenticated(.signedOut)
         }
 
         func login(username _: String, password _: String) async throws -> LoginSession {
-            throw CalCoAPIError.unauthorized(nil)
+            guard let session else { throw CalCoAPIError.unauthorized(nil) }
+            return session
         }
 
         func logout(sessionCookies _: [HTTPCookie]) async throws {}

@@ -1,6 +1,7 @@
 module Page.Users.DashboardTest exposing (tests)
 
 import Api.Client as Client
+import Data.Auth as Auth
 import Data.Route exposing (Route(..))
 import Data.User exposing (User)
 import Expect
@@ -71,6 +72,7 @@ user id username displayName status =
     { id = id
     , username = username
     , displayName = displayName
+    , role = Auth.User
     , status = status
     , createdAt = "2026-01-01T00:00:00Z"
     }

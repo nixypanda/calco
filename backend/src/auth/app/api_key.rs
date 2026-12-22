@@ -46,7 +46,7 @@ impl ApiKeyService {
         expires_in_days: Option<i64>,
         now: DateTime<Utc>,
     ) -> Result<CreatedApiKey, AuthError> {
-        if identity.role != IdentityRole::User || !identity.is_active() {
+        if !identity.is_active() {
             return Err(AuthError::Unauthorized);
         }
 
@@ -120,7 +120,7 @@ impl ApiKeyService {
             .await?
             .ok_or(AuthError::InvalidApiKey)?;
 
-        if identity.role != IdentityRole::User || !identity.is_active() {
+        if !identity.is_active() {
             return Err(AuthError::InvalidApiKey);
         }
 
@@ -298,6 +298,14 @@ mod tests {
         async fn create(&self, identity: &Identity) -> Result<(), AuthError> {
             self.identities.lock().unwrap().push(identity.clone());
             Ok(())
+        }
+
+        async fn create_with_profile(
+            &self,
+            identity: &Identity,
+            _profile: &UserProfile,
+        ) -> Result<(), AuthError> {
+            self.create(identity).await
         }
 
         async fn update(&self, identity: &Identity) -> Result<(), AuthError> {

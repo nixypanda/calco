@@ -55,11 +55,7 @@ impl AuthSessionService {
         let (session_token, session) = create_session(&identity, &self.session_policy, now)?;
         self.session_repo.create(&session).await?;
 
-        let profile = if identity.role == IdentityRole::User {
-            self.profile_repo.find_by_identity_id(identity.id).await?
-        } else {
-            None
-        };
+        let profile = self.profile_repo.find_by_identity_id(identity.id).await?;
 
         Ok(LoginResult {
             identity,
@@ -97,11 +93,7 @@ impl AuthSessionService {
             let _ = self.session_repo.update(&refreshed).await;
         }
 
-        let profile = if identity.role == IdentityRole::User {
-            self.profile_repo.find_by_identity_id(identity.id).await?
-        } else {
-            None
-        };
+        let profile = self.profile_repo.find_by_identity_id(identity.id).await?;
 
         Ok(SessionResult { identity, profile })
     }
@@ -232,6 +224,14 @@ mod tests {
         async fn create(&self, identity: &Identity) -> Result<(), AuthError> {
             self.identities.lock().unwrap().push(identity.clone());
             Ok(())
+        }
+
+        async fn create_with_profile(
+            &self,
+            identity: &Identity,
+            _profile: &UserProfile,
+        ) -> Result<(), AuthError> {
+            self.create(identity).await
         }
 
         async fn update(&self, identity: &Identity) -> Result<(), AuthError> {

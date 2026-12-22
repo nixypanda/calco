@@ -15,6 +15,7 @@ module Data.Auth exposing
     , isAuthenticated
     , loginRequestEncoder
     , loginSessionDecoder
+    , roleDecoder
     )
 
 import Json.Decode as Decode exposing (Decoder)

@@ -52,7 +52,7 @@ fn user_profile_find_by_id_statement(id: Uuid) -> SelectStatement {
         .to_owned()
 }
 
-fn user_profile_create_statement(profile: &UserProfile) -> InsertStatement {
+pub(super) fn user_profile_create_statement(profile: &UserProfile) -> InsertStatement {
     Query::insert()
         .into_table(UserProfiles::Table)
         .columns(profile_columns())

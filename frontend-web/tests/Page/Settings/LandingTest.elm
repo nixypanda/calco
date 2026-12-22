@@ -6,6 +6,7 @@ language, exposes listbox ARIA state for pointer and keyboard users, and picks
 above/below placement from the trigger's viewport geometry.
 -}
 
+import Data.Auth as Auth
 import Data.Route exposing (Route(..))
 import Element
 import Expect
@@ -92,6 +93,32 @@ tests =
                         , panes = [ "api-keys" ]
                         , failures = []
                         }
+        , test "only an admin is offered user management" <|
+            \_ ->
+                let
+                    adminRow : Selector
+                    adminRow =
+                        buttonContaining (I18n.t EN_US TidNavAdmin)
+                in
+                Expect.all
+                    [ \_ ->
+                        pageViewAs Auth.Admin env Settings (pageFor Settings)
+                            |> Query.find [ adminRow ]
+                            |> Event.simulate Event.click
+                            |> Event.expect
+                                (Page.GotSettingsLandingMsg SettingsLanding.AdminClicked)
+                    , \_ ->
+                        Page.update
+                            { route = Settings, today = Nothing, sessionExpired = False }
+                            (Page.GotSettingsLandingMsg SettingsLanding.AdminClicked)
+                            (pageFor Settings)
+                            |> Maybe.map (\( _, _, outMsg ) -> outMsg)
+                            |> Expect.equal (Just (Page.Navigate AdminDashboard))
+                    , \_ ->
+                        pageView env Settings (pageFor Settings)
+                            |> Query.hasNot [ adminRow ]
+                    ]
+                    ()
         , test "a user opens, closes, and reopens the menu before choosing Hindi then English" <|
             \_ ->
                 let
@@ -588,7 +615,15 @@ pageEventWith currentEnv route event selector model =
 
 pageView : Env -> Route -> Page.Model -> Query.Single Page.Msg
 pageView currentEnv route model =
-    Page.view currentEnv route model
+    pageViewAs Auth.User currentEnv route model
+
+
+pageViewAs : Auth.Role -> Env -> Route -> Page.Model -> Query.Single Page.Msg
+pageViewAs role currentEnv route model =
+    Page.view currentEnv
+        (Auth.Authenticated { id = "1", username = "sam", role = role })
+        route
+        model
         |> Element.layout []
         |> Query.fromHtml
 

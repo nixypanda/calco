@@ -249,6 +249,7 @@ pub struct UserItemDto {
     pub id: Uuid,
     pub username: String,
     pub display_name: String,
+    pub role: IdentityRoleDto,
     pub status: IdentityStatusDto,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
@@ -575,6 +576,7 @@ fn auth_error_to_status_and_code(err: &AuthError) -> (StatusCode, &'static str) 
         AuthError::SessionExpired => (StatusCode::UNAUTHORIZED, "session_expired"),
         AuthError::SessionRevoked => (StatusCode::UNAUTHORIZED, "session_revoked"),
         AuthError::AdminAlreadyExists => (StatusCode::CONFLICT, "admin_already_exists"),
+        AuthError::CannotDisableAdmin => (StatusCode::CONFLICT, "cannot_disable_admin"),
         AuthError::UsernameTaken => (StatusCode::CONFLICT, "username_taken"),
         AuthError::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
         AuthError::InvalidApiKey | AuthError::ApiKeyExpired | AuthError::ApiKeyRevoked => {
@@ -681,6 +683,7 @@ fn user_with_profile_to_item_dto(user: UserWithProfile) -> UserItemDto {
         id: user.profile.id,
         username: user.identity.username.into_inner(),
         display_name: user.profile.display_name,
+        role: user.identity.role.into(),
         status: user.identity.status.into(),
         created_at: user.profile.created_at,
     }
@@ -704,10 +707,6 @@ where
         .get_session(&token)
         .await
         .map_err(|e| auth_error_to_response(&e))?;
-
-    if result.identity.role != IdentityRole::User {
-        return Err(forbidden_auth_error_response());
-    }
 
     let profile = result.profile.ok_or_else(forbidden_auth_error_response)?;
 

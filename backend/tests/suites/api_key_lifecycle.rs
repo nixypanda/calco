@@ -583,12 +583,15 @@ async fn api_key_management_is_owner_scoped(pool: DbPool) {
 }
 
 #[sqlx::test(migrations = "migrations/sqlite")]
-async fn api_key_management_rejects_an_admin_cookie(pool: DbPool) {
+async fn admin_api_key_reads_app_data_but_not_admin_routes(pool: DbPool) {
     let router = app(pool).await;
     let admin = bootstrap_admin(&router).await;
+    let token = create_api_key_token(&router, &admin, "Admin key", Some("read_write")).await;
 
-    let request = empty_request(Method::GET, "/api/auth/api-keys", Some(&admin));
-    assert_api_error(&router, request, StatusCode::FORBIDDEN, "forbidden").await;
+    let _: Value = get_json_bearer(&router, "/api/logs?log_date=2026-06-01", &token).await;
+
+    let request = bearer_empty_request(Method::GET, "/api/admin/users", &token);
+    assert_bearer_error(&router, request, "unauthorized").await;
 }
 
 #[sqlx::test(migrations = "migrations/sqlite")]
@@ -679,7 +682,7 @@ async fn api_key_cannot_use_management_admin_import_or_assistant_routes(pool: Db
     let listed: Value = get_json(&router, "/api/auth/api-keys", &user).await;
     assert_eq!(listed["items"].as_array().unwrap().len(), 1);
     let admin_users: Value = get_json(&router, "/api/admin/users", &admin).await;
-    assert_eq!(admin_users["users"].as_array().unwrap().len(), 1);
+    assert_eq!(admin_users["users"].as_array().unwrap().len(), 2);
 }
 
 #[sqlx::test(migrations = "migrations/sqlite")]

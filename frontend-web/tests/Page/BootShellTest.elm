@@ -5,6 +5,7 @@ DOM/CSS assertions. The route shape is pure-tested in `Page.PanePlanTest`; the
 workspace and skeleton markers belong to the browser harness.
 -}
 
+import Data.Auth as Auth
 import Data.Route exposing (Route(..))
 import Element
 import Expect
@@ -40,7 +41,7 @@ tests =
                         Page.init { route = route, today = Nothing, sessionExpired = False }
                             |> Fixtures.tupleFirst
                 in
-                Page.view env route waiting
+                Page.view env Auth.Loading route waiting
                     |> Element.layout []
                     |> Query.fromHtml
                     |> loadingStatuses 1

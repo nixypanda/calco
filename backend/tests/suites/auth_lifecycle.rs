@@ -26,7 +26,6 @@ async fn session_lifecycle_bootstrap_login_session_logout(pool: DbPool) {
     let admin_cookie = extract_cookie_pair(&bootstrap_headers);
     assert_eq!(bootstrap_response["identity"]["username"], "admin");
     assert_eq!(bootstrap_response["identity"]["role"], "admin");
-    assert!(bootstrap_response["profile"].is_null());
 
     let status: Value = get_json(&router, "/api/auth/bootstrap/status", &admin_cookie).await;
     assert_eq!(status["admin_exists"], true);
@@ -34,7 +33,8 @@ async fn session_lifecycle_bootstrap_login_session_logout(pool: DbPool) {
     let session: Value = get_json(&router, "/api/auth/session", &admin_cookie).await;
     assert_eq!(session["identity"]["username"], "admin");
     assert_eq!(session["identity"]["role"], "admin");
-    assert!(session["profile"].is_null());
+    assert_eq!(session["profile"], bootstrap_response["profile"]);
+    assert_eq!(session["profile"]["display_name"], "admin");
 
     let logout_req = empty_request(Method::POST, "/api/auth/logout", Some(&admin_cookie));
     let (logout_status, logout_headers, logout_bytes) = send(&router, logout_req).await;
@@ -59,7 +59,7 @@ async fn session_lifecycle_bootstrap_login_session_logout(pool: DbPool) {
     assert_ne!(refreshed_cookie, admin_cookie);
     assert_eq!(login_response["identity"]["username"], "admin");
     assert_eq!(login_response["identity"]["role"], "admin");
-    assert!(login_response["profile"].is_null());
+    assert_eq!(login_response["profile"], bootstrap_response["profile"]);
 }
 
 #[sqlx::test(migrations = "migrations/sqlite")]
@@ -295,6 +295,77 @@ async fn admin_user_workflows_disable_enable_reset_password(pool: DbPool) {
     )
     .await;
     assert_eq!(final_detail["status"], "active");
+}
+
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn admin_uses_the_app_with_their_own_data(pool: DbPool) {
+    let router = app(pool).await;
+    let (admin, user) = bootstrap_and_user(&router).await;
+
+    let product_id = mcp::seed_product(&router, &admin, "Admin Apple", 52).await;
+    let log_id = mcp::seed_log(&router, &admin, &product_id, "2026-06-04", 100).await;
+
+    let admin_logs: Value = get_json(&router, "/api/logs?log_date=2026-06-04", &admin).await;
+    assert_eq!(admin_logs["items"].as_array().unwrap().len(), 1);
+    assert_eq!(admin_logs["items"][0]["id"], log_id);
+    let user_logs: Value = get_json(&router, "/api/logs?log_date=2026-06-04", &user).await;
+    assert_eq!(user_logs["items"], json!([]));
+}
+
+#[sqlx::test(migrations = "migrations/sqlite")]
+async fn admin_cannot_be_disabled(pool: DbPool) {
+    let router = app(pool).await;
+    let admin = bootstrap_admin(&router).await;
+    let users: Value = get_json(&router, "/api/admin/users", &admin).await;
+    assert_eq!(users["users"][0]["role"], "admin");
+    let admin_id = users["users"][0]["id"].as_str().expect("admin profile id");
+
+    let request = json_request(
+        Method::POST,
+        &format!("/api/admin/users/{admin_id}/disable"),
+        Some(&admin),
+        &json!({}),
+    );
+    let (status, _headers, bytes) = send(&router, request).await;
+    assert_status(status, StatusCode::CONFLICT, &bytes);
+    let body: Value = parse_json(&bytes);
+    assert_eq!(body["error"]["code"], "cannot_disable_admin");
+
+    let detail: Value = get_json(&router, &format!("/api/admin/users/{admin_id}"), &admin).await;
+    assert_eq!(detail["status"], "active");
+}
+
+#[sqlx::test(migrations = false)]
+async fn migration_gives_only_profileless_admins_a_profile(pool: DbPool) {
+    let migrator = sqlx::migrate!("migrations/sqlite");
+    let baseline = migrator.iter().next().expect("baseline migration");
+    sqlx::raw_sql(baseline.sql.clone())
+        .execute(&pool)
+        .await
+        .expect("apply baseline");
+    sqlx::raw_sql(
+        "INSERT INTO identities \
+         (id, username, password_hash, role, status, created_at, updated_at, session_security_stamp) \
+         VALUES (randomblob(16), 'boss', 'hash', 'admin', 'active', 5, 5, randomblob(16)), \
+                (randomblob(16), 'tester', 'hash', 'user', 'active', 5, 5, randomblob(16))",
+    )
+    .execute(&pool)
+    .await
+    .expect("seed identities");
+
+    let backfill = include_str!("../../migrations/sqlite/0002_admin_profiles.sql");
+    for _ in 0..2 {
+        sqlx::raw_sql(backfill)
+            .execute(&pool)
+            .await
+            .expect("apply backfill");
+    }
+
+    let names: Vec<String> = sqlx::query_scalar("SELECT display_name FROM user_profiles")
+        .fetch_all(&pool)
+        .await
+        .expect("profiles");
+    assert_eq!(names, ["boss"]);
 }
 
 fn extract_cookie_pair(headers: &axum::http::HeaderMap) -> String {
