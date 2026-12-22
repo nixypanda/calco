@@ -442,9 +442,7 @@ accountSection env =
                     (I18n.t env.language TidSettingsAccountTitle)
                 )
         , body =
-            [ Typography.mutedBodyParagraph env.theme
-                (I18n.t env.language TidSettingsAccountDescription)
-            , Button.textButton env.device
+            [ Button.textButton env.device
                 env.theme
                 { tone = Button.DestructiveGhost
                 , width = Button.FullWidth

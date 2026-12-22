@@ -99,5 +99,5 @@ sampleIds =
     , TidDiaryOpenCalendar
     , TidDiaryEditGoals
     , TidDiaryManageMealSlots
-    , TidLibraryDescription
+    , TidLibraryFoodsDescription
     ]

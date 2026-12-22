@@ -93,7 +93,6 @@ type TranslationId
     | TidAssistantRemovePhoto
     | TidAssistantReplaceFormValues
     | TidAssistantRetryLastRequest
-    | TidAssistantRetryStatusCheck
     | TidAssistantReviewEstimate
     | TidAssistantReviewEstimatePrefix String
     | TidAssistantReviewFoodEstimate
@@ -347,7 +346,6 @@ type TranslationId
     | TidGoalSettingsStatusSavedActive
     | TidGoalSettingsStatusSavedFrom String
     | TidLibraryBrowseTitle
-    | TidLibraryDescription
     | TidLibraryFoodsDescription
     | TidLibraryMealsDescription
     | TidLoginPasswordRequired
@@ -483,7 +481,6 @@ type TranslationId
     | TidRingoTitleUnreachable
     | TidSearchKcalPer100g String
     | TidSettingsAccessTitle
-    | TidSettingsAccountDescription
     | TidSettingsAccountTitle
     | TidSettingsApiKeysSummary
     | TidSettingsLanguageTitle

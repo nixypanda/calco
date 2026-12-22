@@ -279,9 +279,6 @@ hiInTranslations tid =
         TidAssistantRetryLastRequest ->
             "पिछला अनुरोध दोबारा भेजें"
 
-        TidAssistantRetryStatusCheck ->
-            "उपलब्धता जाँच दोबारा करें"
-
         TidAssistantReviewEstimate ->
             "अनुमान की समीक्षा करें"
 
@@ -1041,9 +1038,6 @@ hiInTranslations tid =
         TidLibraryBrowseTitle ->
             "ब्राउज़ करें"
 
-        TidLibraryDescription ->
-            "आपके सहेजे गए खाद्य पदार्थ और भोजन, दोबारा उपयोग के लिए तैयार।"
-
         TidLibraryFoodsDescription ->
             "आपके सहेजे गए कस्टम खाद्य पदार्थ।"
 
@@ -1448,9 +1442,6 @@ hiInTranslations tid =
 
         TidSettingsAccessTitle ->
             "पहुँच"
-
-        TidSettingsAccountDescription ->
-            "इस डिवाइस पर CalCo से साइन आउट करें।"
 
         TidSettingsAccountTitle ->
             "खाता"
