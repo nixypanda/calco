@@ -2375,8 +2375,8 @@ final class DiaryTabTests {
         let newToday = today.addingDays(2)
         await store.send(.todayChanged(newToday))
         await store.receive { action in
-            guard case let .path(.element(id, action)) = action, id == nutritionID else { return false }
-            guard case .nutrition(.todayChanged(newToday)) = action else { return false }
+            guard case let .path(.element(id, action)) = action, id == nutritionID,
+                  case .nutrition(.todayChanged(newToday)) = action else { return false }
             return true
         }
         await store.receive { action in

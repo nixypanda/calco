@@ -239,8 +239,7 @@ public struct DiaryLatest {
         Reduce { state, action in
             switch action {
             case .loadIfNeeded:
-                guard !state.isSubmitting else { return .none }
-                guard !state.isSessionExpired else { return .none }
+                guard !state.isSubmitting, !state.isSessionExpired else { return .none }
                 switch state.phase {
                 case .loading:
                     return .none
@@ -269,13 +268,11 @@ public struct DiaryLatest {
                 }
 
             case .load, .retry:
-                guard !state.isSubmitting else { return .none }
-                guard !state.isSessionExpired else { return .none }
+                guard !state.isSubmitting, !state.isSessionExpired else { return .none }
                 return startRead(state: &state, slot: nil, mode: .initial)
 
             case .refresh, .refreshLatest:
-                guard !state.isSubmitting else { return .none }
-                guard !state.isSessionExpired else { return .none }
+                guard !state.isSubmitting, !state.isSessionExpired else { return .none }
                 return startRead(state: &state, slot: nil, mode: .refresh)
 
             case let .prepareLatest(slot):
@@ -351,8 +348,7 @@ public struct DiaryLatest {
     }
 
     private func prepareLatest(state: inout State, slot: MealSlot) -> Effect<Action> {
-        guard !state.isSubmitting else { return .none }
-        guard !state.phase.isSessionExpired else { return .none }
+        guard !state.isSubmitting, !state.phase.isSessionExpired else { return .none }
         if case .loading = state.phase {
             return .none
         }
@@ -551,8 +547,7 @@ public struct DiaryLatest {
     }
 
     private func submitLatest(state: inout State) -> Effect<Action> {
-        guard !state.isSubmitting else { return .none }
-        guard !state.isSessionExpired else { return .none }
+        guard !state.isSubmitting, !state.isSessionExpired else { return .none }
 
         let review = state.review ?? state.copyRequest?.review
         guard let review else { return .none }
@@ -596,11 +591,8 @@ public struct DiaryLatest {
         generation: UInt64,
         result: LogSubmissionServiceResult,
     ) -> Effect<Action> {
-        guard let copyRequest = state.copyRequest, copyRequest.requestID == requestID else {
-            return .none
-        }
-        guard generation == state.sessionGeneration else { return .none }
-        guard generation == copyRequest.sessionGeneration else { return .none }
+        guard let copyRequest = state.copyRequest, copyRequest.requestID == requestID,
+              generation == state.sessionGeneration, generation == copyRequest.sessionGeneration else { return .none }
 
         state.isSubmitting = false
 
@@ -670,9 +662,11 @@ public struct DiaryLatest {
         token: Token,
         result: Result<[DiaryLatestSlot], DiaryServiceError>,
     ) -> Effect<Action> {
-        guard generation == state.sessionGeneration else { return .none }
-        guard requestDate == state.destinationDate else { return .none }
-        guard isTokenActive(state.phase, requestDate: requestDate, token: token) else { return .none }
+        guard generation == state.sessionGeneration, requestDate == state.destinationDate, isTokenActive(
+            state.phase,
+            requestDate: requestDate,
+            token: token,
+        ) else { return .none }
 
         switch result {
         case let .success(slots):

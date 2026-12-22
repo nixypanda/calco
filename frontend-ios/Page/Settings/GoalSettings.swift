@@ -176,8 +176,8 @@ public struct GoalSettings {
         }
 
         public var goalValidationMessage: String? {
-            guard case .loaded = goalPhase, unsupportedGoalFields.isEmpty else { return nil }
-            guard hasUnsavedGoalChanges || goalSave.errorMessage != nil else { return nil }
+            guard case .loaded = goalPhase, unsupportedGoalFields.isEmpty,
+                  hasUnsavedGoalChanges || goalSave.errorMessage != nil else { return nil }
             if case let .failure(error) = DiaryGoalForm.validate(
                 calories: goalTexts.calories,
                 protein: goalTexts.protein,
@@ -450,8 +450,8 @@ public struct GoalSettings {
             case let .goalReconcileReceived(context, token, result):
                 guard Self.isCurrent(context, in: state),
                       token == state.goalLoadToken,
-                      state.lifecycle == .active, !state.isAwaitingSavedDelivery else { return .none }
-                guard case let .reconciling(_, pending) = state.goalSave,
+                      state.lifecycle == .active, !state.isAwaitingSavedDelivery,
+                      case let .reconciling(_, pending) = state.goalSave,
                       pending.context == context else { return .none }
                 switch result {
                 case let .failure(failure):

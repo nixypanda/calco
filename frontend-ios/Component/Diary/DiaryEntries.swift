@@ -272,8 +272,7 @@ public struct DiaryEntries {
         Reduce { state, action in
             switch action {
             case .loadIfNeeded:
-                guard !state.isSessionExpired else { return .none }
-                guard case .idle = state.phase else { return .none }
+                guard !state.isSessionExpired, case .idle = state.phase else { return .none }
                 return startRequest(state: &state, requestDate: state.selectedDate, mode: .initial)
 
             case .load:
@@ -351,8 +350,7 @@ public struct DiaryEntries {
 
                 if newToday == oldToday {
                     state.today = newToday
-                    guard !state.isSessionExpired else { return .none }
-                    guard wasViewingToday else { return .none }
+                    guard !state.isSessionExpired, wasViewingToday else { return .none }
                     return startRequest(state: &state, requestDate: state.selectedDate, mode: .refresh)
                 }
 
@@ -375,8 +373,7 @@ public struct DiaryEntries {
                 return .none
 
             case let .addFood(slot):
-                guard !state.isSessionExpired else { return .none }
-                guard !isChangingDate(state.phase) else { return .none }
+                guard !state.isSessionExpired, !isChangingDate(state.phase) else { return .none }
                 return .send(.delegate(.addFood(
                     slot: slot,
                     date: state.selectedDate,
@@ -384,9 +381,9 @@ public struct DiaryEntries {
                 )))
 
             case let .openLogEditor(id):
-                guard !state.isSessionExpired else { return .none }
-                guard !isChangingDate(state.phase) else { return .none }
-                guard let day = state.visibleDay, day.logs.contains(where: { $0.id == id }) else {
+                guard !state.isSessionExpired, !isChangingDate(state.phase), let day = state.visibleDay,
+                      day.logs.contains(where: { $0.id == id })
+                else {
                     return .none
                 }
                 return .send(.delegate(.openLogEditor(
@@ -396,8 +393,7 @@ public struct DiaryEntries {
                 )))
 
             case .openMeals:
-                guard !state.isSessionExpired else { return .none }
-                guard !isChangingDate(state.phase) else { return .none }
+                guard !state.isSessionExpired, !isChangingDate(state.phase) else { return .none }
                 return .send(.delegate(.openMeals(
                     date: state.selectedDate,
                     mealSlot: nil,
@@ -405,9 +401,11 @@ public struct DiaryEntries {
                 )))
 
             case let .diaryReceived(generation, requestDate, token, day):
-                guard generation == state.sessionGeneration else { return .none }
-                guard requestDate == state.selectedDate else { return .none }
-                guard isTokenActive(state.phase, requestDate: requestDate, token: token) else { return .none }
+                guard generation == state.sessionGeneration, requestDate == state.selectedDate, isTokenActive(
+                    state.phase,
+                    requestDate: requestDate,
+                    token: token,
+                ) else { return .none }
 
                 // C9: only a settle that begins with no retained day or a date
                 // change may prefetch. Refresh-driven reads (pull, retry from a
@@ -517,9 +515,11 @@ public struct DiaryEntries {
                 return prefetchEffect
 
             case let .diaryFailed(generation, requestDate, token, error):
-                guard generation == state.sessionGeneration else { return .none }
-                guard requestDate == state.selectedDate else { return .none }
-                guard isTokenActive(state.phase, requestDate: requestDate, token: token) else { return .none }
+                guard generation == state.sessionGeneration, requestDate == state.selectedDate, isTokenActive(
+                    state.phase,
+                    requestDate: requestDate,
+                    token: token,
+                ) else { return .none }
 
                 if isCancelledDiaryError(error) {
                     // A cancelled/superseded read must release its own cache
@@ -585,8 +585,7 @@ public struct DiaryEntries {
                 )
 
             case let .applySavedLog(generation, log, replacingID, onDate):
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.isSessionExpired else { return .none }
+                guard generation == state.sessionGeneration, !state.isSessionExpired else { return .none }
 
                 // A late prefetch for this date must not overwrite or prune
                 // the local intent written below.
@@ -647,8 +646,7 @@ public struct DiaryEntries {
                 return retireEffect
 
             case let .applyDeletedLog(generation, id, onDate):
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.isSessionExpired else { return .none }
+                guard generation == state.sessionGeneration, !state.isSessionExpired else { return .none }
 
                 let retireEffect = retirePrefetch(state: &state, date: onDate)
                 state.savedLogOverrides[onDate]?.removeValue(forKey: id)
@@ -693,17 +691,15 @@ public struct DiaryEntries {
                 return retireEffect
 
             case let .invalidateCachedDay(generation, date):
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.isSessionExpired else { return .none }
+                guard generation == state.sessionGeneration, !state.isSessionExpired else { return .none }
                 let retireEffect = retirePrefetch(state: &state, date: date)
                 let pruneEffect = cancelPrefetches(state: &state, keeping: window(state.selectedDate))
                 state.cache = state.cache.invalidate(date)
                 return .merge(retireEffect, pruneEffect)
 
             case let .applySavedGoal(generation, targets, effectiveDate):
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.isSessionExpired else { return .none }
-                guard state.selectedDate == effectiveDate else { return .none }
+                guard generation == state.sessionGeneration, !state.isSessionExpired,
+                      state.selectedDate == effectiveDate else { return .none }
 
                 let activeToken: Token? = switch state.phase {
                 case let .initialLoading(requestDate, token) where requestDate == effectiveDate:
@@ -756,9 +752,8 @@ public struct DiaryEntries {
                 return .none
 
             case let .applySavedPreferences(generation, prefs):
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.isSessionExpired else { return .none }
-                guard !prefs.enabledSlots.isEmpty else { return .none }
+                guard generation == state.sessionGeneration, !state.isSessionExpired,
+                      !prefs.enabledSlots.isEmpty else { return .none }
                 state.knownPrefs = prefs
 
                 let activeToken: Token? = switch state.phase {

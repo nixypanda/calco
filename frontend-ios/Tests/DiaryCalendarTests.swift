@@ -337,11 +337,11 @@ final class DiaryCalendarTests {
         let earlierStore = makeStore(state: makeState(), calls: earlierCalls) { callNumber, _, _, _ in
             switch callNumber {
             case 1:
-                return [loaded]
+                [loaded]
             case 2:
                 throw DiaryServiceError.cancelled
             default:
-                return [april]
+                [april]
             }
         }
         await earlierStore.send(.onAppear) {
@@ -637,11 +637,11 @@ final class DiaryCalendarTests {
         ) { callNumber, _, _, _ in
             switch callNumber {
             case 1:
-                return [january]
+                [january]
             case 2:
                 throw DiaryServiceError.server("offline")
             default:
-                return [april]
+                [april]
             }
         }
 

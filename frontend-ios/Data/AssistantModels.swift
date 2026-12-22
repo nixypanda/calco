@@ -545,11 +545,9 @@ public struct AssistantReviewedDraft: Equatable, Sendable {
             let quantityValue = quantity.trimmingCharacters(in: .whitespacesAndNewlines)
             let unitValue = unit.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let value = decimal(quantityValue), value > 0, value <= 100_000,
-                  !unitValue.isEmpty, unitValue.count <= 100
+                  !unitValue.isEmpty, unitValue.count <= 100,
+                  unitValue == "g" || servings.contains(where: { $0.unit == unitValue })
             else {
-                throw AssistantDraftValidationError.invalidDefaultPortion
-            }
-            guard unitValue == "g" || servings.contains(where: { $0.unit == unitValue }) else {
                 throw AssistantDraftValidationError.invalidDefaultPortion
             }
             return (quantityValue, unitValue)

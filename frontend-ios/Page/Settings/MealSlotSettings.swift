@@ -303,8 +303,8 @@ public struct MealSlotSettings {
             case let .prefsReconcileReceived(context, token, result):
                 guard Self.isCurrent(context, in: state),
                       token == state.prefsLoadToken,
-                      state.lifecycle == .active, !state.isAwaitingSavedDelivery else { return .none }
-                guard case let .reconciling(_, pending) = state.prefsSave,
+                      state.lifecycle == .active, !state.isAwaitingSavedDelivery,
+                      case let .reconciling(_, pending) = state.prefsSave,
                       pending.context == context else { return .none }
                 switch result {
                 case let .failure(failure):

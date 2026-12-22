@@ -4344,8 +4344,8 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
     }
 
     private func assertDisabledEmptySectionsAbsentOnToday() -> Bool {
-        guard revealDiaryTopControl(Identifier.calendar) else { return false }
-        guard let container = scrollContainer(marker: Identifier.calories) else { return false }
+        guard revealDiaryTopControl(Identifier.calendar),
+              let container = scrollContainer(marker: Identifier.calories) else { return false }
         let disabled = [
             Identifier.addFoodBreakfast, Identifier.addFoodLunch,
             Identifier.latestBreakfast, Identifier.latestLunch,
@@ -4538,10 +4538,10 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             canonicalObject.removeValue(forKey: key)
         }
         guard let canonicalData = try? JSONSerialization.data(
-            withJSONObject: canonicalObject,
-            options: [.sortedKeys],
-        ),
-            let canonical = String(data: canonicalData, encoding: .utf8)
+                  withJSONObject: canonicalObject,
+                  options: [.sortedKeys],
+              ),
+              let canonical = String(data: canonicalData, encoding: .utf8)
         else {
             throw HarnessError(description: "The fixture returned malformed state.")
         }
@@ -5193,9 +5193,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
             domain.removeValue(forKey: key)
         }
         guard let data = try? JSONSerialization.data(
-            withJSONObject: domain, options: [.sortedKeys],
-        ),
-            let canonical = String(data: data, encoding: .utf8)
+                  withJSONObject: domain, options: [.sortedKeys],
+              ),
+              let canonical = String(data: data, encoding: .utf8)
         else {
             throw HarnessError(description: "The fixture domain state could not be canonicalized.")
         }
@@ -5319,7 +5319,7 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
 
         guard let todayDate = Self.dateFromISODay(baseline.today),
               let historicalDate = Calendar(identifier: .gregorian)
-              .date(byAdding: .day, value: -1, to: todayDate)
+                  .date(byAdding: .day, value: -1, to: todayDate)
         else {
             throw HarnessError(description: "The fixture today is not an ISO local date.")
         }

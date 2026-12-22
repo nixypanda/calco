@@ -482,12 +482,12 @@ public struct FoodAssistant {
 
         case let .requestCompleted(requestID, result):
             guard case let .sending(
-                currentRequestID,
-                conversation,
-                pendingUserMessageID,
-                pendingComposerText,
-            ) = state.request,
-                currentRequestID == requestID
+                      currentRequestID,
+                      conversation,
+                      pendingUserMessageID,
+                      pendingComposerText,
+                  ) = state.request,
+                  currentRequestID == requestID
             else {
                 return .none
             }

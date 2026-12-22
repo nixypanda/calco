@@ -23,9 +23,9 @@ enum CalCoE2E {
 
     static let supportsSecurePasswordEntry: Bool = {
         #if os(iOS) && targetEnvironment(simulator)
-            return true
+            true
         #else
-            return false
+            false
         #endif
     }()
 

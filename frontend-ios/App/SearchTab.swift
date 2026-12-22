@@ -57,8 +57,7 @@ public struct SearchTab {
             shortcuts,
             lookupNote,
         ))):
-            guard generation == state.sessionGeneration else { return .none }
-            guard Self.canReplaceSheet(state.sheet) else { return .none }
+            guard generation == state.sessionGeneration, Self.canReplaceSheet(state.sheet) else { return .none }
             state.sheet = .foodLog(FoodLogCreate.State(
                 foodID: foodID,
                 date: date,

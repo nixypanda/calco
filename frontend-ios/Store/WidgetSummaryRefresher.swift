@@ -119,8 +119,8 @@ actor WidgetSummaryRefresher {
             snapshot = try await fetch(today)
         } catch {
             if isUnauthorizedDiaryError(error) {
-                guard !Task.isCancelled, await isTokenCurrent(token), await isCurrent() else { return }
-                guard !Task.isCancelled, await isTokenCurrent(token) else { return }
+                guard !Task.isCancelled, await isTokenCurrent(token), await isCurrent(), !Task.isCancelled,
+                      await isTokenCurrent(token) else { return }
                 if store.clear() {
                     reload()
                 }
@@ -130,9 +130,8 @@ actor WidgetSummaryRefresher {
             return
         }
 
-        guard !Task.isCancelled, await isTokenCurrent(token) else { return }
-        guard await isCurrent() else { return }
-        guard !Task.isCancelled, await isTokenCurrent(token) else { return }
+        guard !Task.isCancelled, await isTokenCurrent(token), await isCurrent(), !Task.isCancelled,
+              await isTokenCurrent(token) else { return }
         let summary = WidgetDaySummary(snapshot: snapshot, generatedAt: now())
         if store.save(summary) {
             reload()

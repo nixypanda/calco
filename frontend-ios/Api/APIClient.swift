@@ -150,12 +150,10 @@ public struct CalCoAPIClient: @unchecked Sendable {
 
     func makeURL(path: [String], queryItems: [URLQueryItem] = []) throws -> URL {
         guard var components = URLComponents(
-            url: configuration.baseURL,
-            resolvingAgainstBaseURL: false,
-        ) else {
-            throw CalCoAPIError.invalidURL
-        }
-        guard let scheme = components.scheme?.lowercased(),
+                  url: configuration.baseURL,
+                  resolvingAgainstBaseURL: false,
+              ),
+              let scheme = components.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               components.host != nil,
               components.user == nil,

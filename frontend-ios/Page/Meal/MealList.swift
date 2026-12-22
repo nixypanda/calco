@@ -206,8 +206,7 @@ public struct MealList {
         Reduce { state, action in
             switch action {
             case .onAppear, .loadIfNeeded:
-                guard state.pendingDelete == nil else { return .none }
-                guard case .idle = state.phase else { return .none }
+                guard state.pendingDelete == nil, case .idle = state.phase else { return .none }
                 return .send(.load)
 
             case .load:

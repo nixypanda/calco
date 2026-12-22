@@ -204,7 +204,7 @@ public struct HostCookieSessionClearer: SessionCookieClearing {
 
     private static func normalizedBasePath(for baseURL: URL) -> String {
         var basePath = baseURL.path
-        while basePath.count > 1 && basePath.hasSuffix("/") {
+        while basePath.count > 1, basePath.hasSuffix("/") {
             basePath.removeLast()
         }
         return basePath == "/" ? "" : basePath

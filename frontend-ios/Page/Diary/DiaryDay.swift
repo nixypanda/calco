@@ -2,6 +2,7 @@ import Accessibility
 import ComposableArchitecture
 import Foundation
 import SwiftUI
+import UIKit
 
 @Reducer
 public struct DiaryDay {
@@ -363,10 +364,9 @@ public struct DiaryDay {
                     case let .sessionExpired(_, generation):
                         return expireSession(&state, generation: generation)
                     case let .copied(requestID, destinationDate, destinationSlot, sessionGeneration, logs):
-                        guard sessionGeneration == state.sessionGeneration else { return .none }
-                        guard !state.diary.isSessionExpired else { return .none }
-                        guard state.sessionExpiryForwarded != sessionGeneration else { return .none }
-                        guard !state.copiedRequestIDs.contains(requestID) else { return .none }
+                        guard sessionGeneration == state.sessionGeneration, !state.diary.isSessionExpired,
+                              state.sessionExpiryForwarded != sessionGeneration,
+                              !state.copiedRequestIDs.contains(requestID) else { return .none }
                         state.copiedRequestIDs.insert(requestID)
                         let validLogs = logs.filter { $0.logDate == destinationDate }
                         var effects: [Effect<Action>] = []
@@ -464,17 +464,14 @@ public struct DiaryDay {
             case let .sessionExpired(_, generation):
                 return expireSession(&state, generation: generation)
             case let .addFood(slot, date, generation):
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.diary.isSessionExpired else { return .none }
+                guard generation == state.sessionGeneration, !state.diary.isSessionExpired else { return .none }
                 return .send(.delegate(.addFood(slot: slot, date: date, generation: generation)))
             case let .openLogEditor(id, date, generation):
-                guard !state.busyLogIDs.contains(id), !state.rowWorkStopped else { return .none }
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.diary.isSessionExpired else { return .none }
+                guard !state.busyLogIDs.contains(id), !state.rowWorkStopped, generation == state.sessionGeneration,
+                      !state.diary.isSessionExpired else { return .none }
                 return .send(.delegate(.openLogEditor(id: id, date: date, generation: generation)))
             case let .openMeals(date, mealSlot, generation):
-                guard generation == state.sessionGeneration else { return .none }
-                guard !state.diary.isSessionExpired else { return .none }
+                guard generation == state.sessionGeneration, !state.diary.isSessionExpired else { return .none }
                 return .send(.delegate(.openMeals(date: date, mealSlot: mealSlot, generation: generation)))
             }
         case let .applySavedLog(generation, log, _, onDate):
@@ -938,8 +935,8 @@ enum DiaryMealPresentation {
         let protein = logs.reduce(0) { $0 + $1.proteinG }
         let carbs = logs.reduce(0) { $0 + $1.carbsG }
         let fat = logs.reduce(0) { $0 + $1.fatG }
-        guard [protein, carbs, fat].allSatisfy(\.isFinite) else { return nil }
-        guard [protein, carbs, fat].map({ $0.rounded() }).contains(where: { $0 != 0 }) else { return nil }
+        guard [protein, carbs, fat].allSatisfy(\.isFinite),
+              [protein, carbs, fat].map({ $0.rounded() }).contains(where: { $0 != 0 }) else { return nil }
         return (protein, carbs, fat)
     }
 
@@ -962,8 +959,6 @@ enum DiaryMealPresentation {
         value.isFinite ? max(value, 0) : 0
     }
 }
-
-import UIKit
 
 public extension DiaryDay {
     struct Content: View {
@@ -1187,8 +1182,8 @@ public extension DiaryDay {
         private func canLogLatest(_ page: PageContext, for slot: MealSlot) -> Bool {
             guard !diary.isSessionExpired,
                   !page.isChangingDate,
-                  page.day?.prefs.isEnabled(slot) ?? true else { return false }
-            guard let day = page.day else { return false }
+                  page.day?.prefs.isEnabled(slot) ?? true,
+                  let day = page.day else { return false }
             return !day.logs.contains { $0.mealSlot == slot }
         }
 

@@ -184,8 +184,8 @@ public struct NutritionDetails {
                 return .none
 
             case let .reportReceived(requestDate, requestID, report):
-                guard requestDate == state.selectedDate else { return .none }
-                guard case let .loading(loadingDate, loadingID) = state.phase,
+                guard requestDate == state.selectedDate,
+                      case let .loading(loadingDate, loadingID) = state.phase,
                       loadingDate == requestDate,
                       loadingID == requestID
                 else {
@@ -207,8 +207,8 @@ public struct NutritionDetails {
                 return .none
 
             case let .reportFailed(requestDate, requestID, failure, pose):
-                guard requestDate == state.selectedDate else { return .none }
-                guard case let .loading(loadingDate, loadingID) = state.phase,
+                guard requestDate == state.selectedDate,
+                      case let .loading(loadingDate, loadingID) = state.phase,
                       loadingDate == requestDate,
                       loadingID == requestID
                 else {

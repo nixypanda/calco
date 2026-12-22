@@ -112,9 +112,9 @@ enum CalCoRuntimeConfiguration {
 
         static var current: Environment {
             #if DEBUG
-                return .debug
+                .debug
             #else
-                return .release
+                .release
             #endif
         }
     }
@@ -252,11 +252,8 @@ enum CalCoRuntimeConfiguration {
         _ candidate: URL?,
         environment: Environment = currentEnvironment,
     ) -> URL? {
-        guard let url = candidate else { return nil }
-        guard let scheme = url.scheme?.lowercased(), !scheme.isEmpty else { return nil }
-        guard let host = url.host, !host.isEmpty else { return nil }
-        guard url.user == nil, url.password == nil else { return nil }
-        guard url.query == nil else { return nil }
+        guard let url = candidate, let scheme = url.scheme?.lowercased(), !scheme.isEmpty, let host = url.host,
+              !host.isEmpty, url.user == nil, url.password == nil, url.query == nil else { return nil }
         if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
            let queryItems = components.queryItems, !queryItems.isEmpty
         {
@@ -269,8 +266,7 @@ enum CalCoRuntimeConfiguration {
 
         switch environment {
         case .release:
-            guard scheme == "https" else { return nil }
-            guard !isPlaceholder(url) else { return nil }
+            guard scheme == "https", !isPlaceholder(url) else { return nil }
             return url
         case .debug, .test:
             if scheme == "http" {

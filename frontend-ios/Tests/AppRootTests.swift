@@ -1,7 +1,7 @@
 @testable import CalCo
+@_spi(Internals) import ComposableArchitecture
 import Foundation
 import Testing
-@_spi(Internals) import ComposableArchitecture
 
 @MainActor
 @Suite(.isolatedDependencies)

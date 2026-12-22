@@ -95,8 +95,8 @@ struct DiaryPagerModel: Equatable, Sendable {
 
     /// Finger up. Returns the committed direction at most once per gesture.
     mutating func release(_ input: Input) -> Direction? {
-        guard !isCancelled, committedDirection == nil, axisLock == .horizontal else { return nil }
-        guard let direction = Self.commitDirection(input) else { return nil }
+        guard !isCancelled, committedDirection == nil, axisLock == .horizontal,
+              let direction = Self.commitDirection(input) else { return nil }
         if input.isToday, direction == .next {
             return nil
         }

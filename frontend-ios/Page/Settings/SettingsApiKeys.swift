@@ -285,8 +285,8 @@ public struct SettingsApiKeys {
                 return .none
 
             case .presentCreateForm:
-                guard !state.sessionExpired, !state.isBusy, state.createdKey == nil else { return .none }
-                guard state.isMetadataReady else { return .none }
+                guard !state.sessionExpired, !state.isBusy, state.createdKey == nil,
+                      state.isMetadataReady else { return .none }
                 guard !state.hasReachedActiveKeyLimit else {
                     state.listNotice = String(localized: "apiKeys.limit.message")
                     return .none
