@@ -26,7 +26,7 @@ dev:
 build: build-backend build-frontend
 
 # Run all tests.
-test: test-backend test-frontend
+test: test-backend test-frontend test-sqlite-tools
 
 # Format all source files in place.
 format: format-backend format-frontend format-frontend-ios
@@ -161,6 +161,10 @@ check-skeleton-layout *ARGS:
 [working-directory("frontend-web")]
 build-frontend:
     npm run build
+
+# Run the SQLite tooling tests, including the admin merge script.
+test-sqlite-tools:
+    python3 -m unittest discover -s tools/sqlite/tests -p 'test_*.py'
 
 # Run frontend tests.
 [working-directory("frontend-web")]

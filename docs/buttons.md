@@ -117,10 +117,10 @@ toggle group, not a standalone button.
 A grid cell with `aria-pressed` state and conditional background. The
 label is a complex day number + dot indicator element.
 
-### Admin profile initial button (`View/Chrome.elm`)
+### Profile initial button (`View/Chrome.elm`)
 
-A 44x44 circle showing a single character. Only signed-in admins see this
-control; normal-user account actions live on Settings. `iconButton` takes an
+A circle showing a single character, on the >= 600px bar only; Phone account
+actions live on Settings. `iconButton` takes an
 `Icon` record, not text. Could potentially be a `textButton` with
 `ContentWidth` but the circular shape and specific sizing make it cleaner as a
 custom element.

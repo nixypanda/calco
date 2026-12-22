@@ -3,6 +3,7 @@ module Page.NotFoundTest exposing (tests)
 {-| The signed-in 404 pane: its state panel and the one action it carries.
 -}
 
+import Data.Auth as Auth
 import Data.Route exposing (Route(..))
 import Element
 import Expect
@@ -85,7 +86,7 @@ modelFor today =
 
 pageViewFor : Maybe LocalDate -> Query.Single Page.Msg
 pageViewFor today =
-    Page.view env NotFound (modelFor today)
+    Page.view env Auth.Loading NotFound (modelFor today)
         |> Element.layout []
         |> Query.fromHtml
 

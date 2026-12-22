@@ -1,3 +1,4 @@
+use super::user_profile_repo::user_profile_create_statement;
 use crate::db::{DbPool, DbTimestamp, QB};
 use async_trait::async_trait;
 use sea_query::{Expr, ExprTrait, Iden, InsertStatement, Query, SelectStatement, UpdateStatement};
@@ -177,6 +178,31 @@ impl IdentityRepo for SqliteIdentityRepo {
         }
     }
 
+    async fn create_with_profile(
+        &self,
+        identity: &Identity,
+        profile: &UserProfile,
+    ) -> Result<(), AuthError> {
+        let mut tx = crate::db::begin_write(&self.pool).await?;
+
+        let (sql, values) = identity_create_statement(identity).build_sqlx(QB);
+        if let Err(err) = sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+            .execute(&mut *tx)
+            .await
+        {
+            tx.rollback().await?;
+            return Err(self.map_identity_insert_error(identity, err).await);
+        }
+
+        let (sql, values) = user_profile_create_statement(profile).build_sqlx(QB);
+        sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+        Ok(())
+    }
+
     async fn update(&self, identity: &Identity) -> Result<(), AuthError> {
         let (sql, values) = identity_update_statement(identity).build_sqlx(QB);
         sqlx::query_with::<_, _>(sqlx::AssertSqlSafe(sql.as_str()), values)
@@ -278,6 +304,32 @@ mod tests {
         assert!(
             matches!(err, AuthError::UsernameTaken),
             "expected UsernameTaken, got {err:?}"
+        );
+    }
+
+    #[sqlx::test(migrations = "migrations/sqlite")]
+    async fn failed_profile_insert_leaves_no_identity(pool: DbPool) {
+        let repo = SqliteIdentityRepo::new(pool);
+        let admin = identity("admin", true);
+        let orphan = UserProfile::new(IdentityId::new(), "Orphan", admin.created_at);
+
+        repo.create_with_profile(&admin, &orphan)
+            .await
+            .expect_err("profile must reference an existing identity");
+        assert!(!repo.exists_admin().await.unwrap());
+
+        let profile = UserProfile::new(admin.id, "Admin", admin.created_at);
+        repo.create_with_profile(&admin, &profile).await.unwrap();
+
+        let second = identity("second-admin", true);
+        let profile = UserProfile::new(second.id, "Second", second.created_at);
+        let err = repo
+            .create_with_profile(&second, &profile)
+            .await
+            .expect_err("second admin must be rejected");
+        assert!(
+            matches!(err, AuthError::AdminAlreadyExists),
+            "expected AdminAlreadyExists, got {err:?}"
         );
     }
 

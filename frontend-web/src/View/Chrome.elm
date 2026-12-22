@@ -30,7 +30,6 @@ import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
 import Ui.Icon as Icon exposing (Icon)
-import Ui.Input as UiInput
 import Ui.Theme as Theme exposing (Theme)
 import Ui.ThemeChoice
 import Ui.Typography as Typography
@@ -70,7 +69,7 @@ showsAppChrome session chromeSuppressed route =
            )
 
 
-{-| Where the 56px bottom nav can appear at all: authenticated non-admin Phone
+{-| Where the 56px bottom nav can appear at all: authenticated Phone
 routes outside login and setup. This is the shared placement predicate; the
 page padding is retained while the nav is temporarily hidden by chrome
 suppression or a modal.
@@ -79,7 +78,6 @@ shouldReserveBottomNav : Env -> Session -> Route -> Bool
 shouldReserveBottomNav env session route =
     UiCommon.isSmall env.device
         && Auth.isAuthenticated session
-        && not (Auth.isAdmin session)
         && route
         /= AuthLogin
         && route
@@ -121,7 +119,7 @@ topBarView env session route hidden themeMenu onProfile onLang onNavigate profil
         authBar env session themeMenu onLang
 
     else if UiCommon.isSmall env.device then
-        phoneBar env session route themeMenu onProfile onNavigate profile
+        phoneBar env route
 
     else
         desktopBar env session route themeMenu onProfile onNavigate profile
@@ -209,34 +207,14 @@ desktopBar env session route themeMenu onProfile onNavigate profile =
         ]
 
 
-phoneBar :
-    Env
-    -> Session
-    -> Route
-    -> { open : Bool, onToggle : msg, onSelect : Theme.Preference -> msg, onClose : msg }
-    -> msg
-    -> (Route -> msg)
-    -> { profileLabel : String, profileMenu : Maybe (Element msg), onClose : msg }
-    -> Element msg
-phoneBar env session route themeMenu onProfile onNavigate profile =
+phoneBar : Env -> Route -> Element msg
+phoneBar env route =
     -- Same layering rule as the desktop bar: no z-index of its own.
     Element.row (barAttrs env)
-        ([ brandImage
-         , Element.el [ Element.width Element.fill, Element.clip ]
+        [ brandImage
+        , Element.el [ Element.width Element.fill, Element.clip ]
             (Typography.screenTitle env.theme (pageName env route))
-         ]
-            ++ (if Auth.isAdmin session then
-                    -- Admins have no bottom nav, so the Phone bar keeps their
-                    -- one destination plus the theme and account controls.
-                    [ navLinks env session route onNavigate
-                    , appThemeMenuCluster env themeMenu
-                    , profileCluster env onProfile profile
-                    ]
-
-                else
-                    []
-               )
-        )
+        ]
 
 
 navLinks : Env -> Session -> Route -> (Route -> msg) -> Element msg
@@ -250,14 +228,16 @@ navLinks env session route onNavigate =
 
 navDestinations : Session -> List Destination
 navDestinations session =
-    if Auth.isAdmin session then
-        [ { route = AdminDashboard, label = TidNavAdmin, navTarget = "admin" } ]
+    [ { route = DiaryDay Nothing Nothing, label = TidNavDiary, navTarget = "diary" }
+    , { route = FoodSearch Nothing Nothing, label = TidNavSearch, navTarget = "search" }
+    , { route = Library, label = TidNavLibrary, navTarget = "library" }
+    ]
+        ++ (if Auth.isAdmin session then
+                [ { route = AdminDashboard, label = TidNavAdmin, navTarget = "admin" } ]
 
-    else
-        [ { route = DiaryDay Nothing Nothing, label = TidNavDiary, navTarget = "diary" }
-        , { route = FoodSearch Nothing Nothing, label = TidNavSearch, navTarget = "search" }
-        , { route = Library, label = TidNavLibrary, navTarget = "library" }
-        ]
+            else
+                []
+           )
 
 
 navLink : Env -> Route -> (Route -> msg) -> Destination -> Element msg
@@ -562,7 +542,7 @@ profileTrigger env expanded onPress onClose label =
 
 
 {-| The top bar's theme menu is the only theme control on signed-out screens
-and a shortcut everywhere else; normal Phone users reach it through Settings.
+and a shortcut everywhere else; Phone users reach it through Settings.
 -}
 offersLanguageSwitch : Session -> Bool
 offersLanguageSwitch session =
@@ -580,7 +560,7 @@ boolString value =
 
 {-| A compact auth-screen control that names the language it switches to. The
 neutral fill and primary text keep the control legible in both themes without
-reintroducing the normal-user profile menu.
+reintroducing the profile menu.
 -}
 languageToggle : Env -> (Language -> msg) -> Element msg
 languageToggle env onSetLanguage =
@@ -673,7 +653,7 @@ tabButton env route onNavigate config =
     let
         active : Bool
         active =
-            primaryRoute route == primaryRoute config.target
+            bottomNavRoute route == config.target
     in
     bottomNavTab env.theme
         { icon = config.icon
@@ -682,6 +662,19 @@ tabButton env route onNavigate config =
         , navTarget = config.navTarget
         , onPress = onNavigate config.target
         }
+
+
+{-| The bottom nav has no Admin tab: Phone admins reach user management from
+Settings, so that tab stays current there.
+-}
+bottomNavRoute : Route -> Route
+bottomNavRoute route =
+    case primaryRoute route of
+        AdminDashboard ->
+            Settings
+
+        destination ->
+            destination
 
 
 bottomNavContainer : Theme -> List (Element msg) -> Element msg
@@ -785,14 +778,13 @@ profileMenu :
     Env
     -> Session
     -> { onSettings : msg, onLogout : msg, onClose : msg }
-    -> (Language -> msg)
     -> Element msg
-profileMenu env session actions onSetLanguage =
+profileMenu env session actions =
     menuCard env.theme
         { width = 240
         , onClose = actions.onClose
         , children =
-            Typography.mutedCaption env.theme
+            [ Typography.mutedCaption env.theme
                 (case session of
                     Auth.Authenticated identity ->
                         I18n.t env.language (TidCommonSignedInAs identity.username)
@@ -800,43 +792,14 @@ profileMenu env session actions onSetLanguage =
                     _ ->
                         I18n.t env.language TidCommonSignedIn
                 )
-                :: settingsRow env session actions.onSettings
-                ++ languageOptions env session onSetLanguage
-                ++ [ signOutRow env actions.onLogout ]
-        }
-
-
-{-| Admins have no Settings route (Access redirects them to the dashboard), so
-the row is only offered where it can actually navigate.
--}
-settingsRow : Env -> Session -> msg -> List (Element msg)
-settingsRow env session onSettings =
-    if Auth.isAdmin session then
-        []
-
-    else
-        [ profileMenuRow env
-            { icon = Icon.Gear
-            , label = I18n.t env.language TidNavSettings
-            , onPress = onSettings
-            }
-        ]
-
-
-{-| Language stays in the admin's menu: the admin cannot open the Settings page
-that holds the normal-user control.
--}
-languageOptions : Env -> Session -> (Language -> msg) -> List (Element msg)
-languageOptions env session onSetLanguage =
-    if Auth.isAdmin session then
-        [ Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space4 ]
-            [ languageOption env onSetLanguage EN_US
-            , languageOption env onSetLanguage HI_IN
+            , profileMenuRow env
+                { icon = Icon.Gear
+                , label = I18n.t env.language TidNavSettings
+                , onPress = actions.onSettings
+                }
+            , signOutRow env actions.onLogout
             ]
-        ]
-
-    else
-        []
+        }
 
 
 profileMenuRow : Env -> { icon : Icon, label : String, onPress : msg } -> Element msg
@@ -905,17 +868,6 @@ signOutRow env onLogout =
         , label =
             Element.el [ Element.width Element.fill, Element.alignLeft ]
                 (Element.text (I18n.t env.language TidNavLogout))
-        }
-
-
-languageOption : Env -> (Language -> msg) -> Language -> Element msg
-languageOption env onSetLanguage language =
-    UiInput.optionRowWithState env.theme
-        { label = I18n.languageName language
-        , selected = env.language == language
-        , onPress = onSetLanguage language
-        , disabled = False
-        , trailing = Nothing
         }
 
 

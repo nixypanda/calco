@@ -249,13 +249,19 @@ impl Identity {
         }
     }
 
-    pub fn disable(&self, now: DateTime<Utc>) -> Self {
-        Self {
+    /// Only an admin can re-enable an account, and there is a single admin, so
+    /// disabling it would lock everyone out of user management for good.
+    pub fn disable(&self, now: DateTime<Utc>) -> Result<Self, AuthError> {
+        if self.role == IdentityRole::Admin {
+            return Err(AuthError::CannotDisableAdmin);
+        }
+
+        Ok(Self {
             status: IdentityStatus::Disabled,
             session_security_stamp: SessionSecurityStamp::new(),
             updated_at: now,
             ..self.clone()
-        }
+        })
     }
 
     pub fn enable(&self, now: DateTime<Utc>) -> Self {
@@ -623,6 +629,8 @@ pub enum AuthError {
     SessionRevoked,
     #[error("admin_already_exists")]
     AdminAlreadyExists,
+    #[error("cannot_disable_admin")]
+    CannotDisableAdmin,
     #[error("username_taken")]
     UsernameTaken,
     #[error("unauthorized")]
@@ -672,6 +680,13 @@ pub trait IdentityRepo: Send + Sync {
     async fn find_by_id(&self, id: IdentityId) -> Result<Option<Identity>, AuthError>;
     async fn find_by_ids(&self, ids: &[IdentityId]) -> Result<Vec<Identity>, AuthError>;
     async fn create(&self, identity: &Identity) -> Result<(), AuthError>;
+    /// Stores both or neither. An identity without a profile can sign in but
+    /// not use the app, and never shows up in user management.
+    async fn create_with_profile(
+        &self,
+        identity: &Identity,
+        profile: &UserProfile,
+    ) -> Result<(), AuthError>;
     async fn update(&self, identity: &Identity) -> Result<(), AuthError>;
     async fn exists_admin(&self) -> Result<bool, AuthError>;
 }
@@ -730,7 +745,9 @@ mod tests {
             identity.session_security_stamp
         );
 
-        let disabled = password_changed.disable(now + Duration::seconds(2));
+        let disabled = password_changed
+            .disable(now + Duration::seconds(2))
+            .unwrap();
         assert_ne!(
             disabled.session_security_stamp,
             password_changed.session_security_stamp
@@ -761,7 +778,7 @@ mod tests {
         assert!(!session.is_revoked_for(&identity));
         assert!(session.revoke(now).is_revoked_for(&identity));
 
-        let identity = identity.disable(now + Duration::seconds(1));
+        let identity = identity.disable(now + Duration::seconds(1)).unwrap();
 
         assert!(session.is_revoked_for(&identity));
         assert!(matches!(
@@ -957,7 +974,7 @@ mod tests {
                     ..api_key
                 },
             ),
-            ApiKeyUsabilityCase::SecurityStampMismatch => (identity.disable(now), api_key),
+            ApiKeyUsabilityCase::SecurityStampMismatch => (identity.disable(now).unwrap(), api_key),
         };
 
         match (case, api_key.ensure_usable_for(&identity, now)) {

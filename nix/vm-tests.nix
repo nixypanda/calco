@@ -250,9 +250,16 @@ in
 
         SQLITE_DB = "/var/lib/calco/calco.db"
         BACKUP_DIR = "/var/backup/calco"
-        BASELINE_SQL = "${migrations}/0001_baseline.sql"
-        with open(BASELINE_SQL, "rb") as baseline_handle:
-            EXPECTED_MIGRATION_CHECKSUM = hashlib.sha384(baseline_handle.read()).hexdigest().upper()
+        def migration_row(version, description):
+            path = f"${migrations}/{version:04}_{description.replace(' ', '_')}.sql"
+            with open(path, "rb") as handle:
+                checksum = hashlib.sha384(handle.read()).hexdigest().upper()
+            return f"{version}|{description}|1|48|{checksum}"
+
+        EXPECTED_MIGRATIONS = [
+            migration_row(1, "baseline"),
+            migration_row(2, "admin profiles"),
+        ]
         SQLITE3 = "${sqlite3}"
         ZSTD = "${zstd}"
         CURL = "${curl}"
@@ -327,9 +334,7 @@ in
                 SQLITE_DB,
                 "SELECT version, description, success, length(checksum), hex(checksum) FROM _sqlx_migrations ORDER BY version",
             )
-            assert mig_rows.splitlines() == [
-                f"1|baseline|1|48|{EXPECTED_MIGRATION_CHECKSUM}"
-            ], mig_rows
+            assert mig_rows.splitlines() == EXPECTED_MIGRATIONS, mig_rows
             strict_tables = int(
                 sqlite_query(
                     SQLITE_DB,
@@ -350,7 +355,7 @@ in
             assert sqlite_query(
                 SQLITE_DB,
                 "SELECT version, description, success, length(checksum), hex(checksum) FROM _sqlx_migrations ORDER BY version",
-            ).splitlines() == [f"1|baseline|1|48|{EXPECTED_MIGRATION_CHECKSUM}"]
+            ).splitlines() == EXPECTED_MIGRATIONS
             assert sqlite_query(
                 SQLITE_DB,
                 "SELECT (SELECT count(*) FROM units), (SELECT count(*) FROM nutrients), (SELECT count(*) FROM products)",
@@ -410,8 +415,8 @@ in
             assert sqlite_query("/root/calco-restore/calco.db", "PRAGMA integrity_check") == "ok"
             assert sqlite_query("/root/calco-restore/calco.db", "PRAGMA foreign_key_check") == ""
             assert sqlite_query(
-                "/root/calco-restore/calco.db", "SELECT version, success FROM _sqlx_migrations"
-            ) == "1|1"
+                "/root/calco-restore/calco.db", "SELECT version, success FROM _sqlx_migrations ORDER BY version"
+            ).splitlines() == ["1|1", "2|1"]
             assert int(
                 sqlite_query(
                     "/root/calco-restore/calco.db",

@@ -8,12 +8,19 @@ module Data.User exposing
     , userDecoder
     )
 
+import Data.Auth as Auth
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 
 
 type alias User =
-    { id : String, username : String, displayName : String, status : String, createdAt : String }
+    { id : String
+    , username : String
+    , displayName : String
+    , role : Auth.Role
+    , status : String
+    , createdAt : String
+    }
 
 
 type alias CreateUserRequest =
@@ -26,10 +33,11 @@ type alias ResetPasswordRequest =
 
 userDecoder : Decoder User
 userDecoder =
-    Decode.map5 User
+    Decode.map6 User
         (Decode.field "id" Decode.string)
         (Decode.field "username" Decode.string)
         (Decode.field "display_name" Decode.string)
+        (Decode.field "role" Auth.roleDecoder)
         (Decode.field "status" Decode.string)
         (Decode.field "created_at" Decode.string)
 

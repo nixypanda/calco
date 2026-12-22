@@ -85,10 +85,10 @@ impl AdminUserService {
         let now = Utc::now();
         let identity = Identity::new_user(username, password_hash, now);
 
-        self.identity_repo.create(&identity).await?;
-
         let profile = UserProfile::new(identity.id, display_name, now);
-        self.profile_repo.create(&profile).await?;
+        self.identity_repo
+            .create_with_profile(&identity, &profile)
+            .await?;
 
         Ok(CreatedUser { identity, profile })
     }
@@ -125,7 +125,7 @@ impl AdminUserService {
             .find_by_id(profile.identity_id)
             .await?
             .ok_or(AuthError::IdentityNotFound)?;
-        let identity = identity.disable(Utc::now());
+        let identity = identity.disable(Utc::now())?;
 
         self.identity_repo.update(&identity).await
     }

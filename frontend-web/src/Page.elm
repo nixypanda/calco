@@ -49,7 +49,7 @@ import Api.Meals
 import Api.NutritionDetails
 import Component.FoodAssistant as FoodAssistantUi
 import Component.Meal.Form as MealForm
-import Data.Auth as Auth
+import Data.Auth as Auth exposing (Session)
 import Data.BarcodeScan exposing (ScannerEvent)
 import Data.DiaryPrefs
 import Data.FoodLog
@@ -3763,13 +3763,13 @@ applyMealDetailOutMsg _ outMsg =
 -- VIEW
 
 
-view : Env -> Route -> Model -> Element Msg
-view env route model =
+view : Env -> Session -> Route -> Model -> Element Msg
+view env session route model =
     if model.waitingForToday then
         bootstrapView env route
 
     else
-        Workspace.view env.device (paneViews env model)
+        Workspace.view env.device (paneViews env session model)
 
 
 {-| The route-known loading body: the same plan that builds the loaded panes,
@@ -3850,26 +3850,27 @@ selectedDiaryDate panes =
         |> List.head
 
 
-paneViews : Env -> Model -> List ( String, Workspace.PaneRole, Element Msg )
-paneViews env model =
+paneViews : Env -> Session -> Model -> List ( String, Workspace.PaneRole, Element Msg )
+paneViews env session model =
     let
         paneCount : Int
         paneCount =
             List.length model.panes
     in
     List.indexedMap
-        (paneView env (selectedDiaryDate model.panes) paneCount)
+        (paneView env session (selectedDiaryDate model.panes) paneCount)
         model.panes
 
 
 paneView :
     Env
+    -> Session
     -> Maybe LocalDate
     -> Int
     -> Int
     -> Pane
     -> ( String, Workspace.PaneRole, Element Msg )
-paneView env selectedDate paneCount index pane =
+paneView env session selectedDate paneCount index pane =
     ( paneKey pane
     , paneRole paneCount index pane
     , case pane of
@@ -3908,7 +3909,8 @@ paneView env selectedDate paneCount index pane =
             Element.map GotLibraryMsg (Library.view env sub)
 
         SettingsLandingPane sub ->
-            Element.map GotSettingsLandingMsg (SettingsLanding.view env sub)
+            Element.map GotSettingsLandingMsg
+                (SettingsLanding.view env { isAdmin = Auth.isAdmin session } sub)
 
         ApiKeysPane generation sub ->
             Element.map (GotApiKeysMsg generation) (SettingsApiKeys.view env sub)

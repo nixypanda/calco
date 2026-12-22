@@ -17,7 +17,7 @@ fn today_in_timezone(timezone: &str) -> String {
 #[sqlx::test(migrations = "migrations/sqlite")]
 async fn goal_defaults_and_save_flow(pool: DbPool) {
     let router = app(pool).await;
-    let (admin, user) = bootstrap_and_user(&router).await;
+    let (_admin, user) = bootstrap_and_user(&router).await;
     let timezone = "Asia/Kolkata";
     let today = today_in_timezone(timezone);
 
@@ -25,10 +25,6 @@ async fn goal_defaults_and_save_flow(pool: DbPool) {
         common::empty_request(axum::http::Method::GET, "/api/goal?date=2026-05-01", None);
     let (status, _headers, _body) = common::send(&router, unauthenticated).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-
-    let (status, body) = get_status(&router, "/api/goal?date=2026-05-01", &admin).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(body["error"]["code"], "forbidden");
 
     let defaults: Value = get_json(&router, "/api/goal?date=2026-05-01", &user).await;
     assert_eq!(defaults["source"], "default");

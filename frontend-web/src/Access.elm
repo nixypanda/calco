@@ -30,20 +30,6 @@ resolveKnownSession session adminExists route =
             _ ->
                 Navigate BootstrapSetup
 
-    else if Auth.isAdmin session then
-        case route of
-            AdminDashboard ->
-                Render AdminDashboard
-
-            AdminCreateUser ->
-                Render AdminCreateUser
-
-            AdminEditUser _ ->
-                Render route
-
-            _ ->
-                Navigate AdminDashboard
-
     else if not (Auth.isAuthenticated session) then
         case route of
             AuthLogin ->
@@ -64,13 +50,13 @@ resolveKnownSession session adminExists route =
                 Navigate Root
 
             AdminDashboard ->
-                Navigate (DiaryDay Nothing Nothing)
+                adminOnly session route
 
             AdminCreateUser ->
-                Navigate (DiaryDay Nothing Nothing)
+                adminOnly session route
 
             AdminEditUser _ ->
-                Navigate (DiaryDay Nothing Nothing)
+                adminOnly session route
 
             NotFound ->
                 Render route
@@ -143,3 +129,12 @@ resolveKnownSession session adminExists route =
 
             MealEdit _ ->
                 Render route
+
+
+adminOnly : Session -> Route -> RouteDecision
+adminOnly session route =
+    if Auth.isAdmin session then
+        Render route
+
+    else
+        Navigate (DiaryDay Nothing Nothing)

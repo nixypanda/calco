@@ -871,26 +871,6 @@
         }
       }
     },
-    "auth.admin.unsupported.message" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Administrator accounts are not supported in this app. Sign in with a personal account."
-          }
-        }
-      }
-    },
-    "auth.admin.unsupported.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Admin sign-in not supported"
-          }
-        }
-      }
-    },
     "auth.common.ok" : {
       "localizations" : {
         "en" : {
@@ -1167,6 +1147,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sign out"
+          }
+        }
+      }
+    },
+    "auth.unsupported.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This kind of account is not supported in this app. Sign in with a different account."
+          }
+        }
+      }
+    },
+    "auth.unsupported.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account not supported"
           }
         }
       }

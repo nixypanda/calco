@@ -960,7 +960,7 @@ applyPageOutMsg outMsg model =
                 , loggingOut = False
                 , sessionExpired = False
               }
-            , Nav.replaceUrl nextModel.key (Data.Route.routeToPath AdminDashboard)
+            , Nav.replaceUrl nextModel.key (Data.Route.routeToPath Root)
             )
 
 
@@ -1113,7 +1113,7 @@ pageView env model =
                 Page.bootShell env
 
             else
-                Element.map GotPageMsg (Page.view env model.route model.page)
+                Element.map GotPageMsg (Page.view env (currentSession model) model.route model.page)
 
 
 {-| The boot network-failure body: a full-page Ringo state instead of the login

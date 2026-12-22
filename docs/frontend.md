@@ -441,8 +441,9 @@ prefix:
 Goals and diary preferences stay under Diary even though their paths start with
 `/settings`. The saved-food and saved-meal screens stay under Library, while the
 `/foods/:id` catalog detail and `/logs/new/...` entry routes stay under Search.
-Admin sessions see only the Admin destination because normal-user routes
-redirect them to the admin dashboard.
+Admins get the same destinations plus Admin (`/admin` and its user routes). On
+Phone, which has no Admin tab, they open it from the Settings page, and the
+Settings tab stays current there.
 
 Rules:
 
@@ -451,7 +452,6 @@ Rules:
 - `Data.Route` owns parsing and serialization of that state.
 - `Access.resolveRoute` owns access policy for bootstrap-only, anonymous,
   admin-only, and normal authenticated routes.
-- Admin identities do not own diary data, foods, logs, or meals.
 - Do not reconstruct route strings ad hoc in page modules.
 
 Allowed examples:
@@ -592,8 +592,8 @@ API_TARGET=http://localhost:3001 npm run dev -- --host 127.0.0.1 --port 1235
 - `Page.Users.CreateUser`
 - `Page.Users.EditUser`
 
-The first-run flow creates a bootstrap admin. Admins create and manage normal
-user accounts.
+The first-run flow creates a bootstrap admin and opens Diary. The admin creates
+and manages the other accounts.
 
 ### Diary
 
@@ -641,22 +641,20 @@ landing page. The navigation shows Library for those food and meal routes.
 
 ### Settings
 
-`Page.Settings.Landing` renders `/settings`, the normal-user account and
+`Page.Settings.Landing` renders `/settings`, the account and
 preferences page:
 
-- **Access** links to API keys.
+- **Access** links to API keys, and to user management for the admin.
 - **Preferences** owns the persisted System/Light/Dark theme choice (a
   three-button group with `aria-pressed`) and an English/Hindi language
   dropdown (a select-only combobox that flips above its trigger when the Phone
   bottom nav would cover it).
 - **Account** provides the logout action.
 
-The normal-user Phone bar shows only the brand and the page name. At 600px and
-wider the same user gets the theme menu and the profile menu (Settings and Sign
+The Phone bar shows only the brand and the page name. At 600px and wider users
+get the theme menu and the profile menu (Settings and Sign
 out), so the Settings page stays reachable without a fourth desktop link.
-Signed-out login/setup screens keep theme and language controls, and admins
-keep a compact theme menu plus an account menu (language and logout, no API
-keys) because they cannot open the normal-user Settings page.
+Signed-out login/setup screens keep theme and language controls.
 
 ### API Keys
 
@@ -667,8 +665,7 @@ badge), with confirmed revoke. `Page.Settings.ApiKeyCreate`
 shows a blocking progress dialog while creating, then a non-dismissible
 one-time secret reveal with Copy and Done. The chrome behind both dialogs is
 inert; leaving the page discards the raw token. If clipboard access fails, the
-token stays selectable. Normal users only: anonymous visitors go to login and
-admins to the admin dashboard.
+token stays selectable. Anonymous visitors go to login.
 
 `Data.ApiKey` owns key metadata types, creation payloads, and decoding.
 `Api.ApiKeys` owns list, create, and revoke requests through `Api.Client`.

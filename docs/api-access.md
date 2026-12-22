@@ -53,8 +53,7 @@ keys in v1.
 
 ## Create And Store A Key
 
-Create keys from a signed-in normal-user browser session. Admin identities
-cannot open Settings or API key management:
+Create keys from a signed-in browser session:
 
 1. Open **Settings** from the bottom navigation or drawer, choose **API keys**,
    or navigate directly to `/settings/api-keys`, then choose **Create API key**.

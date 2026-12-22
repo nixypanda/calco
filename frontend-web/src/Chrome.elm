@@ -161,9 +161,6 @@ focusTargetAfter msg previous next =
         ( ThemePreferenceClicked _, ThemeMenu ) ->
             Just Ui.ThemeChoice.compactTriggerId
 
-        ( LanguageClicked _, ProfileMenu ) ->
-            Just View.Chrome.profileTriggerId
-
         ( NavigateClicked _, ProfileMenu ) ->
             Just View.Chrome.profileTriggerId
 
@@ -236,7 +233,6 @@ viewFrame env model session route chromeSuppressed pageBusy updateBanner page to
                         , onLogout = toMsg LogoutClicked
                         , onClose = toMsg ProfileMenuClosed
                         }
-                        (toMsg << LanguageClicked)
                     )
 
             else

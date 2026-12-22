@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct AdminUnsupported: View {
+struct UnsupportedAccount: View {
     var onDismiss: (() -> Void)?
 
     var body: some View {
@@ -10,16 +10,16 @@ struct AdminUnsupported: View {
                 .foregroundStyle(.secondary)
 
             Text(
-                String(localized: "auth.admin.unsupported.title",
-                       comment: "Title shown when an admin tries to sign in to the personal app"),
+                String(localized: "auth.unsupported.title",
+                       comment: "Title shown when an account with an unknown role tries to sign in"),
             )
             .font(.title2)
             .fontWeight(.semibold)
             .multilineTextAlignment(.center)
 
             Text(
-                String(localized: "auth.admin.unsupported.message",
-                       comment: "Explains that admin accounts are not supported in this app"),
+                String(localized: "auth.unsupported.message",
+                       comment: "Explains that this kind of account is not supported in this app"),
             )
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
@@ -31,7 +31,7 @@ struct AdminUnsupported: View {
                 onDismiss?()
             }
             .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("auth.admin.unsupported.ok")
+            .accessibilityIdentifier("auth.unsupported.ok")
         }
         .padding()
         .centeredContentWidth(480)

@@ -23,7 +23,7 @@ import Ui.Button as Button
 import Ui.Common as UiCommon
 import Ui.DesignTokens as DesignTokens
 import Ui.Env exposing (Env)
-import Ui.Icon as Icon
+import Ui.Icon as Icon exposing (Icon)
 import Ui.Input as UiInput
 import Ui.Page as UiPage
 import Ui.Surface as Surface
@@ -65,6 +65,7 @@ dismissTransient model =
 
 type Msg
     = ApiKeysClicked
+    | AdminClicked
     | ThemePreferenceClicked Theme.Preference
     | LanguageDropdownToggled Language
     | LanguageDropdownClosed
@@ -89,6 +90,9 @@ update msg model =
     case msg of
         ApiKeysClicked ->
             ( model, Cmd.none, Navigate SettingsApiKeys )
+
+        AdminClicked ->
+            ( model, Cmd.none, Navigate AdminDashboard )
 
         ThemePreferenceClicked preference ->
             ( model, Cmd.none, SetThemePreference preference )
@@ -254,22 +258,22 @@ subscriptions model =
 -- VIEW
 
 
-view : Env -> Model -> Element Msg
-view env model =
+view : Env -> { isAdmin : Bool } -> Model -> Element Msg
+view env viewer model =
     UiPage.pageContainer
         [ UiPage.titledHeader env
             { back = Nothing
             , title = I18n.t env.language TidTitleSettings
             , actions = []
             }
-        , accessSection env
+        , accessSection env viewer
         , preferencesSection env model
         , accountSection env
         ]
 
 
-accessSection : Env -> Element Msg
-accessSection env =
+accessSection : Env -> { isAdmin : Bool } -> Element Msg
+accessSection env viewer =
     Surface.section env.theme
         { header =
             Just
@@ -277,32 +281,54 @@ accessSection env =
                     (I18n.t env.language TidSettingsAccessTitle)
                 )
         , body =
-            [ Surface.listRow
-                { onSelect = ApiKeysClicked
-                , leading =
-                    [ Icon.view
-                        { icon = Icon.Key
-                        , size = 20
-                        , color = env.theme.muted
-                        }
-                    ]
-                , title =
-                    Typography.wrappedListItemTitle env.theme
-                        (I18n.t env.language TidTitleApiKeys)
-                , subtitle =
-                    [ Typography.mutedBodyParagraph env.theme
-                        (I18n.t env.language TidSettingsApiKeysSummary)
-                    ]
-                , trailing =
-                    [ Icon.view
-                        { icon = Icon.ChevronRight
-                        , size = 20
-                        , color = env.theme.muted
-                        }
-                    ]
+            navigationRow env
+                { icon = Icon.Key
+                , title = TidTitleApiKeys
+                , summary = Just TidSettingsApiKeysSummary
+                , onSelect = ApiKeysClicked
                 }
-            ]
+                :: (if viewer.isAdmin then
+                        [ Surface.hairline env.theme
+                        , navigationRow env
+                            { icon = Icon.Gear
+                            , title = TidNavAdmin
+                            , summary = Nothing
+                            , onSelect = AdminClicked
+                            }
+                        ]
+
+                    else
+                        []
+                   )
         , footer = Nothing
+        }
+
+
+navigationRow :
+    Env
+    ->
+        { icon : Icon
+        , title : TranslationId
+        , summary : Maybe TranslationId
+        , onSelect : Msg
+        }
+    -> Element Msg
+navigationRow env config =
+    Surface.listRow
+        { onSelect = config.onSelect
+        , leading =
+            [ Icon.view { icon = config.icon, size = 20, color = env.theme.muted } ]
+        , title =
+            Typography.wrappedListItemTitle env.theme (I18n.t env.language config.title)
+        , subtitle =
+            case config.summary of
+                Just summary ->
+                    [ Typography.mutedBodyParagraph env.theme (I18n.t env.language summary) ]
+
+                Nothing ->
+                    []
+        , trailing =
+            [ Icon.view { icon = Icon.ChevronRight, size = 20, color = env.theme.muted } ]
         }
 
 

@@ -321,10 +321,10 @@ public final class SessionCoordinator: ObservableObject {
         case let .success(.authenticated(session)):
             let user = Self.authUser(from: session)
             switch user.role {
-            case .user:
+            case .user, .admin:
                 phase = .signedIn(user)
 
-            case .admin, .other:
+            case .other:
                 cookieClearer.clearCookies(for: cookieBaseURL)
                 phase = .unsupportedAccount(user)
             }
@@ -394,11 +394,11 @@ public final class SessionCoordinator: ObservableObject {
         case let .success(session):
             let user = Self.authUser(from: session)
             switch user.role {
-            case .user:
+            case .user, .admin:
                 phase = .signedIn(user)
                 return .signedIn(user)
 
-            case .admin, .other:
+            case .other:
                 cookieClearer.clearCookies(for: cookieBaseURL)
                 phase = .unsupportedAccount(user)
                 return .rejectedUnsupportedRole(user)

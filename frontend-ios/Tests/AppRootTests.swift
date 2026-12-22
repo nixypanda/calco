@@ -283,11 +283,11 @@ final class AppRootTests {
         role: .user,
         displayName: "Other",
     )
-    private let admin = AuthUser(
-        id: "admin-1",
-        username: "admin",
-        role: .admin,
-        displayName: "Admin",
+    private let unsupportedUser = AuthUser(
+        id: "other-1",
+        username: "other",
+        role: .other,
+        displayName: "Other",
     )
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 19)
     private var todayDate: Date {
@@ -370,13 +370,13 @@ final class AppRootTests {
     }
 
     @Test func dismissUnsupportedAccountUsesClientAndUpdatesFromSnapshot() async {
-        let admin = admin
+        let unsupportedUser = unsupportedUser
         let (stream, continuation) = AsyncStream.makeStream(of: SessionSnapshot.self)
-        continuation.yield(SessionSnapshot(phase: .unsupportedAccount(admin), generation: 1))
+        continuation.yield(SessionSnapshot(phase: .unsupportedAccount(unsupportedUser), generation: 1))
 
         let store = streamStore(
             initial: AppRoot.State(
-                phase: .signedOut(nil, UsersLogin.State(username: "admin", password: "secret")),
+                phase: .signedOut(nil, UsersLogin.State(username: "other", password: "secret")),
                 sessionGeneration: 0,
             ),
             dismiss: {
@@ -387,7 +387,7 @@ final class AppRootTests {
 
         let task = await store.send(.task)
         await store.receive(\.sessionSnapshot) {
-            $0.phase = .unsupportedAccount(admin)
+            $0.phase = .unsupportedAccount(unsupportedUser)
             $0.sessionGeneration = 1
         }
 

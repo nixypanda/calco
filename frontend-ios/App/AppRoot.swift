@@ -162,7 +162,7 @@ struct AppRoot {
                     }
 
                 case let .signedIn(user):
-                    if user.role == .user {
+                    if user.role != .other {
                         if case let .signedIn(signedIn) = state.phase,
                            signedIn.user == user,
                            signedIn.window.sessionGeneration == snapshot.generation
@@ -328,7 +328,7 @@ extension AppRoot {
                     }
 
                 case .unsupportedAccount:
-                    AdminUnsupported {
+                    UnsupportedAccount {
                         store.send(.dismissUnsupportedAccount)
                     }
 
