@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 import dev_simulator as native
 from ui_test import parse_token
@@ -28,6 +30,29 @@ def selector(value: str) -> str:
     return f"{TARGET}/{value}"
 
 
+def known_suites() -> set[str]:
+    sources = Path(native.REPO_ROOT, "frontend-ios", "Tests").rglob("*.swift")
+    return {
+        name
+        for source in sources
+        for name in re.findall(
+            r"\b(?:struct|class|actor|enum) (\w+Tests)\b",
+            source.read_text(encoding="utf-8"),
+        )
+    }
+
+
+def require_known_suites(only_testing: list[str]) -> None:
+    """xcodebuild reports success when a selection matches no tests."""
+    suites = [item.split("/")[1] for item in only_testing if "/" in item]
+    known = known_suites()
+    unknown = [suite for suite in suites if suite not in known]
+    if unknown:
+        raise native.UsageError(
+            f"Unknown suite: {', '.join(unknown)}\nSuites: {', '.join(sorted(known))}"
+        )
+
+
 def test_command(udid: str, only_testing: list[str], audited: bool) -> list[str]:
     command = [
         "/usr/bin/xcodebuild",
@@ -44,15 +69,17 @@ def test_command(udid: str, only_testing: list[str], audited: bool) -> list[str]
 
 
 def run_tests(command: list[str], env: dict[str, str], formatter: str | None) -> int:
-    """Return xcodebuild's status; the formatter's own status only matters if it fails."""
+    """Return xcodebuild's status; the formatter's own status only matters if it fails.
+
+    Only the formatter may hold the pipe's read end, or xcodebuild would block
+    forever on a full pipe if the formatter died.
+    """
     if formatter is None:
         return subprocess.run(command, env=env).returncode
     with subprocess.Popen(
         command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
     ) as build:
         with subprocess.Popen([formatter], stdin=build.stdout) as pretty:
-            # Only the formatter may hold the read end, or xcodebuild would
-            # block forever on a full pipe if the formatter died.
             build.stdout.close()
             formatted = pretty.wait()
         return build.wait() or formatted
@@ -75,6 +102,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
+        require_known_suites(args.only_testing)
         dev_dir = native.developer_dir()
         target, label = parse_token(args.device)
         device, note = native.resolve_device(

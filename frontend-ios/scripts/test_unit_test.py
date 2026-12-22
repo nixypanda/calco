@@ -28,6 +28,13 @@ class UnitTestRunnerTests(unittest.TestCase):
         with self.assertRaises(argparse.ArgumentTypeError):
             runner.selector("CalCoUITests/CalCoSmokeUITests")
 
+    def test_unknown_suites_are_rejected(self):
+        suite = sorted(runner.known_suites())[0]
+        runner.require_known_suites([])
+        runner.require_known_suites(["CalCoTests", f"CalCoTests/{suite}/test()"])
+        with self.assertRaises(native.UsageError):
+            runner.require_known_suites([f"CalCoTests/{suite}", "CalCoTests/NoSuchTests"])
+
     def test_formatter_does_not_hide_a_failed_build(self):
         failing = [sys.executable, "-c", "raise SystemExit(65)"]
         self.assertEqual(runner.run_tests(failing, dict(os.environ), "/bin/cat"), 65)
