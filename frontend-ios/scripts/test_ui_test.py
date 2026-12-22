@@ -14,6 +14,7 @@ from unittest import mock
 
 import dev_simulator as dv
 import ui_test as ui
+from shard_planning import CAPTURE_TEST, DEFAULT_TEST
 
 
 def simctl_file(folder: str, extra_devices: list[dict] | None = None) -> str:
@@ -252,7 +253,7 @@ class ShardPlanningTests(unittest.TestCase):
                 handle.write("func testCurrentJourney() {}\\n")
             payload = {
                 "schemaVersion": 1,
-                "suite": ui.DEFAULT_TEST,
+                "suite": DEFAULT_TEST,
                 "deviceFamilies": {
                     family: {"tests": {"testOldJourney": 10}}
                     for family in ("ios", "ipados")
@@ -271,20 +272,63 @@ class ShardPlanningTests(unittest.TestCase):
         methods = ui.suite_test_methods()
         selected = ui.select_test_methods(
             [
-                f"{ui.DEFAULT_TEST}/testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt"
+                f"{DEFAULT_TEST}/testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt"
             ],
             methods,
         )
 
         self.assertEqual(
             selected,
-            ["testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt"],
+            [
+                f"{DEFAULT_TEST}/testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt"
+            ],
         )
         with self.assertRaises(dv.UsageError):
             ui.select_test_methods(
                 ["CalCoUITests/OtherSuite/testSomething"],
                 methods,
             )
+
+    def test_capture_tests_run_only_when_named(self):
+        critical = {"testJourney"}
+        captures = {"testTour"}
+
+        self.assertEqual(
+            ui.select_test_methods([], critical, captures),
+            [f"{DEFAULT_TEST}/testJourney"],
+        )
+        self.assertEqual(
+            ui.select_test_methods(
+                [f"{CAPTURE_TEST}/testTour"], critical, captures
+            ),
+            [f"{CAPTURE_TEST}/testTour"],
+        )
+        for selector in (CAPTURE_TEST, f"{CAPTURE_TEST}/testMissing"):
+            with (
+                self.subTest(selector=selector),
+                self.assertRaisesRegex(dv.UsageError, "select one of: .*testTour"),
+            ):
+                ui.select_test_methods([selector], critical, captures)
+
+    def test_capture_environment_is_set_only_for_capture_shards(self):
+        def environment(test):
+            return ui.runner_environment(
+                ui.DeviceRun(
+                    "ios:mini", "ios", "mini", {"udid": "PHONE"}, 3932, 1, (test,)
+                )
+            )
+
+        self.assertEqual(
+            environment(f"{CAPTURE_TEST}/testTour"),
+            {
+                "TEST_RUNNER_CALCO_FIXTURE_PORT": "3932",
+                "TEST_RUNNER_CALCO_VISUAL_QA": "1",
+            },
+        )
+        self.assertEqual(
+            environment(f"{DEFAULT_TEST}/testJourney"),
+            {"TEST_RUNNER_CALCO_FIXTURE_PORT": "3932"},
+        )
 
     def test_shard_stems_and_xcode_paths_are_unique(self):
         runs = [
@@ -305,7 +349,7 @@ class ShardPlanningTests(unittest.TestCase):
                 "/cache/test.xctestrun",
                 run,
                 "/results",
-                [f"{ui.DEFAULT_TEST}/{run.tests[0]}"],
+                [f"{DEFAULT_TEST}/{run.tests[0]}"],
             )
             for run in runs
         ]
@@ -502,7 +546,7 @@ class MainTests(unittest.TestCase):
 
     def test_more_shards_than_selected_tests_has_actionable_error(self):
         err = io.StringIO()
-        selector = f"{ui.DEFAULT_TEST}/testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt"
+        selector = f"{DEFAULT_TEST}/testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt"
         with (
             mock.patch.object(ui, "simctl_devices") as inventory,
             contextlib.redirect_stderr(err),
@@ -720,7 +764,7 @@ class MainTests(unittest.TestCase):
     def test_delete_clones_before_lock_reports_that_cleanup_was_skipped(self):
         err = io.StringIO()
         selector = (
-            f"{ui.DEFAULT_TEST}/"
+            f"{DEFAULT_TEST}/"
             "testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt"
         )
         with (

@@ -39,8 +39,9 @@ from dev_simulator import (
     simctl_devices,
 )
 from shard_planning import (
-    DEFAULT_TEST,
+    CAPTURE_SOURCE,
     assign_tests,
+    is_capture_selector,
     load_test_timings,
     select_test_methods,
     shard_count_error,
@@ -202,6 +203,13 @@ def test_command(
         "NO",
         *[f"-only-testing:{item}" for item in only_testing],
     ]
+
+
+def runner_environment(run: DeviceRun) -> dict[str, str]:
+    environment = {"TEST_RUNNER_CALCO_FIXTURE_PORT": str(run.port)}
+    if any(is_capture_selector(test) for test in run.tests):
+        environment["TEST_RUNNER_CALCO_VISUAL_QA"] = "1"
+    return environment
 
 
 def simulator_entries(data: dict) -> list[dict]:
@@ -617,7 +625,9 @@ def main(argv: list[str] | None = None) -> int:
             raise UsageError("Each device token may be specified only once.")
         timing_data = load_test_timings()
         selected_tests = select_test_methods(
-            args.only_testing, suite_test_methods()
+            args.only_testing,
+            suite_test_methods(),
+            suite_test_methods(CAPTURE_SOURCE),
         )
         if args.shards_per_device > len(selected_tests):
             raise UsageError(
@@ -713,25 +723,23 @@ def main(argv: list[str] | None = None) -> int:
                     ]
                     print(f"+ {render(bootstatus)}")
                     subprocess.run(bootstatus, env=env, check=True)
-            selectors = [
-                f"{DEFAULT_TEST}/{method}" for method in run.tests
-            ]
             fixture_command = [
                 sys.executable,
                 FIXTURE,
                 "--port",
                 str(run.port),
             ]
-            test = test_command("<xctestrun>", run, result_dir, selectors)
+            test = test_command("<xctestrun>", run, result_dir, list(run.tests))
             print(
                 f"{run.token} shard={run.shard} device='{run.device['name']}' "
                 f"UDID={run.device['udid']} port={run.port} "
-                f"tests={len(run.tests)}: {', '.join(run.tests)}"
+                f"tests={len(run.tests)}: "
+                + ", ".join(test.rsplit("/", 1)[-1] for test in run.tests)
             )
-            print(
-                f"  env TEST_RUNNER_CALCO_FIXTURE_PORT={run.port} "
-                f"{render(test)}"
+            runner_env = " ".join(
+                f"{key}={value}" for key, value in runner_environment(run).items()
             )
+            print(f"  env {runner_env} {render(test)}")
             print(f"  fixture: {render(fixture_command)}")
         if dry_run:
             return 0 if cleanup_clones() else 1
@@ -797,17 +805,14 @@ def main(argv: list[str] | None = None) -> int:
                     stderr=subprocess.STDOUT,
                 )
                 wait_for_fixture(run.port, process, group)
-                selectors = [
-                    f"{DEFAULT_TEST}/{method}" for method in run.tests
-                ]
                 command = test_command(
                     xctestrun,
                     run,
                     result_dir,
-                    selectors,
+                    list(run.tests),
                 )
                 test_env = apple_env(dev_dir)
-                test_env["TEST_RUNNER_CALCO_FIXTURE_PORT"] = str(run.port)
+                test_env.update(runner_environment(run))
                 log_path = os.path.join(result_dir, f"{run.stem}.log")
                 with open(log_path, "w", encoding="utf-8") as log:
                     child = group.spawn(

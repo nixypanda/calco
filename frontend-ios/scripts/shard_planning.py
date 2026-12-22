@@ -13,6 +13,12 @@ DEFAULT_TEST = "CalCoUITests/CalCoCriticalJourneysUITests"
 TEST_SOURCE = os.path.join(
     REPO_ROOT, "frontend-ios", "UITests", "CalCoCriticalJourneysUITests.swift"
 )
+# Evidence captures: opt-in only, so they never join a default run and have no
+# timing entries.
+CAPTURE_TEST = "CalCoUITests/CalCoVisualCaptureUITests"
+CAPTURE_SOURCE = os.path.join(
+    REPO_ROOT, "frontend-ios", "UITests", "CalCoVisualCaptureUITests.swift"
+)
 TIMINGS_FILE = os.path.join(
     REPO_ROOT, "frontend-ios", "scripts", "ui_test_timings.json"
 )
@@ -97,51 +103,62 @@ def load_test_timings(
 
 
 def select_test_methods(
-    selectors: list[str], source_methods: set[str]
+    selectors: list[str],
+    source_methods: set[str],
+    capture_methods: set[str] = frozenset(),
 ) -> list[str]:
-    if not selectors or DEFAULT_TEST in selectors:
-        return sorted(source_methods)
+    """Return full selectors for the critical and capture tests to run."""
+    critical = {f"{DEFAULT_TEST}/{method}" for method in source_methods}
+    captures = {f"{CAPTURE_TEST}/{method}" for method in capture_methods}
+    if not selectors:
+        return sorted(critical)
 
     selected = set()
-    prefix = DEFAULT_TEST + "/"
     for selector in selectors:
-        if not selector.startswith(prefix):
+        if selector == DEFAULT_TEST:
+            selected |= critical
+        elif selector in critical or selector in captures:
+            selected.add(selector)
+        elif selector.startswith(f"{DEFAULT_TEST}/"):
+            raise UsageError(f"Unknown critical UI test selector '{selector}'.")
+        elif selector == CAPTURE_TEST or selector.startswith(f"{CAPTURE_TEST}/"):
             raise UsageError(
-                f"Only {DEFAULT_TEST} can be sharded; unsupported "
-                f"--only-testing selector '{selector}'."
+                f"Unknown visual capture selector '{selector}'; select one of: "
+                + ", ".join(sorted(captures))
             )
-        method = selector[len(prefix) :]
-        if "/" in method or method not in source_methods:
+        else:
             raise UsageError(
-                f"Unknown critical UI test selector '{selector}'."
+                f"Only {DEFAULT_TEST} and {CAPTURE_TEST} are supported; "
+                f"unsupported --only-testing selector '{selector}'."
             )
-        selected.add(method)
-    if not selected:
-        raise UsageError("No critical UI tests were selected.")
     return sorted(selected)
 
 
+def is_capture_selector(selector: str) -> bool:
+    return selector.startswith(f"{CAPTURE_TEST}/")
+
+
 def assign_tests(
-    methods: list[str],
+    selectors: list[str],
     timings: dict,
     shard_count: int,
 ) -> list[tuple[str, ...]]:
     if shard_count < 1:
         raise UsageError("--shards-per-device must be at least 1.")
-    if shard_count > len(methods):
-        raise UsageError(shard_count_error(len(methods), shard_count))
+    if shard_count > len(selectors):
+        raise UsageError(shard_count_error(len(selectors), shard_count))
     measured = [value for value in timings.values() if value is not None]
     average = sum(measured) / len(measured)
-    duration = {
-        method: timings[method] if timings[method] is not None else average
-        for method in methods
-    }
+    duration = {}
+    for selector in selectors:
+        measured_time = timings.get(selector.rsplit("/", 1)[-1])
+        duration[selector] = average if measured_time is None else measured_time
     assignments: list[list[str]] = [[] for _ in range(shard_count)]
     loads = [0.0] * shard_count
-    for method in sorted(methods, key=lambda name: (-duration[name], name)):
+    for selector in sorted(selectors, key=lambda name: (-duration[name], name)):
         shard = min(range(shard_count), key=lambda index: (loads[index], index))
-        assignments[shard].append(method)
-        loads[shard] += duration[method]
+        assignments[shard].append(selector)
+        loads[shard] += duration[selector]
     return [tuple(shard) for shard in assignments]
 
 

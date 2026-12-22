@@ -246,6 +246,26 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         }
     }
 
+    private func submitCredentials() throws {
+        let username = app.textFields["auth.login.username"]
+        let password = app.secureTextFields["auth.login.password"]
+        username.tap()
+        try prompts()
+        // Return puts the keyboard away: its accessory bar otherwise covers the
+        // password row on a phone and swallows the tap.
+        username.typeText("native-qa\n")
+        try dismissKeyboardIntroductions()
+        password.tap()
+        password.typeText("native-qa")
+        try dismissKeyboardIntroductions()
+        let keyboardSubmit = app.buttons["auth.login.keyboard.submit"].firstMatch
+        if keyboardSubmit.exists, keyboardSubmit.isHittable {
+            keyboardSubmit.tap()
+        } else {
+            try tap("auth.login.submit")
+        }
+    }
+
     private func snap(_ name: String, _ destination: String) async throws {
         try await health()
         try marker(destination)
@@ -287,19 +307,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
             "Login password must be empty",
         )
         try await snap("01-login", "auth.login.username")
-        username.tap()
-        try prompts()
-        username.typeText("native-qa")
-        try dismissKeyboardIntroductions()
-        password.tap()
-        password.typeText("native-qa")
-        try dismissKeyboardIntroductions()
-        let keyboardSubmit = app.buttons["auth.login.keyboard.submit"].firstMatch
-        if keyboardSubmit.exists, keyboardSubmit.isHittable {
-            keyboardSubmit.tap()
-        } else {
-            try tap("auth.login.submit")
-        }
+        try submitCredentials()
         try prompts(wait: 15)
         try require(CalCoE2E.waitForLoadedDiary(in: app, timeout: 40), "Diary failed")
         try prompts()
@@ -400,6 +408,80 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         trace.name = "tour-scroll-count"
         trace.lifetime = .keepAlways
         add(trace)
+    }
+
+    /// Walks the layouts that broke at the largest accessibility text size.
+    func testLargestTextTour() async throws {
+        guard ProcessInfo.processInfo.environment["CALCO_VISUAL_QA"] == "1" else {
+            throw XCTSkip("Opt-in evidence capture")
+        }
+        // Layout checks are independent, so one failure still captures the rest.
+        continueAfterFailure = true
+        let port = try XCTUnwrap(Int(ProcessInfo.processInfo.environment["CALCO_FIXTURE_PORT"] ?? ""))
+        try require((1024 ... 65535).contains(port), "Invalid fixture port")
+        baseURL = "http://127.0.0.1:\(port)"
+        fixtureDay = day()
+        try await health()
+        let oatsID = try await seed()
+        let (_, login) = try await request(
+            "POST", "/api/auth/login", body: ["username": "native-qa", "password": "native-qa"],
+        )
+        let session = try XCTUnwrap(
+            (login.value(forHTTPHeaderField: "Set-Cookie") ?? "")
+                .split(separator: ";").first?.split(separator: "=", maxSplits: 1).last,
+        )
+        app = XCUIApplication(bundleIdentifier: "dev.calco.CalCo.Test")
+        app.launchArguments += [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
+        app.launchEnvironment["CALCO_API_BASE_URL"] = baseURL
+        app.launchEnvironment["CALCO_E2E_SESSION_COOKIE"] = String(session)
+        app.launchEnvironment["CALCO_DIARY_PREFETCH"] = "0"
+        app.launch()
+        try require(CalCoE2E.waitForLoadedDiary(in: app, timeout: 40), "Diary failed")
+
+        let opened = Date()
+        try tap("diary.calendar", up: false)
+        try await snap("ax-calendar", "diary.calendar.day.\(fixtureDay)")
+        XCTAssertLessThan(Date().timeIntervalSince(opened), 15, "The calendar stalled while opening.")
+        let today = app.buttons["diary.calendar.day.\(fixtureDay)"].firstMatch
+        XCTAssertTrue(today.isHittable && app.frame.contains(today.frame), "Today is off screen: \(today.frame)")
+        try tap("diary.calendar.cancel")
+
+        try tap("diary.previousDay")
+        try marker("diary.nutrition")
+        try tap("diary.nutrition", up: false)
+        try await snap("ax-nutrition-top", "nutrition.overview")
+        app.swipeUp(velocity: .slow)
+        try await snap("ax-nutrition-scrolled", "nutrition.details")
+        try backToDiary(from: "nutrition.details")
+
+        try tab("Search")
+        try marker("scopeBar")
+        try await snap("ax-search", "search.recents")
+        let field = app.searchFields["search.inline.field"].firstMatch
+        let title = app.navigationBars.firstMatch
+        let scopes = app.segmentedControls["scopeBar"].firstMatch
+        XCTAssertGreaterThanOrEqual(field.frame.minY, title.frame.maxY - 1, "The search field covers the title.")
+        XCTAssertGreaterThanOrEqual(scopes.frame.minY, field.frame.maxY - 1, "The search field covers the scopes.")
+        field.tap()
+        field.typeText("apple\n")
+        try marker("search.result.qa-apple")
+        try await snap("ax-search-results", "search.result.qa-apple")
+        // The row is taller than the visible region `reveal` requires.
+        app.buttons["search.result.qa-apple"].firstMatch.tap()
+        try marker("foodLog.sheet")
+        _ = try reveal("foodDetail.liveNutrition.energy")
+        try await snap("ax-log-macros", "foodDetail.liveNutrition.energy")
+        app.swipeUp(velocity: .slow)
+        try await snap("ax-log-nutrients", "foodLog.sheet")
+        try tap("foodLog.cancel")
+
+        try tab("Library")
+        try tap("library.row.\(oatsID)")
+        try marker("library.detail")
+        app.swipeUp(velocity: .slow)
+        try await snap("ax-library-food", "library.detail")
     }
 
     // MARK: - iPad refinement tour (soft navigation, either orientation)
@@ -507,21 +589,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         app.launch()
         snapSoft("login", markers: ["auth.login.username"])
         try prompts()
-        let username = app.textFields["auth.login.username"]
-        let password = app.secureTextFields["auth.login.password"]
-        username.tap()
-        try prompts()
-        username.typeText("native-qa")
-        try dismissKeyboardIntroductions()
-        password.tap()
-        password.typeText("native-qa")
-        try dismissKeyboardIntroductions()
-        let keyboardSubmit = app.buttons["auth.login.keyboard.submit"].firstMatch
-        if keyboardSubmit.exists, keyboardSubmit.isHittable {
-            keyboardSubmit.tap()
-        } else {
-            softTap("auth.login.submit")
-        }
+        try submitCredentials()
         _ = CalCoE2E.waitForLoadedDiary(in: app, timeout: 40)
         try prompts()
         snapSoft("diary", markers: ["diary.calendar", "diary.summary.calories"])

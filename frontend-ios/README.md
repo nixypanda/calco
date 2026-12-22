@@ -244,6 +244,14 @@ xcodebuild test selectors are forwarded, for example:
 just test-frontend-ios-ui ios:mini --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testNativeFirstLoginShowsDiaryAndDismissesSavePasswordPrompt
 ```
 
+The screenshot tours in `CalCoVisualCaptureUITests` run only when named. The
+runner then sets `CALCO_VISUAL_QA=1`; screenshots are attachments in the
+`.xcresult`:
+
+```bash
+just test-frontend-ios-ui ios:mini --only-testing CalCoUITests/CalCoVisualCaptureUITests/testLargestTextTour
+```
+
 Build for testing:
 
 ```bash
