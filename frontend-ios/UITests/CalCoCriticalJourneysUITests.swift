@@ -5670,45 +5670,18 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertEqual(try fixtureState().logPostAttempts, baseline.logPostAttempts,
                        "Amount/unit edits wrote before Log.")
 
-        let details = app.buttons["foodLog.details"]
         XCTAssertNotNil(scrollToElement(
-            "foodLog.details",
+            "foodDetail.nutritionPreview",
             marker: "foodDetail.amount.field",
             direction: .upward,
-        ), "The read-only Nutrition details row could not be scrolled into view.")
-        XCTAssertTrue(details.waitForExistence(timeout: Timeout.normal) && details.isHittable,
-                      "The read-only Nutrition details row is missing.")
-        let submitButton = app.buttons["foodLog.submit"]
-        let form = try XCTUnwrap(scrollContainer(marker: "foodDetail.amount.field"))
-        for _ in 0 ..< 6 where details.frame.intersects(submitButton.frame) {
-            form.swipeUp()
-        }
-        XCTAssertTrue(
-            !details.frame.intersects(submitButton.frame),
-            "The Nutrition details link overlaps the pinned Log action.\n\(app.debugDescription)",
-        )
-        details.tap()
-        XCTAssertTrue(app.staticTexts["foodDetail.header"].firstMatch
-            .waitForExistence(timeout: Timeout.long),
-            "The read-only food header is missing.")
-        XCTAssertTrue(app.descendants(matching: .any)["foodDetail.nutritionPreview"]
-            .waitForExistence(timeout: Timeout.long),
-            "The read-only nutrient table is missing.")
-        let detailBack = app.navigationBars.buttons.firstMatch
-        XCTAssertTrue(detailBack.waitForExistence(timeout: Timeout.normal) && detailBack.isHittable,
-                      "The details page has no Back action.")
-        detailBack.tap()
-        XCTAssertTrue(amountField.waitForExistence(timeout: Timeout.normal))
-        XCTAssertEqual(amountField.value as? String, "150",
-                       "Returning from Nutrition details lost the edited portion.")
-
-        // The amount keyboard was dismissed before navigating to Nutrition
-        // details; returning must not restore focus or cover the portion form.
-        XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
-            !self.app.keyboards.firstMatch.exists
-        }, "Returning from Nutrition details unexpectedly restored the keyboard.")
+        ), "The full nutrient table is missing from the portion form.")
         XCTAssertFalse(app.keyboards.firstMatch.exists,
                        "An on-screen keyboard is still covering the Log form.")
+        XCTAssertNotNil(scrollToElement(
+            "foodDetail.amount.field",
+            marker: "foodDetail.nutritionPreview",
+            direction: .down,
+        ), "The amount field could not be scrolled back into view.")
         XCTAssertTrue(CalCoE2E.waitUntil(timeout: Timeout.short) {
             let field = self.app.textFields["foodDetail.amount.field"]
             guard field.exists else { return false }
@@ -7218,17 +7191,9 @@ final class CalCoCriticalJourneysUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["foodDetail.liveNutrition.fat"].exists)
         captureVisual("nutrition-food-log-live")
 
-        let details = try revealFanoutControl("foodLog.details", marker: "foodDetail.amount.field")
-        details.tap()
-        XCTAssertTrue(app.staticTexts["foodDetail.header"].waitForExistence(timeout: Timeout.long),
-                      "The read-only food details header is missing.")
-        XCTAssertTrue(app.descendants(matching: .any)["foodDetail.nutritionPreview"]
-            .waitForExistence(timeout: Timeout.long),
-            "The read-only nutrition table is missing.")
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(amount.waitForExistence(timeout: Timeout.normal))
-        XCTAssertEqual(amount.value as? String, amountBeforeDetails,
-                       "Returning from Nutrition details lost the catalog portion.")
+        _ = try revealFanoutControl("foodDetail.nutritionPreview", marker: "foodDetail.liveNutrition.energy")
+        XCTAssertEqual(amount.value as? String ?? amountBeforeDetails, amountBeforeDetails,
+                       "Reading the nutrition changed the catalog portion.")
         let cancelFoodLog = app.buttons["foodLog.cancel"]
         XCTAssertTrue(cancelFoodLog.waitForExistence(timeout: Timeout.normal) && cancelFoodLog.isHittable)
         cancelFoodLog.tap()

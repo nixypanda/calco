@@ -326,12 +326,8 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         try tap("search.result.qa-apple")
         try marker("foodDetail.amount.field")
         try await snap("08-food-detail-top", "foodLog.sheet")
-        _ = try reveal("foodLog.details")
-        try await snap("09a-portion-bottom", "foodLog.details")
-        try tap("foodLog.details")
-        try await snap("09b-food-nutrition", "foodDetail.nutritionPreview")
-        try back("Native QA Apple")
-        try marker("foodDetail.amount.field")
+        _ = try reveal("foodDetail.nutritionPreview")
+        try await snap("09-food-nutrition", "foodDetail.nutritionPreview")
         try tap("foodLog.cancel")
         try backToDiary(from: "search.loggingContext")
         try tab("Search")
@@ -399,7 +395,7 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         try require(CalCoE2E.waitUntil(timeout: 8) {
             !self.app.descendants(matching: .any)["settings.signOut.confirm"].exists
         }, "Sign-out confirmation did not dismiss")
-        try require(captures.count == 24, "Incomplete inventory")
+        try require(captures.count == 23, "Incomplete inventory")
         let trace = XCTAttachment(string: "Reveal/scroll swipes: \(swipeCount)")
         trace.name = "tour-scroll-count"
         trace.lifetime = .keepAlways
@@ -543,9 +539,6 @@ final class CalCoVisualCaptureUITests: XCTestCase {
         snapSoft("addfood-results", markers: ["search.result.qa-apple"])
         softTap("search.result.qa-apple")
         snapSoft("log-sheet", markers: ["foodLog.sheet"])
-        softTap("foodLog.details")
-        snapSoft("food-preview", markers: ["foodDetail.name", "foodDetail.header"])
-        softBack()
         dismissLogSheetIfPresented()
         softBack()
 

@@ -1287,21 +1287,22 @@ public extension MealForm {
                     HStack(alignment: .bottom, spacing: 8) {
                         componentAmountField(rowID: row.id)
                         componentUnitPicker(rowID: row.id)
-                        removeComponentButton(rowID: row.id)
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         componentAmountField(rowID: row.id)
-                        HStack(spacing: 8) {
-                            componentUnitPicker(rowID: row.id)
-                            Spacer(minLength: 8)
-                            removeComponentButton(rowID: row.id)
-                        }
+                        componentUnitPicker(rowID: row.id)
                     }
                 }
             }
             .padding(.vertical, 2)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("meals.editor.component.\(row.id)")
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                removeComponentButton(rowID: row.id)
+            }
+            .accessibilityAction(named: Text(String(localized: "meals.editor.removeComponent"))) {
+                store.send(.removeComponent(rowID: row.id))
+            }
         }
 
         private func componentAmountField(rowID: Int) -> some View {
@@ -1341,11 +1342,8 @@ public extension MealForm {
             Button(role: .destructive) {
                 store.send(.removeComponent(rowID: rowID))
             } label: {
-                Image(systemName: "trash")
-                    .frame(minWidth: 44, minHeight: 44)
+                Label(String(localized: "meals.editor.removeComponent"), systemImage: "trash")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(String(localized: "meals.editor.removeComponent"))
             .accessibilityIdentifier("meals.editor.component.\(rowID).remove")
         }
 

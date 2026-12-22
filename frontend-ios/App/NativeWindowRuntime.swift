@@ -138,6 +138,7 @@ final class NativeWindowRuntime: ObservableObject {
                     }
                 }
 
+            let foodDetailService = CalCoFoodDetailServiceAdapter(client: sessionAuthority.client)
             $0.logEditorClient = FoodLogEntry.Client(
                 fetchUnits: { context in
                     guard await MainActor.run(body: { editorContextIsCurrent(context) })
@@ -154,6 +155,11 @@ final class NativeWindowRuntime: ObservableObject {
                     else { throw DiaryServiceError.cancelled }
                     try await diaryService.deleteLog(id: id)
                 },
+                fetchFood: { context, id in
+                    guard await MainActor.run(body: { editorContextIsCurrent(context) })
+                    else { throw DiaryServiceError.cancelled }
+                    return try await foodDetailService.fetchFoodDetail(id: id)
+                },
             )
             $0.logUndoClient = .live(
                 client: sessionAuthority.client,
@@ -169,7 +175,7 @@ final class NativeWindowRuntime: ObservableObject {
             )
 
             $0.foodLogCreateClient = FoodLogCreate.Client.live(
-                service: CalCoFoodDetailServiceAdapter(client: sessionAuthority.client),
+                service: foodDetailService,
                 isCurrent: isCurrentFeatureContext,
             )
             let libraryService = CalCoLibraryServiceAdapter(client: sessionAuthority.client)

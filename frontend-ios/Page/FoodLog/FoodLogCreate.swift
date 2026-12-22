@@ -841,34 +841,28 @@ public extension FoodLogCreate {
                     .disabled(!store.isFormEditable)
                 }
 
-                if let summary = makeLogNutritionSummary(from: store.nutritionPreview) {
-                    Section {
-                        MacroSummary(
-                            items: [
-                                (label: String(localized: "meals.nutrient.energy"),
-                                 value: "\(summary.energyDisplay) kcal", color: nil),
-                                (label: String(localized: "meals.nutrient.protein"),
-                                 value: "\(summary.proteinDisplay) g", color: macroColor(.protein)),
-                                (label: String(localized: "meals.nutrient.carbs"),
-                                 value: "\(summary.carbsDisplay) g", color: macroColor(.carbs)),
-                                (label: String(localized: "meals.nutrient.fat"),
-                                 value: "\(summary.fatDisplay) g", color: macroColor(.fat)),
-                            ],
-                            identifierPrefix: "foodDetail.liveNutrition",
-                            identifierSuffixes: ["energy", "protein", "carbs", "fat"],
-                        )
-                    } header: {
-                        Text(String(localized: "foodDetail.nutrition.live"))
-                    }
+                if let nutrients = store.nutritionPreview {
+                    FoodLogNutrition(
+                        nutrients: nutrients,
+                        identifierPrefix: "foodDetail.liveNutrition",
+                        tableIdentifier: "foodDetail.nutritionPreview",
+                    )
                 }
 
-                Section {
-                    NavigationLink {
-                        FoodShow(food: food, preview: store.nutritionPreview, lookupNote: store.lookupNote)
-                    } label: {
-                        Text(String(localized: "foodLog.details"))
+                if !food.servings.isEmpty {
+                    Section {
+                        ForEach(Array(food.servings.enumerated()), id: \.offset) { _, serving in
+                            LabeledContent {
+                                Text("\(DisplayNumberFormat.decimal(serving.gramsPerUnit)) g")
+                                    .numeral(.body)
+                            } label: {
+                                Text(serving.unit)
+                            }
+                        }
+                    } header: {
+                        Text(String(localized: "foodDetail.servings"))
                     }
-                    .accessibilityIdentifier("foodLog.details")
+                    .accessibilityIdentifier("foodDetail.servings")
                 }
 
                 if let message = store.submitErrorMessage {

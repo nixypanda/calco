@@ -1611,6 +1611,16 @@
         }
       }
     },
+    "diary.editor.nutrition.unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutrition isn't available for this unit."
+          }
+        }
+      }
+    },
     "diary.editor.save" : {
       "localizations" : {
         "en" : {
@@ -1891,16 +1901,6 @@
         }
       }
     },
-    "foodLog.details" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nutrition details"
-          }
-        }
-      }
-    },
     "foodLog.loggingTo" : {
       "localizations" : {
         "en" : {
@@ -1927,26 +1927,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Log food"
-          }
-        }
-      }
-    },
-    "foodDetail.nutrition.live" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live nutrition"
-          }
-        }
-      }
-    },
-    "foodDetail.nutrition.per100g" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Per 100 g"
           }
         }
       }

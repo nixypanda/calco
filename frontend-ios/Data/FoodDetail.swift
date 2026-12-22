@@ -197,14 +197,16 @@ func sourceUnits(food: FoodDetail?, units: [FoodUnit]) -> [FoodUnit] {
 }
 
 func positiveAmount(_ raw: String) -> Double? {
-    guard let value = Double(raw.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-    return value > 0 ? value : nil
+    guard let value = CatalogDecimal.parseNonNegative(raw), value > 0 else { return nil }
+    return NSDecimalNumber(decimal: value).doubleValue
 }
+
+private let gramsPerMassUnit = ["g": 1, "kg": 1000, "mg": 0.001, "ug": 0.000001]
 
 func servingGrams(amount: String, unit: String, servings: [FoodServing]) -> Double? {
     guard let amountValue = positiveAmount(amount) else { return nil }
-    if unit == "g" {
-        return amountValue
+    if let gramsPerUnit = gramsPerMassUnit[unit] {
+        return amountValue * gramsPerUnit
     }
     guard let serving = servings.first(where: { $0.unit == unit }),
           let gramsPerUnit = positiveAmount(serving.gramsPerUnit)
@@ -225,6 +227,29 @@ func makeNutritionPreview(for food: FoodDetail, amount: String, unit: String) ->
             amount: String((Double(nutrient.amountPer100g) ?? 0) * factor),
             unit: nutrient.unit,
         )
+    }
+}
+
+/// Nutrition for an edited log, or `nil` when it can't be known for this
+/// quantity. An untouched quantity keeps the saved figures; a changed one
+/// follows the food's current nutrition, which is what the server saves.
+func makeEditedLogNutrition(
+    saved: (quantity: NutritionQuantity, nutrients: [NutrientAmountValue]),
+    food: FoodDetail?,
+    amount: String,
+    unit: String,
+) -> [NutrientAmount]? {
+    guard let savedAmount = positiveAmount(saved.quantity.amount),
+          let currentAmount = positiveAmount(amount) else { return nil }
+    let isSameUnit = unit == saved.quantity.unit
+    let isUntouched = isSameUnit && currentAmount == savedAmount
+    if !isUntouched, let food {
+        return makeNutritionPreview(for: food, amount: amount, unit: unit)
+    }
+    guard isSameUnit else { return nil }
+    let factor = currentAmount / savedAmount
+    return saved.nutrients.map {
+        NutrientAmount(code: $0.code, amount: String($0.amountValue * factor), unit: $0.unit)
     }
 }
 
@@ -289,8 +314,22 @@ func logNutritionLabel(for code: String) -> String {
     case NutrientCodes.fiberG:
         String(localized: "meals.nutrient.fiber")
     default:
-        code
+        readableNutrientName(code)
     }
+}
+
+/// `VITAMIN_B12_UG` becomes `Vitamin B12`: the unit is already its own column.
+private func readableNutrientName(_ code: String) -> String {
+    var words = code.split(separator: "_").map(String.init)
+    if words.count > 1, let last = words.last, ["G", "MG", "UG", "KCAL"].contains(last.uppercased()) {
+        words.removeLast()
+    }
+    return words.enumerated().map { index, word in
+        if word.count == 1 || word.contains(where: \.isNumber) {
+            return word.uppercased()
+        }
+        return index == 0 ? word.capitalized : word.lowercased()
+    }.joined(separator: " ")
 }
 
 public protocol FoodDetailServicing: Sendable {

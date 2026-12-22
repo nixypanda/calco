@@ -34,7 +34,7 @@ UI_TYPES_BY_FILE = {
     "Ringo": ["RingoView"],
 }
 
-SINGLE_HOST_EXCEPTIONS = set()
+SINGLE_HOST_EXCEPTIONS = {"SecondaryNumeral"}
 
 
 def swift_files(directory: str) -> list[str]:

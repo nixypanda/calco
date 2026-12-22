@@ -69,11 +69,15 @@ public struct FoodLogEntry {
         public var mealSlot: MealSlot?
         public var notes: String
         public var units: [FoodUnit]
+        /// The logged product's current nutrition; `nil` for meals, one-off
+        /// foods, and until it loads.
+        public var food: FoodDetail?
 
         private let initialAmount: String
         private let initialUnit: String
         private let initialMealSlot: MealSlot?
         private let initialNotes: String
+        private let savedNutrients: [NutrientAmountValue]
 
         public var phase: Phase = .editing
         public var confirmation: Confirmation = .none
@@ -109,6 +113,7 @@ public struct FoodLogEntry {
             self.initialUnit = initialUnit
             initialMealSlot = log.mealSlot
             initialNotes = log.notes ?? ""
+            savedNutrients = log.nutrients
             self.units = Self.fallbackUnits(including: initialUnit, supplied: units)
         }
 
@@ -121,6 +126,16 @@ public struct FoodLogEntry {
 
         public var validationMessage: String? {
             validateLogAmount(amount)?.message
+        }
+
+        public var nutritionPreview: [NutrientAmount]? {
+            guard validationMessage == nil else { return nil }
+            return makeEditedLogNutrition(
+                saved: (NutritionQuantity(amount: initialAmount, unit: initialUnit), savedNutrients),
+                food: food,
+                amount: amount,
+                unit: unit,
+            )
         }
 
         public var deleteConfirmationMessage: String {
@@ -196,6 +211,7 @@ public struct FoodLogEntry {
     public enum Action: Equatable, Sendable {
         case task
         case unitsLoaded(context: RequestContext, units: [FoodUnit])
+        case foodLoaded(context: RequestContext, food: FoodDetail)
         case amountChanged(String)
         case unitChanged(String)
         case mealSlotChanged(MealSlot?)
@@ -239,6 +255,9 @@ public struct FoodLogEntry {
         public var fetchUnits: @Sendable (RequestContext) async throws -> [FoodUnit]
         public var updateLog: @Sendable (RequestContext, String, UpdateLogRequest) async throws -> DiaryLog
         public var deleteLog: @Sendable (RequestContext, String) async throws -> Void
+        public var fetchFood: @Sendable (RequestContext, String) async throws -> FoodDetail = { _, _ in
+            throw DiaryServiceError.unknown
+        }
     }
 
     @Dependency(\.logEditorClient) private var client
@@ -259,11 +278,21 @@ public struct FoodLogEntry {
                         }
                         await send(.unitsLoaded(context: context, units: fetched))
                     },
+                    .run { [productID = state.productID] send in
+                        guard let productID,
+                              let food = try? await client.fetchFood(context, productID) else { return }
+                        await send(.foodLoaded(context: context, food: food))
+                    },
                 )
 
             case let .unitsLoaded(context, units):
                 guard Self.isCurrent(context, in: state), !units.isEmpty else { return .none }
                 state.units = State.fallbackUnits(including: state.unit, supplied: units)
+                return .none
+
+            case let .foodLoaded(context, food):
+                guard Self.isCurrent(context, in: state) else { return .none }
+                state.food = food
                 return .none
 
             case let .amountChanged(value):
@@ -495,6 +524,7 @@ public extension FoodLogEntry {
                     notesIdentifier: "diary.editor.notes",
                 )
                 .listRowBackground(FamilyPalette.card)
+                nutritionSection
                 if store.canEdit {
                     deleteSection
                         .listRowBackground(FamilyPalette.card)
@@ -664,6 +694,25 @@ public extension FoodLogEntry {
                 }
             default:
                 EmptyView()
+            }
+        }
+
+        @ViewBuilder
+        private var nutritionSection: some View {
+            if let nutrients = store.nutritionPreview {
+                FoodLogNutrition(
+                    nutrients: nutrients,
+                    identifierPrefix: "diary.editor.nutrition",
+                    tableIdentifier: "diary.editor.nutrition.table",
+                )
+            } else if store.validationMessage == nil {
+                Section {
+                    Text(String(localized: "diary.editor.nutrition.unavailable"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("diary.editor.nutrition.unavailable")
+                }
+                .listRowBackground(FamilyPalette.card)
             }
         }
 

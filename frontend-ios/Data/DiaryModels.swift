@@ -121,6 +121,7 @@ public struct DiaryLog: Equatable, Identifiable, Sendable {
     public let brand: String?
     public let itemReference: ItemReference?
     public let logItem: LogSubmissionItem?
+    public let nutrients: [NutrientAmountValue]
 
     public init(
         id: String,
@@ -135,6 +136,7 @@ public struct DiaryLog: Equatable, Identifiable, Sendable {
         brand: String? = nil,
         itemReference: ItemReference? = nil,
         logItem: LogSubmissionItem? = nil,
+        nutrients: [NutrientAmountValue] = [],
     ) {
         self.id = id
         self.mealSlot = mealSlot
@@ -148,6 +150,7 @@ public struct DiaryLog: Equatable, Identifiable, Sendable {
         self.brand = brand
         self.itemReference = itemReference
         self.logItem = logItem
+        self.nutrients = nutrients
     }
 
     public var productID: String? {

@@ -15,6 +15,7 @@ enum CalCoStoreMapping {
             brand: log.itemBrand,
             itemReference: log.itemReference,
             logItem: LogSubmissionItem(logItem: log.item),
+            nutrients: log.nutrients,
         )
     }
 
