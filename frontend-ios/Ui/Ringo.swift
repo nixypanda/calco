@@ -2,7 +2,7 @@ import SwiftUI
 
 // Ringo, the shared family mascot: a face inside a progress ring, with little
 // legs and two floating mitten hands. Geometry and colours follow
-// docs/plans/co-family-design/reference/ringo-reference.html (CalCo column).
+// ../co-design/reference/ringo-reference.html (CalCo column).
 // This file is compiled into the app and the widget extension, so it uses
 // SwiftUI only: no TCA, no localisation and no domain types.
 
@@ -1713,6 +1713,7 @@ enum RingoPalette {
     /// The reference draws the "?" in the retired brand blue; CalCo Lagoon
     /// keeps the palette current (approved deviation from the reference).
     static let questionHex: UInt32 = 0x137A72
+    static let questionDarkHex: UInt32 = 0x4FD1C5
 
     static var limb: Color {
         color(limbHex)
@@ -1751,7 +1752,7 @@ enum RingoPalette {
     }
 
     static var question: Color {
-        color(questionHex)
+        FamilyPalette.dynamic(light: questionHex, dark: questionDarkHex)
     }
 
     static var brokenArc: Color {
@@ -1779,7 +1780,7 @@ enum RingoPalette {
     }
 
     static var zzz: Color {
-        color(0x5A6A9C)
+        FamilyPalette.dynamic(light: 0x5A6A9C, dark: 0x9DACDB)
     }
 
     static var sparkleGold: Color {
@@ -1803,11 +1804,11 @@ enum RingoPalette {
     }
 
     static var dumbbellBar: Color {
-        color(0x7C8794)
+        FamilyPalette.dynamic(light: 0x7C8794, dark: 0xA9B3C0)
     }
 
     static var dumbbellWeight: Color {
-        color(0x4A5160)
+        FamilyPalette.dynamic(light: 0x4A5160, dark: 0x8A94A6)
     }
 
     static var tongue: Color {
@@ -1815,11 +1816,11 @@ enum RingoPalette {
     }
 
     static var plug: Color {
-        color(0x5B6375)
+        FamilyPalette.dynamic(light: 0x5B6375, dark: 0x8E98AD)
     }
 
     static var plugCable: Color {
-        color(0x4A5160)
+        FamilyPalette.dynamic(light: 0x4A5160, dark: 0x7C879B)
     }
 
     static var plugMetal: Color {

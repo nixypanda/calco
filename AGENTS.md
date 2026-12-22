@@ -29,6 +29,12 @@ just build
 See `docs/testing.md` for test layout and the keep/delete bar, and
 `docs/local-development.md` for environment setup.
 
+## Family Design
+
+The design language shared with StepCo and StretchCo, and the Ringo mascot, live in
+the sibling `../co-design/` repo: `design-spec.md` and `ringo-spec.md`. Change
+shared rules there; CalCo's own decisions stay in this repo.
+
 ## Frontend Quality Gates
 
 Run these in order before committing web frontend changes:

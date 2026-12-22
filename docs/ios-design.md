@@ -18,9 +18,9 @@ and behavior with the web, not its pixels or navigation mechanics.
 ## Family design language
 
 CalCo shares the Co family design language with StepCo and StretchCo. The
-contract is [design-spec.md](plans/co-family-design/design-spec.md) in this
-repo, with the mascot contract in
-[ringo-spec.md](plans/co-family-design/ringo-spec.md): warm Paper surfaces,
+contract is [design-spec.md](../../co-design/design-spec.md) in the
+`co-design` repo, with the mascot contract in
+[ringo-spec.md](../../co-design/ringo-spec.md): warm Paper surfaces,
 white flat cards, no shadows, Lagoon as the one accent, a calm teal level ramp
 for calories, and Ringo as the progress display.
 
@@ -226,7 +226,7 @@ Selection controls (`Picker`, chips) are not buttons.
   The extension has no network or auth, because the session cookie lives in
   the app process; edits made elsewhere appear the next time the iOS app runs.
 - Use the family `plate` background (`containerBackground(FamilyPalette.plate,
-  for: .widget)`, the same light stage as Ringo), mark the eaten number and the
+  for: .widget)`, the same stage as Ringo, dark in dark mode), mark the eaten number and the
   calorie-bar fill `widgetAccentable()` for tinted and clear modes, and expose
   the widget as one VoiceOver element with a single label covering calories and
   each macro.

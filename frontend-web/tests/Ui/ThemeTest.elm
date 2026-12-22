@@ -288,7 +288,7 @@ tests =
             , test "dark levels" <|
                 \_ ->
                     expectColors
-                        [ ( darkTheme.levelFar, ( 44, 87, 83 ) )
+                        [ ( darkTheme.levelFar, ( 57, 115, 109 ) )
                         , ( darkTheme.levelMid, ( 59, 140, 132 ) )
                         , ( darkTheme.levelAlmost, ( 70, 185, 174 ) )
                         , ( darkTheme.levelMet, ( 95, 217, 205 ) )

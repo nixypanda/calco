@@ -5,8 +5,8 @@ and two floating mitten hands.
 
 The SVG is a 200 x 200 canvas scaled to `size`. Ringo is always hidden from
 assistive technology: the copy next to him carries the meaning. Only the ring
-track follows light/dark mode; every other colour is a fixed CalCo identity
-token. At most one Ringo is on a screen, which keeps the pose-and-size
+track and the darker props follow light/dark mode; every other colour is a fixed
+CalCo identity token. At most one Ringo is on a screen, which keeps the pose-and-size
 gradient ids unique.
 
 -}
@@ -134,7 +134,7 @@ canvas theme options =
     , ground options
     , figure theme options
     ]
-        ++ overlayNodes options
+        ++ overlayNodes theme options
 
 
 ground : Options -> Svg msg
@@ -211,7 +211,7 @@ napBody theme options =
                 , SvgA.transform "translate(100 99) scale(1.1) translate(-100 -104)"
                 ]
                 (look options :: cheeks 1.25 ++ [ mouthGroup options ])
-            :: hands options
+            :: hands theme options
         )
 
 
@@ -279,7 +279,7 @@ bodyGroup theme options =
             ++ features options
             ++ hatNodes options
             ++ headbandNodes options
-            ++ hands options
+            ++ hands theme options
         )
 
 
@@ -340,8 +340,8 @@ leg side x dx footDx =
         ]
 
 
-hands : Options -> List (Svg msg)
-hands options =
+hands : Theme -> Options -> List (Svg msg)
+hands theme options =
     if options.size < 40 then
         []
 
@@ -358,9 +358,13 @@ hands options =
             right : ( Float, Float )
             right =
                 Tuple.second spec.hands
+
+            colours : PropColours
+            colours =
+                propColours theme
         in
-        [ handGroup "l" left (propNodes spec.leftProp ++ [ mittHand ])
-        , handGroup "r" right (rightHandContent spec.prop)
+        [ handGroup "l" left (propNodes colours spec.leftProp ++ [ mittHand ])
+        , handGroup "r" right (rightHandContent colours spec.prop)
         ]
 
 
@@ -389,24 +393,24 @@ mirrorSide side =
         ""
 
 
-rightHandContent : Maybe Prop -> List (Svg msg)
-rightHandContent prop =
+rightHandContent : PropColours -> Maybe Prop -> List (Svg msg)
+rightHandContent colours prop =
     case prop of
         Just Palm ->
             [ palmHand ]
 
         _ ->
-            propNodes prop ++ [ mittHand ]
+            propNodes colours prop ++ [ mittHand ]
 
 
-propNodes : Maybe Prop -> List (Svg msg)
-propNodes prop =
+propNodes : PropColours -> Maybe Prop -> List (Svg msg)
+propNodes colours prop =
     case prop of
         Just Fork ->
             [ forkProp ]
 
         Just Plug ->
-            [ plugProp ]
+            [ plugProp colours ]
 
         Just Wrench ->
             [ wrenchProp ]
@@ -421,7 +425,7 @@ propNodes prop =
             [ spoonProp ]
 
         Just Dumbbell ->
-            [ dumbbellProp ]
+            [ dumbbellProp colours ]
 
         _ ->
             []
@@ -548,8 +552,8 @@ cutleryHandle =
         []
 
 
-dumbbellProp : Svg msg
-dumbbellProp =
+dumbbellProp : PropColours -> Svg msg
+dumbbellProp colours =
     g
         [ Html.Attributes.attribute "data-ringo-prop" "dumbbell"
         , SvgA.transform "rotate(-12)"
@@ -559,37 +563,37 @@ dumbbellProp =
             , SvgA.y1 "0"
             , SvgA.x2 "17"
             , SvgA.y2 "0"
-            , SvgA.stroke "#7C8794"
+            , SvgA.stroke colours.dumbbellBar
             , SvgA.strokeWidth "4.5"
             ]
             []
-        , dumbbellWeight "-24"
-        , dumbbellWeight "16"
+        , dumbbellWeight colours "-24"
+        , dumbbellWeight colours "16"
         ]
 
 
-dumbbellWeight : String -> Svg msg
-dumbbellWeight x =
+dumbbellWeight : PropColours -> String -> Svg msg
+dumbbellWeight colours x =
     rect
         [ SvgA.x x
         , SvgA.y "-11"
         , SvgA.width "8"
         , SvgA.height "22"
         , SvgA.rx "3"
-        , SvgA.fill "#4A5160"
+        , SvgA.fill colours.dumbbellWeight
         ]
         []
 
 
-plugProp : Svg msg
-plugProp =
+plugProp : PropColours -> Svg msg
+plugProp colours =
     g
         [ Html.Attributes.attribute "data-ringo-prop" "plug"
         , SvgA.transform "scale(-1 1)"
         ]
         [ path
             [ SvgA.d "M-2 8 C4 36 -18 52 -44 60"
-            , SvgA.stroke "#4A5160"
+            , SvgA.stroke colours.plugCable
             , SvgA.strokeWidth "3.2"
             , SvgA.fill "none"
             , SvgA.strokeLinecap "round"
@@ -601,7 +605,7 @@ plugProp =
             , SvgA.width "17"
             , SvgA.height "17"
             , SvgA.rx "4"
-            , SvgA.fill "#5B6375"
+            , SvgA.fill colours.plug
             ]
             []
         , rect
@@ -1044,16 +1048,16 @@ flatMouth =
     "M94.6 116.0 L105.4 116.0"
 
 
-overlayNodes : Options -> List (Svg msg)
-overlayNodes options =
-    List.filterMap (overlayNode options.pose) (poseSpec options.pose).overlays
+overlayNodes : Theme -> Options -> List (Svg msg)
+overlayNodes theme options =
+    List.filterMap (overlayNode (propColours theme) options.pose) (poseSpec options.pose).overlays
 
 
-overlayNode : Pose -> Overlay -> Maybe (Svg msg)
-overlayNode pose overlay =
+overlayNode : PropColours -> Pose -> Overlay -> Maybe (Svg msg)
+overlayNode colours pose overlay =
     case overlay of
         Question ->
-            Just questionOverlay
+            Just (questionOverlay colours)
 
         Sweat ->
             Just sweatOverlay
@@ -1062,7 +1066,7 @@ overlayNode pose overlay =
             Just cloudOverlay
 
         Zzz ->
-            Just (zzzOverlay pose)
+            Just (zzzOverlay colours pose)
 
         Hat ->
             Nothing
@@ -1146,15 +1150,15 @@ headbandNodes options =
         []
 
 
-questionOverlay : Svg msg
-questionOverlay =
+questionOverlay : PropColours -> Svg msg
+questionOverlay colours =
     text_
         [ SvgA.class "ui-ringo-q"
         , SvgA.x "158"
         , SvgA.y "50"
         , SvgA.fontSize "34"
         , SvgA.fontWeight "800"
-        , SvgA.fill lagoon
+        , SvgA.fill colours.question
         , SvgA.fontFamily "ui-rounded, system-ui"
         ]
         [ text "?" ]
@@ -1195,11 +1199,11 @@ cloudDrop index x =
         []
 
 
-zzzOverlay : Pose -> Svg msg
-zzzOverlay pose =
+zzzOverlay : PropColours -> Pose -> Svg msg
+zzzOverlay colours pose =
     g
         [ SvgA.fontWeight "800"
-        , SvgA.fill "#5A6A9C"
+        , SvgA.fill colours.zzz
         , SvgA.fontFamily "ui-rounded, system-ui"
         ]
         (case pose of
@@ -1694,9 +1698,39 @@ tint =
     "#A6F0E8"
 
 
-lagoon : String
-lagoon =
-    "#137A72"
+type alias PropColours =
+    { question : String
+    , zzz : String
+    , dumbbellBar : String
+    , dumbbellWeight : String
+    , plug : String
+    , plugCable : String
+    }
+
+
+{-| The props drawn outside Ringo's light face, which need a lighter colour on
+dark surfaces.
+-}
+propColours : Theme -> PropColours
+propColours theme =
+    case theme.mode of
+        Theme.Light ->
+            { question = "#137A72"
+            , zzz = "#5A6A9C"
+            , dumbbellBar = "#7C8794"
+            , dumbbellWeight = "#4A5160"
+            , plug = "#5B6375"
+            , plugCable = "#4A5160"
+            }
+
+        Theme.Dark ->
+            { question = "#4FD1C5"
+            , zzz = "#9DACDB"
+            , dumbbellBar = "#A9B3C0"
+            , dumbbellWeight = "#8A94A6"
+            , plug = "#8E98AD"
+            , plugCable = "#7C879B"
+            }
 
 
 fatColour : String
