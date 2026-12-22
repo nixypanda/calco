@@ -27,24 +27,30 @@ Thumbs.db
 result
 result-*
 
-# i18n code-generation cache (the generated Elm in frontend-web/generated is committed)
+# Local tool caches
 .cache/
 
-# Layout harness artifacts (local/CI uploads, not committed)
-docs/images/skeleton-stability/
-
-# Import pipeline data
-data/
-data-fixed*/
-!frontend-web/src/Data/
-!frontend-web/src/Data/*.elm
-!frontend-web/tests/Data/
-!frontend-web/tests/Data/*.elm
+# Browser tool artifacts
+.playwright-mcp/
 
 # Python cache
 __pycache__/
 *.pyc
 **/*.egg-info
 
+# Local working data. The negations matter on case-insensitive filesystems.
+data/
+!frontend-web/src/Data/
+!frontend-web/src/Data/*.elm
+!frontend-web/tests/Data/
+!frontend-web/tests/Data/*.elm
+
+# --- CalCo only ---
+
+# Layout harness artifacts (local/CI uploads, not committed)
+docs/images/skeleton-stability/
+
+# Import pipeline data
+data-fixed*/
 **/apps/*.csv
 **/apps/*.md

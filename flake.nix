@@ -36,8 +36,13 @@
             rustc = toolchain;
           };
 
-          frontendVersion =
-            self.shortRev or (self.dirtyShortRev or (toString (self.lastModified or 0)));
+          # The standard sqlx-cli enables SQLite but does not include its library
+          # in nixpkgs; link it explicitly (same override as nix/module.nix).
+          sqlxCli = pkgs.sqlx-cli.overrideAttrs (old: {
+            buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.sqlite ];
+          });
+
+          frontendVersion = self.shortRev or (self.dirtyShortRev or (toString (self.lastModified or 0)));
         in
         {
           packages.backend = pkgs.callPackage ./nix/backend.nix {
@@ -58,40 +63,40 @@
           );
 
           devShells.default = pkgs.mkShell {
-            buildInputs = with pkgs; [
-              # Backend
-              toolchain
-              cargo-nextest
-              cargo-llvm-cov
-              sqlite
-              (sqlx-cli.overrideAttrs (old: {
-                buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.sqlite ];
-              }))
+            buildInputs =
+              with pkgs;
+              [
+                # Backend
+                toolchain
+                cargo-nextest
+                cargo-llvm-cov
+                sqlite
+                sqlxCli
 
-              # Frontend
-              nodejs_22
-              elmPackages.elm
-              elmPackages.elm-format
-              elmPackages.elm-review
-              elmPackages.elm-test
+                # Frontend
+                nodejs_22
+                elmPackages.elm
+                elmPackages.elm-format
+                elmPackages.elm-review
+                elmPackages.elm-test
 
-              # Native frontend formatting and linting
-              swiftformat
-              swiftlint
+                # Native frontend formatting and linting
+                swiftformat
+                swiftlint
 
-              # Tools
-              just
-              uv
-              zstd
+                # Tools
+                just
+                uv
+                zstd
 
-              # i18n code generation (i18n2elm escript build only)
-              beam29Packages.elixir_1_20
-              beam29Packages.erlang
-            ]
-            ++ lib.optionals (lib.meta.availableOn stdenv.hostPlatform xcbeautify) [
-              # Native test output (nixpkgs only packages it for Apple silicon)
-              xcbeautify
-            ];
+                # i18n code generation (i18n2elm escript build only)
+                beam29Packages.elixir_1_20
+                beam29Packages.erlang
+              ]
+              ++ lib.optionals (lib.meta.availableOn stdenv.hostPlatform xcbeautify) [
+                # Native test output (nixpkgs only packages it for Apple silicon)
+                xcbeautify
+              ];
 
             shellHook = ''
               echo "CalCo dev shell"
