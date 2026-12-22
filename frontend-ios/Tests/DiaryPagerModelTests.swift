@@ -1,7 +1,8 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
-final class DiaryPagerModelTests: XCTestCase {
+final class DiaryPagerModelTests {
     private func input(
         deltaX: CGFloat,
         deltaY: CGFloat = 0,
@@ -28,7 +29,7 @@ final class DiaryPagerModelTests: XCTestCase {
         return model.release(input)
     }
 
-    func testLockBoundaries() {
+    @Test func lockBoundaries() {
         let cases: [(CGFloat, CGFloat, DiaryPagerModel.AxisLock)] = [
             (11.9, 0, .undecided), // below the 12 pt gate
             (12, 0, .horizontal), // exactly at the gate
@@ -38,11 +39,11 @@ final class DiaryPagerModelTests: XCTestCase {
             (0, 12, .vertical),
         ]
         for (deltaX, deltaY, expected) in cases {
-            XCTAssertEqual(DiaryPagerModel.lock(deltaX: deltaX, deltaY: deltaY), expected, "\(deltaX),\(deltaY)")
+            #expect(DiaryPagerModel.lock(deltaX: deltaX, deltaY: deltaY) == expected, "\(deltaX),\(deltaY)")
         }
     }
 
-    func testLockSticksToFirstDecisiveSample() {
+    @Test func lockSticksToFirstDecisiveSample() {
         let scenarios: [((CGFloat, CGFloat), (CGFloat, CGFloat), DiaryPagerModel.AxisLock)] = [
             ((20, 0), (0, 100), .horizontal),
             ((0, 100), (300, 0), .vertical),
@@ -52,11 +53,11 @@ final class DiaryPagerModelTests: XCTestCase {
             var model = DiaryPagerModel()
             model.begin()
             _ = model.track(input(deltaX: first.0, deltaY: first.1))
-            XCTAssertEqual(model.track(input(deltaX: second.0, deltaY: second.1)).axisLock, expected)
+            #expect(model.track(input(deltaX: second.0, deltaY: second.1)).axisLock == expected)
         }
     }
 
-    func testOffsetClampsAndRubberBandsAtToday() {
+    @Test func offsetClampsAndRubberBandsAtToday() {
         let cases: [(CGFloat, CGFloat, Bool, CGFloat)] = [
             (100, 375, false, 100),
             (500, 375, false, 375),
@@ -71,17 +72,17 @@ final class DiaryPagerModelTests: XCTestCase {
             (1000, 0, false, 0), // zero-width guard
         ]
         for (deltaX, width, isToday, expected) in cases {
-            XCTAssertEqual(
-                DiaryPagerModel.offset(deltaX: deltaX, width: width, isToday: isToday),
-                expected, accuracy: 1e-9, "\(deltaX)@\(width) today=\(isToday)",
+            #expect(
+                abs(DiaryPagerModel.offset(deltaX: deltaX, width: width, isToday: isToday) - expected) <= 1e-9,
+                "\(deltaX)@\(width) today=\(isToday)",
             )
         }
-        XCTAssertEqual(DiaryPagerModel.displayOffset(120, isRightToLeft: false), 120)
-        XCTAssertEqual(DiaryPagerModel.displayOffset(120, isRightToLeft: true), -120)
-        XCTAssertEqual(DiaryPagerModel.displayOffset(-56.25, isRightToLeft: true), 56.25)
+        #expect(DiaryPagerModel.displayOffset(120, isRightToLeft: false) == 120)
+        #expect(DiaryPagerModel.displayOffset(120, isRightToLeft: true) == -120)
+        #expect(DiaryPagerModel.displayOffset(-56.25, isRightToLeft: true) == 56.25)
     }
 
-    func testTrackReportsLockOffsetAndProgress() {
+    @Test func trackReportsLockOffsetAndProgress() {
         let cases: [(CGFloat, CGFloat, DiaryPagerModel.AxisLock, CGFloat, CGFloat)] = [
             (8, 0, .undecided, 0, 0),
             (12, 0, .horizontal, 12, 12.0 / 131.25),
@@ -92,13 +93,13 @@ final class DiaryPagerModelTests: XCTestCase {
             var model = DiaryPagerModel()
             model.begin()
             let tracking = model.track(input(deltaX: deltaX, deltaY: deltaY, width: 375))
-            XCTAssertEqual(tracking.axisLock, lock, "\(deltaX),\(deltaY)")
-            XCTAssertEqual(tracking.offset, offset, accuracy: 1e-9)
-            XCTAssertEqual(tracking.pagingProgress, progress, accuracy: 1e-9)
+            #expect(tracking.axisLock == lock, "\(deltaX),\(deltaY)")
+            #expect(abs(tracking.offset - offset) <= 1e-9)
+            #expect(abs(tracking.pagingProgress - progress) <= 1e-9)
         }
     }
 
-    func testPagingProgressScalesAndClamps() {
+    @Test func pagingProgressScalesAndClamps() {
         let cases: [(CGFloat, CGFloat, CGFloat)] = [
             (65.625, 375, 0.5),
             (131.25, 375, 1),
@@ -107,14 +108,14 @@ final class DiaryPagerModelTests: XCTestCase {
             (100, 0, 0),
         ]
         for (deltaX, width, expected) in cases {
-            XCTAssertEqual(
-                DiaryPagerModel.pagingProgress(deltaX: deltaX, width: width),
-                expected, accuracy: 1e-9, "\(deltaX)@\(width)",
+            #expect(
+                abs(DiaryPagerModel.pagingProgress(deltaX: deltaX, width: width) - expected) <= 1e-9,
+                "\(deltaX)@\(width)",
             )
         }
     }
 
-    func testCommitByDistanceThresholds() {
+    @Test func commitByDistanceThresholds() {
         // predictedDx: 0 so only the distance branch can commit.
         let cases: [(CGFloat, CGFloat, DiaryPagerModel.Direction?)] = [
             (131.24, 375, nil),
@@ -127,11 +128,11 @@ final class DiaryPagerModelTests: XCTestCase {
             (-220, 820, .next),
         ]
         for (deltaX, width, expected) in cases {
-            XCTAssertEqual(commit(input(deltaX: deltaX, predictedDx: 0, width: width)), expected, "\(deltaX)@\(width)")
+            #expect(commit(input(deltaX: deltaX, predictedDx: 0, width: width)) == expected, "\(deltaX)@\(width)")
         }
     }
 
-    func testCommitByPredictionRequiresSameSign() {
+    @Test func commitByPredictionRequiresSameSign() {
         let cases: [(CGFloat, CGFloat, CGFloat, DiaryPagerModel.Direction?)] = [
             (50, 131.24, 375, nil),
             (50, 131.25, 375, .previous),
@@ -141,14 +142,14 @@ final class DiaryPagerModelTests: XCTestCase {
             (100, 220, 820, .previous),
         ]
         for (deltaX, predictedDx, width, expected) in cases {
-            XCTAssertEqual(
-                commit(input(deltaX: deltaX, predictedDx: predictedDx, width: width)),
-                expected, "\(predictedDx)@\(width)",
+            #expect(
+                commit(input(deltaX: deltaX, predictedDx: predictedDx, width: width)) ==
+                    expected, "\(predictedDx)@\(width)",
             )
         }
     }
 
-    func testCommitByVelocityRequiresDistanceAndSameSign() {
+    @Test func commitByVelocityRequiresDistanceAndSameSign() {
         let min375 = DiaryPagerModel.velocityMinDistance(width: 375)
         let min820 = DiaryPagerModel.velocityMinDistance(width: 820)
         let cases: [(CGFloat, CGFloat, CGFloat, DiaryPagerModel.Direction?)] = [
@@ -162,45 +163,45 @@ final class DiaryPagerModelTests: XCTestCase {
             (65.5, 800, 820, nil),
         ]
         for (deltaX, velocityX, width, expected) in cases {
-            XCTAssertEqual(
-                commit(input(deltaX: deltaX, velocityX: velocityX, width: width)),
-                expected, "\(deltaX)@\(width) v=\(velocityX)",
+            #expect(
+                commit(input(deltaX: deltaX, velocityX: velocityX, width: width)) ==
+                    expected, "\(deltaX)@\(width) v=\(velocityX)",
             )
         }
     }
 
-    func testReleaseAtTodayForwardNeverCommitsBackwardDoes() {
+    @Test func releaseAtTodayForwardNeverCommitsBackwardDoes() {
         // Forward off Today is forbidden however strong the gesture is ...
         let forward = input(deltaX: -300, velocityX: -3000, predictedDx: -300, width: 375, isToday: true)
-        XCTAssertNil(commit(forward))
+        #expect(commit(forward) == nil)
         // ... the same drag commits away from Today ...
-        XCTAssertEqual(commit(input(deltaX: -131.25, predictedDx: -131.25, width: 375)), .next)
+        #expect(commit(input(deltaX: -131.25, predictedDx: -131.25, width: 375)) == .next)
         // ... backward from Today still commits ...
-        XCTAssertEqual(commit(input(deltaX: 131.25, predictedDx: 131.25, width: 375, isToday: true)), .previous)
+        #expect(commit(input(deltaX: 131.25, predictedDx: 131.25, width: 375, isToday: true)) == .previous)
         // ... and the Today check applies at release, not only while tracking.
         var model = DiaryPagerModel()
         model.begin()
         _ = model.track(input(deltaX: -200, width: 375, isToday: false))
-        XCTAssertNil(model.release(input(deltaX: -200, predictedDx: -200, width: 375, isToday: true)))
+        #expect(model.release(input(deltaX: -200, predictedDx: -200, width: 375, isToday: true)) == nil)
     }
 
-    func testOneDayCapIsPerGesture() {
+    @Test func oneDayCapIsPerGesture() {
         var model = DiaryPagerModel()
         model.begin()
         let forward = input(deltaX: 131.25, width: 375)
         _ = model.track(forward)
-        XCTAssertEqual(model.release(forward), .previous)
+        #expect(model.release(forward) == .previous)
         // A second release in the same gesture cannot commit another day.
         let backward = input(deltaX: -131.25, width: 375)
         _ = model.track(backward)
-        XCTAssertNil(model.release(backward))
+        #expect(model.release(backward) == nil)
         // A new gesture may commit again.
         model.begin()
         _ = model.track(backward)
-        XCTAssertEqual(model.release(backward), .next)
+        #expect(model.release(backward) == .next)
     }
 
-    func testSignReversalCommitsInNewDirection() {
+    @Test func signReversalCommitsInNewDirection() {
         let cases: [(CGFloat, CGFloat, DiaryPagerModel.Direction)] = [
             (200, -131.25, .next),
             (-200, 131.25, .previous),
@@ -209,50 +210,50 @@ final class DiaryPagerModelTests: XCTestCase {
             var model = DiaryPagerModel()
             model.begin()
             _ = model.track(input(deltaX: tracked, width: 375))
-            XCTAssertEqual(
-                model.release(input(deltaX: released, predictedDx: released, width: 375)),
-                expected, "tracked \(tracked)",
+            #expect(
+                model.release(input(deltaX: released, predictedDx: released, width: 375)) ==
+                    expected, "tracked \(tracked)",
             )
         }
     }
 
-    func testReleaseNeverCommitsUnlessHorizontallyLocked() {
+    @Test func releaseNeverCommitsUnlessHorizontallyLocked() {
         var vertical = DiaryPagerModel()
         vertical.begin()
         _ = vertical.track(input(deltaX: 5, deltaY: 20, width: 375))
-        XCTAssertNil(vertical.release(input(deltaX: -300, velocityX: -2000, predictedDx: -300, width: 375)))
+        #expect(vertical.release(input(deltaX: -300, velocityX: -2000, predictedDx: -300, width: 375)) == nil)
 
         var undecided = DiaryPagerModel()
         undecided.begin()
         _ = undecided.track(input(deltaX: 8, width: 375))
-        XCTAssertNil(undecided.release(input(deltaX: 300, predictedDx: 300, width: 375)))
+        #expect(undecided.release(input(deltaX: 300, predictedDx: 300, width: 375)) == nil)
     }
 
-    func testCancelSuppressesGestureUntilNextBegin() {
+    @Test func cancelSuppressesGestureUntilNextBegin() {
         var model = DiaryPagerModel()
         model.begin()
         _ = model.track(input(deltaX: 200, width: 375))
         model.cancel()
         let tracking = model.track(input(deltaX: 200, width: 375))
-        XCTAssertEqual(tracking.offset, 0)
-        XCTAssertEqual(tracking.axisLock, .undecided)
-        XCTAssertNil(model.release(input(deltaX: 300, width: 375)))
+        #expect(tracking.offset == 0)
+        #expect(tracking.axisLock == .undecided)
+        #expect(model.release(input(deltaX: 300, width: 375)) == nil)
         // begin() restores a normal committing gesture.
         model.begin()
         let forward = input(deltaX: 131.25, width: 375)
         _ = model.track(forward)
-        XCTAssertEqual(model.release(forward), .previous)
+        #expect(model.release(forward) == .previous)
     }
 
-    func testTodayLimitClampFiresOnceAtCap() {
+    @Test func todayLimitClampFiresOnceAtCap() {
         var model = DiaryPagerModel()
         model.begin()
-        XCTAssertFalse(model.track(input(deltaX: -187.4, width: 375, isToday: true)).todayLimitClamped)
-        XCTAssertTrue(model.track(input(deltaX: -187.5, width: 375, isToday: true)).todayLimitClamped)
-        XCTAssertFalse(model.track(input(deltaX: -200, width: 375, isToday: true)).todayLimitClamped)
+        #expect(!model.track(input(deltaX: -187.4, width: 375, isToday: true)).todayLimitClamped)
+        #expect(model.track(input(deltaX: -187.5, width: 375, isToday: true)).todayLimitClamped)
+        #expect(!model.track(input(deltaX: -200, width: 375, isToday: true)).todayLimitClamped)
         // A new gesture can clamp again.
         model.begin()
-        XCTAssertTrue(model.track(input(deltaX: -187.5, width: 375, isToday: true)).todayLimitClamped)
+        #expect(model.track(input(deltaX: -187.5, width: 375, isToday: true)).todayLimitClamped)
 
         // The cap scales with width and only applies to a Today-forward drag.
         let cases: [(CGFloat, CGFloat, Bool, Bool)] = [
@@ -263,25 +264,25 @@ final class DiaryPagerModelTests: XCTestCase {
         ]
         for (deltaX, width, isToday, expected) in cases {
             model.begin()
-            XCTAssertEqual(
-                model.track(input(deltaX: deltaX, width: width, isToday: isToday)).todayLimitClamped,
-                expected, "\(deltaX)@\(width) today=\(isToday)",
+            #expect(
+                model.track(input(deltaX: deltaX, width: width, isToday: isToday)).todayLimitClamped ==
+                    expected, "\(deltaX)@\(width) today=\(isToday)",
             )
         }
 
         // A vertical-locked Today-forward drag never reports the clamp.
         model.begin()
         _ = model.track(input(deltaX: 5, deltaY: 20, width: 375, isToday: true))
-        XCTAssertFalse(model.track(input(deltaX: -400, deltaY: 20, width: 375, isToday: true)).todayLimitClamped)
+        #expect(!model.track(input(deltaX: -400, deltaY: 20, width: 375, isToday: true)).todayLimitClamped)
     }
 
-    func testZeroWidthNeverOffsetsProgressesOrCommits() {
+    @Test func zeroWidthNeverOffsetsProgressesOrCommits() {
         var model = DiaryPagerModel()
         model.begin()
         let tracking = model.track(input(deltaX: 1000, width: 0))
-        XCTAssertEqual(tracking.offset, 0)
-        XCTAssertEqual(tracking.pagingProgress, 0)
-        XCTAssertFalse(tracking.todayLimitClamped)
-        XCTAssertNil(model.release(input(deltaX: 1000, velocityX: 2000, predictedDx: 1000, width: 0)))
+        #expect(tracking.offset == 0)
+        #expect(tracking.pagingProgress == 0)
+        #expect(!tracking.todayLimitClamped)
+        #expect(model.release(input(deltaX: 1000, velocityX: 2000, predictedDx: 1000, width: 0)) == nil)
     }
 }

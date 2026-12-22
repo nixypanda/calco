@@ -1,15 +1,15 @@
 @testable import CalCo
 import Foundation
-import XCTest
+import Testing
 
-final class DiaryCalendarFormatTests: XCTestCase {
+final class DiaryCalendarFormatTests {
     private let posix = Locale(identifier: "en_US_POSIX")
 
     private func decimal(_ raw: String) -> Decimal {
         Decimal(string: raw, locale: posix)!
     }
 
-    func testCompactCaloriesMatchesWebRule() {
+    @Test func compactCaloriesMatchesWebRule() {
         let cases: [(raw: String, expected: String)] = [
             ("0", "0"),
             ("0.4", "0"),
@@ -25,9 +25,9 @@ final class DiaryCalendarFormatTests: XCTestCase {
             ("12345", "12.35k"),
         ]
         for entry in cases {
-            XCTAssertEqual(
-                DiaryCalendarFormat.compactCalories(decimal(entry.raw)),
-                entry.expected,
+            #expect(
+                DiaryCalendarFormat.compactCalories(decimal(entry.raw)) ==
+                    entry.expected,
                 "compactCalories(\(entry.raw))",
             )
         }

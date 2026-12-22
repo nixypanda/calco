@@ -1,13 +1,15 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 /// Pins the reducer invariants behind the `.refreshable` workaround in
 /// `DiaryDay.Content`: a pull must stay pending until its own authoritative GET
 /// settles, and completions from a stale generation, date or session must not
 /// clear that indicator or count as a fetch.
 @MainActor
-final class DiaryRefreshCancellationTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class DiaryRefreshCancellationTests {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let otherDate = LocalDiaryDate(year: 2026, month: 11, day: 16)
     private let generation: UInt64 = 42
@@ -44,7 +46,7 @@ final class DiaryRefreshCancellationTests: XCTestCase {
         await store.send(.pullRefresh(id: id)) {
             var cache = $0.cache.invalidate(self.date)
             guard let (inFlight, token) = cache.request(self.date) else {
-                XCTFail("Expected a pull request token")
+                Issue.record("Expected a pull request token")
                 return
             }
             cache = inFlight
@@ -87,12 +89,13 @@ final class DiaryRefreshCancellationTests: XCTestCase {
         }
     }
 
-    func testPullRefreshStaysPendingThroughStaleGenerationAndDateCompletions() async {
+    @Test func pullRefreshStaysPendingThroughStaleGenerationAndDateCompletions() async {
         let initialDay = day(date, logs: [log(amount: "150")])
         let freshDay = day(date, logs: [log(amount: "200")])
         var cache = DiaryEntries.Cache().seed(date, value: initialDay).invalidate(date)
         guard let (inFlight, token) = cache.request(date) else {
-            return XCTFail("Expected a pull-refresh request token")
+            Issue.record("Expected a pull-refresh request token")
+            return
         }
         cache = inFlight
         let store = makeStore(
@@ -102,31 +105,31 @@ final class DiaryRefreshCancellationTests: XCTestCase {
 
         await store.send(.diaryReceived(generation: generation + 1, requestDate: date, token: token, day: freshDay))
         await store.send(.diaryFailed(generation: generation, requestDate: otherDate, token: token, error: .cancelled))
-        XCTAssertEqual(store.state.completedFetchCount, 0)
-        XCTAssertEqual(
-            store.state.phase,
-            .loaded(day: initialDay, activity: .refreshing(requestDate: date, token: token)),
-        )
+        #expect(store.state.completedFetchCount == 0)
+        #expect(store.state.phase == .loaded(day: initialDay, activity: .refreshing(requestDate: date, token: token)))
         guard case let .inFlight(active) = store.state.cache.entry(for: date) else {
-            return XCTFail("Stale completions must not release the in-flight pull")
+            Issue.record("Stale completions must not release the in-flight pull")
+            return
         }
-        XCTAssertEqual(active, token)
+        #expect(active == token)
 
         await settleReceived(store, date: date, token: token, day: freshDay, viaReceive: false)
-        XCTAssertEqual(store.state.completedFetchCount, 1)
+        #expect(store.state.completedFetchCount == 1)
     }
 
-    func testDateChangeDropsStalePullCompletionAndKeepsNewDatePending() async {
+    @Test func dateChangeDropsStalePullCompletionAndKeepsNewDatePending() async {
         let initialDay = day(date, logs: [log(amount: "150")])
         let otherDay = day(otherDate, logs: [log(amount: "50")])
         var cache = DiaryEntries.Cache().seed(date, value: initialDay).invalidate(date).invalidate(otherDate)
         guard let (oldInFlight, oldToken) = cache.request(date) else {
-            return XCTFail("Expected a token for the superseded pull")
+            Issue.record("Expected a token for the superseded pull")
+            return
         }
         cache = oldInFlight
         var changed = cache.invalidate(date)
         guard let (newInFlight, newToken) = changed.request(otherDate) else {
-            return XCTFail("Expected a token for the newly selected date")
+            Issue.record("Expected a token for the newly selected date")
+            return
         }
         changed = newInFlight
         let store = makeStore(
@@ -139,17 +142,17 @@ final class DiaryRefreshCancellationTests: XCTestCase {
 
         await store.send(.diaryReceived(generation: generation, requestDate: date, token: oldToken, day: initialDay))
         await store.send(.diaryFailed(generation: generation, requestDate: date, token: oldToken, error: .cancelled))
-        XCTAssertEqual(store.state.completedFetchCount, 0)
-        XCTAssertEqual(
-            store.state.phase,
-            .loaded(day: initialDay, activity: .changingDate(from: date, requestDate: otherDate, token: newToken)),
-        )
+        #expect(store.state.completedFetchCount == 0)
+        #expect(store.state.phase == .loaded(
+            day: initialDay,
+            activity: .changingDate(from: date, requestDate: otherDate, token: newToken),
+        ))
 
         await settleReceived(store, date: otherDate, token: newToken, day: otherDay, viaReceive: false)
-        XCTAssertEqual(store.state.completedFetchCount, 1)
+        #expect(store.state.completedFetchCount == 1)
     }
 
-    func testCanceledObserverDoesNotCancelValidPullRead() async {
+    @Test func canceledObserverDoesNotCancelValidPullRead() async {
         let pullID = UUID()
         DiaryRefreshWaiter.shared.register(id: pullID)
         let initialDay = day(date, logs: [log(amount: "150")])
@@ -163,7 +166,8 @@ final class DiaryRefreshCancellationTests: XCTestCase {
 
         await sendPullRefresh(store, id: pullID, initialDay: initialDay)
         guard case let .inFlight(token) = store.state.cache.entry(for: date) else {
-            return XCTFail("Expected the pull's in-flight token")
+            Issue.record("Expected the pull's in-flight token")
+            return
         }
 
         let observer = Task { await DiaryRefreshWaiter.shared.wait(id: pullID) }
@@ -174,11 +178,11 @@ final class DiaryRefreshCancellationTests: XCTestCase {
         await settleReceived(store, date: date, token: token, day: freshDay)
         await observer.value
         let wasCancelled = await fetch.wasCancelled()
-        XCTAssertFalse(wasCancelled, "Cancelling the refreshable observer must not cancel the authoritative read")
-        XCTAssertEqual(store.state.completedFetchCount, 1)
+        #expect(!wasCancelled, "Cancelling the refreshable observer must not cancel the authoritative read")
+        #expect(store.state.completedFetchCount == 1)
     }
 
-    func testDateChangeSettlesStalePullWaiterWithoutSpillover() async {
+    @Test func dateChangeSettlesStalePullWaiterWithoutSpillover() async {
         let staleID = UUID()
         let siblingID = UUID()
         DiaryRefreshWaiter.shared.register(id: staleID)
@@ -200,13 +204,14 @@ final class DiaryRefreshCancellationTests: XCTestCase {
 
         await sendPullRefresh(store, id: staleID, initialDay: initialDay)
         guard case .inFlight = store.state.cache.entry(for: date) else {
-            return XCTFail("Expected the stale pull's token")
+            Issue.record("Expected the stale pull's token")
+            return
         }
 
         await store.send(.selectDate(otherDate)) {
             var cache = $0.cache.invalidate(self.date)
             guard let (inFlight, token) = cache.request(self.otherDate) else {
-                XCTFail("Expected a token for the newly selected date")
+                Issue.record("Expected a token for the newly selected date")
                 return
             }
             cache = inFlight
@@ -217,7 +222,8 @@ final class DiaryRefreshCancellationTests: XCTestCase {
             )
         }
         guard case let .inFlight(newToken) = store.state.cache.entry(for: otherDate) else {
-            return XCTFail("Expected the newly selected date's token")
+            Issue.record("Expected the newly selected date's token")
+            return
         }
 
         let staleFinished = LockIsolated(false)
@@ -226,7 +232,7 @@ final class DiaryRefreshCancellationTests: XCTestCase {
             staleFinished.withValue { $0 = true }
         }
         await waitUntilFinished(staleFinished)
-        XCTAssertTrue(staleFinished.value, "A cancelled stale pull must settle its waiter")
+        #expect(staleFinished.value, "A cancelled stale pull must settle its waiter")
 
         let siblingFinished = LockIsolated(false)
         let siblingWaiter = Task {
@@ -234,10 +240,10 @@ final class DiaryRefreshCancellationTests: XCTestCase {
             siblingFinished.withValue { $0 = true }
         }
         await waitUntilFinished(siblingFinished, yields: 50)
-        XCTAssertFalse(siblingFinished.value, "Settling the stale pull must not settle an unrelated waiter")
+        #expect(!siblingFinished.value, "Settling the stale pull must not settle an unrelated waiter")
         DiaryRefreshWaiter.shared.settle(id: siblingID)
         await waitUntilFinished(siblingFinished)
-        XCTAssertTrue(siblingFinished.value)
+        #expect(siblingFinished.value)
         staleWaiter.cancel()
         siblingWaiter.cancel()
 
@@ -249,7 +255,7 @@ final class DiaryRefreshCancellationTests: XCTestCase {
         await store.finish()
     }
 
-    func testSessionExpirySettlesPullWaiterAndDropsPreResetCompletion() async {
+    @Test func sessionExpirySettlesPullWaiterAndDropsPreResetCompletion() async {
         let pullID = UUID()
         DiaryRefreshWaiter.shared.register(id: pullID)
         let initialDay = day(date, logs: [log(amount: "150")])
@@ -263,7 +269,8 @@ final class DiaryRefreshCancellationTests: XCTestCase {
 
         await sendPullRefresh(store, id: pullID, initialDay: initialDay)
         guard case let .inFlight(token) = store.state.cache.entry(for: date) else {
-            return XCTFail("Expected the pull's token")
+            Issue.record("Expected the pull's token")
+            return
         }
         await store.send(.expireSession) {
             $0.cache = $0.cache.reset()
@@ -280,13 +287,13 @@ final class DiaryRefreshCancellationTests: XCTestCase {
             finished.withValue { $0 = true }
         }
         await waitUntilFinished(finished)
-        XCTAssertTrue(finished.value, "Session teardown must release the pull waiter")
+        #expect(finished.value, "Session teardown must release the pull waiter")
         waiter.cancel()
 
         // A completion from before the reset must not resurrect the day.
         await store.send(.diaryReceived(generation: generation, requestDate: date, token: token, day: staleDay))
-        XCTAssertEqual(store.state.completedFetchCount, 0)
-        XCTAssertEqual(store.state.phase, .sessionExpired(requestDate: date))
+        #expect(store.state.completedFetchCount == 0)
+        #expect(store.state.phase == .sessionExpired(requestDate: date))
 
         // The cancelled read resumes with CancellationError from the fixture,
         // leaving no parked continuation or outstanding action.

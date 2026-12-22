@@ -1,7 +1,8 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
-final class DiaryHeroTests: XCTestCase {
+final class DiaryHeroTests {
     private var fixtureGoal: DiaryGoalTargets {
         DiaryGoalTargets(proteinTargetG: 150, carbsTargetG: 250, fatTargetG: 70)
     }
@@ -25,24 +26,24 @@ final class DiaryHeroTests: XCTestCase {
         String(format: String(localized: "diary.section.macros.percent"), protein, carbs, fat)
     }
 
-    func testMacroKindMapsNutrientCodesToDiaryIdentity() {
-        XCTAssertEqual(macroKind(forNutrientCode: "PROTEIN_G"), .protein)
-        XCTAssertEqual(macroKind(forNutrientCode: "carbs_g"), .carbs)
-        XCTAssertEqual(macroKind(forNutrientCode: "FAT_G"), .fat)
-        XCTAssertNil(macroKind(forNutrientCode: "FIBER_G"))
-        XCTAssertNil(macroKind(forNutrientCode: "ENERGY_KCAL"))
+    @Test func macroKindMapsNutrientCodesToDiaryIdentity() {
+        #expect(macroKind(forNutrientCode: "PROTEIN_G") == .protein)
+        #expect(macroKind(forNutrientCode: "carbs_g") == .carbs)
+        #expect(macroKind(forNutrientCode: "FAT_G") == .fat)
+        #expect(macroKind(forNutrientCode: "FIBER_G") == nil)
+        #expect(macroKind(forNutrientCode: "ENERGY_KCAL") == nil)
     }
 
-    func testMacroLineSumsThenRoundsWholeGrams() {
+    @Test func macroLineSumsThenRoundsWholeGrams() {
         // 0.4 g + 0.4 g must sum before rounding (per-row rounding would give 0 g).
         let halves = [log(protein: 0.4, carbs: 0.4, fat: 0.4), log(protein: 0.4, carbs: 0.4, fat: 0.4)]
-        XCTAssertEqual(DiarySectionMacros.line(for: halves), gramsLine("1", "1", "1"))
+        #expect(DiarySectionMacros.line(for: halves) == gramsLine("1", "1", "1"))
         // Two 100 g fixture rows: 1 g / 20 g / 0.5 g each.
         let fixture = [log(protein: 1, carbs: 20, fat: 0.5), log(protein: 1, carbs: 20, fat: 0.5)]
-        XCTAssertEqual(DiarySectionMacros.line(for: fixture), gramsLine("2", "40", "1"))
+        #expect(DiarySectionMacros.line(for: fixture) == gramsLine("2", "40", "1"))
     }
 
-    func testMacroLineHidesForEmptyZeroOrNonFinite() {
+    @Test func macroLineHidesForEmptyZeroOrNonFinite() {
         let hidden: [[DiaryLog]] = [
             [],
             [log(protein: 0.4, carbs: 0.2, fat: 0.1)],
@@ -51,12 +52,12 @@ final class DiaryHeroTests: XCTestCase {
             [log(protein: -.infinity, carbs: 20, fat: 1)],
         ]
         for logs in hidden {
-            XCTAssertNil(DiarySectionMacros.line(for: logs))
-            XCTAssertNil(DiarySectionMacros.line(for: logs, mode: .percent, goal: fixtureGoal))
+            #expect(DiarySectionMacros.line(for: logs) == nil)
+            #expect(DiarySectionMacros.line(for: logs, mode: .percent, goal: fixtureGoal) == nil)
         }
     }
 
-    func testPercentMacroLineComputesRoundsAndClamps() {
+    @Test func percentMacroLineComputesRoundsAndClamps() {
         let fixture = [log(protein: 1, carbs: 20, fat: 0.5), log(protein: 1, carbs: 20, fat: 0.5)]
         let cases: [([DiaryLog], String, String, String)] = [
             // 75/150, 125/250, 35/70.
@@ -69,24 +70,24 @@ final class DiaryHeroTests: XCTestCase {
             (fixture, "1%", "16%", "1%"),
         ]
         for (logs, protein, carbs, fat) in cases {
-            XCTAssertEqual(
-                DiarySectionMacros.line(for: logs, mode: .percent, goal: fixtureGoal),
-                percentLine(protein: protein, carbs: carbs, fat: fat),
+            #expect(
+                DiarySectionMacros.line(for: logs, mode: .percent, goal: fixtureGoal) ==
+                    percentLine(protein: protein, carbs: carbs, fat: fat),
             )
         }
     }
 
-    func testPercentMacroLineDashesForMissingOrInvalidTargets() {
+    @Test func percentMacroLineDashesForMissingOrInvalidTargets() {
         let logs = [log(protein: 75, carbs: 125, fat: 35)]
-        XCTAssertEqual(
-            DiarySectionMacros.line(for: logs, mode: .percent),
-            percentLine(protein: "—", carbs: "—", fat: "—"),
+        #expect(
+            DiarySectionMacros.line(for: logs, mode: .percent) ==
+                percentLine(protein: "—", carbs: "—", fat: "—"),
         )
         for proteinTarget in [0.0, -1, .infinity, .nan] {
             let goal = DiaryGoalTargets(proteinTargetG: proteinTarget, carbsTargetG: 250, fatTargetG: 70)
-            XCTAssertEqual(
-                DiarySectionMacros.line(for: logs, mode: .percent, goal: goal),
-                percentLine(protein: "—", carbs: "50%", fat: "50%"),
+            #expect(
+                DiarySectionMacros.line(for: logs, mode: .percent, goal: goal) ==
+                    percentLine(protein: "—", carbs: "50%", fat: "50%"),
                 "An invalid protein target must dash only that macro: \(proteinTarget)",
             )
         }

@@ -1,6 +1,7 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 // Shared move/copy row-action test support (moved out of
 // DiaryRowActionsTests). Depends on DiaryTestSupport for
@@ -277,38 +278,44 @@ final class DiaryRowActionWindowStory {
     private func receiveMatching(
         _ matches: @escaping (WindowRoot.Action) -> Bool,
         assert update: ((inout WindowRoot.State) -> Void)? = nil,
+        fileID: StaticString = #fileID,
         file: StaticString = #filePath,
         line: UInt = #line,
+        column: UInt = #column,
     ) async {
         if let update {
-            await store.receive(matches, assert: update, file: file, line: line)
+            await store.receive(matches, assert: update, fileID: fileID, file: file, line: line, column: column)
         } else {
-            await store.receive(matches, file: file, line: line)
+            await store.receive(matches, fileID: fileID, file: file, line: line, column: column)
         }
     }
 
     func receiveDay(
         _ expected: DiaryDay.Action,
         assert update: ((inout WindowRoot.State) -> Void)? = nil,
+        fileID: StaticString = #fileID,
         file: StaticString = #filePath,
         line: UInt = #line,
+        column: UInt = #column,
     ) async {
         await receiveMatching({ action in
             guard case let .diaryTab(.diary(actual)) = action else { return false }
             return actual == expected
-        }, assert: update, file: file, line: line)
+        }, assert: update, fileID: fileID, file: file, line: line, column: column)
     }
 
     func receiveTab(
         _ expected: DiaryTab.Delegate,
         assert update: ((inout WindowRoot.State) -> Void)? = nil,
+        fileID: StaticString = #fileID,
         file: StaticString = #filePath,
         line: UInt = #line,
+        column: UInt = #column,
     ) async {
         await receiveMatching({ action in
             guard case let .diaryTab(.delegate(actual)) = action else { return false }
             return actual == expected
-        }, assert: update, file: file, line: line)
+        }, assert: update, fileID: fileID, file: file, line: line, column: column)
     }
 
     func receiveMutation(_ delivery: DiaryMutationDelivery) async {
@@ -450,7 +457,8 @@ final class DiaryRowActionWindowStory {
 
     func finishRead(day: DiaryDaySnapshot) async {
         guard case let .inFlight(token) = diary.diary.cache.entry(for: day.date) else {
-            return XCTFail("Missing real read token")
+            Issue.record("Missing real read token")
+            return
         }
         await reads.resolve(readCount - 1, day: day)
         await receiveDay(.diary(.diaryReceived(generation: 7, requestDate: day.date, token: token, day: day))) {

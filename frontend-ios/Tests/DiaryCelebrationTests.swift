@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class DiaryCelebrationTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class DiaryCelebrationTests {
     private let today = LocalDiaryDate(year: 2026, month: 12, day: 21)
     private var history: LocalDiaryDate {
         today.addingDays(-1)
@@ -92,7 +94,7 @@ final class DiaryCelebrationTests: XCTestCase {
 
     // MARK: - Pure crossing rule
 
-    func testReachedProteinGoalTable() {
+    @Test func reachedProteinGoalTable() {
         let cases: [(before: (Double, Double), after: (Double, Double), expected: Bool)] = [
             ((100, 120), (125, 120), true),
             ((119, 120), (120, 120), true),
@@ -106,80 +108,80 @@ final class DiaryCelebrationTests: XCTestCase {
             ((.infinity, 120), (125, 120), false),
         ]
         for entry in cases {
-            XCTAssertEqual(
+            #expect(
                 DiaryDay.reachedProteinGoal(
                     before: DiaryDay.ProteinGoalReading(grams: entry.before.0, target: entry.before.1),
                     after: DiaryDay.ProteinGoalReading(grams: entry.after.0, target: entry.after.1),
-                ),
-                entry.expected,
+                ) ==
+                    entry.expected,
                 "before \(entry.before) after \(entry.after)",
             )
         }
     }
 
-    func testCelebrationHapticOnlyFiresOnEntry() {
-        XCTAssertTrue(DiaryDay.celebratesOnEntry(wasCelebrating: false, isCelebrating: true))
-        XCTAssertFalse(DiaryDay.celebratesOnEntry(wasCelebrating: true, isCelebrating: false))
-        XCTAssertFalse(DiaryDay.celebratesOnEntry(wasCelebrating: true, isCelebrating: true))
-        XCTAssertFalse(DiaryDay.celebratesOnEntry(wasCelebrating: false, isCelebrating: false))
+    @Test func celebrationHapticOnlyFiresOnEntry() {
+        #expect(DiaryDay.celebratesOnEntry(wasCelebrating: false, isCelebrating: true))
+        #expect(!DiaryDay.celebratesOnEntry(wasCelebrating: true, isCelebrating: false))
+        #expect(!DiaryDay.celebratesOnEntry(wasCelebrating: true, isCelebrating: true))
+        #expect(!DiaryDay.celebratesOnEntry(wasCelebrating: false, isCelebrating: false))
     }
 
     // MARK: - Reducer
 
-    func testCrossingOnTodayCelebratesAndClearsAfterTwoSeconds() async {
+    @Test func crossingOnTodayCelebratesAndClearsAfterTwoSeconds() async {
         let store = makeStore(state(logs: [log(id: "a", protein: 100)]))
         await save(store, id: "b", protein: 25)
-        XCTAssertTrue(store.state.isCelebratingProteinGoal)
-        XCTAssertTrue(store.state.didCelebrateProteinGoal)
+        #expect(store.state.isCelebratingProteinGoal)
+        #expect(store.state.didCelebrateProteinGoal)
 
         await clock.advance(by: .milliseconds(1999))
-        XCTAssertTrue(store.state.isCelebratingProteinGoal)
+        #expect(store.state.isCelebratingProteinGoal)
         await clock.advance(by: .milliseconds(1))
         await store.receive(.proteinCelebrationFinished) {
             $0.isCelebratingProteinGoal = false
         }
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
         // No second clear is scheduled behind the first.
         await clock.advance(by: .seconds(2))
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
         await store.finish()
     }
 
-    func testAlreadyAboveStillBelowAndNoGoalDoNotCelebrate() async {
+    @Test func alreadyAboveStillBelowAndNoGoalDoNotCelebrate() async {
         let above = makeStore(state(logs: [log(id: "a", protein: 125)]))
         await save(above, id: "b", protein: 5)
-        XCTAssertFalse(above.state.isCelebratingProteinGoal)
+        #expect(!above.state.isCelebratingProteinGoal)
         await above.finish()
 
         let below = makeStore(state(logs: [log(id: "a", protein: 100)]))
         await save(below, id: "b", protein: 10)
-        XCTAssertFalse(below.state.isCelebratingProteinGoal)
+        #expect(!below.state.isCelebratingProteinGoal)
         await below.finish()
 
         let noGoal = makeStore(state(logs: [log(id: "a", protein: 100)], proteinTarget: 0))
         await save(noGoal, id: "b", protein: 50)
-        XCTAssertFalse(noGoal.state.isCelebratingProteinGoal)
+        #expect(!noGoal.state.isCelebratingProteinGoal)
         await noGoal.finish()
     }
 
-    func testPastDayCrossingDoesNotCelebrate() async {
+    @Test func pastDayCrossingDoesNotCelebrate() async {
         let store = makeStore(state(date: history, logs: [log(id: "a", protein: 100)]))
         await save(store, id: "b", protein: 25, on: history)
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
         await store.finish()
     }
 
-    func testCrossingBelowTodayWhileViewingHistoryDoesNotCelebrate() async {
+    @Test func crossingBelowTodayWhileViewingHistoryDoesNotCelebrate() async {
         let store = makeStore(state(date: history, logs: [log(id: "a", protein: 100)]))
         await save(store, id: "b", protein: 25, on: today)
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
         await store.finish()
     }
 
-    func testSecondCrossingInTheSameLifetimeDoesNotCelebrate() async {
+    @Test func secondCrossingInTheSameLifetimeDoesNotCelebrate() async {
         let store = makeStore(state(logs: [log(id: "a", protein: 100)]))
         await save(store, id: "b", protein: 25)
-        XCTAssertTrue(store.state.isCelebratingProteinGoal)
+        #expect(store.state.isCelebratingProteinGoal)
         await clock.advance(by: .seconds(2))
         await store.receive(.proteinCelebrationFinished) {
             $0.isCelebratingProteinGoal = false
@@ -191,32 +193,32 @@ final class DiaryCelebrationTests: XCTestCase {
             onDate: today,
         )))
         await save(store, id: "c", protein: 25)
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
-        XCTAssertTrue(store.state.didCelebrateProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
+        #expect(store.state.didCelebrateProteinGoal)
         await store.finish()
     }
 
-    func testSecondCrossingWithinTwoSecondsDoesNotExtendTheCelebration() async {
+    @Test func secondCrossingWithinTwoSecondsDoesNotExtendTheCelebration() async {
         let store = makeStore(state(logs: [log(id: "a", protein: 100)]))
         await save(store, id: "b", protein: 25)
-        XCTAssertTrue(store.state.isCelebratingProteinGoal)
+        #expect(store.state.isCelebratingProteinGoal)
 
         await clock.advance(by: .seconds(1))
         // Drop back below, then cross again inside the first celebration.
         await save(store, id: "b", protein: 0)
         await save(store, id: "c", protein: 25)
-        XCTAssertTrue(store.state.isCelebratingProteinGoal)
+        #expect(store.state.isCelebratingProteinGoal)
 
         // Exactly one clear at t0 + 2 s: the second crossing must not restart it.
         await clock.advance(by: .seconds(1))
         await store.receive(.proteinCelebrationFinished) {
             $0.isCelebratingProteinGoal = false
         }
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
         await store.finish()
     }
 
-    func testLoadAndRefreshToAboveGoalDoNotCelebrate() async {
+    @Test func loadAndRefreshToAboveGoalDoNotCelebrate() async {
         let client = DiaryEntries.Client(fetchDay: { date, _ in
             DiaryDaySnapshot(
                 date: date,
@@ -236,7 +238,7 @@ final class DiaryCelebrationTests: XCTestCase {
             }
             return false
         }
-        XCTAssertFalse(loading.state.isCelebratingProteinGoal)
+        #expect(!loading.state.isCelebratingProteinGoal)
         await loading.finish()
 
         let refreshing = makeStore(state(logs: [log(id: "a", protein: 100)]), diaryClient: client)
@@ -247,31 +249,31 @@ final class DiaryCelebrationTests: XCTestCase {
             }
             return false
         }
-        XCTAssertFalse(refreshing.state.isCelebratingProteinGoal)
+        #expect(!refreshing.state.isCelebratingProteinGoal)
         await refreshing.finish()
     }
 
-    func testCaloriesCarbsOrFatCrossingAloneDoesNotCelebrate() async {
+    @Test func caloriesCarbsOrFatCrossingAloneDoesNotCelebrate() async {
         let store = makeStore(state(logs: [log(id: "a", protein: 0)]))
         await save(store, id: "b", protein: 0, calories: 3000, carbs: 500, fat: 200)
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
         await store.finish()
     }
 
-    func testFallingProteinAcrossGoalDoesNotCelebrate() async {
+    @Test func fallingProteinAcrossGoalDoesNotCelebrate() async {
         let store = makeStore(state(logs: [log(id: "a", protein: 125)]))
         await save(store, id: "a", protein: 100)
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
         await store.send(.diary(.applyDeletedLog(
             generation: generation,
             id: "a",
             onDate: today,
         )))
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
         await store.finish()
     }
 
-    func testPagingToAnAboveGoalDayDoesNotCelebrate() async {
+    @Test func pagingToAnAboveGoalDayDoesNotCelebrate() async {
         let client = DiaryEntries.Client(fetchDay: { date, _ in
             DiaryDaySnapshot(
                 date: date,
@@ -287,21 +289,21 @@ final class DiaryCelebrationTests: XCTestCase {
             }
             return false
         }
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
         await store.finish()
     }
 
-    func testGoalEditAloneNeverCelebratesAndLaterLogUsesTheCurrentGoal() async {
+    @Test func goalEditAloneNeverCelebratesAndLaterLogUsesTheCurrentGoal() async {
         let store = makeStore(state(logs: [log(id: "a", protein: 30)]))
         await store.send(.diary(.applySavedGoal(
             generation: generation,
             targets: DiaryGoalTargets(proteinTargetG: 50),
             effectiveDate: today,
         )))
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
 
         await save(store, id: "b", protein: 25)
-        XCTAssertTrue(store.state.isCelebratingProteinGoal)
+        #expect(store.state.isCelebratingProteinGoal)
         await clock.advance(by: .seconds(2))
         await store.receive(.proteinCelebrationFinished) {
             $0.isCelebratingProteinGoal = false
@@ -309,7 +311,7 @@ final class DiaryCelebrationTests: XCTestCase {
         await store.finish()
     }
 
-    func testCelebrationDoesNotReturnAfterLeavingAndReturningToToday() async {
+    @Test func celebrationDoesNotReturnAfterLeavingAndReturningToToday() async {
         let today = today
         let client = DiaryEntries.Client(fetchDay: { date, _ in
             DiaryDaySnapshot(
@@ -329,11 +331,11 @@ final class DiaryCelebrationTests: XCTestCase {
 
         await store.send(.diary(.selectDate(history)))
         await store.send(.diary(.selectDate(today)))
-        XCTAssertTrue(store.state.didCelebrateProteinGoal)
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(store.state.didCelebrateProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
 
         await save(store, id: "c", protein: 25)
-        XCTAssertFalse(store.state.isCelebratingProteinGoal)
+        #expect(!store.state.isCelebratingProteinGoal)
         await store.finish()
     }
 }

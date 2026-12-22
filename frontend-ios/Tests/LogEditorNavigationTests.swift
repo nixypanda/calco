@@ -1,10 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
 import Foundation
-import XCTest
+import Testing
 
 @MainActor
-final class LogEditorNavigationTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class LogEditorNavigationTests {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
 
     private func makeEditorState(
@@ -25,7 +26,7 @@ final class LogEditorNavigationTests: XCTestCase {
         return editor
     }
 
-    func testEditorBackNavigationCleanDirtyCancelConfirmAndBusy() async {
+    @Test func editorBackNavigationCleanDirtyCancelConfirmAndBusy() async {
         let clean = TestStore(initialState: makeEditorState()) { FoodLogEntry() }
         await clean.send(.backTapped)
         await clean.receive(\.delegate, .dismiss)
@@ -43,7 +44,7 @@ final class LogEditorNavigationTests: XCTestCase {
         await busy.send(.backTapped)
     }
 
-    func testNotesOnlyEditPreservesSixDecimalAmountOnSave() async throws {
+    @Test func notesOnlyEditPreservesSixDecimalAmountOnSave() async throws {
         let pid = UUID()
         let preciseLog = DiaryLog(
             id: "log-1", mealSlot: .breakfast, title: "Oats", calories: 300,
@@ -54,9 +55,9 @@ final class LogEditorNavigationTests: XCTestCase {
             date: date, accountID: "acct-1",
             sessionGeneration: 42, presentationID: pid,
         )
-        XCTAssertEqual(state.amount, "33.333333")
-        XCTAssertNil(state.validationMessage)
-        XCTAssertFalse(state.hasUnsavedChanges)
+        #expect(state.amount == "33.333333")
+        #expect(state.validationMessage == nil)
+        #expect(!state.hasUnsavedChanges)
 
         let captured = LockIsolated<UpdateLogRequest?>(nil)
         let savedLog = DiaryLog(
@@ -80,8 +81,8 @@ final class LogEditorNavigationTests: XCTestCase {
         await store.send(.notesChanged("updated notes")) {
             $0.notes = "updated notes"
         }
-        XCTAssertEqual(store.state.amount, "33.333333")
-        XCTAssertTrue(store.state.canSave)
+        #expect(store.state.amount == "33.333333")
+        #expect(store.state.canSave)
 
         let requestID = UUID(0)
         await store.send(.saveTapped) {
@@ -101,8 +102,8 @@ final class LogEditorNavigationTests: XCTestCase {
             generation: 42,
         )))
 
-        let request = try XCTUnwrap(captured.value)
-        XCTAssertEqual(request.quantity?.amount, "33.333333")
-        XCTAssertEqual(request.quantity?.unit, "g")
+        let request = try #require(captured.value)
+        #expect(request.quantity?.amount == "33.333333")
+        #expect(request.quantity?.unit == "g")
     }
 }

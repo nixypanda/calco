@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class DiaryLoadingTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class DiaryLoadingTests {
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let generation: UInt64 = 42
 
@@ -45,18 +47,19 @@ final class DiaryLoadingTests: XCTestCase {
         }
     }
 
-    func testKnownPrefsDrivePlaceholderAndClearOnExpiry() async {
+    @Test func knownPrefsDrivePlaceholderAndClearOnExpiry() async {
         var cache = DiaryEntries.Cache()
         guard let (inFlight, token) = cache.request(date) else {
-            return XCTFail("Expected an initial request token")
+            Issue.record("Expected an initial request token")
+            return
         }
         cache = inFlight
         let store = makeStore(
             phase: .initialLoading(requestDate: date, token: token),
             cache: cache,
         )
-        XCTAssertEqual(store.state.placeholderPrefs.enabledSlots, Set(MealSlot.allCases))
-        XCTAssertEqual(store.state.placeholderSlots, MealSlot.allCases)
+        #expect(store.state.placeholderPrefs.enabledSlots == Set(MealSlot.allCases))
+        #expect(store.state.placeholderSlots == MealSlot.allCases)
 
         let lunchOnly = DiaryPrefs(enabledSlots: [.lunch])
         let day = DiaryDaySnapshot(
@@ -65,8 +68,8 @@ final class DiaryLoadingTests: XCTestCase {
             prefs: lunchOnly,
         )
         await settleReceived(store, date: date, token: token, day: day, viaReceive: false)
-        XCTAssertEqual(store.state.placeholderPrefs.enabledSlots, [.lunch])
-        XCTAssertEqual(store.state.placeholderSlots, [.lunch])
+        #expect(store.state.placeholderPrefs.enabledSlots == [.lunch])
+        #expect(store.state.placeholderSlots == [.lunch])
 
         let dinnerOnly = DiaryPrefs(enabledSlots: [.dinner])
         await store.send(.applySavedPreferences(generation: generation, prefs: dinnerOnly)) {
@@ -74,8 +77,8 @@ final class DiaryLoadingTests: XCTestCase {
             $0.phase = .loaded(day: self.withPrefs(day, dinnerOnly), activity: .settled)
             $0.cache = $0.cache.mapSettled { self.withPrefs($0, dinnerOnly) }
         }
-        XCTAssertEqual(store.state.placeholderPrefs.enabledSlots, [.dinner])
-        XCTAssertEqual(store.state.placeholderSlots, [.dinner])
+        #expect(store.state.placeholderPrefs.enabledSlots == [.dinner])
+        #expect(store.state.placeholderSlots == [.dinner])
 
         await store.send(.expireSession) {
             $0.cache = $0.cache.reset()
@@ -86,14 +89,14 @@ final class DiaryLoadingTests: XCTestCase {
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
-        XCTAssertEqual(
-            store.state.placeholderPrefs.enabledSlots, Set(MealSlot.allCases),
+        #expect(
+            store.state.placeholderPrefs.enabledSlots == Set(MealSlot.allCases),
             "Sign-out must not leave the previous account's slot structure in the placeholder.",
         )
-        XCTAssertEqual(store.state.placeholderSlots, MealSlot.allCases)
+        #expect(store.state.placeholderSlots == MealSlot.allCases)
     }
 
-    func testChangingDateShowsCachedDayWhileRevalidating() async {
+    @Test func changingDateShowsCachedDayWhileRevalidating() async {
         let fetch = HeldDayFetch()
         let history = date.addingDays(-1)
         let todayDay = diaryDay(date: date, logs: [log(id: "today-1")])
@@ -107,7 +110,7 @@ final class DiaryLoadingTests: XCTestCase {
         await store.send(.selectDate(history)) {
             var cache = $0.cache.invalidate(history)
             guard let (inFlight, token) = cache.request(history) else {
-                XCTFail("Expected the history request token")
+                Issue.record("Expected the history request token")
                 return
             }
             cache = inFlight
@@ -119,23 +122,24 @@ final class DiaryLoadingTests: XCTestCase {
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
-        XCTAssertEqual(
-            store.state.visibleDay, historyDay,
+        #expect(
+            store.state.visibleDay == historyDay,
             "The cached target must be the visible day immediately.",
         )
-        XCTAssertEqual(store.state.completedFetchCount, 0)
+        #expect(store.state.completedFetchCount == 0)
 
         await fetch.waitForCalls(1)
         let recordedFetches = await fetch.recorded
-        XCTAssertEqual(recordedFetches, [history])
+        #expect(recordedFetches == [history])
         guard case let .inFlight(token) = store.state.cache.entry(for: history) else {
-            return XCTFail("Expected the authoritative history read to be in flight")
+            Issue.record("Expected the authoritative history read to be in flight")
+            return
         }
         await fetch.resolve(historyDay)
         await settleReceived(store, date: history, token: token, day: historyDay)
     }
 
-    func testSavedPreferencesWriteThroughCachedDays() async {
+    @Test func savedPreferencesWriteThroughCachedDays() async {
         let history = date.addingDays(-1)
         let older = history.addingDays(-1)
         let inFlightDate = older.addingDays(-1)
@@ -144,16 +148,19 @@ final class DiaryLoadingTests: XCTestCase {
         var cache = DiaryEntries.Cache().seed(date, value: todayDay).seed(history, value: historyDay)
         cache = cache.invalidate(older)
         guard let (failureInFlight, failureToken) = cache.request(older) else {
-            return XCTFail("Expected the failure token")
+            Issue.record("Expected the failure token")
+            return
         }
         guard let settledFailure = failureInFlight.settling(
             older, token: failureToken, result: .failure(.server("offline")),
         ) else {
-            return XCTFail("Expected the failure read to settle")
+            Issue.record("Expected the failure read to settle")
+            return
         }
         cache = settledFailure
         guard let (inFlightCache, inFlightToken) = cache.request(inFlightDate) else {
-            return XCTFail("Expected the in-flight token")
+            Issue.record("Expected the in-flight token")
+            return
         }
         cache = inFlightCache
         let generationBefore = cache.generation
@@ -165,17 +172,17 @@ final class DiaryLoadingTests: XCTestCase {
             $0.phase = .loaded(day: self.withPrefs(todayDay, prefs), activity: .settled)
             $0.cache = $0.cache.mapSettled { self.withPrefs($0, prefs) }
         }
-        XCTAssertEqual(try? store.state.cache.cached(date)?.get().prefs, prefs)
-        XCTAssertEqual(try? store.state.cache.cached(history)?.get().prefs, prefs)
-        XCTAssertEqual(
-            store.state.cache.cached(older), .failure(.server("offline")),
+        #expect((try? store.state.cache.cached(date)?.get().prefs) == prefs)
+        #expect((try? store.state.cache.cached(history)?.get().prefs) == prefs)
+        #expect(
+            store.state.cache.cached(older) == .failure(.server("offline")),
             "A settled failure must not be rewritten as a success.",
         )
-        XCTAssertEqual(store.state.cache.entry(for: inFlightDate), .inFlight(inFlightToken))
-        XCTAssertEqual(store.state.cache.generation, generationBefore)
+        #expect(store.state.cache.entry(for: inFlightDate) == .inFlight(inFlightToken))
+        #expect(store.state.cache.generation == generationBefore)
     }
 
-    func testSavedGoalWritesThroughSettledDayButNotInFlightRead() async {
+    @Test func savedGoalWritesThroughSettledDayButNotInFlightRead() async {
         let targets = DiaryGoalTargets(calorieTarget: 2230, proteinTargetG: 160, carbsTargetG: 260, fatTargetG: 80)
         let todayDay = diaryDay(date: date, logs: [])
         let history = date.addingDays(-1)
@@ -190,16 +197,17 @@ final class DiaryLoadingTests: XCTestCase {
             $0.phase = .loaded(day: self.withGoal(todayDay, targets), activity: .settled)
             $0.cache = $0.cache.seed(self.date, value: self.withGoal(todayDay, targets))
         }
-        XCTAssertEqual(try? settledStore.state.cache.cached(date)?.get().goal, targets)
-        XCTAssertEqual(
-            try? settledStore.state.cache.cached(history)?.get().goal, historyDay.goal,
+        #expect((try? settledStore.state.cache.cached(date)?.get().goal) == targets)
+        #expect(
+            (try? settledStore.state.cache.cached(history)?.get().goal) == historyDay.goal,
             "Only the effective date is rewritten.",
         )
 
         // An in-flight authoritative read keeps its token and parks the goal.
         var cache = DiaryEntries.Cache().seed(date, value: todayDay).invalidate(date)
         guard let (inFlight, token) = cache.request(date) else {
-            return XCTFail("Expected an in-flight token")
+            Issue.record("Expected an in-flight token")
+            return
         }
         cache = inFlight
         let inFlightTargets = DiaryGoalTargets(calorieTarget: 2230)
@@ -218,13 +226,13 @@ final class DiaryLoadingTests: XCTestCase {
                 targets: inFlightTargets, date: self.date, activeToken: token,
             )
         }
-        XCTAssertEqual(
-            inFlightStore.state.cache.entry(for: date), .inFlight(token),
+        #expect(
+            inFlightStore.state.cache.entry(for: date) == .inFlight(token),
             "The authoritative read must keep its token.",
         )
     }
 
-    func testDisplayedDayForCachedDateFiltersDeletionsAndRejectsMismatchedDate() {
+    @Test func displayedDayForCachedDateFiltersDeletionsAndRejectsMismatchedDate() {
         let date = DiaryDeleteTestFixture.today
         let history = DiaryDeleteTestFixture.history
         let other = history.addingDays(-1)
@@ -247,50 +255,51 @@ final class DiaryLoadingTests: XCTestCase {
             .init(id: UUID(0), intent: DiaryDeleteTestFixture.intent(), phase: .committing),
         ]
 
-        XCTAssertEqual(
-            state.displayedDay(for: history)?.logs.map(\.id),
-            DiaryDeleteTestFixture.day.logs.dropFirst().map(\.id),
+        #expect(
+            state.displayedDay(for: history)?.logs.map(\.id) ==
+                DiaryDeleteTestFixture.day.logs.dropFirst().map(\.id),
             "The selected day must filter hidden rows.",
         )
-        XCTAssertEqual(
-            state.displayedDay(for: date), todayDay,
+        #expect(
+            state.displayedDay(for: date) == todayDay,
             "Another cached date must be returned when selectedDate differs.",
         )
-        XCTAssertNil(
-            state.displayedDay(for: other),
+        #expect(
+            state.displayedDay(for: other) == nil,
             "A cached value whose snapshot date mismatches its key must not render.",
         )
 
         // During a date change the cached target wins over the retained previous day.
         var tokenCache = DiaryEntries.Cache()
         guard let (_, token) = tokenCache.request(history) else {
-            return XCTFail("Expected a changing-date token")
+            Issue.record("Expected a changing-date token")
+            return
         }
         var changing = state
         changing.diary.phase = .loaded(
             day: todayDay,
             activity: .changingDate(from: date, requestDate: history, token: token),
         )
-        XCTAssertEqual(
-            changing.displayedDay(for: history)?.logs.map(\.id),
-            historyDay.logs.dropFirst().map(\.id),
+        #expect(
+            changing.displayedDay(for: history)?.logs.map(\.id) ==
+                historyDay.logs.dropFirst().map(\.id),
             "The cached target, not the retained previous day, must win.",
         )
         changing.diary.cache = changing.diary.cache.invalidate(history)
-        XCTAssertNil(
-            changing.displayedDay,
+        #expect(
+            changing.displayedDay == nil,
             "An uncached date change must not return the retained previous day.",
         )
-        XCTAssertTrue(changing.showsDayPlaceholder)
+        #expect(changing.showsDayPlaceholder)
 
         changing.diary.phase = .loaded(
             day: todayDay, activity: .refreshing(requestDate: history, token: token),
         )
-        XCTAssertTrue(changing.showsDayPlaceholder, "Retrying a failed day has nothing to show yet.")
+        #expect(changing.showsDayPlaceholder, "Retrying a failed day has nothing to show yet.")
         changing.diary.phase = .loaded(
             day: todayDay, activity: .refreshing(requestDate: date, token: token),
         )
-        XCTAssertFalse(changing.showsDayPlaceholder, "Refreshing the visible day keeps it on screen.")
+        #expect(!changing.showsDayPlaceholder, "Refreshing the visible day keeps it on screen.")
     }
 
     private func diaryDay(date: LocalDiaryDate, logs: [DiaryLog]) -> DiaryDaySnapshot {

@@ -1,8 +1,9 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class DiaryLatestTests: XCTestCase {
+final class DiaryLatestTests {
     private let generation: UInt64 = 42
     private let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let otherDate = LocalDiaryDate(year: 2026, month: 11, day: 15)
@@ -33,7 +34,7 @@ final class DiaryLatestTests: XCTestCase {
 
     /// Every mutation source invalidates latest suggestions; only a mutation
     /// touching the visible date also refreshes it (exactly once).
-    func testMutationFanoutInvalidatesLatestAndRefreshesOnlyVisibleDate() throws {
+    @Test func mutationFanoutInvalidatesLatestAndRefreshesOnlyVisibleDate() throws {
         let cases: [(delivery: DiaryMutationDelivery, affected: [LocalDiaryDate], refreshes: Bool)] = [
             (
                 DiaryMutationDelivery(
@@ -78,13 +79,13 @@ final class DiaryLatestTests: XCTestCase {
             ),
         ]
         for entry in cases {
-            let plan = try XCTUnwrap(DiaryMutationFanoutPlan.make(
+            let plan = try #require(DiaryMutationFanoutPlan.make(
                 delivery: entry.delivery, visibleDate: date, sessionGeneration: generation,
             ))
-            XCTAssertTrue(plan.invalidatesLatestSuggestions)
-            XCTAssertEqual(plan.refreshesVisibleDate, entry.refreshes)
-            XCTAssertEqual(plan.affectedDates, entry.affected)
-            XCTAssertEqual(refreshCount(plan), entry.refreshes ? 1 : 0)
+            #expect(plan.invalidatesLatestSuggestions)
+            #expect(plan.refreshesVisibleDate == entry.refreshes)
+            #expect(plan.affectedDates == entry.affected)
+            #expect(refreshCount(plan) == (entry.refreshes ? 1 : 0))
         }
     }
 }

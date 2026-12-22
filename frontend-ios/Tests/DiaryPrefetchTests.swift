@@ -1,12 +1,14 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 /// Pins T6b neighbour prefetching: the C9 trigger, the target window, token
 /// bookkeeping, cancellation on navigation/mutation/expiry, and the failure and
 /// 401 backoff rules.
 @MainActor
-final class DiaryPrefetchTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class DiaryPrefetchTests {
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 17)
     private let middle = LocalDiaryDate(year: 2026, month: 11, day: 15)
     private let prev = LocalDiaryDate(year: 2026, month: 11, day: 14)
@@ -79,8 +81,7 @@ final class DiaryPrefetchTests: XCTestCase {
     private func waitUntilCancelled(
         _ fetch: DayFetchStub,
         _ dates: [LocalDiaryDate],
-        file: StaticString = #filePath,
-        line: UInt = #line,
+        sourceLocation: SourceLocation = #_sourceLocation,
     ) async {
         for _ in 0 ..< 1000 {
             let calls = await fetch.calls
@@ -101,7 +102,7 @@ final class DiaryPrefetchTests: XCTestCase {
             }
             await Task.yield()
         }
-        XCTFail("Timed out waiting for prefetch cancellation", file: file, line: line)
+        Issue.record("Timed out waiting for prefetch cancellation", sourceLocation: sourceLocation)
     }
 
     private func sendPrefetchNeighbours(
@@ -112,7 +113,7 @@ final class DiaryPrefetchTests: XCTestCase {
             var tokens: [LocalDiaryDate: DiaryEntries.Token] = [:]
             for date in dates {
                 guard let (cache, token) = state.cache.request(date) else {
-                    XCTFail("Expected a prefetch token for \(date)")
+                    Issue.record("Expected a prefetch token for \(date)")
                     return
                 }
                 state.cache = cache
@@ -131,7 +132,7 @@ final class DiaryPrefetchTests: XCTestCase {
             var tokens: [LocalDiaryDate: DiaryEntries.Token] = [:]
             for date in dates {
                 guard let (cache, token) = state.cache.request(date) else {
-                    XCTFail("Expected a prefetch token for \(date)")
+                    Issue.record("Expected a prefetch token for \(date)")
                     return
                 }
                 state.cache = cache
@@ -150,7 +151,8 @@ final class DiaryPrefetchTests: XCTestCase {
         settled: DiaryDaySnapshot? = nil,
     ) async {
         guard let index = await lastCallIndex(fetch, date) else {
-            return XCTFail("Expected the prefetch read for \(date)")
+            Issue.record("Expected the prefetch read for \(date)")
+            return
         }
         await fetch.resolve(index, with: fetched)
         await store.receive(.prefetchReceived(date: date, token: token, day: fetched)) { state in
@@ -170,7 +172,8 @@ final class DiaryPrefetchTests: XCTestCase {
         expectBackoff: Bool = false,
     ) async {
         guard let index = await lastCallIndex(fetch, date) else {
-            return XCTFail("Expected the prefetch read for \(date)")
+            Issue.record("Expected the prefetch read for \(date)")
+            return
         }
         await fetch.fail(index, with: error)
         await store.receive(.prefetchFailed(date: date, token: token, error: error)) { state in
@@ -191,14 +194,15 @@ final class DiaryPrefetchTests: XCTestCase {
     ) async {
         await store.send(.loadIfNeeded) { state in
             guard let (cache, token) = state.cache.request(date) else {
-                XCTFail("Expected the authoritative request token")
+                Issue.record("Expected the authoritative request token")
                 return
             }
             state.cache = cache
             state.phase = .initialLoading(requestDate: date, token: token)
         }
         guard let token = inFlightToken(store.state.cache, date) else {
-            return XCTFail("Expected the authoritative read to be in flight")
+            Issue.record("Expected the authoritative read to be in flight")
+            return
         }
         await fetch.waitForCalls(1)
         await fetch.resolve(0, with: day)
@@ -230,7 +234,8 @@ final class DiaryPrefetchTests: XCTestCase {
     ) async {
         await store.send(action) {
             guard let (inFlight, token) = $0.cache.invalidate(self.middle).request(self.middle) else {
-                return XCTFail("Expected the refresh token")
+                Issue.record("Expected the refresh token")
+                return
             }
             $0.cache = inFlight
             $0.phase = .loaded(day: day, activity: .refreshing(requestDate: self.middle, token: token))
@@ -241,7 +246,7 @@ final class DiaryPrefetchTests: XCTestCase {
 
     // MARK: - Trigger and targets
 
-    func testP1SettlePrefetchesBothNeighboursOnce() async {
+    @Test func p1SettlePrefetchesBothNeighboursOnce() async {
         let fetch = DayFetchStub()
         let store = makeStore(
             DiaryEntries.State(today: today, phase: .idle(requestDate: middle), sessionGeneration: generation),
@@ -254,28 +259,29 @@ final class DiaryPrefetchTests: XCTestCase {
         guard let prevToken = store.state.prefetching[prev],
               let nextToken = store.state.prefetching[next]
         else {
-            return XCTFail("Both neighbour prefetches must be tracked")
+            Issue.record("Both neighbour prefetches must be tracked")
+            return
         }
         await fetch.waitForCalls(3)
 
         // A second trigger while both are tracked must not duplicate either read.
         await store.send(.prefetchNeighbours)
-        XCTAssertEqual(store.state.prefetching, [prev: prevToken, next: nextToken])
+        #expect(store.state.prefetching == [prev: prevToken, next: nextToken])
 
         let calls = await fetch.calls
-        XCTAssertEqual(calls.count, 3)
-        XCTAssertEqual(Set(calls.dropFirst().map(\.date)), Set([prev, next]))
-        XCTAssertEqual(calls.dropFirst().map(\.generation), [generation, generation])
-        XCTAssertEqual(store.state.phase, settled.phase)
-        XCTAssertEqual(store.state.completedFetchCount, settled.completedFetchCount)
+        #expect(calls.count == 3)
+        #expect(Set(calls.dropFirst().map(\.date)) == Set([prev, next]))
+        #expect(calls.dropFirst().map(\.generation) == [generation, generation])
+        #expect(store.state.phase == settled.phase)
+        #expect(store.state.completedFetchCount == settled.completedFetchCount)
 
         await resolvePrefetch(fetch, store, date: prev, token: prevToken, fetched: day(prev))
         await resolvePrefetch(fetch, store, date: next, token: nextToken, fetched: day(next))
-        XCTAssertEqual(try? store.state.cache.cached(prev)?.get(), day(prev))
-        XCTAssertEqual(try? store.state.cache.cached(next)?.get(), day(next))
+        #expect((try? store.state.cache.cached(prev)?.get()) == day(prev))
+        #expect((try? store.state.cache.cached(next)?.get()) == day(next))
     }
 
-    func testP3ClampsAtToday() async {
+    @Test func p3ClampsAtToday() async {
         let fetch = DayFetchStub()
         let farDay = day(far)
         let store = makeStore(
@@ -294,7 +300,8 @@ final class DiaryPrefetchTests: XCTestCase {
                 ![self.today.addingDays(-1), self.today, self.today.addingDays(1)].contains($0)
             }
             guard let (inFlight, token) = cache.request(self.today) else {
-                return XCTFail("Expected the clamped request token")
+                Issue.record("Expected the clamped request token")
+                return
             }
             cache = inFlight
             $0.cache = cache
@@ -305,9 +312,10 @@ final class DiaryPrefetchTests: XCTestCase {
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
-        XCTAssertEqual(store.state.cache.entry(for: far), .notRequested)
+        #expect(store.state.cache.entry(for: far) == .notRequested)
         guard let authoritative = inFlightToken(store.state.cache, today) else {
-            return XCTFail("Expected the clamped read to be in flight")
+            Issue.record("Expected the clamped read to be in flight")
+            return
         }
         await fetch.waitForCalls(1)
         await fetch.resolve(0, with: day(today))
@@ -317,15 +325,16 @@ final class DiaryPrefetchTests: XCTestCase {
         let yesterday = today.addingDays(-1)
         await receivePrefetchNeighbours(store, dates: [yesterday])
         guard let token = store.state.prefetching[yesterday] else {
-            return XCTFail("Expected the previous-day prefetch to be tracked")
+            Issue.record("Expected the previous-day prefetch to be tracked")
+            return
         }
         await fetch.waitForCalls(2)
         let calls = await fetch.calls
-        XCTAssertEqual(Set(calls.map(\.date)), Set([today, yesterday]))
+        #expect(Set(calls.map(\.date)) == Set([today, yesterday]))
         await resolvePrefetch(fetch, store, date: yesterday, token: token, fetched: day(yesterday))
     }
 
-    func testP4ForwardNeighbourAtYesterday() async {
+    @Test func p4ForwardNeighbourAtYesterday() async {
         let fetch = DayFetchStub()
         let yesterday = today.addingDays(-1)
         let store = makeStore(
@@ -339,11 +348,12 @@ final class DiaryPrefetchTests: XCTestCase {
         guard let todayToken = store.state.prefetching[today],
               let backToken = store.state.prefetching[yesterday.addingDays(-1)]
         else {
-            return XCTFail("Both neighbour prefetches must be tracked")
+            Issue.record("Both neighbour prefetches must be tracked")
+            return
         }
         await fetch.waitForCalls(3)
         let calls = await fetch.calls
-        XCTAssertEqual(Set(calls.map(\.date)), Set([yesterday, yesterday.addingDays(-1), today]))
+        #expect(Set(calls.map(\.date)) == Set([yesterday, yesterday.addingDays(-1), today]))
 
         await resolvePrefetch(
             fetch,
@@ -357,7 +367,7 @@ final class DiaryPrefetchTests: XCTestCase {
 
     // MARK: - Skips settled and dirty targets
 
-    func testP5SkipsSettledAndDirtyNeighbours() async {
+    @Test func p5SkipsSettledAndDirtyNeighbours() async {
         let saved = log("saved-1")
         let scenarios: [(
             DiaryEntries.Cache,
@@ -380,18 +390,19 @@ final class DiaryPrefetchTests: XCTestCase {
             )
             await sendPrefetchNeighbours(store, dates: [expectedDate])
             guard let token = store.state.prefetching[expectedDate] else {
-                return XCTFail("Expected the \(expectedDate) prefetch to be tracked")
+                Issue.record("Expected the \(expectedDate) prefetch to be tracked")
+                return
             }
             await fetch.waitForCalls(1)
             let calls = await fetch.calls
-            XCTAssertEqual(calls.map(\.date), [expectedDate])
+            #expect(calls.map(\.date) == [expectedDate])
             await resolvePrefetch(fetch, store, date: expectedDate, token: token, fetched: day(expectedDate))
         }
     }
 
     // MARK: - Failure and 401
 
-    func testP6FailureIsSilentAndSiblingSettlesIndependently() async {
+    @Test func p6FailureIsSilentAndSiblingSettlesIndependently() async {
         let fetch = DayFetchStub()
         let store = makeStore(
             loadedMiddleState(cache: DiaryEntries.Cache().seed(middle, value: day(middle))),
@@ -401,45 +412,48 @@ final class DiaryPrefetchTests: XCTestCase {
         guard let prevToken = store.state.prefetching[prev],
               let nextToken = store.state.prefetching[next]
         else {
-            return XCTFail("Both neighbour prefetches must be tracked")
+            Issue.record("Both neighbour prefetches must be tracked")
+            return
         }
         await fetch.waitForCalls(2)
         let before = store.state
 
         await failPrefetch(fetch, store, date: prev, token: prevToken, error: .server("boom"))
-        XCTAssertFalse(store.state.prefetchBackoff)
-        XCTAssertEqual(store.state.phase, before.phase)
-        XCTAssertEqual(store.state.completedFetchCount, before.completedFetchCount)
+        #expect(!store.state.prefetchBackoff)
+        #expect(store.state.phase == before.phase)
+        #expect(store.state.completedFetchCount == before.completedFetchCount)
         let callsAfterFailure = await fetch.calls
-        XCTAssertEqual(callsAfterFailure.count, 2, "A failed prefetch must not retry itself")
+        #expect(callsAfterFailure.count == 2, "A failed prefetch must not retry itself")
 
         await resolvePrefetch(fetch, store, date: next, token: nextToken, fetched: day(next))
-        XCTAssertTrue(store.state.prefetching.isEmpty)
-        XCTAssertEqual(try? store.state.cache.cached(next)?.get(), day(next))
-        XCTAssertEqual(store.state.cache.entry(for: prev), .notRequested)
+        #expect(store.state.prefetching.isEmpty)
+        #expect((try? store.state.cache.cached(next)?.get()) == day(next))
+        #expect(store.state.cache.entry(for: prev) == .notRequested)
 
         // A mismatched payload (for `next`, requested for `prev`) is released,
         // not cached, and leaves the visible phase untouched.
         await sendPrefetchNeighbours(store, dates: [prev])
         guard let mismatchToken = store.state.prefetching[prev] else {
-            return XCTFail("Expected the previous neighbour prefetch to be tracked")
+            Issue.record("Expected the previous neighbour prefetch to be tracked")
+            return
         }
         let phaseBeforeMismatch = store.state.phase
         await fetch.waitForCalls(3)
         guard let mismatchIndex = await lastCallIndex(fetch, prev) else {
-            return XCTFail("Expected the previous neighbour read")
+            Issue.record("Expected the previous neighbour read")
+            return
         }
         await fetch.resolve(mismatchIndex, with: day(next))
         await store.receive(.prefetchReceived(date: prev, token: mismatchToken, day: day(next))) {
             $0.prefetching = [:]
             $0.cache = $0.cache.invalidate(self.prev)
         }
-        XCTAssertEqual(store.state.cache.entry(for: prev), .notRequested)
-        XCTAssertNil(store.state.cache.cached(prev))
-        XCTAssertEqual(store.state.phase, phaseBeforeMismatch)
+        #expect(store.state.cache.entry(for: prev) == .notRequested)
+        #expect(store.state.cache.cached(prev) == nil)
+        #expect(store.state.phase == phaseBeforeMismatch)
     }
 
-    func testP7UnauthorizedPrefetchBacksOffWithoutExpiringSession() async {
+    @Test func p7UnauthorizedPrefetchBacksOffWithoutExpiringSession() async {
         let fetch = DayFetchStub()
         let middleDay = day(middle)
         let store = makeStore(
@@ -450,40 +464,44 @@ final class DiaryPrefetchTests: XCTestCase {
         guard let prevToken = store.state.prefetching[prev],
               let nextToken = store.state.prefetching[next]
         else {
-            return XCTFail("Both neighbour prefetches must be tracked")
+            Issue.record("Both neighbour prefetches must be tracked")
+            return
         }
         await fetch.waitForCalls(2)
         await resolvePrefetch(fetch, store, date: next, token: nextToken, fetched: day(next))
         await failPrefetch(fetch, store, date: prev, token: prevToken, error: .unauthorized, expectBackoff: true)
 
-        XCTAssertTrue(store.state.prefetchBackoff)
-        XCTAssertTrue(store.state.prefetching.isEmpty)
-        XCTAssertEqual(store.state.cache.entry(for: prev), .notRequested)
-        XCTAssertEqual(store.state.phase, .loaded(day: middleDay, activity: .settled))
+        #expect(store.state.prefetchBackoff)
+        #expect(store.state.prefetching.isEmpty)
+        #expect(store.state.cache.entry(for: prev) == .notRequested)
+        #expect(store.state.phase == .loaded(day: middleDay, activity: .settled))
 
         // Backoff blocks new prefetches until an authoritative read succeeds.
         let callsAfter401 = await fetch.calls
         await store.send(.prefetchNeighbours)
         let callsWhileBackedOff = await fetch.calls
-        XCTAssertEqual(callsWhileBackedOff.count, callsAfter401.count)
+        #expect(callsWhileBackedOff.count == callsAfter401.count)
 
         // A refresh settles from .refreshing, so it clears backoff without
         // retriggering the prefetch in the same turn.
         await sendRefresh(store, .refresh, day: middleDay)
         guard let refreshToken = inFlightToken(store.state.cache, middle) else {
-            return XCTFail("Expected the refresh to be in flight")
+            Issue.record("Expected the refresh to be in flight")
+            return
         }
         await fetch.waitForCalls(3)
         guard let refreshIndex = await lastCallIndex(fetch, middle) else {
-            return XCTFail("Expected the refresh read")
+            Issue.record("Expected the refresh read")
+            return
         }
         await fetch.resolve(refreshIndex, with: middleDay)
         await settleReceived(store, date: middle, token: refreshToken, day: middleDay, clearBackoff: true)
-        XCTAssertFalse(store.state.prefetchBackoff)
+        #expect(!store.state.prefetchBackoff)
 
         await sendPrefetchNeighbours(store, dates: [prev])
         guard let retriedToken = store.state.prefetching[prev] else {
-            return XCTFail("Expected the retried prefetch to be tracked")
+            Issue.record("Expected the retried prefetch to be tracked")
+            return
         }
         await fetch.waitForCalls(4)
         await resolvePrefetch(fetch, store, date: prev, token: retriedToken, fetched: day(prev))
@@ -491,7 +509,7 @@ final class DiaryPrefetchTests: XCTestCase {
 
     // MARK: - Swipe onto an in-flight prefetched date
 
-    func testP8SwipeOntoInFlightPrefetchedDateDoesNotWedge() async {
+    @Test func p8SwipeOntoInFlightPrefetchedDateDoesNotWedge() async {
         let fetch = DayFetchStub()
         let middleDay = day(middle)
         let nextDay = day(next)
@@ -510,7 +528,8 @@ final class DiaryPrefetchTests: XCTestCase {
                     ![self.next.addingDays(-1), self.next, self.next.addingDays(1)].contains($0)
                 }
             guard let (inFlight, token) = cache.request(self.next) else {
-                return XCTFail("Expected the authoritative next-day token")
+                Issue.record("Expected the authoritative next-day token")
+                return
             }
             cache = inFlight
             $0.cache = cache
@@ -522,18 +541,20 @@ final class DiaryPrefetchTests: XCTestCase {
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
-        XCTAssertTrue(store.state.prefetching.isEmpty)
+        #expect(store.state.prefetching.isEmpty)
         await waitUntilCancelled(fetch, [prev, next])
 
         guard let authoritative = inFlightToken(store.state.cache, next) else {
-            return XCTFail("The authoritative read must own the entry after the swipe")
+            Issue.record("The authoritative read must own the entry after the swipe")
+            return
         }
         await fetch.waitForCalls(3)
         guard let nextIndex = await lastCallIndex(fetch, next) else {
-            return XCTFail("Expected the authoritative next-day read")
+            Issue.record("Expected the authoritative next-day read")
+            return
         }
         let callsBefore = await fetch.calls
-        XCTAssertEqual(callsBefore.count, 3, "The swipe must start exactly one new read")
+        #expect(callsBefore.count == 3, "The swipe must start exactly one new read")
         await fetch.resolve(nextIndex, with: nextDay)
         await settleReceived(store, date: next, token: authoritative, day: nextDay)
 
@@ -545,7 +566,7 @@ final class DiaryPrefetchTests: XCTestCase {
         await store.finish()
     }
 
-    func testP8bSwipeAfterPrefetchCompletionShowsCachedTargetThenRevalidates() async {
+    @Test func p8bSwipeAfterPrefetchCompletionShowsCachedTargetThenRevalidates() async {
         let fetch = DayFetchStub()
         let middleDay = day(middle)
         let nextDay = day(next)
@@ -555,7 +576,8 @@ final class DiaryPrefetchTests: XCTestCase {
         )
         await sendPrefetchNeighbours(store, dates: [prev, next])
         guard let nextToken = store.state.prefetching[next] else {
-            return XCTFail("Expected both neighbour prefetches to be tracked")
+            Issue.record("Expected both neighbour prefetches to be tracked")
+            return
         }
         await fetch.waitForCalls(2)
         await resolvePrefetch(fetch, store, date: next, token: nextToken, fetched: nextDay)
@@ -567,7 +589,8 @@ final class DiaryPrefetchTests: XCTestCase {
             }
             cache = cache.invalidate(self.next)
             guard let (inFlight, token) = cache.request(self.next) else {
-                return XCTFail("Expected the authoritative next-day token")
+                Issue.record("Expected the authoritative next-day token")
+                return
             }
             $0.cache = inFlight
             $0.prefetching = [:]
@@ -580,19 +603,22 @@ final class DiaryPrefetchTests: XCTestCase {
         }
         // The cached target is shown immediately, then revalidated.
         if case let .loaded(day, activity) = store.state.phase {
-            XCTAssertEqual(day, nextDay)
+            #expect(day == nextDay)
             guard case .changingDate = activity else {
-                return XCTFail("Expected changingDate while revalidating")
+                Issue.record("Expected changingDate while revalidating")
+                return
             }
         } else {
-            XCTFail("Expected a loaded page during revalidation")
+            Issue.record("Expected a loaded page during revalidation")
         }
         guard let authoritative = inFlightToken(store.state.cache, next) else {
-            return XCTFail("The authoritative read must own the entry after the swipe")
+            Issue.record("The authoritative read must own the entry after the swipe")
+            return
         }
         await fetch.waitForCalls(3)
         guard let nextIndex = await lastCallIndex(fetch, next) else {
-            return XCTFail("Expected the authoritative next-day read")
+            Issue.record("Expected the authoritative next-day read")
+            return
         }
         await fetch.resolve(nextIndex, with: nextDay)
         await settleReceived(store, date: next, token: authoritative, day: nextDay)
@@ -604,7 +630,7 @@ final class DiaryPrefetchTests: XCTestCase {
 
     // MARK: - Mutation invalidates the neighbour
 
-    func testMutationRetiresPrefetchAndRejectsLateCompletion() async {
+    @Test func mutationRetiresPrefetchAndRejectsLateCompletion() async {
         let saved = log("saved-1")
 
         // Invalidating a day cancels its prefetch; a late completion is rejected.
@@ -617,7 +643,8 @@ final class DiaryPrefetchTests: XCTestCase {
         guard let prevToken = store.state.prefetching[prev],
               let nextToken = store.state.prefetching[next]
         else {
-            return XCTFail("Both neighbour prefetches must be tracked")
+            Issue.record("Both neighbour prefetches must be tracked")
+            return
         }
         await fetch.waitForCalls(2)
         await store.send(.invalidateCachedDay(generation: generation, date: prev)) {
@@ -632,10 +659,10 @@ final class DiaryPrefetchTests: XCTestCase {
         }
         let beforeLate = store.state
         await store.send(.prefetchReceived(date: prev, token: prevToken, day: day(prev)))
-        XCTAssertEqual(store.state.cache.entry(for: prev), .notRequested)
-        XCTAssertNil(store.state.cache.cached(prev))
-        XCTAssertEqual(store.state.savedLogOverrides[prev], [saved.id: saved])
-        XCTAssertEqual(store.state.phase, beforeLate.phase)
+        #expect(store.state.cache.entry(for: prev) == .notRequested)
+        #expect(store.state.cache.cached(prev) == nil)
+        #expect(store.state.savedLogOverrides[prev] == [saved.id: saved])
+        #expect(store.state.phase == beforeLate.phase)
         await resolvePrefetch(fetch, store, date: next, token: nextToken, fetched: day(next))
 
         // applySavedLog/applyDeletedLog retire their own date's prefetch directly.
@@ -648,7 +675,8 @@ final class DiaryPrefetchTests: XCTestCase {
         guard let prevToken2 = store2.state.prefetching[prev],
               let nextToken2 = store2.state.prefetching[next]
         else {
-            return XCTFail("Both neighbour prefetches must be tracked")
+            Issue.record("Both neighbour prefetches must be tracked")
+            return
         }
         await fetch2.waitForCalls(2)
         await store2.send(.applySavedLog(
@@ -666,18 +694,18 @@ final class DiaryPrefetchTests: XCTestCase {
         await waitUntilCancelled(fetch2, [prev, next])
         await store2.send(.prefetchReceived(date: prev, token: prevToken2, day: day(prev)))
         await store2.send(.prefetchReceived(date: next, token: nextToken2, day: day(next)))
-        XCTAssertEqual(store2.state.cache.entry(for: prev), .notRequested)
-        XCTAssertEqual(store2.state.cache.entry(for: next), .notRequested)
-        XCTAssertNil(store2.state.cache.cached(prev))
-        XCTAssertNil(store2.state.cache.cached(next))
-        XCTAssertEqual(store2.state.savedLogOverrides[prev], [saved.id: saved])
-        XCTAssertEqual(store2.state.deletedIDs[next], ["gone-1"])
+        #expect(store2.state.cache.entry(for: prev) == .notRequested)
+        #expect(store2.state.cache.entry(for: next) == .notRequested)
+        #expect(store2.state.cache.cached(prev) == nil)
+        #expect(store2.state.cache.cached(next) == nil)
+        #expect(store2.state.savedLogOverrides[prev] == [saved.id: saved])
+        #expect(store2.state.deletedIDs[next] == ["gone-1"])
         await store2.finish()
     }
 
     // MARK: - Preferences save during prefetch
 
-    func testP10aPrefsSaveDuringPrefetchUsesKnownPrefs() async {
+    @Test func p10aPrefsSaveDuringPrefetchUsesKnownPrefs() async {
         let fetch = DayFetchStub()
         let lunchOnly = DiaryPrefs(enabledSlots: [.lunch])
         let middleDay = day(middle)
@@ -689,7 +717,8 @@ final class DiaryPrefetchTests: XCTestCase {
         )
         await sendPrefetchNeighbours(store, dates: [prev])
         guard let prevToken = store.state.prefetching[prev] else {
-            return XCTFail("Expected the previous neighbour prefetch to be tracked")
+            Issue.record("Expected the previous neighbour prefetch to be tracked")
+            return
         }
         await fetch.waitForCalls(1)
 
@@ -710,16 +739,16 @@ final class DiaryPrefetchTests: XCTestCase {
             fetched: fetched,
             settled: withPrefs(fetched, lunchOnly),
         )
-        XCTAssertEqual(try? store.state.cache.cached(prev)?.get().prefs, lunchOnly)
-        XCTAssertEqual(store.state.knownPrefs, lunchOnly)
+        #expect((try? store.state.cache.cached(prev)?.get().prefs) == lunchOnly)
+        #expect(store.state.knownPrefs == lunchOnly)
     }
 
     // MARK: - Disabled
 
-    func testP11DisabledIssuesNoPrefetchAndDoesNotPrune() async {
-        XCTAssertFalse(DiaryPrefetch.isEnabled(environment: ["CALCO_DIARY_PREFETCH": "0"]))
-        XCTAssertTrue(DiaryPrefetch.isEnabled(environment: [:]))
-        XCTAssertTrue(DiaryPrefetch.isEnabled(environment: ["CALCO_DIARY_PREFETCH": "1"]))
+    @Test func p11DisabledIssuesNoPrefetchAndDoesNotPrune() async {
+        #expect(!DiaryPrefetch.isEnabled(environment: ["CALCO_DIARY_PREFETCH": "0"]))
+        #expect(DiaryPrefetch.isEnabled(environment: [:]))
+        #expect(DiaryPrefetch.isEnabled(environment: ["CALCO_DIARY_PREFETCH": "1"]))
 
         let fetch = DayFetchStub()
         let farDay = day(far)
@@ -735,15 +764,15 @@ final class DiaryPrefetchTests: XCTestCase {
         )
         await loadAndSettle(fetch, store, date: today, day: day(today))
         await store.finish()
-        XCTAssertTrue(store.state.prefetching.isEmpty)
+        #expect(store.state.prefetching.isEmpty)
         let calls = await fetch.calls
-        XCTAssertEqual(calls.map(\.date), [today])
-        XCTAssertEqual(try? store.state.cache.cached(far)?.get(), farDay)
+        #expect(calls.map(\.date) == [today])
+        #expect((try? store.state.cache.cached(far)?.get()) == farDay)
     }
 
     // MARK: - Session expiry
 
-    func testP12SessionExpiryCancelsAllPrefetches() async {
+    @Test func p12SessionExpiryCancelsAllPrefetches() async {
         let fetch = DayFetchStub()
         let store = makeStore(
             loadedMiddleState(cache: DiaryEntries.Cache().seed(middle, value: day(middle))),
@@ -751,12 +780,13 @@ final class DiaryPrefetchTests: XCTestCase {
         )
         await sendPrefetchNeighbours(store, dates: [prev, next])
         guard let prevToken = store.state.prefetching[prev] else {
-            return XCTFail("Both neighbour prefetches must be tracked")
+            Issue.record("Both neighbour prefetches must be tracked")
+            return
         }
         await fetch.waitForCalls(2)
         // A prefetch 401 backs the switch off; expireSession must clear it.
         await failPrefetch(fetch, store, date: prev, token: prevToken, error: .unauthorized, expectBackoff: true)
-        XCTAssertTrue(store.state.prefetchBackoff)
+        #expect(store.state.prefetchBackoff)
 
         await store.send(.expireSession) {
             $0.cache = $0.cache.reset()
@@ -770,16 +800,16 @@ final class DiaryPrefetchTests: XCTestCase {
             $0.prefetchBackoff = false
         }
         await waitUntilCancelled(fetch, [next])
-        XCTAssertFalse(store.state.prefetchBackoff)
+        #expect(!store.state.prefetchBackoff)
 
         await store.send(.prefetchReceived(date: prev, token: prevToken, day: day(prev)))
-        XCTAssertTrue(store.state.prefetching.isEmpty)
-        XCTAssertEqual(store.state.cache.entry(for: prev), .notRequested)
-        XCTAssertEqual(store.state.phase, .sessionExpired(requestDate: middle))
+        #expect(store.state.prefetching.isEmpty)
+        #expect(store.state.cache.entry(for: prev) == .notRequested)
+        #expect(store.state.phase == .sessionExpired(requestDate: middle))
         await store.finish()
     }
 
-    func testP22ForegroundMidnightRolloverRetiresPrefetchesInFlight() async {
+    @Test func p22ForegroundMidnightRolloverRetiresPrefetchesInFlight() async {
         let fetch = DayFetchStub()
         let todayDay = day(today)
         let newToday = today.addingDays(1)
@@ -803,7 +833,8 @@ final class DiaryPrefetchTests: XCTestCase {
                 ![newToday.addingDays(-1), newToday, newToday.addingDays(1)].contains($0)
             }
             guard let (inFlight, token) = cache.request(newToday) else {
-                return XCTFail("Expected the rollover read token")
+                Issue.record("Expected the rollover read token")
+                return
             }
             $0.cache = inFlight
             $0.prefetching = [:]
@@ -811,11 +842,13 @@ final class DiaryPrefetchTests: XCTestCase {
         }
         await waitUntilCancelled(fetch, [oldNeighbour])
         guard let authoritative = inFlightToken(store.state.cache, newToday) else {
-            return XCTFail("Expected the rollover read to be in flight")
+            Issue.record("Expected the rollover read to be in flight")
+            return
         }
         await fetch.waitForCalls(2)
         guard let index = await lastCallIndex(fetch, newToday) else {
-            return XCTFail("Expected the rollover read")
+            Issue.record("Expected the rollover read")
+            return
         }
         await fetch.resolve(index, with: day(newToday))
         await settleReceived(store, date: newToday, token: authoritative, day: day(newToday))
@@ -826,7 +859,7 @@ final class DiaryPrefetchTests: XCTestCase {
 
     // MARK: - Prune
 
-    func testP15PrunesCacheToSelectedWindowOnDateChange() async {
+    @Test func p15PrunesCacheToSelectedWindowOnDateChange() async {
         let fetch = DayFetchStub()
         let middleDay = day(middle)
         let nextDay = day(next)
@@ -850,7 +883,8 @@ final class DiaryPrefetchTests: XCTestCase {
             }
             cache = cache.invalidate(self.next)
             guard let (inFlight, token) = cache.request(self.next) else {
-                return XCTFail("Expected the next-day request token")
+                Issue.record("Expected the next-day request token")
+                return
             }
             cache = inFlight
             $0.cache = cache
@@ -861,12 +895,13 @@ final class DiaryPrefetchTests: XCTestCase {
             $0.pendingGoalOverride = nil
             $0.pendingPrefsOverride = nil
         }
-        XCTAssertEqual(store.state.cache.entry(for: middle.addingDays(-3)), .notRequested)
-        XCTAssertEqual(store.state.cache.entry(for: middle.addingDays(3)), .notRequested)
-        XCTAssertEqual(try? store.state.cache.cached(middle)?.get(), middleDay)
+        #expect(store.state.cache.entry(for: middle.addingDays(-3)) == .notRequested)
+        #expect(store.state.cache.entry(for: middle.addingDays(3)) == .notRequested)
+        #expect((try? store.state.cache.cached(middle)?.get()) == middleDay)
 
         guard let authoritative = inFlightToken(store.state.cache, next) else {
-            return XCTFail("Expected the next-day read to be in flight")
+            Issue.record("Expected the next-day read to be in flight")
+            return
         }
         await fetch.waitForCalls(1)
         await fetch.resolve(0, with: nextDay)
@@ -874,18 +909,19 @@ final class DiaryPrefetchTests: XCTestCase {
 
         await receivePrefetchNeighbours(store, dates: [next.addingDays(1)])
         guard let forwardToken = store.state.prefetching[next.addingDays(1)] else {
-            return XCTFail("Expected the forward neighbour prefetch to be tracked")
+            Issue.record("Expected the forward neighbour prefetch to be tracked")
+            return
         }
         await fetch.waitForCalls(2)
         await resolvePrefetch(
             fetch, store, date: next.addingDays(1), token: forwardToken, fetched: day(next.addingDays(1)),
         )
-        XCTAssertEqual(store.state.cache.entry(for: next), .settled(.success(nextDay)))
+        #expect(store.state.cache.entry(for: next) == .settled(.success(nextDay)))
     }
 
     // MARK: - Pull refresh does not prefetch
 
-    func testP16aPullRefreshDoesNotPrefetch() async {
+    @Test func p16aPullRefreshDoesNotPrefetch() async {
         let fetch = DayFetchStub()
         let middleDay = day(middle)
         let store = makeStore(
@@ -895,18 +931,19 @@ final class DiaryPrefetchTests: XCTestCase {
 
         await sendRefresh(store, .pullRefresh(id: UUID()), day: middleDay)
         guard let token = inFlightToken(store.state.cache, middle) else {
-            return XCTFail("Expected the pull read to be in flight")
+            Issue.record("Expected the pull read to be in flight")
+            return
         }
         await fetch.waitForCalls(1)
         await fetch.resolve(0, with: middleDay)
         await settleReceived(store, date: middle, token: token, day: middleDay)
         await store.finish()
-        XCTAssertTrue(store.state.prefetching.isEmpty)
+        #expect(store.state.prefetching.isEmpty)
     }
 
     // MARK: - Prefetch lifecycle during a visible read
 
-    func testP19PrefetchCompletionDuringRefreshingDoesNotDisturbVisibleRead() async {
+    @Test func p19PrefetchCompletionDuringRefreshingDoesNotDisturbVisibleRead() async {
         let fetch = DayFetchStub()
         let middleDay = day(middle)
         let store = makeStore(
@@ -916,7 +953,8 @@ final class DiaryPrefetchTests: XCTestCase {
 
         await sendRefresh(store, .refresh, day: middleDay)
         guard let authoritative = inFlightToken(store.state.cache, middle) else {
-            return XCTFail("Expected the refresh read to be in flight")
+            Issue.record("Expected the refresh read to be in flight")
+            return
         }
         await fetch.waitForCalls(1)
 
@@ -924,19 +962,21 @@ final class DiaryPrefetchTests: XCTestCase {
         guard let prevToken = store.state.prefetching[prev],
               let nextToken = store.state.prefetching[next]
         else {
-            return XCTFail("Both neighbour prefetches must be tracked")
+            Issue.record("Both neighbour prefetches must be tracked")
+            return
         }
         await fetch.waitForCalls(3)
 
         await resolvePrefetch(fetch, store, date: prev, token: prevToken, fetched: day(prev))
-        XCTAssertEqual(
-            store.state.phase,
-            .loaded(day: middleDay, activity: .refreshing(requestDate: middle, token: authoritative)),
+        #expect(
+            store.state.phase ==
+                .loaded(day: middleDay, activity: .refreshing(requestDate: middle, token: authoritative)),
             "A prefetch completion must not disturb the visible read",
         )
 
         guard let refreshIndex = await lastCallIndex(fetch, middle) else {
-            return XCTFail("Expected the refresh read")
+            Issue.record("Expected the refresh read")
+            return
         }
         await fetch.resolve(refreshIndex, with: middleDay)
         await settleReceived(store, date: middle, token: authoritative, day: middleDay)
@@ -944,7 +984,7 @@ final class DiaryPrefetchTests: XCTestCase {
         await resolvePrefetch(fetch, store, date: next, token: nextToken, fetched: day(next))
     }
 
-    func testP21UnauthorizedAuthoritativeReadCancelsAllPrefetches() async {
+    @Test func p21UnauthorizedAuthoritativeReadCancelsAllPrefetches() async {
         let fetch = DayFetchStub()
         let middleDay = day(middle)
         let store = makeStore(
@@ -956,11 +996,13 @@ final class DiaryPrefetchTests: XCTestCase {
 
         await sendRefresh(store, .refresh, day: middleDay)
         guard let refreshToken = inFlightToken(store.state.cache, middle) else {
-            return XCTFail("Expected the refresh to be in flight")
+            Issue.record("Expected the refresh to be in flight")
+            return
         }
         await fetch.waitForCalls(3)
         guard let refreshIndex = await lastCallIndex(fetch, middle) else {
-            return XCTFail("Expected the refresh read")
+            Issue.record("Expected the refresh read")
+            return
         }
         await fetch.fail(refreshIndex, with: DiaryServiceError.unauthorized)
         await store.receive(.diaryFailed(
@@ -981,7 +1023,7 @@ final class DiaryPrefetchTests: XCTestCase {
         }
         await store.receive(.delegate(.sessionExpired(selectedDate: middle, generation: generation)))
         await waitUntilCancelled(fetch, [prev, next])
-        XCTAssertTrue(store.state.prefetching.isEmpty)
+        #expect(store.state.prefetching.isEmpty)
         await store.finish()
     }
 }
@@ -1026,7 +1068,7 @@ actor DayFetchStub {
         let deadline = ContinuousClock.now + timeout
         while calls.count < count {
             if ContinuousClock.now >= deadline {
-                XCTFail("Timed out waiting for \(count) diary reads; got \(calls.count)")
+                Issue.record("Timed out waiting for \(count) diary reads; got \(calls.count)")
                 return
             }
             try? await Task.sleep(for: .milliseconds(10))

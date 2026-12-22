@@ -1,8 +1,8 @@
 @testable import CalCo
 import Foundation
-import XCTest
+import Testing
 
-final class DiaryDaySummaryDecodingTests: XCTestCase {
+final class DiaryDaySummaryDecodingTests {
     private let decoder = JSONDecoder()
     private let posix = Locale(identifier: "en_US_POSIX")
 
@@ -10,7 +10,7 @@ final class DiaryDaySummaryDecodingTests: XCTestCase {
         try decoder.decode(DiaryDaySummariesResponse.self, from: Data(json.utf8))
     }
 
-    func testDecodesValidPayloadIntoExactDecimalValues() throws {
+    @Test func decodesValidPayloadIntoExactDecimalValues() throws {
         let json = """
         {"days":[\
         {"date":"2026-12-05","energy_kcal":"1850.5","protein_g":"90","carbs_g":"200","fat_g":"60.25"},\
@@ -18,47 +18,44 @@ final class DiaryDaySummaryDecodingTests: XCTestCase {
         ]}
         """
         let response = try decode(json)
-        XCTAssertEqual(response.days.count, 2)
+        #expect(response.days.count == 2)
 
         let first = response.days[0]
-        XCTAssertEqual(first.date, LocalDiaryDate(year: 2026, month: 12, day: 5))
-        XCTAssertEqual(first.energyKcal, Decimal(string: "1850.5", locale: posix))
-        XCTAssertEqual(first.proteinG, Decimal(90))
-        XCTAssertEqual(first.carbsG, Decimal(200))
-        XCTAssertEqual(first.fatG, Decimal(string: "60.25", locale: posix))
-        XCTAssertEqual(
-            first,
-            try DiaryDaySummary(
-                date: LocalDiaryDate(year: 2026, month: 12, day: 5),
-                energyKcal: XCTUnwrap(Decimal(string: "1850.5", locale: posix)),
-                proteinG: Decimal(90),
-                carbsG: Decimal(200),
-                fatG: XCTUnwrap(Decimal(string: "60.25", locale: posix)),
-            ),
-        )
+        #expect(first.date == LocalDiaryDate(year: 2026, month: 12, day: 5))
+        #expect(first.energyKcal == Decimal(string: "1850.5", locale: posix))
+        #expect(first.proteinG == Decimal(90))
+        #expect(first.carbsG == Decimal(200))
+        #expect(first.fatG == Decimal(string: "60.25", locale: posix))
+        #expect(try first == DiaryDaySummary(
+            date: LocalDiaryDate(year: 2026, month: 12, day: 5),
+            energyKcal: #require(Decimal(string: "1850.5", locale: posix)),
+            proteinG: Decimal(90),
+            carbsG: Decimal(200),
+            fatG: #require(Decimal(string: "60.25", locale: posix)),
+        ))
 
         let second = response.days[1]
-        XCTAssertEqual(second.date, LocalDiaryDate(year: 2026, month: 12, day: 6))
-        XCTAssertEqual(second.energyKcal, Decimal(string: "0.1", locale: posix))
-        XCTAssertEqual(second.proteinG, Decimal(string: "0.000001", locale: posix))
-        XCTAssertEqual(second.carbsG, Decimal(12))
-        XCTAssertEqual(second.fatG, Decimal(0))
+        #expect(second.date == LocalDiaryDate(year: 2026, month: 12, day: 6))
+        #expect(second.energyKcal == Decimal(string: "0.1", locale: posix))
+        #expect(second.proteinG == Decimal(string: "0.000001", locale: posix))
+        #expect(second.carbsG == Decimal(12))
+        #expect(second.fatG == Decimal(0))
     }
 
-    func testDecodesEmptyDaysArray() throws {
+    @Test func decodesEmptyDaysArray() throws {
         let response = try decode(#"{"days":[]}"#)
-        XCTAssertTrue(response.days.isEmpty)
+        #expect(response.days.isEmpty)
     }
 
-    func testNonNumericDecimalStringFailsDecoding() {
+    @Test func nonNumericDecimalStringFailsDecoding() {
         let base = """
         {"days":[{"date":"2026-12-05","energy_kcal":"%VAL%","protein_g":"90",\
         "carbs_g":"200","fat_g":"60"}]}
         """
         for value in ["abc", "", "12x", "1.2.3"] {
             let json = base.replacingOccurrences(of: "%VAL%", with: value)
-            XCTAssertThrowsError(try decode(json), "Expected decoding to fail for \(value)") { error in
-                XCTAssertTrue(error is DecodingError, "Expected DecodingError, got \(error)")
+            #expect(throws: DecodingError.self, "Expected decoding to fail for \(value)") {
+                try decode(json)
             }
         }
 
@@ -66,37 +63,39 @@ final class DiaryDaySummaryDecodingTests: XCTestCase {
         {"days":[{"date":"2026-12-05","energy_kcal":"800","protein_g":"not-a-number",\
         "carbs_g":"160","fat_g":"4"}]}
         """
-        XCTAssertThrowsError(try decode(invalidProtein)) { error in
-            XCTAssertTrue(error is DecodingError, "Expected DecodingError, got \(error)")
+        #expect(throws: DecodingError.self) {
+            try decode(invalidProtein)
         }
     }
 
-    func testMissingSummaryFieldFailsDecoding() {
+    @Test func missingSummaryFieldFailsDecoding() {
         let missingFat = #"{"days":[{"date":"2026-12-05","energy_kcal":"800","protein_g":"8","carbs_g":"160"}]}"#
-        XCTAssertThrowsError(try decode(missingFat)) { error in
-            guard case DecodingError.keyNotFound = error else {
-                return XCTFail("Expected keyNotFound, got \(error)")
-            }
+        let error = #expect(throws: DecodingError.self) {
+            try decode(missingFat)
+        }
+        guard case .keyNotFound = error else {
+            Issue.record("Expected keyNotFound, got \(String(describing: error))")
+            return
         }
 
         let missingDate = #"{"days":[{"energy_kcal":"800","protein_g":"8","carbs_g":"160","fat_g":"4"}]}"#
-        XCTAssertThrowsError(try decode(missingDate)) { error in
-            XCTAssertTrue(error is DecodingError, "Expected DecodingError, got \(error)")
+        #expect(throws: DecodingError.self) {
+            try decode(missingDate)
         }
 
         let missingDays = #"{}"#
-        XCTAssertThrowsError(try decode(missingDays)) { error in
-            XCTAssertTrue(error is DecodingError, "Expected DecodingError, got \(error)")
+        #expect(throws: DecodingError.self) {
+            try decode(missingDays)
         }
     }
 
-    func testMalformedDateFailsDecoding() {
+    @Test func malformedDateFailsDecoding() {
         for date in ["2026-02-30", "2026-12-32"] {
             let json = """
             {"days":[{"date":"\(date)","energy_kcal":"800","protein_g":"8","carbs_g":"160","fat_g":"4"}]}
             """
-            XCTAssertThrowsError(try decode(json), "Expected decoding to fail for \(date)") { error in
-                XCTAssertTrue(error is DecodingError, "Expected DecodingError, got \(error)")
+            #expect(throws: DecodingError.self, "Expected decoding to fail for \(date)") {
+                try decode(json)
             }
         }
     }

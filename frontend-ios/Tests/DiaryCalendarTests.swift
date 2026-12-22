@@ -1,6 +1,7 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 private struct DiaryCalendarRequestCall: Equatable, Sendable {
     let from: LocalDiaryDate
@@ -9,7 +10,8 @@ private struct DiaryCalendarRequestCall: Equatable, Sendable {
 }
 
 @MainActor
-final class DiaryCalendarTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class DiaryCalendarTests {
     private let today = LocalDiaryDate(year: 2026, month: 12, day: 19)
     private let generation: UInt64 = 7
 
@@ -75,18 +77,18 @@ final class DiaryCalendarTests: XCTestCase {
         return calendar.dateComponents([.day], from: start, to: end).day ?? Int.max
     }
 
-    func testInitialStateDefaultsOldestToNewestMinusFiveAndLoadingPhase() {
+    @Test func initialStateDefaultsOldestToNewestMinusFiveAndLoadingPhase() {
         let state = makeState()
-        XCTAssertEqual(state.newestMonth, DiaryMonth(year: 2026, month: 12))
-        XCTAssertEqual(state.oldestMonth, DiaryMonth(year: 2026, month: 7))
-        XCTAssertEqual(state.phase, .loading)
-        XCTAssertTrue(state.summaries.isEmpty)
-        XCTAssertNil(state.earlierError)
-        XCTAssertNil(state.requestID)
-        XCTAssertFalse(state.didSelect)
+        #expect(state.newestMonth == DiaryMonth(year: 2026, month: 12))
+        #expect(state.oldestMonth == DiaryMonth(year: 2026, month: 7))
+        #expect(state.phase == .loading)
+        #expect(state.summaries.isEmpty)
+        #expect(state.earlierError == nil)
+        #expect(state.requestID == nil)
+        #expect(!state.didSelect)
     }
 
-    func testInitialStateExtendsOldestMonthForOlderSelectionOnlyWithinElevenMonths() {
+    @Test func initialStateExtendsOldestMonthForOlderSelectionOnlyWithinElevenMonths() {
         let cases: [(selection: LocalDiaryDate, oldest: DiaryMonth)] = [
             (LocalDiaryDate(year: 2026, month: 6, day: 15), DiaryMonth(year: 2026, month: 6)),
             (LocalDiaryDate(year: 2026, month: 1, day: 5), DiaryMonth(year: 2026, month: 1)),
@@ -96,15 +98,15 @@ final class DiaryCalendarTests: XCTestCase {
         ]
         for entry in cases {
             let state = makeState(selection: entry.selection)
-            XCTAssertEqual(
-                state.oldestMonth,
-                entry.oldest,
+            #expect(
+                state.oldestMonth ==
+                    entry.oldest,
                 "selection \(entry.selection.formatted)",
             )
         }
     }
 
-    func testOnAppearRequestsOldestFirstDayThroughTodayThenSuccessMergesAndBecomesReady() async {
+    @Test func onAppearRequestsOldestFirstDayThroughTodayThenSuccessMergesAndBecomesReady() async {
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
         let decemberSummary = summary(LocalDiaryDate(year: 2026, month: 12, day: 5), 1850)
         let novemberSummary = summary(LocalDiaryDate(year: 2026, month: 11, day: 30), 500)
@@ -115,29 +117,29 @@ final class DiaryCalendarTests: XCTestCase {
         await store.send(.onAppear) {
             $0.requestID = UUID(0)
         }
-        XCTAssertEqual(calls.value.count, 1)
-        XCTAssertEqual(calls.value.first, DiaryCalendarRequestCall(
+        #expect(calls.value.count == 1)
+        #expect(calls.value.first == DiaryCalendarRequestCall(
             from: LocalDiaryDate(year: 2026, month: 7, day: 1),
             toDate: LocalDiaryDate(year: 2026, month: 12, day: 19),
             generation: 7,
         ))
-        XCTAssertEqual(store.state.requestID, UUID(0))
-        XCTAssertEqual(store.state.phase, .loading)
+        #expect(store.state.requestID == UUID(0))
+        #expect(store.state.phase == .loading)
 
         await store.receive(.summariesLoaded(UUID(0), .success([decemberSummary, novemberSummary]))) {
             $0.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)] = decemberSummary
             $0.summaries[LocalDiaryDate(year: 2026, month: 11, day: 30)] = novemberSummary
             $0.phase = .ready
         }
-        XCTAssertEqual(store.state.phase, .ready)
-        XCTAssertNil(store.state.earlierError)
-        XCTAssertEqual(
-            store.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)],
-            decemberSummary,
+        #expect(store.state.phase == .ready)
+        #expect(store.state.earlierError == nil)
+        #expect(
+            store.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)] ==
+                decemberSummary,
         )
-        XCTAssertEqual(
-            store.state.summaries[LocalDiaryDate(year: 2026, month: 11, day: 30)],
-            novemberSummary,
+        #expect(
+            store.state.summaries[LocalDiaryDate(year: 2026, month: 11, day: 30)] ==
+                novemberSummary,
         )
 
         let replacement = summary(LocalDiaryDate(year: 2026, month: 12, day: 5), 900)
@@ -146,19 +148,19 @@ final class DiaryCalendarTests: XCTestCase {
             $0.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)] = replacement
             $0.summaries[LocalDiaryDate(year: 2026, month: 10, day: 1)] = october
         }
-        XCTAssertEqual(store.state.summaries.count, 3)
-        XCTAssertEqual(
-            store.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)]?.energyKcal,
-            900,
+        #expect(store.state.summaries.count == 3)
+        #expect(
+            store.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)]?.energyKcal ==
+                900,
         )
-        XCTAssertEqual(
-            store.state.summaries[LocalDiaryDate(year: 2026, month: 11, day: 30)],
-            novemberSummary,
+        #expect(
+            store.state.summaries[LocalDiaryDate(year: 2026, month: 11, day: 30)] ==
+                novemberSummary,
         )
 
         await store.send(.onAppear)
-        XCTAssertEqual(calls.value.count, 1)
-        XCTAssertEqual(store.state.phase, .ready)
+        #expect(calls.value.count == 1)
+        #expect(store.state.phase == .ready)
 
         let inFlightCalls = LockIsolated<[DiaryCalendarRequestCall]>([])
         var inFlightState = makeState()
@@ -167,12 +169,12 @@ final class DiaryCalendarTests: XCTestCase {
             []
         }
         await inFlightStore.send(.onAppear)
-        XCTAssertTrue(inFlightCalls.value.isEmpty)
+        #expect(inFlightCalls.value.isEmpty)
         await inFlightStore.finish()
         await store.finish()
     }
 
-    func testStaleSummariesLoadedIsIgnored() async {
+    @Test func staleSummariesLoadedIsIgnored() async {
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
         var state = makeState()
         state.requestID = UUID(0)
@@ -185,16 +187,16 @@ final class DiaryCalendarTests: XCTestCase {
         await store.send(.summariesLoaded(UUID(1), .success([loaded])))
         await store.send(.summariesLoaded(UUID(1), .failure(.server("offline"))))
 
-        XCTAssertEqual(store.state, before)
-        XCTAssertEqual(store.state.phase, .loading)
-        XCTAssertTrue(store.state.summaries.isEmpty)
-        XCTAssertNil(store.state.earlierError)
-        XCTAssertEqual(store.state.requestID, UUID(0))
-        XCTAssertTrue(calls.value.isEmpty)
+        #expect(store.state == before)
+        #expect(store.state.phase == .loading)
+        #expect(store.state.summaries.isEmpty)
+        #expect(store.state.earlierError == nil)
+        #expect(store.state.requestID == UUID(0))
+        #expect(calls.value.isEmpty)
         await store.finish()
     }
 
-    func testInitialFailureSetsFailedAndRetryRefetchesFullRange() async {
+    @Test func initialFailureSetsFailedAndRetryRefetchesFullRange() async {
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
         let loaded = summary(LocalDiaryDate(year: 2026, month: 12, day: 5), 1850)
         let store = makeStore(state: makeState(), calls: calls) { callNumber, _, _, _ in
@@ -210,10 +212,10 @@ final class DiaryCalendarTests: XCTestCase {
         await store.receive(.summariesLoaded(UUID(0), .failure(.server("offline")))) {
             $0.phase = .failed("offline", pose: .serverError)
         }
-        XCTAssertEqual(store.state.phase, .failed("offline", pose: .serverError))
-        XCTAssertTrue(store.state.summaries.isEmpty)
-        XCTAssertEqual(calls.value.count, 1)
-        XCTAssertEqual(calls.value.first, DiaryCalendarRequestCall(
+        #expect(store.state.phase == .failed("offline", pose: .serverError))
+        #expect(store.state.summaries.isEmpty)
+        #expect(calls.value.count == 1)
+        #expect(calls.value.first == DiaryCalendarRequestCall(
             from: LocalDiaryDate(year: 2026, month: 7, day: 1),
             toDate: LocalDiaryDate(year: 2026, month: 12, day: 19),
             generation: 7,
@@ -223,8 +225,8 @@ final class DiaryCalendarTests: XCTestCase {
             $0.requestID = UUID(1)
             $0.phase = .loading
         }
-        XCTAssertEqual(calls.value.count, 2)
-        XCTAssertEqual(calls.value.last, DiaryCalendarRequestCall(
+        #expect(calls.value.count == 2)
+        #expect(calls.value.last == DiaryCalendarRequestCall(
             from: LocalDiaryDate(year: 2026, month: 7, day: 1),
             toDate: LocalDiaryDate(year: 2026, month: 12, day: 19),
             generation: 7,
@@ -234,18 +236,18 @@ final class DiaryCalendarTests: XCTestCase {
             $0.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)] = loaded
             $0.phase = .ready
         }
-        XCTAssertEqual(store.state.phase, .ready)
-        XCTAssertEqual(
-            store.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)],
-            loaded,
+        #expect(store.state.phase == .ready)
+        #expect(
+            store.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)] ==
+                loaded,
         )
 
         await store.send(.retryTapped)
-        XCTAssertEqual(calls.value.count, 2)
+        #expect(calls.value.count == 2)
         await store.finish()
     }
 
-    func testUnauthorizedInitialFailureEmitsSessionExpiredDelegateWithGeneration() async {
+    @Test func unauthorizedInitialFailureEmitsSessionExpiredDelegateWithGeneration() async {
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
         let store = makeStore(state: makeState(), calls: calls) { _, _, _, _ in
             throw DiaryServiceError.unauthorized
@@ -256,12 +258,12 @@ final class DiaryCalendarTests: XCTestCase {
         }
         await store.receive(.summariesLoaded(UUID(0), .failure(.unauthorized)))
         await store.receive(.delegate(.sessionExpired(generation: 7)))
-        XCTAssertNotEqual(store.state.phase, .ready)
-        XCTAssertEqual(store.state.phase, .loading)
+        #expect(store.state.phase != .ready)
+        #expect(store.state.phase == .loading)
         await store.finish()
     }
 
-    func testUnauthorizedEarlierLoadEmitsSessionExpiredDelegateWithGeneration() async {
+    @Test func unauthorizedEarlierLoadEmitsSessionExpiredDelegateWithGeneration() async {
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
         let loaded = summary(LocalDiaryDate(year: 2026, month: 12, day: 5), 1850)
         let store = makeStore(state: makeState(), calls: calls) { callNumber, _, _, _ in
@@ -287,15 +289,15 @@ final class DiaryCalendarTests: XCTestCase {
         }
         await store.receive(.summariesLoaded(UUID(1), .failure(.unauthorized)))
         await store.receive(.delegate(.sessionExpired(generation: 7)))
-        XCTAssertEqual(
-            store.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)],
-            loaded,
+        #expect(
+            store.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)] ==
+                loaded,
         )
-        XCTAssertEqual(store.state.phase, .loadingEarlier)
+        #expect(store.state.phase == .loadingEarlier)
         await store.finish()
     }
 
-    func testCancelledSummariesLoadedSettlesRecoverably() async {
+    @Test func cancelledSummariesLoadedSettlesRecoverably() async {
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
         let loaded = summary(LocalDiaryDate(year: 2026, month: 12, day: 5), 1850)
         let store = makeStore(state: makeState(), calls: calls) { callNumber, _, _, _ in
@@ -311,9 +313,9 @@ final class DiaryCalendarTests: XCTestCase {
             $0.requestID = nil
             $0.phase = .failed(diaryErrorMessage(DiaryServiceError.cancelled))
         }
-        XCTAssertNil(store.state.requestID)
-        XCTAssertEqual(store.state.phase, .failed(diaryErrorMessage(DiaryServiceError.cancelled)))
-        XCTAssertTrue(store.state.summaries.isEmpty)
+        #expect(store.state.requestID == nil)
+        #expect(store.state.phase == .failed(diaryErrorMessage(DiaryServiceError.cancelled)))
+        #expect(store.state.summaries.isEmpty)
 
         await store.send(.retryTapped) {
             $0.requestID = UUID(1)
@@ -323,10 +325,10 @@ final class DiaryCalendarTests: XCTestCase {
             $0.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)] = loaded
             $0.phase = .ready
         }
-        XCTAssertEqual(store.state.phase, .ready)
-        XCTAssertEqual(
-            store.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)],
-            loaded,
+        #expect(store.state.phase == .ready)
+        #expect(
+            store.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)] ==
+                loaded,
         )
         await store.finish()
 
@@ -360,13 +362,13 @@ final class DiaryCalendarTests: XCTestCase {
             $0.pendingOldestMonth = nil
             $0.requestID = nil
         }
-        XCTAssertEqual(earlierStore.state.phase, .ready)
-        XCTAssertNil(earlierStore.state.pendingOldestMonth)
-        XCTAssertNil(earlierStore.state.requestID)
-        XCTAssertEqual(earlierStore.state.oldestMonth, DiaryMonth(year: 2026, month: 7))
-        XCTAssertEqual(
-            earlierStore.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)],
-            loaded,
+        #expect(earlierStore.state.phase == .ready)
+        #expect(earlierStore.state.pendingOldestMonth == nil)
+        #expect(earlierStore.state.requestID == nil)
+        #expect(earlierStore.state.oldestMonth == DiaryMonth(year: 2026, month: 7))
+        #expect(
+            earlierStore.state.summaries[LocalDiaryDate(year: 2026, month: 12, day: 5)] ==
+                loaded,
         )
 
         await earlierStore.send(.loadEarlierTapped) {
@@ -381,12 +383,12 @@ final class DiaryCalendarTests: XCTestCase {
             $0.oldestMonth = DiaryMonth(year: 2026, month: 1)
             $0.pendingOldestMonth = nil
         }
-        XCTAssertEqual(earlierStore.state.phase, .ready)
-        XCTAssertEqual(earlierStore.state.oldestMonth, DiaryMonth(year: 2026, month: 1))
+        #expect(earlierStore.state.phase == .ready)
+        #expect(earlierStore.state.oldestMonth == DiaryMonth(year: 2026, month: 1))
         await earlierStore.finish()
     }
 
-    func testTodayChangedInSameMonthUpdatesTodayWithoutRefetch() async {
+    @Test func todayChangedInSameMonthUpdatesTodayWithoutRefetch() async {
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
         let loaded = summary(LocalDiaryDate(year: 2026, month: 12, day: 5), 1850)
         let store = makeStore(state: makeState(), calls: calls) { _, _, _, _ in
@@ -404,16 +406,16 @@ final class DiaryCalendarTests: XCTestCase {
         await store.send(.todayChanged(newToday)) {
             $0.today = newToday
         }
-        XCTAssertEqual(store.state.today, newToday)
-        XCTAssertEqual(store.state.phase, .ready)
-        XCTAssertEqual(store.state.requestID, UUID(0))
-        XCTAssertEqual(calls.value.count, 1)
+        #expect(store.state.today == newToday)
+        #expect(store.state.phase == .ready)
+        #expect(store.state.requestID == UUID(0))
+        #expect(calls.value.count == 1)
         await store.send(.todayChanged(newToday))
-        XCTAssertEqual(calls.value.count, 1)
+        #expect(calls.value.count == 1)
         await store.finish()
     }
 
-    func testTodayChangedAcrossMonthBoundaryStartsFreshFullRangeRequest() async {
+    @Test func todayChangedAcrossMonthBoundaryStartsFreshFullRangeRequest() async {
         let startToday = LocalDiaryDate(year: 2026, month: 12, day: 31)
         let newToday = LocalDiaryDate(year: 2027, month: 1, day: 1)
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
@@ -440,10 +442,10 @@ final class DiaryCalendarTests: XCTestCase {
             $0.phase = .loading
             $0.earlierError = nil
         }
-        XCTAssertEqual(store.state.newestMonth, DiaryMonth(year: 2027, month: 1))
-        XCTAssertEqual(store.state.oldestMonth, DiaryMonth(year: 2026, month: 7))
-        XCTAssertEqual(calls.value.count, 2)
-        XCTAssertEqual(calls.value.last, DiaryCalendarRequestCall(
+        #expect(store.state.newestMonth == DiaryMonth(year: 2027, month: 1))
+        #expect(store.state.oldestMonth == DiaryMonth(year: 2026, month: 7))
+        #expect(calls.value.count == 2)
+        #expect(calls.value.last == DiaryCalendarRequestCall(
             from: LocalDiaryDate(year: 2026, month: 7, day: 1),
             toDate: newToday,
             generation: 7,
@@ -452,12 +454,12 @@ final class DiaryCalendarTests: XCTestCase {
             $0.summaries[newToday] = january
             $0.phase = .ready
         }
-        XCTAssertEqual(store.state.phase, .ready)
-        XCTAssertEqual(store.state.summaries.count, 2)
+        #expect(store.state.phase == .ready)
+        #expect(store.state.summaries.count == 2)
         await store.finish()
     }
 
-    func testTodayChangedRolloverResetsOldestWhenRangeWouldExceedTwelveMonths() async {
+    @Test func todayChangedRolloverResetsOldestWhenRangeWouldExceedTwelveMonths() async {
         let startToday = LocalDiaryDate(year: 2026, month: 12, day: 1)
         let selection = LocalDiaryDate(year: 2026, month: 1, day: 15)
         let newToday = LocalDiaryDate(year: 2027, month: 1, day: 1)
@@ -469,7 +471,7 @@ final class DiaryCalendarTests: XCTestCase {
         ) { _, _, _, _ in
             [loaded]
         }
-        XCTAssertEqual(store.state.oldestMonth, DiaryMonth(year: 2026, month: 1))
+        #expect(store.state.oldestMonth == DiaryMonth(year: 2026, month: 1))
 
         await store.send(.onAppear) {
             $0.requestID = UUID(0)
@@ -487,9 +489,9 @@ final class DiaryCalendarTests: XCTestCase {
             $0.phase = .loading
             $0.earlierError = nil
         }
-        XCTAssertEqual(store.state.oldestMonth, DiaryMonth(year: 2026, month: 8))
-        XCTAssertEqual(calls.value.count, 2)
-        XCTAssertEqual(calls.value.last, DiaryCalendarRequestCall(
+        #expect(store.state.oldestMonth == DiaryMonth(year: 2026, month: 8))
+        #expect(calls.value.count == 2)
+        #expect(calls.value.last == DiaryCalendarRequestCall(
             from: LocalDiaryDate(year: 2026, month: 8, day: 1),
             toDate: newToday,
             generation: 7,
@@ -500,7 +502,7 @@ final class DiaryCalendarTests: XCTestCase {
         await store.finish()
     }
 
-    func testDaySelectedAndCancelTappedCancelInFlightSummaryRequest() async {
+    @Test func daySelectedAndCancelTappedCancelInFlightSummaryRequest() async {
         for useDaySelected in [true, false] {
             let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
             let gate = DiaryCalendarSummaryGate()
@@ -525,14 +527,14 @@ final class DiaryCalendarTests: XCTestCase {
             await gate.waitForCancellation()
             await store.finish()
 
-            XCTAssertEqual(calls.value.count, 1)
-            XCTAssertEqual(store.state.requestID, UUID(0))
-            XCTAssertEqual(store.state.phase, .loading)
-            XCTAssertTrue(store.state.summaries.isEmpty)
+            #expect(calls.value.count == 1)
+            #expect(store.state.requestID == UUID(0))
+            #expect(store.state.phase == .loading)
+            #expect(store.state.summaries.isEmpty)
         }
     }
 
-    func testLoadEarlierIgnoredUnlessReady() async {
+    @Test func loadEarlierIgnoredUnlessReady() async {
         let cases: [DiaryCalendar.Phase] = [
             .loading,
             .failed("offline"),
@@ -547,13 +549,13 @@ final class DiaryCalendarTests: XCTestCase {
             }
             let before = store.state
             await store.send(.loadEarlierTapped)
-            XCTAssertEqual(store.state, before, "phase \(phase)")
-            XCTAssertTrue(calls.value.isEmpty, "phase \(phase)")
+            #expect(store.state == before, "phase \(phase)")
+            #expect(calls.value.isEmpty, "phase \(phase)")
             await store.finish()
         }
     }
 
-    func testLoadEarlierRequestsSixMonthsAcrossYearBoundaryAndCommitsOldestMonthOnlyOnSuccess() async {
+    @Test func loadEarlierRequestsSixMonthsAcrossYearBoundaryAndCommitsOldestMonthOnlyOnSuccess() async {
         let fixtureToday = LocalDiaryDate(year: 2026, month: 2, day: 15)
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
         let january = summary(LocalDiaryDate(year: 2026, month: 1, day: 10), 500)
@@ -568,8 +570,8 @@ final class DiaryCalendarTests: XCTestCase {
             }
             return [april, updatedJanuary]
         }
-        XCTAssertEqual(store.state.newestMonth, DiaryMonth(year: 2026, month: 2))
-        XCTAssertEqual(store.state.oldestMonth, DiaryMonth(year: 2025, month: 9))
+        #expect(store.state.newestMonth == DiaryMonth(year: 2026, month: 2))
+        #expect(store.state.oldestMonth == DiaryMonth(year: 2025, month: 9))
 
         await store.send(.onAppear) {
             $0.requestID = UUID(0)
@@ -578,9 +580,9 @@ final class DiaryCalendarTests: XCTestCase {
             $0.summaries[LocalDiaryDate(year: 2026, month: 1, day: 10)] = january
             $0.phase = .ready
         }
-        XCTAssertEqual(store.state.phase, .ready)
-        XCTAssertEqual(calls.value.count, 1)
-        XCTAssertEqual(calls.value.first, DiaryCalendarRequestCall(
+        #expect(store.state.phase == .ready)
+        #expect(calls.value.count == 1)
+        #expect(calls.value.first == DiaryCalendarRequestCall(
             from: LocalDiaryDate(year: 2025, month: 9, day: 1),
             toDate: fixtureToday,
             generation: 7,
@@ -592,11 +594,11 @@ final class DiaryCalendarTests: XCTestCase {
             $0.earlierError = nil
             $0.phase = .loadingEarlier
         }
-        XCTAssertEqual(store.state.phase, .loadingEarlier)
-        XCTAssertEqual(store.state.oldestMonth, DiaryMonth(year: 2025, month: 9))
-        XCTAssertNil(store.state.earlierError)
-        XCTAssertEqual(calls.value.count, 2)
-        XCTAssertEqual(calls.value.last, DiaryCalendarRequestCall(
+        #expect(store.state.phase == .loadingEarlier)
+        #expect(store.state.oldestMonth == DiaryMonth(year: 2025, month: 9))
+        #expect(store.state.earlierError == nil)
+        #expect(calls.value.count == 2)
+        #expect(calls.value.last == DiaryCalendarRequestCall(
             from: LocalDiaryDate(year: 2025, month: 3, day: 1),
             toDate: LocalDiaryDate(year: 2025, month: 8, day: 31),
             generation: 7,
@@ -609,22 +611,22 @@ final class DiaryCalendarTests: XCTestCase {
             $0.oldestMonth = DiaryMonth(year: 2025, month: 3)
             $0.pendingOldestMonth = nil
         }
-        XCTAssertEqual(store.state.phase, .ready)
-        XCTAssertEqual(store.state.oldestMonth, DiaryMonth(year: 2025, month: 3))
-        XCTAssertNil(store.state.earlierError)
-        XCTAssertEqual(store.state.summaries.count, 2)
-        XCTAssertEqual(
-            store.state.summaries[LocalDiaryDate(year: 2025, month: 4, day: 5)],
-            april,
+        #expect(store.state.phase == .ready)
+        #expect(store.state.oldestMonth == DiaryMonth(year: 2025, month: 3))
+        #expect(store.state.earlierError == nil)
+        #expect(store.state.summaries.count == 2)
+        #expect(
+            store.state.summaries[LocalDiaryDate(year: 2025, month: 4, day: 5)] ==
+                april,
         )
-        XCTAssertEqual(
-            store.state.summaries[LocalDiaryDate(year: 2026, month: 1, day: 10)]?.energyKcal,
-            700,
+        #expect(
+            store.state.summaries[LocalDiaryDate(year: 2026, month: 1, day: 10)]?.energyKcal ==
+                700,
         )
         await store.finish()
     }
 
-    func testLoadEarlierFailureKeepsOldestMonthAndSetsEarlierError() async {
+    @Test func loadEarlierFailureKeepsOldestMonthAndSetsEarlierError() async {
         let fixtureToday = LocalDiaryDate(year: 2026, month: 2, day: 15)
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
         let january = summary(LocalDiaryDate(year: 2026, month: 1, day: 10), 500)
@@ -662,12 +664,12 @@ final class DiaryCalendarTests: XCTestCase {
             $0.earlierError = "offline"
             $0.pendingOldestMonth = nil
         }
-        XCTAssertEqual(store.state.phase, .ready)
-        XCTAssertEqual(store.state.oldestMonth, DiaryMonth(year: 2025, month: 9))
-        XCTAssertEqual(store.state.earlierError, "offline")
-        XCTAssertEqual(
-            store.state.summaries[LocalDiaryDate(year: 2026, month: 1, day: 10)],
-            january,
+        #expect(store.state.phase == .ready)
+        #expect(store.state.oldestMonth == DiaryMonth(year: 2025, month: 9))
+        #expect(store.state.earlierError == "offline")
+        #expect(
+            store.state.summaries[LocalDiaryDate(year: 2026, month: 1, day: 10)] ==
+                january,
         )
 
         await store.send(.loadEarlierTapped) {
@@ -676,8 +678,8 @@ final class DiaryCalendarTests: XCTestCase {
             $0.earlierError = nil
             $0.phase = .loadingEarlier
         }
-        XCTAssertEqual(calls.value.count, 3)
-        XCTAssertEqual(calls.value.last, DiaryCalendarRequestCall(
+        #expect(calls.value.count == 3)
+        #expect(calls.value.last == DiaryCalendarRequestCall(
             from: LocalDiaryDate(year: 2025, month: 3, day: 1),
             toDate: LocalDiaryDate(year: 2025, month: 8, day: 31),
             generation: 7,
@@ -688,19 +690,19 @@ final class DiaryCalendarTests: XCTestCase {
             $0.oldestMonth = DiaryMonth(year: 2025, month: 3)
             $0.pendingOldestMonth = nil
         }
-        XCTAssertNil(store.state.earlierError)
-        XCTAssertEqual(store.state.oldestMonth, DiaryMonth(year: 2025, month: 3))
+        #expect(store.state.earlierError == nil)
+        #expect(store.state.oldestMonth == DiaryMonth(year: 2025, month: 3))
         await store.finish()
     }
 
-    func testDaySelectedEmitsSelectedOnceAndIgnoresFutureDates() async {
+    @Test func daySelectedEmitsSelectedOnceAndIgnoresFutureDates() async {
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
         let futureStore = makeStore(state: makeState(), calls: calls) { _, _, _, _ in
             []
         }
         await futureStore.send(.daySelected(LocalDiaryDate(year: 2026, month: 12, day: 20)))
-        XCTAssertFalse(futureStore.state.didSelect)
-        XCTAssertTrue(calls.value.isEmpty)
+        #expect(!futureStore.state.didSelect)
+        #expect(calls.value.isEmpty)
         await futureStore.finish()
 
         let pastStore = makeStore(state: makeState(), calls: calls) { _, _, _, _ in
@@ -710,27 +712,27 @@ final class DiaryCalendarTests: XCTestCase {
         await pastStore.send(.daySelected(past)) {
             $0.didSelect = true
         }
-        XCTAssertTrue(pastStore.state.didSelect)
+        #expect(pastStore.state.didSelect)
         await pastStore.receive(.delegate(.selected(past)))
         await pastStore.send(.daySelected(LocalDiaryDate(year: 2026, month: 12, day: 17)))
-        XCTAssertTrue(pastStore.state.didSelect)
-        XCTAssertTrue(calls.value.isEmpty)
+        #expect(pastStore.state.didSelect)
+        #expect(calls.value.isEmpty)
         await pastStore.finish()
     }
 
-    func testCancelTappedEmitsCancelledDelegate() async {
+    @Test func cancelTappedEmitsCancelledDelegate() async {
         let calls = LockIsolated<[DiaryCalendarRequestCall]>([])
         let store = makeStore(state: makeState(), calls: calls) { _, _, _, _ in
             []
         }
         await store.send(.cancelTapped)
-        XCTAssertFalse(store.state.didSelect)
+        #expect(!store.state.didSelect)
         await store.receive(.delegate(.cancelled))
-        XCTAssertTrue(calls.value.isEmpty)
+        #expect(calls.value.isEmpty)
         await store.finish()
     }
 
-    func testEveryRequestedRangeStaysWithinBackendLimitOf366Days() async {
+    @Test func everyRequestedRangeStaysWithinBackendLimitOf366Days() async {
         // Scenario A: an older selection extends the initial range to 11 months.
         let longToday = LocalDiaryDate(year: 2028, month: 12, day: 31)
         let longSelection = LocalDiaryDate(year: 2028, month: 1, day: 1)
@@ -741,7 +743,7 @@ final class DiaryCalendarTests: XCTestCase {
         ) { _, _, _, _ in
             []
         }
-        XCTAssertEqual(longStore.state.oldestMonth, DiaryMonth(year: 2028, month: 1))
+        #expect(longStore.state.oldestMonth == DiaryMonth(year: 2028, month: 1))
 
         await longStore.send(.onAppear) {
             $0.requestID = UUID(0)
@@ -759,20 +761,20 @@ final class DiaryCalendarTests: XCTestCase {
             $0.oldestMonth = DiaryMonth(year: 2027, month: 7)
             $0.pendingOldestMonth = nil
         }
-        XCTAssertEqual(longCalls.value.count, 2)
-        XCTAssertEqual(longCalls.value[0], DiaryCalendarRequestCall(
+        #expect(longCalls.value.count == 2)
+        #expect(longCalls.value[0] == DiaryCalendarRequestCall(
             from: LocalDiaryDate(year: 2028, month: 1, day: 1),
             toDate: LocalDiaryDate(year: 2028, month: 12, day: 31),
             generation: 7,
         ))
-        XCTAssertEqual(longCalls.value[1], DiaryCalendarRequestCall(
+        #expect(longCalls.value[1] == DiaryCalendarRequestCall(
             from: LocalDiaryDate(year: 2027, month: 7, day: 1),
             toDate: LocalDiaryDate(year: 2027, month: 12, day: 31),
             generation: 7,
         ))
         for call in longCalls.value {
-            XCTAssertLessThanOrEqual(call.from, call.toDate)
-            XCTAssertLessThanOrEqual(dayDifference(from: call.from, to: call.toDate), 366)
+            #expect(call.from <= call.toDate)
+            #expect(dayDifference(from: call.from, to: call.toDate) <= 366)
         }
         await longStore.finish()
 
@@ -786,7 +788,7 @@ final class DiaryCalendarTests: XCTestCase {
         ) { _, _, _, _ in
             []
         }
-        XCTAssertEqual(yearStore.state.oldestMonth, DiaryMonth(year: 2026, month: 7))
+        #expect(yearStore.state.oldestMonth == DiaryMonth(year: 2026, month: 7))
 
         await yearStore.send(.onAppear) {
             $0.requestID = UUID(0)
@@ -804,15 +806,15 @@ final class DiaryCalendarTests: XCTestCase {
             $0.oldestMonth = DiaryMonth(year: 2026, month: 1)
             $0.pendingOldestMonth = nil
         }
-        XCTAssertEqual(yearCalls.value.count, 2)
-        XCTAssertEqual(yearCalls.value[0], DiaryCalendarRequestCall(
+        #expect(yearCalls.value.count == 2)
+        #expect(yearCalls.value[0] == DiaryCalendarRequestCall(
             from: LocalDiaryDate(year: 2026, month: 7, day: 1),
             toDate: LocalDiaryDate(year: 2026, month: 12, day: 31),
             generation: 7,
         ))
         for call in yearCalls.value {
-            XCTAssertLessThanOrEqual(call.from, call.toDate)
-            XCTAssertLessThanOrEqual(dayDifference(from: call.from, to: call.toDate), 366)
+            #expect(call.from <= call.toDate)
+            #expect(dayDifference(from: call.from, to: call.toDate) <= 366)
         }
         await yearStore.finish()
     }

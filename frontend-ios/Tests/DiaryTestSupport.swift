@@ -1,6 +1,7 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 // Shared diary-delete test support (moved out of DiaryDeletionsTests so
 // AppRootTests, DiaryTabTests, DiaryLoadingTests, WindowRootTests and
@@ -13,7 +14,7 @@ import XCTest
 //   that owner ID has entered; robust to manually driven extra calls),
 //   `resolve(_:_:)`, `waitForCancellations(_:)`.
 // - DiaryDeleteTestFixture: `today`, `history`, `generation`, `account`,
-//   `day`, `intent(_:)`, `diary`, `assertDisplay(_:hidden:file:line:)`.
+//   `day`, `intent(_:)`, `diary`, `assertDisplay(_:hidden:sourceLocation:)`.
 // - DiaryDeleteMailbox<Base>: Base-action interceptor with
 //   `Action.feature` / `Action.held`; used to capture emitted actions.
 // - DiaryDeleteReadGate (actor): `dates`, `completed`, `fetch(_:)`,
@@ -150,12 +151,12 @@ enum DiaryDeleteTestFixture {
     @MainActor
     static func assertDisplay(
         _ state: DiaryDay.State, hidden: Set<String>,
-        file: StaticString = #filePath, line: UInt = #line,
+        sourceLocation: SourceLocation = #_sourceLocation,
     ) {
         let logs = state.displayedDay?.logs ?? []
         let expected = day.logs.filter { !hidden.contains($0.id) }
-        XCTAssertEqual(logs.map(\.id), expected.map(\.id), file: file, line: line)
-        XCTAssertEqual(logs.reduce(0) { $0 + $1.calories }, Double(expected.count * 100), file: file, line: line)
+        #expect(logs.map(\.id) == expected.map(\.id), sourceLocation: sourceLocation)
+        #expect(logs.reduce(0) { $0 + $1.calories } == Double(expected.count * 100), sourceLocation: sourceLocation)
     }
 }
 
@@ -281,11 +282,11 @@ final class DiaryDeleteWindowStory {
         }, assert: update)
     }
 
-    func assertInvariants(file: StaticString = #filePath, line: UInt = #line) {
+    func assertInvariants(sourceLocation: SourceLocation = #_sourceLocation) {
         if diary.displayedDay?.date == Fixture.history {
             let hidden = diary.deletions.hiddenLogIDs(on: Fixture.history)
                 .union(diary.diary.deletedIDs[Fixture.history] ?? [])
-            Fixture.assertDisplay(diary, hidden: hidden, file: file, line: line)
+            Fixture.assertDisplay(diary, hidden: hidden, sourceLocation: sourceLocation)
         }
     }
 
@@ -361,7 +362,7 @@ final class DiaryDeleteWindowStory {
             readCount += 1
         }
         if let id {
-            XCTAssertTrue(diary.diary.deletedIDs[intent.date]?.contains(intent.logID) == true)
+            #expect(diary.diary.deletedIDs[intent.date]?.contains(intent.logID) == true)
             await receiveDay(.deletions(.settled(id))) {
                 $0.diaryTab.diary.deletions.records.removeAll { $0.id == id }
             }
@@ -426,7 +427,8 @@ final class DiaryDeleteWindowStory {
 
     func finishRead(index: Int, day: DiaryDaySnapshot) async {
         guard case let .inFlight(token) = diary.diary.cache.entry(for: day.date) else {
-            return XCTFail("Missing real read token")
+            Issue.record("Missing real read token")
+            return
         }
         await reads.resolve(index, day: day)
         await receiveDay(.diary(.diaryReceived(generation: 7, requestDate: day.date, token: token, day: day))) {
@@ -449,13 +451,13 @@ final class DiaryDeleteWindowStory {
     func finishStaleRead(index: Int, token: DiaryEntries.Token, day: DiaryDaySnapshot) async {
         let before = diary
         if case let .inFlight(current) = diary.diary.cache.entry(for: day.date) {
-            XCTAssertNotEqual(token, current)
+            #expect(token != current)
         }
         await reads.resolve(index, day: day)
         await reads.waitForCompletion(index)
         // The real superseded effect is cancelled by the next mutation read.
         // TCA drops its send; exhaustive later receives/finish reject any leak.
-        XCTAssertEqual(diary, before, "A retired real transport token changed the newer read or tombstones.")
+        #expect(diary == before, "A retired real transport token changed the newer read or tombstones.")
     }
 
     func finish() async {

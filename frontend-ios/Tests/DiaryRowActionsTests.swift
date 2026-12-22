@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class DiaryRowActionsTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class DiaryRowActionsTests {
     private func makeStore(
         _ gate: DiaryRowActionTestGate,
         clock: TestClock<Duration> = TestClock(),
@@ -19,7 +21,7 @@ final class DiaryRowActionsTests: XCTestCase {
         }
     }
 
-    func testSingleFlightStaleCompletionsAndRowIndependence() async {
+    @Test func singleFlightStaleCompletionsAndRowIndependence() async {
         let gate = DiaryRowActionTestGate()
         let clock = TestClock()
         let store = makeStore(gate, clock: clock)
@@ -35,7 +37,7 @@ final class DiaryRowActionsTests: XCTestCase {
         await store.send(.move(intent))
         await store.send(.copy(DiaryRowActionFixture.copy()))
         let firstCallCount = await gate.calls.count
-        XCTAssertEqual(firstCallCount, 1)
+        #expect(firstCallCount == 1)
         await gate.resolve(intent.id, .failure(.requestFailed))
         await store.receive(.completed(intentID: intent.id, logID: source, .failure(.requestFailed))) {
             $0.inFlight = [:]
@@ -43,8 +45,8 @@ final class DiaryRowActionsTests: XCTestCase {
         await store.receive(\.delegate, .failed(.move(intent)))
         await clock.advance(by: .seconds(30))
         let callCount1 = await gate.calls.count
-        XCTAssertEqual(callCount1, 1, "A failure must not auto-retry.")
-        XCTAssertTrue(store.state.inFlight.isEmpty)
+        #expect(callCount1 == 1, "A failure must not auto-retry.")
+        #expect(store.state.inFlight.isEmpty)
 
         // Move success stays busy in awaitingApply until the matching settle;
         // copy success (different row) clears immediately and independently.
@@ -67,9 +69,9 @@ final class DiaryRowActionsTests: XCTestCase {
         await store.send(.copy(copy))
         await store.send(.completed(intentID: intent.id, logID: source, .success(returned)))
         await store.send(.settled(logID: "other-log"))
-        XCTAssertEqual(store.state.inFlight[source]?.awaitingApply, true)
+        #expect(store.state.inFlight[source]?.awaitingApply == true)
         let callCount2 = await gate.calls.count
-        XCTAssertEqual(callCount2, 3, "Repeated entries while awaiting apply must stay single-flight.")
+        #expect(callCount2 == 3, "Repeated entries while awaiting apply must stay single-flight.")
         await store.send(.settled(logID: source)) { $0.inFlight[source] = nil }
 
         // Stale same-session completions (retired intent, wrong logID) are
@@ -86,17 +88,17 @@ final class DiaryRowActionsTests: XCTestCase {
         let stale = DiaryRowActionFixture.returned(slot: .lunch)
         await store.send(.completed(intentID: intent.id, logID: source, .success(stale)))
         await store.send(.completed(intentID: fresh.id, logID: "hist-log-004", .success(stale)))
-        XCTAssertEqual(store.state.inFlight[fresh.logID]?.intent, .move(fresh))
+        #expect(store.state.inFlight[fresh.logID]?.intent == .move(fresh))
 
         let created = DiaryRowActionFixture.created(2)
         await store.send(.settled(logID: copySource))
-        XCTAssertEqual(store.state.inFlight[copySource]?.awaitingApply, false)
+        #expect(store.state.inFlight[copySource]?.awaitingApply == false)
         await gate.resolve(copy.id, .success(created))
         await store.receive(.completed(intentID: copy.id, logID: copySource, .success(created))) {
             $0.inFlight[copySource] = nil
         }
         await store.receive(\.delegate, .copied(created, copy))
-        XCTAssertEqual(store.state.inFlight[fresh.logID]?.awaitingApply, false)
+        #expect(store.state.inFlight[fresh.logID]?.awaitingApply == false)
         await store.send(.completed(intentID: copy.id, logID: copySource, .success(created)))
 
         await gate.resolve(fresh.id, .success(stale))
@@ -106,12 +108,12 @@ final class DiaryRowActionsTests: XCTestCase {
         await store.receive(\.delegate, .moved(stale, fresh))
         await store.send(.settled(logID: fresh.logID)) { $0.inFlight[fresh.logID] = nil }
         let cancelledIntents = await gate.cancelled
-        XCTAssertTrue(cancelledIntents.isEmpty, "Settling one row must not cancel another source.")
-        XCTAssertTrue(store.state.inFlight.isEmpty)
+        #expect(cancelledIntents.isEmpty, "Settling one row must not cancel another source.")
+        #expect(store.state.inFlight.isEmpty)
         await store.finish()
     }
 
-    func testExpireIsTerminalForQueuedRequestsAndLateCompletions() async {
+    @Test func expireIsTerminalForQueuedRequestsAndLateCompletions() async {
         let gate = DiaryRowActionTestGate()
         let store = makeStore(gate)
         let move = DiaryRowActionFixture.move()
@@ -151,10 +153,10 @@ final class DiaryRowActionsTests: XCTestCase {
             await store.send(.completed(intentID: settledMove.id, logID: settledMove.logID, result))
         }
         await store.send(.settled(logID: settledMove.logID))
-        XCTAssertTrue(store.state.inFlight.isEmpty)
-        XCTAssertTrue(store.state.isStopped)
+        #expect(store.state.inFlight.isEmpty)
+        #expect(store.state.isStopped)
         let calls = await gate.calls
-        XCTAssertEqual(calls.count, 3, "Queued actions must not start after expiry.")
+        #expect(calls.count == 3, "Queued actions must not start after expiry.")
         await store.finish()
 
         for failure in [

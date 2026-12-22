@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class DiaryDeletionsTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class DiaryDeletionsTests {
     private typealias Fixture = DiaryDeleteTestFixture
 
     private func store(
@@ -18,7 +20,7 @@ final class DiaryDeletionsTests: XCTestCase {
         }
     }
 
-    func testDeleteNowStartsImmediatelyAndSuccessAwaitsApplication() async {
+    @Test func deleteNowStartsImmediatelyAndSuccessAwaitsApplication() async {
         let gate = DiaryDeleteTestGate()
         let store = store(gate)
         let intent = Fixture.intent()
@@ -28,17 +30,17 @@ final class DiaryDeletionsTests: XCTestCase {
         }
         await gate.waitForCalls(1)
         let calls = await gate.calls
-        XCTAssertEqual(calls.count, 1)
-        XCTAssertEqual(calls.first?.context, LogUndoClient.RequestContext(
+        #expect(calls.count == 1)
+        #expect(calls.first?.context == LogUndoClient.RequestContext(
             accountID: Fixture.account, generation: Fixture.generation, ownerID: UUID(0),
         ))
-        XCTAssertEqual(calls.first?.logID, intent.logID)
-        XCTAssertEqual(calls.first?.date, intent.date)
+        #expect(calls.first?.logID == intent.logID)
+        #expect(calls.first?.date == intent.date)
 
         // Same-log single flight while the request is held.
         await store.send(.deleteNow(intent))
         let heldCalls = await gate.calls.count
-        XCTAssertEqual(heldCalls, 1)
+        #expect(heldCalls == 1)
 
         await gate.resolve(UUID(0), .success(.deleted))
         await store.receive(.completed(UUID(0), .success(.deleted))) {
@@ -49,7 +51,7 @@ final class DiaryDeletionsTests: XCTestCase {
         await store.finish()
     }
 
-    func testDeleteNowFailureDelegatesCapturedIntentAndExplicitRetryStartsFreshRequest() async {
+    @Test func deleteNowFailureDelegatesCapturedIntentAndExplicitRetryStartsFreshRequest() async {
         let gate = DiaryDeleteTestGate()
         let clock = TestClock()
         let store = store(gate, clock: clock)
@@ -65,7 +67,7 @@ final class DiaryDeletionsTests: XCTestCase {
 
         await clock.advance(by: .seconds(30))
         let callsAfterFailure = await gate.calls.count
-        XCTAssertEqual(callsAfterFailure, 1, "A failure must not auto-retry.")
+        #expect(callsAfterFailure == 1, "A failure must not auto-retry.")
 
         await store.send(.deleteNow(intent)) {
             $0.records = [.init(id: UUID(1), intent: intent, phase: .committing)]
@@ -82,7 +84,7 @@ final class DiaryDeletionsTests: XCTestCase {
         await store.finish()
     }
 
-    func testExpireIsTerminalForImmediateDeletesAndLateCompletions() async {
+    @Test func expireIsTerminalForImmediateDeletesAndLateCompletions() async {
         let gate = DiaryDeleteTestGate()
         let store = store(gate)
         for index in 0 ..< 3 {
@@ -98,10 +100,10 @@ final class DiaryDeletionsTests: XCTestCase {
         await store.send(.deleteNow(Fixture.intent(3)))
         await store.send(.completed(UUID(0), .success(.deleted)))
         await store.send(.settled(UUID(0)))
-        XCTAssertTrue(store.state.records.isEmpty)
-        XCTAssertTrue(store.state.isStopped)
+        #expect(store.state.records.isEmpty)
+        #expect(store.state.isStopped)
         let calls = await gate.calls
-        XCTAssertEqual(calls.count, 3)
+        #expect(calls.count == 3)
         await store.finish()
 
         for failure in [LogUndoClient.Failure.sessionChanged, .sessionExpired] {

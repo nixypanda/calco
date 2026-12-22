@@ -1,7 +1,8 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
-final class DiarySummaryPresentationTests: XCTestCase {
+final class DiarySummaryPresentationTests {
     private struct Row {
         let eaten: Double
         let text: String
@@ -38,109 +39,109 @@ final class DiarySummaryPresentationTests: XCTestCase {
         Row(eaten: 3150, text: "1,100 kcal over", fill: .over(band: 3), body: .fat(1), stuffed: true, fraction: 1),
     ]
 
-    func testCalorieStatusTable() {
+    @Test func calorieStatusTable() {
         for row in rows {
             let presentation = DiaryCaloriePresentation(eaten: row.eaten, target: 2000)
-            XCTAssertEqual(presentation.statusText, row.text, "eaten \(row.eaten)")
-            XCTAssertEqual(presentation.fill, row.fill, "eaten \(row.eaten)")
-            XCTAssertEqual(presentation.ringoBody, row.body, "eaten \(row.eaten)")
-            XCTAssertEqual(presentation.isStuffed, row.stuffed, "eaten \(row.eaten)")
-            XCTAssertEqual(presentation.barFraction, row.fraction, accuracy: 0.0001, "eaten \(row.eaten)")
+            #expect(presentation.statusText == row.text, "eaten \(row.eaten)")
+            #expect(presentation.fill == row.fill, "eaten \(row.eaten)")
+            #expect(presentation.ringoBody == row.body, "eaten \(row.eaten)")
+            #expect(presentation.isStuffed == row.stuffed, "eaten \(row.eaten)")
+            #expect(abs(presentation.barFraction - row.fraction) <= 0.0001, "eaten \(row.eaten)")
         }
     }
 
-    func testMissingTargetHidesTextAndBarAndKeepsRingoCalm() {
+    @Test func missingTargetHidesTextAndBarAndKeepsRingoCalm() {
         for target in [0.0, -1, .infinity, .nan] {
             let presentation = DiaryCaloriePresentation(eaten: 1340, target: target)
-            XCTAssertFalse(presentation.hasTarget, "target \(target)")
-            XCTAssertNil(presentation.statusText, "target \(target)")
-            XCTAssertEqual(presentation.barFraction, 0, "target \(target)")
-            XCTAssertEqual(presentation.ringoBody, .normal, "target \(target)")
-            XCTAssertFalse(presentation.isStuffed, "target \(target)")
-            XCTAssertEqual(presentation.fill, .level(.far), "target \(target)")
+            #expect(!presentation.hasTarget, "target \(target)")
+            #expect(presentation.statusText == nil, "target \(target)")
+            #expect(presentation.barFraction == 0, "target \(target)")
+            #expect(presentation.ringoBody == .normal, "target \(target)")
+            #expect(!presentation.isStuffed, "target \(target)")
+            #expect(presentation.fill == .level(.far), "target \(target)")
         }
     }
 
-    func testNonFiniteEatenNeverFillsTheBar() {
+    @Test func nonFiniteEatenNeverFillsTheBar() {
         let presentation = DiaryCaloriePresentation(eaten: .infinity, target: 2000)
-        XCTAssertEqual(presentation.barFraction, 0)
-        XCTAssertEqual(presentation.ringoBody, .normal)
+        #expect(presentation.barFraction == 0)
+        #expect(presentation.ringoBody == .normal)
     }
 
-    func testMacroFractionsClampAndTreatMissingTargetsAsZero() {
-        XCTAssertEqual(DiaryCaloriePresentation.macroFraction(60, target: 120), 0.5)
-        XCTAssertEqual(DiaryCaloriePresentation.macroFraction(180, target: 120), 1)
-        XCTAssertEqual(DiaryCaloriePresentation.macroFraction(-10, target: 120), 0)
-        XCTAssertEqual(DiaryCaloriePresentation.macroFraction(60, target: 0), 0)
-        XCTAssertEqual(DiaryCaloriePresentation.macroFraction(.nan, target: 120), 0)
-        XCTAssertEqual(DiaryCaloriePresentation.macroFraction(60, target: .infinity), 0)
+    @Test func macroFractionsClampAndTreatMissingTargetsAsZero() {
+        #expect(DiaryCaloriePresentation.macroFraction(60, target: 120) == 0.5)
+        #expect(DiaryCaloriePresentation.macroFraction(180, target: 120) == 1)
+        #expect(DiaryCaloriePresentation.macroFraction(-10, target: 120) == 0)
+        #expect(DiaryCaloriePresentation.macroFraction(60, target: 0) == 0)
+        #expect(DiaryCaloriePresentation.macroFraction(.nan, target: 120) == 0)
+        #expect(DiaryCaloriePresentation.macroFraction(60, target: .infinity) == 0)
     }
 
-    func testAccessibilityLabelReadsCaloriesAndMacros() {
+    @Test func accessibilityLabelReadsCaloriesAndMacros() {
         let goal = DiaryGoalTargets(
             calorieTarget: 2000,
             proteinTargetG: 120,
             carbsTargetG: 230,
             fatTargetG: 67,
         )
-        XCTAssertEqual(
+        #expect(
             DiarySummaryPresentation.accessibilityLabel(
                 eaten: 1340, target: 2000, protein: 108, carbs: 142, fat: 22, goal: goal,
-            ),
-            "1,340 of 2,000 kilocalories, 660 left. "
-                + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams.",
+            ) ==
+                ("1,340 of 2,000 kilocalories, 660 left. "
+                    + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams."),
         )
-        XCTAssertEqual(
+        #expect(
             DiarySummaryPresentation.accessibilityLabel(
                 eaten: 2000, target: 2000, protein: 108, carbs: 142, fat: 22, goal: goal,
-            ),
-            "2,000 of 2,000 kilocalories, on target. "
-                + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams.",
+            ) ==
+                ("2,000 of 2,000 kilocalories, on target. "
+                    + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams."),
         )
-        XCTAssertEqual(
+        #expect(
             DiarySummaryPresentation.accessibilityLabel(
                 eaten: 2350, target: 2000, protein: 108, carbs: 142, fat: 22, goal: goal,
-            ),
-            "2,350 of 2,000 kilocalories, 300 over. "
-                + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams.",
+            ) ==
+                ("2,350 of 2,000 kilocalories, 300 over. "
+                    + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams."),
         )
-        XCTAssertEqual(
+        #expect(
             DiarySummaryPresentation.accessibilityLabel(
                 eaten: 2400, target: 2000, protein: 108, carbs: 142, fat: 22, goal: goal,
-            ),
-            "2,400 of 2,000 kilocalories, 350 over. "
-                + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams.",
+            ) ==
+                ("2,400 of 2,000 kilocalories, 350 over. "
+                    + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams."),
         )
-        XCTAssertEqual(
+        #expect(
             DiarySummaryPresentation.accessibilityLabel(
                 eaten: 3100, target: 2000, protein: 108, carbs: 142, fat: 22, goal: goal,
-            ),
-            "3,100 of 2,000 kilocalories, 1,050 over. "
-                + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams.",
+            ) ==
+                ("3,100 of 2,000 kilocalories, 1,050 over. "
+                    + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams."),
         )
-        XCTAssertEqual(
+        #expect(
             DiarySummaryPresentation.accessibilityLabel(
                 eaten: 3150, target: 2000, protein: 108, carbs: 142, fat: 22, goal: goal,
-            ),
-            "3,150 of 2,000 kilocalories, 1,100 over. "
-                + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams.",
+            ) ==
+                ("3,150 of 2,000 kilocalories, 1,100 over. "
+                    + "Protein 108 of 120 grams. Carbs 142 of 230 grams. Fat 22 of 67 grams."),
         )
     }
 
-    func testNumberRoundsToWholeGroupedValues() {
-        XCTAssertEqual(DiarySummaryPresentation.number(107.6), "108")
-        XCTAssertEqual(DiarySummaryPresentation.number(0.4), "0")
-        XCTAssertEqual(DiarySummaryPresentation.number(1099.5), "1,100")
-        XCTAssertEqual(DiarySummaryPresentation.number(.nan), "0")
-        XCTAssertEqual(DiarySummaryPresentation.number(.infinity), "0")
+    @Test func numberRoundsToWholeGroupedValues() {
+        #expect(DiarySummaryPresentation.number(107.6) == "108")
+        #expect(DiarySummaryPresentation.number(0.4) == "0")
+        #expect(DiarySummaryPresentation.number(1099.5) == "1,100")
+        #expect(DiarySummaryPresentation.number(.nan) == "0")
+        #expect(DiarySummaryPresentation.number(.infinity) == "0")
     }
 
-    func testNegativeEatenClampsTheBar() {
+    @Test func negativeEatenClampsTheBar() {
         let presentation = DiaryCaloriePresentation(eaten: -100, target: 2000)
-        XCTAssertEqual(presentation.barFraction, 0)
+        #expect(presentation.barFraction == 0)
     }
 
-    func testRemainingAccessibilityLabelUsesOverKcal() {
+    @Test func remainingAccessibilityLabelUsesOverKcal() {
         let cases: [(eaten: Double, expected: String)] = [
             (1340, "660 kcal left"),
             (2000, "0 On target"),
@@ -150,18 +151,18 @@ final class DiarySummaryPresentationTests: XCTestCase {
         ]
         for entry in cases {
             let presentation = DiaryCaloriePresentation(eaten: entry.eaten, target: 2000)
-            XCTAssertEqual(
-                DiarySummaryPresentation.remainingAccessibilityLabel(presentation),
-                entry.expected,
+            #expect(
+                DiarySummaryPresentation.remainingAccessibilityLabel(presentation) ==
+                    entry.expected,
                 "eaten \(entry.eaten)",
             )
         }
         let noTarget = DiaryCaloriePresentation(eaten: 1340, target: 0)
-        XCTAssertEqual(DiarySummaryPresentation.remainingAccessibilityLabel(noTarget), "")
+        #expect(DiarySummaryPresentation.remainingAccessibilityLabel(noTarget) == "")
     }
 
-    func testAccessibilityLabelWithoutCalorieOrMacroTargets() {
-        XCTAssertEqual(
+    @Test func accessibilityLabelWithoutCalorieOrMacroTargets() {
+        #expect(
             DiarySummaryPresentation.accessibilityLabel(
                 eaten: 1340,
                 target: 0,
@@ -169,13 +170,13 @@ final class DiarySummaryPresentationTests: XCTestCase {
                 carbs: 142,
                 fat: 22,
                 goal: DiaryGoalTargets(),
-            ),
-            "1,340 kilocalories. Protein 108 grams. Carbs 142 grams. Fat 22 grams.",
+            ) ==
+                "1,340 kilocalories. Protein 108 grams. Carbs 142 grams. Fat 22 grams.",
         )
     }
 
-    func testAccessibilityLabelTreatsNonFiniteMacrosAsZero() {
-        XCTAssertEqual(
+    @Test func accessibilityLabelTreatsNonFiniteMacrosAsZero() {
+        #expect(
             DiarySummaryPresentation.accessibilityLabel(
                 eaten: 1340,
                 target: 2000,
@@ -183,9 +184,9 @@ final class DiarySummaryPresentationTests: XCTestCase {
                 carbs: .infinity,
                 fat: 22,
                 goal: DiaryGoalTargets(proteinTargetG: 120, carbsTargetG: 230, fatTargetG: 67),
-            ),
-            "1,340 of 2,000 kilocalories, 660 left. "
-                + "Protein 0 of 120 grams. Carbs 0 of 230 grams. Fat 22 of 67 grams.",
+            ) ==
+                ("1,340 of 2,000 kilocalories, 660 left. "
+                    + "Protein 0 of 120 grams. Carbs 0 of 230 grams. Fat 22 of 67 grams."),
         )
     }
 }
