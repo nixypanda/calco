@@ -857,7 +857,9 @@ public extension SettingsApiKeys {
             } header: {
                 Text(String(localized: "apiKeys.list.title"))
             } footer: {
-                if !store.hasReachedActiveKeyLimit {
+                if case .failed = store.listPhase {
+                    EmptyView()
+                } else if !store.hasReachedActiveKeyLimit {
                     Text(String(localized: "apiKeys.limit.footer"))
                 }
             }

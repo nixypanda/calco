@@ -930,7 +930,6 @@ public extension MealShow {
                         retry: UiAction(
                             String(localized: "meals.detail.retry"),
                             identifier: "meals.detail.retry",
-                            prominence: .prominent,
                         ) { store.send(.retryLoad) },
                         mascot: mascot,
                         title: mascot.ringoErrorTitle,

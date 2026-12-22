@@ -4888,7 +4888,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retry"
+            "value" : "Try again"
           }
         }
       }
@@ -5188,7 +5188,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retry"
+            "value" : "Try again"
           }
         }
       }
@@ -5528,7 +5528,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retry"
+            "value" : "Try again"
           }
         }
       }

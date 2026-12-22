@@ -533,7 +533,9 @@ public extension MealSlotSettings {
                     }
                 }
             } footer: {
-                Text(String(localized: "settings.slots.description"))
+                if case .loaded = store.prefsPhase {
+                    Text(String(localized: "settings.slots.description"))
+                }
             }
             .listRowBackground(FamilyPalette.card)
         }

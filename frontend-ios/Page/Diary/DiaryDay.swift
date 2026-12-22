@@ -965,6 +965,12 @@ public extension DiaryDay {
             let rowFailure: DiaryRowFailure?
             let refreshError: String?
             let latestError: String?
+
+            /// Moving to a day that fails to load leaves nothing to show; an
+            /// empty summary would read as a day with no food.
+            var loadFailure: String? {
+                day == nil && !isPlaceholder ? refreshError : nil
+            }
         }
 
         enum PreviewDirection {
@@ -1316,7 +1322,7 @@ public extension DiaryDay {
                     ForEach(page.sections) { section in
                         placeholderMealSection(page, section: section)
                     }
-                } else {
+                } else if page.loadFailure == nil {
                     ForEach(page.sections) { section in
                         mealSection(page, section: section)
                     }
@@ -1766,7 +1772,6 @@ public extension DiaryDay {
                 retry: UiAction(
                     String(localized: "diary.retry"),
                     identifier: "diary.retry",
-                    prominence: .prominent,
                 ) { store.send(.diary(.retry)) },
                 mascot: mascot,
                 title: mascot.ringoErrorTitle,
@@ -1805,9 +1810,15 @@ public extension DiaryDay {
                         dateNavigationRow(page)
                     }
                 }
-                headerRow(page) { summaryCard(page) }
+                if let message = page.loadFailure {
+                    headerRow(page) {
+                        errorView(message: message, requestDate: page.date)
+                    }
+                } else {
+                    headerRow(page) { summaryCard(page) }
+                }
                 if !page.isPlaceholder {
-                    if let message = page.refreshError {
+                    if page.loadFailure == nil, let message = page.refreshError {
                         headerRow(page) {
                             Notice(
                                 message: message,
@@ -1906,7 +1917,7 @@ public extension DiaryDay {
             }
             // The List clips each row to its rounded corners, which cut into
             // the first letter of the date at the very edge.
-            .padding(.horizontal, 16)
+            .padding(.leading, 16)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.dateNavigation"))
         }
@@ -1919,7 +1930,7 @@ public extension DiaryDay {
                     Text(DiaryHeaderPresentation.title(page.date, today: page.today))
                         .font(.largeTitle.bold())
                         .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .lineLimit(usesAccessibilityLayout ? 2 : 1)
                         .minimumScaleFactor(0.7)
                         .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(.opacity)

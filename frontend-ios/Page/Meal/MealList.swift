@@ -626,6 +626,8 @@ public extension MealList {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(FamilyPalette.paper)
             .navigationTitle(String(localized: "meals.list.title"))
             .navigationBarTitleDisplayMode(isSidebar ? .inline : .large)
             .searchable(
@@ -726,7 +728,6 @@ public extension MealList {
                         retry: UiAction(
                             String(localized: "meals.list.retry"),
                             identifier: "meals.list.retry",
-                            prominence: .prominent,
                         ) { store.send(.refresh) },
                         mascot: mascot,
                         title: mascot.ringoErrorTitle,

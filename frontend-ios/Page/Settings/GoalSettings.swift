@@ -805,7 +805,9 @@ public extension GoalSettings {
                         Text(status)
                             .accessibilityIdentifier("settings.goals.status")
                     }
-                    Text(String(localized: "settings.goals.historicalNote"))
+                    if case .loaded = store.goalPhase {
+                        Text(String(localized: "settings.goals.historicalNote"))
+                    }
                 }
             }
             .listRowBackground(FamilyPalette.card)

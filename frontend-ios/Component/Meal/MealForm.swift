@@ -1120,7 +1120,6 @@ public extension MealForm {
                     retry: UiAction(
                         String(localized: "meals.editor.retry"),
                         identifier: "meals.editor.retry",
-                        prominence: .prominent,
                     ) { store.send(.reload) },
                     mascot: mascot,
                     title: mascot.ringoErrorTitle,
@@ -1129,6 +1128,7 @@ public extension MealForm {
                 .padding()
                 .frame(maxWidth: .infinity, minHeight: 320)
             }
+            .background(FamilyPalette.paper)
             .accessibilityIdentifier("meals.editor.error")
         }
 
