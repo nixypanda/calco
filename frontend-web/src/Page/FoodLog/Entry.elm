@@ -674,7 +674,8 @@ formHasChanges log form =
 
 
 {-| Nothing when the form's quantity cannot be related to any known totals, so
-that totals for another quantity are never shown as current.
+that totals for another quantity are never shown as current. Any edit, even to
+the notes, makes the server recalculate from the food's current nutrition.
 -}
 nutrientsForDisplay :
     LoadedItem
@@ -691,7 +692,7 @@ nutrientsForDisplay item log form =
         scaledSaved =
             Nutrition.scaledSnapshotForQuantity log.quantity currentQuantity log.nutrients
     in
-    if currentQuantity == log.quantity then
+    if not (formHasChanges log form) then
         Just log.nutrients
 
     else

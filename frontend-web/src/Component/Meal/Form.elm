@@ -262,7 +262,7 @@ updateFormField msg form =
                                 , sessionExpired = Just FormSessionExpired
                                 , applyError =
                                     \_ current ->
-                                        updateComponent rowId (SetSearchFailed error) current
+                                        updateComponent rowId (SetSearchFailed token error) current
                                 }
                                 error
                                 form
@@ -641,7 +641,7 @@ type ComponentPatch
     | SetSearch QueryState
     | SetSearchResults Ticket (List SearchResult)
     | SetSearchLoading
-    | SetSearchFailed Client.ApiError
+    | SetSearchFailed Ticket Client.ApiError
     | SetCompletionSelection (Maybe Completion)
 
 
@@ -679,8 +679,12 @@ patchRow rowId patch row =
             SetSearchLoading ->
                 { row | searchResults = Loading }
 
-            SetSearchFailed error ->
-                { row | searchResults = Failure error }
+            SetSearchFailed token error ->
+                if row.search.searchToken == token then
+                    { row | searchResults = Failure error }
+
+                else
+                    row
 
             SetCompletionSelection selection ->
                 { row | completionSelection = selection }

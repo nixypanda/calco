@@ -36,6 +36,12 @@ tests =
                                 [ Selector.text "No foods found. Try a different search." ]
                     ]
                     ()
+        , test "a late failure of a replaced ingredient search is ignored" <|
+            \_ ->
+                searchedForAppleAfter
+                    [ MealCreate.FormMsg (Common.ComponentSearchChanged 1 "apple pie") ]
+                    (Err Client.NetworkError)
+                    |> Query.hasNot [ Selector.text Fixtures.networkErrorMessage ]
         , test "a user creates a meal from search results" <|
             \_ ->
                 MealCreate.init
@@ -292,8 +298,22 @@ meal =
 searchedForApple :
     Result Client.ApiError SearchResponse
     -> Query.Single MealCreate.Msg
-searchedForApple result =
+searchedForApple =
+    searchedForAppleAfter []
+
+
+{-| Search for an apple, apply the given messages, then let that search finish.
+-}
+searchedForAppleAfter :
+    List MealCreate.Msg
+    -> Result Client.ApiError SearchResponse
+    -> Query.Single MealCreate.Msg
+searchedForAppleAfter meanwhile result =
     let
+        advance : MealCreate.Msg -> MealCreate.Model -> MealCreate.Model
+        advance msg model =
+            MealCreate.update msg model |> (\( next, _, _ ) -> next)
+
         ( initial, _ ) =
             MealCreate.init
 
@@ -307,12 +327,11 @@ searchedForApple result =
             productSearch out
                 |> Maybe.map
                     (\searchRequest ->
-                        MealCreate.update
-                            (MealCreate.FormMsg
-                                (Common.ComponentSearchCompleted 1 searchRequest.token result)
-                            )
-                            typed
-                            |> (\( next, _, _ ) -> next)
+                        List.foldl advance typed meanwhile
+                            |> advance
+                                (MealCreate.FormMsg
+                                    (Common.ComponentSearchCompleted 1 searchRequest.token result)
+                                )
                     )
                 |> Maybe.withDefault typed
     in

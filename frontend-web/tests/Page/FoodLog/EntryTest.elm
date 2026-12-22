@@ -3,8 +3,10 @@ module Page.FoodLog.EntryTest exposing (tests)
 import Api.Client as Client
 import Api.Foods exposing (UnitItem)
 import Component.FoodLogForm as FoodLogForm
+import Data.Food exposing (ProductDetail)
 import Data.FoodLog as FoodLog exposing (FoodLog)
 import Data.MealSlot exposing (MealSlot(..))
+import Data.Nutrition as Nutrition
 import Data.Route exposing (Route(..))
 import Element
 import Expect
@@ -56,6 +58,16 @@ tests =
                 \_ ->
                     mealLoaded
                         |> expectCalories (Just "400.00")
+            , test "any edit shows the current food's totals, which is what gets saved" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> foodLoaded |> expectCalories (Just "120.00")
+                        , \_ ->
+                            foodLoaded
+                                |> step (FoodLogEntry.FormMsg (FoodLogForm.NotesChanged "Late"))
+                                |> expectCalories (Just "50.00")
+                        ]
+                        ()
             , test "a unit the saved totals cannot be converted to hides them" <|
                 \_ ->
                     mealLoaded
@@ -135,6 +147,39 @@ productLoaded =
                 ]
         , FoodLogEntry.NoOp
         )
+
+
+foodLoaded : Journey
+foodLoaded =
+    productLoaded |> step (FoodLogEntry.ProductDetailLoaded (Ok editedFood))
+
+
+{-| Changed since the log was saved: two servings now hold 50 kcal, not 120.
+-}
+editedFood : ProductDetail
+editedFood =
+    { id = "food-1"
+    , source = "USER"
+    , sourceId = Nothing
+    , visibility = "PRIVATE"
+    , barcode = Nothing
+    , name = "Apple"
+    , brand = Just "Local"
+    , categories = []
+    , defaultQuantity = Nothing
+    , defaultUnit = Nothing
+    , nutritionSummary = { per100g = Nutrition.emptySummary }
+    , nutrients =
+        [ { code = "ENERGY_KCAL"
+          , amountPer100g = "50"
+          , unit = "kcal"
+          , source = Nothing
+          , confidence = Nothing
+          }
+        ]
+    , servings = [ { unit = "serving", gramsPerUnit = "50" } ]
+    , allowedUnits = []
+    }
 
 
 preciseProductLoaded : Journey
