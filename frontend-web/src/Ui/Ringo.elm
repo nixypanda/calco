@@ -129,19 +129,25 @@ rootAttributes options =
 canvas : Theme -> Options -> List (Svg msg)
 canvas theme options =
     [ defs [] [ faceGradient options ]
-    , ground
+    , ground options
     , figure theme options
     ]
         ++ overlayNodes options
 
 
-ground : Svg msg
-ground =
+ground : Options -> Svg msg
+ground options =
     ellipse
         [ SvgA.class "ui-ringo-ground"
         , SvgA.cx "100"
         , SvgA.cy "189"
-        , SvgA.rx "46"
+        , SvgA.rx
+            (if options.pose == Stuffed then
+                "59"
+
+             else
+                "46"
+            )
         , SvgA.ry "6"
         , SvgA.fill "#000"
         , SvgA.opacity ".12"
@@ -174,14 +180,72 @@ figure : Theme -> Options -> Svg msg
 figure theme options =
     case options.pose of
         Stuffed ->
-            g
-                [ SvgA.class "ui-ringo-fallen"
-                , SvgA.transform fallenTransform
-                ]
-                [ figureBody theme options ]
+            g []
+                (g
+                    [ SvgA.class "ui-ringo-seated"
+                    , SvgA.transform "translate(0 18)"
+                    ]
+                    [ g [ SvgA.class "ui-ringo-fig" ] [ napBody theme options ] ]
+                    :: soles options
+                )
 
         _ ->
             figureBody theme options
+
+
+{-| Only the ring and face widen. The eyes, cheeks and mouth keep their
+proportions, so the face stays readable on the wide body.
+-}
+napBody : Theme -> Options -> Svg msg
+napBody theme options =
+    g [ SvgA.class "ui-ringo-body" ]
+        (g
+            [ SvgA.class "ui-ringo-fat"
+            , SvgA.transform "translate(100 104) scale(1.3 0.95) translate(-100 -104)"
+            ]
+            (ringLayer theme options ++ [ face options ])
+            :: g
+                [ SvgA.class "ui-ringo-features"
+                , SvgA.transform "translate(100 99) scale(1.1) translate(-100 -104)"
+                ]
+                (look options :: cheeks 1.25 ++ [ mouthGroup options ])
+            :: hands options
+        )
+
+
+{-| He sits facing the viewer, so only the soles of his feet show.
+-}
+soles : Options -> List (Svg msg)
+soles options =
+    if options.size < 28 then
+        []
+
+    else
+        [ sole 58 -16, sole 142 16 ]
+
+
+sole : Int -> Int -> Svg msg
+sole x tilt =
+    g
+        [ SvgA.class "ui-ringo-sole"
+        , SvgA.transform
+            ("translate("
+                ++ String.fromInt x
+                ++ " 178) rotate("
+                ++ String.fromInt tilt
+                ++ ")"
+            )
+        ]
+        [ ellipse [ SvgA.rx "13.5", SvgA.ry "16.5", SvgA.fill limb ] []
+        , ellipse
+            [ SvgA.cy "3"
+            , SvgA.rx "7"
+            , SvgA.ry "8.5"
+            , SvgA.fill "#fff"
+            , SvgA.opacity ".3"
+            ]
+            []
+        ]
 
 
 figureBody : Theme -> Options -> Svg msg
@@ -192,7 +256,7 @@ figureBody theme options =
 
 fatGroup : Theme -> Options -> Svg msg
 fatGroup theme options =
-    case fatTransform options of
+    case bodyFatTransform options.body of
         Just transform ->
             g
                 [ SvgA.class "ui-ringo-fat"
@@ -204,16 +268,6 @@ fatGroup theme options =
             bodyGroup theme options
 
 
-fatTransform : Options -> Maybe String
-fatTransform options =
-    case options.pose of
-        Stuffed ->
-            Just stuffedFatTransform
-
-        _ ->
-            bodyFatTransform options.body
-
-
 bodyGroup : Theme -> Options -> Svg msg
 bodyGroup theme options =
     g [ SvgA.class "ui-ringo-body" ]
@@ -221,7 +275,7 @@ bodyGroup theme options =
             ++ [ face options
                , look options
                ]
-            ++ cheeks
+            ++ cheeks 1
             ++ [ mouthGroup options ]
             ++ hatNodes options
             ++ hands options
@@ -748,19 +802,19 @@ eyePath d =
         []
 
 
-cheeks : List (Svg msg)
-cheeks =
-    [ cheek 76, cheek 124 ]
+cheeks : Float -> List (Svg msg)
+cheeks scale =
+    [ cheek scale 76, cheek scale 124 ]
 
 
-cheek : Int -> Svg msg
-cheek x =
+cheek : Float -> Int -> Svg msg
+cheek scale x =
     ellipse
         [ SvgA.class "ui-ringo-cheek"
         , SvgA.cx (String.fromInt x)
         , SvgA.cy "111"
-        , SvgA.rx "7.5"
-        , SvgA.ry "4.5"
+        , SvgA.rx (String.fromFloat (7.5 * scale))
+        , SvgA.ry (String.fromFloat (4.5 * scale))
         , SvgA.fill cheekColour
         , SvgA.opacity ".45"
         ]
@@ -870,11 +924,11 @@ flatMouth =
 
 overlayNodes : Options -> List (Svg msg)
 overlayNodes options =
-    List.filterMap overlayNode (poseSpec options.pose).overlays
+    List.filterMap (overlayNode options.pose) (poseSpec options.pose).overlays
 
 
-overlayNode : Overlay -> Maybe (Svg msg)
-overlayNode overlay =
+overlayNode : Pose -> Overlay -> Maybe (Svg msg)
+overlayNode pose overlay =
     case overlay of
         Question ->
             Just questionOverlay
@@ -886,7 +940,7 @@ overlayNode overlay =
             Just cloudOverlay
 
         Zzz ->
-            Just zzzOverlay
+            Just (zzzOverlay pose)
 
         Hat ->
             Nothing
@@ -972,25 +1026,34 @@ cloudDrop index x =
         []
 
 
-zzzOverlay : Svg msg
-zzzOverlay =
+zzzOverlay : Pose -> Svg msg
+zzzOverlay pose =
     g
         [ SvgA.fontWeight "800"
         , SvgA.fill "#5A6A9C"
         , SvgA.fontFamily "ui-rounded, system-ui"
         ]
-        [ zLetter 1 16 "z"
-        , zLetter 2 20 "z"
-        , zLetter 3 25 "Z"
-        ]
+        (case pose of
+            Stuffed ->
+                [ zLetter 1 16 ( 161.5, 64 ) "z"
+                , zLetter 2 20 ( 172.5, 47 ) "z"
+                , zLetter 3 25 ( 185, 27 ) "Z"
+                ]
+
+            _ ->
+                [ zLetter 1 16 ( 148, 52 ) "z"
+                , zLetter 2 20 ( 148, 52 ) "z"
+                , zLetter 3 25 ( 148, 52 ) "Z"
+                ]
+        )
 
 
-zLetter : Int -> Int -> String -> Svg msg
-zLetter index fontSize letter =
+zLetter : Int -> Int -> ( Float, Float ) -> String -> Svg msg
+zLetter index fontSize ( x, y ) letter =
     text_
         [ SvgA.class ("ui-ringo-z ui-ringo-z-" ++ String.fromInt index)
-        , SvgA.x "148"
-        , SvgA.y "52"
+        , SvgA.x (String.fromFloat x)
+        , SvgA.y (String.fromFloat y)
         , SvgA.fontSize (String.fromInt fontSize)
         ]
         [ text letter ]
@@ -1211,12 +1274,13 @@ poseSpec pose =
             }
 
         Stuffed ->
+            -- Swapped sides turn the thumbs inwards, so the mitts rest on his tummy.
             { eyes = Closed
-            , mouth = Wobbly
+            , mouth = Smile
             , ringMode = Progress
-            , hands = ( ( 40, 150 ), ( 160, 150 ) )
+            , hands = ( ( 124, 141 ), ( 76, 141 ) )
             , prop = Nothing
-            , overlays = [ Sweat ]
+            , overlays = [ Zzz ]
             }
 
 
@@ -1383,20 +1447,6 @@ bodyFatTransform body =
                         ++ String.fromFloat (1 - 0.06 * value)
                         ++ ") translate(-100 -132)"
                     )
-
-
-stuffedFatTransform : String
-stuffedFatTransform =
-    "translate(100 104) scale("
-        ++ String.fromFloat (1 - 0.06)
-        ++ " "
-        ++ String.fromFloat (1 + 0.45)
-        ++ ") translate(-100 -104)"
-
-
-fallenTransform : String
-fallenTransform =
-    "translate(0 22) rotate(90 100 104)"
 
 
 

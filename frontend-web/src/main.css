@@ -572,11 +572,13 @@ body {
   animation: ui-ringo-sway 2.4s ease-in-out infinite;
 }
 
-.ui-ringo--signed-out .ui-ringo-body {
+.ui-ringo--signed-out .ui-ringo-body,
+.ui-ringo--stuffed .ui-ringo-body {
   animation: ui-ringo-breathe 4.5s ease-in-out infinite;
 }
 
-.ui-ringo--signed-out .ui-ringo-hand-anim {
+.ui-ringo--signed-out .ui-ringo-hand-anim,
+.ui-ringo--stuffed .ui-ringo-hand-anim {
   animation: none;
 }
 
@@ -600,8 +602,9 @@ body {
   animation: ui-ringo-spin 6s linear infinite;
 }
 
-.ui-ringo--stuffed .ui-ringo-eyes {
-  animation: none;
+.ui-ringo--stuffed .ui-ringo-z {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 /* Celebrate plays once: two 0.8s hops, then rest. The caller switches the

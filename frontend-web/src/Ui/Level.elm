@@ -167,7 +167,7 @@ ringoFat overKcal =
         clamp 0 1 (overKcal / 1000)
 
 
-{-| Ringo has fallen over at 1,000 kcal past the band. `NaN` is False.
+{-| Ringo naps from 1,000 kcal past the band. `NaN` is False.
 -}
 isStuffed : Float -> Bool
 isStuffed overKcal =

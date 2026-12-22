@@ -81,7 +81,7 @@ enum CalorieStatus: Equatable, Sendable {
         return min(max(overKcal / 1000, 0), 1)
     }
 
-    /// Ringo has fallen over at 1,000 kcal past the band.
+    /// Ringo naps from 1,000 kcal past the band.
     static func isStuffed(overKcal: Double) -> Bool {
         overKcal >= 1000
     }

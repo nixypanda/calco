@@ -184,7 +184,7 @@ handMatrix =
     , ( Ringo.Maintenance, "translate(24 132)", "translate(176 126) scale(-1 1)" )
     , ( Ringo.Empty, "translate(24 132)", "translate(176 118) scale(-1 1)" )
     , ( Ringo.Celebrate, "translate(34 50)", "translate(166 50) scale(-1 1)" )
-    , ( Ringo.Stuffed, "translate(40 150)", "translate(160 150) scale(-1 1)" )
+    , ( Ringo.Stuffed, "translate(124 141)", "translate(76 141) scale(-1 1)" )
     ]
 
 
@@ -264,7 +264,7 @@ faceMatrix =
     , ( Ringo.Maintenance, FilledEyes "95.9", PathMouth smileMouth )
     , ( Ringo.Empty, FilledEyes "93", PathMouth smileMouth )
     , ( Ringo.Celebrate, PathEyes happyEye, EllipseMouth "121" )
-    , ( Ringo.Stuffed, PathEyes closedEye, PathMouth wobblyMouth )
+    , ( Ringo.Stuffed, PathEyes closedEye, PathMouth smileMouth )
     ]
 
 
@@ -991,41 +991,36 @@ bodyTests =
             fatGroup (Ringo.config Ringo.Idle 150 |> Ringo.withBody (Ringo.Fat 0.5))
                 |> Query.findAll [ Selector.class "ui-ringo-leg-l" ]
                 |> Query.count (Expect.equal 0)
-    , test "stuffed lies fallen with the swapped fat axes" <|
+    , test "stuffed naps sitting up, and only the ring and face widen" <|
         \_ ->
             let
                 stuffed : Query.Single Never
                 stuffed =
                     root Theme.light (Ringo.config Ringo.Stuffed 150)
 
-                fallen : Query.Single Never
-                fallen =
-                    stuffed |> Query.find [ Selector.class "ui-ringo-fallen" ]
+                wide : Query.Single Never
+                wide =
+                    stuffed |> Query.find [ Selector.class "ui-ringo-fat" ]
             in
             Expect.all
                 [ \_ -> stuffed |> Query.has [ attribute "data-ringo-body" "fat" ]
                 , \_ ->
-                    fallen
-                        |> Query.has [ attribute "transform" "translate(0 22) rotate(90 100 104)" ]
-                , \_ ->
-                    fallen
-                        |> Query.findAll [ Selector.class "ui-ringo-leg-l" ]
-                        |> Query.count (Expect.equal 1)
-                , \_ ->
-                    fallen
-                        |> Query.find [ Selector.class "ui-ringo-fat" ]
+                    wide
                         |> Query.has
                             [ attribute "transform"
-                                "translate(100 104) scale(0.94 1.45) translate(-100 -104)"
+                                "translate(100 104) scale(1.3 0.95) translate(-100 -104)"
                             ]
-                , \_ ->
-                    fallen
-                        |> Query.findAll [ Selector.class "ui-ringo-ground" ]
-                        |> Query.count (Expect.equal 0)
+                , \_ -> wide |> Query.has [ Selector.class "ui-ringo-track" ]
+                , \_ -> wide |> Query.hasNot [ Selector.class "ui-ringo-eyes" ]
                 , \_ ->
                     stuffed
-                        |> Query.findAll [ Selector.class "ui-ringo-ground" ]
-                        |> Query.count (Expect.equal 1)
+                        |> Query.findAll [ Selector.class "ui-ringo-sole" ]
+                        |> Query.count (Expect.equal 2)
+                , \_ -> stuffed |> Query.hasNot [ Selector.class "ui-ringo-leg" ]
+                , \_ ->
+                    stuffed
+                        |> Query.findAll [ Selector.class "ui-ringo-z" ]
+                        |> Query.count (Expect.equal 3)
                 ]
                 ()
     , test "ring and body compose" <|
