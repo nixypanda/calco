@@ -341,7 +341,7 @@ final class GoalSettingsTests: XCTestCase {
         let cases: [(String, String, String, String, String)] = [
             ("0", "0", "0", "0", String(localized: "settings.goals.error.caloriesPositive")),
             ("4", "-1", "0", "0", String(localized: "settings.goals.error.macrosNonNegative")),
-            ("1", "0", "0", "0", String(localized: "settings.goals.error.formula")),
+            ("1", "0", "0", "0", String(localized: "settings.goals.formula")),
         ]
         for (calories, protein, carbs, fat, message) in cases {
             guard case let .failure(error) = DiaryGoalForm.validate(
@@ -352,7 +352,7 @@ final class GoalSettingsTests: XCTestCase {
             XCTAssertEqual(error.message, message)
         }
 
-        let formula = String(localized: "settings.goals.error.formula")
+        let formula = String(localized: "settings.goals.formula")
         let store = makeStore(state: loadedGoalState(texts: texts(calories: "1")))
         XCTAssertEqual(store.state.goalValidationMessage, formula)
         XCTAssertTrue(store.state.hasUnsavedGoalChanges)

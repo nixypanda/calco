@@ -1879,6 +1879,10 @@ public extension DiaryDay {
                 DiaryEyebrow(
                     text: DiaryHeaderPresentation.eyebrowDate(page.date, compact: usesCompactWidth),
                 )
+                // Other days already have their date as the title. Keep the
+                // line's height so paging between days never shifts the page.
+                .opacity(page.date == page.today ? 1 : 0)
+                .accessibilityHidden(page.date != page.today)
                 if usesAccessibilityLayout {
                     VStack(alignment: .leading, spacing: 8) {
                         dateButton(page)
@@ -1900,6 +1904,9 @@ public extension DiaryDay {
                     }
                 }
             }
+            // The List clips each row to its rounded corners, which cut into
+            // the first letter of the date at the very edge.
+            .padding(.horizontal, 16)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(ifPresent: pageIdentifier(page, "diary.dateNavigation"))
         }

@@ -102,7 +102,7 @@ enum DiaryGoalValidationError: Error, Equatable, Sendable {
         case .invalidNumbers: String(localized: "settings.goals.error.invalidNumbers")
         case .caloriesNotPositive: String(localized: "settings.goals.error.caloriesPositive")
         case .macrosNegative: String(localized: "settings.goals.error.macrosNonNegative")
-        case .formulaMismatch: String(localized: "settings.goals.error.formula")
+        case .formulaMismatch: String(localized: "settings.goals.formula")
         }
     }
 }

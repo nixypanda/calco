@@ -532,8 +532,6 @@ public extension MealSlotSettings {
                         }
                     }
                 }
-            } header: {
-                Text(String(localized: "settings.slots.title"))
             } footer: {
                 Text(String(localized: "settings.slots.description"))
             }

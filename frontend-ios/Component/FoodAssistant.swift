@@ -1125,11 +1125,6 @@ public extension FoodAssistant {
                             .accessibilityIdentifier("assistant.draft.warnings")
                         }
 
-                        Text(String(localized: "assistant.draft.saveNote"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
                         let actionsLayout = dynamicTypeSize.isAccessibilitySize
                             ? AnyLayout(VStackLayout(spacing: 10))
                             : AnyLayout(HStackLayout(spacing: 10))

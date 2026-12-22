@@ -436,10 +436,6 @@ public extension CustomFoodShow {
                         store.send(.clearDeleteError)
                     }
                 }
-            } header: {
-                Text(String(localized: "library.detail.delete"))
-            } footer: {
-                Text(String(localized: "library.detail.delete.footnote"))
             }
             .listRowBackground(FamilyPalette.card)
         }

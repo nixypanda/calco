@@ -451,8 +451,6 @@ public extension SettingsTab {
                     }
                 } header: {
                     Text(String(localized: "settings.account.title"))
-                } footer: {
-                    Text(String(localized: "apiKeys.description"))
                 }
                 .listRowBackground(FamilyPalette.card)
                 Section {

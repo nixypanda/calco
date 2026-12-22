@@ -1372,8 +1372,8 @@ public extension FoodLogCreateAdHoc {
                     }
                     .accessibilityIdentifier("library.adHoc.retry")
                 }
-                if case let .completed(logID) = store.submissionState {
-                    Text(String(format: String(localized: "library.adHoc.logged"), logID ?? ""))
+                if case .completed = store.submissionState {
+                    Text(String(localized: "library.adHoc.logged"))
                         .accessibilityIdentifier("library.adHoc.logged")
                 }
             }

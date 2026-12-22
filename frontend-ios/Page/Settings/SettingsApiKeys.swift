@@ -857,7 +857,9 @@ public extension SettingsApiKeys {
             } header: {
                 Text(String(localized: "apiKeys.list.title"))
             } footer: {
-                Text(String(localized: "apiKeys.limit.footer"))
+                if !store.hasReachedActiveKeyLimit {
+                    Text(String(localized: "apiKeys.limit.footer"))
+                }
             }
             .listRowBackground(FamilyPalette.card)
         }
@@ -1050,6 +1052,7 @@ public extension SettingsApiKeys {
                             .tag(APIKeyCreatableScope.readWrite)
                     }
                     .pickerStyle(.inline)
+                    .labelsHidden()
                     .disabled(!store.isCreateFormEnabled)
                     .accessibilityIdentifier("settings.apiKeys.create.scope")
 
@@ -1073,8 +1076,6 @@ public extension SettingsApiKeys {
                     }
                     .disabled(!store.isCreateFormEnabled)
                     .accessibilityIdentifier("settings.apiKeys.create.expiry")
-                } header: {
-                    Text(String(localized: "apiKeys.create.expiry"))
                 }
                 .listRowBackground(FamilyPalette.card)
 

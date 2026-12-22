@@ -839,8 +839,6 @@ public extension FoodLogCreate {
                         isSubmitting: store.isSubmitting,
                     )
                     .disabled(!store.isFormEditable)
-                } header: {
-                    Text(String(localized: "foodDetail.log.section"))
                 }
 
                 if let summary = makeLogNutritionSummary(from: store.nutritionPreview) {

@@ -834,9 +834,11 @@ public extension GoalSettings {
                 identifier: "settings.goals.fat",
             )
 
-            Text(String(localized: "settings.goals.formula"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if store.goalValidationMessage != String(localized: "settings.goals.formula") {
+                Text(String(localized: "settings.goals.formula"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
             if let message = store.goalUnsupportedMessage {
                 validationText(message, identifier: "settings.goals.unsupported")

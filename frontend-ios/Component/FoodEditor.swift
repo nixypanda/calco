@@ -708,8 +708,8 @@ public extension FoodEditor {
                         messageIdentifier: "library.editor.error",
                     )
                 }
-                if let id = store.savedFoodID {
-                    Text(String(format: String(localized: "library.editor.saved"), id))
+                if store.savedFoodID != nil {
+                    Text(String(localized: "library.editor.saved"))
                 }
             }
         }

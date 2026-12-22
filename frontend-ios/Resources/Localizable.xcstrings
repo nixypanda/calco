@@ -856,7 +856,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Store the key in a password manager or secret manager. CalCo cannot show it again."
+            "value" : "Store the key in a password manager or secret manager."
           }
         }
       }
@@ -2591,16 +2591,6 @@
         }
       }
     },
-    "settings.goals.error.formula" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Calories must equal protein × 4 + carbs × 4 + fat × 9."
-          }
-        }
-      }
-    },
     "settings.goals.error.invalidNumbers" : {
       "localizations" : {
         "en" : {
@@ -3403,16 +3393,6 @@
         }
       }
     },
-    "assistant.draft.saveNote" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing has been saved. Continue to edit this draft, then save or log it explicitly."
-          }
-        }
-      }
-    },
     "assistant.draft.servings" : {
       "localizations" : {
         "en" : {
@@ -3588,7 +3568,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Describe what you ate. The assistant returns an estimate you can review and edit before logging."
+            "value" : "Describe what you ate. The assistant returns an estimate."
           }
         }
       }
@@ -3598,7 +3578,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Describe the food. The assistant returns an estimate you can review and edit before saving."
+            "value" : "Describe the food. The assistant returns an estimate."
           }
         }
       }
@@ -4789,16 +4769,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deleting\u2026"
-          }
-        }
-      }
-    },
-    "meals.detail.delete.snapshotNote" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deleting a meal does not change foods already logged in the diary."
           }
         }
       }
@@ -6140,7 +6110,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Food saved (ID %@)"
+            "value" : "Food saved"
           }
         }
       }
@@ -6331,16 +6301,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete food?"
-          }
-        }
-      }
-    },
-    "library.detail.delete.footnote" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Existing diary entries are not changed."
           }
         }
       }

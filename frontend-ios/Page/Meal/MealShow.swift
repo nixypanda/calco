@@ -950,9 +950,6 @@ public extension MealShow {
                             messageIdentifier: "meals.detail.delete.error",
                         )
                     }
-                } footer: {
-                    Text(String(localized: "meals.detail.delete.snapshotNote"))
-                        .font(.footnote)
                 }
                 .listRowBackground(FamilyPalette.card)
             }
