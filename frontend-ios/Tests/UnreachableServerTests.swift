@@ -1,6 +1,7 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 private final class OfflineURLProtocol: URLProtocol {
     override static func canInit(with _: URLRequest) -> Bool {
@@ -20,7 +21,8 @@ private final class OfflineURLProtocol: URLProtocol {
 
 /// Runs real adapters against a refused connection: what each page is told
 /// decides whether it can say "Can't reach your server".
-final class UnreachableServerTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class UnreachableServerTests {
     private let offlineMessage = String(localized: "diary.error.network")
 
     private func makeClient() -> CalCoAPIClient {
@@ -41,7 +43,7 @@ final class UnreachableServerTests: XCTestCase {
         }
     }
 
-    func testLibraryReadsAreUnreachableButWritesStayUncertain() async throws {
+    @Test func libraryReadsAreUnreachableButWritesStayUncertain() async throws {
         let adapter = CalCoLibraryServiceAdapter(client: makeClient())
         let reads = await [
             failure { try await adapter.listCustomFoods() },
@@ -50,48 +52,48 @@ final class UnreachableServerTests: XCTestCase {
             failure { try await adapter.units() },
         ]
         for read in reads {
-            let error: Error = try XCTUnwrap(read)
+            let error: Error = try #require(read)
             let mapped = LibraryFailure.map(error)
-            XCTAssertEqual(mapped, .unreachable)
-            XCTAssertEqual(mapped.message, offlineMessage)
-            XCTAssertEqual(RingoFailurePose.from(mapped), .unreachable)
+            #expect(mapped == .unreachable)
+            #expect(mapped.message == offlineMessage)
+            #expect(RingoFailurePose.from(mapped) == .unreachable)
         }
 
         let delete = await failure { try await adapter.deleteCustomFood(id: "food-1") }
-        let deleteError: Error = try XCTUnwrap(delete)
-        XCTAssertEqual(
-            LibraryFailure.map(deleteError),
-            .uncertain(String(localized: "library.error.uncertain")),
+        let deleteError: Error = try #require(delete)
+        #expect(
+            LibraryFailure.map(deleteError) ==
+                .uncertain(String(localized: "library.error.uncertain")),
         )
     }
 
-    func testSearchFailureReadsAsOfflineNotAsARawError() {
+    @Test func searchFailureReadsAsOfflineNotAsARawError() {
         let mapped = CalCoStoreMapping.foodSearchError(from: CalCoAPIError.network("raw transport text"))
-        XCTAssertEqual(foodSearchErrorMessage(mapped), offlineMessage)
-        XCTAssertEqual(RingoFailurePose.from(mapped), .unreachable)
-        XCTAssertFalse(isCancelledFoodSearchError(mapped))
+        #expect(foodSearchErrorMessage(mapped) == offlineMessage)
+        #expect(RingoFailurePose.from(mapped) == .unreachable)
+        #expect(!isCancelledFoodSearchError(mapped))
     }
 
-    func testCancelledSearchIsStillRecognisedAfterMapping() {
-        XCTAssertTrue(isCancelledFoodSearchError(CalCoStoreMapping.foodSearchError(from: CalCoAPIError.cancelled)))
+    @Test func cancelledSearchIsStillRecognisedAfterMapping() {
+        #expect(isCancelledFoodSearchError(CalCoStoreMapping.foodSearchError(from: CalCoAPIError.cancelled)))
     }
 
-    func testFoodDetailReadIsUnreachable() {
+    @Test func foodDetailReadIsUnreachable() {
         let mapped = CalCoStoreMapping.foodDetailError(from: CalCoAPIError.timeout)
-        XCTAssertEqual(mapped, .unreachable)
-        XCTAssertEqual(foodDetailErrorMessage(mapped), offlineMessage)
+        #expect(mapped == .unreachable)
+        #expect(foodDetailErrorMessage(mapped) == offlineMessage)
     }
 
-    func testSettingsLoadIsUnreachableButSaveStaysAmbiguous() {
-        XCTAssertEqual(DiarySettings.mapLoadFailure(DiarySettingsServiceError.networkUnavailable), .unreachable)
-        XCTAssertEqual(
-            DiarySettings.mapFailure(DiarySettingsServiceError.networkUnavailable),
-            .ambiguous(offlineMessage),
+    @Test func settingsLoadIsUnreachableButSaveStaysAmbiguous() {
+        #expect(DiarySettings.mapLoadFailure(DiarySettingsServiceError.networkUnavailable) == .unreachable)
+        #expect(
+            DiarySettings.mapFailure(DiarySettingsServiceError.networkUnavailable) ==
+                .ambiguous(offlineMessage),
         )
     }
 
-    @MainActor
-    func testOfflineDeleteIsNeverReportedAsDeleted() async {
+    @Test @MainActor
+    func offlineDeleteIsNeverReportedAsDeleted() async {
         var state = CustomFoodShow.State(foodID: "food-1", accountID: "account", generation: 1)
         state.phase = .loaded(LibraryTestFixtures.food(id: "food-1"))
         state.deletePhase = .confirming
@@ -107,7 +109,7 @@ final class UnreachableServerTests: XCTestCase {
 
         await store.send(.confirmDelete)
         await store.receive(\.uncertainDeleteResolved)
-        XCTAssertEqual(store.state.deletePhase, .failed(String(localized: "library.detail.deleteUncertain")))
+        #expect(store.state.deletePhase == .failed(String(localized: "library.detail.deleteUncertain")))
         await store.finish()
     }
 }

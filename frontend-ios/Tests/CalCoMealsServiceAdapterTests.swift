@@ -1,12 +1,13 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
-final class CalCoMealsServiceAdapterTests: XCTestCase {
+final class CalCoMealsServiceAdapterTests {
     private func payload(code: String, message: String) -> APIErrorPayload {
         APIErrorPayload(code: code, message: message)
     }
 
-    func testStructuredMissingComponentsMapsOnWriteAndReadPaths() {
+    @Test func structuredMissingComponentsMapsOnWriteAndReadPaths() {
         let message = "Recipe has invalid components."
 
         for statusCode in [404, 409] {
@@ -15,21 +16,21 @@ final class CalCoMealsServiceAdapterTests: XCTestCase {
                 payload: payload(code: "missing_components", message: message),
             )
             let writePath = CalCoMealsServiceAdapter.map(error)
-            XCTAssertEqual(writePath, .missingComponents(message))
-            XCTAssertTrue(isMissingComponentsMealError(writePath))
-            XCTAssertEqual(
-                CalCoMealsServiceAdapter.map(error, allowLegacyMissingComponents: true),
-                .missingComponents(message),
+            #expect(writePath == .missingComponents(message))
+            #expect(isMissingComponentsMealError(writePath))
+            #expect(
+                CalCoMealsServiceAdapter.map(error, allowLegacyMissingComponents: true) ==
+                    .missingComponents(message),
             )
         }
 
         // A blank server message must still leave the user something actionable.
         let blank = MealServiceError.missingComponents("  ")
-        XCTAssertFalse(mealServiceMessage(blank).isEmpty)
-        XCTAssertTrue(isMissingComponentsMealError(blank))
+        #expect(!mealServiceMessage(blank).isEmpty)
+        #expect(isMissingComponentsMealError(blank))
     }
 
-    func testLegacyCatalog404OnlyMapsToMissingComponentsOnReadPaths() {
+    @Test func legacyCatalog404OnlyMapsToMissingComponentsOnReadPaths() {
         let legacy = "product 2c1f0e6a-7b3d-4f8e-9a12-5d6e7f8a0b1c not found"
         let unrelated = [
             "product not found",
@@ -54,17 +55,17 @@ final class CalCoMealsServiceAdapterTests: XCTestCase {
             let writePath = CalCoMealsServiceAdapter.map(error)
 
             if isLegacy {
-                XCTAssertEqual(readPath, .missingComponents(message))
-                XCTAssertTrue(isMissingComponentsMealError(readPath))
+                #expect(readPath == .missingComponents(message))
+                #expect(isMissingComponentsMealError(readPath))
             } else {
-                XCTAssertEqual(readPath, .notFound(message))
-                XCTAssertFalse(isMissingComponentsMealError(readPath))
+                #expect(readPath == .notFound(message))
+                #expect(!isMissingComponentsMealError(readPath))
             }
-            XCTAssertEqual(writePath, .notFound(message))
+            #expect(writePath == .notFound(message))
         }
     }
 
-    func testOtherStatusCodesKeepTheirExistingMapping() {
+    @Test func otherStatusCodesKeepTheirExistingMapping() {
         let badRequest = CalCoAPIError.badStatus(
             statusCode: 422,
             payload: payload(code: "validation", message: "bad amount"),
@@ -78,21 +79,21 @@ final class CalCoMealsServiceAdapterTests: XCTestCase {
             payload: payload(code: "server", message: "boom"),
         )
 
-        XCTAssertEqual(CalCoMealsServiceAdapter.map(badRequest), .validation("bad amount"))
-        XCTAssertEqual(CalCoMealsServiceAdapter.map(forbidden), .forbidden("denied"))
-        XCTAssertEqual(CalCoMealsServiceAdapter.map(general), .server("boom"))
-        XCTAssertEqual(
-            CalCoMealsServiceAdapter.map(CalCoAPIError.unauthorized(nil)),
-            .unauthorized,
+        #expect(CalCoMealsServiceAdapter.map(badRequest) == .validation("bad amount"))
+        #expect(CalCoMealsServiceAdapter.map(forbidden) == .forbidden("denied"))
+        #expect(CalCoMealsServiceAdapter.map(general) == .server("boom"))
+        #expect(
+            CalCoMealsServiceAdapter.map(CalCoAPIError.unauthorized(nil)) ==
+                .unauthorized,
         )
-        XCTAssertEqual(CalCoMealsServiceAdapter.map(CalCoAPIError.cancelled), .cancelled)
-        XCTAssertEqual(
-            mealServiceMessage(MealServiceError.network),
-            String(localized: "meals.error.network"),
+        #expect(CalCoMealsServiceAdapter.map(CalCoAPIError.cancelled) == .cancelled)
+        #expect(
+            mealServiceMessage(MealServiceError.network) ==
+                String(localized: "meals.error.network"),
         )
-        XCTAssertEqual(
-            CalCoMealsServiceAdapter.map(CalCoAPIError.rateLimited(retryAfterSeconds: 7)),
-            .rateLimited(retryAfterSeconds: 7),
+        #expect(
+            CalCoMealsServiceAdapter.map(CalCoAPIError.rateLimited(retryAfterSeconds: 7)) ==
+                .rateLimited(retryAfterSeconds: 7),
         )
     }
 }

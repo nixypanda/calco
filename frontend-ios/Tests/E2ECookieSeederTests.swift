@@ -1,7 +1,7 @@
 #if CALCO_TEST
     @testable import CalCo
     import Foundation
-    import XCTest
+    import Testing
 
     private struct CookieBackedSessionService: SessionServicing, @unchecked Sendable {
         let baseURL: URL
@@ -30,10 +30,10 @@
     }
 
     @MainActor
-    final class E2ECookieSeederTests: XCTestCase {
+    final class E2ECookieSeederTests {
         private let baseURL = URL(string: "http://127.0.0.1:3932")!
 
-        func testSeedingWritesFreshScopedCookieAndPreservesUnrelatedCookies() throws {
+        @Test func seedingWritesFreshScopedCookieAndPreservesUnrelatedCookies() throws {
             let storage = makeStorage()
             try storage.setCookie(cookie(name: "calco_session", value: "stale"))
             try storage.setCookie(cookie(name: "preferences", value: "dark"))
@@ -46,15 +46,15 @@
                 storage: storage,
             )
 
-            XCTAssertEqual(result, .seeded)
-            let sessionCookie = try XCTUnwrap(sessionCookies(in: storage).first)
-            XCTAssertEqual(sessionCookies(in: storage).map(\.value), ["fresh"])
-            XCTAssertEqual(sessionCookie.domain, "127.0.0.1")
-            XCTAssertEqual(sessionCookie.path, "/")
-            XCTAssertTrue(sessionCookie.isHTTPOnly)
+            #expect(result == .seeded)
+            let sessionCookie = try #require(sessionCookies(in: storage).first)
+            #expect(sessionCookies(in: storage).map(\.value) == ["fresh"])
+            #expect(sessionCookie.domain == "127.0.0.1")
+            #expect(sessionCookie.path == "/")
+            #expect(sessionCookie.isHTTPOnly)
             let remaining = storage.cookies ?? []
-            XCTAssertTrue(remaining.contains { $0.name == "preferences" && $0.value == "dark" })
-            XCTAssertTrue(remaining.contains { $0.name == "calco_session" && $0.value == "other-host" })
+            #expect(remaining.contains { $0.name == "preferences" && $0.value == "dark" })
+            #expect(remaining.contains { $0.name == "calco_session" && $0.value == "other-host" })
 
             let refreshed = CalCoE2ECookieSeeder.prepare(
                 baseURL: baseURL,
@@ -62,66 +62,51 @@
                 freshSession: true,
                 storage: storage,
             )
-            XCTAssertEqual(refreshed, .cleared)
-            XCTAssertTrue(sessionCookies(in: storage).isEmpty)
-            XCTAssertTrue((storage.cookies ?? []).contains { $0.name == "preferences" && $0.value == "dark" })
+            #expect(refreshed == .cleared)
+            #expect(sessionCookies(in: storage).isEmpty)
+            #expect((storage.cookies ?? []).contains { $0.name == "preferences" && $0.value == "dark" })
         }
 
-        func testPrepareRejectsInvalidInputsWithoutChangingCookies() throws {
+        @Test func prepareRejectsInvalidInputsWithoutChangingCookies() throws {
             let storage = makeStorage()
             try storage.setCookie(cookie(name: "calco_session", value: "still-present"))
 
-            XCTAssertEqual(
-                CalCoE2ECookieSeeder.prepare(
-                    baseURL: URL(string: "https://example.com"),
-                    cookieValue: "fresh",
-                    freshSession: false,
-                    storage: storage,
-                ),
-                .rejected(.nonLoopbackBaseURL),
-            )
-            XCTAssertEqual(
-                CalCoE2ECookieSeeder.prepare(
-                    baseURL: nil,
-                    cookieValue: "fresh",
-                    freshSession: false,
-                    storage: storage,
-                ),
-                .rejected(.missingBaseURL),
-            )
-            XCTAssertEqual(
-                CalCoE2ECookieSeeder.prepare(
-                    baseURL: baseURL,
-                    cookieValue: nil,
-                    freshSession: false,
-                    storage: storage,
-                ),
-                .rejected(.missingCookie),
-            )
-            XCTAssertEqual(
-                CalCoE2ECookieSeeder.prepare(
-                    baseURL: baseURL,
-                    cookieValue: "bad; cookie",
-                    freshSession: false,
-                    storage: storage,
-                ),
-                .rejected(.invalidCookie),
-            )
-            XCTAssertTrue((storage.cookies ?? []).contains { $0.value == "still-present" })
+            #expect(CalCoE2ECookieSeeder.prepare(
+                baseURL: URL(string: "https://example.com"),
+                cookieValue: "fresh",
+                freshSession: false,
+                storage: storage,
+            ) == .rejected(.nonLoopbackBaseURL))
+            #expect(CalCoE2ECookieSeeder.prepare(
+                baseURL: nil,
+                cookieValue: "fresh",
+                freshSession: false,
+                storage: storage,
+            ) == .rejected(.missingBaseURL))
+            #expect(CalCoE2ECookieSeeder.prepare(
+                baseURL: baseURL,
+                cookieValue: nil,
+                freshSession: false,
+                storage: storage,
+            ) == .rejected(.missingCookie))
+            #expect(CalCoE2ECookieSeeder.prepare(
+                baseURL: baseURL,
+                cookieValue: "bad; cookie",
+                freshSession: false,
+                storage: storage,
+            ) == .rejected(.invalidCookie))
+            #expect((storage.cookies ?? []).contains { $0.value == "still-present" })
         }
 
-        func testSeededCookieFlowsThroughNormalSessionRestore() async {
+        @Test func seededCookieFlowsThroughNormalSessionRestore() async {
             let storage = makeStorage()
             let cookieValue = "restore-session"
-            XCTAssertEqual(
-                CalCoE2ECookieSeeder.prepare(
-                    baseURL: baseURL,
-                    cookieValue: cookieValue,
-                    freshSession: false,
-                    storage: storage,
-                ),
-                .seeded,
-            )
+            #expect(CalCoE2ECookieSeeder.prepare(
+                baseURL: baseURL,
+                cookieValue: cookieValue,
+                freshSession: false,
+                storage: storage,
+            ) == .seeded)
             let session = SessionCoordinator(
                 service: CookieBackedSessionService(
                     baseURL: baseURL,
@@ -134,18 +119,16 @@
 
             let phase = await session.start()
 
-            XCTAssertEqual(
-                phase,
-                .signedIn(AuthUser(
-                    id: "qa-user",
-                    username: "native-qa",
-                    role: .user,
-                    displayName: "Native QA",
-                )),
-            )
-            XCTAssertEqual(
-                HTTPCookie.requestHeaderFields(with: storage.cookies(for: baseURL) ?? [])["Cookie"],
-                "calco_session=\(cookieValue)",
+            #expect(phase == .signedIn(AuthUser(
+                id: "qa-user",
+                username: "native-qa",
+                role: .user,
+                displayName: "Native QA",
+            )))
+            #expect(
+                HTTPCookie
+                    .requestHeaderFields(with: storage.cookies(for: baseURL) ?? [])["Cookie"] ==
+                    "calco_session=\(cookieValue)",
                 "The normal restore path did not receive a request-ready seeded cookie.",
             )
         }
@@ -165,7 +148,7 @@
             value: String,
             domain: String = "127.0.0.1",
         ) throws -> HTTPCookie {
-            try XCTUnwrap(HTTPCookie(properties: [
+            try #require(HTTPCookie(properties: [
                 .domain: domain,
                 .path: "/",
                 .name: name,

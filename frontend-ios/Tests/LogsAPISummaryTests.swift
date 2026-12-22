@@ -1,5 +1,6 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
 private final class LogsAPISummaryURLProtocol: URLProtocol {
     struct Stub {
@@ -59,7 +60,8 @@ private final class LogsAPISummaryURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
-final class LogsAPISummaryTests: XCTestCase {
+@Suite(.serialized)
+final class LogsAPISummaryTests {
     private let posix = Locale(identifier: "en_US_POSIX")
     private let from = LocalDiaryDate(year: 2026, month: 1, day: 1)
     private let toDate = LocalDiaryDate(year: 2026, month: 1, day: 31)
@@ -77,7 +79,7 @@ final class LogsAPISummaryTests: XCTestCase {
         .init(statusCode: statusCode, body: Data(json.utf8))
     }
 
-    func testLogSummariesRequestsInclusiveDateRangeAndDecodesDays() async throws {
+    @Test func logSummariesRequestsInclusiveDateRangeAndDecodesDays() async throws {
         LogsAPISummaryURLProtocol.setHandler { _ in
             self.jsonStub(
                 statusCode: 200,
@@ -90,18 +92,18 @@ final class LogsAPISummaryTests: XCTestCase {
 
         let days = try await client.logSummaries(from: from, to: toDate)
 
-        XCTAssertEqual(LogsAPISummaryURLProtocol.requests.count, 1)
-        let request = try XCTUnwrap(LogsAPISummaryURLProtocol.requests.first)
-        XCTAssertEqual(request.httpMethod, "GET")
-        let url = try XCTUnwrap(request.url)
-        XCTAssertTrue(url.path.hasSuffix("/api/logs/summary"), "Unexpected path: \(url.path)")
-        let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        #expect(LogsAPISummaryURLProtocol.requests.count == 1)
+        let request = try #require(LogsAPISummaryURLProtocol.requests.first)
+        #expect(request.httpMethod == "GET")
+        let url = try #require(request.url)
+        #expect(url.path.hasSuffix("/api/logs/summary"), "Unexpected path: \(url.path)")
+        let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
         let queryItems = components.queryItems ?? []
-        XCTAssertEqual(Set(queryItems.map(\.name)), ["from_date", "to_date"])
-        XCTAssertEqual(queryItems.first(where: { $0.name == "from_date" })?.value, "2026-01-01")
-        XCTAssertEqual(queryItems.first(where: { $0.name == "to_date" })?.value, "2026-01-31")
+        #expect(Set(queryItems.map(\.name)) == ["from_date", "to_date"])
+        #expect(queryItems.first(where: { $0.name == "from_date" })?.value == "2026-01-01")
+        #expect(queryItems.first(where: { $0.name == "to_date" })?.value == "2026-01-31")
 
-        XCTAssertEqual(days, [
+        #expect(days == [
             DiaryDaySummary(
                 date: LocalDiaryDate(year: 2026, month: 1, day: 15),
                 energyKcal: Decimal(500),
@@ -112,7 +114,7 @@ final class LogsAPISummaryTests: XCTestCase {
         ])
     }
 
-    func testDiaryServiceAdapterMapsSummaryErrors() async throws {
+    @Test func diaryServiceAdapterMapsSummaryErrors() async throws {
         let client = makeClient()
         let adapter = CalCoDiaryServiceAdapter(client: client)
 
@@ -124,9 +126,9 @@ final class LogsAPISummaryTests: XCTestCase {
         }
         do {
             _ = try await adapter.logSummaries(from: from, to: toDate)
-            XCTFail("Expected unauthorized to throw")
+            Issue.record("Expected unauthorized to throw")
         } catch {
-            XCTAssertEqual(error as? DiaryServiceError, .unauthorized)
+            #expect(error as? DiaryServiceError == .unauthorized)
         }
 
         LogsAPISummaryURLProtocol.setHandler { _ in
@@ -137,9 +139,9 @@ final class LogsAPISummaryTests: XCTestCase {
         }
         do {
             _ = try await adapter.logSummaries(from: from, to: toDate)
-            XCTFail("Expected server failure to throw")
+            Issue.record("Expected server failure to throw")
         } catch {
-            XCTAssertEqual(error as? DiaryServiceError, .server("offline"))
+            #expect(error as? DiaryServiceError == .server("offline"))
         }
 
         LogsAPISummaryURLProtocol.setHandler { _ in
@@ -151,13 +153,13 @@ final class LogsAPISummaryTests: XCTestCase {
             )
         }
         let days = try await adapter.logSummaries(from: from, to: toDate)
-        XCTAssertEqual(days, try [
+        #expect(try days == [
             DiaryDaySummary(
                 date: LocalDiaryDate(year: 2026, month: 1, day: 20),
-                energyKcal: XCTUnwrap(Decimal(string: "1850.5", locale: posix)),
+                energyKcal: #require(Decimal(string: "1850.5", locale: posix)),
                 proteinG: Decimal(90),
                 carbsG: Decimal(200),
-                fatG: XCTUnwrap(Decimal(string: "60.25", locale: posix)),
+                fatG: #require(Decimal(string: "60.25", locale: posix)),
             ),
         ])
     }

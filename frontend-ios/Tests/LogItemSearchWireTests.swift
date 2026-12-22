@@ -1,12 +1,13 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
-final class LogItemSearchWireTests: XCTestCase {
+final class LogItemSearchWireTests {
     private func decodePage(_ json: String) throws -> LogItemSearchPage {
         try JSONDecoder().decode(LogItemSearchPage.self, from: Data(json.utf8))
     }
 
-    func testDecodesProductAndMealItems() throws {
+    @Test func decodesProductAndMealItems() throws {
         let page = try decodePage("""
         {
           "items": [
@@ -30,29 +31,31 @@ final class LogItemSearchWireTests: XCTestCase {
         }
         """)
 
-        XCTAssertEqual(page.items.count, 2)
+        #expect(page.items.count == 2)
 
         guard case let .meal(meal, mealLastUsed) = page.items[0] else {
-            return XCTFail("Expected a meal item, got \(page.items[0])")
+            Issue.record("Expected a meal item, got \(page.items[0])")
+            return
         }
-        XCTAssertEqual(meal.id, "meal-1")
-        XCTAssertEqual(meal.name, "Chicken Rice Bowl")
-        XCTAssertEqual(meal.componentCount, 4)
-        XCTAssertEqual(meal.totalQuantity, NutritionQuantity(amount: "450", unit: "g"))
-        XCTAssertEqual(meal.nutritionSummary?.energyKcal, "610")
-        XCTAssertNil(mealLastUsed)
+        #expect(meal.id == "meal-1")
+        #expect(meal.name == "Chicken Rice Bowl")
+        #expect(meal.componentCount == 4)
+        #expect(meal.totalQuantity == NutritionQuantity(amount: "450", unit: "g"))
+        #expect(meal.nutritionSummary?.energyKcal == "610")
+        #expect(mealLastUsed == nil)
 
         guard case let .product(product, productLastUsed) = page.items[1] else {
-            return XCTFail("Expected a product item, got \(page.items[1])")
+            Issue.record("Expected a product item, got \(page.items[1])")
+            return
         }
-        XCTAssertEqual(product.id, "food-1")
-        XCTAssertEqual(product.brand, "CalCo")
-        XCTAssertEqual(productLastUsed?.date, LocalDiaryDate(year: 2026, month: 12, day: 15))
-        XCTAssertEqual(productLastUsed?.quantity, NutritionQuantity(amount: "200", unit: "g"))
-        XCTAssertNil(page.nextOffset)
+        #expect(product.id == "food-1")
+        #expect(product.brand == "CalCo")
+        #expect(productLastUsed?.date == LocalDiaryDate(year: 2026, month: 12, day: 15))
+        #expect(productLastUsed?.quantity == NutritionQuantity(amount: "200", unit: "g"))
+        #expect(page.nextOffset == nil)
     }
 
-    func testUnknownItemTypeIsSkippedBetweenKnownItems() throws {
+    @Test func unknownItemTypeIsSkippedBetweenKnownItems() throws {
         let page = try decodePage("""
         {
           "items": [
@@ -71,19 +74,21 @@ final class LogItemSearchWireTests: XCTestCase {
         }
         """)
 
-        XCTAssertEqual(page.items.count, 2)
+        #expect(page.items.count == 2)
         guard case let .product(product, _) = page.items[0] else {
-            return XCTFail("Expected a product item, got \(page.items[0])")
+            Issue.record("Expected a product item, got \(page.items[0])")
+            return
         }
-        XCTAssertEqual(product.id, "food-1")
+        #expect(product.id == "food-1")
         guard case let .meal(meal, _) = page.items[1] else {
-            return XCTFail("Expected a meal item, got \(page.items[1])")
+            Issue.record("Expected a meal item, got \(page.items[1])")
+            return
         }
-        XCTAssertEqual(meal.id, "meal-1")
-        XCTAssertEqual(page.nextOffset, 25)
+        #expect(meal.id == "meal-1")
+        #expect(page.nextOffset == 25)
     }
 
-    func testDecodesMealWithNullNutritionSummaryAndTotalQuantity() throws {
+    @Test func decodesMealWithNullNutritionSummaryAndTotalQuantity() throws {
         let page = try decodePage("""
         { "items": [
             { "type": "meal",
@@ -95,15 +100,16 @@ final class LogItemSearchWireTests: XCTestCase {
         """)
 
         guard case let .meal(meal, lastUsed) = page.items[0] else {
-            return XCTFail("Expected a meal item, got \(page.items[0])")
+            Issue.record("Expected a meal item, got \(page.items[0])")
+            return
         }
-        XCTAssertEqual(meal.id, "meal-2")
-        XCTAssertNil(meal.nutritionSummary)
-        XCTAssertNil(meal.totalQuantity)
-        XCTAssertNil(lastUsed)
+        #expect(meal.id == "meal-2")
+        #expect(meal.nutritionSummary == nil)
+        #expect(meal.totalQuantity == nil)
+        #expect(lastUsed == nil)
     }
 
-    func testDecodesLastUsedOnHistoryItem() throws {
+    @Test func decodesLastUsedOnHistoryItem() throws {
         let page = try decodePage("""
         { "items": [
             { "type": "meal",
@@ -115,18 +121,19 @@ final class LogItemSearchWireTests: XCTestCase {
         """)
 
         guard case let .meal(_, lastUsed) = page.items[0] else {
-            return XCTFail("Expected a meal item, got \(page.items[0])")
+            Issue.record("Expected a meal item, got \(page.items[0])")
+            return
         }
-        XCTAssertEqual(
-            lastUsed,
-            LastUsed(
-                date: LocalDiaryDate(year: 2026, month: 12, day: 15),
-                quantity: NutritionQuantity(amount: "450", unit: "g"),
-            ),
+        #expect(
+            lastUsed ==
+                LastUsed(
+                    date: LocalDiaryDate(year: 2026, month: 12, day: 15),
+                    quantity: NutritionQuantity(amount: "450", unit: "g"),
+                ),
         )
     }
 
-    func testDecodesNextOffsetWhenPresent() throws {
+    @Test func decodesNextOffsetWhenPresent() throws {
         let page = try decodePage("""
         { "items": [
             { "type": "product",
@@ -138,29 +145,29 @@ final class LogItemSearchWireTests: XCTestCase {
           "next_offset": 25 }
         """)
 
-        XCTAssertEqual(page.nextOffset, 25)
+        #expect(page.nextOffset == 25)
     }
 
-    func testMissingLastUsedAndNextOffsetDecodeAsNil() throws {
+    @Test func missingLastUsedAndNextOffsetDecodeAsNil() throws {
         let page = try decodePage("""
         { "items": [] }
         """)
 
-        XCTAssertTrue(page.items.isEmpty)
-        XCTAssertNil(page.nextOffset)
+        #expect(page.items.isEmpty)
+        #expect(page.nextOffset == nil)
     }
 
-    func testSearchScopeOptionRawValues() {
-        XCTAssertEqual(SearchScopeOption.all.rawValue, "all")
-        XCTAssertEqual(SearchScopeOption.history.rawValue, "history")
-        XCTAssertEqual(SearchScopeOption.myFoods.rawValue, "my_foods")
-        XCTAssertEqual(SearchScopeOption.myMeals.rawValue, "my_meals")
-        XCTAssertEqual(SearchScopeOption.allCases, [.all, .history, .myFoods, .myMeals])
-        XCTAssertEqual(SearchScopeOption.allCases.count, 4)
+    @Test func searchScopeOptionRawValues() {
+        #expect(SearchScopeOption.all.rawValue == "all")
+        #expect(SearchScopeOption.history.rawValue == "history")
+        #expect(SearchScopeOption.myFoods.rawValue == "my_foods")
+        #expect(SearchScopeOption.myMeals.rawValue == "my_meals")
+        #expect(SearchScopeOption.allCases == [.all, .history, .myFoods, .myMeals])
+        #expect(SearchScopeOption.allCases.count == 4)
     }
 
-    func testListItemIDsUseKindPrefix() {
-        XCTAssertEqual(productItem.listID, "product:food-1")
-        XCTAssertEqual(mealItem.listID, "meal:meal-1")
+    @Test func listItemIDsUseKindPrefix() {
+        #expect(productItem.listID == "product:food-1")
+        #expect(mealItem.listID == "meal:meal-1")
     }
 }

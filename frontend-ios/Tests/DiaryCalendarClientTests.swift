@@ -1,6 +1,7 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 private struct CalendarSummaryCall: Equatable, Sendable {
     let from: LocalDiaryDate
@@ -9,7 +10,7 @@ private struct CalendarSummaryCall: Equatable, Sendable {
 }
 
 @MainActor
-final class DiaryCalendarClientTests: XCTestCase {
+final class DiaryCalendarClientTests {
     private let from = LocalDiaryDate(year: 2026, month: 7, day: 1)
     private let toDate = LocalDiaryDate(year: 2026, month: 12, day: 19)
     private let summary = DiaryDaySummary(
@@ -20,7 +21,7 @@ final class DiaryCalendarClientTests: XCTestCase {
         fatG: Decimal(30),
     )
 
-    func testGuardedClientReturnsSummariesAndChecksGenerationBeforeAndAfter() async throws {
+    @Test func guardedClientReturnsSummariesAndChecksGenerationBeforeAndAfter() async throws {
         let calls = LockIsolated<[CalendarSummaryCall]>([])
         let checks = LockIsolated<[UInt64]>([])
         let summary = summary
@@ -39,13 +40,13 @@ final class DiaryCalendarClientTests: XCTestCase {
 
         let result = try await client.summaries(from, toDate, 7)
 
-        XCTAssertEqual(result, [summary])
-        XCTAssertEqual(calls.value, [CalendarSummaryCall(from: from, toDate: toDate, generation: 7)])
-        XCTAssertGreaterThanOrEqual(checks.value.count, 2)
-        XCTAssertTrue(checks.value.allSatisfy { $0 == 7 })
+        #expect(result == [summary])
+        #expect(calls.value == [CalendarSummaryCall(from: from, toDate: toDate, generation: 7)])
+        #expect(checks.value.count >= 2)
+        #expect(checks.value.allSatisfy { $0 == 7 })
     }
 
-    func testGuardedClientThrowsCancelledWithoutCallingBaseWhenGenerationStale() async {
+    @Test func guardedClientThrowsCancelledWithoutCallingBaseWhenGenerationStale() async throws {
         let baseCalls = LockIsolated(0)
         let client = DiaryCalendar.Client.guarded(base: { _, _, _ in
             baseCalls.withValue { $0 += 1 }
@@ -54,14 +55,14 @@ final class DiaryCalendarClientTests: XCTestCase {
 
         do {
             _ = try await client.summaries(from, toDate, 7)
-            XCTFail("Expected a stale generation to throw")
+            Issue.record("Expected a stale generation to throw")
         } catch {
-            XCTAssertEqual(error as? DiaryServiceError, .cancelled)
+            #expect(error as? DiaryServiceError == .cancelled)
         }
-        XCTAssertEqual(baseCalls.value, 0)
+        #expect(baseCalls.value == 0)
     }
 
-    func testGuardedClientThrowsCancelledWhenGenerationBecomesStaleDuringCall() async {
+    @Test func guardedClientThrowsCancelledWhenGenerationBecomesStaleDuringCall() async throws {
         enum Outcome {
             case success
             case unauthorized
@@ -94,15 +95,15 @@ final class DiaryCalendarClientTests: XCTestCase {
 
             do {
                 _ = try await client.summaries(from, toDate, 7)
-                XCTFail("Expected a stale generation to throw")
+                Issue.record("Expected a stale generation to throw")
             } catch {
-                XCTAssertEqual(error as? DiaryServiceError, .cancelled)
+                #expect(error as? DiaryServiceError == .cancelled)
             }
-            XCTAssertEqual(baseCalls.value, 1)
+            #expect(baseCalls.value == 1)
         }
     }
 
-    func testGuardedClientPassesThroughCurrentErrorsAndTaskCancellation() async {
+    @Test func guardedClientPassesThroughCurrentErrorsAndTaskCancellation() async throws {
         let attempt = LockIsolated(0)
         let client = DiaryCalendar.Client.guarded(base: { _, _, _ in
             let current = attempt.withValue { count -> Int in
@@ -117,17 +118,17 @@ final class DiaryCalendarClientTests: XCTestCase {
 
         do {
             _ = try await client.summaries(from, toDate, 7)
-            XCTFail("Expected server failure to throw")
+            Issue.record("Expected server failure to throw")
         } catch {
-            XCTAssertEqual(error as? DiaryServiceError, .server("offline"))
+            #expect(error as? DiaryServiceError == .server("offline"))
         }
 
         do {
             _ = try await client.summaries(from, toDate, 7)
-            XCTFail("Expected cancellation to throw")
+            Issue.record("Expected cancellation to throw")
         } catch {
-            XCTAssertTrue(error is CancellationError, "Expected CancellationError, got \(error)")
-            XCTAssertNil(error as? DiaryServiceError)
+            #expect(error is CancellationError, "Expected CancellationError, got \(error)")
+            #expect(error as? DiaryServiceError == nil)
         }
     }
 }

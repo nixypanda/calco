@@ -1,6 +1,7 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 private final class AssistantAdapterURLProtocol: URLProtocol {
     struct Stub {
@@ -65,9 +66,9 @@ private final class AssistantAdapterURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
-final class CalCoAssistantServiceAdapterTests: XCTestCase {
-    override func setUp() {
-        super.setUp()
+@Suite(.serialized)
+final class CalCoAssistantServiceAdapterTests {
+    init() {
         AssistantAdapterURLProtocol.setHandler { _ in .init(statusCode: 500) }
     }
 
@@ -111,7 +112,7 @@ final class CalCoAssistantServiceAdapterTests: XCTestCase {
         return data
     }
 
-    func testPhotoErrorCodesOn400And413MapToPhotosRejected() {
+    @Test func photoErrorCodesOn400And413MapToPhotosRejected() {
         let message = "Photos could not be used."
         let rows: [(Int, String)] = [
             (400, "photo_too_large"),
@@ -133,15 +134,15 @@ final class CalCoAssistantServiceAdapterTests: XCTestCase {
                 statusCode: statusCode,
                 payload: payload(code: code, message: message),
             ))
-            XCTAssertEqual(
-                mapped,
-                .photosRejected(message),
+            #expect(
+                mapped ==
+                    .photosRejected(message),
                 "Expected \(statusCode) \(code) to map to photosRejected",
             )
         }
     }
 
-    func testNonPhotoBadRequestAndPayloadTooLargeStayInvalidInput() {
+    @Test func nonPhotoBadRequestAndPayloadTooLargeStayInvalidInput() {
         let rows: [(Int, String)] = [
             (400, "invalid_conversation"),
             (400, "conversation_empty"),
@@ -157,48 +158,48 @@ final class CalCoAssistantServiceAdapterTests: XCTestCase {
                 statusCode: statusCode,
                 payload: payload(code: code, message: "Bad request."),
             ))
-            XCTAssertEqual(mapped, .invalidInput("Bad request."), "\(statusCode) \(code)")
-            XCTAssertNotEqual(mapped, .photosRejected("Bad request."), "\(statusCode) \(code)")
+            #expect(mapped == .invalidInput("Bad request."), "\(statusCode) \(code)")
+            #expect(mapped != .photosRejected("Bad request."), "\(statusCode) \(code)")
         }
     }
 
-    func testExistingNonPhotoMappingIsUnchanged() {
-        XCTAssertEqual(CalCoAssistantServiceAdapter.map(.cancelled), .cancelled)
-        XCTAssertEqual(CalCoAssistantServiceAdapter.map(.unauthorized(nil)), .sessionExpired)
-        XCTAssertEqual(CalCoAssistantServiceAdapter.map(.timeout), .timedOut)
-        XCTAssertEqual(CalCoAssistantServiceAdapter.map(.network("down")), .networkUnavailable)
-        XCTAssertEqual(
-            CalCoAssistantServiceAdapter.map(.rateLimited(retryAfterSeconds: 7)),
-            .rateLimited(retryAfterSeconds: 7),
+    @Test func existingNonPhotoMappingIsUnchanged() {
+        #expect(CalCoAssistantServiceAdapter.map(.cancelled) == .cancelled)
+        #expect(CalCoAssistantServiceAdapter.map(.unauthorized(nil)) == .sessionExpired)
+        #expect(CalCoAssistantServiceAdapter.map(.timeout) == .timedOut)
+        #expect(CalCoAssistantServiceAdapter.map(.network("down")) == .networkUnavailable)
+        #expect(
+            CalCoAssistantServiceAdapter.map(.rateLimited(retryAfterSeconds: 7)) ==
+                .rateLimited(retryAfterSeconds: 7),
         )
-        XCTAssertEqual(
+        #expect(
             CalCoAssistantServiceAdapter.map(.badStatus(
                 statusCode: 502,
                 payload: payload(code: "provider_unavailable", message: "Provider"),
-            )),
-            .providerUnavailable,
+            )) ==
+                .providerUnavailable,
         )
-        XCTAssertEqual(
+        #expect(
             CalCoAssistantServiceAdapter.map(.badStatus(
                 statusCode: 503,
                 payload: payload(code: "assistant_disabled", message: "Disabled"),
-            )),
-            .disabled,
+            )) ==
+                .disabled,
         )
-        XCTAssertEqual(
+        #expect(
             CalCoAssistantServiceAdapter.map(.badStatus(
                 statusCode: 500,
                 payload: payload(code: "assistant_error", message: "Boom"),
-            )),
-            .server("Boom"),
+            )) ==
+                .server("Boom"),
         )
-        XCTAssertEqual(CalCoAssistantServiceAdapter.map(.invalidURL), .invalidResponse)
-        XCTAssertEqual(CalCoAssistantServiceAdapter.map(.invalidResponse), .invalidResponse)
-        XCTAssertEqual(CalCoAssistantServiceAdapter.map(.decoding("x")), .invalidResponse)
-        XCTAssertEqual(CalCoAssistantServiceAdapter.map(.encoding("x")), .invalidResponse)
+        #expect(CalCoAssistantServiceAdapter.map(.invalidURL) == .invalidResponse)
+        #expect(CalCoAssistantServiceAdapter.map(.invalidResponse) == .invalidResponse)
+        #expect(CalCoAssistantServiceAdapter.map(.decoding("x")) == .invalidResponse)
+        #expect(CalCoAssistantServiceAdapter.map(.encoding("x")) == .invalidResponse)
     }
 
-    func testRequestDraftSendsPhotosExactBodyAndDecodesDraft() async throws {
+    @Test func requestDraftSendsPhotosExactBodyAndDecodesDraft() async throws {
         let recorded = LockIsolated<[URLRequest]>([])
         AssistantAdapterURLProtocol.setHandler { request in
             recorded.withValue { $0.append(request) }
@@ -247,47 +248,47 @@ final class CalCoAssistantServiceAdapterTests: XCTestCase {
         )
 
         let requests = recorded.value
-        XCTAssertEqual(requests.count, 1)
-        let request = try XCTUnwrap(requests.first)
-        XCTAssertEqual(request.httpMethod, "POST")
-        XCTAssertEqual(request.url?.path, "/api/ai/custom-food/draft")
-        let contentType = try XCTUnwrap(request.value(forHTTPHeaderField: "Content-Type"))
+        #expect(requests.count == 1)
+        let request = try #require(requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == "/api/ai/custom-food/draft")
+        let contentType = try #require(request.value(forHTTPHeaderField: "Content-Type"))
         let prefix = "multipart/form-data; boundary="
-        XCTAssertTrue(contentType.hasPrefix(prefix))
+        #expect(contentType.hasPrefix(prefix))
         let boundary = String(contentType.dropFirst(prefix.count))
-        XCTAssertFalse(boundary.isEmpty)
-        let requestBody = try XCTUnwrap(bodyData(from: request))
+        #expect(!boundary.isEmpty)
+        let requestBody = try #require(bodyData(from: request))
         let expectedBody = try AssistantMultipartBody(
             conversation: conversation,
             purpose: .customFood,
             photos: [firstPhoto, secondPhoto],
             boundary: boundary,
         ).data
-        XCTAssertEqual(requestBody, expectedBody)
-        XCTAssertNil(requestBody.range(of: firstPhoto.thumbnail))
-        XCTAssertNil(requestBody.range(of: secondPhoto.thumbnail))
-        XCTAssertEqual(
-            turn,
-            .draftReady(
-                assistantMessage: "Review before saving.",
-                draft: AssistantFoodDraftPayload(
-                    name: "Oats",
-                    categories: [],
-                    nutrients: [
-                        AssistantDraftNutrient(code: "ENERGY_KCAL", amountPer100g: "380"),
-                        AssistantDraftNutrient(code: "PROTEIN_G", amountPer100g: "10"),
-                        AssistantDraftNutrient(code: "CARBS_G", amountPer100g: "60"),
-                        AssistantDraftNutrient(code: "FAT_G", amountPer100g: "8"),
-                    ],
-                    servings: [],
+        #expect(requestBody == expectedBody)
+        #expect(requestBody.range(of: firstPhoto.thumbnail) == nil)
+        #expect(requestBody.range(of: secondPhoto.thumbnail) == nil)
+        #expect(
+            turn ==
+                .draftReady(
+                    assistantMessage: "Review before saving.",
+                    draft: AssistantFoodDraftPayload(
+                        name: "Oats",
+                        categories: [],
+                        nutrients: [
+                            AssistantDraftNutrient(code: "ENERGY_KCAL", amountPer100g: "380"),
+                            AssistantDraftNutrient(code: "PROTEIN_G", amountPer100g: "10"),
+                            AssistantDraftNutrient(code: "CARBS_G", amountPer100g: "60"),
+                            AssistantDraftNutrient(code: "FAT_G", amountPer100g: "8"),
+                        ],
+                        servings: [],
+                    ),
+                    suggestedLog: nil,
+                    warnings: [],
                 ),
-                suggestedLog: nil,
-                warnings: [],
-            ),
         )
     }
 
-    func testRequestDraftMapsPhotoTooLargeResponseToPhotosRejected() async throws {
+    @Test func requestDraftMapsPhotoTooLargeResponseToPhotosRejected() async throws {
         let conversation = try makeConversation()
         let photo = AssistantPhoto(
             id: UUID(0),
@@ -311,11 +312,11 @@ final class CalCoAssistantServiceAdapterTests: XCTestCase {
                 conversation: conversation,
                 photos: [photo],
             )
-            XCTFail("Expected photosRejected")
+            Issue.record("Expected photosRejected")
         } catch {
-            XCTAssertEqual(
-                error as? AssistantServiceError,
-                .photosRejected("Photos together are too large after processing"),
+            #expect(
+                error as? AssistantServiceError ==
+                    .photosRejected("Photos together are too large after processing"),
             )
         }
 
@@ -334,11 +335,11 @@ final class CalCoAssistantServiceAdapterTests: XCTestCase {
                 conversation: conversation,
                 photos: [photo],
             )
-            XCTFail("Expected invalidInput")
+            Issue.record("Expected invalidInput")
         } catch {
-            XCTAssertEqual(
-                error as? AssistantServiceError,
-                .invalidInput("Conversation is invalid"),
+            #expect(
+                error as? AssistantServiceError ==
+                    .invalidInput("Conversation is invalid"),
             )
         }
     }

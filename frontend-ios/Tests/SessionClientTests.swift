@@ -1,8 +1,9 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class SessionClientTests: XCTestCase {
+final class SessionClientTests {
     private let baseURL = URL(string: "https://calco.example.com")!
 
     private func makeSession() -> SessionCoordinator {
@@ -43,19 +44,19 @@ final class SessionClientTests: XCTestCase {
         return await collector.value
     }
 
-    func testEventStreamTracksRestoresAndSignOutGenerations() async {
+    @Test func eventStreamTracksRestoresAndSignOutGenerations() async {
         let client = SessionClient.live(session: makeSession())
 
         let collected = await record(client, count: 6) {
             let first = await client.restore()
             let second = await client.restore()
             let signedOut = await client.signOut()
-            XCTAssertEqual(first, .signedOut(.signedOut))
-            XCTAssertEqual(second, .signedOut(.signedOut))
-            XCTAssertEqual(signedOut, .completed)
+            #expect(first == .signedOut(.signedOut))
+            #expect(second == .signedOut(.signedOut))
+            #expect(signedOut == .completed)
         }
 
-        XCTAssertEqual(collected.map(\.phase), [
+        #expect(collected.map(\.phase) == [
             .idle,
             .restoring,
             .signedOut(.signedOut),
@@ -63,13 +64,13 @@ final class SessionClientTests: XCTestCase {
             .signedOut(.signedOut),
             .signedOut(.signedOut),
         ])
-        XCTAssertEqual(collected.map(\.generation), [0, 1, 1, 2, 2, 3])
+        #expect(collected.map(\.generation) == [0, 1, 1, 2, 2, 3])
         let snapshot = await client.snapshot()
-        XCTAssertEqual(snapshot.generation, 3)
-        XCTAssertEqual(snapshot.phase, .signedOut(.signedOut))
+        #expect(snapshot.generation == 3)
+        #expect(snapshot.phase == .signedOut(.signedOut))
     }
 
-    func testCancelledConsumerDoesNotBlockLaterRestoresOrStreams() async {
+    @Test func cancelledConsumerDoesNotBlockLaterRestoresOrStreams() async {
         let client = SessionClient.live(session: makeSession())
 
         let firstStream = await client.events()
@@ -91,12 +92,12 @@ final class SessionClientTests: XCTestCase {
 
         let collected = await record(client, count: 3) {
             let phase = await client.restore()
-            XCTAssertEqual(phase, .signedOut(.signedOut))
+            #expect(phase == .signedOut(.signedOut))
         }
-        XCTAssertEqual(collected.map(\.phase), [.idle, .restoring, .signedOut(.signedOut)])
+        #expect(collected.map(\.phase) == [.idle, .restoring, .signedOut(.signedOut)])
     }
 
-    func testStartIsGuardedAcrossClientsSharingSameCoordinator() async {
+    @Test func startIsGuardedAcrossClientsSharingSameCoordinator() async {
         let service = ControllableSessionService()
         let coordinator = SessionCoordinator(
             service: service,
@@ -112,21 +113,21 @@ final class SessionClientTests: XCTestCase {
         await service.waitUntilRestoreStarted()
 
         let secondStartPhase = await clientB.start()
-        XCTAssertEqual(secondStartPhase, .restoring)
+        #expect(secondStartPhase == .restoring)
         let pendingCalls = await service.restoreCallCount()
-        XCTAssertEqual(pendingCalls, 1)
+        #expect(pendingCalls == 1)
 
         await service.releaseRestore(.unauthenticated(.signedOut))
         let firstStartPhase = await firstStart.value
-        XCTAssertEqual(firstStartPhase, .signedOut(.signedOut))
+        #expect(firstStartPhase == .signedOut(.signedOut))
 
         let secondStartAfterCompletion = await clientB.start()
-        XCTAssertEqual(secondStartAfterCompletion, .signedOut(.signedOut))
+        #expect(secondStartAfterCompletion == .signedOut(.signedOut))
         let completedCalls = await service.restoreCallCount()
-        XCTAssertEqual(completedCalls, 1)
+        #expect(completedCalls == 1)
         let snapshot = await clientA.snapshot()
-        XCTAssertEqual(snapshot.generation, 1)
-        XCTAssertEqual(snapshot.phase, .signedOut(.signedOut))
+        #expect(snapshot.generation == 1)
+        #expect(snapshot.phase == .signedOut(.signedOut))
     }
 
     private actor ControllableSessionService: SessionServicing {

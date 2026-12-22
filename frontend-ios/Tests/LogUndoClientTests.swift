@@ -1,9 +1,10 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
-final class LogUndoClientTests: XCTestCase {
-    func testLiveDeleteNormalizesMissingAndGuardsSessionAtBothEdges() async {
+final class LogUndoClientTests {
+    @Test func liveDeleteNormalizesMissingAndGuardsSessionAtBothEdges() async {
         let calls = LockIsolated<[String]>([])
         let sessionIsCurrent = LockIsolated(true)
         let client = LogUndoClient.live(
@@ -39,25 +40,25 @@ final class LogUndoClientTests: XCTestCase {
         let date = LocalDiaryDate(year: 2026, month: 11, day: 17)
 
         let missing = await client.deleteLog(context, "missing", date)
-        XCTAssertEqual(missing, .success(.alreadyMissing))
+        #expect(missing == .success(.alreadyMissing))
 
         sessionIsCurrent.withValue { $0 = true }
         let unauthorized = await client.deleteLog(context, "unauthorized", date)
-        XCTAssertEqual(unauthorized, .failure(.sessionExpired))
+        #expect(unauthorized == .failure(.sessionExpired))
 
         sessionIsCurrent.withValue { $0 = true }
         let failed = await client.deleteLog(context, "failed", date)
-        XCTAssertEqual(failed, .failure(.requestFailed))
+        #expect(failed == .failure(.requestFailed))
 
         sessionIsCurrent.withValue { $0 = true }
         let stale = await client.deleteLog(context, "stale", date)
-        XCTAssertEqual(stale, .failure(.sessionChanged))
+        #expect(stale == .failure(.sessionChanged))
 
         sessionIsCurrent.withValue { $0 = false }
         let callCount = calls.value.count
         let rejected = await client.deleteLog(context, "not-started", date)
-        XCTAssertEqual(rejected, .failure(.sessionChanged))
-        XCTAssertEqual(calls.value.count, callCount, "A stale context must not start a DELETE.")
-        XCTAssertEqual(calls.value, ["missing", "unauthorized", "failed", "stale"])
+        #expect(rejected == .failure(.sessionChanged))
+        #expect(calls.value.count == callCount, "A stale context must not start a DELETE.")
+        #expect(calls.value == ["missing", "unauthorized", "failed", "stale"])
     }
 }
