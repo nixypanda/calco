@@ -34,7 +34,8 @@ Use [Native Design](../docs/ios-design.md) for UI conventions and the
 ## Verification
 
 - Run `python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py'`.
-- Build for iOS Simulator, then run the retained native unit suite.
+- Build for iOS Simulator, then run the retained native unit suite with
+  `just test-frontend-ios` (narrow with `--only-testing SuiteName`).
   See `README.md` for Xcode commands and the audited package-macro policy.
 - Run only focused UI journeys relevant to the change. Never run the full
   native UI suite, including for final acceptance or milestone checks.

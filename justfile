@@ -116,6 +116,11 @@ build-frontend-ios-ipa *ARGS:
 test-ios-scripts:
     python3 -m unittest discover -s frontend-ios/scripts -p 'test_*.py' -v
 
+# Run native unit tests on the iPhone mini (options: ipados:air, --only-testing SUITE, --raw).
+[positional-arguments]
+test-frontend-ios *ARGS:
+    python3 frontend-ios/scripts/unit_test.py "$@"
+
 # Run native critical UI journeys, one isolated fixture per shard.
 [positional-arguments]
 test-frontend-ios-ui +ARGS:

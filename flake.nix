@@ -87,6 +87,10 @@
               # i18n code generation (i18n2elm escript build only)
               beam29Packages.elixir_1_20
               beam29Packages.erlang
+            ]
+            ++ lib.optionals (lib.meta.availableOn stdenv.hostPlatform xcbeautify) [
+              # Native test output (nixpkgs only packages it for Apple silicon)
+              xcbeautify
             ];
 
             shellHook = ''

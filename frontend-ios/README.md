@@ -40,6 +40,7 @@ Run from the repository root inside `nix develop`.
 | `just dev-frontend-ios LABEL` | Build Debug `CalCo` and launch on the chosen iPhone simulator |
 | `just dev-frontend-ipados LABEL` | Same on the chosen iPad simulator |
 | `just build-frontend-ios-ipa` | Build the signed Release `.ipa` for real devices |
+| `just test-frontend-ios` | Run the unit suite on the iPhone simulator, formatted by `xcbeautify` |
 | `just test-frontend-ios-ui ios:mini --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testSettingsRootDrillDownsAndSignOutConfirmation` | Run one relevant UI journey on one simulator |
 | `just test-frontend-ios-ui-all --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testSettingsRootDrillDownsAndSignOutConfirmation` | Run the selected journey on both families when phone and tablet coverage is needed |
 | `just format-frontend-ios` | Format native Swift sources, including tests |
@@ -67,14 +68,15 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   -project frontend-ios/CalCo.xcodeproj -scheme CalCo-E2E \
   -configuration Test -destination 'generic/platform=iOS Simulator' build
 
-# Unit tests (use a dedicated derived data path)
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
-  -project frontend-ios/CalCo.xcodeproj -scheme CalCo \
-  -configuration Debug \
-  -destination 'platform=iOS Simulator,name=iPhone 13 mini' \
-  -derivedDataPath frontend-ios/build/tests-ios \
-  -only-testing:CalCoTests test
+# Unit tests (derived data: frontend-ios/build/unit-tests)
+just test-frontend-ios
+just test-frontend-ios --only-testing MealsTests   # one suite; repeatable
+just test-frontend-ios ipados:air                  # on the iPad simulator
 ```
+
+`just test-frontend-ios` applies the package macro audit policy below and exits
+with `xcodebuild`'s status. Pass `--raw` for unformatted output or `--dry-run`
+to print the command.
 
 If an incremental build has signing/linker issues or stale package intermediates,
 retry with a fresh `-derivedDataPath` and keep old outputs until the clean build
