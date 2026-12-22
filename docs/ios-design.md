@@ -18,9 +18,9 @@ and behavior with the web, not its pixels or navigation mechanics.
 ## Family design language
 
 CalCo shares the Co family design language with StepCo and StretchCo. The
-contract is [design-spec.md](plans/co-family-design/design-spec.md) in this
-repo, with the mascot contract in
-[ringo-spec.md](plans/co-family-design/ringo-spec.md): warm Paper surfaces,
+contract is [design-spec.md](../../co-design/design-spec.md) in the
+`co-design` repo, with the mascot contract in
+[ringo-spec.md](../../co-design/ringo-spec.md): warm Paper surfaces,
 white flat cards, no shadows, Lagoon as the one accent, a calm teal level ramp
 for calories, and Ringo as the progress display.
 

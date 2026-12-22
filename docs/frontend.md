@@ -767,7 +767,7 @@ Current visual language:
 
 - `elm-ui` layout primitives, not CSS utility classes.
 - The source of truth is the Co family design language,
-  [`docs/plans/co-family-design/design-spec.md`](plans/co-family-design/design-spec.md):
+  [`../co-design/design-spec.md`](../../co-design/design-spec.md):
   warm Paper surfaces, flat white cards with radius 16 and no shadows, one
   Lagoon accent, rounded fixed-width numerals, and the shared progress levels.
   CalCo's application of it (Ringo, the diary summary, macro colours) is in

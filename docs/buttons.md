@@ -7,7 +7,7 @@ outside this system because they have structural constraints that prevent
 using `Input.button` from elm-ui.
 
 The visual contract is the Co family design language,
-[`docs/plans/co-family-design/design-spec.md`](plans/co-family-design/design-spec.md)
+[`../co-design/design-spec.md`](../../co-design/design-spec.md)
 §6.3. Buttons are capsules with a minimum height of 44px and 15/600 text.
 
 ## Unified API

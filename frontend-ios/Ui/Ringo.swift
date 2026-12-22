@@ -2,7 +2,7 @@ import SwiftUI
 
 // Ringo, the shared family mascot: a face inside a progress ring, with little
 // legs and two floating mitten hands. Geometry and colours follow
-// docs/plans/co-family-design/reference/ringo-reference.html (CalCo column).
+// ../co-design/reference/ringo-reference.html (CalCo column).
 // This file is compiled into the app and the widget extension, so it uses
 // SwiftUI only: no TCA, no localisation and no domain types.
 
