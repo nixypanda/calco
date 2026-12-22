@@ -1,7 +1,7 @@
 @testable import CalCo
 import ComposableArchitecture
 import Foundation
-import XCTest
+import Testing
 
 /// Gated fetch double adapted from DiaryDeleteReadGate. It deliberately
 /// ignores task cancellation: a resolve after cancellation still reaches the
@@ -36,7 +36,7 @@ actor WidgetFetchGate {
 }
 
 @MainActor
-final class WidgetSummaryRefresherTests: XCTestCase {
+final class WidgetSummaryRefresherTests {
     private struct Fixture {
         let suite: String
         let defaults: UserDefaults
@@ -104,10 +104,10 @@ final class WidgetSummaryRefresherTests: XCTestCase {
             snapshot: snapshot,
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
         )
-        XCTAssertTrue(fixture.store.save(summary))
+        #expect(fixture.store.save(summary))
     }
 
-    func testRefreshSavesAndReloadsOnceWhenChanged() async {
+    @Test func refreshSavesAndReloadsOnceWhenChanged() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
         let day = snapshot()
@@ -118,14 +118,14 @@ final class WidgetSummaryRefresherTests: XCTestCase {
             isCurrent: { true },
         )
 
-        XCTAssertEqual(fixture.reloads.value, 1)
-        XCTAssertEqual(
-            fixture.store.load(),
-            WidgetDaySummary(snapshot: day, generatedAt: WidgetTestSupport.fixedGeneratedAt),
+        #expect(fixture.reloads.value == 1)
+        #expect(
+            fixture.store.load() ==
+                WidgetDaySummary(snapshot: day, generatedAt: WidgetTestSupport.fixedGeneratedAt),
         )
     }
 
-    func testUnchangedTotalsWithNewerNowDoNotReloadAndKeepStoredGeneratedAt() async {
+    @Test func unchangedTotalsWithNewerNowDoNotReloadAndKeepStoredGeneratedAt() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
         let day = snapshot()
@@ -135,7 +135,7 @@ final class WidgetSummaryRefresherTests: XCTestCase {
             fetch: { _ in day },
             isCurrent: { true },
         )
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(fixture.reloads.value == 1)
 
         fixture.now.withValue { $0 = WidgetTestSupport.fixedGeneratedAt.addingTimeInterval(3600) }
         let sameTotals = snapshot(logID: "log-other")
@@ -145,11 +145,11 @@ final class WidgetSummaryRefresherTests: XCTestCase {
             isCurrent: { true },
         )
 
-        XCTAssertEqual(fixture.reloads.value, 1)
-        XCTAssertEqual(fixture.store.load()?.generatedAt, WidgetTestSupport.fixedGeneratedAt)
+        #expect(fixture.reloads.value == 1)
+        #expect(fixture.store.load()?.generatedAt == WidgetTestSupport.fixedGeneratedAt)
     }
 
-    func testChangedTotalsReloadOnceMore() async {
+    @Test func changedTotalsReloadOnceMore() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
 
@@ -159,7 +159,7 @@ final class WidgetSummaryRefresherTests: XCTestCase {
             fetch: { _ in initialDay },
             isCurrent: { true },
         )
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(fixture.reloads.value == 1)
 
         fixture.now.withValue { $0 = WidgetTestSupport.fixedGeneratedAt.addingTimeInterval(60) }
         let changedDay = snapshot(kcal: 2000, protein: 100, carbs: 200, fat: 60)
@@ -169,12 +169,12 @@ final class WidgetSummaryRefresherTests: XCTestCase {
             isCurrent: { true },
         )
 
-        XCTAssertEqual(fixture.reloads.value, 2)
-        XCTAssertEqual(fixture.store.load()?.eaten.kcal, 2000)
-        XCTAssertEqual(fixture.store.load()?.eaten.proteinG, 100)
+        #expect(fixture.reloads.value == 2)
+        #expect(fixture.store.load()?.eaten.kcal == 2000)
+        #expect(fixture.store.load()?.eaten.proteinG == 100)
     }
 
-    func testStaleGenerationWhileFetchGatedWritesNothing() async {
+    @Test func staleGenerationWhileFetchGatedWritesNothing() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
         let gate = WidgetFetchGate()
@@ -192,11 +192,11 @@ final class WidgetSummaryRefresherTests: XCTestCase {
         await gate.resolve(0, with: .success(snapshot(kcal: 2000)))
         await task.value
 
-        XCTAssertNil(fixture.store.load())
-        XCTAssertEqual(fixture.reloads.value, 0)
+        #expect(fixture.store.load() == nil)
+        #expect(fixture.reloads.value == 0)
     }
 
-    func testSecondRefreshCancelsFirstAndLateFirstResultDoesNotWrite() async {
+    @Test func secondRefreshCancelsFirstAndLateFirstResultDoesNotWrite() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
         let gate = WidgetFetchGate()
@@ -222,22 +222,22 @@ final class WidgetSummaryRefresherTests: XCTestCase {
         let secondDay = snapshot(kcal: 2000, protein: 100, carbs: 200, fat: 60, logID: "second")
         await gate.resolve(1, with: .success(secondDay))
         await second.value
-        XCTAssertEqual(fixture.store.load()?.eaten.kcal, 2000)
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(fixture.store.load()?.eaten.kcal == 2000)
+        #expect(fixture.reloads.value == 1)
 
         let firstDay = snapshot(kcal: 500, protein: 20, carbs: 50, fat: 10, logID: "first")
         await gate.resolve(0, with: .success(firstDay))
         await first.value
 
-        XCTAssertEqual(fixture.store.load()?.eaten.kcal, 2000)
-        XCTAssertEqual(fixture.store.load()?.eaten.proteinG, 100)
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(fixture.store.load()?.eaten.kcal == 2000)
+        #expect(fixture.store.load()?.eaten.proteinG == 100)
+        #expect(fixture.reloads.value == 1)
     }
 
     /// Regression pin: an unauthorized failure from a superseded refresh must
     /// not clear the snapshot a newer refresh has since saved. The
     /// unauthorized catch is gated on the refresh still being current.
-    func testLateUnauthorizedFromSupersededRefreshDoesNotClearNewerSnapshot() async {
+    @Test func lateUnauthorizedFromSupersededRefreshDoesNotClearNewerSnapshot() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
         let gate = WidgetFetchGate()
@@ -267,17 +267,17 @@ final class WidgetSummaryRefresherTests: XCTestCase {
             snapshot: secondDay,
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
         )
-        XCTAssertEqual(fixture.store.load(), expected)
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(fixture.store.load() == expected)
+        #expect(fixture.reloads.value == 1)
 
         await gate.resolve(0, with: .failure(DiaryServiceError.unauthorized))
         await first.value
 
-        XCTAssertEqual(fixture.store.load(), expected)
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(fixture.store.load() == expected)
+        #expect(fixture.reloads.value == 1)
     }
 
-    func testClearCancelsInFlightAndLateResolveWritesNothing() async {
+    @Test func clearCancelsInFlightAndLateResolveWritesNothing() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
         let gate = WidgetFetchGate()
@@ -293,17 +293,17 @@ final class WidgetSummaryRefresherTests: XCTestCase {
         await gate.waitForCalls(1)
 
         await fixture.refresher.clear()
-        XCTAssertNil(fixture.store.load())
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(fixture.store.load() == nil)
+        #expect(fixture.reloads.value == 1)
 
         await gate.resolve(0, with: .success(snapshot(kcal: 2000)))
         await task.value
 
-        XCTAssertNil(fixture.store.load())
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(fixture.store.load() == nil)
+        #expect(fixture.reloads.value == 1)
     }
 
-    func testUnauthorizedClearsAndReloadsForServiceAndNSError401() async {
+    @Test func unauthorizedClearsAndReloadsForServiceAndNSError401() async {
         let errors: [Error] = [
             DiaryServiceError.unauthorized,
             NSError(domain: "WidgetSummaryRefresherTests", code: 401),
@@ -320,12 +320,12 @@ final class WidgetSummaryRefresherTests: XCTestCase {
                 isCurrent: { true },
             )
 
-            XCTAssertNil(fixture.store.load(), "error \(error)")
-            XCTAssertEqual(fixture.reloads.value, 1, "error \(error)")
+            #expect(fixture.store.load() == nil, "error \(error)")
+            #expect(fixture.reloads.value == 1, "error \(error)")
         }
     }
 
-    func testUnauthorizedOnEmptyStoreDoesNotReload() async {
+    @Test func unauthorizedOnEmptyStoreDoesNotReload() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
 
@@ -335,11 +335,11 @@ final class WidgetSummaryRefresherTests: XCTestCase {
             isCurrent: { true },
         )
 
-        XCTAssertNil(fixture.store.load())
-        XCTAssertEqual(fixture.reloads.value, 0)
+        #expect(fixture.store.load() == nil)
+        #expect(fixture.reloads.value == 0)
     }
 
-    func testTransientAndServerErrorsLeaveSnapshotUntouched() async {
+    @Test func transientAndServerErrorsLeaveSnapshotUntouched() async {
         let errors: [DiaryServiceError] = [.server("boom"), .networkUnavailable, .unknown]
         for error in errors {
             let fixture = makeFixture()
@@ -353,16 +353,16 @@ final class WidgetSummaryRefresherTests: XCTestCase {
                 isCurrent: { true },
             )
 
-            XCTAssertEqual(
-                fixture.store.load(),
-                WidgetDaySummary(snapshot: day, generatedAt: WidgetTestSupport.fixedGeneratedAt),
+            #expect(
+                fixture.store.load() ==
+                    WidgetDaySummary(snapshot: day, generatedAt: WidgetTestSupport.fixedGeneratedAt),
                 "error \(error)",
             )
-            XCTAssertEqual(fixture.reloads.value, 0, "error \(error)")
+            #expect(fixture.reloads.value == 0, "error \(error)")
         }
     }
 
-    func testCancellationErrorsLeaveSnapshotUntouched() async {
+    @Test func cancellationErrorsLeaveSnapshotUntouched() async {
         let errors: [Error] = [CancellationError(), DiaryServiceError.cancelled, URLError(.cancelled)]
         for error in errors {
             let fixture = makeFixture()
@@ -377,16 +377,16 @@ final class WidgetSummaryRefresherTests: XCTestCase {
                 isCurrent: { true },
             )
 
-            XCTAssertEqual(
-                fixture.store.load(),
-                WidgetDaySummary(snapshot: day, generatedAt: WidgetTestSupport.fixedGeneratedAt),
+            #expect(
+                fixture.store.load() ==
+                    WidgetDaySummary(snapshot: day, generatedAt: WidgetTestSupport.fixedGeneratedAt),
                 "error \(error)",
             )
-            XCTAssertEqual(fixture.reloads.value, 0, "error \(error)")
+            #expect(fixture.reloads.value == 0, "error \(error)")
         }
     }
 
-    func testNilStoreRefreshAndClearNeverFetchOrReload() async {
+    @Test func nilStoreRefreshAndClearNeverFetchOrReload() async {
         let gate = WidgetFetchGate()
         let reloads = LockIsolated(0)
         let begins = LockIsolated(0)
@@ -410,29 +410,29 @@ final class WidgetSummaryRefresherTests: XCTestCase {
         await refresher.clear()
 
         let dates = await gate.dates
-        XCTAssertTrue(dates.isEmpty)
-        XCTAssertEqual(reloads.value, 0)
-        XCTAssertEqual(begins.value, 0)
-        XCTAssertEqual(ends.value, 0)
+        #expect(dates.isEmpty)
+        #expect(reloads.value == 0)
+        #expect(begins.value == 0)
+        #expect(ends.value == 0)
     }
 
-    func testClearEmptyAndSecondClearDoNotReload() async {
+    @Test func clearEmptyAndSecondClearDoNotReload() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
 
         await fixture.refresher.clear()
-        XCTAssertEqual(fixture.reloads.value, 0)
+        #expect(fixture.reloads.value == 0)
 
         seed(fixture, snapshot())
         await fixture.refresher.clear()
-        XCTAssertEqual(fixture.reloads.value, 1)
-        XCTAssertNil(fixture.store.load())
+        #expect(fixture.reloads.value == 1)
+        #expect(fixture.store.load() == nil)
 
         await fixture.refresher.clear()
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(fixture.reloads.value == 1)
     }
 
-    func testRefreshForHistoryFetchesHistoryAndSavesSnapshotDate() async {
+    @Test func refreshForHistoryFetchesHistoryAndSavesSnapshotDate() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
         let gate = WidgetFetchGate()
@@ -447,16 +447,16 @@ final class WidgetSummaryRefresherTests: XCTestCase {
         }
         await gate.waitForCalls(1)
         let dates = await gate.dates
-        XCTAssertEqual(dates, [history])
+        #expect(dates == [history])
 
         await gate.resolve(0, with: .success(snapshot(date: history)))
         await task.value
 
-        XCTAssertEqual(fixture.store.load()?.date, history.formatted)
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(fixture.store.load()?.date == history.formatted)
+        #expect(fixture.reloads.value == 1)
     }
 
-    func testBackgroundTaskEndsOnSuccessFailureAndUnauthorized() async {
+    @Test func backgroundTaskEndsOnSuccessFailureAndUnauthorized() async {
         do {
             let fixture = makeFixture()
             defer { WidgetTestSupport.removeSuite(fixture.suite) }
@@ -466,8 +466,8 @@ final class WidgetSummaryRefresherTests: XCTestCase {
                 fetch: { _ in day },
                 isCurrent: { true },
             )
-            XCTAssertEqual(fixture.backgroundBegins.value, 1)
-            XCTAssertEqual(fixture.backgroundEnds.value, 1)
+            #expect(fixture.backgroundBegins.value == 1)
+            #expect(fixture.backgroundEnds.value == 1)
         }
         do {
             let fixture = makeFixture()
@@ -478,9 +478,9 @@ final class WidgetSummaryRefresherTests: XCTestCase {
                 fetch: { _ in throw DiaryServiceError.server("boom") },
                 isCurrent: { true },
             )
-            XCTAssertEqual(fixture.backgroundBegins.value, 1)
-            XCTAssertEqual(fixture.backgroundEnds.value, 1)
-            XCTAssertNotNil(fixture.store.load())
+            #expect(fixture.backgroundBegins.value == 1)
+            #expect(fixture.backgroundEnds.value == 1)
+            #expect(fixture.store.load() != nil)
         }
         do {
             let fixture = makeFixture()
@@ -491,13 +491,13 @@ final class WidgetSummaryRefresherTests: XCTestCase {
                 fetch: { _ in throw DiaryServiceError.unauthorized },
                 isCurrent: { true },
             )
-            XCTAssertEqual(fixture.backgroundBegins.value, 1)
-            XCTAssertEqual(fixture.backgroundEnds.value, 1)
-            XCTAssertNil(fixture.store.load())
+            #expect(fixture.backgroundBegins.value == 1)
+            #expect(fixture.backgroundEnds.value == 1)
+            #expect(fixture.store.load() == nil)
         }
     }
 
-    func testBackgroundTaskNotEndedWhileGatedFetchPending() async {
+    @Test func backgroundTaskNotEndedWhileGatedFetchPending() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
         let gate = WidgetFetchGate()
@@ -510,17 +510,17 @@ final class WidgetSummaryRefresherTests: XCTestCase {
             )
         }
         await gate.waitForCalls(1)
-        XCTAssertEqual(fixture.backgroundBegins.value, 1)
-        XCTAssertEqual(fixture.backgroundEnds.value, 0)
+        #expect(fixture.backgroundBegins.value == 1)
+        #expect(fixture.backgroundEnds.value == 0)
 
         await gate.resolve(0, with: .success(snapshot()))
         await task.value
 
-        XCTAssertEqual(fixture.backgroundBegins.value, 1)
-        XCTAssertEqual(fixture.backgroundEnds.value, 1)
+        #expect(fixture.backgroundBegins.value == 1)
+        #expect(fixture.backgroundEnds.value == 1)
     }
 
-    func testLiveClientRecordsGenerationsGatesSaveAndClearClearsStore() async {
+    @Test func liveClientRecordsGenerationsGatesSaveAndClearClearsStore() async {
         let fixture = makeFixture()
         defer { WidgetTestSupport.removeSuite(fixture.suite) }
         let day = snapshot()
@@ -539,17 +539,17 @@ final class WidgetSummaryRefresherTests: XCTestCase {
             snapshot: day,
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
         )
-        XCTAssertEqual(recordedGenerations.value, [42])
-        XCTAssertEqual(fixture.store.load(), expected)
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(recordedGenerations.value == [42])
+        #expect(fixture.store.load() == expected)
+        #expect(fixture.reloads.value == 1)
 
         await client.refresh(DiaryDeleteTestFixture.today, 7)
-        XCTAssertEqual(recordedGenerations.value, [42, 7])
-        XCTAssertEqual(fixture.store.load(), expected)
-        XCTAssertEqual(fixture.reloads.value, 1)
+        #expect(recordedGenerations.value == [42, 7])
+        #expect(fixture.store.load() == expected)
+        #expect(fixture.reloads.value == 1)
 
         await client.clear()
-        XCTAssertNil(fixture.store.load())
-        XCTAssertEqual(fixture.reloads.value, 2)
+        #expect(fixture.store.load() == nil)
+        #expect(fixture.reloads.value == 2)
     }
 }

@@ -1,27 +1,26 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
-final class WidgetSummaryStoreTests: XCTestCase {
+final class WidgetSummaryStoreTests {
     private var suiteName: String!
     private var defaults: UserDefaults!
     private var store: WidgetSummaryStore!
 
-    override func setUp() {
-        super.setUp()
+    init() {
         let suite = WidgetTestSupport.makeSuite()
         suiteName = suite.name
         defaults = suite.defaults
         store = WidgetSummaryStore(defaults: suite.defaults)
     }
 
-    override func tearDown() {
+    deinit {
         if let suiteName {
             WidgetTestSupport.removeSuite(suiteName)
         }
         suiteName = nil
         defaults = nil
         store = nil
-        super.tearDown()
     }
 
     private func reopenedStore() -> WidgetSummaryStore {
@@ -32,44 +31,44 @@ final class WidgetSummaryStoreTests: XCTestCase {
         defaults.set(Data(string.utf8), forKey: WidgetSummaryStore.key)
     }
 
-    func testRoundTripAcrossInstances() {
+    @Test func roundTripAcrossInstances() {
         let summary = WidgetTestSupport.canonicalSummary()
-        XCTAssertTrue(store.save(summary))
-        XCTAssertEqual(reopenedStore().load(), summary)
-        XCTAssertEqual(store.load(), summary)
+        #expect(store.save(summary))
+        #expect(reopenedStore().load() == summary)
+        #expect(store.load() == summary)
     }
 
-    func testSaveNewReturnsTrue() {
-        XCTAssertTrue(store.save(WidgetTestSupport.canonicalSummary()))
-        XCTAssertNotNil(store.load())
+    @Test func saveNewReturnsTrue() {
+        #expect(store.save(WidgetTestSupport.canonicalSummary()))
+        #expect(store.load() != nil)
     }
 
-    func testSaveIdenticalReturnsFalse() {
+    @Test func saveIdenticalReturnsFalse() {
         let summary = WidgetTestSupport.canonicalSummary()
-        XCTAssertTrue(store.save(summary))
-        XCTAssertFalse(store.save(summary))
-        XCTAssertEqual(store.load(), summary)
+        #expect(store.save(summary))
+        #expect(!store.save(summary))
+        #expect(store.load() == summary)
     }
 
-    func testSaveSameTotalsNewerGeneratedAtReturnsFalseAndKeepsStoredGeneratedAt() {
+    @Test func saveSameTotalsNewerGeneratedAtReturnsFalseAndKeepsStoredGeneratedAt() {
         let first = WidgetTestSupport.canonicalSummary(
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
         )
         let refreshed = WidgetTestSupport.canonicalSummary(
             generatedAt: WidgetTestSupport.fixedGeneratedAt.addingTimeInterval(3600),
         )
-        XCTAssertTrue(store.save(first))
-        XCTAssertFalse(store.save(refreshed), "Change detection must ignore generatedAt")
-        XCTAssertEqual(
-            store.load()?.generatedAt,
-            WidgetTestSupport.fixedGeneratedAt,
+        #expect(store.save(first))
+        #expect(!store.save(refreshed), "Change detection must ignore generatedAt")
+        #expect(
+            store.load()?.generatedAt ==
+                WidgetTestSupport.fixedGeneratedAt,
             "A no-op save must not rewrite the stored generatedAt",
         )
-        XCTAssertEqual(store.load(), first)
+        #expect(store.load() == first)
     }
 
-    func testSaveChangedTotalsReturnsTrue() {
-        XCTAssertTrue(store.save(WidgetTestSupport.canonicalSummary()))
+    @Test func saveChangedTotalsReturnsTrue() {
+        #expect(store.save(WidgetTestSupport.canonicalSummary()))
         var changed = WidgetTestSupport.canonicalSummary()
         changed = WidgetDaySummary(
             version: changed.version,
@@ -78,45 +77,45 @@ final class WidgetSummaryStoreTests: XCTestCase {
             eaten: WidgetDaySummary.Macros(kcal: 1700, proteinG: 92, carbsG: 150, fatG: 48),
             target: changed.target,
         )
-        XCTAssertTrue(store.save(changed))
-        XCTAssertEqual(store.load(), changed)
+        #expect(store.save(changed))
+        #expect(store.load() == changed)
     }
 
-    func testLoadEmptyReturnsNil() {
-        XCTAssertNil(store.load())
+    @Test func loadEmptyReturnsNil() {
+        #expect(store.load() == nil)
     }
 
-    func testClearReturnsTrueThenLoadsNil() {
-        XCTAssertTrue(store.save(WidgetTestSupport.canonicalSummary()))
-        XCTAssertTrue(store.clear())
-        XCTAssertNil(store.load())
-        XCTAssertNil(reopenedStore().load())
+    @Test func clearReturnsTrueThenLoadsNil() {
+        #expect(store.save(WidgetTestSupport.canonicalSummary()))
+        #expect(store.clear())
+        #expect(store.load() == nil)
+        #expect(reopenedStore().load() == nil)
     }
 
-    func testClearEmptyReturnsFalse() {
-        XCTAssertFalse(store.clear())
-        XCTAssertFalse(reopenedStore().clear())
+    @Test func clearEmptyReturnsFalse() {
+        #expect(!store.clear())
+        #expect(!reopenedStore().clear())
     }
 
-    func testClearCorruptReturnsTrue() {
+    @Test func clearCorruptReturnsTrue() {
         putRaw("not-json")
-        XCTAssertTrue(store.clear())
-        XCTAssertNil(store.load())
-        XCTAssertFalse(store.clear())
+        #expect(store.clear())
+        #expect(store.load() == nil)
+        #expect(!store.clear())
     }
 
-    func testCorruptJSONLoadsNilThenSaveWorks() {
+    @Test func corruptJSONLoadsNilThenSaveWorks() {
         let summary = WidgetTestSupport.canonicalSummary()
         for raw in ["not-json", "{}", "[1,2,3]"] {
             putRaw(raw)
-            XCTAssertNil(store.load(), "corrupt payload: \(raw)")
-            XCTAssertTrue(store.save(summary), "save after corrupt payload: \(raw)")
-            XCTAssertEqual(store.load(), summary)
-            XCTAssertTrue(store.clear())
+            #expect(store.load() == nil, "corrupt payload: \(raw)")
+            #expect(store.save(summary), "save after corrupt payload: \(raw)")
+            #expect(store.load() == summary)
+            #expect(store.clear())
         }
     }
 
-    func testSaveSanitizesNegativeAndNonFiniteValues() {
+    @Test func saveSanitizesNegativeAndNonFiniteValues() {
         let dirty = WidgetDaySummary(
             version: WidgetDaySummary.schemaVersion,
             date: DiaryDeleteTestFixture.today.formatted,
@@ -125,33 +124,33 @@ final class WidgetSummaryStoreTests: XCTestCase {
             target: WidgetTestSupport.canonicalSummary().target,
         )
 
-        XCTAssertTrue(store.save(dirty))
-        XCTAssertEqual(
-            store.load()?.eaten,
-            WidgetDaySummary.Macros(kcal: 0, proteinG: 0, carbsG: 150, fatG: 48),
+        #expect(store.save(dirty))
+        #expect(
+            store.load()?.eaten ==
+                WidgetDaySummary.Macros(kcal: 0, proteinG: 0, carbsG: 150, fatG: 48),
         )
-        XCTAssertEqual(store.load()?.target, WidgetTestSupport.canonicalSummary().target)
+        #expect(store.load()?.target == WidgetTestSupport.canonicalSummary().target)
     }
 
-    func testSaveDateChangeReturnsTrue() {
+    @Test func saveDateChangeReturnsTrue() {
         let first = WidgetTestSupport.canonicalSummary()
         let moved = WidgetTestSupport.canonicalSummary(
             date: DiaryDeleteTestFixture.history.formatted,
         )
 
-        XCTAssertTrue(store.save(first))
-        XCTAssertTrue(store.save(moved), "Same totals on a different date are a change")
-        XCTAssertEqual(store.load(), moved)
+        #expect(store.save(first))
+        #expect(store.save(moved), "Same totals on a different date are a change")
+        #expect(store.load() == moved)
     }
 
-    func testNilAppGroupInitReturnsNil() {
-        XCTAssertNil(WidgetSummaryStore(appGroup: nil))
+    @Test func nilAppGroupInitReturnsNil() {
+        #expect(WidgetSummaryStore(appGroup: nil) == nil)
     }
 
-    func testVersionTwoJSONLoadsNil() throws {
+    @Test func versionTwoJSONLoadsNil() throws {
         let versionTwo = WidgetTestSupport.canonicalSummary(version: 2)
         let data = try JSONEncoder().encode(versionTwo)
         defaults.set(data, forKey: WidgetSummaryStore.key)
-        XCTAssertNil(store.load(), "The store must filter non-current schema versions")
+        #expect(store.load() == nil, "The store must filter non-current schema versions")
     }
 }

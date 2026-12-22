@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class WidgetSummaryTriggerTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class WidgetSummaryTriggerTests {
     private typealias Recorder = (events: LockIsolated<[WidgetEvent]>, client: WidgetSummaryClient)
 
     private var todayDate: LocalDiaryDate {
@@ -64,17 +66,17 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         )
     }
 
-    func testDiaryTabMutationTouchingTodayRefreshesOnce() async {
+    @Test func diaryTabMutationTouchingTodayRefreshesOnce() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeDiaryTabStore(recorder: recorder)
 
         await store.send(.applyAuthoritativeMutation(delivery(logs: [todayDate])))
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.refresh(todayDate, generation)])
+        #expect(recorder.events.value == [.refresh(todayDate, generation)])
     }
 
-    func testDiaryTabEditorDeliveryForTodayRefreshesOnce() async {
+    @Test func diaryTabEditorDeliveryForTodayRefreshesOnce() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeDiaryTabStore(recorder: recorder)
         let editorLog = DiaryLog(id: "edited", mealSlot: .breakfast, title: "Oats", calories: 500)
@@ -85,10 +87,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         )))
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.refresh(todayDate, generation)])
+        #expect(recorder.events.value == [.refresh(todayDate, generation)])
     }
 
-    func testDiaryTabEditorDeletedForTodayRefreshesOnce() async {
+    @Test func diaryTabEditorDeletedForTodayRefreshesOnce() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeDiaryTabStore(recorder: recorder)
 
@@ -98,10 +100,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         )))
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.refresh(todayDate, generation)])
+        #expect(recorder.events.value == [.refresh(todayDate, generation)])
     }
 
-    func testDiaryTabEditorSavedForOtherDateDoesNotRefresh() async {
+    @Test func diaryTabEditorSavedForOtherDateDoesNotRefresh() async {
         for date in [historyDate, tomorrowDate] {
             let recorder = WidgetTestSupport.recorder()
             let store = makeDiaryTabStore(recorder: recorder)
@@ -113,11 +115,11 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             )))
             await store.finish()
 
-            XCTAssertEqual(recorder.events.value, [], "date \(date.formatted)")
+            #expect(recorder.events.value == [], "date \(date.formatted)")
         }
     }
 
-    func testDiaryTabOtherDateDeliveriesDoNotRefresh() async {
+    @Test func diaryTabOtherDateDeliveriesDoNotRefresh() async {
         for date in [historyDate, tomorrowDate] {
             let recorder = WidgetTestSupport.recorder()
             let store = makeDiaryTabStore(recorder: recorder)
@@ -125,31 +127,31 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             await store.send(.applyAuthoritativeMutation(delivery(logs: [date])))
             await store.finish()
 
-            XCTAssertEqual(recorder.events.value, [], "date \(date.formatted)")
+            #expect(recorder.events.value == [], "date \(date.formatted)")
         }
     }
 
-    func testDiaryTabMultiDateDeliveryContainingTodayRefreshesExactlyOnce() async {
+    @Test func diaryTabMultiDateDeliveryContainingTodayRefreshesExactlyOnce() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeDiaryTabStore(recorder: recorder)
 
         await store.send(.applyAuthoritativeMutation(delivery(logs: [historyDate, todayDate, todayDate])))
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.refresh(todayDate, generation)])
+        #expect(recorder.events.value == [.refresh(todayDate, generation)])
     }
 
-    func testDiaryTabStaleGenerationDoesNotRefresh() async {
+    @Test func diaryTabStaleGenerationDoesNotRefresh() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeDiaryTabStore(recorder: recorder)
 
         await store.send(.applyAuthoritativeMutation(delivery(logs: [todayDate], generation: 6)))
         await store.finish()
 
-        XCTAssertTrue(recorder.events.value.isEmpty)
+        #expect(recorder.events.value.isEmpty)
     }
 
-    func testDiaryTabSavedGoalForTodayAndHistoryRefreshButTomorrowDoesNot() async {
+    @Test func diaryTabSavedGoalForTodayAndHistoryRefreshButTomorrowDoesNot() async {
         for effective in [todayDate, historyDate] {
             let recorder = WidgetTestSupport.recorder()
             let store = makeDiaryTabStore(recorder: recorder)
@@ -160,9 +162,9 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             await store.send(.applySavedGoal(targets: targets, effectiveDate: effective))
             await store.finish()
 
-            XCTAssertEqual(
-                recorder.events.value,
-                [.refresh(todayDate, generation)],
+            #expect(
+                recorder.events.value ==
+                    [.refresh(todayDate, generation)],
                 "effective \(effective.formatted)",
             )
         }
@@ -174,10 +176,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             effectiveDate: tomorrowDate,
         ))
         await store.finish()
-        XCTAssertTrue(recorder.events.value.isEmpty)
+        #expect(recorder.events.value.isEmpty)
     }
 
-    func testDiaryTabCopiedDelegateToTodayRefreshesAndToHistoryDoesNot() async {
+    @Test func diaryTabCopiedDelegateToTodayRefreshesAndToHistoryDoesNot() async {
         do {
             let recorder = WidgetTestSupport.recorder()
             let store = makeDiaryTabStore(recorder: recorder)
@@ -192,7 +194,7 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             ))))
             await store.finish()
 
-            XCTAssertEqual(recorder.events.value, [.refresh(todayDate, generation)])
+            #expect(recorder.events.value == [.refresh(todayDate, generation)])
         }
         do {
             let recorder = WidgetTestSupport.recorder()
@@ -208,7 +210,7 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             ))))
             await store.finish()
 
-            XCTAssertTrue(recorder.events.value.isEmpty)
+            #expect(recorder.events.value.isEmpty)
         }
         do {
             // Stale payload generation (6 vs state 7) must not refresh even
@@ -226,7 +228,7 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             ))))
             await store.finish()
 
-            XCTAssertTrue(recorder.events.value.isEmpty)
+            #expect(recorder.events.value.isEmpty)
         }
     }
 
@@ -252,7 +254,7 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         return store
     }
 
-    func testWindowSearchAndLibraryTodayMutationsForwardToExactlyOneRefresh() async {
+    @Test func windowSearchAndLibraryTodayMutationsForwardToExactlyOneRefresh() async {
         do {
             let recorder = WidgetTestSupport.recorder()
             let store = makeWindowStore(recorder: recorder)
@@ -260,7 +262,7 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             await store.send(.searchTab(.delegate(.diaryMutated(delivery(logs: [todayDate])))))
             await store.finish()
 
-            XCTAssertEqual(recorder.events.value, [.refresh(todayDate, generation)])
+            #expect(recorder.events.value == [.refresh(todayDate, generation)])
         }
         do {
             let recorder = WidgetTestSupport.recorder()
@@ -269,11 +271,11 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             await store.send(.libraryTab(.delegate(.diaryMutated(delivery(logs: [todayDate])))))
             await store.finish()
 
-            XCTAssertEqual(recorder.events.value, [.refresh(todayDate, generation)])
+            #expect(recorder.events.value == [.refresh(todayDate, generation)])
         }
     }
 
-    func testWindowHistoryMutationsDoNotRefresh() async {
+    @Test func windowHistoryMutationsDoNotRefresh() async {
         for useSearchTab in [true, false] {
             let recorder = WidgetTestSupport.recorder()
             let store = makeWindowStore(recorder: recorder)
@@ -284,7 +286,7 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             await store.send(action)
             await store.finish()
 
-            XCTAssertTrue(recorder.events.value.isEmpty)
+            #expect(recorder.events.value.isEmpty)
         }
     }
 
@@ -328,7 +330,7 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         )
     }
 
-    func testAppRootEnteringSignedInClearsThenRefreshes() async {
+    @Test func appRootEnteringSignedInClearsThenRefreshes() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: AppRoot.State(phase: .signedOut(nil, UsersLogin.State()), sessionGeneration: 0),
@@ -341,10 +343,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
 
         // Every created-window signedIn landing clears first, then refreshes,
         // regardless of the prior phase.
-        XCTAssertEqual(recorder.events.value, [.clear, .refresh(todayDate, 5)])
+        #expect(recorder.events.value == [.clear, .refresh(todayDate, 5)])
     }
 
-    func testAppRootSameUserSameGenerationSnapshotEmitsNoEvents() async {
+    @Test func appRootSameUserSameGenerationSnapshotEmitsNoEvents() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -355,10 +357,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedIn(userA), generation: 5)))
         await store.finish()
 
-        XCTAssertTrue(recorder.events.value.isEmpty)
+        #expect(recorder.events.value.isEmpty)
     }
 
-    func testAppRootForegroundSameDateRefreshes() async {
+    @Test func appRootForegroundSameDateRefreshes() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -369,10 +371,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         await store.send(.foreground)
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.refresh(todayDate, 5)])
+        #expect(recorder.events.value == [.refresh(todayDate, 5)])
     }
 
-    func testAppRootForegroundNewDateRefreshesWithNewTodayAndUpdatesWindow() async {
+    @Test func appRootForegroundNewDateRefreshesWithNewTodayAndUpdatesWindow() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -393,11 +395,11 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         }
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.refresh(tomorrowDate, 5)])
-        XCTAssertEqual(store.state.window?.today, tomorrowDate)
+        #expect(recorder.events.value == [.refresh(tomorrowDate, 5)])
+        #expect(store.state.window?.today == tomorrowDate)
     }
 
-    func testAppRootCalendarDayChangedSignedInRefreshes() async {
+    @Test func appRootCalendarDayChangedSignedInRefreshes() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -408,10 +410,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         await store.send(.calendarDayChanged)
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.refresh(todayDate, 5)])
+        #expect(recorder.events.value == [.refresh(todayDate, 5)])
     }
 
-    func testAppRootForegroundAndCalendarDayChangedOutsideSignedInDoNothing() async {
+    @Test func appRootForegroundAndCalendarDayChangedOutsideSignedInDoNothing() async {
         let initials: [AppRoot.State] = [
             AppRoot.State(phase: .signedOut(nil, UsersLogin.State()), sessionGeneration: 0),
             AppRoot.State(phase: .signingIn(UsersLogin.State()), sessionGeneration: 1),
@@ -425,11 +427,11 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             await store.send(.calendarDayChanged)
             await store.finish()
 
-            XCTAssertTrue(recorder.events.value.isEmpty, "initial phase \(initial.phase)")
+            #expect(recorder.events.value.isEmpty, "initial phase \(initial.phase)")
         }
     }
 
-    func testAppRootSignOutSnapshotClearsOnce() async {
+    @Test func appRootSignOutSnapshotClearsOnce() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -440,10 +442,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedOut(.signedOut), generation: 6)))
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.clear])
+        #expect(recorder.events.value == [.clear])
     }
 
-    func testAppRootExpirySnapshotClears() async {
+    @Test func appRootExpirySnapshotClears() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -454,10 +456,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedOut(.expired), generation: 6)))
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.clear])
+        #expect(recorder.events.value == [.clear])
     }
 
-    func testAppRootAccountSwitchClearsThenRefreshesInOrder() async {
+    @Test func appRootAccountSwitchClearsThenRefreshesInOrder() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -468,10 +470,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedIn(userB), generation: 6)))
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.clear, .refresh(todayDate, 6)])
+        #expect(recorder.events.value == [.clear, .refresh(todayDate, 6)])
     }
 
-    func testAppRootSignedInToUnsupportedAdminClears() async {
+    @Test func appRootSignedInToUnsupportedAdminClears() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -482,10 +484,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedIn(admin), generation: 6)))
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.clear])
+        #expect(recorder.events.value == [.clear])
     }
 
-    func testAppRootStaleSnapshotEmitsNoEvents() async {
+    @Test func appRootStaleSnapshotEmitsNoEvents() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -496,11 +498,11 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedOut(.signedOut), generation: 4)))
         await store.finish()
 
-        XCTAssertTrue(recorder.events.value.isEmpty)
-        XCTAssertEqual(store.state.sessionGeneration, 5)
+        #expect(recorder.events.value.isEmpty)
+        #expect(store.state.sessionGeneration == 5)
     }
 
-    func testAppRootStaleSessionExpiredDelegateDoesNotClearDirectly() async {
+    @Test func appRootStaleSessionExpiredDelegateDoesNotClearDirectly() async {
         let recorder = WidgetTestSupport.recorder()
         let handled = LockIsolated<[UInt64?]>([])
         let store = makeAppRootStore(
@@ -517,11 +519,11 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         ))))
         await store.finish()
 
-        XCTAssertTrue(recorder.events.value.isEmpty)
-        XCTAssertTrue(handled.value.isEmpty)
+        #expect(recorder.events.value.isEmpty)
+        #expect(handled.value.isEmpty)
     }
 
-    func testAppRootCurrentSessionExpiredDelegateHandlesUnauthorizedWithoutDirectClear() async {
+    @Test func appRootCurrentSessionExpiredDelegateHandlesUnauthorizedWithoutDirectClear() async {
         let recorder = WidgetTestSupport.recorder()
         let handled = LockIsolated<[UInt64?]>([])
         let store = makeAppRootStore(
@@ -538,11 +540,11 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         ))))
         await store.finish()
 
-        XCTAssertEqual(handled.value, [5])
-        XCTAssertTrue(recorder.events.value.isEmpty)
+        #expect(handled.value == [5])
+        #expect(recorder.events.value.isEmpty)
     }
 
-    func testAppRootIdleAndRestoringSnapshotsFromSignedInClear() async {
+    @Test func appRootIdleAndRestoringSnapshotsFromSignedInClear() async {
         let phases: [SessionCoordinator.Phase] = [.idle, .restoring]
         for phase in phases {
             let recorder = WidgetTestSupport.recorder()
@@ -555,11 +557,11 @@ final class WidgetSummaryTriggerTests: XCTestCase {
             await store.send(.sessionSnapshot(SessionSnapshot(phase: phase, generation: 6)))
             await store.finish()
 
-            XCTAssertEqual(recorder.events.value, [.clear], "phase \(phase)")
+            #expect(recorder.events.value == [.clear], "phase \(phase)")
         }
     }
 
-    func testAppRootRestoreFailedSnapshotFromSignedInClears() async {
+    @Test func appRootRestoreFailedSnapshotFromSignedInClears() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -573,10 +575,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         )))
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.clear])
+        #expect(recorder.events.value == [.clear])
     }
 
-    func testAppRootSameUserNewGenerationClearsThenRefreshes() async {
+    @Test func appRootSameUserNewGenerationClearsThenRefreshes() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: signedInInitialState(user: userA, generation: 5),
@@ -587,10 +589,10 @@ final class WidgetSummaryTriggerTests: XCTestCase {
         await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedIn(userA), generation: 6)))
         await store.finish()
 
-        XCTAssertEqual(recorder.events.value, [.clear, .refresh(todayDate, 6)])
+        #expect(recorder.events.value == [.clear, .refresh(todayDate, 6)])
     }
 
-    func testAppRootSignedOutReemittedSnapshotClears() async {
+    @Test func appRootSignedOutReemittedSnapshotClears() async {
         let recorder = WidgetTestSupport.recorder()
         let store = makeAppRootStore(
             initial: AppRoot.State(phase: .signedOut(nil, UsersLogin.State()), sessionGeneration: 5),
@@ -603,6 +605,6 @@ final class WidgetSummaryTriggerTests: XCTestCase {
 
         // Every snapshot landing in a non-signedIn phase clears, even when
         // the app was already signed out.
-        XCTAssertEqual(recorder.events.value, [.clear])
+        #expect(recorder.events.value == [.clear])
     }
 }

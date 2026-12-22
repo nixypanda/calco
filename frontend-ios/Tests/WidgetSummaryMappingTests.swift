@@ -1,7 +1,8 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
-final class WidgetSummaryMappingTests: XCTestCase {
+final class WidgetSummaryMappingTests {
     private var canonicalGoal: DiaryGoalTargets {
         DiaryGoalTargets(calorieTarget: 2200, proteinTargetG: 140, carbsTargetG: 250, fatTargetG: 70)
     }
@@ -24,7 +25,7 @@ final class WidgetSummaryMappingTests: XCTestCase {
         )
     }
 
-    func testSumsTwoLogsMapsGoalAndMetadata() {
+    @Test func sumsTwoLogsMapsGoalAndMetadata() {
         let snapshot = DiaryDaySnapshot(
             date: DiaryDeleteTestFixture.today,
             logs: [
@@ -39,20 +40,20 @@ final class WidgetSummaryMappingTests: XCTestCase {
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
         )
 
-        XCTAssertEqual(
-            summary.eaten,
-            WidgetDaySummary.Macros(kcal: 1560, proteinG: 92, carbsG: 150, fatG: 48),
+        #expect(
+            summary.eaten ==
+                WidgetDaySummary.Macros(kcal: 1560, proteinG: 92, carbsG: 150, fatG: 48),
         )
-        XCTAssertEqual(
-            summary.target,
-            WidgetDaySummary.Macros(kcal: 2200, proteinG: 140, carbsG: 250, fatG: 70),
+        #expect(
+            summary.target ==
+                WidgetDaySummary.Macros(kcal: 2200, proteinG: 140, carbsG: 250, fatG: 70),
         )
-        XCTAssertEqual(summary.date, DiaryDeleteTestFixture.today.formatted)
-        XCTAssertEqual(summary.version, WidgetDaySummary.schemaVersion)
-        XCTAssertEqual(summary.generatedAt, WidgetTestSupport.fixedGeneratedAt)
+        #expect(summary.date == DiaryDeleteTestFixture.today.formatted)
+        #expect(summary.version == WidgetDaySummary.schemaVersion)
+        #expect(summary.generatedAt == WidgetTestSupport.fixedGeneratedAt)
     }
 
-    func testEmptyLogsProduceZeroEaten() {
+    @Test func emptyLogsProduceZeroEaten() {
         let snapshot = DiaryDaySnapshot(
             date: DiaryDeleteTestFixture.today,
             logs: [],
@@ -64,14 +65,14 @@ final class WidgetSummaryMappingTests: XCTestCase {
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
         )
 
-        XCTAssertEqual(
-            summary.eaten,
-            WidgetDaySummary.Macros(kcal: 0, proteinG: 0, carbsG: 0, fatG: 0),
+        #expect(
+            summary.eaten ==
+                WidgetDaySummary.Macros(kcal: 0, proteinG: 0, carbsG: 0, fatG: 0),
         )
-        XCTAssertEqual(summary.target.kcal, 2200)
+        #expect(summary.target.kcal == 2200)
     }
 
-    func testZeroGoalsPreserved() {
+    @Test func zeroGoalsPreserved() {
         let snapshot = DiaryDaySnapshot(
             date: DiaryDeleteTestFixture.today,
             logs: [log("a", kcal: 600, protein: 30, carbs: 60, fat: 20)],
@@ -83,13 +84,13 @@ final class WidgetSummaryMappingTests: XCTestCase {
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
         )
 
-        XCTAssertEqual(
-            summary.target,
-            WidgetDaySummary.Macros(kcal: 0, proteinG: 0, carbsG: 0, fatG: 0),
+        #expect(
+            summary.target ==
+                WidgetDaySummary.Macros(kcal: 0, proteinG: 0, carbsG: 0, fatG: 0),
         )
     }
 
-    func testSanitizationClampsInvalidFieldsPerFieldAndKeepsValidFields() {
+    @Test func sanitizationClampsInvalidFieldsPerFieldAndKeepsValidFields() {
         // The bad log has one valid field (protein 10): per-field sanitization
         // keeps it, so protein totals 30 + 10 = 40 while the invalid kcal,
         // carbs and fat contribute 0. A drop-the-whole-log implementation
@@ -107,13 +108,13 @@ final class WidgetSummaryMappingTests: XCTestCase {
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
         )
 
-        XCTAssertEqual(
-            summary.eaten,
-            WidgetDaySummary.Macros(kcal: 600, proteinG: 40, carbsG: 60, fatG: 20),
+        #expect(
+            summary.eaten ==
+                WidgetDaySummary.Macros(kcal: 600, proteinG: 40, carbsG: 60, fatG: 20),
         )
     }
 
-    func testGoalSanitizationClampsPerField() {
+    @Test func goalSanitizationClampsPerField() {
         let snapshot = DiaryDaySnapshot(
             date: DiaryDeleteTestFixture.today,
             logs: [log("a", kcal: 600, protein: 30, carbs: 60, fat: 20)],
@@ -130,13 +131,13 @@ final class WidgetSummaryMappingTests: XCTestCase {
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
         )
 
-        XCTAssertEqual(
-            summary.target,
-            WidgetDaySummary.Macros(kcal: 0, proteinG: 0, carbsG: 250, fatG: 70),
+        #expect(
+            summary.target ==
+                WidgetDaySummary.Macros(kcal: 0, proteinG: 0, carbsG: 250, fatG: 70),
         )
     }
 
-    func testSnapshotDateIsUsedNotCallerToday() {
+    @Test func snapshotDateIsUsedNotCallerToday() {
         let snapshot = DiaryDaySnapshot(
             date: DiaryDeleteTestFixture.history,
             logs: [log("a", kcal: 600, protein: 30, carbs: 60, fat: 20)],
@@ -148,7 +149,7 @@ final class WidgetSummaryMappingTests: XCTestCase {
             generatedAt: WidgetTestSupport.fixedGeneratedAt,
         )
 
-        XCTAssertEqual(summary.date, DiaryDeleteTestFixture.history.formatted)
-        XCTAssertNotEqual(summary.date, DiaryDeleteTestFixture.today.formatted)
+        #expect(summary.date == DiaryDeleteTestFixture.history.formatted)
+        #expect(summary.date != DiaryDeleteTestFixture.today.formatted)
     }
 }
