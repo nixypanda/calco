@@ -239,7 +239,7 @@ in
           port = 8080;
           database.backupRetentionDays = 2;
         };
-        systemd.services.calco-backend.environment.SESSION_COOKIE_SECURE = "false";
+        systemd.services.calco-backend.environment.SESSION_COOKIE_SECURE = lib.mkForce "false";
       };
     testScript =
       { nodes, ... }:

@@ -8,10 +8,54 @@
 
 let
   cfg = config.services.calco;
+
+  stateDir = "/var/lib/calco";
+
+  # SQLite state: a single database file under the systemd state directory
+  # (StateDirectory= below creates it, owned by the service user, and keeps
+  # it writable under ProtectSystem=strict).
+  stateDirName = builtins.baseNameOf stateDir;
+  dbPath = "${stateDir}/calco.db";
+  databaseUrl = "sqlite://${dbPath}";
+  backupDir = "/var/backup/calco";
+
+  # EnvironmentFile overrides systemd Environment=, so the migrate and backend
+  # units assert the effective DATABASE_URL at runtime before doing any work.
+  databaseUrlCheck = "${pkgs.bash}/bin/bash -c 'test \"$DATABASE_URL\" = \"${databaseUrl}\" || { echo \"calco: effective DATABASE_URL must be ${databaseUrl}\" >&2; exit 1; }'";
+
   # The standard CLI enables SQLite but does not include its library in nixpkgs.
   sqlxCli = pkgs.sqlx-cli.overrideAttrs (old: {
     buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.sqlite ];
   });
+
+  # Hardening shared by the migrate, backend, and backup units. Each writes only
+  # to the SQLite state directory (and, for backups, the backup directory), so
+  # ProtectSystem=strict holds for all three.
+  # PrivateUsers and ProtectProc="invisible" are left out on purpose: their
+  # interaction with the service user is unproven without a VM boot test.
+  hardening = {
+    ProtectSystem = "strict";
+    ProtectHome = true;
+    PrivateTmp = true;
+    PrivateDevices = true;
+    NoNewPrivileges = true;
+    ProtectKernelTunables = true;
+    ProtectKernelModules = true;
+    ProtectControlGroups = true;
+    RestrictNamespaces = true;
+    LockPersonality = true;
+    MemoryDenyWriteExecute = true;
+    RestrictAddressFamilies = [
+      "AF_UNIX"
+      "AF_INET"
+      "AF_INET6"
+    ];
+    SystemCallArchitectures = "native";
+    # The DB file, its -wal/-shm sidecars and the backups contain credential
+    # hashes; create them owner-only.
+    UMask = "0077";
+  };
+
   tomlFormat = pkgs.formats.toml { };
   generatedConfig = tomlFormat.generate "calco-config.toml" {
     assistant = {
@@ -30,10 +74,7 @@ let
       };
     };
   };
-  sqliteUrl = "sqlite:///var/lib/calco/calco.db";
-  # EnvironmentFile overrides systemd Environment=, so the migrate and backend
-  # units assert the effective DATABASE_URL at runtime before doing any work.
-  sqliteUrlCheck = "${pkgs.bash}/bin/bash -c 'test \"$DATABASE_URL\" = \"sqlite:///var/lib/calco/calco.db\" || { echo \"calco: effective DATABASE_URL must be sqlite:///var/lib/calco/calco.db\" >&2; exit 1; }'";
+
   inherit (lib)
     mkEnableOption
     mkIf
@@ -90,12 +131,13 @@ in
       default = null;
       description = ''
         EnvironmentFile for the backend. Plaintext KEY=VALUE lines for any of:
-        CORS_ALLOWED_ORIGINS, SESSION_COOKIE_NAME, SESSION_COOKIE_SECURE,
-        SESSION_TTL_SECONDS, DATABASE_URL.
+        CORS_ALLOWED_ORIGINS, SESSION_COOKIE_NAME,
+        SESSION_TTL_SECONDS.
 
-        The module sets DATABASE_URL to sqlite:///var/lib/calco/calco.db and
-        the migrate and backend units verify the effective value at startup;
-        do not override DATABASE_URL in this file.
+        This file MUST NOT contain DATABASE_URL (nor APP_HOST or APP_PORT).
+        The module sets those itself, along with SESSION_COOKIE_SECURE=true.
+        The migrate and backend units verify the effective DATABASE_URL at
+        startup and refuse to start if it differs.
 
         Typically points at an agenix- or sops-decrypted path.
       '';
@@ -181,7 +223,7 @@ in
     users.groups.${cfg.databaseUser} = { };
 
     systemd.tmpfiles.rules = [
-      "d /var/backup/calco 0750 ${cfg.databaseUser} ${cfg.databaseUser} -"
+      "d ${backupDir} 0700 ${cfg.databaseUser} ${cfg.databaseUser} -"
     ];
 
     systemd.services.calco-migrate = {
@@ -195,25 +237,24 @@ in
       restartTriggers = [ cfg.backendPackage ];
 
       path = [ sqlxCli ];
-      environment.DATABASE_URL = sqliteUrl;
+      environment.DATABASE_URL = databaseUrl;
 
-      serviceConfig = {
+      serviceConfig = hardening // {
         Type = "oneshot";
         RemainAfterExit = true;
         User = cfg.databaseUser;
         Group = cfg.databaseUser;
-        ExecStart = "${sqlxCli}/bin/sqlx migrate run --source ${cfg.backendPackage}/share/calco/migrations";
-        StateDirectory = "calco";
+        StateDirectory = stateDirName;
         StateDirectoryMode = "0750";
-        UMask = "0077";
-        ReadWritePaths = [ "/var/lib/calco" ];
-        # Assert effective DATABASE_URL (EnvironmentFile can override
-        # Environment=), then create the missing SQLite file: sqlx
-        # migrate run does not create it itself.
+        ReadWritePaths = [ stateDir ];
+        # `sqlx migrate run` does not create a missing database file and the
+        # backend deliberately fails without one, so this is the single
+        # creation point.
         ExecStartPre = [
-          sqliteUrlCheck
-          "${pkgs.coreutils}/bin/touch /var/lib/calco/calco.db"
+          databaseUrlCheck
+          "${pkgs.coreutils}/bin/touch ${dbPath}"
         ];
+        ExecStart = "${sqlxCli}/bin/sqlx migrate run --source ${cfg.backendPackage}/share/calco/migrations";
       };
     };
 
@@ -229,7 +270,8 @@ in
       environment = {
         APP_HOST = "127.0.0.1";
         APP_PORT = toString cfg.port;
-        DATABASE_URL = sqliteUrl;
+        DATABASE_URL = databaseUrl;
+        SESSION_COOKIE_SECURE = "true";
         CALCO_CONFIG_FILE = generatedConfig;
         RUST_LOG = "info";
       };
@@ -239,37 +281,17 @@ in
         generatedConfig
       ];
 
-      serviceConfig = {
+      serviceConfig = hardening // {
         User = cfg.databaseUser;
         Group = cfg.databaseUser;
+        StateDirectory = stateDirName;
+        StateDirectoryMode = "0750";
+        ReadWritePaths = [ stateDir ];
+        ExecStartPre = [ databaseUrlCheck ];
         ExecStart = lib.getExe cfg.backendPackage;
-        ExecStartPre = [ sqliteUrlCheck ];
         EnvironmentFile = lib.optional (cfg.secretsFile != null) cfg.secretsFile;
         Restart = "on-failure";
         RestartSec = 5;
-        StateDirectory = "calco";
-        StateDirectoryMode = "0750";
-        UMask = "0077";
-        ReadWritePaths = [ "/var/lib/calco" ];
-
-        # Hardening
-        ProtectSystem = "strict";
-        ProtectHome = true;
-        PrivateTmp = true;
-        PrivateDevices = true;
-        NoNewPrivileges = true;
-        ProtectKernelTunables = true;
-        ProtectKernelModules = true;
-        ProtectControlGroups = true;
-        RestrictNamespaces = true;
-        LockPersonality = true;
-        MemoryDenyWriteExecute = true;
-        RestrictAddressFamilies = [
-          "AF_UNIX"
-          "AF_INET"
-          "AF_INET6"
-        ];
-        SystemCallArchitectures = "native";
       };
     };
 
@@ -282,34 +304,19 @@ in
         pkgs.zstd
       ];
       environment = {
-        CALCO_SQLITE_DB = "/var/lib/calco/calco.db";
-        CALCO_BACKUP_DIR = "/var/backup/calco";
+        CALCO_SQLITE_DB = dbPath;
+        CALCO_BACKUP_DIR = backupDir;
         CALCO_BACKUP_RETENTION_DAYS = toString cfg.database.backupRetentionDays;
       };
       script = builtins.readFile ./sqlite-backup.sh;
-      serviceConfig = {
+      serviceConfig = hardening // {
         Type = "oneshot";
         User = cfg.databaseUser;
         Group = cfg.databaseUser;
-        UMask = "0077";
-
-        # Hardening
-        ProtectSystem = "strict";
-        ProtectHome = true;
-        PrivateTmp = true;
-        PrivateDevices = true;
-        NoNewPrivileges = true;
-        ProtectKernelTunables = true;
-        ProtectKernelModules = true;
-        ProtectControlGroups = true;
-        RestrictNamespaces = true;
-        LockPersonality = true;
-        MemoryDenyWriteExecute = true;
         RestrictAddressFamilies = [ "AF_UNIX" ];
-        SystemCallArchitectures = "native";
         ReadWritePaths = [
-          "/var/backup/calco"
-          "/var/lib/calco"
+          backupDir
+          stateDir
         ];
       };
     };

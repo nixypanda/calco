@@ -194,12 +194,11 @@ Plaintext `KEY=VALUE` lines passed via systemd `EnvironmentFile`:
 CORS_ALLOWED_ORIGINS=https://calco.example.com
 MCP_ALLOWED_HOSTS=calco.example.com
 SESSION_COOKIE_NAME=calco_session
-SESSION_COOKIE_SECURE=true
 SESSION_TTL_SECONDS=604800
 ```
 
-`DATABASE_URL`, `APP_HOST`, `APP_PORT` are set by the module itself — do
-not put them in this file.
+`DATABASE_URL`, `APP_HOST`, `APP_PORT` and `SESSION_COOKIE_SECURE=true` are
+set by the module itself — do not put them in this file.
 
 `MCP_ALLOWED_HOSTS` controls `Host` validation on the MCP endpoint
 (`/api/mcp`). It is a comma-separated list of `host` or `host:port`
@@ -233,7 +232,8 @@ has a sane default except `DATABASE_URL` (set by the module).
   `${sqlxCli}/bin/sqlx migrate run --source ${backendPackage}/share/calco/migrations`
   with `DATABASE_URL=sqlite:///var/lib/calco/calco.db`. It runs as
   `calco:calco`, uses `StateDirectory = "calco"` (`StateDirectoryMode=0750`,
-  `UMask=0077`), `ReadWritePaths = [ "/var/lib/calco" ]`, has
+  `UMask=0077`), `ReadWritePaths = [ "/var/lib/calco" ]`, carries the same
+  `hardening` set as the backend and backup units, has
   `ExecStartPre` that first asserts the effective
   `$DATABASE_URL == sqlite:///var/lib/calco/calco.db` (guarding against a
   stray `DATABASE_URL` in the systemd `EnvironmentFile`, which overrides
@@ -248,7 +248,8 @@ has a sane default except `DATABASE_URL` (set by the module).
   "/var/lib/calco" ]` (covers `calco.db`, `calco.db-wal`, `calco.db-shm` under
   `ProtectSystem=strict`), `ExecStartPre` asserting the effective
   `$DATABASE_URL` (same EnvironmentFile override guard), and
-  `DATABASE_URL=sqlite:///var/lib/calco/calco.db`.
+  `DATABASE_URL=sqlite:///var/lib/calco/calco.db` and
+  `SESSION_COOKIE_SECURE=true`.
 - `calco-backup.service` + `calco-backup.timer` (aliases
   `calco-sqlite-backup.service` / `calco-sqlite-backup.timer`) — nightly
   (`*-*-* 02:00:00`, `Persistent=true`) oneshot running as `calco` with
@@ -304,7 +305,7 @@ ports — that's the consumer's job.
    the newest artifact is chosen by mtime (tie-broken by name) and is never
    pruned, and the just-published artifact is always protected; a
    future-dated filename with an old mtime is still pruned. The backup
-   directory is created by tmpfiles (`d /var/backup/calco 0750 calco calco -`).
+   directory is created by tmpfiles (`d /var/backup/calco 0700 calco calco -`).
 
 ## Backup and restore
 
@@ -360,7 +361,7 @@ mkdir -p /root/calco-restore
 ```
 
 The module creates the backup directory via tmpfiles; if restoring outside
-NixOS create `/var/backup/calco` owned `calco:calco` mode `0750` and run the
+NixOS create `/var/backup/calco` owned `calco:calco` mode `0700` and run the
 backup script/service as `calco`. Manual `zstd -t <artifact>` checks are safe
 read-only checks.
 

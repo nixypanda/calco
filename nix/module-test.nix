@@ -112,6 +112,12 @@ let
 
   contains = needle: haystack: builtins.elem needle (lib.toList haystack);
   scriptText = sqliteBackup.script;
+  hasHardening =
+    unit:
+    unit.serviceConfig.ProtectSystem == "strict"
+    && unit.serviceConfig.NoNewPrivileges
+    && unit.serviceConfig.MemoryDenyWriteExecute
+    && unit.serviceConfig.UMask == "0077";
   hasUnit = cfg: attr: name: builtins.hasAttr name cfg.systemd.${attr};
 
   vmTests = import ./vm-tests.nix { inherit self nixpkgs pkgs; };
@@ -158,6 +164,8 @@ let
     (check (failsToEvaluate removedEngineSystem) "setting removed database.engine must fail evaluation")
     (check (failsToEvaluate removedDatabaseNameSystem) "setting removed databaseName must fail evaluation")
     (check (!(failsToEvaluate sqliteSystem)) "default system must not trip removed-option assertions")
+    (check (sqliteBackend.environment.SESSION_COOKIE_SECURE == "true") "backend must default to secure session cookies")
+    (check (lib.all hasHardening [ sqliteMigrate sqliteBackend sqliteBackup ]) "migrate, backend and backup must all carry the shared hardening")
     (check (sqliteBackend.serviceConfig.ProtectHome == true) "sqlite backend ProtectHome hardening lost")
     (check (sqliteBackend.serviceConfig.PrivateTmp == true) "sqlite backend PrivateTmp hardening lost")
     (check (sqliteBackend.serviceConfig.PrivateDevices == true) "sqlite backend PrivateDevices hardening lost")
