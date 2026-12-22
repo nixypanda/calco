@@ -1,20 +1,23 @@
 # Testing
 
-## Layout
+What to test, story rules, fuzzers and manual QA are in the
+[family testing conventions](../../co-design/testing.md). This document has
+CalCo's suites, exceptions and commands.
 
-Two kinds of backend tests:
-
-```text
-backend/src/**/*.rs        inline #[cfg(test)] unit tests (domain + app, mocked repos)
-backend/tests/all.rs       integration test target (`--test all`)
-backend/tests/suites/*.rs  integration suites (real HTTP router, per-test SQLite)
-backend/tests/common/      shared harness (see below)
-frontend-web/tests/**/*.elm Elm frontend unit tests
+```bash
+just test-backend                                 # no database service needed
+cd backend && cargo test --test all product_lifecycle   # one suite
+cd backend && cargo test --test all mcp                 # both MCP suites
+just check-backend                                # format check + tests
+just test-frontend                                # or: cd frontend-web && elm-test
+just test-frontend-ios
 ```
 
-Native iOS tests are covered in [frontend-ios/README.md](../frontend-ios/README.md#tests).
+Native tests are in [frontend-ios/README.md](../frontend-ios/README.md#tests).
 
-Integration suites cover the HTTP lifecycle of each entity end-to-end:
+## Backend
+
+Suites cover each entity end to end over HTTP:
 
 ```text
 tests/suites/product_lifecycle.rs   custom-food CRUD + search + auth required
@@ -46,81 +49,31 @@ tests/suites/mcp_tools.rs           every MCP tool end-to-end with REST parity:
                                     roundtrips, owner isolation
 ```
 
-## What We Test
+`backend/tests/common/mod.rs` has `app(pool)`, `bootstrap_admin`,
+`create_user_session` and JSON helpers. `common/mcp.rs` adds an `McpRequest`
+builder and `tools/list` and `tools/call` helpers; `test_config_with_mcp` with
+`app_with_config` sets custom hosts and origins.
 
-Tests exist to catch behavior regressions, not to restate the implementation.
-Keep a test only when it proves one of:
+- `Source` values are uppercase: `OFF`, `USDA`, `IFCT`, `INDB`, `USER`.
+- `GET /meals/{id}/nutrients?amount=X` scales by the meal's `total_quantity`, so
+  set that to the sum of the component weights for predictable results.
+- `just migrate-backend` ignores `.env` files.
 
-- a top-level wire roundtrip another system depends on;
-- a non-trivial algorithm or branch (search tokenizing, nutrition scaling,
-  ranking, date/calendar math, SQL filter builders);
-- an async race or staleness rule (stale response ignored, double-submit
-  blocked, two loads composed in order);
-- a security or authorization rule (401 maps to session expiry, access checks,
-  session/cache invalidation);
-- validation and its user-facing error;
-- navigation or effect output (the `OutMsg` a page returns).
+Coverage uses `cargo-llvm-cov`
+(`cargo install cargo-llvm-cov --locked`, `rustup component add llvm-tools-preview`):
 
-Frontend-specific rules:
+```bash
+cd backend && cargo llvm-cov --ignore-filename-regex 'tests/'   # add --html --open, or --lcov
+```
 
-- response decoders are not tested directly, except the three intentional
-  negative invariants in the allowed-exceptions list; only top-level types with
-  both an encoder and a decoder get a roundtrip;
-- no response fixtures or golden wire JSON beyond the minimal negative fixtures
-  that prove those invariants;
-- pure logic is tested as properties, not as restated examples;
-- page tests are broad user stories, not one-message state transitions;
-- UI tests assert user-visible output only, never DOM structure or CSS;
-- keep the small set of allowed exceptions listed below.
+## Web
 
-Do not add tests that:
+Properties cover `Lib.*`, pure `Data.*`, `Access`, `Store`, `Page.reconcile`,
+`Ui.Workspace.paneVisibility`, `Ui.CategoryTag.rows`, `Main.classifyDevice` and
+`reclassifyDevice`, and `Api.Client.failure`. Component tests keep validation,
+payload branches and arithmetic; update flows belong to page stories.
 
-- assert a constructor or factory returned its arguments, or `init == literal`;
-- only assert that one field equals the value just supplied to `update`;
-- exercise no-op guards on states the caller cannot produce;
-- assert something that cannot fail;
-- duplicate a rule already covered by a pure-logic test.
-
-Backend lifecycle suites under `backend/tests/suites/` are smoke-level
-end-to-end tests: they prove the router, auth, handler, app, repository, and
-SQLite wiring works and that the wire shape survives the round trip. Pure
-validation, ranking, state transitions, and security-stamp rules belong in
-inline unit tests. Constant/default assertions are only kept where they prove
-an external contract; do not add a unit test that merely restates a literal.
-Behavior that only exists in SQL (query ordering, filters, constraints,
-conditional updates) stays in integration or repository tests, because a pure
-unit test cannot cover it.
-
-## Frontend Test Shape
-
-Elm tests cannot drive a browser, so frontend coverage is layered:
-
-- **Properties** (`Lib.*`, pure `Data.*`, `Access`, `Store`, `Page.reconcile`,
-  `Ui.Workspace.paneVisibility`, `Ui.CategoryTag.rows`,
-  `Main.classifyDevice`/`reclassifyDevice`, `Api.Client.failure`) state laws,
-  invariants, or metamorphic properties. Whole-value equality is acceptable
-  only when it is the law itself (for example, `addDays 0 date == date`).
-- **Top-level roundtrips** cover only types that have both an encoder and a
-  decoder. See the list below.
-- **Page stories** (`Page.*`) seed a realistic screen state, drive 3-6 user
-  actions through several user messages plus simulated server responses, and
-  assert the observable outcome: the final `OutMsg`, a small local screen
-  projection (`toScreen : Model -> Screen`), and any in-flight/disabled state
-  the user can actually see. They do not assert an arbitrary internal field
-  after a single message, and they do not compare whole models.
-- **Component tests** (`Component.*`) keep pure validation, request/payload
-  branches, and arithmetic. Update flows belong to page stories.
-- **UI/view tests** assert labels, ARIA, enabled/disabled state, and other
-  user-visible output. They never assert DOM structure, CSS classes, or layout.
-- **Exceptions** are the small high-value cases listed below.
-
-Async `Cmd` values are opaque, so the environment is modelled by feeding
-completion messages in the order the server would produce them; a story
-asserts that stale or duplicate completions do not change what the user sees.
-
-### Top-level roundtrip types
-
-Only these top-level **wire** types are roundtrip-tested:
+Only these wire types get a roundtrip:
 
 | Type | Roundtrip |
 |---|---|
@@ -129,37 +82,17 @@ Only these top-level **wire** types are roundtrip-tested:
 | `Data.MealSlot.MealSlot` | exhaustive `fromString (toString slot) == Just slot` |
 | `Data.DiaryPrefs.DiaryPrefs` | `decoder (encoder prefs) == Ok prefs` |
 
-`Lib.JsonTest` is not a wire-type exception: it tests the generic
-`Lib.Json.maybe`/`andMap` combinators with a local encoder/decoder pair, not a
-production response or request shape.
+Request encoders get a property only for an optional or purpose-encoded branch:
+create log, update log, API-key create, ad-hoc log, assistant conversation.
+`Lib.JsonTest` tests the generic `maybe`/`andMap` combinators, not a wire type.
 
-Nested wire values such as `Data.Nutrition.Quantity` and
-`Data.ItemRef.ItemRef` are not top-level and are not roundtrip-tested. Request
-encoders get a property only when they have a real optional/omitted or
-purpose-encoded branch (create log, update log, API-key create, ad-hoc log,
-food-assistant conversation). Straight field-mapping encoders and response
-decoders have no direct test beyond the negative decoder exceptions.
-
-### Definition of a user story
-
-A page story:
-
-1. creates the page with a realistic route/context and feeds the initial
-   successful server responses needed to reach the loaded state;
-2. drives 3-6 user-level messages, plus the server completions they cause;
-3. asserts the final `OutMsg` and/or a narrow user-visible projection;
-4. may include a failure and retry, a 401, a double submit, a stale response,
-   or a cancel/confirm delete as steps, not separate tests.
-
-A story must not assert request IDs, generation counters, internal
-`Submitting`/`CopyPending` constructors, `Cmd` internals, DOM structure, CSS
-classes, or an intermediate model field that the user cannot see. If a
-required step is ignored by `update`, the story should fail explicitly rather
-than silently continuing with the previous model.
+Helpers in `tests/Support/`: `Fuzz` (generators), `Fixtures` (dates, API errors,
+messages) and `Story` (`runSteps`, `step`, `bind`, `finish`, `ignoreCmd`,
+`modelFromUpdate`). Page-specific builders stay beside their page.
 
 ### Allowed exceptions
 
-These survive outside properties, roundtrips, and stories:
+Outside properties, roundtrips and stories, only:
 
 1. `Api.Client.failure` maps 401 to `SessionExpired` (one property).
 2. `Access.resolveRoute` exhaustive decision property.
@@ -174,44 +107,9 @@ These survive outside properties, roundtrips, and stories:
    - food-assistant extra-key rejection.
 6. `Ui.CategoryTag` overflow render.
 
-Every exception must carry a comment explaining why it is not a property or a
-story; an uncommented exception is a test that has not justified its existence.
-Do not add standalone per-page 401, stale-response, or double-submit tests;
-fold those steps into the page story that owns them.
-
-### Shared test support
-
-`tests/Support/` holds small helpers shared by tests:
-
-- `Support.Fuzz` — reusable fuzzers (dates, meal slots, amounts, routes, API
-  errors, food logs). Fuzzers are reviewed like production code.
-- `Support.Fixtures` — canonical dates, API errors, user-facing error strings,
-  and tuple helpers. Page-specific model builders stay next to their page.
-- `Support.Story` — `runSteps`, `step`, `bind`, `finish`, and the update-shape
-  adapters `ignoreCmd` / `modelFromUpdate` for page stories whose `update`
-  returns `( model, Cmd Msg, OutMsg )`. It is deliberately small; it is not a
-  test framework.
-
-Support modules must not expose a top-level value of type `Test`. `elm-test`
-compiles every `.elm` file under `tests/` and runs exposed `Test` values; the
-filename is a naming convention, not the discovery mechanism.
-
-### Fuzzer requirements
-
-- Generators must not silently bias values with `Maybe.withDefault` fallbacks.
-  If a value cannot be constructed, use `Fuzz.invalid` with a useful message.
-- Include edge cases explicitly: month ends, leap days, century rules, years
-  near 1 and 9999, empty and duplicate lists, blank/invalid strings.
-- Prefer a weighted mix of arbitrary and edge-case values over `Fuzz.filter`
-  retries.
-- Do not generate enormous strings unless the property needs them.
-- A safe-ID or constant-value generator that makes the property pass trivially
-  is a bug in the test.
-
 ### Mutation sanity checks
 
-Before declaring a frontend test change done, break each of these and confirm
-a test fails:
+Before calling web test work done, break each of these and see a test fail:
 
 - change the macro factors in `Data.Nutrition`;
 - change `addDays`/`previousDay` month-end behavior;
@@ -234,65 +132,6 @@ a test fails:
 - change `Ui.Workspace.paneLimit`;
 - change the `Ui.CategoryTag` overflow count;
 - remove a required field from an encoder covered by a branch property.
-
-If a mutation passes, the property or story is not testing what it claims.
-
-## How Integration Tests Work
-
-- The crate exposes a library (`backend/src/lib.rs`) with `build_router(pool, config)`. `main.rs` is a thin shim that calls it; tests call the same function.
-- Each test is annotated `#[sqlx::test]`. sqlx provisions a fresh per-test SQLite database with the migrations from `backend/migrations/`, hands the test the pool, and drops the database when the test passes.
-- The router is driven in-process via `tower::ServiceExt::oneshot` — no socket, no port binding.
-- The shared harness (`tests/common/mod.rs`) provides `app(pool)`, `bootstrap_admin`, `create_user_session`, and JSON request/response helpers.
-- MCP suites additionally use `tests/common/mcp.rs`: an `McpRequest` builder
-  (method, host, auth, cookies, protocol/accept headers), `send_mcp`,
-  `tools/list` and `tools/call` helpers (`tool_call_ok`/`tool_call_err`,
-  `list_tools`), auth-error and session-header assertions, key
-  create/revoke/expire helpers, and product/log/meal seeding. Custom
-  host/origin configs go through `test_config_with_mcp` in
-  `tests/common/mod.rs` with `app_with_config`.
-
-## Required Environment
-
-The backend suite needs no running database service and no `DATABASE_URL`.
-It runs against per-test SQLite databases.
-
-## Running
-
-```bash
-just test-backend    # cargo test --manifest-path backend/Cargo.toml --locked
-```
-
-Backend quality checks:
-
-```bash
-just check-backend   # format check + test-backend
-```
-
-Single integration suite while iterating (all suites compile into the `all`
-target, so filter by module name):
-
-```bash
-cd backend && cargo test --test all product_lifecycle
-cd backend && cargo test --test all mcp     # mcp_lifecycle + mcp_tools
-```
-
-Surface handler logs from a failing test:
-
-```bash
-RUST_LOG=info cargo test --test all diary_lifecycle -- --nocapture
-```
-
-Elm frontend tests:
-
-```bash
-just test-frontend
-```
-
-Or directly:
-
-```bash
-cd frontend-web && elm-test
-```
 
 ## Browser Layout Harness
 
@@ -368,11 +207,9 @@ server, and `CALCO_LAYOUT_DATE` to move the fixed route date (default
 - `CALCO_REQUIRE_LAYOUT=1` makes failures exit nonzero; `--report-only` still
   wins if both are present. Missing optional fixtures are skips in report-only
   mode and failures in required mode.
-- A required job must always set `CALCO_REQUIRE_LAYOUT=1`, install Chrome, and
-  never silently skip because Chrome is absent. Only local runs may skip.
-- There is no CI layout job today. Start report-only/manual/nightly; promote to
-  blocking only after at least 20 consecutive green runs over at least 14 days
-  with zero flakes, recorded in the job summary.
+- There is no CI layout job. A required one must set `CALCO_REQUIRE_LAYOUT=1`,
+  install Chrome and never skip. Make it blocking only after 20 green runs in a
+  row over at least 14 days.
 
 Artifacts go to `docs/images/skeleton-stability/<timestamp>/<case>/`
 (`loading.png`, `loaded.png`, `result.json`); that directory is gitignored. Never
@@ -396,48 +233,3 @@ bump as part of an unrelated change.
 - Back/forward cache behavior; the scroll case is a history/scroll test.
 
 Use the manual checklist in [qa-runbook.md](qa-runbook.md) for those gaps.
-
-## Coverage
-
-Coverage is produced by `cargo-llvm-cov`.
-
-Install once:
-
-```bash
-cargo install cargo-llvm-cov --locked
-rustup component add llvm-tools-preview
-```
-
-Terminal summary:
-
-```bash
-cd backend && cargo llvm-cov
-```
-
-Browsable HTML report:
-
-```bash
-cd backend && cargo llvm-cov --html --open
-```
-
-LCOV for CI / IDE integrations:
-
-```bash
-cd backend && cargo llvm-cov --lcov --output-path lcov.info
-```
-
-Exclude the test harness from coverage math:
-
-```bash
-cd backend && cargo llvm-cov --ignore-filename-regex 'tests/'
-```
-
-Instrumented builds use a separate `target/llvm-cov-target/` directory, so the first run recompiles from scratch. Subsequent runs are incremental.
-
-## Gotchas
-
-- Dev recipes default `DATABASE_URL` to `sqlite://data/calco.db` and
-  `just migrate-backend` runs `sqlx` with `--no-dotenv`, so stale untracked
-  `.env` or `backend/.env` files do not redirect migrations.
-- Catalog `Source` values are uppercase enums (`OFF`, `USDA`, `IFCT`, `INDB`, `USER`). Tests that stage imports must use those exact codes.
-- `GET /meals/{id}/nutrients?amount=X` scales by the meal's `total_quantity`. For predictable assertions, set `total_quantity` to match the sum of component weights.

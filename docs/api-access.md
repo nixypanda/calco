@@ -12,10 +12,7 @@ imports, assistant access, or API-key management.
 
 Personal API keys provide:
 
-- Multiple named keys per user. CalCo normally allows up to 10 active keys. The
-  limit is best-effort; simultaneous creates can occasionally leave you over it.
-  The overage lasts until a key expires or is revoked, so revoke an unused key
-  to get back under.
+- Several named keys per user, up to about 10 active.
 - Two scopes: `read` (default) and `read_write`.
 - Optional expiry. The web UI defaults to 90 days and allows `Never`.
 - A secret shown once at creation and never retrievable again.
@@ -28,9 +25,7 @@ Current limitations:
 - No OAuth, OIDC, delegated third-party access, or per-endpoint scopes.
 - No admin keys, IP allowlists, or key rotation endpoint. To rotate a key,
   create a new one and revoke the old one.
-- API keys are session-only for the AI assistant in v1. The assistant routes
-  cannot be called with a key.
-- API keys cannot create, list, or revoke API keys.
+- Keys can't call the AI assistant or manage keys; those need a browser session.
 - Keys must not be embedded in browser apps or other distributed clients.
 
 ## Scopes
@@ -57,13 +52,9 @@ Create keys from a signed-in browser session:
 
 1. Open **Settings** from the bottom navigation or drawer, choose **API keys**,
    or navigate directly to `/settings/api-keys`, then choose **Create API key**.
-2. Choose a name, scope, and expiry on `/settings/api-keys/new`. A blocking
-   progress dialog covers the form while the key is being created; the app
-   chrome behind it is inert and cannot be reached with Tab.
+2. Choose a name, scope, and expiry on `/settings/api-keys/new`. 
 3. Copy the secret from the non-dismissible reveal dialog immediately. Choose
-   **Done** to return to the key list. The app chrome behind the dialog is
-   inert, so within the app only **Done** dismisses it; browser back, refresh,
-   and closing the tab are not intercepted.
+   **Done** to return to the key list. Going back, refreshing or closing the tab loses the secret.
 4. Store the secret in a password manager, secret manager, or environment
    variable on the machine that runs the script.
 

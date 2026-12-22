@@ -1,46 +1,22 @@
 # Local Development
 
-This is a Nix-based project. Enter the development shell once and run repository
-`just` recipes inside it:
-
 ```bash
-nix develop
-just <recipe>
+nix develop             # once; run just recipes inside it
+just migrate-backend    # create data/calco.db; the backend fails without it
+just dev                # backend on 3001, web on 1234
 ```
 
-For production/host setup, see [deployment.md](deployment.md).
-
-For a first run, apply the SQLite dev migrations and start both servers:
-
-```bash
-nix develop
-just migrate-backend    # or: just db-reset
-just dev
-```
-
-No Docker or database service is needed for local development. The dev
-database is the gitignored SQLite file `data/calco.db` (with `-wal`/`-shm`
-sidecars).
+`just --list` shows every recipe. No Docker or database service is needed. For
+a server, see [deployment.md](deployment.md).
 
 ## Database
 
-Apply migrations:
+One SQLite file, `data/calco.db` (gitignored), with `-wal` and `-shm` beside it.
+Migrations are in `backend/migrations/` and never run at startup.
 
 ```bash
-just migrate-backend
-```
-
-Reset the SQLite database behind `DATABASE_URL` (by default `data/calco.db`):
-delete the file and its sidecars, then re-apply migrations:
-
-```bash
-just db-reset
-```
-
-Open the SQLite shell with readable headers and session-local helper views:
-
-```bash
-just db-shell
+just db-shell           # sqlite3 with headers and helper views
+just db-reset           # delete the DATABASE_URL file and re-migrate
 ```
 
 Convert a UUID to a SQLite BLOB literal (or reverse with `--reverse`):
@@ -63,17 +39,9 @@ fractional seconds are 1-6 digits and supported years are 0001-9999.
 
 ## Environment
 
-Required environment (the dev recipes supply this default when `DATABASE_URL`
-is unset):
-
-```text
-DATABASE_URL=sqlite://data/calco.db
-```
-
-An exported `DATABASE_URL` from your shell, direnv, or IDE overrides the
-default; it must be a `sqlite:` URL.
-
-Optional environment:
+The dev recipes set `DATABASE_URL=sqlite://data/calco.db` when it's unset. An
+exported value (shell, direnv, IDE) wins and must be a `sqlite:` URL. `.env`
+files aren't needed. Optional, with defaults:
 
 ```text
 APP_HOST=0.0.0.0
@@ -97,32 +65,6 @@ backend; no API key or additional environment variable is required. Requests
 use a 3-second connection timeout, an 8-second overall timeout, and accept at
 most a 1 MiB response. Local barcode hits do not make an OFF request.
 
-Untracked `.env` files are not needed for the dev recipes.
-
-## Backend
-
-Run:
-
-```bash
-just migrate-backend   # creates the database; the backend fails without it
-just dev-backend
-```
-
-The backend listens on port `3001` by default and uses
-`sqlite://data/calco.db` unless `DATABASE_URL` is overridden.
-
-Build:
-
-```bash
-just build-backend
-```
-
-Test:
-
-```bash
-just test-backend   # no database service or DATABASE_URL needed
-```
-
 Unauthenticated probe of the MCP endpoint against a running backend. With no
 bearer key this must return `401` with `WWW-Authenticate: Bearer`:
 
@@ -133,62 +75,29 @@ curl -i -X POST http://localhost:3001/api/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
-See [testing.md](testing.md) for integration tests and coverage.
-
-## Frontend
-
-The active frontend is the Elm app in `frontend-web/`.
-
-Run:
+## Web
 
 ```bash
 just dev-frontend
-```
-
-By default this serves `http://localhost:1234` and proxies `/api/*` to
-`http://localhost:3001`. Override the API target and port directly with Vite:
-
-```bash
-cd frontend-web
-API_TARGET=http://localhost:3001 npm run dev -- --host 127.0.0.1 --port 1235
-```
-
-Build:
-
-```bash
 just build-frontend
+cd frontend-web && API_TARGET=http://localhost:3001 npm run dev -- --host 127.0.0.1 --port 1235
 ```
 
-Test:
+The checks to run before committing are in the root `AGENTS.md`.
 
-```bash
-just test-frontend
-```
-
-Format and review:
-
-```bash
-just format-frontend
-just check-frontend-review
-just check-frontend-line-length
-```
-
-### Native client (iOS / iPadOS)
-
-The SwiftUI client lives in `frontend-ios/`. Common recipes:
+## iOS and iPadOS
 
 ```bash
 just dev-frontend-ios mini         # iPhone 13 mini simulator
-just dev-frontend-ipados air       # iPad Air 11-inch (M4) simulator
+just dev-frontend-ipados air       # iPad Air 11-inch (M4)
 just build-frontend-ios-ipa        # signed Release .ipa
-just format-frontend-ios           # SwiftFormat (also part of just format/check)
-just check-frontend-ios-lint       # SwiftLint (separate gate)
+just format-frontend-ios           # also in just format/check
+just check-frontend-ios-lint       # separate gate
+just test-ios-scripts              # helper-script tests
 ```
 
-These recipes do not start the database or backend. `Debug` builds talk to
-`http://localhost:3001`, so run `just dev-backend` first. See
-[frontend-ios/README.md](../frontend-ios/README.md) for device labels,
-simulator overrides, signing, the package-macro policy, and UI tests.
+These don't start the backend; run `just dev-backend` first. More in the
+[native README](../frontend-ios/README.md).
 
 ## README screenshots
 
@@ -204,20 +113,6 @@ same states in light and dark mode, and writes them to `light/` and `dark/`
 subdirectories. It expects Chrome or Chromium; set `CHROME=/path/to/chrome` if
 it cannot find one. Use `CALCO_URL` to capture from a different frontend
 address and `CALCO_SCREENSHOT_DATE` to choose the diary date used in the shots.
-
-## Database Migrations
-
-Migrations live in `backend/migrations/`. Run dev migrations separately
-from app startup:
-
-```bash
-just migrate-backend
-```
-
-The SQLite migration set is the baseline in
-`backend/migrations/0001_baseline.sql`, applied by `sqlx migrate run
---source backend/migrations` from the repository root and recorded in
-`_sqlx_migrations`.
 
 ## Internationalization
 
@@ -265,17 +160,7 @@ Assistant output language is handled
 separately in the backend system prompt
 (`backend/src/assistant/infra/food_draft/prompt.rs`), not by this pipeline.
 
-## Verification
-
-```bash
-just test               # backend + web frontend
-just build-frontend
-just test-ios-scripts   # native helper-script tests; no simulator/signing changes
-```
-
-Web frontend quality gates are listed in the root `AGENTS.md`.
-
-## Import Operations
+## Imports
 
 Catalog and personal-data imports are CLI tools under `tools/importers/`. See
 [imports.md](imports.md) and [personal-data-import.md](personal-data-import.md).

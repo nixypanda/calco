@@ -1,44 +1,28 @@
 # CalCo Native Design
 
-This is the iOS and iPadOS companion to the
-[web design direction](frontend.md#design-direction). Keep the diary as the
-center of the app, make repeat logging fast, and surface
-nutrition without turning the diary into a dashboard. Share product vocabulary
-and behavior with the web, not its pixels or navigation mechanics.
+The iOS and iPadOS side of the [web design direction](frontend.md#design-direction).
+Keep the diary at the centre, make repeat logging fast, and show nutrition
+without turning the diary into a dashboard. Share vocabulary and behaviour with
+the web, not its pixels or navigation.
 
-| Web inspiration | Native interpretation |
-| --- | --- |
-| Compact cards and tinted section headers | Group related items with SwiftUI sections, spacing, and semantic surfaces. Use one clear heading per group; don't wrap every row in a card or port the web's fixed corner radii. |
-| Restrained typography and muted metadata | Use system text styles, Dynamic Type, and semantic secondary text. Keep food name and portion easy to scan; let longer names and validation messages wrap. |
-| Consistent primary, secondary, and danger actions | Use native button styles and roles. Reserve prominence for the task's commit action, keep contextual controls compact, and use `.destructive` for deletion. |
-| Macro colors and compact stats | Use the shared macro identity colours (`Shared/MacroPalette.swift`, design-spec §3.4): protein `#FF6B8E`, carbs `#8CD867`, fat `#FFD447`. Pair each with a label and value; never convey meaning by color alone. Don't copy web-specific contrast exceptions. |
-| Fluid layout with a few structural changes | Start with the narrow phone, adapt for iPad width and landscape. Don't infer input method from width. |
-| Stable loading geometry | Keep navigation and context in place. Use native progress or placeholders for the affected content, with a readable empty/error state and local recovery. Don't replace an entire screen for an inline fetch. |
+Shared rules (files, button roles, editing, iPad panes, loading and retry,
+tooling) are the [family iOS conventions](../../co-design/ios.md). Looks are in
+[design-spec](../../co-design/design-spec.md), and Ringo in
+[ringo-spec](../../co-design/ringo-spec.md). This document has what is specific
+to CalCo.
 
-## Family design language
+## Tokens
 
-CalCo shares the Co family design language with StepCo and StretchCo. The
-contract is [design-spec.md](../../co-design/design-spec.md) in the
-`co-design` repo, with the mascot contract in
-[ringo-spec.md](../../co-design/ringo-spec.md): warm Paper surfaces,
-white flat cards, no shadows, Lagoon as the one accent, a calm teal level ramp
-for calories, and Ringo as the progress display.
-
-Tokens live in `Shared/FamilyPalette.swift` (design-spec §1–§3 as code, shared
-with the widget) and in `Resources/Assets.xcassets`:
-
-- `AccentColor` — Lagoon `accent` (`#137A72` light / `#4FD1C5` dark).
-- `DangerFg` — status error text and icons (`#BE2832` / `#FF8A98`).
-- `WarningFg` — status warning text and icons (`#7A4F00` / `#F5C878`).
-- `SuccessFg` — status success text and icons (`#326E3C` / `#AFF5C3`).
-
-`FamilyPalette` names the neutrals (`paper`, `card`, `plate`, `inset`,
-`divider`, `track`, `text`, `text2`, `muted`, `scrim`), the identity tokens
-(`accentInk`, `accentSoft`, `onAccent`, `overText`) and the progress helpers
-(`level(_:)`, `over(band:)`). Macro identity colours come from
-`Shared/MacroPalette.swift` (design-spec §3.4). Metrics use
-`Ui/Numerals.swift`: `numeral(_:weight:)` (SF Rounded, fixed-width digits),
-`HeroNumeral` (52 scaled) and `SecondaryNumeral` (28 scaled).
+- `Shared/FamilyPalette.swift`: neutrals, identity tokens and the progress
+  helpers `level(_:)` and `over(band:)`, shared with the widget.
+- `Resources/Assets.xcassets`: `AccentColor`, `DangerFg`, `WarningFg`,
+  `SuccessFg`. Status messages use these through `Notice` and `ContentState`.
+  They are never macro or level colours; Nutrition Details also uses danger and
+  success for a nutrient's status.
+- `Shared/MacroPalette.swift`: the only source of macro colours, for the app and
+  widget. Always pair one with a label and value.
+- `Ui/Numerals.swift`: `numeral(_:weight:)`, `HeroNumeral` (52) and
+  `SecondaryNumeral` (28).
 
 Layout uses `Shared/Geometry.swift` (design-spec §5): `Spacing` (`xxs` 2,
 `xs` 4, `s` 8, `m` 12, `l` 16, `xl` 20, `xxl` 24) and `CornerRadius` (`small`
@@ -56,78 +40,34 @@ default. The widget and Ringo are exempt, because they draw at fixed sizes.
 | Padding inside a banner, message bubble or nested block | `m` |
 | Padding inside a card | `l` |
 
-Lists keep native structure, sit on `paper` and give rows a `card` background;
-a system sidebar list keeps its native row appearance. Sheets and menus keep
-system materials. Status messages use the status coloursets through `Notice`
-and `ContentState`. They are not used as macro or level colours; Nutrition
-Details only uses them for a nutrient's danger/success status bar and
-guidance.
+Lists keep their native structure on `paper` with `card` rows; a system sidebar
+keeps its own rows. Sheets and menus keep system materials.
 
-## Button roles
+## Buttons
 
-Use four roles. Plain list-row navigation is a placement/content rule, not a
-fifth role.
+The four roles are shared. In CalCo:
 
-| Role | Style | Placement | Label |
-| --- | --- | --- | --- |
-| Primary | System prominent (`.borderedProminent`) | One per screen; trailing `.confirmationAction`, sheet `PinnedActionBar`, or a modal footer's single primary | Verb only: Save, Log, Review, Create, Sign in |
-| Secondary | System bordered | Next to the content it affects | Verb-first; a noun when it selects a mode/destination |
-| Destructive | `Button(role: .destructive)`, standard row | Final Form section, swipe action, context menu or dialog; never prominent/filled | Delete, Remove, Revoke; confirmation title keeps the object |
-| Toolbar | `ToolbarItem` | Save `.confirmationAction`; Cancel `.cancellationAction`; Edit/Add `.primaryAction`; Back `.topBarLeading`; Done `.confirmationAction` for a modal confirm; keyboard Done `.keyboard` | Short verb; icon-only gets an AX label |
-
-Placement and content rules; they do not add roles:
-
-| Rule | Shape |
-| --- | --- |
-| Plain/list row | Default or `.plain`, whole-row `.contentShape`, 44 pt, primary text; no blue link styling |
-| Icon-only | Image + 44 × 44; AX verb + object ("Delete meal") |
-| Menu | `Menu` / `.contextMenu`; `Section` grouping; destructive last; flat when short |
-
-Do not use `.controlSize(.large)` on form or toolbar buttons. Keep one Save per
-screen and no duplicate Save in the form. A modal footer Done follows the sheet
-Primary rule. "Create API key" keeps its noun because the sheet is generic.
-Selection controls (`Picker`, chips) are not buttons.
+- Primary is the system prominent style (`.borderedProminent`).
+- "Create API key" keeps its noun, because the sheet is generic.
+- Pickers and chips are selection controls, not buttons.
 
 ## Navigation and editing
 
-- Use native root tabs and system Back for drill-downs. Root tabs have no
-  Back or Close. Food details, Nutrition Details, and API keys are drill-downs,
-  not tabs. Returning from a child preserves the owning date, slot, or query.
+- Food details, Nutrition Details and API keys are drill-downs, not tabs.
+  Returning keeps the date, slot or query.
 - Settings is a root list of Daily goals, Meal slots and API keys drill-downs,
   with server information and Sign out. The root has no Save. Sign out confirms.
-- Pushed custom-food, meal, goals and slots editors have one trailing toolbar
-  Save. Guard the exit (Back or Cancel) while dirty or saving; confirm before
-  discarding changes. Use a child page for meal ingredient search. Do not
-  duplicate Save in the form.
+- Meal ingredient search is a child page. Editors also guard the exit while saving.
 - Library Foods and Meals are searchable. List swipe Delete always confirms;
   Meals also offers swipe Edit. Library Meals uses the sidebar layout below,
   and stack navigation in single-column layout.
-- Use sheets for bounded tasks such as logging a food or meal portion, choosing
-  a date, or reviewing a repeat. Provide a clear Cancel and, when confirming, one
-  Log/Done action.
-  A fixed primary action stays outside scrolling content and above the keyboard;
-  expand the tappable label, not just the surrounding container.
-- Place persistent deletion apart from Save (such as the final form section),
-  require confirmation, and distinguish it from removing an unsaved row.
-  Label icon-only controls for VoiceOver and give touch targets at least 44 × 44 pt.
+- Every persistent delete confirms, except a diary row (below).
+- A cancelled or stale request shows no error.
 
 ## iPad layout
 
-- `PaneLayout` decides the window layout once, so every tab agrees: `stack`
-  (one column), `sidebar`, or `twoPane`. Two panes need a regular horizontal
-  size class, a window at least 1060 pt wide, and a non-accessibility
-  Dynamic Type size; a narrower regular window uses `sidebar`. Accessibility
-  sizes always use `stack`.
-- Library Foods and Meals and Settings use `SidebarSplit`, a system
-  `NavigationSplitView` with the shared sidebar list style and a highlighted
-  selected row. Diary and Search use the custom `TwoPane` in two-pane width;
-  both of its panes sit on `paper`.
-- Scroll views fill their pane; only their content is width-limited.
-  `adaptiveContentWidth` applies content margins so the top blur and
-  scrollbar reach the pane edges. Use `centeredContentWidth` for fixed,
-  non-scrolling status content.
-- `EditorPresentation` (`.sheet` / `.page` / `.pane`) decides the exit:
-  Cancel in sheets and panes, Back on pages.
+- Library and Settings use `SidebarSplit`; Diary and Search use `TwoPane`, with
+  both panes on `paper`.
 - Library "Manually" and "Using AI" custom-food creation are pages on one
   Library navigation path — pushed on iPhone, in the detail pane on iPad —
   and saving a custom food (create or edit) opens its detail. Choosing
@@ -216,25 +156,31 @@ Selection controls (`Picker`, chips) are not buttons.
   the same text size and the numbers line up.
 - `contentMarginsDisabled()` applies to both sizes; `DaySummaryContent` adds
   the system margins back everywhere except the small summary.
-- Macro colors have one source, `frontend-ios/Shared/MacroPalette.swift`
-  (design-spec §3.4: protein `#FF6B8E`, carbs `#8CD867`, fat `#FFD447`);
-  the app's `macroColor(_:)` in `frontend-ios/View/Diary.swift` delegates to
-  it, so app and widget cannot drift. Calories are not a macro colour: they
-  use the calm level ramp or the apricot over fill.
-- Data is push-only: the app writes `WidgetDaySummary` JSON to App Group
-  `UserDefaults` under `widget.daySummary.v1`, and the widget only reads it.
-  The extension has no network or auth, because the session cookie lives in
-  the app process; edits made elsewhere appear the next time the iOS app runs.
+- Calories are not a macro colour: they use the level ramp, or the apricot over
+  fill.
 - Use the family `plate` background (`containerBackground(FamilyPalette.plate,
   for: .widget)`, the same stage as Ringo, dark in dark mode), mark the eaten number and the
   calorie-bar fill `widgetAccentable()` for tinted and clear modes, and expose
   the widget as one VoiceOver element with a single label covering calories and
   each macro.
 
+### Widget data
+
+- The app writes `WidgetDaySummary` JSON to App Group `UserDefaults` under
+  `widget.daySummary.v1`: totals and targets, never food names. The widget only
+  reads it, so edits made elsewhere show up the next time the app runs.
+- **The snapshot is deleted whenever the app stops being signed in** (sign-out,
+  expiry, account switch), so it never shows another account's data.
+- The app refreshes it on sign-in or restore, on returning to the foreground,
+  when the day changes, after any change to today's logs, and after saving a goal
+  that applies today. A background task lets a running refresh finish.
+- `WidgetSummaryRefresher` is one actor per process. A new refresh cancels the
+  last one, and a result from an old session is dropped. A failure keeps the
+  old snapshot, except `401`, which clears it.
+- The timeline reloads at midnight. A snapshot from another day shows as an
+  empty new day.
+
 ## Design review
 
-Prefer system controls and shared native components before adding page-specific
-styles. Check compact iPhone, iPad portrait/landscape, large Dynamic Type, dark
-mode, VoiceOver, and keyboard focus. Use the
-[shared QA runbook](qa-runbook.md) for acceptance; this guide does not add
-platform features or define a second product contract.
+Check a compact iPhone, iPad portrait and landscape, large Dynamic Type, dark
+mode, VoiceOver and keyboard focus with the [QA runbook](qa-runbook.md).

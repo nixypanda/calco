@@ -124,7 +124,8 @@ you point your own reverse proxy at both.
       };
 
       locations."/".tryFiles = "$uri $uri/ /index.html";
-      locations."/api/".proxyPass = "http://127.0.0.1:${toString calco.port}/";
+      # No trailing slash: it would strip `/api/` and 404 every call.
+      locations."/api/".proxyPass = "http://127.0.0.1:${toString calco.port}";
     };
   };
 }
@@ -132,17 +133,10 @@ you point your own reverse proxy at both.
 
 ### Static assets and the SPA fallback
 
-Vite emits content-hashed bundles under `/assets/`. Keep that prefix out of the
-`try_files ... /index.html` fallback so a missing or retired chunk returns a
-404 rather than `index.html`. Otherwise the browser receives HTML with a 200
-status for a `.js` request and reports a module-load error, and a lazily loaded
-chunk from a previous deploy fails in a way that looks like a scanner/code bug.
-
-Because the hashes are immutable, serve `/assets/*` with a long-lived
-`Cache-Control`, and serve `index.html` and `version.json` with `no-cache` so a
-redeploy can point clients at the new hashes. The frontend is shipped as an
-immutable Nix store path, so the entry document and every chunk always come
-from the same build within a deploy.
+Keep `/assets/` out of the `index.html` fallback. Otherwise a missing chunk
+returns HTML with a 200, and the browser reports a module-load error instead of
+a 404. The hashes are immutable, so cache `/assets/*` for a long time, and serve
+`index.html` and `version.json` with `no-cache`.
 
 ### Example: assistant provider
 
@@ -251,74 +245,27 @@ has a sane default except `DATABASE_URL` (set by the module).
   `DATABASE_URL=sqlite:///var/lib/calco/calco.db` and
   `SESSION_COOKIE_SECURE=true`.
 - `calco-backup.service` + `calco-backup.timer` (aliases
-  `calco-sqlite-backup.service` / `calco-sqlite-backup.timer`) — nightly
-  (`*-*-* 02:00:00`, `Persistent=true`) oneshot running as `calco` with
-  hardening. It snapshots
-  live SQLite with `sqlite3 ... ".timeout 30000" ".backup ..."` into a
-  same-filesystem temp path, requires `PRAGMA integrity_check` to be exactly
-  `ok` (and `PRAGMA foreign_key_check` empty) before publishing, compresses
-  with `zstd`, validates with `zstd -t`, atomically publishes to
-  `/var/backup/calco/calco-YYYYMMDD-HHMMSS.db.zst` (mode `0600`,
-  `calco:calco`) without overwriting existing files, and prunes artifacts
-  older than `database.backupRetentionDays` matching the exact backup filename
-  pattern (never unrelated files or the newest backup). Newest is chosen by
-  mtime (tie-broken by filename), not by filename timestamp, and the
-  just-published artifact is always protected; a file is pruned when either
-  its filename timestamp or its mtime is older than the cutoff, so a
-  future-dated filename cannot shield itself from pruning. Temp files are
-  removed on failure/interrupt.
+  `calco-sqlite-backup.*`): nightly at 02:00, catching up after downtime. See
+  [Backup and restore](#backup-and-restore).
 
 The module does **not** configure a reverse proxy, TLS, or open firewall
 ports — that's the consumer's job.
 
-## SQLite setup
-
-1. In your system flake's CalCo module set:
-
-   ```nix
-   services.calco = {
-     enable = true;
-     # optional: database.backupRetentionDays = 14;
-   };
-   ```
-
-2. Database file and permissions: `/var/lib/calco/calco.db`
-   (`sqlite:///var/lib/calco/calco.db`), WAL sidecars
-   `/var/lib/calco/calco.db-wal` and `/var/lib/calco/calco.db-shm`. systemd
-   creates `/var/lib/calco` via `StateDirectory` owned `calco:calco` mode
-   `0750`; the migrate oneshot creates the file with `UMask=0077` (mode
-   `0600`) and the backend writes WAL/SHM there as `calco`. The directory
-   layout is a systemd-managed state directory, so do not point the backend
-   at a different path in the module.
-
-3. Migrate oneshot idempotency: on first boot `calco-migrate.service` creates
-   and migrates the file; on later boots or package updates it runs
-   `sqlx migrate run` again, applies any new migrations, and exits 0 without
-   touching already-applied migrations or data.
-
-4. Backups: `calco-backup.timer` (alias `calco-sqlite-backup.timer`) fires
-   nightly at 02:00 local time (persistent across downtime) into
-   `/var/backup/calco/` as `calco-YYYYMMDD-HHMMSS.db.zst` (UTC timestamp, mode
-   `0600`, owner `calco:calco`). `database.backupRetentionDays` (positive
-   integer, default `14`) controls pruning; only files matching the backup
-   pattern older than the window (by filename timestamp or mtime) are removed,
-   the newest artifact is chosen by mtime (tie-broken by name) and is never
-   pruned, and the just-published artifact is always protected; a
-   future-dated filename with an old mtime is still pruned. The backup
-   directory is created by tmpfiles (`d /var/backup/calco 0700 calco calco -`).
+The database is `/var/lib/calco/calco.db` plus its `-wal` and `-shm` files, in a
+systemd-managed directory; don't point the backend elsewhere. The first boot
+creates and migrates it, and later boots apply only new migrations.
 
 ## Backup and restore
 
-Artifacts are consistent SQLite `.backup` snapshots compressed with zstd:
-`/var/backup/calco/calco-YYYYMMDD-HHMMSS.db.zst` (mode `0600`, owner
-`calco:calco`). The backup service validates `PRAGMA integrity_check` on the
-snapshot before publishing and verifies the compressed artifact with
-`zstd -t`; a failed backup exits nonzero, publishes nothing, and cleans its
-temp directory. Retention is controlled by
-`services.calco.database.backupRetentionDays` (default 14 days); newest is
-selected by mtime (tie-broken by name), the just-published artifact is
-protected, and a future-dated filename with an old mtime is still pruned.
-Run an ad-hoc backup with `sudo systemctl start calco-backup.service`.
+Each backup is a consistent SQLite snapshot, `/var/backup/calco/calco-YYYYMMDD-HHMMSS.db.zst`
+(UTC, mode `0600`, owner `calco:calco`). It's published only if
+`integrity_check` is `ok`, `foreign_key_check` is empty and `zstd -t` passes; a
+failed backup exits nonzero and publishes nothing.
+
+Backups older than `database.backupRetentionDays` (default 14), by filename or
+mtime, are pruned. The newest by mtime and the one just written are always kept,
+and files with other names are never touched. Run one now with
+`sudo systemctl start calco-backup.service`.
 
 Restore with the backend stopped (replace the artifact name with the desired
 backup; removing stale `-wal`/`-shm` is mandatory so old WAL frames cannot
@@ -364,19 +311,6 @@ The module creates the backup directory via tmpfiles; if restoring outside
 NixOS create `/var/backup/calco` owned `calco:calco` mode `0700` and run the
 backup script/service as `calco`. Manual `zstd -t <artifact>` checks are safe
 read-only checks.
-
-Tables worth treating as user-critical:
-
-- `identities`
-- `user_profiles`
-- `sessions` if preserving login sessions matters
-- `products`
-- `product_nutrients`
-- `product_servings`
-- `food_logs`
-- `food_log_nutrients`
-- `meals`
-- `meal_components`
 
 ## Merging a separate admin login into a user account
 

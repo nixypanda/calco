@@ -9,22 +9,11 @@ multi-window, server selection, Keychain credential prefill, restore-failed
 screen, swipe day pager, pull-to-refresh, neighbour-day prefetch; web URL
 routing/back-forward and the version update banner.
 
-Audited against revision `80c0ac88`. File references are relative to
-`frontend-web/src/` (web) and `frontend-ios/` (iOS). Tick items off as they
-land and keep the evidence current.
+Audited at `80c0ac88`; line numbers may have moved. Paths are relative to `frontend-web/src/` (web) and `frontend-ios/` (iOS). Delete an item when it lands.
 
 ## Priority gaps
 
-### 1. iOS: ad-hoc and AI logging entry points
-
-- [x] Expose "Using AI" and "Manually" from Search's add toolbar menu in every
-  scope, as web does (`Page/Food/Search.elm:1068-1125`).
-- [x] Enable "Save to Foods" (create custom food, then log) in the ad-hoc flow.
-  Web: `Page/FoodLog/CreateAdHoc.elm:230-233`.
-- [x] Add categories and servings to the iOS ad-hoc form
-  (web: `Component/FoodEditor.elm:827-914`).
-
-### 2. Web: log a saved meal
+### 1. Web: log a saved meal
 
 - [ ] Add a log form (portion, unit, meal slot, notes, live nutrition preview)
   to meal detail. Web `Page/Meal/Show.elm` only offers Edit/Delete; iOS:
@@ -34,15 +23,7 @@ land and keep the evidence current.
 - [ ] Prefill meal logs from `POST /api/logs/last-used` (web uses it for
   products only; iOS: `Store/CalCoMealsServiceAdapter.swift:102-122`).
 
-### 3. iOS: AI assistant photo input
-
-- [x] Camera capture and photo picker, up to 4 JPEG/PNG/WebP images with size
-  validation, previews and removal, sent as multipart `photos` parts. Gate on
-  `supports_images` (already decoded in `Data/AssistantModels.swift:3-16`).
-  Web: `Component/FoodAssistant.elm:507-587,944-1000`,
-  `Api/FoodAssistant.elm:24-30`.
-
-### 4. Web: diary row actions
+### 2. Web: diary row actions
 
 - [ ] Delete from the diary row, optimistic, restoring the row with Retry on
   failure (iOS: `Page/Diary/DiaryDay.swift:1895-1908,1981-2034`,
@@ -51,16 +32,9 @@ land and keep the evidence current.
   (iOS: `Component/Diary/DiaryRowActions.swift`).
 - [ ] "Copy to today" from the row, with an idempotency key
   (iOS: `Store/DiaryRowActionsClient.swift:53-75`). Reconcile with
-  `docs/features.md:141-143`, which says duplication is not planned.
+  `docs/features.md`, which says duplication is not planned.
 
-### 5. iOS: month calendar
-
-- [x] Month grid with per-day macro rings, calorie label, today marker and
-  disabled future days; "Load earlier" in 6-month chunks via
-  `GET /api/logs/summary`. Web: `Page/Diary/Calendar.elm:65-93,400-615`,
-  `Ui/RingChart.elm`.
-
-### 6. iOS: theme and language preferences
+### 3. iOS: theme and language preferences
 
 - [ ] System/Light/Dark preference, persisted, in Settings
   (web: `Ui/ThemeChoice.elm`, `Page/Settings/Landing.elm:321-363`).
@@ -68,12 +42,21 @@ land and keep the evidence current.
   in `Resources/Localizable.xcstrings` (currently `en` only). Web:
   `I18n.elm`, `Page/Settings/Landing.elm:371-428`.
 
-### 7. Web: library list search and actions
+### 4. Web: library list search and actions
 
 - [ ] Search/filter on My foods and My meals by name, brand, category
   (iOS: `Page/Library.swift:170-178`, `Page/Meal/MealList.swift:621-628`).
 - [ ] Delete (with confirmation) and Edit directly from list rows
   (iOS: `Page/Library.swift:773-819`, `Page/Meal/MealList.swift:872-892`).
+
+### 5. Web: meals in Search
+
+- [ ] Search foods and meals together through `GET /api/log-items/search`, as
+  iOS does. **Needs a decision first**, because web meals can't be logged yet
+  (gap 1): wait for gap 1, or ship meal rows that only open `MealShow`.
+  Then: decoders in `Api/LogItems.elm`; scopes All, History (default), My
+  Foods and My Meals; barcode as a button that opens a modal; the Meal pill and
+  last-used line; Load more; browsing and category chips as on iOS.
 
 ## Smaller gaps
 
@@ -103,19 +86,13 @@ land and keep the evidence current.
   free text (web: `Component/FoodEditor.elm:2268-2311`).
 - [ ] Recents: inline quick-add quantity chips on recent rows, including meals
   (web: `Page/Food/Search.elm:1568-1736`).
-- [x] Goal progress colouring with tolerance band, not only red-when-over.
-  Closed: web `Ui/Level.elm` (`level`, `calorieStatus`) and iOS
-  `Shared/ProgressLevel.swift` share the design-spec §3 thresholds and the
-  §3.3 tolerance band; the old web `goalScaleColor` and the iOS
-  red-when-over checks are gone.
 
 ### Missing on web
 
 - [ ] Food detail: servings table (unit = grams per unit)
   (iOS: `Page/Food/FoodShow.swift:32-44`).
 - [ ] "Log latest" slot copy: review sheet (source, destination, items) before
-  confirming (iOS: `Page/Diary/DiaryDay.swift:2108-2168`;
-  `docs/ios-design.md:101-106`).
+  confirming (iOS: `Page/Diary/DiaryDay.swift:2108-2168`).
 - [ ] Idempotency keys on log creation and handling of uncertain outcomes
   (iOS: `Api/LogCreateRequestBuilder.swift`, `Store/LogSubmissionService.swift`;
   web `Api/Logs.elm:222-229` sends none).
@@ -145,20 +122,6 @@ land and keep the evidence current.
 - [ ] Recent items count: web caps at 10; iOS shows all returned.
 - [ ] Ad-hoc log edit units: web restricts to the logged unit; iOS offers a
   generic fallback list (`Page/FoodLog/FoodLogEntry.swift:170-193`).
-- [x] Docs: `docs/features.md:121-123` (assistant image input) is now true on
-  both platforms; the `docs/qa-runbook.md` caveat was removed.
-- [x] Macro colours: design-spec §3.4 values are shared by web
-  (`Ui/Theme.elm`: protein `#FF6B8E`, carbs `#8CD867`, fat `#FFD447`) and iOS
-  (`Shared/MacroPalette.swift`), including Ringo's arcs, legend and meal-row
-  dots, calendar mini-rings and the widget. Carbs moved from `#3CCFD6` to
-  `#8CD867` so they never read as the teal calories.
-- [x] Over-goal colouring: both platforms use the calm level ramp under the
-  target, the apricot over fill (`FamilyPalette.over`, web theme over tokens)
-  above the tolerance band, and the `#8F4A12` / `#F5B27A` over text
-  (design-spec §3.3). No red-when-over number remains.
-- [x] Diary tab icon: a book on both platforms (iOS
-  `App/WindowRoot.swift` `book.closed`; web `Ui/Icon.elm` `book`), not a
-  house. Settings uses `gearshape` on iOS and `gear` on the web.
 
 ## Missing on both (not parity gaps, listed for completeness)
 

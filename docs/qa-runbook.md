@@ -1,21 +1,14 @@
 # CalCo QA Runbook
 
-Run the same product checks against the Elm web client and the native SwiftUI
-client. The expected data, state transitions, and failures are shared. Routes,
-navigation controls, and device capabilities are not. Record each result by
-client and destination as **pass**, **fail**, **not run** (give the reason), or
-**not applicable** (feature not shipped there).
+Run the same checks on the web and native clients. Data, state changes and
+failures are shared; routes and controls aren't. Tagging, recording and cleanup
+follow the [family QA rules](../../co-design/testing.md#manual-qa).
 
 ## Setup
 
-- Use an approved non-production backend and test accounts. Start from
-  [Local Development](local-development.md) for the web and native launch
-  commands. Verify the app and backend before writing data.
-- Run with the existing test database; do not reset, truncate, or reseed it.
-  Use a fresh `QA-YYYYMMDD-<random>` tag per client run for every created food,
-  meal, log note, and optional admin user. Use a quiet date and slot, and record
-  baseline totals, goals, and enabled slots. Run sequentially or use separate
-  accounts so one client's writes do not affect the other's assertions.
+- Start the clients as in [Local Development](local-development.md), against a
+  non-production backend. Never reset or reseed its database.
+- Use a quiet date and slot. Note the baseline totals, goals and enabled slots.
 - Create a custom food with brand `CalCo QA` and, per 100 g, **200 kcal,
   10 g protein, 20 g carbs, and 8 g fat**. Keep those values for the log and meal
   checks unless the flow calls for a temporary change.
@@ -25,10 +18,8 @@ client and destination as **pass**, **fail**, **not run** (give the reason), or
 | Web | Phone (375 × 667), tablet (768 × 1024), desktop (1440 × 900). Vary the preset between flows and cover all three. Check browser Back, direct routes, reload, and console errors. Use iOS Safari for safe areas and browser chrome. |
 | Native | Small iPhone and an iPad in portrait and landscape. Check native Back/Cancel, tabs, sheets, focus, and session restoration on relaunch. |
 
-On each client repeat the high-risk diary, search, logging, and destructive
-confirmation flows at each applicable size before signing off. Record the
-actual browser/device and dimensions; simulator results are not physical-device
-coverage.
+Repeat the diary, search, logging and delete flows at each size before signing
+off.
 
 For the native login server preference, edit **Server**, terminate the app
 without signing in, then relaunch without `CALCO_API_BASE_URL`: the exact text
@@ -133,21 +124,11 @@ without losing the current date or unsaved input.
 
 ## Automation
 
-Automation supports the same journeys; it does not replace live-backend or
-device coverage. Use [Testing](testing.md) for the broader test suites.
+Automation doesn't replace live-backend or device checks. See [Testing](testing.md).
 
-**Web layout:** With Chrome, the running dev stack, and test-account credentials
-in `CALCO_ADMIN_USER`, `CALCO_ADMIN_PASSWORD`, `CALCO_LAYOUT_USER`, and
-`CALCO_LAYOUT_PASSWORD`:
-
-```bash
-just check-skeleton-layout --viewport phone
-just check-skeleton-layout --viewport tablet
-just check-skeleton-layout --viewport desktop
-```
-
-Report-only by default. Set `CALCO_REQUIRE_LAYOUT=1` to enforce the checks.
-Reports go to `docs/images/skeleton-stability/` (ignored).
+**Web layout:** `just check-skeleton-layout --viewport phone|tablet|desktop`.
+Accounts and options are in
+[Browser Layout Harness](testing.md#browser-layout-harness).
 
 **Native fixture:** The critical UI suite uses the isolated Test app and
 loopback-only in-memory fixture (no backend or database). Run the contract and helper
@@ -160,20 +141,12 @@ just test-frontend-ios-ui ios:mini \
   --only-testing CalCoUITests/CalCoCriticalJourneysUITests/testDiarySwipeDeleteCommitsImmediatelyAndFailureOffersRetry
 ```
 
-Never point two simulators at one fixture. Runner options (sharding, clones,
-build cache), smoke tests, the credentialed live-stack setup, and the
-package-macro policy are in the [native README](../frontend-ios/README.md#tests).
-Check the result bundle for skips and failures; don't infer full coverage from
-a build or unit run.
+Never point two simulators at one fixture. Runner options and the credentialed
+setup are in the [native README](../frontend-ios/README.md#tests). Check the
+result bundle for skips; a build or unit run isn't coverage.
 
-## Cleanup and evidence
+## Cleanup
 
-Delete only tagged records: logs first (including meal logs, copies, and retry
-duplicates), then meals and foods. Revoke any test keys, restore goals and
-enabled slots, and verify diary totals return to baseline. Leave any optional
-tagged admin QA user disabled. Do not touch unrelated records or reset the DB.
-
-Record source revision/build, client and destination, backend/fixture, flow,
-result, run ID, expected vs. actual, redacted evidence, and cleanup status.
-Report unsupported features separately from blocked checks and link the
-result bundle/report without committing local paths or secrets.
+Delete tagged logs first (including meal logs, copies and retry duplicates),
+then meals and foods. Revoke test keys, restore goals and slots, check the
+totals are back to baseline, and leave any tagged user disabled.

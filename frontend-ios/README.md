@@ -1,21 +1,15 @@
 # CalCo native client (`frontend-ios`)
 
-Native SwiftUI client for CalCo targeting **iOS 26 and iPadOS 26**. The app uses
-Apple frameworks and Swift Package dependencies pinned in
-`CalCo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
-Architecture is The Composable Architecture (`swift-composable-architecture`,
-exact, audited in `scripts/dev_simulator.py` `AUDITED_PINS`).
+SwiftUI + TCA for **iOS 26 and iPadOS 26**. Xcode version, folders, naming,
+package-macro policy and test rules are the
+[family iOS conventions](../../co-design/ios.md).
 
 ## Requirements
 
-- macOS with **Xcode 27.2** at `/Applications/Xcode.app`.
-- Force that Xcode for command-line builds:
-  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`; do not rely on
-  global `xcode-select`.
-- Minimum deployment target is 26.0. iPadOS is built by the iOS target
-  (`TARGETED_DEVICE_FAMILY = 1,2`).
-- Use a clean Apple toolchain environment for direct Xcode commands; inherited
-  Nix `CC`, `LD`, or `SDKROOT` can break `xcodebuild`.
+- Xcode 27.2 at `/Applications/Xcode.app`. Set
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` for direct
+  `xcodebuild` calls, and use a clean environment.
+- iPadOS is built by the iOS target.
 - The `CalCoWidget` Home Screen widget extension shares an App Group with the
   app (`CALCO_APP_GROUP`: `group.dev.calco.CalCo`; `Test` uses
   `group.dev.calco.CalCo.Test`). The app target depends on and embeds it, and
@@ -48,10 +42,8 @@ Run from the repository root inside `nix develop`.
 | `just check-frontend-ios-lint` | SwiftLint with configured rules (not part of `just check`) |
 | `just scan-frontend-ios-unused` | Advisory Outskirts unused-code audit; builds test bundles, does not run them |
 
-Formatting uses SwiftFormat from the pinned Nix shell with `.swiftformat`
-(Swift 6.4, 120-char width, excludes `frontend-ios/build`). Lint uses SwiftLint
-from the pinned Nix shell with `.swiftlint.yml`. `just check` includes native
-format checking, not Xcode builds, native tests, or SwiftLint.
+`just check` includes the format check, but not builds, native tests or
+SwiftLint.
 
 ## Build and test commands (iOS)
 
@@ -104,23 +96,10 @@ apps are packaged as `.ipa`; `.ipk` is not an iOS app format. Use `--dry-run`
 (or `CALCO_IOS_IPA_DRY_RUN=1`) to inspect the archive and export commands
 without running them.
 
-## Package macro audit policy
+## Package macros
 
-TCA/transitive dependencies include Swift macros. Command-line builds may need
-`-skipMacroValidation`, but only with the audited lockfile policy:
-
-- `scripts/dev_simulator.py` audits `Package.resolved` as canonical v3 and
-  checks exact `AUDITED_PINS` (identity, kind, location, version, 40-hex
-  revision, format/origin hash, no duplicates).
-- Pass `-skipMacroValidation` **only** together with
-  `-onlyUsePackageVersionsFromResolvedFile` in the same invocation.
-- A changed/missing/malformed pin or envelope leaves macro validation enabled;
-  review and update `AUDITED_PINS` in the same reviewed change.
-- Never pass `-skipMacroValidation` alone, and never skip validation for an
-  unaudited or unreviewed graph. Leave both flags out and let Xcode validate or
-  approve in IDE.
-
-Audited direct build example:
+The `just` recipes apply the [shared macro policy](../../co-design/ios.md#tooling).
+For a direct audited build:
 
 ```bash
 PYTHONPATH=frontend-ios/scripts python3 -c \
@@ -167,42 +146,10 @@ source/config/logs/screenshots.
 
 ## Source layout
 
-Source discovery is automatic via Xcode synchronized folders: add `.swift`
-files under the folders below without editing `project.pbxproj`. Do not add a
-second `@main`; keep the app entry point in `App/CalCoApp.swift`.
-
-| Path | Contents |
-| :--- | :--- |
-| `App/` | App entry, session/navigation composition, including `PaneLayout` (`stack`/`sidebar`/`twoPane`) |
-| `Api/`, `Data/`, `Store/` | Network, models, service adapters |
-| `Page/` | SwiftUI screens, with their reducer in the same file when needed |
-| `Component/` | Stateful child reducers/forms |
-| `View/` | Shared domain presentation |
-| `Ui/` | Generic design primitives: `ContentState`, `Notice`, `PinnedActionBar`/`PinnedActionLabel`, `MacroBarStyle`, `MacroSummary`, `NutritionSummaryRow`, `Sidebar.swift` (`SidebarSplit`, `sidebarListStyle`/`sidebarSelection`), `TwoPane.swift` (`TwoPane`), `AdaptiveWidth.swift` (`adaptiveContentWidth` via content margins, `centeredContentWidth` for non-scrolling status content), and the shared `UiAction` button model |
-| `Lib/` | Formatting, coding, platform utilities |
-| `Shared/` | Pure models/layout shared by app and widget (`WidgetDaySummary`, `WidgetDayLayout`, `MacroPalette`, `WidgetSummaryStore`) |
-| `Widget/` | `CalCoWidget` extension: bundle, `systemSmall`/`systemMedium` widget, provider and day-summary UI |
-| `Resources/` | `Localizable.xcstrings`, `Assets.xcassets` |
-| `Tests/` | Unit tests (`CalCoTests`) |
-| `UITests/` | Black-box UI tests (`CalCoUITests`, `CalCo-E2E` scheme only) |
-| `Config/` | xcconfigs and Info.plists |
-
-Conventions: match web domain vocabulary and folder responsibilities. Keep a
-page's TCA reducer and `Content` view in one file when a reducer is needed.
-No `Feature`/`View` suffixes on app-owned types; keep Swift source basenames
-unique within a target.
-
-Settings is a root list of Daily Goals, Meal Slots and API Keys drill-downs,
-server information and confirmed Sign out. Goals and slots load independently.
-Each editor has one toolbar Save and a guarded Back with discard confirmation.
-Library Foods and Meals are searchable and confirm swipe Delete; Meals also
-offers swipe Edit. Custom-food edit pushes from detail; Manually and Using AI
-creation are pages in Library (pushed on iPhone, in the detail pane on
-iPad). Ad-hoc logging from Diary/Search stays a sheet. The assistant
-custom-food review is titled "Review Custom Food", and its
-composer stays above the keyboard. Ad-hoc Review is pinned above the keyboard.
-Search's toolbar plus menu offers Manually and Using AI for ad-hoc logs in
-every scope; ad-hoc logs can optionally be saved to My Foods.
+Folders are the [family layout](../../co-design/ios.md#folders-and-naming), and
+new `.swift` files are picked up automatically. The entry point is
+`App/CalCoApp.swift`. `CalCoUITests` runs only in the `CalCo-E2E` scheme.
+Screen behaviour is in [Native Design](../docs/ios-design.md).
 
 ## Tests
 
@@ -231,12 +178,10 @@ The app under test is `dev.calco.CalCo.Test` with default backend
 (localhost/127.0.0.1/::1, no userinfo/query/fragment); non-loopback URLs are
 rejected before launch.
 
-The supported device labels are `ios:mini` (iPhone 13 mini) and `ipados:air`
-(iPad Air 11-inch M4). Run only focused journeys, selecting individual methods
-with `--only-testing` as below; never run the full UI suite or select a whole
-target or class. Repeat selectors for multiple relevant journeys. Use one
-simulator by default, and both families only when the change needs phone and
-tablet coverage. The default uses one worker per device and does not create clones.
+Device labels are `ios:mini` (iPhone 13 mini) and `ipados:air` (iPad Air 11-inch
+M4). **Never run the full UI suite**, a target or a class; select methods with
+`--only-testing`, repeated as needed. The default is one worker per device, with
+no clones.
 An explicit `--shards-per-device N` splits each requested device family
 across N simulators (default 1), balancing the selected tests longest-first
 using `scripts/ui_test_timings.json`. Each shard gets a distinct fixture port,

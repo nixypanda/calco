@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 // Ringo's face for a failed page: the pose and headline for the error types the
-// iOS hosts surface. The mapping follows docs/plans/co-family-design/plan.md:
+// iOS hosts surface. The mapping follows ringo-spec.md §6:
 // a typed status stays specific (401 signed out, 403 forbidden, 404 not found,
 // 429 rate limited, 503 maintenance), transport failures are `unreachable`,
 // and everything else is `serverError`. A cancelled or stale request has no

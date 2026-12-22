@@ -175,6 +175,19 @@ Inline diary editing for quantity, unit, or meal slot is not planned. The
 side-by-side layout already keeps editing convenient on larger screens, while
 inline controls would make smaller screens too cluttered.
 
+### Widget
+
+- [ ] Tap the widget to open today's diary.
+- [ ] A Lock Screen widget (`accessoryRectangular`).
+- [ ] Fresh data without opening the app: the widget fetches with a read-only
+      API key kept in a shared Keychain group.
+- [ ] A Log button in the widget.
+
+### Ringo
+
+- [ ] Decide whether people can turn off Ringo's over-target reactions (the
+      fuller and stuffed poses). It would be a diary preference.
+
 ## Later User Stories
 
 - [x] As a user, I want to track micronutrients so that I can understand
