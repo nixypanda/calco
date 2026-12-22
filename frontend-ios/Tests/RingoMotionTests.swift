@@ -351,6 +351,7 @@ final class RingoMotionTests {
         #expect(RingoPalette.cheekHex == 0xFF8AAA)
         #expect(RingoPalette.glintHex == 0xFFFFFF)
         #expect(RingoPalette.questionHex == 0x137A72)
+        #expect(RingoPalette.questionDarkHex == 0x4FD1C5)
         #expect(RingoPalette.trackHex(for: .light) != RingoPalette.trackHex(for: .dark))
         #expect(RingoPalette.macroArcHex(0) == RingoPalette.fatHex)
         #expect(RingoPalette.macroArcHex(1) == RingoPalette.proteinHex)

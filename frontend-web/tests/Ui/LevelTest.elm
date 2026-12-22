@@ -169,7 +169,7 @@ tests =
             , test "dark ramp matches the CalCo level colours" <|
                 \_ ->
                     expectFills darkTheme
-                        [ ( Far, ( 44, 87, 83 ) )
+                        [ ( Far, ( 57, 115, 109 ) )
                         , ( Mid, ( 59, 140, 132 ) )
                         , ( Almost, ( 70, 185, 174 ) )
                         , ( Met, ( 95, 217, 205 ) )

@@ -2228,7 +2228,7 @@ public extension DiaryDay {
                 let ringoSize: CGFloat = usesAccessibilityLayout ? 88 : 108
                 if page.isPlaceholder {
                     Circle()
-                        .fill(FamilyPalette.inset)
+                        .fill(FamilyPalette.track)
                         .frame(width: ringoSize, height: ringoSize)
                 } else {
                     RingoView(

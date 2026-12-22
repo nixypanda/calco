@@ -226,7 +226,7 @@ Selection controls (`Picker`, chips) are not buttons.
   The extension has no network or auth, because the session cookie lives in
   the app process; edits made elsewhere appear the next time the iOS app runs.
 - Use the family `plate` background (`containerBackground(FamilyPalette.plate,
-  for: .widget)`, the same light stage as Ringo), mark the eaten number and the
+  for: .widget)`, the same stage as Ringo, dark in dark mode), mark the eaten number and the
   calorie-bar fill `widgetAccentable()` for tinted and clear modes, and expose
   the widget as one VoiceOver element with a single label covering calories and
   each macro.

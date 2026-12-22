@@ -11,15 +11,14 @@ enum FamilyPalette {
     static let paper = dynamic(light: 0xF4F2ED, dark: 0x121614)
     static let card = dynamic(light: 0xFFFFFF, dark: 0x1C221F)
 
-    /// Ringo's stage. Stays light in both appearances.
-    static let plate = dynamic(light: 0xFBFAF6, dark: 0xF8F6F1)
+    /// Ringo's stage.
+    static let plate = dynamic(light: 0xFBFAF6, dark: 0x232A26)
 
     static let inset = dynamic(light: 0xF0EEE8, dark: 0x232A26)
     static let track = dynamic(light: 0xE6E3DC, dark: 0x2F3833)
     static let divider = dynamic(light: 0xE3E0D8, dark: 0x2B332E)
 
-    /// Text inks (design-spec.md §1). On the always-light `plate`, content
-    /// pins the light appearance so these resolve to the light values.
+    /// Text inks (design-spec.md §1).
     static let text = dynamic(light: 0x1B1F1D, dark: 0xF0EEE8)
     static let text2 = dynamic(light: 0x4A504C, dark: 0xC4C9C4)
     static let muted = dynamic(light: 0x626862, dark: 0xA6ADA6)
@@ -35,7 +34,7 @@ enum FamilyPalette {
     /// The CalCo calm ramp fill for a progress level.
     static func level(_ level: ProgressLevel) -> Color {
         switch level {
-        case .far: dynamic(light: 0xA9DED7, dark: 0x2C5753)
+        case .far: dynamic(light: 0xA9DED7, dark: 0x39736D)
         case .mid: dynamic(light: 0x6CD6CB, dark: 0x3B8C84)
         case .almost: dynamic(light: 0x3BC2B5, dark: 0x46B9AE)
         case .met: dynamic(light: 0x1E9F95, dark: 0x5FD9CD)
@@ -52,7 +51,7 @@ enum FamilyPalette {
         }
     }
 
-    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+    static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
             UIColor(rgb: traits.userInterfaceStyle == .dark ? dark : light)
         })

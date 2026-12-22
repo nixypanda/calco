@@ -462,6 +462,23 @@ distinctivePoseTests =
                     , attribute "fill" "#137A72"
                     , Selector.text "?"
                     ]
+    , test "dark mode lightens the props that sit on the dark plate" <|
+        \_ ->
+            let
+                has : Ringo.Pose -> String -> String -> Expect.Expectation
+                has pose name colour =
+                    root (Theme.forMode Theme.Dark) (Ringo.config pose 150)
+                        |> Query.has [ attribute name colour ]
+            in
+            Expect.all
+                [ \_ -> has Ringo.NotFound "fill" "#4FD1C5"
+                , \_ -> has Ringo.SignedOut "fill" "#9DACDB"
+                , \_ -> has Ringo.Strong "stroke" "#A9B3C0"
+                , \_ -> has Ringo.Strong "fill" "#8A94A6"
+                , \_ -> has Ringo.Unreachable "fill" "#8E98AD"
+                , \_ -> has Ringo.Unreachable "stroke" "#7C879B"
+                ]
+                ()
     , test "unreachable holds a sparking plug over a track-only ring" <|
         \_ ->
             let

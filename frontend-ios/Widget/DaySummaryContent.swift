@@ -22,26 +22,21 @@ private struct DaySummaryFamilyContent: View {
     let entry: DaySummaryEntry
 
     var body: some View {
-        Group {
-            if let layout = entry.layout {
-                Group {
-                    if family == .systemSmall {
-                        DaySummarySmall(layout: layout)
-                    } else {
-                        DaySummaryMedium(layout: layout)
-                            .padding(margins)
-                    }
+        if let layout = entry.layout {
+            Group {
+                if family == .systemSmall {
+                    DaySummarySmall(layout: layout)
+                } else {
+                    DaySummaryMedium(layout: layout)
+                        .padding(margins)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(DaySummaryAccessibility.label(for: layout))
-            } else {
-                DaySummarySignedOut(centered: family == .systemSmall)
-                    .padding(margins)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(DaySummaryAccessibility.label(for: layout))
+        } else {
+            DaySummarySignedOut(centered: family == .systemSmall)
+                .padding(margins)
         }
-        // The plate stays light in both appearances, so the content always
-        // draws with light-surface inks and the light over text.
-        .environment(\.colorScheme, .light)
     }
 }
 
