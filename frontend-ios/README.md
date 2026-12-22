@@ -206,9 +206,20 @@ every scope; ad-hoc logs can optionally be saved to My Foods.
 
 ### Unit tests
 
-`Tests/` is a synchronized folder for `CalCoTests` (XCTest, hosted). Most tests
-use `@testable import CalCo`; no network or database required. Keep unit-test
-derived data separate from app-only builds.
+`Tests/` is a synchronized folder for `CalCoTests` (Swift Testing, hosted). Most
+tests use `@testable import CalCo`; no network or database required. Keep
+unit-test derived data separate from app-only builds.
+
+Tests run in parallel in one process, so:
+
+- Suites that use `TestStore` or `@Dependency` take
+  `@Suite(.isolatedDependencies)` (`Tests/DependencyIsolation.swift`).
+- Suites that stub a static `URLProtocol` handler are also `.serialized`.
+- Use `try #require(...)`, not `!`: a crash takes down the host app and every
+  test still running.
+
+Select one test with its parentheses, quoted for the shell:
+`'-only-testing:CalCoTests/NoticeTests/statusTonesUseTheStatusTokens()'`.
 
 ### UI tests (`CalCo-E2E`)
 
