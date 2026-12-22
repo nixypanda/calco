@@ -133,37 +133,9 @@ struct NutritionDetailsReportContent: View {
         Grid(alignment: .leading, horizontalSpacing: Spacing.s, verticalSpacing: Spacing.s) {
             ForEach(nutrients, id: \.code) { nutrient in
                 let display = overview ? nutrient.overviewAmountDisplay : nutrient.amountDisplay
-                GridRow(alignment: .firstTextBaseline) {
-                    nutrientName(nutrient)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(
-                            overview
-                                ? overviewAccessibilityLabel(
-                                    nutrient,
-                                    caption: NutritionDetailsCopy.overviewCaption(for: nutrient.coverage),
-                                )
-                                : "\(nutrient.name), "
-                                + NutritionDetailsCopy.accessibilityAmountDisplay(display),
-                        )
-                        .accessibilityIdentifier(
-                            overview
-                                ? "nutrition.overview.\(nutrient.code)"
-                                : "nutrition.amount.\(nutrient.code)",
-                        )
-                    Text(NutritionDetailsCopy.amountDisplay(display, includeUnit: false))
-                        .numeral(.body)
-                        .multilineTextAlignment(.trailing)
-                        .gridColumnAlignment(.trailing)
-                        .accessibilityHidden(true)
-                    Text(nutrient.unit)
-                        .foregroundStyle(.secondary)
-                        .frame(width: unitColumnWidth, alignment: .leading)
-                        .gridColumnAlignment(.leading)
-                        .accessibilityHidden(true)
-                }
-                .font(.body)
-                .padding(.top, Spacing.xs)
+                amountRow(nutrient, display: display, overview: overview)
+                    .font(.body)
+                    .padding(.top, Spacing.xs)
 
                 if overview {
                     if let caption = NutritionDetailsCopy.overviewCaption(for: nutrient.coverage) {
@@ -193,6 +165,66 @@ struct NutritionDetailsReportContent: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func amountRow(
+        _ nutrient: NutritionDetailsNutrient,
+        display: NutritionDetailsAmountDisplay,
+        overview: Bool,
+    ) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // Beside the name and unit columns, the amount gets too little
+            // width and breaks between its digits.
+            GridRow {
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    labelledName(nutrient, display: display, overview: overview)
+                    Text(NutritionDetailsCopy.amountDisplay(display))
+                        .numeral(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHidden(true)
+                }
+                .gridCellColumns(3)
+            }
+        } else {
+            GridRow(alignment: .firstTextBaseline) {
+                labelledName(nutrient, display: display, overview: overview)
+                Text(NutritionDetailsCopy.amountDisplay(display, includeUnit: false))
+                    .numeral(.body)
+                    .multilineTextAlignment(.trailing)
+                    .gridColumnAlignment(.trailing)
+                    .accessibilityHidden(true)
+                Text(nutrient.unit)
+                    .foregroundStyle(.secondary)
+                    .frame(width: unitColumnWidth, alignment: .leading)
+                    .gridColumnAlignment(.leading)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func labelledName(
+        _ nutrient: NutritionDetailsNutrient,
+        display: NutritionDetailsAmountDisplay,
+        overview: Bool,
+    ) -> some View {
+        nutrientName(nutrient)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                overview
+                    ? overviewAccessibilityLabel(
+                        nutrient,
+                        caption: NutritionDetailsCopy.overviewCaption(for: nutrient.coverage),
+                    )
+                    : "\(nutrient.name), "
+                    + NutritionDetailsCopy.accessibilityAmountDisplay(display),
+            )
+            .accessibilityIdentifier(
+                overview
+                    ? "nutrition.overview.\(nutrient.code)"
+                    : "nutrition.amount.\(nutrient.code)",
+            )
     }
 
     private func nutrientRow(_ nutrient: NutritionDetailsNutrient) -> some View {

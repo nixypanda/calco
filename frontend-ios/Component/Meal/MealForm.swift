@@ -1377,8 +1377,9 @@ public extension MealForm {
                                 subtitle: product.brand.flatMap { $0.isEmpty ? nil : $0 },
                                 trailing: MealNutrientDisplay.kcal(product.nutritionSummary),
                             )
-                            .contentShape(Rectangle())
                             .padding(.vertical, Spacing.s)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier(

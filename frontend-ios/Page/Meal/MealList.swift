@@ -856,6 +856,7 @@ public extension MealList {
                                 .accessibilityHidden(true)
                         }
                     }
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

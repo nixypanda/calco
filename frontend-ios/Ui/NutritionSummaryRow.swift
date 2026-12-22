@@ -33,7 +33,7 @@ struct NutritionSummaryRow<Badge: View>: View {
     }
 
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize, trailingDetail != nil {
+        if stacksTrailing {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 titleColumn
                 HStack(alignment: .firstTextBaseline) {
@@ -48,6 +48,12 @@ struct NutritionSummaryRow<Badge: View>: View {
                 trailingColumn
             }
         }
+    }
+
+    /// Beside the title, a number at an accessibility size gets too little
+    /// width and breaks between its digits.
+    private var stacksTrailing: Bool {
+        dynamicTypeSize.isAccessibilitySize && (trailing != nil || trailingDetail != nil)
     }
 
     private var titleColumn: some View {
@@ -84,7 +90,7 @@ struct NutritionSummaryRow<Badge: View>: View {
                     .multilineTextAlignment(.trailing)
             }
         }
-        .frame(maxWidth: dynamicTypeSize.isAccessibilitySize && trailingDetail != nil ? .infinity : nil,
+        .frame(maxWidth: stacksTrailing ? .infinity : nil,
                alignment: .trailing)
     }
 }

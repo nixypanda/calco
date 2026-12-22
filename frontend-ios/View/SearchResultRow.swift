@@ -18,10 +18,10 @@ struct SearchResultRow: View {
                     lastUsedContent(lastUsed)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
             .padding(.horizontal)
             .padding(.vertical, Spacing.s)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(accessibilityIdentifier)

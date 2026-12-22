@@ -771,13 +771,13 @@ public extension FoodSearch {
                         onSubmit: { store.send(.searchSubmitted) },
                         onLookup: {},
                     )
-                    .frame(height: 44)
                     Button {
                         dismissSearchKeyboard()
                         store.send(.scanTapped)
                     } label: {
                         Image(systemName: "barcode.viewfinder")
-                            .frame(width: 44, height: 44)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel(String(localized: "search.scanBarcode"))
                     .accessibilityIdentifier("search.scanBarcode")
@@ -815,7 +815,6 @@ public extension FoodSearch {
                             onSubmit: submitBarcodeLookup,
                             onLookup: submitBarcodeLookup,
                         )
-                        .frame(height: 44)
                         barcodeContent
                     }
                     .padding(.horizontal)
@@ -1505,6 +1504,18 @@ private struct InlineSearchBar: UIViewRepresentable {
                 bar?.searchTextField.resignFirstResponder()
             }
         }
+    }
+
+    /// UIKit's own space above and below the field inside the bar.
+    private static let barMargins: CGFloat = 20
+
+    /// The field grows with Dynamic Type and spills over the title above and
+    /// the scopes below any shorter frame. The page supplies its own spacing,
+    /// so only the field's height is claimed: 44 pt at the default size.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView bar: UISearchBar, context _: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite else { return nil }
+        let fitting = bar.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        return CGSize(width: width, height: max(44, fitting - Self.barMargins))
     }
 
     static func dismantleUIView(_ bar: UISearchBar, coordinator _: Coordinator) {

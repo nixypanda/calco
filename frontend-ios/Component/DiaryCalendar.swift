@@ -448,13 +448,22 @@ private struct MacroRing<Center: View>: View {
     }
 }
 
+private extension View {
+    /// A circle's frame that shrinks to its column when the scaled diameter
+    /// is wider than a seventh of the sheet.
+    func dayCircle(diameter: CGFloat) -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: diameter, maxHeight: diameter)
+    }
+}
+
 extension DiaryCalendar {
     struct Content: View {
         @Bindable private var store: StoreOf<DiaryCalendar>
         @SwiftUI.State private var scrollPositionID: String?
         @ScaledMetric(relativeTo: .footnote) private var cellSize: CGFloat = 36
-        @ScaledMetric(relativeTo: .footnote) private var cellMinHeight: CGFloat = 56
-        @ScaledMetric(relativeTo: .footnote) private var columnMinWidth: CGFloat = 44
+        private let cellMinHeight: CGFloat = 56
 
         init(store: StoreOf<DiaryCalendar>) {
             self.store = store
@@ -470,8 +479,11 @@ extension DiaryCalendar {
             _scrollPositionID = SwiftUI.State(initialValue: initialID)
         }
 
+        /// Seven columns have to share the sheet at every text size. A minimum
+        /// width that grows with the text overflows the sheet, and the scroll
+        /// view then never settles its layout.
         private var columns: [GridItem] {
-            Array(repeating: GridItem(.flexible(minimum: columnMinWidth), spacing: Spacing.xxs), count: 7)
+            Array(repeating: GridItem(.flexible(minimum: 0), spacing: Spacing.xxs), count: 7)
         }
 
         var body: some View {
@@ -597,12 +609,15 @@ extension DiaryCalendar {
                     }
                     ForEach(0 ..< leadingBlankCount(for: month), id: \.self) { _ in
                         Color.clear
-                            .frame(minWidth: columnMinWidth, minHeight: cellMinHeight)
+                            .frame(minHeight: cellMinHeight)
                     }
                     ForEach(1 ... month.dayCount, id: \.self) { day in
                         dayCell(LocalDiaryDate(year: month.year, month: month.month, day: day))
                     }
                 }
+                // Larger digits cannot fit a seventh of the sheet; the large
+                // content viewer shows the full date instead.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
             .padding(.vertical, Spacing.s)
             .id(month.id)
@@ -652,13 +667,13 @@ extension DiaryCalendar {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .foregroundStyle(.tertiary)
-                        .frame(width: cellSize, height: cellSize)
+                        .dayCircle(diameter: cellSize)
                     Text(verbatim: " ")
                         .font(.caption2)
                         .lineLimit(1)
                         .accessibilityHidden(true)
                 }
-                .frame(minWidth: columnMinWidth, maxWidth: .infinity, minHeight: cellMinHeight)
+                .frame(maxWidth: .infinity, minHeight: cellMinHeight)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(futureLabel(date))
                 .accessibilityAddTraits(.isStaticText)
@@ -667,7 +682,7 @@ extension DiaryCalendar {
                     store.send(.daySelected(date))
                 } label: {
                     dayContent(date: date, summary: summary, style: style)
-                        .frame(minWidth: columnMinWidth, maxWidth: .infinity, minHeight: cellMinHeight)
+                        .frame(maxWidth: .infinity, minHeight: cellMinHeight)
                         .background {
                             if style.fill == .accentSoft {
                                 RoundedRectangle(cornerRadius: CornerRadius.control, style: .continuous)
@@ -677,6 +692,9 @@ extension DiaryCalendar {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityShowsLargeContentViewer {
+                    Text(dayAccessibilityLabel(date: date, summary: summary))
+                }
                 .accessibilityLabel(dayAccessibilityLabel(date: date, summary: summary))
                 .accessibilityIdentifier("diary.calendar.day.\(date.formatted)")
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -701,21 +719,21 @@ extension DiaryCalendar {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                         }
-                        .frame(width: cellSize, height: cellSize)
+                        .dayCircle(diameter: cellSize)
                     } else {
                         Text("\(date.day)")
                             .numeral(.footnote, weight: .semibold)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .frame(width: cellSize, height: cellSize)
+                            .dayCircle(diameter: cellSize)
                     }
                     if style.outline == .accent {
                         Circle()
                             .stroke(Color.accentColor, lineWidth: 1.5)
-                            .frame(width: cellSize, height: cellSize)
+                            .dayCircle(diameter: cellSize)
                     }
                 }
-                .frame(width: cellSize, height: cellSize)
+                .dayCircle(diameter: cellSize)
 
                 if style.showsCalories, let summary {
                     Text(DiaryCalendarFormat.compactCalories(summary.energyKcal))

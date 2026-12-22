@@ -911,8 +911,12 @@ public extension SettingsApiKeys {
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("settings.apiKeys.revoking")
                     } else {
-                        Button(String(localized: "apiKeys.revoke"), role: .destructive) {
+                        Button(role: .destructive) {
                             store.send(.requestRevoke(key))
+                        } label: {
+                            Text(String(localized: "apiKeys.revoke"))
+                                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
                         .disabled(store.isBusy || store.isCreatePresented)
