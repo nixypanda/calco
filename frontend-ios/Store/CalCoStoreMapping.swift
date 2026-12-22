@@ -88,22 +88,24 @@ enum CalCoStoreMapping {
             return featureError
         }
         guard let apiError = error as? CalCoAPIError else {
-            return FoodSearchServiceError("An unexpected error occurred.")
+            return FoodSearchServiceError(String(localized: "search.error.generic"))
         }
 
         switch apiError {
         case .unauthorized:
             return .unauthorized
-        case .cancelled, .network, .timeout:
-            return FoodSearchServiceError("Network unavailable. Check your connection and try again.")
+        case .cancelled:
+            return FoodSearchServiceError("", cause: .cancelled)
+        case .network, .timeout:
+            return FoodSearchServiceError(String(localized: "diary.error.network"), cause: .unreachable)
         case .rateLimited:
-            return FoodSearchServiceError("Too many requests. Please try again later.")
+            return FoodSearchServiceError(String(localized: "settings.error.rateLimited"), cause: .rateLimited)
         case let .badStatus(_, payload):
             return FoodSearchServiceError(
-                nonEmpty(payload.message) ?? "The server could not complete the request.",
+                nonEmpty(payload.message) ?? String(localized: "library.error.server"),
             )
         case .invalidURL, .invalidResponse, .decoding, .encoding:
-            return FoodSearchServiceError("The server response could not be read.")
+            return FoodSearchServiceError(String(localized: "library.error.server"))
         }
     }
 
@@ -138,20 +140,22 @@ enum CalCoStoreMapping {
             return featureError
         }
         guard let apiError = error as? CalCoAPIError else {
-            return .failed("An unexpected error occurred.")
+            return .failed(String(localized: "search.error.generic"))
         }
 
         switch apiError {
         case .unauthorized:
             return .unauthorized
-        case .network, .timeout, .cancelled:
-            return .failed("Network unavailable. Check your connection and try again.")
-        case .rateLimited:
-            return .failed("Too many requests. Please try again later.")
+        case .network, .timeout:
+            return .unreachable
+        case .cancelled:
+            return .failed(String(localized: "library.error.request"))
+        case let .rateLimited(retryAfter):
+            return .rateLimited(retryAfterSeconds: retryAfter)
         case let .badStatus(_, payload):
-            return .failed(payload.message)
+            return .failed(nonEmpty(payload.message) ?? String(localized: "library.error.server"))
         case .invalidURL, .invalidResponse, .decoding, .encoding:
-            return .failed("The server response could not be read.")
+            return .failed(String(localized: "library.error.server"))
         }
     }
 

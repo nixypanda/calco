@@ -98,6 +98,7 @@ public struct FoodSearchHistory: Sendable {
             contextDate: LocalDiaryDate,
             contextMealSlot: MealSlot?,
             message: String,
+            pose: RingoFailurePose? = nil,
         )
 
         public var items: [RecentLogItem] {
@@ -163,7 +164,7 @@ public struct FoodSearchHistory: Sendable {
     public enum SearchHistoryFailure: Error, Equatable, Sendable {
         case cancelled
         case unauthorized
-        case message(String)
+        case message(String, pose: RingoFailurePose? = nil)
     }
 
     public enum Action: Equatable, Sendable {
@@ -271,12 +272,13 @@ public struct FoodSearchHistory: Sendable {
                     message: "",
                 )
                 return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
-            case let .failure(.message(message)):
+            case let .failure(.message(message, pose)):
                 state.recents = .failed(
                     requestID: requestID,
                     contextDate: contextDate,
                     contextMealSlot: contextMealSlot,
                     message: message,
+                    pose: pose,
                 )
                 return .none
             }
@@ -333,12 +335,7 @@ public struct FoodSearchHistory: Sendable {
                     let suggestions = try await searchHistoryClient.categorySuggestions(query, 8)
                     await send(.categoryResponse(requestID: requestID, query: query, .success(suggestions)))
                 } catch {
-                    if error is CancellationError {
-                        guard !Task.isCancelled else { return }
-                        await send(.categoryResponse(requestID: requestID, query: query, .failure(.cancelled)))
-                        return
-                    }
-                    if let apiError = error as? CalCoAPIError, case .cancelled = apiError {
+                    if isCancelledFoodSearchError(error) {
                         guard !Task.isCancelled else { return }
                         await send(.categoryResponse(requestID: requestID, query: query, .failure(.cancelled)))
                         return
@@ -390,7 +387,7 @@ public struct FoodSearchHistory: Sendable {
                     message: "",
                 )
                 return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
-            case let .failure(.message(message)):
+            case let .failure(.message(message, _)):
                 state.categoryLookup = .failed(
                     requestID: requestID,
                     query: query,
@@ -430,19 +427,7 @@ public struct FoodSearchHistory: Sendable {
                     ),
                 )
             } catch {
-                if error is CancellationError {
-                    guard !Task.isCancelled else { return }
-                    await send(
-                        .recentsResponse(
-                            requestID: requestID,
-                            contextDate: contextDate,
-                            contextMealSlot: contextMealSlot,
-                            .failure(.cancelled),
-                        ),
-                    )
-                    return
-                }
-                if let apiError = error as? CalCoAPIError, case .cancelled = apiError {
+                if isCancelledFoodSearchError(error) {
                     guard !Task.isCancelled else { return }
                     await send(
                         .recentsResponse(
@@ -470,7 +455,10 @@ public struct FoodSearchHistory: Sendable {
                             requestID: requestID,
                             contextDate: contextDate,
                             contextMealSlot: contextMealSlot,
-                            .failure(.message(message.isEmpty ? String(localized: "search.error.generic") : message)),
+                            .failure(.message(
+                                message.isEmpty ? String(localized: "search.error.generic") : message,
+                                pose: .from(error),
+                            )),
                         ),
                     )
                 }

@@ -44,6 +44,7 @@ final class RingoErrorPoseTests: XCTestCase {
     func testDiarySettingsFailureMapping() {
         assertMapping([
             (DiarySettings.Failure.unauthorized, .signedOut),
+            (.unreachable, .unreachable),
             (.ambiguous("maybe saved"), .serverError),
             (.rejected("no"), .serverError),
             (.message("boom"), .serverError),
@@ -102,6 +103,7 @@ final class RingoErrorPoseTests: XCTestCase {
     func testFoodDetailServiceErrorMapping() {
         assertMapping([
             (FoodDetailServiceError.unauthorized, .signedOut),
+            (.unreachable, .unreachable),
             (.rateLimited(retryAfterSeconds: nil), .rateLimited),
             (.failed("boom"), .serverError),
             (.uncertain("maybe"), .serverError),
@@ -112,6 +114,7 @@ final class RingoErrorPoseTests: XCTestCase {
     func testCustomFoodServiceErrorMapping() {
         assertMapping([
             (CustomFoodServiceError.unauthorized, .signedOut),
+            (.unreachable, .unreachable),
             (.notFound("gone"), .notFound),
             (.rateLimited(retryAfterSeconds: nil), .rateLimited),
             (.failed("boom"), .serverError),
@@ -123,6 +126,7 @@ final class RingoErrorPoseTests: XCTestCase {
     func testLibraryFailureMapping() {
         assertMapping([
             (LibraryFailure.unauthorized, .signedOut),
+            (.unreachable, .unreachable),
             (.notFound("gone"), .notFound),
             (.rateLimited(nil), .rateLimited),
             (.failed("boom"), .serverError),
@@ -135,6 +139,7 @@ final class RingoErrorPoseTests: XCTestCase {
         assertMapping([
             (FoodDetailLoadFailure.unauthorized, .signedOut),
             (.message("boom"), .serverError),
+            (.message("offline", pose: .unreachable), .unreachable),
             (.stale, nil),
         ], pose: \FoodDetailLoadFailure.ringoPose)
     }
@@ -142,7 +147,9 @@ final class RingoErrorPoseTests: XCTestCase {
     func testFoodSearchServiceErrorMapping() {
         assertMapping([
             (FoodSearchServiceError.unauthorized, .signedOut),
-            (FoodSearchServiceError("", isUnauthorized: true), .signedOut),
+            (FoodSearchServiceError("offline", cause: .unreachable), .unreachable),
+            (FoodSearchServiceError("slow down", cause: .rateLimited), .rateLimited),
+            (FoodSearchServiceError("", cause: .cancelled), nil),
             (FoodSearchServiceError("offline"), .serverError),
             // Message text is opaque: it never changes the pose.
             (FoodSearchServiceError("403 forbidden"), .serverError),

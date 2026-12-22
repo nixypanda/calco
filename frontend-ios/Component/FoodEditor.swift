@@ -301,7 +301,7 @@ public struct FoodEditor {
                     if case .unauthorized = failure {
                         return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
                     }
-                    state.loadPhase = .failed(failure.message)
+                    state.loadPhase = .failed(failure.message, pose: .from(failure))
                 }
                 return .none
             case .discardTapped:
@@ -534,9 +534,12 @@ public extension FoodEditor {
                             kind: .loading(message: String(localized: "library.editor.loading")),
                             placement: .row,
                         )
-                    case let .failed(message):
-                        Notice(message: message, tone: .error, font: .body)
-                        Button(String(localized: "foodDetail.retry")) { store.send(.load) }
+                    case let .failed(message, pose):
+                        ContentState.loadFailure(
+                            message: message,
+                            pose: pose,
+                            retry: UiAction(String(localized: "foodDetail.retry")) { store.send(.load) },
+                        )
                     case .loaded:
                         editorContent
                     }

@@ -285,7 +285,10 @@ final class FoodLogCreateLastUsedTests: XCTestCase {
                 String(localized: "foodDetail.lastUsed.unavailableUnit"), false,
             ),
             (
-                "network failure", .failure(network), .failure(.message(network.localizedDescription)),
+                "network failure", .failure(network), .failure(.message(
+                    network.localizedDescription,
+                    pose: .from(network),
+                )),
                 nil, false,
             ),
             (

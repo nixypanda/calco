@@ -63,6 +63,7 @@ public enum LibraryFailure: Error, Equatable, Sendable {
     case uncertain(String)
     case conflict(String)
     case rateLimited(Int?)
+    case unreachable
 
     public var message: String {
         switch self {
@@ -73,6 +74,8 @@ public enum LibraryFailure: Error, Equatable, Sendable {
             message
         case .rateLimited:
             String(localized: "foodDetail.error.rateLimited")
+        case .unreachable:
+            String(localized: "diary.error.network")
         }
     }
 
@@ -85,6 +88,7 @@ public enum LibraryFailure: Error, Equatable, Sendable {
             case let .uncertain(message): return .uncertain(message)
             case let .conflict(message): return .conflict(message)
             case let .rateLimited(retryAfter): return .rateLimited(retryAfter)
+            case .unreachable: return .unreachable
             }
         }
         return .failed(error.localizedDescription)
@@ -108,7 +112,7 @@ public struct Library {
     public enum Phase: Equatable, Sendable {
         case loading
         case loaded
-        case failed(String)
+        case failed(String, pose: RingoFailurePose? = nil)
     }
 
     public enum ListDelete: Equatable, Sendable {
@@ -390,7 +394,7 @@ public struct Library {
                     return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
                 }
                 if state.foods.isEmpty {
-                    state.phase = .failed(failure.message)
+                    state.phase = .failed(failure.message, pose: .from(failure))
                 } else {
                     state.refreshError = failure.message
                 }
@@ -735,11 +739,16 @@ public extension Library {
                     )
                     .listRowBackground(FamilyPalette.card)
                     .accessibilityIdentifier("library.loading")
-                } else if case let .failed(message) = store.phase, store.foods.isEmpty {
+                } else if case let .failed(message, pose) = store.phase, store.foods.isEmpty {
                     Section {
-                        Notice(message: message, tone: .error, font: .body)
-                        Button(String(localized: "foodDetail.retry")) { store.send(.load) }
-                            .accessibilityIdentifier("foodDetail.retry")
+                        ContentState.loadFailure(
+                            message: message,
+                            pose: pose,
+                            retry: UiAction(
+                                String(localized: "foodDetail.retry"),
+                                identifier: "foodDetail.retry",
+                            ) { store.send(.load) },
+                        )
                     }
                     .listRowBackground(FamilyPalette.card)
                 } else if store.foods.isEmpty {

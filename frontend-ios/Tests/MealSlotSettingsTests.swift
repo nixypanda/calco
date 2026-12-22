@@ -130,7 +130,7 @@ final class MealSlotSettingsTests: XCTestCase {
         let message = String(localized: "diary.error.sessionExpired")
         await store.receive(.prefsSaveReceived(context: context, token: 1, result: .failure(.unauthorized))) {
             $0.prefsSave = .failed(message)
-            $0.prefsPhase = .failed(message)
+            $0.prefsPhase = .failed(message, pose: .signedOut)
             $0.lifecycle = .expired
         }
         await store.receive(.delegate(.sessionExpired(settingsID: settingsID, generation: generation)))

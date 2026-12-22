@@ -425,7 +425,7 @@ final class SettingsTabTests: XCTestCase {
                 await receiveGoal(store, id: firstID, .goalReceived(context: goal.requestContext, token: 1, date: today,
                                                                     result: .failure(.unauthorized)))
                 {
-                    $0.path[id: firstID, case: \.goals]?.goalPhase = .failed(message)
+                    $0.path[id: firstID, case: \.goals]?.goalPhase = .failed(message, pose: .signedOut)
                     $0.path[id: firstID, case: \.goals]?.lifecycle = .expired
                 }
                 await receiveGoal(store, id: firstID, .delegate(.sessionExpired(settingsID: goal.id, generation: 7)))
@@ -440,7 +440,7 @@ final class SettingsTabTests: XCTestCase {
                 await receiveSlots(store, id: firstID, .prefsReceived(context: slot.requestContext, token: 1,
                                                                       result: .failure(.unauthorized)))
                 {
-                    $0.path[id: firstID, case: \.mealSlots]?.prefsPhase = .failed(message)
+                    $0.path[id: firstID, case: \.mealSlots]?.prefsPhase = .failed(message, pose: .signedOut)
                     $0.path[id: firstID, case: \.mealSlots]?.lifecycle = .expired
                 }
                 await receiveSlots(store, id: firstID, .delegate(.sessionExpired(settingsID: slot.id, generation: 7)))

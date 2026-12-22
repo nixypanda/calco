@@ -187,6 +187,8 @@ enum FoodDetailServiceError: Error, Equatable, Sendable {
     /// The server rejected the idempotency key with a different request.
     case conflict(String)
     case rateLimited(retryAfterSeconds: Int?)
+    /// A read that never reached the server. Writes stay `uncertain`.
+    case unreachable
 }
 
 func sourceUnits(food: FoodDetail?, units: [FoodUnit]) -> [FoodUnit] {
@@ -319,6 +321,8 @@ func foodDetailErrorMessage(_ error: Error) -> String {
             return message
         case .rateLimited:
             return String(localized: "foodDetail.error.rateLimited")
+        case .unreachable:
+            return String(localized: "diary.error.network")
         }
     }
     return (error as NSError).localizedDescription

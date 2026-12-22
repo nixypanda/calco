@@ -405,7 +405,7 @@ public struct GoalSettings {
                     if failure == .unauthorized {
                         return expire(state: &state)
                     }
-                    state.goalPhase = .failed(failure.message)
+                    state.goalPhase = .failed(failure.message, pose: .from(failure))
                     return .none
                 case let .success(snapshot):
                     guard snapshot.requestedDate == date, date == state.today else {
@@ -437,7 +437,7 @@ public struct GoalSettings {
                     case let .rejected(message), let .message(message):
                         state.goalSave = .failed(message)
                         return .none
-                    case .ambiguous, .cancelled:
+                    case .ambiguous, .unreachable, .cancelled:
                         let message = failure.message
                         guard case let .loaded(previous) = state.goalPhase else {
                             state.goalSave = .failed(message)
@@ -507,7 +507,7 @@ public struct GoalSettings {
                     if failure == .unauthorized {
                         return expire(state: &state)
                     }
-                    state.goalPhase = previous.map { .loaded($0) } ?? .failed(failure.message)
+                    state.goalPhase = previous.map { .loaded($0) } ?? .failed(failure.message, pose: .from(failure))
                     state.goalDayReview = .required(String(localized: "settings.goals.error.dayChanged"))
                     state.goalSave = .failed(String(localized: "settings.goals.error.dayChanged"))
                 case let .success(snapshot) where snapshot.requestedDate == state.today:
@@ -543,7 +543,7 @@ public struct GoalSettings {
                     context: context,
                     token: token,
                     date: date,
-                    result: .failure(DiarySettings.mapFailure(error)),
+                    result: .failure(DiarySettings.mapLoadFailure(error)),
                 ))
             }
         }
@@ -570,7 +570,7 @@ public struct GoalSettings {
                     context: context,
                     token: token,
                     preserveDraft: preserveDraft,
-                    result: .failure(DiarySettings.mapFailure(error)),
+                    result: .failure(DiarySettings.mapLoadFailure(error)),
                 ))
             }
         }
@@ -603,7 +603,7 @@ public struct GoalSettings {
         guard state.lifecycle == .active, !state.isAwaitingSavedDelivery else { return .none }
         state.lifecycle = .expired
         let message = String(localized: "diary.error.sessionExpired")
-        state.goalPhase = .failed(message)
+        state.goalPhase = .failed(message, pose: .signedOut)
         if state.goalSave.isSaving {
             state.goalSave = .failed(message)
         }
@@ -787,9 +787,10 @@ public extension GoalSettings {
                 switch store.goalPhase {
                 case .idle, .loading:
                     loadingRow(identifier: "settings.goals.loading")
-                case let .failed(message):
+                case let .failed(message, pose):
                     loadFailureRow(
                         message: message,
+                        pose: pose,
                         identifier: "settings.goals.error",
                         retryIdentifier: "settings.goals.retry",
                     ) {
@@ -921,18 +922,21 @@ public extension GoalSettings {
 
         private func loadFailureRow(
             message: String,
+            pose: RingoFailurePose?,
             identifier: String,
             retryIdentifier: String,
-            retry: @escaping () -> Void,
+            retry: @escaping @MainActor () -> Void,
         ) -> some View {
-            VStack(alignment: .leading, spacing: 8) {
-                Notice(message: message, tone: .error, font: .body, messageIdentifier: identifier)
-                Button(String(localized: "diary.common.retry")) {
-                    retry()
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier(retryIdentifier)
-            }
+            ContentState.loadFailure(
+                message: message,
+                pose: pose,
+                retry: UiAction(
+                    String(localized: "diary.common.retry"),
+                    identifier: retryIdentifier,
+                    perform: retry,
+                ),
+                messageIdentifier: identifier,
+            )
         }
 
         private func validationText(_ message: String, identifier: String) -> some View {

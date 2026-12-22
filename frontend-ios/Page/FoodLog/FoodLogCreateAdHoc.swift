@@ -329,7 +329,7 @@ public struct FoodLogCreateAdHoc {
                     if case .unauthorized = failure {
                         return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
                     }
-                    state.loadPhase = .failed(failure.message)
+                    state.loadPhase = .failed(failure.message, pose: .from(failure))
                 }
                 return .none
             case let .nameChanged(value):
@@ -1089,14 +1089,13 @@ public extension FoodLogCreateAdHoc {
                             kind: .loading(message: String(localized: "library.adHoc.loading")),
                             placement: .row,
                         )
-                    case let .failed(message):
-                        Notice(
+                    case let .failed(message, pose):
+                        ContentState.loadFailure(
                             message: message,
-                            tone: .error,
-                            font: .body,
+                            pose: pose,
+                            retry: UiAction(String(localized: "foodDetail.retry")) { store.send(.load) },
                             messageIdentifier: "library.adHoc.error",
                         )
-                        Button(String(localized: "foodDetail.retry")) { store.send(.load) }
                     case .loaded:
                         formContent
                     }

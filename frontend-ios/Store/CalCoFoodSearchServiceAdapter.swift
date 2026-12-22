@@ -50,14 +50,8 @@ struct CalCoFoodSearchServiceAdapter: FoodSearchServicing, FoodSearchHistoryServ
     }
 
     private func map(_ error: Error) -> Error {
-        if let apiError = error as? CalCoAPIError, case .cancelled = apiError {
+        if error is CancellationError {
             return error
-        }
-        if isUnauthorizedFoodSearchError(error) {
-            return FoodSearchServiceError.unauthorized
-        }
-        if let apiError = error as? CalCoAPIError {
-            return apiError
         }
         return CalCoStoreMapping.foodSearchError(from: error)
     }

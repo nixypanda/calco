@@ -450,7 +450,7 @@ final class FoodEditorTests: XCTestCase {
             result: .failure(.failed("offline")),
         )) {
             $0.loadRequestID = nil
-            $0.loadPhase = .failed("offline")
+            $0.loadPhase = .failed("offline", pose: .serverError)
         }
         XCTAssertFalse(failed.state.isFormEditable)
         let before = failed.state

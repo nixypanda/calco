@@ -111,7 +111,7 @@ final class AccountSettingsTests: XCTestCase {
             $0.isUncertainRefresh = true
         }
         await store.receive { action in
-            guard case let .loadFailed(context, message, unauthorized) = action else { return false }
+            guard case let .loadFailed(context, message, unauthorized, _) = action else { return false }
             return context == self.request(UUID(1))
                 && message == String(localized: "apiKeys.error.network")
                 && unauthorized == false

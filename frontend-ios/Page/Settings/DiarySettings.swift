@@ -13,7 +13,7 @@ public enum DiarySettings {
         case idle
         case loading
         case loaded(Value)
-        case failed(String)
+        case failed(String, pose: RingoFailurePose? = nil)
     }
 
     public enum Lifecycle: Equatable, Sendable {
@@ -23,6 +23,7 @@ public enum DiarySettings {
 
     public enum Failure: Error, Equatable, Sendable {
         case unauthorized
+        case unreachable
         case ambiguous(String)
         case rejected(String)
         case cancelled
@@ -31,6 +32,7 @@ public enum DiarySettings {
         public var message: String {
             switch self {
             case .unauthorized: String(localized: "diary.error.sessionExpired")
+            case .unreachable: String(localized: "diary.error.network")
             case let .ambiguous(message), let .rejected(message), let .message(message):
                 message
             case .cancelled: String(localized: "settings.error.cancelled")
@@ -76,6 +78,15 @@ public enum DiarySettings {
                     return try await service.updateDiaryPreferences(preferences)
                 },
             )
+        }
+    }
+
+    /// Reads have nothing to reconcile, so transport failures stay specific.
+    static func mapLoadFailure(_ error: Error) -> Failure {
+        switch error as? DiarySettingsServiceError {
+        case .networkUnavailable: .unreachable
+        case .cancelled: .cancelled
+        default: mapFailure(error)
         }
     }
 

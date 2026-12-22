@@ -208,9 +208,9 @@ final class DiaryCalendarTests: XCTestCase {
             $0.requestID = UUID(0)
         }
         await store.receive(.summariesLoaded(UUID(0), .failure(.server("offline")))) {
-            $0.phase = .failed("offline")
+            $0.phase = .failed("offline", pose: .serverError)
         }
-        XCTAssertEqual(store.state.phase, .failed("offline"))
+        XCTAssertEqual(store.state.phase, .failed("offline", pose: .serverError))
         XCTAssertTrue(store.state.summaries.isEmpty)
         XCTAssertEqual(calls.value.count, 1)
         XCTAssertEqual(calls.value.first, DiaryCalendarRequestCall(

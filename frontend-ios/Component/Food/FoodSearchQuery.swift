@@ -66,6 +66,7 @@ public struct FoodSearchQuery {
             query: String,
             scope: SearchScopeOption,
             message: String,
+            pose: RingoFailurePose? = nil,
             previousResults: [LogItemSearchResult],
         )
 
@@ -75,7 +76,7 @@ public struct FoodSearchQuery {
                  let .debouncing(_, query, _, _),
                  let .loading(_, query, _, _),
                  let .loaded(_, query, _, _),
-                 let .failed(_, query, _, _, _):
+                 let .failed(_, query, _, _, _, _):
                 query
             }
         }
@@ -86,7 +87,7 @@ public struct FoodSearchQuery {
                  let .debouncing(_, _, scope, _),
                  let .loading(_, _, scope, _),
                  let .loaded(_, _, scope, _),
-                 let .failed(_, _, scope, _, _):
+                 let .failed(_, _, scope, _, _, _):
                 scope
             }
         }
@@ -98,7 +99,7 @@ public struct FoodSearchQuery {
                 results
             case let .debouncing(_, _, _, previousResults),
                  let .loading(_, _, _, previousResults),
-                 let .failed(_, _, _, _, previousResults):
+                 let .failed(_, _, _, _, _, previousResults):
                 previousResults
             }
         }
@@ -471,6 +472,7 @@ public struct FoodSearchQuery {
                     query: query,
                     scope: scope,
                     message: message.isEmpty ? String(localized: "search.error.generic") : message,
+                    pose: .from(error),
                     previousResults: previousResults,
                 )
                 state.selectedResultID = nil

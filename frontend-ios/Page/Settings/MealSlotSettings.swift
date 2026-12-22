@@ -252,7 +252,7 @@ public struct MealSlotSettings {
                     if failure == .unauthorized {
                         return expire(state: &state)
                     }
-                    state.prefsPhase = .failed(failure.message)
+                    state.prefsPhase = .failed(failure.message, pose: .from(failure))
                     return .none
                 case let .success(preferences):
                     guard !preferences.enabledSlots.isEmpty else {
@@ -279,7 +279,7 @@ public struct MealSlotSettings {
                     case let .rejected(message), let .message(message):
                         state.prefsSave = .failed(message)
                         return .none
-                    case .ambiguous, .cancelled:
+                    case .ambiguous, .unreachable, .cancelled:
                         let message = failure.message
                         guard case let .loaded(previous) = state.prefsPhase else {
                             state.prefsSave = .failed(message)
@@ -352,7 +352,7 @@ public struct MealSlotSettings {
                 await send(.prefsReceived(
                     context: context,
                     token: token,
-                    result: .failure(DiarySettings.mapFailure(error)),
+                    result: .failure(DiarySettings.mapLoadFailure(error)),
                 ))
             }
         }
@@ -385,7 +385,7 @@ public struct MealSlotSettings {
         guard state.lifecycle == .active, !state.isAwaitingSavedDelivery else { return .none }
         state.lifecycle = .expired
         let message = String(localized: "diary.error.sessionExpired")
-        state.prefsPhase = .failed(message)
+        state.prefsPhase = .failed(message, pose: .signedOut)
         if state.prefsSave.isSaving {
             state.prefsSave = .failed(message)
         }
@@ -500,9 +500,10 @@ public extension MealSlotSettings {
                 switch store.prefsPhase {
                 case .idle, .loading:
                     loadingRow(identifier: "settings.slots.loading")
-                case let .failed(message):
+                case let .failed(message, pose):
                     loadFailureRow(
                         message: message,
+                        pose: pose,
                         identifier: "settings.slots.error",
                         retryIdentifier: "settings.slots.retry",
                     ) {
@@ -558,18 +559,21 @@ public extension MealSlotSettings {
 
         private func loadFailureRow(
             message: String,
+            pose: RingoFailurePose?,
             identifier: String,
             retryIdentifier: String,
-            retry: @escaping () -> Void,
+            retry: @escaping @MainActor () -> Void,
         ) -> some View {
-            VStack(alignment: .leading, spacing: 8) {
-                Notice(message: message, tone: .error, font: .body, messageIdentifier: identifier)
-                Button(String(localized: "diary.common.retry")) {
-                    retry()
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier(retryIdentifier)
-            }
+            ContentState.loadFailure(
+                message: message,
+                pose: pose,
+                retry: UiAction(
+                    String(localized: "diary.common.retry"),
+                    identifier: retryIdentifier,
+                    perform: retry,
+                ),
+                messageIdentifier: identifier,
+            )
         }
 
         private func validationText(_ message: String, identifier: String) -> some View {

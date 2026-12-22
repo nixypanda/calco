@@ -8,7 +8,7 @@ public struct CustomFoodShow {
         case loading
         case loaded(CustomFood)
         case removed
-        case failed(String)
+        case failed(String, pose: RingoFailurePose? = nil)
     }
 
     public enum DeletePhase: Equatable, Sendable {
@@ -94,7 +94,8 @@ public struct CustomFoodShow {
             generation: UInt64,
             result: Result<LibraryDeleteSucceeded, LibraryFailure>,
         )
-        case uncertainDeleteResolved(requestID: UUID, context: RequestContext, generation: UInt64, foods: [CustomFood])
+        /// `foods` is nil when the check itself failed: the delete stays unresolved.
+        case uncertainDeleteResolved(requestID: UUID, context: RequestContext, generation: UInt64, foods: [CustomFood]?)
         case clearDeleteError
         case delegate(Delegate)
     }
@@ -153,7 +154,7 @@ public struct CustomFoodShow {
                     if case .notFound = failure {
                         state.phase = .removed
                     } else {
-                        state.phase = .failed(failure.message)
+                        state.phase = .failed(failure.message, pose: .from(failure))
                     }
                 }
                 return .none
@@ -227,7 +228,7 @@ public struct CustomFoodShow {
                                 requestID: resolutionID,
                                 context: resolvedContext,
                                 generation: resolvedGeneration,
-                                foods: foods ?? [],
+                                foods: foods,
                             ))
                         }
                     case let .failed(message), let .conflict(message):
@@ -236,6 +237,8 @@ public struct CustomFoodShow {
                         state.deletePhase = .failed(
                             String(localized: "foodDetail.error.rateLimited"),
                         )
+                    case .unreachable:
+                        state.deletePhase = .failed(failure.message)
                     }
                 }
                 return .none
@@ -245,7 +248,7 @@ public struct CustomFoodShow {
                       context == state.requestContext,
                       generation == state.sessionGeneration else { return .none }
                 state.deleteRequestID = nil
-                if foods.contains(where: { $0.id == state.foodID }) {
+                if foods?.contains(where: { $0.id == state.foodID }) ?? true {
                     state.deletePhase = .failed(String(localized: "library.detail.deleteUncertain"))
                 } else {
                     return .send(.delegate(.deleted(
@@ -286,11 +289,13 @@ public extension CustomFoodShow {
                 case .removed:
                     Text(String(localized: "library.detail.removed"))
                         .listRowBackground(FamilyPalette.card)
-                case let .failed(message):
-                    Notice(message: message, tone: .error, font: .body)
-                        .listRowBackground(FamilyPalette.card)
-                    Button(String(localized: "foodDetail.retry")) { store.send(.load) }
-                        .listRowBackground(FamilyPalette.card)
+                case let .failed(message, pose):
+                    ContentState.loadFailure(
+                        message: message,
+                        pose: pose,
+                        retry: UiAction(String(localized: "foodDetail.retry")) { store.send(.load) },
+                    )
+                    .listRowBackground(FamilyPalette.card)
                 case let .loaded(food):
                     loadedContent(food)
                 }

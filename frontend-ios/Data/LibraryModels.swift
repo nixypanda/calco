@@ -115,6 +115,8 @@ enum CustomFoodServiceError: Error, Equatable, Sendable {
     case uncertain(String)
     case conflict(String)
     case rateLimited(retryAfterSeconds: Int?)
+    /// A read that never reached the server. Writes stay `uncertain`.
+    case unreachable
 
     var message: String {
         switch self {
@@ -125,6 +127,8 @@ enum CustomFoodServiceError: Error, Equatable, Sendable {
             message
         case .rateLimited:
             String(localized: "foodDetail.error.rateLimited")
+        case .unreachable:
+            String(localized: "diary.error.network")
         }
     }
 
@@ -160,7 +164,7 @@ public extension LibraryServicing {
 public enum LibraryLoadState: Equatable, Sendable {
     case loading
     case loaded
-    case failed(String)
+    case failed(String, pose: RingoFailurePose? = nil)
 }
 
 public enum LibrarySubmissionState: Equatable, Sendable {

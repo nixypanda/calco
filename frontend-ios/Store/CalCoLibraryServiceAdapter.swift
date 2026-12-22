@@ -7,7 +7,7 @@ struct CalCoLibraryServiceAdapter: LibraryServicing {
         do {
             return try await client.listCustomFoods().map(CustomFood.init(product:))
         } catch {
-            throw Self.map(error)
+            throw Self.mapRead(error)
         }
     }
 
@@ -15,7 +15,7 @@ struct CalCoLibraryServiceAdapter: LibraryServicing {
         do {
             return try await CustomFood(product: client.getFoodDetail(id: id))
         } catch {
-            throw Self.map(error)
+            throw Self.mapRead(error)
         }
     }
 
@@ -23,7 +23,7 @@ struct CalCoLibraryServiceAdapter: LibraryServicing {
         do {
             return try await client.listNutrientDefinitions()
         } catch {
-            throw Self.map(error)
+            throw Self.mapRead(error)
         }
     }
 
@@ -31,7 +31,7 @@ struct CalCoLibraryServiceAdapter: LibraryServicing {
         do {
             return try await client.listUnits()
         } catch {
-            throw Self.map(error)
+            throw Self.mapRead(error)
         }
     }
 
@@ -59,6 +59,23 @@ struct CalCoLibraryServiceAdapter: LibraryServicing {
             try await client.deleteCustomFood(id: id)
         } catch {
             throw Self.map(error)
+        }
+    }
+
+    /// Reads have no side effects, so a lost response is never "may have completed".
+    static func mapRead(_ error: Error) -> CustomFoodServiceError {
+        switch error as? CalCoAPIError {
+        case .network, .timeout:
+            return .unreachable
+        case .invalidResponse, .decoding:
+            return .failed(String(localized: "library.error.server"))
+        case .cancelled:
+            return .failed(String(localized: "library.error.request"))
+        default:
+            if case let .uncertain(message) = map(error) {
+                return .failed(message)
+            }
+            return map(error)
         }
     }
 

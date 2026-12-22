@@ -154,14 +154,26 @@ public protocol FoodSearchServicing: Sendable {
 
 public struct FoodSearchServiceError: Error, Equatable, Sendable {
     public let message: String
-    public let isUnauthorized: Bool
+    public let cause: Cause
 
-    public init(_ message: String, isUnauthorized: Bool = false) {
-        self.message = message
-        self.isUnauthorized = isUnauthorized
+    public enum Cause: Equatable, Sendable {
+        case unauthorized
+        case unreachable
+        case rateLimited
+        case cancelled
+        case other
     }
 
-    public static let unauthorized = FoodSearchServiceError("", isUnauthorized: true)
+    public var isUnauthorized: Bool {
+        cause == .unauthorized
+    }
+
+    public init(_ message: String, cause: Cause = .other) {
+        self.message = message
+        self.cause = cause
+    }
+
+    public static let unauthorized = FoodSearchServiceError("", cause: .unauthorized)
 }
 
 func isUnauthorizedFoodSearchError(_ error: Error) -> Bool {
@@ -176,6 +188,9 @@ func isUnauthorizedFoodSearchError(_ error: Error) -> Bool {
 
 func isCancelledFoodSearchError(_ error: Error) -> Bool {
     if error is CancellationError {
+        return true
+    }
+    if let serviceError = error as? FoodSearchServiceError, serviceError.cause == .cancelled {
         return true
     }
     if let apiError = error as? CalCoAPIError, case .cancelled = apiError {
@@ -193,7 +208,7 @@ func foodSearchErrorMessage(_ error: Error) -> String {
     {
         message
     } else {
-        (error as NSError).localizedDescription
+        String(localized: "search.error.generic")
     }
     return rawMessage.trimmingCharacters(in: .whitespacesAndNewlines)
 }

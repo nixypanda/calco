@@ -10,7 +10,7 @@ public struct DiaryCalendar {
         case loading
         case ready
         case loadingEarlier
-        case failed(String)
+        case failed(String, pose: RingoFailurePose? = nil)
     }
 
     @ObservableState
@@ -268,7 +268,7 @@ public struct DiaryCalendar {
                     state.requestID = nil
                 } else if state.phase == .loading {
                     state.requestID = nil
-                    state.phase = .failed(diaryErrorMessage(error))
+                    state.phase = .failed(diaryErrorMessage(error), pose: .from(error))
                 }
                 return .none
             }
@@ -280,7 +280,7 @@ public struct DiaryCalendar {
                 state.earlierError = message
                 state.pendingOldestMonth = nil
             } else {
-                state.phase = .failed(message)
+                state.phase = .failed(message, pose: .from(error))
             }
             return .none
         }
@@ -481,8 +481,8 @@ extension DiaryCalendar {
                         if case .loading = store.phase {
                             loadingRow
                         }
-                        if case let .failed(message) = store.phase {
-                            failedNotice(message)
+                        if case let .failed(message, pose) = store.phase {
+                            loadFailure(message, pose: pose)
                         }
                         ForEach(months, id: \.id) { month in
                             monthSection(month)
@@ -545,11 +545,11 @@ extension DiaryCalendar {
             .padding(.horizontal, 4)
         }
 
-        private func failedNotice(_ message: String) -> some View {
-            Notice(
+        private func loadFailure(_ message: String, pose: RingoFailurePose?) -> some View {
+            ContentState.loadFailure(
                 message: message,
-                tone: .error,
-                action: UiAction(
+                pose: pose,
+                retry: UiAction(
                     String(localized: "diary.common.retry"),
                     identifier: "diary.calendar.retry",
                 ) {

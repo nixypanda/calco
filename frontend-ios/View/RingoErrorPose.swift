@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 // Ringo's face for a failed page: the pose and headline for the error types the
 // iOS hosts surface. The mapping follows docs/plans/co-family-design/plan.md:
@@ -7,8 +8,8 @@ import Foundation
 // and everything else is `serverError`. A cancelled or stale request has no
 // presentation (`nil`) and must render no state.
 //
-// Message text is never inspected: a domain adapter that folded a status into a
-// message maps to `serverError`, and the adapters stay unchanged.
+// Message text is never inspected, so a domain error must keep a transport
+// failure as its own case; a status folded into a message maps to `serverError`.
 
 extension Error {
     /// Ringo's pose for this error, or `nil` when the work was cancelled or
@@ -29,6 +30,8 @@ extension Error {
         case let error as DiarySettings.Failure: error.ringoPose
         case let error as FoodDetailLoadFailure: error.ringoPose
         case let error as FoodSearchServiceError: error.ringoPose
+        case let error as BarcodeServiceError: error.ringoPose
+        case let error as AssistantServiceError: error.ringoPose
         case let error as URLError: error.ringoPose
         default: nil
         }
@@ -93,6 +96,23 @@ extension RingoPose {
     }
 }
 
+extension ContentState {
+    /// A failed load: Ringo's face and headline over the message and retry.
+    static func loadFailure(
+        message: String,
+        pose: RingoFailurePose?,
+        retry: UiAction?,
+        messageIdentifier: String? = nil,
+    ) -> some View {
+        let mascot = pose?.resolvedPose ?? .serverError
+        return ContentState(
+            kind: .failed(message: message, retry: retry, mascot: mascot, title: mascot.ringoErrorTitle),
+            messageIdentifier: messageIdentifier,
+        )
+        .padding(.vertical, 8)
+    }
+}
+
 // MARK: - API
 
 extension CalCoAPIError {
@@ -133,6 +153,7 @@ extension DiarySettings.Failure {
     var ringoPose: RingoPose? {
         switch self {
         case .unauthorized: .signedOut
+        case .unreachable: .unreachable
         case .ambiguous, .rejected, .message: .serverError
         case .cancelled: nil
         }
@@ -190,6 +211,7 @@ extension FoodDetailServiceError {
         switch self {
         case .unauthorized: .signedOut
         case .rateLimited: .rateLimited
+        case .unreachable: .unreachable
         case .failed, .uncertain, .conflict: .serverError
         }
     }
@@ -201,6 +223,7 @@ extension CustomFoodServiceError {
         case .unauthorized: .signedOut
         case .notFound: .notFound
         case .rateLimited: .rateLimited
+        case .unreachable: .unreachable
         case .failed, .uncertain, .conflict: .serverError
         }
     }
@@ -212,6 +235,7 @@ extension LibraryFailure {
         case .unauthorized: .signedOut
         case .notFound: .notFound
         case .rateLimited: .rateLimited
+        case .unreachable: .unreachable
         case .failed, .uncertain, .conflict: .serverError
         }
     }
@@ -221,7 +245,7 @@ extension FoodDetailLoadFailure {
     var ringoPose: RingoPose? {
         switch self {
         case .unauthorized: .signedOut
-        case .message: .serverError
+        case let .message(_, pose): pose?.resolvedPose ?? .serverError
         case .stale: nil
         }
     }
@@ -229,8 +253,40 @@ extension FoodDetailLoadFailure {
 
 extension FoodSearchServiceError {
     var ringoPose: RingoPose? {
-        // Search only classifies unauthorized; the message text is opaque.
-        isUnauthorized ? .signedOut : .serverError
+        switch cause {
+        case .unauthorized: .signedOut
+        case .unreachable: .unreachable
+        case .rateLimited: .rateLimited
+        case .other: .serverError
+        case .cancelled: nil
+        }
+    }
+}
+
+extension BarcodeServiceError {
+    var ringoPose: RingoPose? {
+        switch self {
+        case .networkUnavailable, .timedOut: .unreachable
+        case .unauthorized: .signedOut
+        case .notFound: .notFound
+        case .rateLimited: .rateLimited
+        case .invalidBarcode, .upstreamUnavailable, .upstreamInvalidResponse, .server, .invalidResponse:
+            .serverError
+        case .cancelled: nil
+        }
+    }
+}
+
+extension AssistantServiceError {
+    var ringoPose: RingoPose? {
+        switch self {
+        case .networkUnavailable, .timedOut: .unreachable
+        case .sessionExpired: .signedOut
+        case .rateLimited: .rateLimited
+        case .disabled, .invalidInput, .photosRejected, .providerUnavailable, .server, .invalidResponse:
+            .serverError
+        case .cancelled: nil
+        }
     }
 }
 

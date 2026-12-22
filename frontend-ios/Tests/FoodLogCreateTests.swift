@@ -628,7 +628,7 @@ final class FoodLogCreateTests: XCTestCase {
         await sendLoad(messageStore)
         await messageStore.receive(.loadCompleted(
             requestID: loadRequestID, context: expectedContext,
-            result: .failure(.message("boom")),
+            result: .failure(.message("boom", pose: .serverError)),
         )) {
             $0.load = .failed("boom")
             $0.loadFailureMascot = .serverError

@@ -905,14 +905,15 @@ public extension FoodAssistant {
         }
 
         private func statusFailed(_ error: AssistantServiceError) -> some View {
-            ContentState(kind: .failed(
+            ContentState.loadFailure(
                 message: String(localized: "assistant.status.failed") + "\n" + error.message,
+                pose: .from(error),
                 retry: UiAction(
                     String(localized: "assistant.status.retry"), identifier: "assistant.status.retry",
                 ) {
                     store.send(.retryStatus)
                 },
-            ))
+            )
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             .padding()

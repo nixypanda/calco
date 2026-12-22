@@ -5,7 +5,7 @@ import SwiftUI
 public enum FoodDetailLoadFailure: Error, Equatable, Sendable {
     case unauthorized
     case stale
-    case message(String)
+    case message(String, pose: RingoFailurePose? = nil)
 }
 
 public struct FoodDetailSettlement: Equatable, Sendable {
@@ -359,7 +359,7 @@ public struct FoodLogCreate {
                         return .send(.delegate(.sessionExpired(generation: state.sessionGeneration)))
                     case .stale:
                         break
-                    case let .message(message):
+                    case let .message(message, _):
                         state.load = .failed(message)
                     }
                 }
@@ -576,7 +576,7 @@ public struct FoodLogCreate {
         if isUnauthorizedFoodDetailError(error) {
             return .unauthorized
         }
-        return .message(foodDetailErrorMessage(error))
+        return .message(foodDetailErrorMessage(error), pose: .from(error))
     }
 
     private static func mapSubmitError(_ error: Error) -> FoodDetailSubmitFailure {
@@ -601,6 +601,8 @@ public struct FoodLogCreate {
         case let .rateLimited(retryAfter):
             _ = retryAfter
             return .failed(String(localized: "foodDetail.error.rateLimited"))
+        case .unreachable:
+            return .failed(foodDetailErrorMessage(serviceError))
         }
     }
 

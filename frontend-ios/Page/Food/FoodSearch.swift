@@ -947,8 +947,8 @@ public extension FoodSearch {
                 } else {
                     resultsView(catalog.results)
                 }
-            case let .failed(_, _, _, message, _):
-                errorView(message: message)
+            case let .failed(_, _, _, message, pose, _):
+                errorView(message: message, pose: pose)
             }
         }
 
@@ -1098,15 +1098,16 @@ public extension FoodSearch {
                 } else {
                     recentsList(items)
                 }
-            case let .failed(_, _, _, message):
-                ContentState(kind: .failed(
+            case let .failed(_, _, _, message, pose):
+                ContentState.loadFailure(
                     message: message,
+                    pose: pose,
                     retry: UiAction(
                         String(localized: "search.retry"),
                         identifier: "search.recents.retry",
                         prominence: .bordered,
                     ) { store.send(.history(.refreshRecents)) },
-                ))
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding()
             }
@@ -1367,7 +1368,9 @@ public extension FoodSearch {
                     .buttonStyle(.bordered)
                 }
             case let .failed(_, error):
-                barcodeErrorView(message: error.message)
+                ContentState.loadFailure(message: error.message, pose: .from(error), retry: nil)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .accessibilityIdentifier("search.error")
             }
         }
 
@@ -1424,23 +1427,16 @@ public extension FoodSearch {
             }
         }
 
-        /// Only a non-unauthorized search failure reaches this view: an
-        /// unauthorized search delegates to session expiry first. The
-        /// `FoodSearchServiceError` that survives keeps no status code (the
-        /// adapter folds it into the message), so `serverError` is the honest
-        /// pose; message text is never inspected.
-        private func errorView(message: String) -> some View {
-            let mascot = RingoPose.serverError
-            return ContentState(kind: .failed(
+        private func errorView(message: String, pose: RingoFailurePose?) -> some View {
+            ContentState.loadFailure(
                 message: message,
+                pose: pose,
                 retry: UiAction(
                     String(localized: "search.retry"),
                     identifier: "search.retry",
                     prominence: .prominent,
                 ) { store.send(.searchSubmitted) },
-                mascot: mascot,
-                title: mascot.ringoErrorTitle,
-            ))
+            )
             .frame(maxWidth: .infinity, alignment: .center)
             .padding()
             .accessibilityIdentifier("search.error")

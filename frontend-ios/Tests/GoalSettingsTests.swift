@@ -473,7 +473,7 @@ final class GoalSettingsTests: XCTestCase {
         }
         await store.receive(.goalSaveReceived(context: context, token: 1, result: .failure(.unauthorized))) {
             $0.goalSave = .failed(message)
-            $0.goalPhase = .failed(message)
+            $0.goalPhase = .failed(message, pose: .signedOut)
             $0.lifecycle = .expired
         }
         await store.receive(.delegate(.sessionExpired(settingsID: settingsID, generation: generation)))

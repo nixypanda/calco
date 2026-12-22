@@ -10,7 +10,7 @@ public enum APIKeyListPhase: Equatable, Sendable {
     case loading
     case loaded([APIKey])
     case refreshing(previous: [APIKey])
-    case failed(String)
+    case failed(String, pose: RingoFailurePose? = nil)
 
     public var keys: [APIKey] {
         switch self {
@@ -192,7 +192,12 @@ public struct SettingsApiKeys {
         case refresh
         case nowUpdated(Date)
         case keysReceived(context: APIKeyRequestContext, keys: [APIKey])
-        case loadFailed(context: APIKeyRequestContext, message: String, unauthorized: Bool)
+        case loadFailed(
+            context: APIKeyRequestContext,
+            message: String,
+            unauthorized: Bool,
+            pose: RingoFailurePose? = nil,
+        )
         case presentCreateForm
         case cancelCreateForm
         case createSheetDidDisappear
@@ -259,7 +264,7 @@ public struct SettingsApiKeys {
                 }
                 return .none
 
-            case let .loadFailed(request, message, unauthorized):
+            case let .loadFailed(request, message, unauthorized, pose):
                 guard Self.isAuthorized(state, request: request),
                       state.activeListRequestID == request.requestID else { return .none }
                 state.activeListRequestID = nil
@@ -271,7 +276,7 @@ public struct SettingsApiKeys {
                     state.listPhase = .loaded(state.keys)
                     state.listNotice = message
                 } else {
-                    state.listPhase = .failed(message)
+                    state.listPhase = .failed(message, pose: pose)
                 }
                 if state.isUncertainRefresh {
                     state.uncertainMetadataRefreshFailed = true
@@ -567,6 +572,7 @@ public struct SettingsApiKeys {
             context: request,
             message: message(for: serviceError),
             unauthorized: serviceError.isUnauthorized,
+            pose: .from(serviceError),
         ))
     }
 
@@ -600,7 +606,7 @@ public struct SettingsApiKeys {
         state.activeRevokeRequestID = nil
         let message = String(localized: "diary.error.sessionExpired")
         clearOwnedClipboardSecret(&state, client: client)
-        state.listPhase = .failed(message)
+        state.listPhase = .failed(message, pose: .signedOut)
         state.listNotice = nil
         state.isCreatePresented = false
         resetCreateDraftFields(&state)
@@ -812,20 +818,16 @@ public extension SettingsApiKeys {
                     )
                     .accessibilityIdentifier("settings.apiKeys.loading")
 
-                case let .failed(message):
-                    VStack(alignment: .leading, spacing: 10) {
-                        Notice(
-                            message: message,
-                            tone: .error,
-                            font: .body,
-                            messageIdentifier: "settings.apiKeys.error",
-                        )
-                        Button(String(localized: "diary.common.retry")) {
-                            store.send(.refresh)
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("settings.apiKeys.retry")
-                    }
+                case let .failed(message, pose):
+                    ContentState.loadFailure(
+                        message: message,
+                        pose: pose,
+                        retry: UiAction(
+                            String(localized: "diary.common.retry"),
+                            identifier: "settings.apiKeys.retry",
+                        ) { store.send(.refresh) },
+                        messageIdentifier: "settings.apiKeys.error",
+                    )
 
                 case let .loaded(keys), let .refreshing(previous: keys):
                     if keys.isEmpty {
