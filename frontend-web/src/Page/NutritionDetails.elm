@@ -36,12 +36,13 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 
 
 type Model
     = Loading DateCtx
     | Loaded DateCtx NutritionDetails (Set String)
-    | Failed DateCtx String
+    | Failed DateCtx Client.ApiError
 
 
 type alias DateCtx =
@@ -79,6 +80,7 @@ type Msg
     | TodayChanged LocalDate
     | NutrientAdviceToggled String
     | BackClicked
+    | RetryClicked
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -86,6 +88,9 @@ update msg model =
     case msg of
         BackClicked ->
             ( model, Cmd.none, Navigate (Route.DiaryDay Nothing Nothing) )
+
+        RetryClicked ->
+            ( Loading (dateCtx model), Cmd.none, RequestNutritionDetails (currentDate model) )
 
         NutritionDetailsLoaded requestDate result ->
             if not (LocalDate.equals requestDate (currentDate model)) then
@@ -100,7 +105,7 @@ update msg model =
                         Client.failure
                             { noOp = NoOp
                             , sessionExpired = SessionExpired
-                            , applyError = \message _ -> Failed (dateCtx model) message
+                            , applyError = \_ _ -> Failed (dateCtx model) error
                             }
                             error
                             model
@@ -151,8 +156,8 @@ withToday changed model =
         Loaded _ report expandedAdvice ->
             Loaded context report expandedAdvice
 
-        Failed _ message ->
-            Failed context message
+        Failed _ error ->
+            Failed context error
 
 
 navigateTo : LocalDate -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -213,8 +218,15 @@ view env model =
             Loaded _ report expandedAdvice ->
                 reportView env report expandedAdvice
 
-            Failed _ message ->
-                Feedback.errorBanner env.theme message
+            Failed _ error ->
+                Feedback.errorRetry env.theme
+                    env.language
+                    env.device
+                    { message = Client.displayError error
+                    , pose = ApiProblem.pose error
+                    , title = ApiProblem.title env.language error
+                    , onRetry = RetryClicked
+                    }
         ]
 
 

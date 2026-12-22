@@ -254,9 +254,50 @@ tests =
                             Expect.all
                                 [ \_ -> page |> Query.has [ Selector.exactText "Today" ]
                                 , \_ -> page |> Query.hasNot [ byTestId "diary-summary" ]
-                                , \_ -> page |> Query.hasNot [ byTestId "ringo" ]
+                                , \_ -> page |> Query.has [ byTestId "ringo" ]
                                 , \_ -> page |> Query.has [ byTestId "error-banner" ]
                                 , \_ -> page |> Query.has [ byTestId "manage-meal-slots" ]
+                                ]
+                                ()
+                    , test "retrying a failed diary loads the day again" <|
+                        \_ ->
+                            let
+                                failed : Day.Model
+                                failed =
+                                    Day.init
+                                        { date = today
+                                        , calendarMonth = Nothing
+                                        , today = today
+                                        }
+                                        |> Tuple.first
+                                        |> apply (Day.LogsLoaded today (Err Client.NetworkError))
+
+                                retried : Day.Model
+                                retried =
+                                    apply Day.RetryClicked failed
+                            in
+                            Expect.all
+                                [ \_ ->
+                                    outOf failed Day.RetryClicked
+                                        |> Expect.equal Day.RequestDiaryData
+                                , \_ -> Day.isBusy retried |> Expect.equal True
+                                , \_ ->
+                                    retried
+                                        |> apply (Day.LogsLoaded today (Ok []))
+                                        |> apply
+                                            (Day.GoalLoaded today
+                                                (Ok
+                                                    { requestedDate = today
+                                                    , effectiveFrom = Nothing
+                                                    , source = Default
+                                                    , targets = targets
+                                                    }
+                                                )
+                                            )
+                                        |> apply
+                                            (Day.PrefsReceived (Ok { enabledMealSlots = [] }))
+                                        |> html env
+                                        |> Query.hasNot [ byTestId "error-banner" ]
                                 ]
                                 ()
                     , test "a zero calorie target shows no status text" <|

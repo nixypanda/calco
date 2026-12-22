@@ -1,5 +1,6 @@
 module Page.Food.Show exposing
-    ( LoadedModel
+    ( LoadFailedModel
+    , LoadedModel
     , LoadingModel
     , Model(..)
     , Msg(..)
@@ -36,6 +37,7 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 import View.Nutrients
 import View.Product
 
@@ -47,7 +49,16 @@ import View.Product
 type Model
     = Loading LoadingModel
     | Loaded LoadedModel
-    | LoadFailed { productId : String, message : String }
+    | LoadFailed LoadFailedModel
+
+
+type alias LoadFailedModel =
+    { productId : String
+    , logDate : Maybe LocalDate
+    , mealSlot : Maybe MealSlot
+    , lookupNote : Maybe String
+    , error : Client.ApiError
+    }
 
 
 type alias LoadingModel =
@@ -126,6 +137,7 @@ type Msg
     | SubmitClicked
     | LocalCtxReceived LocalCtx
     | LogCompleted (Result Client.ApiError FoodLog)
+    | RetryClicked
 
 
 modelId : Model -> String
@@ -285,6 +297,18 @@ update msg model =
                 _ ->
                     ( model, Cmd.none, NoOp )
 
+        RetryClicked ->
+            case model of
+                LoadFailed failed ->
+                    let
+                        ( loading, outMsg ) =
+                            init failed.productId failed.logDate failed.mealSlot failed.lookupNote
+                    in
+                    ( loading, Cmd.none, outMsg )
+
+                _ ->
+                    ( model, Cmd.none, NoOp )
+
 
 createLogFromLocalCtx : LocalCtx -> LoadedModel -> ( Model, Cmd Msg, OutMsg )
 createLogFromLocalCtx context loaded =
@@ -403,14 +427,38 @@ formWithLastUsedDefault maybeQuantity form =
 
 
 failure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-failure =
+failure error =
     Client.failure
         { noOp = NoOp
         , sessionExpired = SessionExpired
-        , applyError =
-            \message current ->
-                LoadFailed { productId = modelId current, message = message }
+        , applyError = \_ current -> loadFailed error current
         }
+        error
+
+
+loadFailed : Client.ApiError -> Model -> Model
+loadFailed error model =
+    case model of
+        Loading loading ->
+            LoadFailed
+                { productId = loading.productId
+                , logDate = loading.logDate
+                , mealSlot = loading.mealSlot
+                , lookupNote = loading.lookupNote
+                , error = error
+                }
+
+        Loaded loaded ->
+            LoadFailed
+                { productId = loaded.productId
+                , logDate = loaded.logDate
+                , mealSlot = loaded.mealSlot
+                , lookupNote = loaded.lookupNote
+                , error = error
+                }
+
+        LoadFailed failed ->
+            LoadFailed { failed | error = error }
 
 
 applyLoadedError : String -> Model -> Model
@@ -444,7 +492,14 @@ contentView env model =
             }
         , case model of
             LoadFailed failed ->
-                Feedback.errorBanner env.theme failed.message
+                Feedback.errorRetry env.theme
+                    env.language
+                    env.device
+                    { message = Client.displayError failed.error
+                    , pose = ApiProblem.pose failed.error
+                    , title = ApiProblem.title env.language failed.error
+                    , onRetry = RetryClicked
+                    }
 
             Loaded _ ->
                 Element.none

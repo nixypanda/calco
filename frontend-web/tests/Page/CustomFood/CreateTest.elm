@@ -91,7 +91,7 @@ toScreen model =
     { name = model.form.name
     , categories = model.form.categoryInput.selected
     , nutrients = List.filterMap nutrientRow model.form.nutrients
-    , error = firstError model.error model.form.submit
+    , error = firstError (Maybe.map Client.displayError model.catalogError) model.form.submit
     }
 
 

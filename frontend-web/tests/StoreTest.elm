@@ -32,6 +32,7 @@ tests =
         , tokenGuardsSettlement
         , settleRejectsSupersededRequests
         , failedSettlementIsCached
+        , clearFailedForgetsOnlyFailures
         , resetInvalidatesEverything
         , clearDateKeyedFamilies
         , resourceKeysAreIndependent
@@ -172,6 +173,56 @@ failedSettlementIsCached =
                                         |> Expect.equal (Just True)
                                 ]
                                 ()
+        )
+
+
+{-| What a user's Retry relies on: every cached failure can be asked for again,
+while successful values stay cached.
+-}
+clearFailedForgetsOnlyFailures : Test
+clearFailedForgetsOnlyFailures =
+    fuzz2 FuzzSupport.localDate
+        FuzzSupport.foodLogList
+        "clearFailed makes failed resources requestable and keeps successful ones"
+        (\date logs ->
+            let
+                access : Access (List FoodLog)
+                access =
+                    Store.diaryLogsAt date
+
+                settleFailure : Access a -> Store -> Maybe Store
+                settleFailure resource store =
+                    Store.request resource store
+                        |> Maybe.andThen
+                            (\( inFlight, token ) ->
+                                Store.settle resource token (Err Client.NetworkError) inFlight
+                            )
+            in
+            case
+                Store.empty
+                    |> Store.seed Store.nutrients nutrientsValue
+                    |> settleFailure access
+                    |> Maybe.andThen (settleFailure Store.units)
+            of
+                Nothing ->
+                    Expect.fail "both requests should have failed"
+
+                Just failed ->
+                    let
+                        cleared : Store
+                        cleared =
+                            Store.clearFailed failed
+                    in
+                    Expect.all
+                        [ \_ -> isRequestable access cleared
+                        , \_ -> isRequestable Store.units cleared
+                        , \_ -> expectCached Store.nutrients nutrientsValue cleared
+                        , \_ ->
+                            Store.seed access logs failed
+                                |> Store.clearFailed
+                                |> expectCached access logs
+                        ]
+                        ()
         )
 
 

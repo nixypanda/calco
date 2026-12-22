@@ -1898,8 +1898,16 @@ update context msg model =
                 |> Maybe.map
                     (\result ->
                         let
+                            mutation : Mutation
+                            mutation =
+                                if isRetry msg then
+                                    RetryLoad
+
+                                else
+                                    result.mutation
+
                             ( refreshedPanes, nextStore, refreshCmd ) =
-                                applyMutation result.mutation result.pane activeModel.store
+                                applyMutation mutation result.pane activeModel.store
                         in
                         ( { activeModel | panes = refreshedPanes, store = nextStore }
                         , Cmd.batch [ result.cmd, refreshCmd ]
@@ -1951,6 +1959,9 @@ isDiaryOperation msg =
                     False
 
                 DiaryDay.TodayChanged _ ->
+                    False
+
+                DiaryDay.RetryClicked ->
                     False
 
                 _ ->
@@ -2113,6 +2124,7 @@ type Mutation
     | RefreshDiaryAndCalendar LocalDate
     | RefreshCalendar LocalDate
     | RefreshGoals
+    | RetryLoad
     | PrefsSaved Data.DiaryPrefs.DiaryPrefs
 
 
@@ -2582,12 +2594,96 @@ applyMutation mutation panes store =
         PrefsSaved prefs ->
             ( panes, Store.seed Store.prefs prefs store, Cmd.none )
 
+        RetryLoad ->
+            retryLoads panes store
+
         RefreshGoals ->
             let
                 ( nextStore, cmd ) =
                     ensureDateData panes (Store.clearGoals store)
             in
             ( panes, nextStore, cmd )
+
+
+isRetry : Msg -> Bool
+isRetry msg =
+    case msg of
+        GotDiaryMsg DiaryDay.RetryClicked ->
+            True
+
+        GotGoalsSettingsMsg GoalsSettings.RetryClicked ->
+            True
+
+        GotDiarySettingsMsg DiarySettings.RetryClicked ->
+            True
+
+        GotFoodDetailMsg FoodShow.RetryClicked ->
+            True
+
+        GotFoodLogDetailMsg FoodLogEntry.RetryClicked ->
+            True
+
+        GotCustomFoodShowMsg CustomFoodShow.RetryClicked ->
+            True
+
+        GotCustomFoodEditMsg CustomFoodEdit.RetryClicked ->
+            True
+
+        GotCustomFoodCreateMsg CustomFoodCreate.RetryCatalogClicked ->
+            True
+
+        GotCustomFoodCreateMsg (CustomFoodCreate.AssistantMsg FoodAssistantUi.RetryStatusClicked) ->
+            True
+
+        GotCreateAdHocLogMsg CreateAdHocLog.RetryCatalogClicked ->
+            True
+
+        GotCreateWithAiLogMsg CreateWithAiLog.RetryCatalogClicked ->
+            True
+
+        GotCreateWithAiLogMsg (CreateWithAiLog.AssistantMsg FoodAssistantUi.RetryStatusClicked) ->
+            True
+
+        GotMealDetailMsg MealShow.RetryClicked ->
+            True
+
+        GotMealEditMsg MealEdit.RetryClicked ->
+            True
+
+        _ ->
+            False
+
+
+{-| A retried pane restarts its own request, but the data it shares through the
+`Store` is only fetched again once the cached failure is gone, and a pane that
+went back to loading needs the successful entries poured in again.
+-}
+retryLoads : List Pane -> Store -> ( List Pane, Store, Cmd Msg )
+retryLoads panes store =
+    let
+        cleared : Store
+        cleared =
+            Store.clearFailed store
+
+        hydrated : List Pane
+        hydrated =
+            List.map
+                (\pane ->
+                    if paneIsBusy pane then
+                        pane |> hydrateShared cleared |> hydrateDated cleared
+
+                    else
+                        pane
+                )
+                panes
+
+        ( sharedStore, sharedCmd ) =
+            ensureSharedData hydrated cleared
+
+        ( datedStore, dateCmd ) =
+            ensureDateData hydrated sharedStore
+    in
+    ( hydrated, datedStore, Cmd.batch [ sharedCmd, dateCmd ] )
 
 
 {-| Suggestions for every date are dropped, not just this one: the lookback

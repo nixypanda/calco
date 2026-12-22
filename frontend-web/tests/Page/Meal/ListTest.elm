@@ -68,8 +68,8 @@ toScreen model =
         MealList.Loaded meals ->
             { names = List.map .name meals, error = Nothing }
 
-        MealList.LoadFailed message ->
-            { names = [], error = Just message }
+        MealList.LoadFailed error ->
+            { names = [], error = Just (Client.displayError error) }
 
         MealList.Loading ->
             { names = [], error = Nothing }

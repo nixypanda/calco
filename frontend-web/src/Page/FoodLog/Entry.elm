@@ -40,6 +40,7 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 import View.DeleteModal exposing (DeleteState(..))
 import View.Nutrients
 import View.Product
@@ -91,7 +92,7 @@ isSubmitting form =
 
 
 type alias LoadFailedModel =
-    { logId : String, error : String }
+    { logId : String, error : Client.ApiError }
 
 
 init : String -> ( Model, OutMsg )
@@ -126,6 +127,7 @@ type Msg
     | CancelDeleteClicked
     | ConfirmDeleteClicked
     | DeleteCompleted (Result Client.ApiError ())
+    | RetryClicked
 
 
 modelId : Model -> String
@@ -295,6 +297,18 @@ update msg model =
 
                     else
                         ( model, Cmd.none, NoOp )
+
+                _ ->
+                    ( model, Cmd.none, NoOp )
+
+        RetryClicked ->
+            case model of
+                LoadFailed failed ->
+                    let
+                        ( loading, outMsg ) =
+                            init failed.logId
+                    in
+                    ( loading, Cmd.none, outMsg )
 
                 _ ->
                     ( model, Cmd.none, NoOp )
@@ -508,26 +522,14 @@ itemResolutionOutMsg log =
 
 
 loadFailure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-loadFailure =
+loadFailure error =
     Client.failure
         { noOp = NoOp
         , sessionExpired = SessionExpired
         , applyError =
-            \message current -> LoadFailed { logId = modelLogId current, error = message }
+            \_ current -> LoadFailed { logId = modelId current, error = error }
         }
-
-
-modelLogId : Model -> String
-modelLogId model =
-    case model of
-        Loading loading ->
-            loading.logId
-
-        Loaded loaded ->
-            loaded.logId
-
-        LoadFailed failed ->
-            failed.logId
+        error
 
 
 
@@ -545,7 +547,14 @@ contentView env model =
             }
         , case model of
             LoadFailed failed ->
-                Feedback.errorBanner env.theme failed.error
+                Feedback.errorRetry env.theme
+                    env.language
+                    env.device
+                    { message = Client.displayError failed.error
+                    , pose = ApiProblem.pose failed.error
+                    , title = ApiProblem.title env.language failed.error
+                    , onRetry = RetryClicked
+                    }
 
             Loading _ ->
                 Element.none

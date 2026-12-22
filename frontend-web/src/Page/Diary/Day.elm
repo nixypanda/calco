@@ -64,6 +64,7 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 import View.Nutrients
 
 
@@ -95,7 +96,7 @@ type alias ProteinProgress =
 type DiaryState
     = Loading LoadingState
     | Loaded LoadedState
-    | Failed LocalDate String
+    | Failed LocalDate Client.ApiError
 
 
 type alias LoadingState =
@@ -256,6 +257,7 @@ type Msg
     | MealSlotsClicked
     | TodayChanged LocalDate
     | CelebrationEnded
+    | RetryClicked
 
 
 type OutMsg
@@ -473,6 +475,30 @@ update msg model =
             else
                 ( model, Cmd.none, NoOp )
 
+        RetryClicked ->
+            ( { model
+                | diary = loadingState model.currentDate
+                , latestSlots = LatestSlotsLoading
+                , copyState = CopyIdle
+                , prefs = prefsForRetry model.prefs
+              }
+            , Cmd.none
+            , RequestDiaryData
+            )
+
+
+prefsForRetry : PrefsState -> PrefsState
+prefsForRetry prefs =
+    case prefs of
+        PrefsFailed _ ->
+            PrefsLoading
+
+        PrefsLoading ->
+            prefs
+
+        PrefsLoaded _ ->
+            prefs
+
 
 {-| After a user action updates a day that was already loaded, celebrate the
 first protein goal crossing of the session. Initial loads, reloads, past days,
@@ -547,12 +573,13 @@ isFiniteProgress progress =
 
 
 failure : LocalDate -> Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-failure requestDate =
+failure requestDate error =
     Client.failure
         { noOp = NoOp
         , sessionExpired = SessionExpired
-        , applyError = \message model -> { model | diary = Failed requestDate message }
+        , applyError = \_ model -> { model | diary = Failed requestDate error }
         }
+        error
 
 
 loadingState : LocalDate -> DiaryState
@@ -741,11 +768,18 @@ contentView env model =
                     []
     in
     case model.diary of
-        Failed date message ->
+        Failed date error ->
             if LocalDate.equals date model.currentDate then
                 Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
                     [ failedDateHeader env model
-                    , Feedback.errorBanner env.theme message
+                    , Feedback.errorRetry env.theme
+                        env.language
+                        env.device
+                        { message = Client.displayError error
+                        , pose = ApiProblem.pose error
+                        , title = ApiProblem.title env.language error
+                        , onRetry = RetryClicked
+                        }
                     , manageMealSlotsButton env
                     ]
 

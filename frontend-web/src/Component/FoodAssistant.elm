@@ -55,13 +55,14 @@ import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Theme exposing (Theme)
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 import View.Nutrients as Nutrients
 
 
 type Model
     = LoadingStatus
     | Disabled
-    | StatusFailed
+    | StatusFailed Client.ApiError
     | Enabled ChatModel
 
 
@@ -190,7 +191,7 @@ updateFor purpose msg model =
                         ( Disabled, Cmd.none, NoOutMsg )
 
                 Err error ->
-                    ( StatusFailed, Cmd.none, sessionOutMsg error )
+                    ( StatusFailed error, Cmd.none, sessionOutMsg error )
 
         RetryStatusClicked ->
             ( LoadingStatus, Cmd.none, RequestStatus )
@@ -670,30 +671,14 @@ viewFor env purpose formHasManualInput model =
                 , footer = Nothing
                 }
 
-        StatusFailed ->
-            Surface.section env.theme
-                { header =
-                    Just
-                        (Typography.subsectionTitle env.theme
-                            (I18n.t env.language TidTitleCreateWithAi)
-                        )
-                , body =
-                    [ Feedback.errorBanner env.theme
-                        (I18n.t env.language TidAssistantStatusCheckFailed)
-                    ]
-                , footer =
-                    Just
-                        (Button.textButton env.device
-                            env.theme
-                            { tone = Button.Ghost
-                            , width = Button.FullWidth
-                            , label = I18n.t env.language TidAssistantRetryStatusCheck
-                            , onPress = RetryStatusClicked
-                            , submitState = Nothing
-                            , submittingLabel = Nothing
-                            , trailing = Nothing
-                            }
-                        )
+        StatusFailed error ->
+            Feedback.errorRetry env.theme
+                env.language
+                env.device
+                { message = I18n.t env.language TidAssistantStatusCheckFailed
+                , pose = ApiProblem.pose error
+                , title = ApiProblem.title env.language error
+                , onRetry = RetryStatusClicked
                 }
 
         Enabled chat ->

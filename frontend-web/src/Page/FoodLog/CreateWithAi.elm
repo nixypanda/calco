@@ -31,6 +31,7 @@ import Ui.Feedback as Feedback
 import Ui.Page as UiPage
 import Ui.Surface as Surface
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 
 
 type alias Model =
@@ -45,6 +46,7 @@ type alias Model =
     , dateParam : Maybe LocalDate
     , mealSlot : Maybe MealSlot
     , error : Maybe String
+    , catalogError : Maybe Client.ApiError
     }
 
 
@@ -61,6 +63,7 @@ init dateParam mealSlot =
       , dateParam = dateParam
       , mealSlot = mealSlot
       , error = Nothing
+      , catalogError = Nothing
       }
     , RequestAssistantStatus
     )
@@ -78,6 +81,7 @@ type Msg
     | NutrientsLoaded (Result Client.ApiError Api.Foods.NutrientListResponse)
     | AskForChangesClicked
     | ToggleAdditionalNutrients
+    | RetryCatalogClicked
 
 
 type OutMsg
@@ -147,10 +151,14 @@ update msg model =
                                     response.items
                     in
                     hydrateReview (Review.UnitsLoaded (Ok { items = units }))
-                        { model | units = response.items }
+                        { model
+                            | units = response.items
+                            , catalogError =
+                                remainingError model.nutrients model.catalogError
+                        }
 
                 Err error ->
-                    ( { model | error = Just (Client.displayError error) }
+                    ( { model | catalogError = Just error }
                     , Cmd.none
                     , sessionOutMsg error
                     )
@@ -158,10 +166,14 @@ update msg model =
         NutrientsLoaded result ->
             case result of
                 Ok response ->
-                    buildReview { model | nutrients = response.items }
+                    buildReview
+                        { model
+                            | nutrients = response.items
+                            , catalogError = remainingError model.units model.catalogError
+                        }
 
                 Err error ->
-                    ( { model | error = Just (Client.displayError error) }
+                    ( { model | catalogError = Just error }
                     , Cmd.none
                     , sessionOutMsg error
                     )
@@ -175,11 +187,26 @@ update msg model =
                 { model | assistant = assistant, review = Nothing }
                 (Cmd.map AssistantMsg command)
 
+        RetryCatalogClicked ->
+            ( { model | catalogError = Nothing }, Cmd.none, NoOp )
+
         ToggleAdditionalNutrients ->
             ( { model | showAdditionalNutrients = not model.showAdditionalNutrients }
             , Cmd.none
             , NoOp
             )
+
+
+{-| Units and nutrients load separately, so one arriving only settles the
+failure once the other is already here.
+-}
+remainingError : List item -> Maybe Client.ApiError -> Maybe Client.ApiError
+remainingError other error =
+    if List.isEmpty other then
+        error
+
+    else
+        Nothing
 
 
 hydrateReview : Review.Msg -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -316,6 +343,7 @@ view env model =
                     , actions = []
                     }
                 , Feedback.maybeErrorBanner env.theme model.error
+                , catalogErrorView env model
                 , Element.map AssistantMsg (Assistant.viewFor env AdHocLog False model.assistant)
                 ]
 
@@ -345,6 +373,29 @@ view env model =
                 , additionalNutrientsToggle env model review
                 , Element.map ReviewMsg (Review.viewForAi env model.showAdditionalNutrients review)
                 ]
+
+
+{-| A failed assistant status check already offers a retry, and that one
+re-issues the catalog too.
+-}
+catalogErrorView : Env -> Model -> Element Msg
+catalogErrorView env model =
+    case ( model.catalogError, model.assistant ) of
+        ( Nothing, _ ) ->
+            Element.none
+
+        ( Just _, Assistant.StatusFailed _ ) ->
+            Element.none
+
+        ( Just error, _ ) ->
+            Feedback.errorRetry env.theme
+                env.language
+                env.device
+                { message = Client.displayError error
+                , pose = ApiProblem.pose error
+                , title = ApiProblem.title env.language error
+                , onRetry = RetryCatalogClicked
+                }
 
 
 modalView : Env -> Model -> Maybe (Element Msg)

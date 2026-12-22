@@ -33,6 +33,7 @@ import Ui.Button as Button
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
 import Ui.Page as UiPage
+import View.ApiProblem as ApiProblem
 
 
 type alias Model =
@@ -41,6 +42,7 @@ type alias Model =
     , nutrients : List NutrientItem
     , deviceTimezone : Maybe String
     , submit : SubmitState
+    , catalogError : Maybe Client.ApiError
     }
 
 
@@ -61,6 +63,7 @@ init date mealSlot =
     , nutrients = []
     , deviceTimezone = Nothing
     , submit = SubmitIdle
+    , catalogError = Nothing
     }
 
 
@@ -74,6 +77,7 @@ type Msg
     | AdHocLogCompleted (Result Client.ApiError FoodLog)
     | CustomFoodCompleted (Result Client.ApiError CreateFoodResponse)
     | ProductLogCompleted (Result Client.ApiError FoodLog)
+    | RetryCatalogClicked
 
 
 type OutMsg
@@ -93,10 +97,16 @@ update msg model =
         UnitsLoaded result ->
             case result of
                 Ok response ->
-                    ( { model | units = response.items }, Cmd.none, NoOp )
+                    ( { model
+                        | units = response.items
+                        , catalogError = remainingError model.nutrients model.catalogError
+                      }
+                    , Cmd.none
+                    , NoOp
+                    )
 
                 Err error ->
-                    failure error model
+                    catalogFailure error model
 
         NutrientsLoaded result ->
             case result of
@@ -104,13 +114,17 @@ update msg model =
                     ( { model
                         | nutrients = response.items
                         , form = Editor.withNutrientCatalog response.items model.form
+                        , catalogError = remainingError model.units model.catalogError
                       }
                     , Cmd.none
                     , NoOp
                     )
 
                 Err error ->
-                    failure error model
+                    catalogFailure error model
+
+        RetryCatalogClicked ->
+            ( { model | catalogError = Nothing }, Cmd.none, NoOp )
 
         FormMsg subMsg ->
             applyFormMsg subMsg model
@@ -306,6 +320,27 @@ validationFailure message model =
     ( { model | submit = SubmitFailed message }, Cmd.none, NoOp )
 
 
+catalogFailure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
+catalogFailure error model =
+    if Client.isUnauthorized error then
+        ( model, Cmd.none, SessionExpired )
+
+    else
+        ( { model | catalogError = Just error }, Cmd.none, NoOp )
+
+
+{-| Units and nutrients load separately, so one arriving only settles the
+failure once the other is already here.
+-}
+remainingError : List item -> Maybe Client.ApiError -> Maybe Client.ApiError
+remainingError other error =
+    if List.isEmpty other then
+        error
+
+    else
+        Nothing
+
+
 failure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
 failure error model =
     if Client.isUnauthorized error then
@@ -350,7 +385,20 @@ viewForAiWithHeader env showOptional header model =
             Nothing ->
                 []
          )
-            ++ [ case model.submit of
+            ++ [ case model.catalogError of
+                    Just error ->
+                        Feedback.errorRetry env.theme
+                            env.language
+                            env.device
+                            { message = Client.displayError error
+                            , pose = ApiProblem.pose error
+                            , title = ApiProblem.title env.language error
+                            , onRetry = RetryCatalogClicked
+                            }
+
+                    Nothing ->
+                        Element.none
+               , case model.submit of
                     SubmitFailed message ->
                         Feedback.errorBanner env.theme message
 

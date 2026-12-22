@@ -25,6 +25,7 @@ import Ui.Page as UiPage
 import Ui.Skeleton as Skeleton
 import Ui.Surface as Surface
 import Ui.Typography as Typography
+import View.ApiProblem as ApiProblem
 import View.Nutrients
 
 
@@ -34,7 +35,7 @@ import View.Nutrients
 
 type Model
     = Loading
-    | LoadFailed String
+    | LoadFailed Client.ApiError
     | Loaded (List Meal)
 
 
@@ -71,6 +72,7 @@ type Msg
     | OpenMealClicked String
     | CreateMealClicked
     | BackClicked
+    | RetryClicked
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
@@ -93,14 +95,18 @@ update msg model =
         BackClicked ->
             ( model, Cmd.none, Navigate Library )
 
+        RetryClicked ->
+            ( Loading, Cmd.none, RequestMeals )
+
 
 failure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-failure =
+failure error =
     Client.failure
         { noOp = NoOp
         , sessionExpired = SessionExpired
-        , applyError = \message _ -> LoadFailed message
+        , applyError = \_ _ -> LoadFailed error
         }
+        error
 
 
 
@@ -123,8 +129,15 @@ contentView env model =
             Loaded _ ->
                 Element.none
 
-            LoadFailed message ->
-                Feedback.errorBanner env.theme message
+            LoadFailed error ->
+                Feedback.errorRetry env.theme
+                    env.language
+                    env.device
+                    { message = Client.displayError error
+                    , pose = ApiProblem.pose error
+                    , title = ApiProblem.title env.language error
+                    , onRetry = RetryClicked
+                    }
 
             Loading ->
                 Element.none

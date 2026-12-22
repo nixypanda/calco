@@ -32,6 +32,7 @@ import Ui.Button as Button
 import Ui.Env exposing (Env)
 import Ui.Feedback as Feedback
 import Ui.Page as UiPage
+import View.ApiProblem as ApiProblem
 
 
 
@@ -44,7 +45,7 @@ type alias Model =
     , assistantOnly : Bool
     , nutrients : List NutrientItem
     , units : List UnitItem
-    , error : Maybe String
+    , catalogError : Maybe Client.ApiError
     }
 
 
@@ -55,7 +56,7 @@ init =
       , assistantOnly = False
       , nutrients = []
       , units = []
-      , error = Nothing
+      , catalogError = Nothing
       }
     , NoOp
     )
@@ -68,7 +69,7 @@ initWithAssistant =
       , assistantOnly = True
       , nutrients = []
       , units = []
-      , error = Nothing
+      , catalogError = Nothing
       }
     , RequestInitialData
     )
@@ -92,6 +93,7 @@ type Msg
     | SubmitClicked
     | SaveCompleted (Result Client.ApiError CreateFoodResponse)
     | BackClicked
+    | RetryCatalogClicked
 
 
 type OutMsg
@@ -109,13 +111,16 @@ type OutMsg
 update : Msg -> Model -> ( Model, Cmd Msg, OutMsg )
 update msg model =
     case msg of
+        RetryCatalogClicked ->
+            ( { model | catalogError = Nothing }, Cmd.none, NoOp )
+
         NutrientsLoaded result ->
             case result of
                 Ok response ->
                     ( { model
                         | nutrients = response.items
                         , form = Form.withNutrientCatalog response.items model.form
-                        , error = Nothing
+                        , catalogError = remainingError model.units model.catalogError
                       }
                     , Cmd.none
                     , NoOp
@@ -127,7 +132,13 @@ update msg model =
         UnitsLoaded result ->
             case result of
                 Ok response ->
-                    ( { model | units = response.items, error = Nothing }, Cmd.none, NoOp )
+                    ( { model
+                        | units = response.items
+                        , catalogError = remainingError model.nutrients model.catalogError
+                      }
+                    , Cmd.none
+                    , NoOp
+                    )
 
                 Err error ->
                     failure error model
@@ -170,7 +181,7 @@ update msg model =
         SubmitClicked ->
             case Form.toInitialCreateFoodRequest model.form of
                 Ok request ->
-                    ( { model | form = withSubmit Form.Submitting model.form, error = Nothing }
+                    ( { model | form = withSubmit Form.Submitting model.form }
                     , Cmd.none
                     , RequestCreateFood request
                     )
@@ -230,12 +241,25 @@ withSubmit state form =
 
 
 failure : Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-failure =
+failure error =
     Client.failure
         { noOp = NoOp
         , sessionExpired = SessionExpired
-        , applyError = \message model -> { model | error = Just message }
+        , applyError = \_ model -> { model | catalogError = Just error }
         }
+        error
+
+
+{-| Units and nutrients load separately, so one arriving only settles the
+failure once the other is already here.
+-}
+remainingError : List item -> Maybe Client.ApiError -> Maybe Client.ApiError
+remainingError other error =
+    if List.isEmpty other then
+        error
+
+    else
+        Nothing
 
 
 applyAssistantOutMsg : Assistant.OutMsg -> Model -> Cmd Msg -> ( Model, Cmd Msg, OutMsg )
@@ -310,9 +334,32 @@ view env model =
                     )
             , actions = []
             }
-            :: Feedback.maybeErrorBanner env.theme model.error
+            :: catalogErrorView env model
             :: content
         )
+
+
+{-| The assistant-only page already offers a retry when its status check failed,
+and that one re-issues the catalog too.
+-}
+catalogErrorView : Env -> Model -> Element Msg
+catalogErrorView env model =
+    case ( model.catalogError, model.assistantOnly, model.assistant ) of
+        ( Nothing, _, _ ) ->
+            Element.none
+
+        ( Just _, True, Assistant.StatusFailed _ ) ->
+            Element.none
+
+        ( Just error, _, _ ) ->
+            Feedback.errorRetry env.theme
+                env.language
+                env.device
+                { message = Client.displayError error
+                , pose = ApiProblem.pose error
+                , title = ApiProblem.title env.language error
+                , onRetry = RetryCatalogClicked
+                }
 
 
 modalView : Env -> Model -> Maybe (Element Msg)
