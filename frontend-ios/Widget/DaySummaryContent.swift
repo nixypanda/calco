@@ -51,17 +51,12 @@ private struct DaySummaryFamilyContent: View {
 private struct DaySummaryCalories {
     let status: CalorieStatus
     let progress: Double
+    let pose: RingoPose
 
     init(layout: WidgetDayLayout) {
         progress = layout.kcalProgress
         status = CalorieStatus.calorieStatus(eaten: layout.eatenKcal, target: layout.targetKcal)
-    }
-
-    var pose: RingoPose {
-        guard case let .over(_, overKcal) = status, CalorieStatus.isStuffed(overKcal: overKcal) else {
-            return .idle
-        }
-        return .stuffed
+        pose = layout.ringoPose
     }
 
     var ringoBody: RingoBody {

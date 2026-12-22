@@ -26,7 +26,14 @@ final class ProgressLevelTests {
     }
 
     @Test func levelJustBelowOneIsAlmost() {
-        #expect(ProgressLevel.level(value: 200.0.nextDown, target: 200) == .almost)
+        #expect(ProgressLevel.level(value: 199.999, target: 200) == .almost)
+    }
+
+    @Test func levelForgivesFloatingPointSums() {
+        let sum = 1.1 + 72.6 + 46.3
+        #expect(sum < 120)
+        #expect(ProgressLevel.level(value: sum, target: 120) == .met)
+        #expect(ProgressLevel.level(value: sum, target: 240) == .mid)
     }
 
     @Test func levelZeroAndBeyond() {
@@ -169,5 +176,47 @@ final class ProgressLevelTests {
         }
         #expect(actualBand == band, sourceLocation: sourceLocation)
         #expect(abs(actualKcal - kcal) <= 1e-9, sourceLocation: sourceLocation)
+    }
+
+    // MARK: - ringoPose
+
+    private func pose(
+        _ eaten: Double,
+        protein: Double = 0,
+        target: Double = 2000,
+        proteinTarget: Double = 120,
+        isToday: Bool = true,
+    ) -> RingoPose {
+        CalorieStatus.ringoPose(
+            calories: (eaten, target),
+            protein: (protein, proteinTarget),
+            isToday: isToday,
+        )
+    }
+
+    @Test func ringoPoseFollowsCaloriesFirst() {
+        #expect(pose(0) == .hungry)
+        #expect(pose(999, protein: 120) == .hungry)
+        #expect(pose(1000, protein: 119) == .idle)
+        #expect(pose(1000, protein: 120) == .strong)
+        #expect(pose(2050, protein: 120) == .strong)
+        #expect(pose(2051, protein: 120) == .idle)
+        #expect(pose(3049, protein: 120) == .idle)
+        #expect(pose(3050, protein: 120) == .stuffed)
+    }
+
+    @Test func ringoPoseShowsTheNewMoodsOnlyToday() {
+        #expect(pose(600, isToday: false) == .idle)
+        #expect(pose(1500, protein: 120, isToday: false) == .idle)
+        #expect(pose(3050, isToday: false) == .stuffed)
+    }
+
+    @Test func ringoPoseStaysCalmWithoutGoalsOrData() {
+        for missing in [0.0, -1, .infinity, .nan] {
+            #expect(pose(500, protein: 120, target: missing) == .idle, "target \(missing)")
+            #expect(pose(1500, protein: 120, proteinTarget: missing) == .idle, "protein target \(missing)")
+        }
+        #expect(pose(.nan, protein: 120) == .idle)
+        #expect(pose(.infinity, protein: 120) == .idle)
     }
 }

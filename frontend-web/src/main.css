@@ -527,6 +527,8 @@ body {
 }
 
 .ui-ringo--idle .ui-ringo-body,
+.ui-ringo--hungry .ui-ringo-body,
+.ui-ringo--strong .ui-ringo-body,
 .ui-ringo--empty .ui-ringo-body,
 .ui-ringo--offline .ui-ringo-body,
 .ui-ringo--forbidden .ui-ringo-body,
@@ -608,7 +610,7 @@ body {
 }
 
 /* Celebrate plays once: two 0.8s hops, then rest. The caller switches the
-   pose back to idle; a celebration never adds a second Ringo. */
+   pose back to his mood; a celebration never adds a second Ringo. */
 .ui-ringo--celebrate .ui-ringo-fig {
   animation: ui-ringo-hop 0.8s cubic-bezier(0.3, 0, 0.4, 1);
   animation-iteration-count: 2;

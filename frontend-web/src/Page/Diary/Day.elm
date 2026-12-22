@@ -1159,6 +1159,54 @@ summaryStackedSpacing env =
         DesignTokens.space16
 
 
+{-| Ringo shows one mood at a time: calories decide, and protein only counts
+from 50% of the calorie target up to the over band. The moods are for today,
+because an older low day may just be one that was never fully logged.
+-}
+restingPose :
+    { isToday : Bool, targets : GoalTargets, protein : Float }
+    -> Level.CalorieStatus
+    -> Ringo.Pose
+restingPose { isToday, targets, protein } status =
+    let
+        calmPose : Ringo.Pose
+        calmPose =
+            if
+                Level.level { value = protein, target = targets.proteinTargetG }
+                    == Level.Met
+            then
+                Ringo.Strong
+
+            else
+                Ringo.Idle
+    in
+    case status of
+        Level.Over _ overKcal ->
+            if Level.isStuffed overKcal then
+                Ringo.Stuffed
+
+            else
+                Ringo.Idle
+
+        Level.OnTarget ->
+            if isToday then
+                calmPose
+
+            else
+                Ringo.Idle
+
+        Level.Under calorieLevel remaining ->
+            -- A missing target also classifies as `Under Far 0`; it is not hunger.
+            if not isToday || remaining <= 0 then
+                Ringo.Idle
+
+            else if calorieLevel == Level.Far then
+                Ringo.Hungry
+
+            else
+                calmPose
+
+
 {-| One summary card: the calories block, Ringo on his plate and the macro
 legend. The card's own text states every number; Ringo is decorative.
 -}
@@ -1207,11 +1255,13 @@ summaryCard env model =
             if model.celebration == Showing then
                 Ringo.Celebrate
 
-            else if Level.isStuffed overKcal then
-                Ringo.Stuffed
-
             else
-                Ringo.Idle
+                restingPose
+                    { isToday = LocalDate.equals model.currentDate model.today
+                    , targets = targets
+                    , protein = Nutrition.macroTotals logs |> .protein
+                    }
+                    status
 
         ringo : Element Msg
         ringo =

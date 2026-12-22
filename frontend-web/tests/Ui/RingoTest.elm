@@ -43,6 +43,8 @@ allPoses =
     , ( Ringo.Empty, "empty" )
     , ( Ringo.Celebrate, "celebrate" )
     , ( Ringo.Stuffed, "stuffed" )
+    , ( Ringo.Hungry, "hungry" )
+    , ( Ringo.Strong, "strong" )
     ]
 
 
@@ -185,6 +187,8 @@ handMatrix =
     , ( Ringo.Empty, "translate(24 132)", "translate(176 118) scale(-1 1)" )
     , ( Ringo.Celebrate, "translate(34 50)", "translate(166 50) scale(-1 1)" )
     , ( Ringo.Stuffed, "translate(124 141)", "translate(76 141) scale(-1 1)" )
+    , ( Ringo.Hungry, "translate(22 126)", "translate(178 126) scale(-1 1)" )
+    , ( Ringo.Strong, "translate(24 132)", "translate(180 84) scale(-1 1)" )
     ]
 
 
@@ -265,6 +269,7 @@ faceMatrix =
     , ( Ringo.Empty, FilledEyes "93", PathMouth smileMouth )
     , ( Ringo.Celebrate, PathEyes happyEye, EllipseMouth "121" )
     , ( Ringo.Stuffed, PathEyes closedEye, PathMouth smileMouth )
+    , ( Ringo.Strong, PathEyes happyEye, EllipseMouth "121" )
     ]
 
 
@@ -397,6 +402,49 @@ distinctivePoseTests =
                     root Theme.light (Ringo.config Ringo.Idle 150)
                         |> Query.findAll [ attribute "data-ringo-prop" "fork" ]
                         |> Query.count (Expect.equal 0)
+                ]
+                ()
+    , test "hungry wears a bib and holds a fork and a spoon" <|
+        \_ ->
+            let
+                node : Query.Single Never
+                node =
+                    root Theme.light (Ringo.config Ringo.Hungry 150)
+            in
+            Expect.all
+                [ \_ -> node |> Query.has [ Selector.class "ui-ringo-bib" ]
+                , \_ -> node |> Query.hasNot [ Selector.class "ui-ringo-headband" ]
+                , \_ ->
+                    node
+                        |> Query.find [ Selector.class "ui-ringo-hand-l" ]
+                        |> Query.has [ attribute "data-ringo-prop" "table-fork" ]
+                , \_ ->
+                    node
+                        |> Query.find [ Selector.class "ui-ringo-hand-r" ]
+                        |> Query.has [ attribute "data-ringo-prop" "spoon" ]
+                , \_ ->
+                    node
+                        |> Query.find [ Selector.class "ui-ringo-features" ]
+                        |> Query.has
+                            [ attribute "transform" "translate(0 -5)"
+                            , Selector.class "ui-ringo-tongue"
+                            ]
+                ]
+                ()
+    , test "strong wears a headband and lifts a dumbbell" <|
+        \_ ->
+            let
+                node : Query.Single Never
+                node =
+                    root Theme.light (Ringo.config Ringo.Strong 150)
+            in
+            Expect.all
+                [ \_ -> node |> Query.has [ Selector.class "ui-ringo-headband" ]
+                , \_ -> node |> Query.hasNot [ Selector.class "ui-ringo-bib" ]
+                , \_ ->
+                    node
+                        |> Query.find [ Selector.class "ui-ringo-hand-r" ]
+                        |> Query.has [ attribute "data-ringo-prop" "dumbbell" ]
                 ]
                 ()
     , test "empty offers the plate" <|

@@ -8,7 +8,7 @@ import SwiftUI
 
 // MARK: - Contract
 
-/// The 13 Ringo poses from `ringo-spec.md` §3, in spec order.
+/// The 15 Ringo poses from `ringo-spec.md` §3, in spec order.
 enum RingoPose: String, CaseIterable, Sendable {
     case idle
     case loading
@@ -23,6 +23,8 @@ enum RingoPose: String, CaseIterable, Sendable {
     case empty
     case celebrate
     case stuffed
+    case hungry
+    case strong
 }
 
 /// Ringo's ring content. CalCo has no `.progress` case: its ring shows macros.
@@ -257,18 +259,24 @@ private struct RingoCanvas: View {
             shell
                 .scaleEffect(isNapping ? RingoGeometry.napShellScale : CGSize(width: 1, height: 1),
                              anchor: RingoMetrics.ringCenter)
+            if pose == .hungry {
+                RingoBib()
+            }
             features
                 .scaleEffect(isNapping ? RingoGeometry.napFeatureScale : 1, anchor: RingoMetrics.ringCenter)
-                .offset(y: isNapping ? RingoGeometry.napFeatureLift : 0)
+                .offset(y: RingoGeometry.featureLift(pose))
             if pose == .maintenance {
                 RingoHat()
+            }
+            if pose == .strong {
+                RingoHeadband()
             }
             if RingoGeometry.showsHands(size: size) {
                 RingoHand(
                     side: .left,
                     origin: hands.left,
                     motion: heldRing == nil ? frame.leftHand : RingoHandFrame(),
-                    prop: nil,
+                    prop: heldRing == nil ? pose.leftProp : nil,
                     time: frame.time,
                     isAnimating: isAnimating,
                     colorScheme: colorScheme,
@@ -557,6 +565,9 @@ private struct RingoMouth: View {
             switch kind {
             case .smile:
                 stroke(smilePath)
+            case .lick:
+                stroke(smilePath)
+                tonguePath.fill(RingoPalette.tongue)
             case .wobbly:
                 stroke(wobblyPath)
             case .flat:
@@ -613,6 +624,15 @@ private struct RingoMouth: View {
         return path
     }
 
+    private var tonguePath: Path {
+        var path = Path()
+        path.move(to: CGPoint(x: 101, y: 119.5))
+        path.addQuadCurve(to: CGPoint(x: 106.5, y: 125), control: CGPoint(x: 102, y: 127))
+        path.addQuadCurve(to: CGPoint(x: 107, y: 117.5), control: CGPoint(x: 109.5, y: 123))
+        path.closeSubpath()
+        return path
+    }
+
     private var wobblyPath: Path {
         var path = Path()
         path.move(to: CGPoint(x: 91.9, y: 116.9))
@@ -663,6 +683,66 @@ private struct RingoHat: View {
     }
 }
 
+/// Drawn behind the features, so the tongue stays on top.
+private struct RingoBib: View {
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            bib.fill(.white)
+            bib.stroke(RingoPalette.macroArc(1), style: StrokeStyle(lineWidth: 2.6, lineJoin: .round))
+            heart.fill(RingoPalette.macroArc(1))
+        }
+        .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
+    }
+
+    private var bib: Path {
+        var path = Path()
+        path.move(to: CGPoint(x: 70, y: 125))
+        path.addQuadCurve(to: CGPoint(x: 130, y: 125), control: CGPoint(x: 100, y: 133))
+        path.addQuadCurve(to: CGPoint(x: 100, y: 155), control: CGPoint(x: 124, y: 153))
+        path.addQuadCurve(to: CGPoint(x: 70, y: 125), control: CGPoint(x: 76, y: 153))
+        path.closeSubpath()
+        return path
+    }
+
+    private var heart: Path {
+        var path = Path()
+        path.move(to: CGPoint(x: 100, y: 148))
+        path.addCurve(
+            to: CGPoint(x: 100, y: 139),
+            control1: CGPoint(x: 91, y: 142),
+            control2: CGPoint(x: 94, y: 135),
+        )
+        path.addCurve(
+            to: CGPoint(x: 100, y: 148),
+            control1: CGPoint(x: 106, y: 135),
+            control2: CGPoint(x: 109, y: 142),
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct RingoHeadband: View {
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Path { path in
+                path.move(to: CGPoint(x: 66, y: 73))
+                path.addQuadCurve(to: CGPoint(x: 134, y: 73), control: CGPoint(x: 100, y: 63))
+                path.addLine(to: CGPoint(x: 142.5, y: 87.5))
+                path.addQuadCurve(to: CGPoint(x: 57.5, y: 87.5), control: CGPoint(x: 100, y: 77))
+                path.closeSubpath()
+            }
+            .fill(RingoPalette.macroArc(1))
+            Path { path in
+                path.move(to: CGPoint(x: 61.6, y: 80))
+                path.addQuadCurve(to: CGPoint(x: 138.4, y: 80), control: CGPoint(x: 100, y: 70.5))
+            }
+            .stroke(.white, lineWidth: 1.6)
+        }
+        .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
+    }
+}
+
 // MARK: - Hands and props
 
 private enum RingoHandSide {
@@ -676,6 +756,9 @@ enum RingoProp: Equatable {
     case wrench
     case plate
     case palm
+    case tableFork
+    case spoon
+    case dumbbell
 }
 
 private struct RingoHand: View {
@@ -782,6 +865,12 @@ private struct RingoPropView: View {
                 plate
             case .palm:
                 EmptyView()
+            case .tableFork:
+                tableFork
+            case .spoon:
+                spoon
+            case .dumbbell:
+                dumbbell
             }
         }
         .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
@@ -811,6 +900,63 @@ private struct RingoPropView: View {
             .stroke(RingoPalette.fork, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
         }
         .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
+    }
+
+    /// Held upright, unlike the loading `fork`, which leans towards his mouth.
+    private var tableFork: some View {
+        ZStack(alignment: .topLeading) {
+            cutleryHandle
+            Path { path in
+                path.move(to: CGPoint(x: -7, y: -46))
+                path.addLine(to: CGPoint(x: -7, y: -37))
+                path.addQuadCurve(to: CGPoint(x: 0, y: -31), control: CGPoint(x: -7, y: -31))
+                path.addQuadCurve(to: CGPoint(x: 7, y: -37), control: CGPoint(x: 7, y: -31))
+                path.addLine(to: CGPoint(x: 7, y: -46))
+                path.move(to: CGPoint(x: 0, y: -46))
+                path.addLine(to: CGPoint(x: 0, y: -32))
+            }
+            .stroke(RingoPalette.fork, style: StrokeStyle(lineWidth: 2.8, lineCap: .round))
+        }
+        .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
+    }
+
+    private var spoon: some View {
+        ZStack(alignment: .topLeading) {
+            cutleryHandle
+            Ellipse()
+                .fill(RingoPalette.fork)
+                .frame(width: 14, height: 19)
+                .position(x: 0, y: -40)
+            Ellipse()
+                .fill(RingoPalette.spoonBowl)
+                .frame(width: 7, height: 12)
+                .position(x: -1.5, y: -41)
+        }
+        .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
+    }
+
+    private var cutleryHandle: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 0, y: -4))
+            path.addLine(to: CGPoint(x: 0, y: -32))
+        }
+        .stroke(RingoPalette.fork, style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
+    }
+
+    private var dumbbell: some View {
+        ZStack(alignment: .topLeading) {
+            Path { path in
+                path.move(to: CGPoint(x: -17, y: 0))
+                path.addLine(to: CGPoint(x: 17, y: 0))
+            }
+            .stroke(RingoPalette.dumbbellBar, lineWidth: 4.5)
+            Path(roundedRect: CGRect(x: -24, y: -11, width: 8, height: 22), cornerRadius: 3)
+                .fill(RingoPalette.dumbbellWeight)
+            Path(roundedRect: CGRect(x: 16, y: -11, width: 8, height: 22), cornerRadius: 3)
+                .fill(RingoPalette.dumbbellWeight)
+        }
+        .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
+        .rotationEffect(.degrees(-12), anchor: .topLeading)
     }
 
     private var plug: some View {
@@ -1137,7 +1283,7 @@ enum RingoMotion {
             frame.eyeScaleY = blink(time: time, seed: blinkSeed)
         }
         switch pose {
-        case .idle, .empty, .offline, .forbidden, .maintenance, .notFound, .unreachable:
+        case .idle, .hungry, .strong, .empty, .offline, .forbidden, .maintenance, .notFound, .unreachable:
             frame.bodyScale = breathe(time, duration: breatheDuration)
         case .signedOut, .stuffed:
             frame.bodyScale = breathe(time, duration: signedOutBreatheDuration)
@@ -1153,7 +1299,7 @@ enum RingoMotion {
             break
         }
         switch pose {
-        case .idle, .empty, .offline, .loading:
+        case .idle, .hungry, .strong, .empty, .offline, .loading:
             frame.leftHand.offset.height = handBob(time)
             frame.rightHand.offset.height = handBob(time - handBobDuration / 2)
         case .notFound:
@@ -1384,6 +1530,17 @@ enum RingoGeometry {
     static let napFeatureScale: CGFloat = 1.1
     static let napFeatureLift: CGFloat = -5
     static let napCheekScale: CGFloat = 1.25
+    /// Makes room for the bib under his mouth.
+    static let hungryFeatureLift: CGFloat = -5
+
+    static func featureLift(_ pose: RingoPose) -> CGFloat {
+        switch pose {
+        case .stuffed: napFeatureLift
+        case .hungry: hungryFeatureLift
+        default: 0
+        }
+    }
+
     static let napZs = [CGPoint(x: 166, y: 58), CGPoint(x: 178, y: 40), CGPoint(x: 193, y: 18)]
 
     /// The idle grip moved out with `napShellScale`, so both hands stay on the held ring.
@@ -1442,6 +1599,7 @@ enum RingoEyeKind: Equatable {
 
 enum RingoMouthKind {
     case smile
+    case lick
     case big
     case chew
     case o
@@ -1459,12 +1617,12 @@ enum RingoRingMode {
 extension RingoPose {
     var eyes: RingoEyeKind {
         switch self {
-        case .idle, .loading, .notFound, .unreachable, .forbidden, .maintenance: .open
+        case .idle, .loading, .notFound, .unreachable, .forbidden, .maintenance, .hungry: .open
         case .offline, .empty: .up
         case .serverError: .x
         case .signedOut, .stuffed: .closed
         case .rateLimited: .squeeze
-        case .celebrate: .happy
+        case .celebrate, .strong: .happy
         }
     }
 
@@ -1475,7 +1633,8 @@ extension RingoPose {
         case .notFound, .unreachable, .offline: .wobbly
         case .serverError, .signedOut, .rateLimited: .o
         case .forbidden: .flat
-        case .celebrate: .big
+        case .celebrate, .strong: .big
+        case .hungry: .lick
         }
     }
 
@@ -1503,11 +1662,19 @@ extension RingoPose {
         case .celebrate: (CGPoint(x: 34, y: 50), CGPoint(x: 166, y: 50))
         // Swapped sides turn the thumbs inwards, so the mitts rest on his tummy.
         case .stuffed: (CGPoint(x: 124, y: 141), CGPoint(x: 76, y: 141))
+        case .hungry: (CGPoint(x: 22, y: 126), CGPoint(x: 178, y: 126))
+        case .strong: (CGPoint(x: 24, y: 132), CGPoint(x: 180, y: 84))
         }
+    }
+
+    var leftProp: RingoProp? {
+        self == .hungry ? .tableFork : nil
     }
 
     var rightProp: RingoProp? {
         switch self {
+        case .hungry: .spoon
+        case .strong: .dumbbell
         case .loading: .fork
         case .unreachable: .plug
         case .forbidden: .palm
@@ -1629,6 +1796,22 @@ enum RingoPalette {
 
     static var fork: Color {
         color(0x9AA5B1)
+    }
+
+    static var spoonBowl: Color {
+        color(0xC9D0D8)
+    }
+
+    static var dumbbellBar: Color {
+        color(0x7C8794)
+    }
+
+    static var dumbbellWeight: Color {
+        color(0x4A5160)
+    }
+
+    static var tongue: Color {
+        color(0xFF7A9C)
     }
 
     static var plug: Color {

@@ -204,6 +204,10 @@ Selection controls (`Picker`, chips) are not buttons.
   medium widget has no calorie ring, and there is no per-macro progress bar. Over goal, the status text
   uses the apricot over text (never red) and says "kcal over", so meaning is
   not carried by colour alone.
+- Ringo's mood in the diary and both widgets comes from
+  `CalorieStatus.ringoPose` (ringo-spec §6): `hungry` under 50% of calories,
+  `strong` when protein is met between 50% and target, both for today only. In the small widget his
+  hands hold the calorie ring, so only the bib, headband and face show it.
 - Exception: the small widget labels macros by colour dot only, in the fixed
   order protein, carbs, fat. In tinted and clear modes, which flatten colour,
   P/C/F letters replace the dots. The VoiceOver label names every macro in full

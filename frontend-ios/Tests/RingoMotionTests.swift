@@ -6,10 +6,11 @@ final class RingoMotionTests {
     // MARK: - API contract
 
     @Test func poseContract() {
-        #expect(RingoPose.allCases.count == 13)
+        #expect(RingoPose.allCases.count == 15)
         #expect(RingoPose.allCases.map(\.rawValue) == [
             "idle", "loading", "notFound", "unreachable", "offline", "serverError",
             "signedOut", "forbidden", "rateLimited", "maintenance", "empty", "celebrate", "stuffed",
+            "hungry", "strong",
         ])
     }
 
@@ -196,6 +197,25 @@ final class RingoMotionTests {
         #expect(frame.bodyScale == RingoMotion.frame(pose: .signedOut, time: 1.3, blinkSeed: 0).bodyScale)
         #expect(frame.overlays == [.zs])
         #expect(RingoMotion.keyFrame(pose: .stuffed).bodyScale == CGSize(width: 1, height: 1))
+    }
+
+    @Test func moodPosesMoveLikeIdle() {
+        for pose in [RingoPose.hungry, .strong] {
+            let frame = RingoMotion.frame(pose: pose, time: 1.3, blinkSeed: 0)
+            let idle = RingoMotion.frame(pose: .idle, time: 1.3, blinkSeed: 0)
+            #expect(frame.bodyScale == idle.bodyScale, "\(pose)")
+            #expect(frame.leftHand == idle.leftHand, "\(pose)")
+            #expect(frame.rightHand == idle.rightHand, "\(pose)")
+        }
+    }
+
+    @Test func moodPosesHoldTheirProps() {
+        #expect(RingoPose.hungry.leftProp == .tableFork)
+        #expect(RingoPose.hungry.rightProp == .spoon)
+        #expect(RingoPose.strong.rightProp == .dumbbell)
+        for pose in RingoPose.allCases where pose != .hungry {
+            #expect(pose.leftProp == nil, "\(pose)")
+        }
     }
 
     @Test func loadingUsesFeedChewAndSpin() {

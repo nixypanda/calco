@@ -42,7 +42,9 @@ level config =
         let
             fraction : Float
             fraction =
-                config.value / config.target
+                -- Logs that add up exactly to a threshold can sum a hair below
+                -- it (1.1 + 72.6 + 46.3 < 120), which would read as not met.
+                config.value / config.target + 1.0e-9
         in
         if fraction < 0.5 then
             Far
