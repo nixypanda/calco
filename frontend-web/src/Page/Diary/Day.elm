@@ -96,7 +96,9 @@ type alias ProteinProgress =
 type DiaryState
     = Loading LoadingState
     | Loaded LoadedState
-    | Failed LocalDate Client.ApiError
+      -- Keeps the half that did load: logs and goal answer in either order, and a
+      -- success must not put the day back to loading when the other has failed.
+    | Failed LoadingState Client.ApiError
 
 
 type alias LoadingState =
@@ -296,7 +298,7 @@ update msg model =
                         ( nextModel, cmd, NoOp )
 
                     Err error ->
-                        failure requestDate error model
+                        failure (\load -> { load | logs = Nothing }) requestDate error model
 
         GoalLoaded requestDate result ->
             if not (LocalDate.equals requestDate model.currentDate) then
@@ -311,7 +313,7 @@ update msg model =
                         )
 
                     Err error ->
-                        failure requestDate error model
+                        failure (\load -> { load | goal = Nothing }) requestDate error model
 
         PrefsReceived result ->
             case result of
@@ -572,14 +574,37 @@ isFiniteProgress progress =
         && not (isInfinite progress.goal)
 
 
-failure : LocalDate -> Client.ApiError -> Model -> ( Model, Cmd Msg, OutMsg )
-failure requestDate error =
+failure :
+    (LoadingState -> LoadingState)
+    -> LocalDate
+    -> Client.ApiError
+    -> Model
+    -> ( Model, Cmd Msg, OutMsg )
+failure withoutFailedHalf requestDate error =
     Client.failure
         { noOp = NoOp
         , sessionExpired = SessionExpired
-        , applyError = \_ model -> { model | diary = Failed requestDate error }
+        , applyError =
+            \_ model ->
+                { model
+                    | diary =
+                        Failed (withoutFailedHalf (partialLoad requestDate model.diary)) error
+                }
         }
         error
+
+
+partialLoad : LocalDate -> DiaryState -> LoadingState
+partialLoad date diary =
+    case diary of
+        Loading load ->
+            { load | date = date }
+
+        Loaded loaded ->
+            { date = date, logs = Just loaded.logs, goal = Just loaded.goal }
+
+        Failed load _ ->
+            { load | date = date }
 
 
 loadingState : LocalDate -> DiaryState
@@ -703,8 +728,8 @@ applyLogsLoaded requestDate logs diary =
             toLoadedOrLoading
                 { date = requestDate, logs = Just filteredLogs, goal = Just loaded.goal }
 
-        Failed _ _ ->
-            toLoadedOrLoading { date = requestDate, logs = Just filteredLogs, goal = Nothing }
+        Failed load error ->
+            recoverOrStayFailed error { load | date = requestDate, logs = Just filteredLogs }
 
 
 applyGoalLoaded : LocalDate -> GoalSnapshot -> DiaryState -> DiaryState
@@ -716,8 +741,18 @@ applyGoalLoaded requestDate snapshot diary =
         Loaded loaded ->
             toLoadedOrLoading { date = requestDate, logs = Just loaded.logs, goal = Just snapshot }
 
-        Failed _ _ ->
-            toLoadedOrLoading { date = requestDate, logs = Nothing, goal = Just snapshot }
+        Failed load error ->
+            recoverOrStayFailed error { load | date = requestDate, goal = Just snapshot }
+
+
+recoverOrStayFailed : Client.ApiError -> LoadingState -> DiaryState
+recoverOrStayFailed error load =
+    case toLoadedOrLoading load of
+        Loading _ ->
+            Failed load error
+
+        recovered ->
+            recovered
 
 
 toLoadedOrLoading : LoadingState -> DiaryState
@@ -768,7 +803,7 @@ contentView env model =
                     []
     in
     case model.diary of
-        Failed date error ->
+        Failed { date } error ->
             if LocalDate.equals date model.currentDate then
                 Element.column [ Element.width Element.fill, Element.spacing DesignTokens.space16 ]
                     [ failedDateHeader env model

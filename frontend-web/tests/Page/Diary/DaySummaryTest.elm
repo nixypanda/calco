@@ -259,6 +259,18 @@ tests =
                                 , \_ -> page |> Query.has [ byTestId "manage-meal-slots" ]
                                 ]
                                 ()
+                    , test "a failed goal stays on screen when the logs arrive after it" <|
+                        \_ ->
+                            Day.init
+                                { date = today
+                                , calendarMonth = Nothing
+                                , today = today
+                                }
+                                |> Tuple.first
+                                |> apply (Day.GoalLoaded today (Err Client.NetworkError))
+                                |> apply (Day.LogsLoaded today (Ok []))
+                                |> html env
+                                |> Query.has [ byTestId "error-banner" ]
                     , test "retrying a failed diary loads the day again" <|
                         \_ ->
                             let
