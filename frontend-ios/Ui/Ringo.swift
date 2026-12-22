@@ -44,6 +44,13 @@ enum RingoBody: Equatable, Sendable {
     case fat(Double)
 }
 
+/// A second progress ring around the first, held by both hands. It follows the
+/// body, so the two rings stay concentric when Ringo is wide or lying down.
+struct RingoHeldRing: Equatable, Sendable {
+    let progress: Double
+    let color: Color
+}
+
 // MARK: - View
 
 /// Draws Ringo. Decorative for accessibility: adjacent text carries the
@@ -53,6 +60,7 @@ struct RingoView: View {
     let size: CGFloat
     private let ring: RingoRing
     private let ringoBody: RingoBody
+    private let heldRing: RingoHeldRing?
     private let animated: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -64,12 +72,14 @@ struct RingoView: View {
         size: CGFloat,
         ring: RingoRing = .decorative,
         body: RingoBody = .normal,
+        heldRing: RingoHeldRing? = nil,
         animated: Bool = true,
     ) {
         self.pose = pose
         self.size = size
         self.ring = ring
         ringoBody = body
+        self.heldRing = heldRing
         self.animated = animated
     }
 
@@ -85,6 +95,7 @@ struct RingoView: View {
                         pose: pose,
                         ring: ring,
                         ringoBody: ringoBody,
+                        heldRing: heldRing,
                         size: size,
                         colorScheme: colorScheme,
                         frame: RingoMotion.frame(
@@ -100,6 +111,7 @@ struct RingoView: View {
                     pose: pose,
                     ring: ring,
                     ringoBody: ringoBody,
+                    heldRing: heldRing,
                     size: size,
                     colorScheme: colorScheme,
                     frame: RingoMotion.keyFrame(pose: pose),
@@ -120,6 +132,9 @@ enum RingoMetrics {
     static let ringRadius: CGFloat = 62
     static let ringWidth: CGFloat = 12
     static let ringDiameter: CGFloat = ringRadius * 2
+    /// The idle hands' distance from the ring centre, so the ring runs through both.
+    static let heldRingRadius: CGFloat = 81
+    static let heldRingWidth: CGFloat = 11
     static let ringCenter = UnitPoint(x: 0.5, y: 0.52)
     static let bodyAnchor = UnitPoint(x: 0.5, y: 0.88)
     static let eyesAnchor = UnitPoint(x: 0.5, y: 0.49)
@@ -131,13 +146,14 @@ private struct RingoCanvas: View {
     let pose: RingoPose
     let ring: RingoRing
     let ringoBody: RingoBody
+    let heldRing: RingoHeldRing?
     let size: CGFloat
     let colorScheme: ColorScheme
     let frame: RingoFrame
     let isAnimating: Bool
 
     private var figureTransform: RingoFigureTransform {
-        RingoGeometry.figureTransform(pose: pose, body: ringoBody)
+        RingoGeometry.figureTransform(pose: pose, body: ringoBody, holdsRing: heldRing != nil)
     }
 
     var body: some View {
@@ -172,8 +188,15 @@ private struct RingoCanvas: View {
         .offset(y: figureTransform.offset.height)
     }
 
+    private var hands: (left: CGPoint, right: CGPoint) {
+        heldRing == nil ? pose.hands : RingoPose.idle.hands
+    }
+
     private var bodyGroup: some View {
         ZStack(alignment: .topLeading) {
+            if let heldRing {
+                RingoHeldRingView(ring: heldRing, colorScheme: colorScheme)
+            }
             if RingoGeometry.showsRingAndFace(size: size) {
                 RingoRingView(
                     pose: pose,
@@ -200,8 +223,8 @@ private struct RingoCanvas: View {
             if RingoGeometry.showsHands(size: size) {
                 RingoHand(
                     side: .left,
-                    origin: pose.hands.left,
-                    motion: frame.leftHand,
+                    origin: hands.left,
+                    motion: heldRing == nil ? frame.leftHand : RingoHandFrame(),
                     prop: nil,
                     time: frame.time,
                     isAnimating: isAnimating,
@@ -209,9 +232,9 @@ private struct RingoCanvas: View {
                 )
                 RingoHand(
                     side: .right,
-                    origin: pose.hands.right,
-                    motion: frame.rightHand,
-                    prop: pose.rightProp,
+                    origin: hands.right,
+                    motion: heldRing == nil ? frame.rightHand : RingoHandFrame(),
+                    prop: heldRing == nil ? pose.rightProp : nil,
                     time: frame.time,
                     isAnimating: isAnimating,
                     colorScheme: colorScheme,
@@ -262,6 +285,30 @@ private struct RingoFace: View {
                 ),
             )
             .frame(width: 92, height: 92)
+            .position(x: 100, y: 104)
+    }
+}
+
+private struct RingoHeldRingView: View {
+    let ring: RingoHeldRing
+    let colorScheme: ColorScheme
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            circle(fraction: 1, color: RingoPalette.track(for: colorScheme))
+            if ring.progress.clampedUnit > 0 {
+                circle(fraction: ring.progress.clampedUnit, color: ring.color)
+            }
+        }
+        .frame(width: RingoMetrics.canvas, height: RingoMetrics.canvas, alignment: .topLeading)
+    }
+
+    private func circle(fraction: Double, color: Color) -> some View {
+        Circle()
+            .trim(from: 0, to: fraction)
+            .stroke(color, style: StrokeStyle(lineWidth: RingoMetrics.heldRingWidth, lineCap: .round))
+            .frame(width: RingoMetrics.heldRingRadius * 2, height: RingoMetrics.heldRingRadius * 2)
+            .rotationEffect(.degrees(-90))
             .position(x: 100, y: 104)
     }
 }
@@ -1264,14 +1311,19 @@ enum RingoGeometry {
         return CGSize(width: 1 - 0.06 * x, height: 1 + 0.45 * x)
     }
 
-    static func figureTransform(pose: RingoPose, body: RingoBody) -> RingoFigureTransform {
+    static func figureTransform(
+        pose: RingoPose,
+        body: RingoBody,
+        holdsRing: Bool = false,
+    ) -> RingoFigureTransform {
         if isFallen(pose) {
             // The reference forces fat = 1 whenever the pose is fallen, so
             // `.stuffed` lies wide even when the caller keeps the default body.
             return RingoFigureTransform(
                 rotation: 90,
                 rotationAnchor: CGPoint(x: 100, y: 104),
-                offset: CGSize(width: 0, height: 22),
+                // Lying down, the held ring already reaches the ground.
+                offset: CGSize(width: 0, height: holdsRing ? 4 : 22),
                 scale: fallenScale(.fat(1)),
                 scaleAnchor: CGPoint(x: 100, y: 104),
             )

@@ -40,6 +40,16 @@ final class RingoMotionTests: XCTestCase {
         )
     }
 
+    func testIdleHandsGripTheHeldRing() {
+        let hands = RingoPose.idle.hands
+        for hand in [hands.left, hands.right] {
+            XCTAssertEqual(
+                hypot(hand.x - 100, hand.y - 104), RingoMetrics.heldRingRadius,
+                accuracy: RingoMetrics.heldRingWidth / 4,
+            )
+        }
+    }
+
     // MARK: - Motion
 
     func testFrameIsDeterministic() {

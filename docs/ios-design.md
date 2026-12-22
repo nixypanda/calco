@@ -175,12 +175,15 @@ Selection controls (`Picker`, chips) are not buttons.
 
 - One Home Screen widget (`frontend-ios/Widget/`) in two sizes. Ringo is the
   progress display: his ring is three macro arcs (fat, protein, carbs,
-  clockwise from the top) with the real fractions. The small widget (`systemSmall`) centres Ringo, with the eaten
-  calories below and a status line ("N left" or "N over"). The medium widget
+  clockwise from the top) with the real fractions. The small widget
+  (`systemSmall`) centres a large Ringo holding a second, concentric calorie
+  ring with both hands, with the eaten calories and a small status line
+  ("N left" or "N over") below. The calorie ring fills towards the target, then
+  stays full in the over colour. The medium widget
   (`systemMedium`) puts the calories eyebrow, eaten number, status line and one
   12 pt calorie bar on the left, Ringo at 92 on the right, and one labelled row
-  per macro (colour dot, name, eaten/target grams) on the far right. There is
-  no calorie ring and no per-macro progress bar. Over goal, the status text
+  per macro (colour dot, name, eaten/target grams) on the far right. The
+  medium widget has no calorie ring, and there is no per-macro progress bar. Over goal, the status text
   uses the apricot over text (never red) and says "kcal over", so meaning is
   not carried by colour alone.
 - Exception: the small widget identifies macro arcs by colour and position

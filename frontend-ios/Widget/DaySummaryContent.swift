@@ -101,8 +101,9 @@ private struct DaySummarySmall: View {
     var body: some View {
         let calories = DaySummaryCalories(layout: layout)
         ViewThatFits(in: .vertical) {
-            stack(calories: calories, ringoSize: 80, numberSize: 28, spacing: 2)
-            stack(calories: calories, ringoSize: 64, numberSize: 24, spacing: 0)
+            stack(calories: calories, ringoSize: 108, numberSize: 20)
+            stack(calories: calories, ringoSize: 98, numberSize: 20)
+            stack(calories: calories, ringoSize: 82, numberSize: 18)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -112,16 +113,18 @@ private struct DaySummarySmall: View {
         calories: DaySummaryCalories,
         ringoSize: CGFloat,
         numberSize: CGFloat,
-        spacing: CGFloat,
     ) -> some View {
-        VStack(spacing: spacing) {
+        VStack(spacing: 0) {
             RingoView(
                 pose: calories.pose,
                 size: ringoSize,
                 ring: layout.ringoRing,
                 body: calories.ringoBody,
+                heldRing: RingoHeldRing(progress: calories.progress, color: calories.barColor),
                 animated: false,
             )
+            // The canvas is empty above the held ring; give that room to Ringo.
+            .frame(height: ringoSize * 0.9, alignment: .bottom)
             Text(DaySummaryAccessibility.number(layout.eatenKcal))
                 .font(.system(size: numberSize, weight: .bold, design: .rounded))
                 .monospacedDigit()
@@ -130,7 +133,7 @@ private struct DaySummarySmall: View {
                 .minimumScaleFactor(0.6)
                 .widgetAccentable()
             Text(DaySummaryAccessibility.statusText(for: layout))
-                .font(.caption.weight(.semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(calories.textColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
