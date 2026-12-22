@@ -17,7 +17,9 @@ enum ProgressLevel: CaseIterable, Equatable, Sendable {
     /// value against a real target is `.met`, matching the web `Ui.Level`.
     static func level(value: Double, target: Double) -> ProgressLevel {
         guard target.isFinite, target > 0, !value.isNaN else { return .far }
-        let fraction = value / target
+        // Logs that add up exactly to a threshold can sum a hair below it
+        // (1.1 + 72.6 + 46.3 < 120), which would read as goal not met.
+        let fraction = value / target + 1e-9
         if fraction < 0.5 {
             return .far
         }
@@ -81,8 +83,31 @@ enum CalorieStatus: Equatable, Sendable {
         return min(max(overKcal / 1000, 0), 1)
     }
 
-    /// Ringo has fallen over at 1,000 kcal past the band.
+    /// Ringo naps from 1,000 kcal past the band.
     static func isStuffed(overKcal: Double) -> Bool {
         overKcal >= 1000
+    }
+
+    /// Ringo's resting pose for a day (ringo-spec.md §6). He shows one mood at
+    /// a time: calories decide, and protein only counts from 50% of the
+    /// calorie target up to the over band. The moods are for today, because an
+    /// older low day may just be one that was never fully logged.
+    static func ringoPose(
+        calories: (eaten: Double, target: Double),
+        protein: (eaten: Double, target: Double),
+        isToday: Bool,
+    ) -> RingoPose {
+        let status = calorieStatus(eaten: calories.eaten, target: calories.target)
+        if case let .over(_, overKcal) = status {
+            return isStuffed(overKcal: overKcal) ? .stuffed : .idle
+        }
+        // A missing target also classifies as `.under(.far, 0)`; it is not hunger.
+        guard isToday, calories.eaten.isFinite, calories.target.isFinite, calories.target > 0 else {
+            return .idle
+        }
+        if case .under(.far, _) = status {
+            return .hungry
+        }
+        return ProgressLevel.level(value: protein.eaten, target: protein.target) == .met ? .strong : .idle
     }
 }

@@ -51,6 +51,8 @@ type Pose
     | Empty
     | Celebrate
     | Stuffed
+    | Hungry
+    | Strong
 
 
 type Ring
@@ -129,19 +131,25 @@ rootAttributes options =
 canvas : Theme -> Options -> List (Svg msg)
 canvas theme options =
     [ defs [] [ faceGradient options ]
-    , ground
+    , ground options
     , figure theme options
     ]
         ++ overlayNodes options
 
 
-ground : Svg msg
-ground =
+ground : Options -> Svg msg
+ground options =
     ellipse
         [ SvgA.class "ui-ringo-ground"
         , SvgA.cx "100"
         , SvgA.cy "189"
-        , SvgA.rx "46"
+        , SvgA.rx
+            (if options.pose == Stuffed then
+                "59"
+
+             else
+                "46"
+            )
         , SvgA.ry "6"
         , SvgA.fill "#000"
         , SvgA.opacity ".12"
@@ -174,14 +182,72 @@ figure : Theme -> Options -> Svg msg
 figure theme options =
     case options.pose of
         Stuffed ->
-            g
-                [ SvgA.class "ui-ringo-fallen"
-                , SvgA.transform fallenTransform
-                ]
-                [ figureBody theme options ]
+            g []
+                (g
+                    [ SvgA.class "ui-ringo-seated"
+                    , SvgA.transform "translate(0 18)"
+                    ]
+                    [ g [ SvgA.class "ui-ringo-fig" ] [ napBody theme options ] ]
+                    :: soles options
+                )
 
         _ ->
             figureBody theme options
+
+
+{-| Only the ring and face widen. The eyes, cheeks and mouth keep their
+proportions, so the face stays readable on the wide body.
+-}
+napBody : Theme -> Options -> Svg msg
+napBody theme options =
+    g [ SvgA.class "ui-ringo-body" ]
+        (g
+            [ SvgA.class "ui-ringo-fat"
+            , SvgA.transform "translate(100 104) scale(1.3 0.95) translate(-100 -104)"
+            ]
+            (ringLayer theme options ++ [ face options ])
+            :: g
+                [ SvgA.class "ui-ringo-features"
+                , SvgA.transform "translate(100 99) scale(1.1) translate(-100 -104)"
+                ]
+                (look options :: cheeks 1.25 ++ [ mouthGroup options ])
+            :: hands options
+        )
+
+
+{-| He sits facing the viewer, so only the soles of his feet show.
+-}
+soles : Options -> List (Svg msg)
+soles options =
+    if options.size < 28 then
+        []
+
+    else
+        [ sole 58 -16, sole 142 16 ]
+
+
+sole : Int -> Int -> Svg msg
+sole x tilt =
+    g
+        [ SvgA.class "ui-ringo-sole"
+        , SvgA.transform
+            ("translate("
+                ++ String.fromInt x
+                ++ " 178) rotate("
+                ++ String.fromInt tilt
+                ++ ")"
+            )
+        ]
+        [ ellipse [ SvgA.rx "13.5", SvgA.ry "16.5", SvgA.fill limb ] []
+        , ellipse
+            [ SvgA.cy "3"
+            , SvgA.rx "7"
+            , SvgA.ry "8.5"
+            , SvgA.fill "#fff"
+            , SvgA.opacity ".3"
+            ]
+            []
+        ]
 
 
 figureBody : Theme -> Options -> Svg msg
@@ -192,7 +258,7 @@ figureBody theme options =
 
 fatGroup : Theme -> Options -> Svg msg
 fatGroup theme options =
-    case fatTransform options of
+    case bodyFatTransform options.body of
         Just transform ->
             g
                 [ SvgA.class "ui-ringo-fat"
@@ -204,28 +270,39 @@ fatGroup theme options =
             bodyGroup theme options
 
 
-fatTransform : Options -> Maybe String
-fatTransform options =
-    case options.pose of
-        Stuffed ->
-            Just stuffedFatTransform
-
-        _ ->
-            bodyFatTransform options.body
-
-
 bodyGroup : Theme -> Options -> Svg msg
 bodyGroup theme options =
     g [ SvgA.class "ui-ringo-body" ]
         (ringLayer theme options
-            ++ [ face options
-               , look options
-               ]
-            ++ cheeks
-            ++ [ mouthGroup options ]
+            ++ face options
+            :: bibNodes options
+            ++ features options
             ++ hatNodes options
+            ++ headbandNodes options
             ++ hands options
         )
+
+
+{-| The hungry face moves up to make room for the bib under his mouth.
+-}
+features : Options -> List (Svg msg)
+features options =
+    let
+        nodes : List (Svg msg)
+        nodes =
+            look options :: cheeks 1 ++ [ mouthGroup options ]
+    in
+    case options.pose of
+        Hungry ->
+            [ g
+                [ SvgA.class "ui-ringo-features"
+                , SvgA.transform "translate(0 -5)"
+                ]
+                nodes
+            ]
+
+        _ ->
+            nodes
 
 
 legs : Options -> List (Svg msg)
@@ -282,7 +359,7 @@ hands options =
             right =
                 Tuple.second spec.hands
         in
-        [ handGroup "l" left [ mittHand ]
+        [ handGroup "l" left (propNodes spec.leftProp ++ [ mittHand ])
         , handGroup "r" right (rightHandContent spec.prop)
         ]
 
@@ -336,6 +413,15 @@ propNodes prop =
 
         Just Plate ->
             [ plateProp ]
+
+        Just TableFork ->
+            [ tableForkProp ]
+
+        Just Spoon ->
+            [ spoonProp ]
+
+        Just Dumbbell ->
+            [ dumbbellProp ]
 
         _ ->
             []
@@ -413,6 +499,86 @@ forkProp =
                 []
             ]
         ]
+
+
+{-| Held upright, unlike the loading `forkProp`, which leans towards his mouth.
+-}
+tableForkProp : Svg msg
+tableForkProp =
+    g [ Html.Attributes.attribute "data-ringo-prop" "table-fork" ]
+        [ cutleryHandle
+        , path
+            [ SvgA.d "M-7 -46 L-7 -37 Q-7 -31 0 -31 Q7 -31 7 -37 L7 -46 M0 -46 L0 -32"
+            , SvgA.stroke forkColour
+            , SvgA.strokeWidth "2.8"
+            , SvgA.strokeLinecap "round"
+            , SvgA.fill "none"
+            ]
+            []
+        ]
+
+
+spoonProp : Svg msg
+spoonProp =
+    g [ Html.Attributes.attribute "data-ringo-prop" "spoon" ]
+        [ cutleryHandle
+        , ellipse [ SvgA.cy "-40", SvgA.rx "7", SvgA.ry "9.5", SvgA.fill forkColour ] []
+        , ellipse
+            [ SvgA.cx "-1.5"
+            , SvgA.cy "-41"
+            , SvgA.rx "3.5"
+            , SvgA.ry "6"
+            , SvgA.fill "#C9D0D8"
+            ]
+            []
+        ]
+
+
+cutleryHandle : Svg msg
+cutleryHandle =
+    line
+        [ SvgA.x1 "0"
+        , SvgA.y1 "-4"
+        , SvgA.x2 "0"
+        , SvgA.y2 "-32"
+        , SvgA.stroke forkColour
+        , SvgA.strokeWidth "3.4"
+        , SvgA.strokeLinecap "round"
+        ]
+        []
+
+
+dumbbellProp : Svg msg
+dumbbellProp =
+    g
+        [ Html.Attributes.attribute "data-ringo-prop" "dumbbell"
+        , SvgA.transform "rotate(-12)"
+        ]
+        [ line
+            [ SvgA.x1 "-17"
+            , SvgA.y1 "0"
+            , SvgA.x2 "17"
+            , SvgA.y2 "0"
+            , SvgA.stroke "#7C8794"
+            , SvgA.strokeWidth "4.5"
+            ]
+            []
+        , dumbbellWeight "-24"
+        , dumbbellWeight "16"
+        ]
+
+
+dumbbellWeight : String -> Svg msg
+dumbbellWeight x =
+    rect
+        [ SvgA.x x
+        , SvgA.y "-11"
+        , SvgA.width "8"
+        , SvgA.height "22"
+        , SvgA.rx "3"
+        , SvgA.fill "#4A5160"
+        ]
+        []
 
 
 plugProp : Svg msg
@@ -748,19 +914,19 @@ eyePath d =
         []
 
 
-cheeks : List (Svg msg)
-cheeks =
-    [ cheek 76, cheek 124 ]
+cheeks : Float -> List (Svg msg)
+cheeks scale =
+    [ cheek scale 76, cheek scale 124 ]
 
 
-cheek : Int -> Svg msg
-cheek x =
+cheek : Float -> Int -> Svg msg
+cheek scale x =
     ellipse
         [ SvgA.class "ui-ringo-cheek"
         , SvgA.cx (String.fromInt x)
         , SvgA.cy "111"
-        , SvgA.rx "7.5"
-        , SvgA.ry "4.5"
+        , SvgA.rx (String.fromFloat (7.5 * scale))
+        , SvgA.ry (String.fromFloat (4.5 * scale))
         , SvgA.fill cheekColour
         , SvgA.opacity ".45"
         ]
@@ -778,6 +944,16 @@ mouthShapes kind =
     case kind of
         Smile ->
             [ mouthPath smileMouth ]
+
+        Lick ->
+            [ mouthPath smileMouth
+            , path
+                [ SvgA.class "ui-ringo-tongue"
+                , SvgA.d "M101 119.5 Q102 127 106.5 125 Q109.5 123 107 117.5 Z"
+                , SvgA.fill "#FF7A9C"
+                ]
+                []
+            ]
 
         Big ->
             [ path
@@ -870,11 +1046,11 @@ flatMouth =
 
 overlayNodes : Options -> List (Svg msg)
 overlayNodes options =
-    List.filterMap overlayNode (poseSpec options.pose).overlays
+    List.filterMap (overlayNode options.pose) (poseSpec options.pose).overlays
 
 
-overlayNode : Overlay -> Maybe (Svg msg)
-overlayNode overlay =
+overlayNode : Pose -> Overlay -> Maybe (Svg msg)
+overlayNode pose overlay =
     case overlay of
         Question ->
             Just questionOverlay
@@ -886,7 +1062,7 @@ overlayNode overlay =
             Just cloudOverlay
 
         Zzz ->
-            Just zzzOverlay
+            Just (zzzOverlay pose)
 
         Hat ->
             Nothing
@@ -915,6 +1091,53 @@ hatNodes options =
             , SvgA.height "9"
             , SvgA.rx "4.5"
             , SvgA.fill "#F0A500"
+            ]
+            []
+        ]
+
+    else
+        []
+
+
+{-| Drawn behind the features, so the tongue stays on top.
+-}
+bibNodes : Options -> List (Svg msg)
+bibNodes options =
+    if options.pose == Hungry then
+        [ path
+            [ SvgA.class "ui-ringo-bib"
+            , SvgA.d "M70 125 Q100 133 130 125 Q124 153 100 155 Q76 153 70 125 Z"
+            , SvgA.fill "#fff"
+            , SvgA.stroke proteinColour
+            , SvgA.strokeWidth "2.6"
+            , SvgA.strokeLinejoin "round"
+            ]
+            []
+        , path
+            [ SvgA.d "M100 148 C91 142 94 135 100 139 C106 135 109 142 100 148 Z"
+            , SvgA.fill proteinColour
+            ]
+            []
+        ]
+
+    else
+        []
+
+
+headbandNodes : Options -> List (Svg msg)
+headbandNodes options =
+    if options.pose == Strong then
+        [ path
+            [ SvgA.class "ui-ringo-headband"
+            , SvgA.d "M66 73 Q100 63 134 73 L142.5 87.5 Q100 77 57.5 87.5 Z"
+            , SvgA.fill proteinColour
+            ]
+            []
+        , path
+            [ SvgA.d "M61.6 80 Q100 70.5 138.4 80"
+            , SvgA.stroke "#fff"
+            , SvgA.strokeWidth "1.6"
+            , SvgA.fill "none"
             ]
             []
         ]
@@ -972,25 +1195,34 @@ cloudDrop index x =
         []
 
 
-zzzOverlay : Svg msg
-zzzOverlay =
+zzzOverlay : Pose -> Svg msg
+zzzOverlay pose =
     g
         [ SvgA.fontWeight "800"
         , SvgA.fill "#5A6A9C"
         , SvgA.fontFamily "ui-rounded, system-ui"
         ]
-        [ zLetter 1 16 "z"
-        , zLetter 2 20 "z"
-        , zLetter 3 25 "Z"
-        ]
+        (case pose of
+            Stuffed ->
+                [ zLetter 1 16 ( 161.5, 64 ) "z"
+                , zLetter 2 20 ( 172.5, 47 ) "z"
+                , zLetter 3 25 ( 185, 27 ) "Z"
+                ]
+
+            _ ->
+                [ zLetter 1 16 ( 148, 52 ) "z"
+                , zLetter 2 20 ( 148, 52 ) "z"
+                , zLetter 3 25 ( 148, 52 ) "Z"
+                ]
+        )
 
 
-zLetter : Int -> Int -> String -> Svg msg
-zLetter index fontSize letter =
+zLetter : Int -> Int -> ( Float, Float ) -> String -> Svg msg
+zLetter index fontSize ( x, y ) letter =
     text_
         [ SvgA.class ("ui-ringo-z ui-ringo-z-" ++ String.fromInt index)
-        , SvgA.x "148"
-        , SvgA.y "52"
+        , SvgA.x (String.fromFloat x)
+        , SvgA.y (String.fromFloat y)
         , SvgA.fontSize (String.fromInt fontSize)
         ]
         [ text letter ]
@@ -1052,6 +1284,7 @@ type alias PoseSpec =
     , mouth : Mouth
     , ringMode : RingMode
     , hands : ( ( Float, Float ), ( Float, Float ) )
+    , leftProp : Maybe Prop
     , prop : Maybe Prop
     , overlays : List Overlay
     }
@@ -1068,6 +1301,7 @@ type Eye
 
 type Mouth
     = Smile
+    | Lick
     | Big
     | Chew
     | Round
@@ -1088,6 +1322,9 @@ type Prop
     | Wrench
     | Plate
     | Palm
+    | TableFork
+    | Spoon
+    | Dumbbell
 
 
 type Overlay
@@ -1107,6 +1344,7 @@ poseSpec pose =
             , mouth = Smile
             , ringMode = Progress
             , hands = ( ( 24, 132 ), ( 176, 132 ) )
+            , leftProp = Nothing
             , prop = Nothing
             , overlays = []
             }
@@ -1116,6 +1354,7 @@ poseSpec pose =
             , mouth = Chew
             , ringMode = Progress
             , hands = ( ( 24, 132 ), ( 176, 132 ) )
+            , leftProp = Nothing
             , prop = Just Fork
             , overlays = []
             }
@@ -1125,6 +1364,7 @@ poseSpec pose =
             , mouth = Wobbly
             , ringMode = Progress
             , hands = ( ( 24, 132 ), ( 150, 74 ) )
+            , leftProp = Nothing
             , prop = Nothing
             , overlays = [ Question ]
             }
@@ -1134,6 +1374,7 @@ poseSpec pose =
             , mouth = Wobbly
             , ringMode = Dim
             , hands = ( ( 24, 132 ), ( 174, 128 ) )
+            , leftProp = Nothing
             , prop = Just Plug
             , overlays = []
             }
@@ -1143,6 +1384,7 @@ poseSpec pose =
             , mouth = Wobbly
             , ringMode = Dim
             , hands = ( ( 26, 140 ), ( 174, 140 ) )
+            , leftProp = Nothing
             , prop = Nothing
             , overlays = [ Cloud ]
             }
@@ -1152,6 +1394,7 @@ poseSpec pose =
             , mouth = Round
             , ringMode = Broken
             , hands = ( ( 58, 122 ), ( 142, 122 ) )
+            , leftProp = Nothing
             , prop = Nothing
             , overlays = [ Sweat ]
             }
@@ -1161,6 +1404,7 @@ poseSpec pose =
             , mouth = Round
             , ringMode = Dim
             , hands = ( ( 30, 146 ), ( 170, 146 ) )
+            , leftProp = Nothing
             , prop = Nothing
             , overlays = [ Zzz ]
             }
@@ -1170,6 +1414,7 @@ poseSpec pose =
             , mouth = Flat
             , ringMode = Progress
             , hands = ( ( 24, 132 ), ( 164, 60 ) )
+            , leftProp = Nothing
             , prop = Just Palm
             , overlays = []
             }
@@ -1179,6 +1424,7 @@ poseSpec pose =
             , mouth = Round
             , ringMode = Progress
             , hands = ( ( 74, 160 ), ( 126, 160 ) )
+            , leftProp = Nothing
             , prop = Nothing
             , overlays = [ Sweat ]
             }
@@ -1188,6 +1434,7 @@ poseSpec pose =
             , mouth = Smile
             , ringMode = Progress
             , hands = ( ( 24, 132 ), ( 176, 126 ) )
+            , leftProp = Nothing
             , prop = Just Wrench
             , overlays = [ Hat ]
             }
@@ -1197,6 +1444,7 @@ poseSpec pose =
             , mouth = Smile
             , ringMode = Progress
             , hands = ( ( 24, 132 ), ( 176, 118 ) )
+            , leftProp = Nothing
             , prop = Just Plate
             , overlays = []
             }
@@ -1206,17 +1454,40 @@ poseSpec pose =
             , mouth = Big
             , ringMode = Full
             , hands = ( ( 34, 50 ), ( 166, 50 ) )
+            , leftProp = Nothing
             , prop = Nothing
             , overlays = [ Sparkles ]
             }
 
         Stuffed ->
+            -- Swapped sides turn the thumbs inwards, so the mitts rest on his tummy.
             { eyes = Closed
-            , mouth = Wobbly
+            , mouth = Smile
             , ringMode = Progress
-            , hands = ( ( 40, 150 ), ( 160, 150 ) )
+            , hands = ( ( 124, 141 ), ( 76, 141 ) )
+            , leftProp = Nothing
             , prop = Nothing
-            , overlays = [ Sweat ]
+            , overlays = [ Zzz ]
+            }
+
+        Hungry ->
+            { eyes = Open
+            , mouth = Lick
+            , ringMode = Progress
+            , hands = ( ( 22, 126 ), ( 178, 126 ) )
+            , leftProp = Just TableFork
+            , prop = Just Spoon
+            , overlays = []
+            }
+
+        Strong ->
+            { eyes = Happy
+            , mouth = Big
+            , ringMode = Progress
+            , hands = ( ( 24, 132 ), ( 180, 84 ) )
+            , leftProp = Nothing
+            , prop = Just Dumbbell
+            , overlays = []
             }
 
 
@@ -1262,6 +1533,12 @@ poseKey pose =
         Stuffed ->
             "stuffed"
 
+        Hungry ->
+            "hungry"
+
+        Strong ->
+            "strong"
+
 
 poseIndex : Pose -> Int
 poseIndex pose =
@@ -1304,6 +1581,12 @@ poseIndex pose =
 
         Stuffed ->
             12
+
+        Hungry ->
+            13
+
+        Strong ->
+            14
 
 
 {-| Deterministic blink period and phase: no random numbers in Elm views.
@@ -1383,20 +1666,6 @@ bodyFatTransform body =
                         ++ String.fromFloat (1 - 0.06 * value)
                         ++ ") translate(-100 -132)"
                     )
-
-
-stuffedFatTransform : String
-stuffedFatTransform =
-    "translate(100 104) scale("
-        ++ String.fromFloat (1 - 0.06)
-        ++ " "
-        ++ String.fromFloat (1 + 0.45)
-        ++ ") translate(-100 -104)"
-
-
-fallenTransform : String
-fallenTransform =
-    "translate(0 22) rotate(90 100 104)"
 
 
 

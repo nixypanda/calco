@@ -111,3 +111,15 @@ public struct WidgetDayLayout: Equatable, Sendable {
         value.isFinite ? max(0, value) : 0
     }
 }
+
+extension WidgetDayLayout {
+    var ringoPose: RingoPose {
+        let protein = stats.first { $0.macro == .protein }
+        return CalorieStatus.ringoPose(
+            calories: (eatenKcal, targetKcal),
+            protein: (protein?.eatenG ?? 0, protein?.targetG ?? 0),
+            // `make` drops any other day's intake.
+            isToday: true,
+        )
+    }
+}

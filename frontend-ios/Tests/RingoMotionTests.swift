@@ -6,10 +6,11 @@ final class RingoMotionTests {
     // MARK: - API contract
 
     @Test func poseContract() {
-        #expect(RingoPose.allCases.count == 13)
+        #expect(RingoPose.allCases.count == 15)
         #expect(RingoPose.allCases.map(\.rawValue) == [
             "idle", "loading", "notFound", "unreachable", "offline", "serverError",
             "signedOut", "forbidden", "rateLimited", "maintenance", "empty", "celebrate", "stuffed",
+            "hungry", "strong",
         ])
     }
 
@@ -189,12 +190,32 @@ final class RingoMotionTests {
         #expect(!RingoMotion.isFinished(pose: .stuffed, time: 1_000_000))
     }
 
-    @Test func stuffedIsStill() {
+    @Test func stuffedNapsWithStillHands() {
         let frame = RingoMotion.frame(pose: .stuffed, time: 1.3, blinkSeed: 0)
         #expect(frame.leftHand == RingoHandFrame())
         #expect(frame.rightHand == RingoHandFrame())
-        #expect(frame.bodyScale == CGSize(width: 1, height: 1))
-        #expect(frame.overlays.contains(.sweat))
+        #expect(frame.bodyScale == RingoMotion.frame(pose: .signedOut, time: 1.3, blinkSeed: 0).bodyScale)
+        #expect(frame.overlays == [.zs])
+        #expect(RingoMotion.keyFrame(pose: .stuffed).bodyScale == CGSize(width: 1, height: 1))
+    }
+
+    @Test func moodPosesMoveLikeIdle() {
+        for pose in [RingoPose.hungry, .strong] {
+            let frame = RingoMotion.frame(pose: pose, time: 1.3, blinkSeed: 0)
+            let idle = RingoMotion.frame(pose: .idle, time: 1.3, blinkSeed: 0)
+            #expect(frame.bodyScale == idle.bodyScale, "\(pose)")
+            #expect(frame.leftHand == idle.leftHand, "\(pose)")
+            #expect(frame.rightHand == idle.rightHand, "\(pose)")
+        }
+    }
+
+    @Test func moodPosesHoldTheirProps() {
+        #expect(RingoPose.hungry.leftProp == .tableFork)
+        #expect(RingoPose.hungry.rightProp == .spoon)
+        #expect(RingoPose.strong.rightProp == .dumbbell)
+        for pose in RingoPose.allCases where pose != .hungry {
+            #expect(pose.leftProp == nil, "\(pose)")
+        }
     }
 
     @Test func loadingUsesFeedChewAndSpin() {
@@ -231,35 +252,28 @@ final class RingoMotionTests {
         assertScale(RingoGeometry.bodyScale(.fat(1)), 1.45, 0.94)
     }
 
-    @Test func onlyStuffedIsFallen() {
-        for pose in RingoPose.allCases {
-            #expect(RingoGeometry.isFallen(pose) == (pose == .stuffed), "\(pose)")
+    @Test func stuffedSitsUprightWhateverTheBody() {
+        for body in [RingoBody.normal, .fat(0.2), .fat(1)] {
+            let transform = RingoGeometry.figureTransform(pose: .stuffed, body: body)
+            #expect(transform.offset == CGSize(width: 0, height: 18))
+            assertScale(transform.scale, 1, 1)
         }
+        #expect(RingoGeometry.figureTransform(pose: .stuffed, body: .fat(1), holdsRing: true).offset == .zero)
     }
 
-    @Test func fallenTransform() {
-        let transform = RingoGeometry.figureTransform(pose: .stuffed, body: .fat(1))
-        #expect(transform.rotation == 90)
-        #expect(transform.rotationAnchor == CGPoint(x: 100, y: 104))
-        #expect(transform.offset == CGSize(width: 0, height: 22))
-        assertScale(transform.scale, 0.94, 1.45)
-        #expect(transform.scaleAnchor == CGPoint(x: 100, y: 104))
-    }
-
-    @Test func stuffedForcesTheFallenFatScaleForTheDefaultBody() {
-        // The reference forces fat = 1 when the pose is fallen, so the
-        // default `.normal` body still lies wide.
-        assertScale(RingoGeometry.figureTransform(pose: .stuffed, body: .normal).scale, 0.94, 1.45)
-        assertScale(RingoGeometry.figureTransform(pose: .stuffed, body: .fat(0.2)).scale, 0.94, 1.45)
-        #expect(RingoGeometry.figureTransform(pose: .stuffed, body: .normal).scale == RingoGeometry.figureTransform(
-            pose: .stuffed,
-            body: .fat(1),
-        ).scale)
+    @Test func nappingHandsGripTheWidenedHeldRing() {
+        let grip = RingoGeometry.napGrip
+        for hand in [grip.left, grip.right] {
+            let distance = hypot(
+                (hand.x - 100) / RingoGeometry.napShellScale.width,
+                (hand.y - 104) / RingoGeometry.napShellScale.height,
+            )
+            #expect(abs(distance - RingoMetrics.heldRingRadius) <= RingoMetrics.heldRingWidth / 4)
+        }
     }
 
     @Test func normalTransformUsesUprightFatAnchor() {
         let transform = RingoGeometry.figureTransform(pose: .idle, body: .fat(0.5))
-        #expect(transform.rotation == 0)
         #expect(transform.offset == .zero)
         assertScale(transform.scale, 1.225, 0.97)
         #expect(transform.scaleAnchor == CGPoint(x: 100, y: 132))

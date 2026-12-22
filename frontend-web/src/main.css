@@ -527,6 +527,8 @@ body {
 }
 
 .ui-ringo--idle .ui-ringo-body,
+.ui-ringo--hungry .ui-ringo-body,
+.ui-ringo--strong .ui-ringo-body,
 .ui-ringo--empty .ui-ringo-body,
 .ui-ringo--offline .ui-ringo-body,
 .ui-ringo--forbidden .ui-ringo-body,
@@ -572,11 +574,13 @@ body {
   animation: ui-ringo-sway 2.4s ease-in-out infinite;
 }
 
-.ui-ringo--signed-out .ui-ringo-body {
+.ui-ringo--signed-out .ui-ringo-body,
+.ui-ringo--stuffed .ui-ringo-body {
   animation: ui-ringo-breathe 4.5s ease-in-out infinite;
 }
 
-.ui-ringo--signed-out .ui-ringo-hand-anim {
+.ui-ringo--signed-out .ui-ringo-hand-anim,
+.ui-ringo--stuffed .ui-ringo-hand-anim {
   animation: none;
 }
 
@@ -600,12 +604,13 @@ body {
   animation: ui-ringo-spin 6s linear infinite;
 }
 
-.ui-ringo--stuffed .ui-ringo-eyes {
-  animation: none;
+.ui-ringo--stuffed .ui-ringo-z {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 /* Celebrate plays once: two 0.8s hops, then rest. The caller switches the
-   pose back to idle; a celebration never adds a second Ringo. */
+   pose back to his mood; a celebration never adds a second Ringo. */
 .ui-ringo--celebrate .ui-ringo-fig {
   animation: ui-ringo-hop 0.8s cubic-bezier(0.3, 0, 0.4, 1);
   animation-iteration-count: 2;

@@ -25,6 +25,8 @@ tests =
                         , \_ -> levelOf 89.99 100 |> Expect.equal Mid
                         , \_ -> levelOf 90 100 |> Expect.equal Almost
                         , \_ -> levelOf 99.99 100 |> Expect.equal Almost
+                        , \_ -> levelOf (1.1 + 72.6 + 46.3) 120 |> Expect.equal Met
+                        , \_ -> levelOf (1.1 + 72.6 + 46.3) 240 |> Expect.equal Mid
                         , \_ -> levelOf 100 100 |> Expect.equal Met
                         , \_ -> levelOf 150 100 |> Expect.equal Met
                         , \_ -> levelOf 0 100 |> Expect.equal Far

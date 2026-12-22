@@ -793,7 +793,8 @@ CalCo token names (`Ui.Theme.Theme`, in light and dark):
   target `over1`, `over2`, `over3` and `overText`.
 
 `Ui.Level` owns the level thresholds, calorie status and Ringo's over-target
-body. Selected states (chips, option rows, theme choice, search scope) use
+body. `restingPose` in `Page/Diary/Day.elm` picks his mood for the day.
+Selected states (chips, option rows, theme choice, search scope) use
 `accentSoft` as the fill and `accentInk` as the text.
 
 Typography roles in `Ui.Typography` follow design-spec §4:

@@ -428,6 +428,7 @@ tests =
                                 |> .celebration
                                 |> Expect.equal Day.Showing
                     ]
+               , describe "Ringo's mood" (List.map moodCase moodCases)
                , describe "celebration view"
                     [ test "while showing there is one Ringo in celebrate and one status" <|
                         \_ ->
@@ -485,7 +486,7 @@ tests =
                                         |> Query.count (Expect.equal 1)
                                 ]
                                 ()
-                    , test "after the celebration the region is empty and Ringo idles" <|
+                    , test "after the celebration the region is empty and Ringo stays strong" <|
                         \_ ->
                             let
                                 model : Day.Model
@@ -504,7 +505,7 @@ tests =
                                         |> Query.find [ byTestId "ringo" ]
                                         |> Query.has
                                             [ Selector.attribute
-                                                (Attr.attribute "data-ringo-pose" "idle")
+                                                (Attr.attribute "data-ringo-pose" "strong")
                                             ]
                                 , \_ ->
                                     page
@@ -986,17 +987,24 @@ type alias SummaryCase =
 
 summaryCases : List SummaryCase
 summaryCases =
-    [ summaryCase "30 percent" "600" 600 [ "1,400", " kcal left" ] "levelFar" 0.3 "idle" "normal"
-    , summaryCase "67 percent" "1,340" 1340 [ "660", " kcal left" ] "levelMid" 0.67 "idle" "normal"
+    [ summaryCase "30 percent" "600" 600 [ "1,400", " kcal left" ] "levelFar" 0.3 "hungry" "normal"
+    , summaryCase "67 percent"
+        "1,340"
+        1340
+        [ "660", " kcal left" ]
+        "levelMid"
+        0.67
+        "strong"
+        "normal"
     , summaryCase "94 percent"
         "1,880"
         1880
         [ "120", " kcal left" ]
         "levelAlmost"
         0.94
-        "idle"
+        "strong"
         "normal"
-    , summaryCase "on target" "2,010" 2010 [ "On target" ] "levelMet" 1 "idle" "normal"
+    , summaryCase "on target" "2,010" 2010 [ "On target" ] "levelMet" 1 "strong" "normal"
     , summaryCase "+350" "2,400" 2400 [ "350", " kcal over" ] "over1" 1 "idle" "fat"
     , summaryCase "+700" "2,750" 2750 [ "700", " kcal over" ] "over2" 1 "idle" "fat"
     , summaryCase "+1100" "3,150" 3150 [ "1,100", " kcal over" ] "over3" 1 "stuffed" "fat"
@@ -1101,7 +1109,9 @@ summaryCaseTest testCase =
                 , \_ ->
                     page
                         |> Query.findAll
-                            [ Selector.attribute (Attr.attribute "stroke" "#FF6B8E") ]
+                            [ Selector.tag "circle"
+                            , Selector.attribute (Attr.attribute "stroke" "#FF6B8E")
+                            ]
                         |> Query.count (Expect.equal 1)
                 , \_ ->
                     page
@@ -1367,6 +1377,81 @@ legendHasNot page text =
     page
         |> Query.find [ byTestId "macro-legend" ]
         |> Query.hasNot [ Selector.exactText text ]
+
+
+type alias MoodCase =
+    { name : String
+    , date : LocalDate
+    , calories : Float
+    , protein : Float
+    , targets : GoalTargets
+    , pose : String
+    }
+
+
+moodCases : List MoodCase
+moodCases =
+    let
+        on : LocalDate -> String -> Float -> Float -> String -> MoodCase
+        on date name calories protein pose =
+            { name = name
+            , date = date
+            , calories = calories
+            , protein = protein
+            , targets = targets
+            , pose = pose
+            }
+
+        met : Float
+        met =
+            targets.proteinTargetG
+
+        short : Float
+        short =
+            met - 1
+    in
+    [ on today "nothing eaten yet is hungry" 0 0 "hungry"
+    , on today "just under 50% is hungry" 999 short "hungry"
+    , on today "under 50% stays hungry with protein met" 999 met "hungry"
+    , on today "50% is idle" 1000 short "idle"
+    , on today "50% with protein met is strong" 1000 met "strong"
+    , on today "the top of the target band with protein met is strong" 2050 met "strong"
+    , on today "on target without protein is idle" 2000 short "idle"
+    , on today "over with protein met is idle" 2051 met "idle"
+    , on today "far over with protein met is stuffed" 3050 met "stuffed"
+    , on past "a low past day is idle" 600 0 "idle"
+    , on past "a past day with protein met is idle" 1500 met "idle"
+    , on past "a past day far over is stuffed" 3050 met "stuffed"
+    , { name = "no calorie goal is idle"
+      , date = today
+      , calories = 500
+      , protein = met
+      , targets = { targets | calorieTarget = 0 }
+      , pose = "idle"
+      }
+    , { name = "no protein goal is idle"
+      , date = today
+      , calories = 1500
+      , protein = met
+      , targets = { targets | proteinTargetG = 0 }
+      , pose = "idle"
+      }
+    ]
+
+
+moodCase : MoodCase -> Test
+moodCase case_ =
+    test case_.name <|
+        \_ ->
+            html env
+                (loadedModel case_.date
+                    today
+                    [ logOn case_.date case_.calories case_.protein 0 0 ]
+                    case_.targets
+                )
+                |> Query.find [ byTestId "ringo" ]
+                |> Query.has
+                    [ Selector.attribute (Attr.attribute "data-ringo-pose" case_.pose) ]
 
 
 showingModel : Day.Model

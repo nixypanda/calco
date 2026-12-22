@@ -42,7 +42,9 @@ level config =
         let
             fraction : Float
             fraction =
-                config.value / config.target
+                -- Logs that add up exactly to a threshold can sum a hair below
+                -- it (1.1 + 72.6 + 46.3 < 120), which would read as not met.
+                config.value / config.target + 1.0e-9
         in
         if fraction < 0.5 then
             Far
@@ -167,7 +169,7 @@ ringoFat overKcal =
         clamp 0 1 (overKcal / 1000)
 
 
-{-| Ringo has fallen over at 1,000 kcal past the band. `NaN` is False.
+{-| Ringo naps from 1,000 kcal past the band. `NaN` is False.
 -}
 isStuffed : Float -> Bool
 isStuffed overKcal =

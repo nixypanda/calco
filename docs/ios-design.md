@@ -192,20 +192,30 @@ Selection controls (`Picker`, chips) are not buttons.
 - One Home Screen widget (`frontend-ios/Widget/`) in two sizes. Ringo is the
   progress display: his ring is three macro arcs (fat, protein, carbs,
   clockwise from the top) with the real fractions. The small widget
-  (`systemSmall`) centres a large Ringo holding a second, concentric calorie
-  ring with both hands, with the eaten calories and a small status line
-  ("N left" or "N over") below. The calorie ring fills towards the target, then
-  stays full in the over colour. The medium widget
+  (`systemSmall`) draws edge to edge: the eaten calories and a small status
+  line ("N left" or "N over") across the top, eaten grams per macro down the
+  left, and a large Ringo at the lower right holding a second, concentric
+  calorie ring with both hands. He shrinks as he widens, to stay clear of the
+  macro column. The calorie ring fills towards the target, then stays full in
+  the over colour. The medium widget
   (`systemMedium`) puts the calories eyebrow, eaten number, status line and one
   12 pt calorie bar on the left, Ringo at 92 on the right, and one labelled row
-  per macro (colour dot, name, eaten/target grams) on the far right. The
+  per macro (colour dot, P/C/F, eaten/target grams) on the far right. The
   medium widget has no calorie ring, and there is no per-macro progress bar. Over goal, the status text
   uses the apricot over text (never red) and says "kcal over", so meaning is
   not carried by colour alone.
-- Exception: the small widget identifies macro arcs by colour and position
-  only; there is no room for labels. The arcs use the shared macro colours in a
-  fixed order, and the VoiceOver label names every macro. Prefer the medium
-  widget where macro names matter.
+- Ringo's mood in the diary and both widgets comes from
+  `CalorieStatus.ringoPose` (ringo-spec §6): `hungry` under 50% of calories,
+  `strong` when protein is met between 50% and target, both for today only. In the small widget his
+  hands hold the calorie ring, so only the bib, headband and face show it.
+- Exception: the small widget labels macros by colour dot only, in the fixed
+  order protein, carbs, fat. In tinted and clear modes, which flatten colour,
+  P/C/F letters replace the dots. The VoiceOver label names every macro in full
+  in both sizes.
+- Medium macro rows all reserve the width of "888 / 888 g", so every amount has
+  the same text size and the numbers line up.
+- `contentMarginsDisabled()` applies to both sizes; `DaySummaryContent` adds
+  the system margins back everywhere except the small summary.
 - Macro colors have one source, `frontend-ios/Shared/MacroPalette.swift`
   (design-spec §3.4: protein `#FF6B8E`, carbs `#8CD867`, fat `#FFD447`);
   the app's `macroColor(_:)` in `frontend-ios/View/Diary.swift` delegates to

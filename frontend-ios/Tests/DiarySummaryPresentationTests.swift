@@ -8,35 +8,33 @@ final class DiarySummaryPresentationTests {
         let text: String
         let fill: DiaryCaloriePresentation.Fill
         let body: RingoBody
-        let stuffed: Bool
         let fraction: Double
     }
 
     private let rows: [Row] = [
-        Row(eaten: 600, text: "1,400 kcal left", fill: .level(.far), body: .normal, stuffed: false, fraction: 0.3),
-        Row(eaten: 1340, text: "660 kcal left", fill: .level(.mid), body: .normal, stuffed: false, fraction: 0.67),
-        Row(eaten: 1880, text: "120 kcal left", fill: .level(.almost), body: .normal, stuffed: false, fraction: 0.94),
-        Row(eaten: 2000, text: "On target", fill: .level(.met), body: .normal, stuffed: false, fraction: 1),
-        Row(eaten: 2010, text: "On target", fill: .level(.met), body: .normal, stuffed: false, fraction: 1),
-        Row(eaten: 2050, text: "On target", fill: .level(.met), body: .normal, stuffed: false, fraction: 1),
+        Row(eaten: 600, text: "1,400 kcal left", fill: .level(.far), body: .normal, fraction: 0.3),
+        Row(eaten: 1340, text: "660 kcal left", fill: .level(.mid), body: .normal, fraction: 0.67),
+        Row(eaten: 1880, text: "120 kcal left", fill: .level(.almost), body: .normal, fraction: 0.94),
+        Row(eaten: 2000, text: "On target", fill: .level(.met), body: .normal, fraction: 1),
+        Row(eaten: 2010, text: "On target", fill: .level(.met), body: .normal, fraction: 1),
+        Row(eaten: 2050, text: "On target", fill: .level(.met), body: .normal, fraction: 1),
         Row(
             eaten: 2051,
             text: "1 kcal over",
             fill: .over(band: 1),
             body: .fat(0.001),
-            stuffed: false,
             fraction: 1,
         ),
-        Row(eaten: 2350, text: "300 kcal over", fill: .over(band: 1), body: .fat(0.3), stuffed: false, fraction: 1),
-        Row(eaten: 2400, text: "350 kcal over", fill: .over(band: 1), body: .fat(0.35), stuffed: false, fraction: 1),
-        Row(eaten: 2450, text: "400 kcal over", fill: .over(band: 2), body: .fat(0.4), stuffed: false, fraction: 1),
-        Row(eaten: 2700, text: "650 kcal over", fill: .over(band: 2), body: .fat(0.65), stuffed: false, fraction: 1),
-        Row(eaten: 2750, text: "700 kcal over", fill: .over(band: 2), body: .fat(0.7), stuffed: false, fraction: 1),
-        Row(eaten: 2850, text: "800 kcal over", fill: .over(band: 3), body: .fat(0.8), stuffed: false, fraction: 1),
-        Row(eaten: 2999, text: "949 kcal over", fill: .over(band: 3), body: .fat(0.949), stuffed: false, fraction: 1),
-        Row(eaten: 3050, text: "1,000 kcal over", fill: .over(band: 3), body: .fat(1), stuffed: true, fraction: 1),
-        Row(eaten: 3100, text: "1,050 kcal over", fill: .over(band: 3), body: .fat(1), stuffed: true, fraction: 1),
-        Row(eaten: 3150, text: "1,100 kcal over", fill: .over(band: 3), body: .fat(1), stuffed: true, fraction: 1),
+        Row(eaten: 2350, text: "300 kcal over", fill: .over(band: 1), body: .fat(0.3), fraction: 1),
+        Row(eaten: 2400, text: "350 kcal over", fill: .over(band: 1), body: .fat(0.35), fraction: 1),
+        Row(eaten: 2450, text: "400 kcal over", fill: .over(band: 2), body: .fat(0.4), fraction: 1),
+        Row(eaten: 2700, text: "650 kcal over", fill: .over(band: 2), body: .fat(0.65), fraction: 1),
+        Row(eaten: 2750, text: "700 kcal over", fill: .over(band: 2), body: .fat(0.7), fraction: 1),
+        Row(eaten: 2850, text: "800 kcal over", fill: .over(band: 3), body: .fat(0.8), fraction: 1),
+        Row(eaten: 2999, text: "949 kcal over", fill: .over(band: 3), body: .fat(0.949), fraction: 1),
+        Row(eaten: 3050, text: "1,000 kcal over", fill: .over(band: 3), body: .fat(1), fraction: 1),
+        Row(eaten: 3100, text: "1,050 kcal over", fill: .over(band: 3), body: .fat(1), fraction: 1),
+        Row(eaten: 3150, text: "1,100 kcal over", fill: .over(band: 3), body: .fat(1), fraction: 1),
     ]
 
     @Test func calorieStatusTable() {
@@ -45,7 +43,6 @@ final class DiarySummaryPresentationTests {
             #expect(presentation.statusText == row.text, "eaten \(row.eaten)")
             #expect(presentation.fill == row.fill, "eaten \(row.eaten)")
             #expect(presentation.ringoBody == row.body, "eaten \(row.eaten)")
-            #expect(presentation.isStuffed == row.stuffed, "eaten \(row.eaten)")
             #expect(abs(presentation.barFraction - row.fraction) <= 0.0001, "eaten \(row.eaten)")
         }
     }
@@ -57,9 +54,24 @@ final class DiarySummaryPresentationTests {
             #expect(presentation.statusText == nil, "target \(target)")
             #expect(presentation.barFraction == 0, "target \(target)")
             #expect(presentation.ringoBody == .normal, "target \(target)")
-            #expect(!presentation.isStuffed, "target \(target)")
             #expect(presentation.fill == .level(.far), "target \(target)")
         }
+    }
+
+    @Test func ringoPoseReadsTheDaysOwnDateCaloriesAndProtein() {
+        let today = LocalDiaryDate(year: 2026, month: 12, day: 22)
+        let yesterday = LocalDiaryDate(year: 2026, month: 12, day: 21)
+        func day(_ date: LocalDiaryDate, _ calories: Double, protein: Double, carbs: Double) -> DiaryDaySnapshot {
+            DiaryDaySnapshot(
+                date: date,
+                logs: [DiaryLog(id: "a", title: "A", calories: calories, proteinG: protein, carbsG: carbs)],
+                goal: DiaryGoalTargets(calorieTarget: 2000, proteinTargetG: 120, carbsTargetG: 200, fatTargetG: 60),
+            )
+        }
+        #expect(day(today, 600, protein: 0, carbs: 0).ringoPose(today: today) == .hungry)
+        #expect(day(yesterday, 600, protein: 0, carbs: 0).ringoPose(today: today) == .idle)
+        #expect(day(today, 1500, protein: 120, carbs: 0).ringoPose(today: today) == .strong)
+        #expect(day(today, 1500, protein: 50, carbs: 200).ringoPose(today: today) == .idle)
     }
 
     @Test func nonFiniteEatenNeverFillsTheBar() {

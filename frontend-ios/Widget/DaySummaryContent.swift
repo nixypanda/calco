@@ -3,10 +3,11 @@ import WidgetKit
 
 struct DaySummaryContent: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetContentMargins) private var margins
     let entry: DaySummaryEntry
 
     var body: some View {
-        DaySummaryFamilyContent(family: family, entry: entry)
+        DaySummaryFamilyContent(family: family, margins: margins, entry: entry)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .dynamicTypeSize(.xxLarge)
             .redacted(reason: entry.isPlaceholder ? .placeholder : [])
@@ -17,6 +18,7 @@ struct DaySummaryContent: View {
 /// so previews cannot inject a family into `DaySummaryContent`.
 private struct DaySummaryFamilyContent: View {
     let family: WidgetFamily
+    let margins: EdgeInsets
     let entry: DaySummaryEntry
 
     var body: some View {
@@ -27,12 +29,14 @@ private struct DaySummaryFamilyContent: View {
                         DaySummarySmall(layout: layout)
                     } else {
                         DaySummaryMedium(layout: layout)
+                            .padding(margins)
                     }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(DaySummaryAccessibility.label(for: layout))
             } else {
                 DaySummarySignedOut(centered: family == .systemSmall)
+                    .padding(margins)
             }
         }
         // The plate stays light in both appearances, so the content always
@@ -47,22 +51,30 @@ private struct DaySummaryFamilyContent: View {
 private struct DaySummaryCalories {
     let status: CalorieStatus
     let progress: Double
+    let pose: RingoPose
 
     init(layout: WidgetDayLayout) {
         progress = layout.kcalProgress
         status = CalorieStatus.calorieStatus(eaten: layout.eatenKcal, target: layout.targetKcal)
-    }
-
-    var pose: RingoPose {
-        guard case let .over(_, overKcal) = status, CalorieStatus.isStuffed(overKcal: overKcal) else {
-            return .idle
-        }
-        return .stuffed
+        pose = layout.ringoPose
     }
 
     var ringoBody: RingoBody {
         guard case let .over(_, overKcal) = status else { return .normal }
         return .fat(CalorieStatus.ringoFat(overKcal: overKcal))
+    }
+
+    /// Ringo's share of the small widget's side. He widens as calories go over,
+    /// so he shrinks to stay clear of the macro column and the edge.
+    var smallRingoFraction: Double {
+        guard case let .over(_, overKcal) = status else { return 0.74 }
+        return pose == .stuffed ? 0.58 : 0.74 - 0.22 * CalorieStatus.ringoFat(overKcal: overKcal)
+    }
+
+    /// Shrinks as he widens, so his hands stay clear of the columns beside him.
+    var mediumRingoSize: Double {
+        guard case let .over(_, overKcal) = status, pose != .stuffed else { return 92 }
+        return 92 - 16 * CalorieStatus.ringoFat(overKcal: overKcal)
     }
 
     var barColor: Color {
@@ -103,51 +115,69 @@ private extension WidgetRenderingMode {
     }
 }
 
+/// Draws edge to edge, so every measure is a fraction of the widget's side.
 private struct DaySummarySmall: View {
     let layout: WidgetDayLayout
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         let calories = DaySummaryCalories(layout: layout)
-        ViewThatFits(in: .vertical) {
-            stack(calories: calories, ringoSize: 108, numberSize: 20)
-            stack(calories: calories, ringoSize: 98, numberSize: 20)
-            stack(calories: calories, ringoSize: 82, numberSize: 18)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func stack(
-        calories: DaySummaryCalories,
-        ringoSize: CGFloat,
-        numberSize: CGFloat,
-    ) -> some View {
-        VStack(spacing: 0) {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
             RingoView(
                 pose: calories.pose,
-                size: ringoSize,
+                size: side * calories.smallRingoFraction,
                 ring: layout.ringoRing,
                 body: calories.ringoBody,
                 heldRing: RingoHeldRing(progress: calories.progress, color: calories.barColor),
                 tracksOpacity: renderingMode.ringoTracksOpacity,
                 animated: false,
             )
-            // The canvas is empty above the held ring; give that room to Ringo.
-            .frame(height: ringoSize * 0.9, alignment: .bottom)
-            Text(DaySummaryAccessibility.number(layout.eatenKcal))
-                .font(.system(size: numberSize, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(FamilyPalette.text)
+            .position(x: proxy.size.width - side * 0.345, y: proxy.size.height - side * 0.4)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(DaySummaryAccessibility.number(layout.eatenKcal))
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(FamilyPalette.text)
+                        .widgetAccentable()
+                        .layoutPriority(1)
+                    Spacer(minLength: 2)
+                    Text(DaySummaryAccessibility.statusText(for: layout))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(calories.textColor)
+                }
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .widgetAccentable()
-            Text(DaySummaryAccessibility.statusText(for: layout))
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(calories.textColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(layout.stats, id: \.macro.rawValue) { stat in
+                        macro(stat, side: side)
+                    }
+                }
+                .frame(width: side * 0.24, alignment: .leading)
+            }
+            .padding(13)
         }
+    }
+
+    private func macro(_ stat: WidgetDayLayout.Stat, side: CGFloat) -> some View {
+        HStack(spacing: 3) {
+            // Tinted and clear modes flatten the dot colours, so the letter identifies the macro there.
+            if renderingMode == .fullColor {
+                Circle()
+                    .fill(MacroPalette.color(stat.macro))
+                    .frame(width: 7, height: 7)
+            } else {
+                Text(DaySummaryAccessibility.macroInitial(stat.macro))
+            }
+            Text(DaySummaryAccessibility.number(stat.eatenG))
+                .monospacedDigit()
+        }
+        .font(.system(size: min(12, side * 0.077), weight: .bold, design: .rounded))
+        .foregroundStyle(FamilyPalette.text)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
     }
 }
 
@@ -183,12 +213,13 @@ private struct DaySummaryMedium: View {
 
             RingoView(
                 pose: calories.pose,
-                size: 92,
+                size: calories.mediumRingoSize,
                 ring: layout.ringoRing,
                 body: calories.ringoBody,
                 tracksOpacity: renderingMode.ringoTracksOpacity,
                 animated: false,
             )
+            .frame(width: 92, height: 92)
 
             VStack(alignment: .leading, spacing: 7) {
                 ForEach(layout.stats, id: \.macro.rawValue) { stat in
@@ -220,24 +251,30 @@ private struct DaySummaryCaloriesBar: View {
 private struct DaySummaryMacroRow: View {
     let stat: WidgetDayLayout.Stat
 
+    /// Every row reserves the width of the widest usual amount, so all three
+    /// share one text size and their numbers line up.
+    private static let widestAmount = DaySummaryAccessibility.macroAmount(eatenG: 888, targetG: 888)
+
     var body: some View {
         HStack(spacing: 4) {
             Circle()
                 .fill(MacroPalette.color(stat.macro))
-                .frame(width: 10, height: 10)
-            Text(DaySummaryAccessibility.macroName(stat.macro))
-                .font(.caption2)
+                .frame(width: 9, height: 9)
+            Text(DaySummaryAccessibility.macroInitial(stat.macro))
                 .foregroundStyle(FamilyPalette.text)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Spacer(minLength: 2)
-            Text(DaySummaryAccessibility.macroAmount(eatenG: stat.eatenG, targetG: stat.targetG))
-                .font(.caption2.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(FamilyPalette.text2)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .frame(width: 10)
+            Text(Self.widestAmount)
+                .hidden()
+                .overlay(alignment: .trailing) {
+                    Text(DaySummaryAccessibility.macroAmount(eatenG: stat.eatenG, targetG: stat.targetG))
+                        .foregroundStyle(FamilyPalette.text2)
+                        .minimumScaleFactor(0.6)
+                }
         }
+        .font(.system(size: 12, weight: .semibold))
+        .monospacedDigit()
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 
@@ -312,11 +349,14 @@ private struct DaySummaryFamilyPreview: View {
     let family: WidgetFamily
 
     var body: some View {
-        DaySummaryFamilyContent(family: family, entry: entry)
-            .dynamicTypeSize(.xxLarge)
-            .padding(16)
-            .frame(width: family == .systemSmall ? 158 : 338, height: 158)
-            .background(FamilyPalette.plate)
+        DaySummaryFamilyContent(
+            family: family,
+            margins: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16),
+            entry: entry,
+        )
+        .dynamicTypeSize(.xxLarge)
+        .frame(width: family == .systemSmall ? 158 : 338, height: 158)
+        .background(FamilyPalette.plate)
     }
 }
 

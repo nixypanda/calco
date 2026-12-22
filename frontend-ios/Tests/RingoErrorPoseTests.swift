@@ -236,7 +236,9 @@ final class RingoErrorPoseTests {
             APIKeyServiceError.rateLimited.ringoPose,
             FoodSearchServiceError("x").ringoPose,
         ]
-        let decorative: Set<RingoPose> = [.offline, .celebrate, .stuffed, .empty, .loading, .idle]
+        let decorative: Set<RingoPose> = [
+            .offline, .celebrate, .stuffed, .empty, .loading, .idle, .hungry, .strong,
+        ]
         for pose in mapped.compactMap(\.self) {
             #expect(!decorative.contains(pose), "\(pose)")
         }

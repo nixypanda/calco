@@ -700,6 +700,16 @@ enum DiaryHeaderPresentation {
     }
 }
 
+extension DiaryDaySnapshot {
+    func ringoPose(today: LocalDiaryDate) -> RingoPose {
+        CalorieStatus.ringoPose(
+            calories: (logs.reduce(0) { $0 + $1.calories }, goal.calorieTarget),
+            protein: (logs.reduce(0) { $0 + $1.proteinG }, goal.proteinTargetG),
+            isToday: date == today,
+        )
+    }
+}
+
 /// The calorie half of the summary card: status copy, bar fill and Ringo's
 /// over-target body (design-spec.md §3.3).
 struct DiaryCaloriePresentation: Equatable, Sendable {
@@ -751,11 +761,6 @@ struct DiaryCaloriePresentation: Equatable, Sendable {
     var barFraction: Double {
         guard hasTarget, eaten.isFinite else { return 0 }
         return min(max(eaten / target, 0), 1)
-    }
-
-    var isStuffed: Bool {
-        guard case let .over(_, overKcal) = status else { return false }
-        return CalorieStatus.isStuffed(overKcal: overKcal)
     }
 
     var ringoBody: RingoBody {
@@ -2240,7 +2245,7 @@ public extension DiaryDay {
             if page.mode == .live, page.date == page.today, isCelebratingProteinGoal {
                 return .celebrate
             }
-            return summaryCalories(page).isStuffed ? .stuffed : .idle
+            return page.day?.ringoPose(today: page.today) ?? .idle
         }
 
         private func summaryRingoRing(_ page: PageContext) -> RingoRing {
