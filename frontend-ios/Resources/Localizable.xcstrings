@@ -231,26 +231,6 @@
         }
       }
     },
-    "apiKeys.create.description" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Name the key so you can recognize it later."
-          }
-        }
-      }
-    },
-    "apiKeys.create.details" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Key details"
-          }
-        }
-      }
-    },
     "apiKeys.create.expiry" : {
       "localizations" : {
         "en" : {
@@ -381,16 +361,6 @@
         }
       }
     },
-    "apiKeys.create.storageWarning" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Never embed an API key in a distributed client. Store it in a password manager or secret manager."
-          }
-        }
-      }
-    },
     "apiKeys.create.submit" : {
       "localizations" : {
         "en" : {
@@ -457,16 +427,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Created %@"
-          }
-        }
-      }
-    },
-    "apiKeys.description" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "API keys let scripts and tools access your data. Treat them like passwords."
           }
         }
       }
@@ -2681,36 +2641,6 @@
         }
       }
     },
-    "settings.goals.status.default" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default targets are in use."
-          }
-        }
-      }
-    },
-    "settings.goals.status.savedFrom" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved targets have applied since %@."
-          }
-        }
-      }
-    },
-    "settings.goals.status.savedToday" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved targets apply from today."
-          }
-        }
-      }
-    },
     "settings.goals.title" : {
       "localizations" : {
         "en" : {
@@ -3358,7 +3288,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AI estimates can be wrong. Review and edit the draft before saving or logging it."
+            "value" : "AI estimates can be wrong."
           }
         }
       }
@@ -3389,16 +3319,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Suggested amount"
-          }
-        }
-      }
-    },
-    "assistant.draft.title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Review this draft"
           }
         }
       }
@@ -5269,16 +5189,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Total amount"
-          }
-        }
-      }
-    },
-    "meals.editor.total.footer" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enter the total edible amount for this meal."
           }
         }
       }

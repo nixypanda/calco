@@ -195,18 +195,6 @@ public struct GoalSettings {
             return message == goalValidationMessage ? nil : message
         }
 
-        public var goalStatusMessage: String? {
-            guard case let .loaded(snapshot) = goalPhase else { return nil }
-            switch (snapshot.source, snapshot.effectiveFrom) {
-            case (.default, _):
-                return String(localized: "settings.goals.status.default")
-            case let (.saved, effectiveFrom?):
-                return String(format: String(localized: "settings.goals.status.savedFrom"), effectiveFrom.formatted)
-            case (.saved, nil):
-                return String(localized: "settings.goals.status.savedToday")
-            }
-        }
-
         public var goalUnsupportedMessage: String? {
             unsupportedGoalFields.isEmpty
                 ? nil
@@ -800,14 +788,8 @@ public extension GoalSettings {
                     goalFields
                 }
             } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let status = store.goalStatusMessage {
-                        Text(status)
-                            .accessibilityIdentifier("settings.goals.status")
-                    }
-                    if case .loaded = store.goalPhase {
-                        Text(String(localized: "settings.goals.historicalNote"))
-                    }
+                if case .loaded = store.goalPhase {
+                    Text(String(localized: "settings.goals.historicalNote"))
                 }
             }
             .listRowBackground(FamilyPalette.card)
@@ -835,12 +817,6 @@ public extension GoalSettings {
                 field: .fat,
                 identifier: "settings.goals.fat",
             )
-
-            if store.goalValidationMessage != String(localized: "settings.goals.formula") {
-                Text(String(localized: "settings.goals.formula"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
 
             if let message = store.goalUnsupportedMessage {
                 validationText(message, identifier: "settings.goals.unsupported")

@@ -1184,12 +1184,12 @@ public extension MealForm {
         private var recipeTotalSection: some View {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(String(localized: "meals.editor.total.amount"))
+                    Text(String(localized: "foodDetail.amount"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                     TextField(
-                        String(localized: "meals.editor.total.amount"),
+                        String(localized: "foodDetail.amount"),
                         text: totalAmountBinding,
                     )
                     .keyboardType(amountKeyboardType)
@@ -1202,7 +1202,7 @@ public extension MealForm {
                 }
 
                 Picker(
-                    String(localized: "meals.editor.total.unit"),
+                    String(localized: "meals.editor.unit"),
                     selection: totalUnitBinding,
                 ) {
                     ForEach(store.units, id: \.code) { unit in
@@ -1210,6 +1210,7 @@ public extension MealForm {
                     }
                 }
                 .pickerStyle(.menu)
+                .accessibilityLabel(String(localized: "meals.editor.total.unit"))
                 .accessibilityIdentifier("meals.editor.total.unit")
             } header: {
                 Text(String(localized: "meals.editor.total"))
@@ -1218,9 +1219,6 @@ public extension MealForm {
                     Text(helper)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("meals.editor.total.helper")
-                } else {
-                    Text(String(localized: "meals.editor.total.footer"))
-                        .accessibilityIdentifier("meals.editor.total.footer")
                 }
             }
         }
@@ -1344,6 +1342,7 @@ public extension MealForm {
             } label: {
                 Label(String(localized: "meals.editor.removeComponent"), systemImage: "trash")
             }
+            .labelStyle(.iconOnly)
             .accessibilityIdentifier("meals.editor.component.\(rowID).remove")
         }
 

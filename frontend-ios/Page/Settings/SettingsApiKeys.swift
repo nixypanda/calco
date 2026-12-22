@@ -786,8 +786,8 @@ public extension SettingsApiKeys {
 
                 keysSection
 
-                Section {
-                    if store.hasReachedActiveKeyLimit {
+                if store.hasReachedActiveKeyLimit {
+                    Section {
                         Notice(
                             message: String(localized: "apiKeys.limit.message"),
                             tone: .warning,
@@ -795,13 +795,8 @@ public extension SettingsApiKeys {
                             messageIdentifier: "settings.apiKeys.limit",
                         )
                     }
-
-                    Text(String(localized: "apiKeys.description"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .listRowBackground(FamilyPalette.card)
                 }
-                .listRowBackground(FamilyPalette.card)
             }
             .scrollContentBackground(.hidden)
             .background(FamilyPalette.paper)
@@ -1036,10 +1031,6 @@ public extension SettingsApiKeys {
                             messageIdentifier: "settings.apiKeys.create.nameError",
                         )
                     }
-                } header: {
-                    Text(String(localized: "apiKeys.create.details"))
-                } footer: {
-                    Text(String(localized: "apiKeys.create.description"))
                 }
                 .listRowBackground(FamilyPalette.card)
 
@@ -1122,14 +1113,6 @@ public extension SettingsApiKeys {
                     }
                     .listRowBackground(FamilyPalette.card)
                 }
-
-                Section {
-                    Text(String(localized: "apiKeys.create.storageWarning"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .listRowBackground(FamilyPalette.card)
             }
             .scrollContentBackground(.hidden)
             .background(FamilyPalette.paper)

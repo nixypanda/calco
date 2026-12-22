@@ -1013,31 +1013,27 @@ public extension FoodAssistant {
 
         private var transcript: some View {
             ForEach(store.messages) { message in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(
-                        message.role == .user
+                Text(message.text)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(
+                        (message.role == .user
                             ? String(localized: "assistant.transcript.you")
-                            : String(localized: "assistant.transcript.assistant"),
+                            : String(localized: "assistant.transcript.assistant")) + ", " + message.text,
                     )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    Text(message.text)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(10)
-                .frame(
-                    maxWidth: .infinity,
-                    alignment: message.role == .user ? .trailing : .leading,
-                )
-                .background(
-                    message.role == .user
-                        ? AnyShapeStyle(Color.accentColor.opacity(0.12))
-                        : AnyShapeStyle(.quaternary.opacity(0.4)),
-                    in: RoundedRectangle(cornerRadius: 10),
-                )
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("assistant.message.\(message.id)")
+                    .padding(10)
+                    .frame(
+                        maxWidth: .infinity,
+                        alignment: message.role == .user ? .trailing : .leading,
+                    )
+                    .background(
+                        message.role == .user
+                            ? AnyShapeStyle(Color.accentColor.opacity(0.12))
+                            : AnyShapeStyle(.quaternary.opacity(0.4)),
+                        in: RoundedRectangle(cornerRadius: 10),
+                    )
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("assistant.message.\(message.id)")
             }
         }
 
@@ -1046,8 +1042,6 @@ public extension FoodAssistant {
             if let draft = store.reviewedDraft {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(String(localized: "assistant.draft.title"))
-                            .font(.headline)
                         Text(String(localized: "assistant.draft.note"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
