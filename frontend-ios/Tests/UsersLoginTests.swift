@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class UsersLoginTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class UsersLoginTests {
     private let requestID = UUID()
     private let user = AuthUser(
         id: "user-1",
@@ -26,7 +28,7 @@ final class UsersLoginTests: XCTestCase {
         )
     }
 
-    func testTaskPrefillsSavedCredentialsOverrideOrDefaultServer() async {
+    @Test func taskPrefillsSavedCredentialsOverrideOrDefaultServer() async {
         let saved = LoginCredentials(
             server: "https://calco.example.com",
             username: "saved-user",
@@ -58,7 +60,7 @@ final class UsersLoginTests: XCTestCase {
                 defaultServer: { "https://default.example.com" },
                 serverOverride: { "http://127.0.0.1:3002" },
                 loadServer: { "https://remembered.example.com" },
-                saveServer: { _ in XCTFail("Loading an override must not overwrite the preference") },
+                saveServer: { _ in Issue.record("Loading an override must not overwrite the preference") },
             )
         }
         await overrideStore.send(.task) {
@@ -83,7 +85,7 @@ final class UsersLoginTests: XCTestCase {
         await defaultStore.finish()
     }
 
-    func testSignInSavesNormalizedCredentialsOnlyAfterSuccess() async {
+    @Test func signInSavesNormalizedCredentialsOnlyAfterSuccess() async {
         let saved = LockIsolated<LoginCredentials?>(nil)
         let signInCalls = LockIsolated<[(String, String, String)]>([])
         let user = user
@@ -120,20 +122,20 @@ final class UsersLoginTests: XCTestCase {
             $0.password = ""
         }
 
-        XCTAssertEqual(signInCalls.value.map(\.0), ["http://localhost:3001"])
-        XCTAssertEqual(
-            saved.value,
-            LoginCredentials(
-                server: "http://localhost:3001",
-                username: "user",
-                password: "secret",
-            ),
+        #expect(signInCalls.value.map(\.0) == ["http://localhost:3001"])
+        #expect(
+            saved.value ==
+                LoginCredentials(
+                    server: "http://localhost:3001",
+                    username: "user",
+                    password: "secret",
+                ),
         )
-        XCTAssertEqual(store.state.server, "  http://localhost:3001/ ")
+        #expect(store.state.server == "  http://localhost:3001/ ")
         await store.finish()
     }
 
-    func testInvalidServerFailsBeforeAnySignInAttempt() async {
+    @Test func invalidServerFailsBeforeAnySignInAttempt() async {
         let signInCalls = LockIsolated(0)
         let client = makeSessionClient { _, _, _ in
             signInCalls.withValue { $0 += 1 }
@@ -161,10 +163,10 @@ final class UsersLoginTests: XCTestCase {
             }
             await store.finish()
         }
-        XCTAssertEqual(signInCalls.value, 0)
+        #expect(signInCalls.value == 0)
     }
 
-    func testEditedAndFailedServersSurviveRelaunchWithoutCredentials() async {
+    @Test func editedAndFailedServersSurviveRelaunchWithoutCredentials() async {
         let remembered = LockIsolated<String?>(nil)
         let saved = LoginCredentials(
             server: "https://old.example.com",
@@ -173,7 +175,7 @@ final class UsersLoginTests: XCTestCase {
         )
         let credentials = LoginCredentialsClient(
             load: { saved },
-            save: { _ in XCTFail("Editing or failing must not save credentials") },
+            save: { _ in Issue.record("Editing or failing must not save credentials") },
             defaultServer: { "https://default.example.com" },
             loadServer: { remembered.value },
             saveServer: { remembered.setValue($0) },
@@ -200,7 +202,7 @@ final class UsersLoginTests: XCTestCase {
             $0.username = ""
             $0.password = ""
         }
-        XCTAssertEqual(remembered.value, entered)
+        #expect(remembered.value == entered)
         await store.send(.usernameChanged("user")) { $0.username = "user" }
         await store.send(.passwordChanged("wrong")) { $0.password = "wrong" }
         await store.send(.submit) { $0.phase = .submitting(requestID: self.requestID) }
@@ -221,7 +223,7 @@ final class UsersLoginTests: XCTestCase {
         await relaunched.finish()
     }
 
-    func testRememberedServerEdgesDoNotFallBackAndEquivalentServerStillPrefillsCredentials() async {
+    @Test func rememberedServerEdgesDoNotFallBackAndEquivalentServerStillPrefillsCredentials() async {
         for entered in ["", "https://"] {
             let store = TestStore(initialState: UsersLogin.State()) {
                 UsersLogin()
@@ -260,45 +262,45 @@ final class UsersLoginTests: XCTestCase {
         await store.finish()
     }
 
-    func testPresentationKeepsIdleUnlessTheSessionExpired() {
+    @Test func presentationKeepsIdleUnlessTheSessionExpired() {
         let plain = UsersLogin.State()
-        XCTAssertNil(plain.sessionUnavailableReason)
-        XCTAssertEqual(plain.presentation.ringoPose, .idle)
-        XCTAssertNil(plain.presentation.notice)
+        #expect(plain.sessionUnavailableReason == nil)
+        #expect(plain.presentation.ringoPose == .idle)
+        #expect(plain.presentation.notice == nil)
 
         for reason in [SessionUnavailableReason.signedOut, .notFound] {
             let state = UsersLogin.State(sessionUnavailableReason: reason)
-            XCTAssertEqual(state.sessionUnavailableReason, reason)
-            XCTAssertEqual(state.presentation.ringoPose, .idle)
-            XCTAssertNil(state.presentation.notice)
+            #expect(state.sessionUnavailableReason == reason)
+            #expect(state.presentation.ringoPose == .idle)
+            #expect(state.presentation.notice == nil)
         }
     }
 
-    func testPresentationShowsExpiredNoticeUnlessAnErrorWins() {
-        XCTAssertEqual(UsersLoginPresentation.ringoSize, 96)
+    @Test func presentationShowsExpiredNoticeUnlessAnErrorWins() {
+        #expect(UsersLoginPresentation.ringoSize == 96)
 
         let expired = UsersLogin.State(sessionUnavailableReason: .expired)
-        XCTAssertEqual(expired.presentation.ringoPose, .signedOut)
-        XCTAssertEqual(expired.presentation.notice, .expiredSession)
+        #expect(expired.presentation.ringoPose == .signedOut)
+        #expect(expired.presentation.notice == .expiredSession)
 
         let failedAfterExpiry = UsersLogin.State(
             phase: .failed(.authentication(.invalidCredentials)),
             sessionUnavailableReason: .expired,
         )
-        XCTAssertEqual(failedAfterExpiry.presentation.ringoPose, .signedOut)
-        XCTAssertNil(
-            failedAfterExpiry.presentation.notice,
+        #expect(failedAfterExpiry.presentation.ringoPose == .signedOut)
+        #expect(
+            failedAfterExpiry.presentation.notice == nil,
             "The sign-in error Notice wins over the expired-session Notice",
         )
 
         let failedWithoutReason = UsersLogin.State(
             phase: .failed(.authentication(.invalidCredentials)),
         )
-        XCTAssertEqual(failedWithoutReason.presentation.ringoPose, .idle)
-        XCTAssertNil(failedWithoutReason.presentation.notice)
+        #expect(failedWithoutReason.presentation.ringoPose == .idle)
+        #expect(failedWithoutReason.presentation.notice == nil)
     }
 
-    func testEditingFieldsDoesNotFabricateOrClearSessionReason() async {
+    @Test func editingFieldsDoesNotFabricateOrClearSessionReason() async {
         let store = TestStore(initialState: UsersLogin.State(sessionUnavailableReason: .expired)) {
             UsersLogin()
         }
@@ -306,14 +308,14 @@ final class UsersLoginTests: XCTestCase {
         await store.send(.serverChanged("https://example.com")) {
             $0.server = "https://example.com"
         }
-        XCTAssertEqual(store.state.sessionUnavailableReason, .expired)
+        #expect(store.state.sessionUnavailableReason == .expired)
         await store.send(.usernameChanged("user")) { $0.username = "user" }
         await store.send(.passwordChanged("secret")) { $0.password = "secret" }
-        XCTAssertEqual(store.state.sessionUnavailableReason, .expired)
+        #expect(store.state.sessionUnavailableReason == .expired)
         await store.finish()
     }
 
-    func testSignInFailureMappingIsUnchanged() async {
+    @Test func signInFailureMappingIsUnchanged() async {
         let cases: [(SessionCoordinator.Failure, AuthError)] = [
             (.invalidCredentials, .invalidCredentials),
             (.networkUnavailable, .networkUnavailable),

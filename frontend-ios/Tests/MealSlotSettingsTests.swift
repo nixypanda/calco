@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class MealSlotSettingsTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class MealSlotSettingsTests {
     private let generation = UInt64(42)
     private let accountID = "user-1"
     private let settingsID = UUID(uuidString: "33333333-3333-3333-3333-333333333333")!
@@ -33,12 +35,12 @@ final class MealSlotSettingsTests: XCTestCase {
     private func makeStore(
         state: MealSlotSettings.State,
         fetchPreferences: @escaping @Sendable (DiarySettings.RequestContext) async throws -> DiaryPreferences = { _ in
-            XCTFail("unexpected fetchPreferences")
+            Issue.record("unexpected fetchPreferences")
             throw DiarySettingsServiceError.unknown
         },
         updatePreferences: @escaping @Sendable (DiarySettings.RequestContext, DiaryPreferences) async throws
             -> DiaryPreferences = { _, _ in
-                XCTFail("unexpected updatePreferences")
+                Issue.record("unexpected updatePreferences")
                 throw DiarySettingsServiceError.unknown
             },
     ) -> TestStore<MealSlotSettings.State, MealSlotSettings.Action> {
@@ -47,11 +49,11 @@ final class MealSlotSettingsTests: XCTestCase {
         } withDependencies: {
             $0.diarySettingsClient = DiarySettings.Client(
                 fetchGoal: { _, _ in
-                    XCTFail("unexpected fetchGoal")
+                    Issue.record("unexpected fetchGoal")
                     throw DiarySettingsServiceError.unknown
                 },
                 saveGoal: { _, _ in
-                    XCTFail("unexpected saveGoal")
+                    Issue.record("unexpected saveGoal")
                     throw DiarySettingsServiceError.unknown
                 },
                 fetchPreferences: fetchPreferences,
@@ -60,7 +62,7 @@ final class MealSlotSettingsTests: XCTestCase {
         }
     }
 
-    func testTaskLoadsOnceAndIgnoresStaleLoadAndSaveContexts() async {
+    @Test func taskLoadsOnceAndIgnoresStaleLoadAndSaveContexts() async {
         let prefs = DiaryPreferences(enabledSlots: allSlots())
         let selected = allSlots().subtracting([.snack])
         let authoritative = DiaryPreferences(enabledSlots: selected)
@@ -82,7 +84,7 @@ final class MealSlotSettingsTests: XCTestCase {
             $0.prefsPhase = .loading
         }
         await store.send(.task)
-        XCTAssertEqual(loadCalls.value, 1)
+        #expect(loadCalls.value == 1)
 
         let stale = [
             DiarySettings.RequestContext(accountID: "foreign", generation: generation, settingsID: settingsID),
@@ -117,7 +119,7 @@ final class MealSlotSettingsTests: XCTestCase {
         )))
     }
 
-    func testUnauthorizedSaveExpiresOnlySlotsOnce() async {
+    @Test func unauthorizedSaveExpiresOnlySlotsOnce() async {
         let prefs = DiaryPreferences(enabledSlots: allSlots())
         var state = initialState()
         state.prefsPhase = .loaded(prefs)
@@ -138,7 +140,7 @@ final class MealSlotSettingsTests: XCTestCase {
         await store.send(.prefsSaveReceived(context: context, token: 1, result: .failure(.unauthorized)))
     }
 
-    func testSaveValidatesSelectionAndDelegatesAuthoritativePrefs() async {
+    @Test func saveValidatesSelectionAndDelegatesAuthoritativePrefs() async {
         let closeStore = makeStore(state: initialState())
         await closeStore.send(.closeTapped)
         await closeStore.receive(.delegate(.close(settingsID: settingsID)))
@@ -158,12 +160,12 @@ final class MealSlotSettingsTests: XCTestCase {
                 return authoritative
             },
         )
-        XCTAssertTrue(store.state.canSavePreferences)
+        #expect(store.state.canSavePreferences)
 
         await store.send(.savePreferences) { $0.prefsSave = .saving }
         await captured.wait()
         let savedPrefs = await captured.snapshot()
-        XCTAssertEqual(savedPrefs, DiaryPreferences(enabledSlots: selected))
+        #expect(savedPrefs == DiaryPreferences(enabledSlots: selected))
 
         await store.receive(.prefsSaveReceived(context: context, token: 1, result: .success(authoritative))) {
             $0.prefsPhase = .loaded(authoritative)
@@ -175,10 +177,10 @@ final class MealSlotSettingsTests: XCTestCase {
             generation: generation,
             prefs: CalCoStoreMapping.diaryPrefs(from: authoritative),
         )))
-        XCTAssertTrue(store.state.isAwaitingSavedDelivery)
-        XCTAssertTrue(store.state.isLeaveGuarded)
-        XCTAssertFalse(store.state.hasUnsavedPreferencesChanges)
-        XCTAssertFalse(store.state.canEditForm)
+        #expect(store.state.isAwaitingSavedDelivery)
+        #expect(store.state.isLeaveGuarded)
+        #expect(!store.state.hasUnsavedPreferencesChanges)
+        #expect(!store.state.canEditForm)
         await store.send(.closeTapped)
         await store.send(.load)
         await store.send(.retryPreferences)
@@ -191,13 +193,10 @@ final class MealSlotSettingsTests: XCTestCase {
         await emptyStore.send(.savePreferences) {
             $0.prefsSave = .failed(String(localized: "settings.slots.error.empty"))
         }
-        XCTAssertEqual(
-            emptyStore.state.prefsSave.errorMessage,
-            String(localized: "settings.slots.error.empty"),
-        )
+        #expect(emptyStore.state.prefsSave.errorMessage == String(localized: "settings.slots.error.empty"))
     }
 
-    func testAmbiguousSaveReconcileMismatchKeepsDraftAndReportsReconciled() async {
+    @Test func ambiguousSaveReconcileMismatchKeepsDraftAndReportsReconciled() async {
         let original = DiaryPreferences(enabledSlots: allSlots())
         let selected = allSlots().subtracting([.snack])
         let requested = DiaryPreferences(enabledSlots: selected)
@@ -232,7 +231,7 @@ final class MealSlotSettingsTests: XCTestCase {
                 $0.prefsPhase = .loaded(canonical)
                 $0.prefsSave = .failed(message)
             }
-            XCTAssertEqual(store.state.selectedSlots, selected, "A loser reconcile must not overwrite the draft")
+            #expect(store.state.selectedSlots == selected, "A loser reconcile must not overwrite the draft")
         }
     }
 

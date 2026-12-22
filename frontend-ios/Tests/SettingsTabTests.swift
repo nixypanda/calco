@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class SettingsTabTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class SettingsTabTests {
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 19)
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
@@ -59,10 +61,10 @@ final class SettingsTabTests: XCTestCase {
             $0.uuid = .incrementing
             $0.date = .constant(now)
             $0.diarySettingsClient = DiarySettings.Client(
-                fetchGoal: { _, _ in XCTFail("Unexpected goal GET"); return authoritative },
+                fetchGoal: { _, _ in Issue.record("Unexpected goal GET"); return authoritative },
                 saveGoal: { _, _ in authoritative },
                 fetchPreferences: { _ in
-                    XCTFail("Unexpected preferences GET"); return DiaryPreferences(enabledSlots: [.breakfast])
+                    Issue.record("Unexpected preferences GET"); return DiaryPreferences(enabledSlots: [.breakfast])
                 },
                 updatePreferences: { _, prefs in prefs },
             )
@@ -115,7 +117,7 @@ final class SettingsTabTests: XCTestCase {
         }
     }
 
-    func testAccountSettingsEntryIsIdempotentAndPopClearsClipboardReceipt() async {
+    @Test func accountSettingsEntryIsIdempotentAndPopClearsClipboardReceipt() async {
         let receipt = APIKeyClipboardReceipt(changeCount: 9)
         let cleared = LockIsolated<[APIKeyClipboardReceipt]>([])
         let store = makeStore()
@@ -125,7 +127,7 @@ final class SettingsTabTests: XCTestCase {
             $0.path.append(.accountSettings(SettingsApiKeys.State(accountID: "acct-1", generation: 7, now: self.now)))
         }
         await store.send(.openAPIKeys)
-        XCTAssertEqual(store.state.path.count, 1)
+        #expect(store.state.path.count == 1)
         await store.send(.path(.popFrom(id: 0))) { $0.path[id: 0] = nil }
 
         var account = SettingsApiKeys.State(accountID: "acct-1", generation: 7, now: now)
@@ -133,10 +135,10 @@ final class SettingsTabTests: XCTestCase {
         await store.send(.path(.push(id: 1, state: .accountSettings(account)))) {
             $0.path[id: 1] = .accountSettings(account)
         }
-        XCTAssertEqual(store.state.apiKeysClipboardReceipt, receipt)
+        #expect(store.state.apiKeysClipboardReceipt == receipt)
         await store.send(.path(.popFrom(id: 1))) { $0.path[id: 1] = nil }
-        XCTAssertEqual(cleared.value, [receipt])
-        XCTAssertNil(store.state.apiKeysClipboardReceipt)
+        #expect(cleared.value == [receipt])
+        #expect(store.state.apiKeysClipboardReceipt == nil)
 
         await store.send(.openAPIKeys) {
             $0.path.append(.accountSettings(SettingsApiKeys.State(accountID: "acct-1", generation: 7, now: self.now)))
@@ -145,7 +147,7 @@ final class SettingsTabTests: XCTestCase {
         await store.receive(\.delegate, .sessionExpired)
     }
 
-    func testSaveOutcomesCommitOnceOrKeepEditorOpen() async throws {
+    @Test func saveOutcomesCommitOnceOrKeepEditorOpen() async throws {
         enum Outcome: CaseIterable, Sendable {
             case confirmed
             case rejected
@@ -156,17 +158,17 @@ final class SettingsTabTests: XCTestCase {
             for outcome in Outcome.allCases {
                 var initial = root()
                 initial.path.append(destination == .goals ? .goals(goals()) : .mealSlots(slots()))
-                let id = try XCTUnwrap(initial.path.ids.last)
+                let id = try #require(initial.path.ids.last)
                 let store = makeStore(initial)
                 let writes = LockIsolated(0)
 
                 if destination == .goals {
                     let authoritative = snapshot(saved: true)
                     await editGoals(store, id: id)
-                    let child = try XCTUnwrap(store.state.path[id: id, case: \.goals])
+                    let child = try #require(store.state.path[id: id, case: \.goals])
                     let pending = try GoalSettings.GoalReconciliation(
                         context: child.requestContext,
-                        attempted: XCTUnwrap(authoritative.exactTargets),
+                        attempted: #require(authoritative.exactTargets),
                         previous: snapshot(),
                         requestedDate: today,
                     )
@@ -204,7 +206,10 @@ final class SettingsTabTests: XCTestCase {
                                     String(localized: "settings.goals.error.reconcileFailed"), pending,
                                 )
                             } else {
-                                var saved = $0.path[id: id, case: \.goals]!
+                                guard var saved = $0.path[id: id, case: \.goals] else {
+                                    Issue.record("Expected the goals page to be open")
+                                    return
+                                }
                                 self.apply(authoritative, to: &saved)
                                 saved.goalSave = .savedPendingDelivery
                                 $0.path[id: id] = .goals(saved)
@@ -225,7 +230,7 @@ final class SettingsTabTests: XCTestCase {
                     await store.send(.path(.element(id: id, action: .mealSlots(.toggleSlot(.snack, false))))) {
                         $0.path[id: id, case: \.mealSlots]?.selectedSlots.remove(.snack)
                     }
-                    let child = try XCTUnwrap(store.state.path[id: id, case: \.mealSlots])
+                    let child = try #require(store.state.path[id: id, case: \.mealSlots])
                     let selected = DiaryPreferences(enabledSlots: child.selectedSlots)
                     let original = DiaryPreferences(enabledSlots: Set(MealSlot.allCases))
                     let pending = MealSlotSettings.PreferencesReconciliation(
@@ -282,14 +287,14 @@ final class SettingsTabTests: XCTestCase {
                     }
                 }
 
-                XCTAssertEqual(store.state.path.count, outcome == .confirmed ? 0 : 1)
-                XCTAssertEqual(store.state.savedNotice, outcome == .confirmed ? destination : nil)
-                XCTAssertEqual(writes.value, 1)
+                #expect(store.state.path.count == (outcome == .confirmed ? 0 : 1))
+                #expect(store.state.savedNotice == (outcome == .confirmed ? destination : nil))
+                #expect(writes.value == 1)
             }
         }
     }
 
-    func testStaleSavedDelegatesRejectWrongOwnerGenerationAndElement() async {
+    @Test func staleSavedDelegatesRejectWrongOwnerGenerationAndElement() async {
         // A queued old delegate can reach a live replacement element. Never send
         // actions to a removed stack ID: the replacement has its own live ID.
         let target = CalCoStoreMapping.diaryGoal(from: snapshot(saved: true))
@@ -321,7 +326,7 @@ final class SettingsTabTests: XCTestCase {
                     $0.savedNotice = .goals
                 }
                 await store.receive(\.delegate, .goalSaved(targets: target, effectiveDate: today))
-                XCTAssertEqual(store.state.path[id: slotsID], state.path[id: slotsID])
+                #expect(store.state.path[id: slotsID] == state.path[id: slotsID])
             } else {
                 for (owner, generation) in [(UUID(21), UInt64(7)), (UUID(91), 8)] {
                     await store.send(.path(.element(id: slotsID, action: .mealSlots(.delegate(.preferencesSaved(
@@ -338,12 +343,12 @@ final class SettingsTabTests: XCTestCase {
                     $0.savedNotice = .mealSlots
                 }
                 await store.receive(\.delegate, .preferencesSaved(prefs))
-                XCTAssertEqual(store.state.path[id: goalID], state.path[id: goalID])
+                #expect(store.state.path[id: goalID] == state.path[id: goalID])
             }
         }
     }
 
-    func testRoutingReplacesCleanPathAndPreservesProtectedDrafts() async throws {
+    @Test func routingReplacesCleanPathAndPreservesProtectedDrafts() async throws {
         var clean = root()
         clean.path.append(.accountSettings(SettingsApiKeys.State(accountID: "acct-1", generation: 7)))
         clean.path.append(.goals(goals()))
@@ -363,7 +368,7 @@ final class SettingsTabTests: XCTestCase {
                     )))
                 }
             }
-            XCTAssertEqual(cleanStore.state.path.count, 1)
+            #expect(cleanStore.state.path.count == 1)
         }
 
         var initial = root()
@@ -380,26 +385,26 @@ final class SettingsTabTests: XCTestCase {
         await store.send(.path(.element(id: secondID, action: .mealSlots(.toggleSlot(.snack, false))))) {
             $0.path[id: secondID, case: \.mealSlots]?.selectedSlots.remove(.snack)
         }
-        let goal = try XCTUnwrap(store.state.path[id: firstID, case: \.goals])
-        let slot = try XCTUnwrap(store.state.path[id: secondID, case: \.mealSlots])
+        let goal = try #require(store.state.path[id: firstID, case: \.goals])
+        let slot = try #require(store.state.path[id: secondID, case: \.mealSlots])
         await store.send(.open(.goals)) {
             $0.path[id: thirdID] = nil
             $0.path[id: firstID] = nil
             $0.path.append(.goals(goal))
         }
-        XCTAssertEqual(store.state.path.count, 2)
-        let upper = try XCTUnwrap(store.state.path.ids.last)
+        #expect(store.state.path.count == 2)
+        let upper = try #require(store.state.path.ids.last)
         await store.send(.open(.goals))
         await store.send(.path(.popFrom(id: upper)))
         await store.send(.path(.element(id: upper, action: .goals(.delegate(.close(settingsID: UUID(99)))))))
         await store.send(.path(.element(id: upper, action: .goals(.delegate(.close(settingsID: UUID(20))))))) {
             $0.path[id: upper] = nil
         }
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertEqual(store.state.path.last, .mealSlots(slot))
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path.last == .mealSlots(slot))
     }
 
-    func testEditorSessionExpiryForwardsOnlyMatchingIdentity() async {
+    @Test func editorSessionExpiryForwardsOnlyMatchingIdentity() async {
         for destination in [SettingsDestination.goals, .mealSlots] {
             var state = root()
             let goal = GoalSettings.State(accountID: "acct-1", today: today, sessionGeneration: 7, id: UUID(20))
@@ -449,7 +454,7 @@ final class SettingsTabTests: XCTestCase {
         }
     }
 
-    func testShortcutOpenClosesMealSlotsAndForwardsDayOnlyToGoals() async {
+    @Test func shortcutOpenClosesMealSlotsAndForwardsDayOnlyToGoals() async {
         let store = makeStore()
         await store.send(.openGoals) {
             $0.path.append(.goals(GoalSettings.State(
@@ -470,25 +475,25 @@ final class SettingsTabTests: XCTestCase {
         await receiveGoal(store, id: goalID, .todayChanged(nextDay)) {
             $0.path[id: goalID, case: \.goals]?.today = nextDay
         }
-        XCTAssertEqual(store.state.path[id: slotsID], slotsBefore, "Slot editors do not follow the diary day")
+        #expect(store.state.path[id: slotsID] == slotsBefore, "Slot editors do not follow the diary day")
 
         await store.send(.path(.element(id: slotsID, action: .mealSlots(.delegate(.close(settingsID: UUID(99)))))))
-        XCTAssertNotNil(store.state.path[id: slotsID])
+        #expect(store.state.path[id: slotsID] != nil)
         await store.send(.path(.element(id: slotsID, action: .mealSlots(.delegate(.close(settingsID: UUID(1))))))) {
             $0.path[id: slotsID] = nil
         }
-        XCTAssertEqual(store.state.path.count, 1)
-        XCTAssertNotNil(store.state.path[id: goalID])
+        #expect(store.state.path.count == 1)
+        #expect(store.state.path[id: goalID] != nil)
     }
 
-    func testRemovedEditorCancelsOwnedLoad() async throws {
+    @Test func removedEditorCancelsOwnedLoad() async throws {
         for destination in [SettingsDestination.goals, .mealSlots] {
             for shortcut in [false, true] {
                 var initial = root()
                 let goal = GoalSettings.State(accountID: "acct-1", today: today, sessionGeneration: 7, id: UUID(20))
                 let slots = MealSlotSettings.State(accountID: "acct-1", sessionGeneration: 7, id: UUID(21))
                 initial.path.append(destination == .goals ? .goals(goal) : .mealSlots(slots))
-                let id = try XCTUnwrap(initial.path.ids.first)
+                let id = try #require(initial.path.ids.first)
                 let gate = SettingsHeldRequest<Void>()
                 let snapshot = snapshot()
                 let prefs = DiaryPreferences(enabledSlots: [.breakfast])

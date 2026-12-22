@@ -1,10 +1,12 @@
 @testable import CalCo
+import Foundation
+import Testing
 @_spi(Internals) import ComposableArchitecture
-import XCTest
 
 @MainActor
-final class AppRootTests: XCTestCase {
-    func testSessionSnapshotBootstrapAndPhaseTransitions() async {
+@Suite(.isolatedDependencies)
+final class AppRootTests {
+    @Test func sessionSnapshotBootstrapAndPhaseTransitions() async {
         do {
             let (stream, continuation) = AsyncStream.makeStream(of: SessionSnapshot.self)
             continuation.yield(SessionSnapshot(phase: .idle, generation: 0))
@@ -46,7 +48,7 @@ final class AppRootTests: XCTestCase {
 
             await store.send(.task)
             await store.receive(\.sessionSnapshot)
-            XCTAssertEqual(store.state.sessionGeneration, 5)
+            #expect(store.state.sessionGeneration == 5)
             await store.finish()
         }
         do {
@@ -148,7 +150,7 @@ final class AppRootTests: XCTestCase {
         }
     }
 
-    func testSignedOutSnapshotThreadsAndClearsExpiredLoginReason() async {
+    @Test func signedOutSnapshotThreadsAndClearsExpiredLoginReason() async {
         let store = TestStore(
             initialState: AppRoot.State(
                 phase: .signedOut(nil, UsersLogin.State()),
@@ -168,7 +170,7 @@ final class AppRootTests: XCTestCase {
             )
             $0.sessionGeneration = 1
         }
-        XCTAssertEqual(store.state.login?.presentation.notice, .expiredSession)
+        #expect(store.state.login?.presentation.notice == .expiredSession)
 
         await store.send(.sessionSnapshot(SessionSnapshot(phase: .signedOut(.signedOut), generation: 2))) {
             $0.phase = .signedOut(
@@ -177,10 +179,10 @@ final class AppRootTests: XCTestCase {
             )
             $0.sessionGeneration = 2
         }
-        XCTAssertNil(store.state.login?.presentation.notice)
+        #expect(store.state.login?.presentation.notice == nil)
     }
 
-    func testSessionReplacementDropsDeleteRecordsAndRejectsLateResults() async throws {
+    @Test func sessionReplacementDropsDeleteRecordsAndRejectsLateResults() async {
         for switchAccount in [false, true] {
             let gate = DiaryDeleteTestGate()
             let receipt = APIKeyClipboardReceipt(changeCount: 31)
@@ -242,12 +244,12 @@ final class AppRootTests: XCTestCase {
                 await store.send(.window(.diaryTab(.diary(.deletions(.completed(
                     UUID(0), .failure(.sessionExpired),
                 ))))))
-                XCTAssertTrue(try XCTUnwrap(store.state.window?.diaryTab.diary.deletions.records.isEmpty))
-                XCTAssertNil(store.state.window?.diaryTab.diary.rowFailure)
+                #expect(store.state.window?.diaryTab.diary.deletions.records.isEmpty == true)
+                #expect(store.state.window?.diaryTab.diary.rowFailure == nil)
             }
             let calls = await gate.calls
-            XCTAssertEqual(calls.count, switchAccount ? 2 : 1)
-            XCTAssertEqual(clearedReceipts.value, [receipt])
+            #expect(calls.count == (switchAccount ? 2 : 1))
+            #expect(clearedReceipts.value == [receipt])
             await store.finish()
         }
     }
@@ -367,7 +369,7 @@ final class AppRootTests: XCTestCase {
         return window
     }
 
-    func testDismissUnsupportedAccountUsesClientAndUpdatesFromSnapshot() async {
+    @Test func dismissUnsupportedAccountUsesClientAndUpdatesFromSnapshot() async {
         let admin = admin
         let (stream, continuation) = AsyncStream.makeStream(of: SessionSnapshot.self)
         continuation.yield(SessionSnapshot(phase: .unsupportedAccount(admin), generation: 1))
@@ -403,7 +405,7 @@ final class AppRootTests: XCTestCase {
         await store.finish()
     }
 
-    func testSignedInSnapshotRebuildsWindowForNewGenerationOrAccountChange() async throws {
+    @Test func signedInSnapshotRebuildsWindowForNewGenerationOrAccountChange() async throws {
         let cases: [(AuthUser, UInt64)] = [(user, 6), (otherUser, 5)]
         for (snapshotUser, snapshotGeneration) in cases {
             let user = user
@@ -413,7 +415,7 @@ final class AppRootTests: XCTestCase {
             guard let (priorDiaryInFlight, priorDiaryToken) = priorDiaryCache.request(priorSelectedDate) else {
                 fatalError("prior diary cache request should succeed")
             }
-            priorDiaryCache = try XCTUnwrap(priorDiaryInFlight.settling(
+            priorDiaryCache = try #require(priorDiaryInFlight.settling(
                 priorSelectedDate,
                 token: priorDiaryToken,
                 result: .failure(.unknown),
@@ -423,7 +425,7 @@ final class AppRootTests: XCTestCase {
             guard let (priorLatestInFlight, priorLatestToken) = priorLatestCache.request(priorSelectedDate) else {
                 fatalError("prior latest cache request should succeed")
             }
-            priorLatestCache = try XCTUnwrap(priorLatestInFlight.settling(
+            priorLatestCache = try #require(priorLatestInFlight.settling(
                 priorSelectedDate,
                 token: priorLatestToken,
                 result: .failure(.unknown),
@@ -482,19 +484,19 @@ final class AppRootTests: XCTestCase {
                 fatalError("expected signed-in state")
             }
             let actualPostWindow = actualPostSignedIn.window
-            XCTAssertEqual(actualPostSignedIn.user, snapshotUser)
-            XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.generation, 0)
-            XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.generation, 0)
+            #expect(actualPostSignedIn.user == snapshotUser)
+            #expect(actualPostWindow.diaryTab.diary.diary.cache.generation == 0)
+            #expect(actualPostWindow.diaryTab.diary.latest.cache.generation == 0)
             for key in [today, priorSelectedDate] {
-                XCTAssertEqual(actualPostWindow.diaryTab.diary.diary.cache.entry(for: key), .notRequested)
-                XCTAssertNil(actualPostWindow.diaryTab.diary.diary.cache.cached(key))
-                XCTAssertEqual(actualPostWindow.diaryTab.diary.latest.cache.entry(for: key), .notRequested)
-                XCTAssertNil(actualPostWindow.diaryTab.diary.latest.cache.cached(key))
+                #expect(actualPostWindow.diaryTab.diary.diary.cache.entry(for: key) == .notRequested)
+                #expect(actualPostWindow.diaryTab.diary.diary.cache.cached(key) == nil)
+                #expect(actualPostWindow.diaryTab.diary.latest.cache.entry(for: key) == .notRequested)
+                #expect(actualPostWindow.diaryTab.diary.latest.cache.cached(key) == nil)
             }
         }
     }
 
-    func testUnauthorizedFromWindowUsesCurrentGenerationOnly() async {
+    @Test func unauthorizedFromWindowUsesCurrentGenerationOnly() async {
         let handled = LockIsolated<[UInt64?]>([])
         let generation: UInt64 = 5
         let store = TestStore(
@@ -520,7 +522,7 @@ final class AppRootTests: XCTestCase {
             reason: .expired,
         ))))
         await store.finish()
-        XCTAssertEqual(handled.value, [generation])
+        #expect(handled.value == [generation])
 
         await store.send(.window(.delegate(.sessionExpired(
             selectedDate: today,
@@ -528,6 +530,6 @@ final class AppRootTests: XCTestCase {
             reason: .expired,
         ))))
         await store.finish()
-        XCTAssertEqual(handled.value, [generation])
+        #expect(handled.value == [generation])
     }
 }

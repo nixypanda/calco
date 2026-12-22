@@ -1,12 +1,14 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class WindowRootTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class WindowRootTests {
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 19)
 
-    func testCameraPreparationCancelledOnTabLeaveAndSettingsOpen() async throws {
+    @Test func cameraPreparationCancelledOnTabLeaveAndSettingsOpen() async throws {
         do {
             let clock = TestClock()
             var state = WindowRoot.State(sessionGeneration: 7, today: today, selectedTab: .search)
@@ -32,7 +34,7 @@ final class WindowRootTests: XCTestCase {
             var search = FoodSearch.State(date: today, mealSlot: .breakfast, generation: 7)
             search.isScannerPresented = true
             state.diaryTab.path.append(.addFood(search))
-            let id = try XCTUnwrap(state.diaryTab.path.ids.last)
+            let id = try #require(state.diaryTab.path.ids.last)
             let store = makeStore(state: state)
             store.dependencies.barcodeCameraClient = BarcodeCameraClient {
                 try? await clock.sleep(for: .seconds(50))
@@ -59,7 +61,7 @@ final class WindowRootTests: XCTestCase {
         }
     }
 
-    func testSelectingAnotherTabCancelsTypedSearchLookupAndRejectsOldHit() async throws {
+    @Test func selectingAnotherTabCancelsTypedSearchLookupAndRejectsOldHit() async throws {
         let clock = TestClock()
         let hit = try barcodeLookupFixture()
         let code = "0123456789012"
@@ -88,8 +90,8 @@ final class WindowRootTests: XCTestCase {
             barcode: code,
             .success(hit),
         )))))
-        XCTAssertNil(store.state.searchTab.sheet)
-        XCTAssertEqual(store.state.searchTab.search.barcode.barcodeInput, code)
+        #expect(store.state.searchTab.sheet == nil)
+        #expect(store.state.searchTab.search.barcode.barcodeInput == code)
         await store.finish()
     }
 
@@ -117,7 +119,7 @@ final class WindowRootTests: XCTestCase {
         }
     }
 
-    func testTabSwitchPreservesAllTabNavigationAndUpdatesSearchContext() async {
+    @Test func tabSwitchPreservesAllTabNavigationAndUpdatesSearchContext() async {
         var state = WindowRoot.State(
             sessionGeneration: 7,
             today: today,
@@ -160,16 +162,16 @@ final class WindowRootTests: XCTestCase {
             $0.searchTab.search.history.contextMealSlot = nil
             $0.searchTab.search.history.recents = .idle
         }
-        XCTAssertEqual(store.state.diaryTab.path.count, 1)
-        XCTAssertEqual(store.state.searchTab.search.catalog.query, "oats")
-        XCTAssertEqual(store.state.searchTab.search.catalog.scope, .myFoods)
-        XCTAssertEqual(
-            store.state.searchTab.search.catalog.results,
-            [LogItemSearchResult.product(FoodSearchResult(id: "food-1", name: "Oats"), lastUsed: nil)],
+        #expect(store.state.diaryTab.path.count == 1)
+        #expect(store.state.searchTab.search.catalog.query == "oats")
+        #expect(store.state.searchTab.search.catalog.scope == .myFoods)
+        #expect(
+            store.state.searchTab.search.catalog.results ==
+                [LogItemSearchResult.product(FoodSearchResult(id: "food-1", name: "Oats"), lastUsed: nil)],
         )
-        XCTAssertEqual(store.state.libraryTab.segment, .meals)
-        XCTAssertEqual(store.state.libraryTab.meals.path.count, 1)
-        XCTAssertEqual(store.state.settingsTab.path.count, 1)
+        #expect(store.state.libraryTab.segment == .meals)
+        #expect(store.state.libraryTab.meals.path.count == 1)
+        #expect(store.state.settingsTab.path.count == 1)
         await store.send(.selectTab(.account)) {
             $0.selectedTab = .account
         }
@@ -183,7 +185,7 @@ final class WindowRootTests: XCTestCase {
         await store.finish()
     }
 
-    func testDiaryShortcutCancelsDepartedLoadPreservesDraftAndClearsClipboard() async throws {
+    @Test func diaryShortcutCancelsDepartedLoadPreservesDraftAndClearsClipboard() async throws {
         do {
             for destination in [SettingsDestination.goals, .mealSlots] {
                 var state = WindowRoot.State(
@@ -196,7 +198,7 @@ final class WindowRootTests: XCTestCase {
                     accountID: "acct-1",
                     generation: 7,
                 )))
-                let accountID = try XCTUnwrap(state.settingsTab.path.ids.first)
+                let accountID = try #require(state.settingsTab.path.ids.first)
                 let gate = SettingsHeldRequest<[APIKey]>()
                 let store = makeStore(state: state)
                 store.dependencies.apiKeyClient.listKeys = { _ in try await gate.hold() }
@@ -213,8 +215,8 @@ final class WindowRootTests: XCTestCase {
                     return true
                 }
                 let cancelledOnTabSwitch = await gate.wasCancelled()
-                XCTAssertFalse(cancelledOnTabSwitch)
-                XCTAssertEqual(store.state.settingsTab.path.count, 1)
+                #expect(!cancelledOnTabSwitch)
+                #expect(store.state.settingsTab.path.count == 1)
                 await store.send(.diaryTab(.delegate(.openSettings(destination)))) { $0.selectedTab = .account }
                 await store.receive {
                     guard case .settingsTab(.open(destination)) = $0 else { return false }
@@ -315,16 +317,16 @@ final class WindowRootTests: XCTestCase {
                 await store.send(.diaryTab(.path(.element(id: searchID, action: .addFood(.barcode(.lookupResponse(
                     requestID: UUID(0), barcode: "0123456789012", .success(hit),
                 )))))))
-                XCTAssertNil(store.state.diaryTab.sheet)
-                XCTAssertEqual(store.state.settingsTab.path[id: goalID], draft)
-                XCTAssertEqual(cleared.value, [receipt])
-                XCTAssertNil(store.state.apiKeysClipboardReceipt)
+                #expect(store.state.diaryTab.sheet == nil)
+                #expect(store.state.settingsTab.path[id: goalID] == draft)
+                #expect(cleared.value == [receipt])
+                #expect(store.state.apiKeysClipboardReceipt == nil)
                 await store.finish()
             }
         }
     }
 
-    func testWindowForwardsDiaryMutationsAndSettingsWritebackToDiary() async {
+    @Test func windowForwardsDiaryMutationsAndSettingsWritebackToDiary() async {
         do {
             let store = makeStore()
             let date = today.addingDays(-1)
@@ -452,7 +454,7 @@ final class WindowRootTests: XCTestCase {
         }
     }
 
-    func testTodayChangedFansOutSettingsThenDiaryThenOtherTabs() async {
+    @Test func todayChangedFansOutSettingsThenDiaryThenOtherTabs() async {
         var state = WindowRoot.State(
             sessionGeneration: 7,
             today: today,
@@ -497,7 +499,7 @@ final class WindowRootTests: XCTestCase {
             $0.diaryTab.diary.diary.today = nextDay
             var cache = $0.diaryTab.diary.diary.cache.invalidate(nextDay)
             guard let (inFlight, token) = cache.request(nextDay) else {
-                XCTFail("Expected the day refresh to create a request")
+                Issue.record("Expected the day refresh to create a request")
                 return
             }
             cache = inFlight
@@ -518,7 +520,7 @@ final class WindowRootTests: XCTestCase {
         await store.finish()
     }
 
-    func testSessionExpiryFromEveryTabBubblesOnce() async {
+    @Test func sessionExpiryFromEveryTabBubblesOnce() async {
         let store = makeStore()
         let expiries: [WindowRoot.Action] = [
             .diaryTab(.delegate(.sessionExpired(selectedDate: today))),
@@ -539,7 +541,7 @@ final class WindowRootTests: XCTestCase {
         await store.finish()
     }
 
-    func testMultipleImmediateDeletesSettleOutOfOrder() async throws {
+    @Test func multipleImmediateDeletesSettleOutOfOrder() async throws {
         for firstSuccess in [false, true] {
             for secondSuccess in [false, true] {
                 for reversed in [false, true] {
@@ -563,16 +565,18 @@ final class WindowRootTests: XCTestCase {
                                 guard case let .inFlight(token) = story.diary.diary.cache.entry(
                                     for: DiaryDeleteTestFixture.history,
                                 )
-                                else { return XCTFail("The successful DELETE must own a real held mutation GET.") }
+                                else { Issue.record("The successful DELETE must own a real held mutation GET.")
+                                    return
+                                }
                                 tokens.append(token)
                             } else {
                                 await story.failure(id: id, intent: DiaryDeleteTestFixture.intent(index))
                             }
-                            XCTAssertNil(story.diary.deletions.records.first { $0.id == id })
+                            #expect(story.diary.deletions.records.first { $0.id == id } == nil)
                             if position == 0 {
-                                XCTAssertEqual(story.diary.deletions.records.count, 1)
-                                XCTAssertEqual(story.diary.deletions.records[0].id, completions[1].0)
-                                XCTAssertEqual(story.diary.deletions.records[0].phase, .committing)
+                                #expect(story.diary.deletions.records.count == 1)
+                                #expect(story.diary.deletions.records[0].id == completions[1].0)
+                                #expect(story.diary.deletions.records[0].phase == .committing)
                             }
                         }
                         let expectedHidden = Set(
@@ -581,17 +585,17 @@ final class WindowRootTests: XCTestCase {
                         )
                         DiaryDeleteTestFixture.assertDisplay(story.diary, hidden: expectedHidden)
                         let dates = await story.reads.dates
-                        XCTAssertEqual(dates.count, [firstSuccess, secondSuccess].filter(\.self).count)
-                        XCTAssertEqual(dates, Array(repeating: DiaryDeleteTestFixture.history, count: tokens.count))
-                        XCTAssertEqual(
-                            story.diary.diary.deletedIDs[DiaryDeleteTestFixture.history] ?? [],
-                            expectedHidden,
+                        #expect(dates.count == [firstSuccess, secondSuccess].filter(\.self).count)
+                        #expect(dates == Array(repeating: DiaryDeleteTestFixture.history, count: tokens.count))
+                        #expect(
+                            (story.diary.diary.deletedIDs[DiaryDeleteTestFixture.history] ?? []) ==
+                                expectedHidden,
                         )
-                        XCTAssertTrue(story.diary.deletions.records.isEmpty)
+                        #expect(story.diary.deletions.records.isEmpty)
                         if tokens.count == 2 {
-                            XCTAssertNotEqual(
-                                tokens[0],
-                                tokens[1],
+                            #expect(
+                                tokens[0] !=
+                                    tokens[1],
                                 "The second mutation must retire the first GET token.",
                             )
                         }
@@ -605,22 +609,22 @@ final class WindowRootTests: XCTestCase {
                                 )
                             }
                             DiaryDeleteTestFixture.assertDisplay(story.diary, hidden: expectedHidden)
-                            XCTAssertEqual(
-                                story.diary.diary.deletedIDs[DiaryDeleteTestFixture.history] ?? [], expectedHidden,
+                            #expect(
+                                (story.diary.diary.deletedIDs[DiaryDeleteTestFixture.history] ?? []) == expectedHidden,
                             )
-                            XCTAssertTrue(story.diary.deletions.records.isEmpty)
+                            #expect(story.diary.deletions.records.isEmpty)
                         }
-                        XCTAssertEqual(story.diary.diary.completedFetchCount, tokens.isEmpty ? 0 : 1)
+                        #expect(story.diary.diary.completedFetchCount == (tokens.isEmpty ? 0 : 1))
                         let completed = await story.reads.completed
-                        XCTAssertEqual(completed, Set(tokens.indices))
+                        #expect(completed == Set(tokens.indices))
                         let calls = await story.gate.calls
-                        XCTAssertEqual(calls.count, 2)
-                        XCTAssertEqual(Set(calls.map(\.context.ownerID)), [first, second])
+                        #expect(calls.count == 2)
+                        #expect(Set(calls.map(\.context.ownerID)) == [first, second])
                         if !firstSuccess || !secondSuccess {
-                            let lastFailure = try XCTUnwrap(completions.last { !$0.2 })
-                            XCTAssertEqual(
-                                story.diary.rowFailure,
-                                .delete(DiaryDeleteTestFixture.intent(lastFailure.1)),
+                            let lastFailure = try #require(completions.last { !$0.2 })
+                            #expect(
+                                story.diary.rowFailure ==
+                                    .delete(DiaryDeleteTestFixture.intent(lastFailure.1)),
                             )
                             await story.store.send(.diaryTab(.diary(.dismissRowFailure))) {
                                 $0.diaryTab.diary.rowFailure = nil
@@ -633,19 +637,19 @@ final class WindowRootTests: XCTestCase {
         }
     }
 
-    func testCommittingDeleteHiddenAcrossDatesAndFailureRetryPreservesIntent() async {
+    @Test func committingDeleteHiddenAcrossDatesAndFailureRetryPreservesIntent() async {
         do {
             for succeeds in [false, true] {
                 for resolveOffDate in [false, true] {
                     let story = DiaryDeleteWindowStory()
                     let id = await story.start()
                     await story.select(DiaryDeleteTestFixture.today)
-                    XCTAssertTrue(story.diary.canOpenNutrition)
-                    XCTAssertTrue(story.diary.deletions.hiddenLogIDs(on: DiaryDeleteTestFixture.today).isEmpty)
+                    #expect(story.diary.canOpenNutrition)
+                    #expect(story.diary.deletions.hiddenLogIDs(on: DiaryDeleteTestFixture.today).isEmpty)
                     if !resolveOffDate {
                         await story.select(DiaryDeleteTestFixture.history)
-                        XCTAssertFalse(story.diary.canOpenNutrition)
-                        XCTAssertEqual(story.diary.diary.visibleDay?.logs.count, 8)
+                        #expect(!story.diary.canOpenNutrition)
+                        #expect(story.diary.diary.visibleDay?.logs.count == 8)
                         DiaryDeleteTestFixture.assertDisplay(
                             story.diary,
                             hidden: [DiaryDeleteTestFixture.intent().logID],
@@ -658,7 +662,7 @@ final class WindowRootTests: XCTestCase {
                     }
                     if resolveOffDate {
                         let readsBefore = await story.reads.dates
-                        XCTAssertEqual(readsBefore, [DiaryDeleteTestFixture.today])
+                        #expect(readsBefore == [DiaryDeleteTestFixture.today])
                         await story.select(DiaryDeleteTestFixture.history)
                     }
                     DiaryDeleteTestFixture.assertDisplay(
@@ -675,10 +679,10 @@ final class WindowRootTests: XCTestCase {
             await story.failure(id: id, intent: intent)
             await story.clock.advance(by: .seconds(30))
             let callsAfterFailure = await story.gate.calls
-            XCTAssertEqual(callsAfterFailure.count, 1, "A failed immediate delete retried without user input.")
+            #expect(callsAfterFailure.count == 1, "A failed immediate delete retried without user input.")
             await story.select(DiaryDeleteTestFixture.today, settle: false)
             await story.store.send(.diaryTab(.diary(.retryRowFailure)))
-            XCTAssertEqual(story.diary.rowFailure, .delete(intent))
+            #expect(story.diary.rowFailure == .delete(intent))
             await story.finishRead(index: 0, day: DiaryDaySnapshot(date: DiaryDeleteTestFixture.today))
             await story.store.send(.diaryTab(.diary(.retryRowFailure))) { $0.diaryTab.diary.rowFailure = nil }
             let retryID = UUID(story.nextID)
@@ -687,17 +691,17 @@ final class WindowRootTests: XCTestCase {
             }
             await story.gate.waitForCalls(2)
             await story.store.send(.diaryTab(.diary(.retryRowFailure)))
-            XCTAssertNil(story.diary.rowFailure)
+            #expect(story.diary.rowFailure == nil)
             await story.select(DiaryDeleteTestFixture.history)
             await story.success(id: retryID, intent: intent)
             let calls = await story.gate.calls
-            XCTAssertEqual(calls.map(\.logID), [intent.logID, intent.logID])
-            XCTAssertEqual(calls.map(\.date), [intent.date, intent.date])
+            #expect(calls.map(\.logID) == [intent.logID, intent.logID])
+            #expect(calls.map(\.date) == [intent.date, intent.date])
             await story.finish()
         }
     }
 
-    func testSignOutStopsHeldMoveCopyAndImmediateDelete() async {
+    @Test func signOutStopsHeldMoveCopyAndImmediateDelete() async {
         do {
             let story = DiaryDeleteWindowStory()
             let signOuts = LockIsolated(0)
@@ -715,13 +719,13 @@ final class WindowRootTests: XCTestCase {
             await story.store.send(.diaryTab(.diary(.deletions(.settled(first)))))
             await story.store.send(.diaryTab(.diary(.deletions(.completed(second, .success(.deleted))))))
             await story.store.send(.diaryTab(.diary(.deletions(.settled(second)))))
-            XCTAssertTrue(story.diary.deletions.isStopped)
-            XCTAssertTrue(story.diary.deletions.records.isEmpty)
-            XCTAssertNil(story.diary.rowFailure)
+            #expect(story.diary.deletions.isStopped)
+            #expect(story.diary.deletions.records.isEmpty)
+            #expect(story.diary.rowFailure == nil)
             await story.finish()
-            XCTAssertEqual(signOuts.value, 1)
+            #expect(signOuts.value == 1)
             let calls = await story.gate.calls
-            XCTAssertEqual(calls.map(\.context.ownerID), [first, second])
+            #expect(calls.map(\.context.ownerID) == [first, second])
         }
         do {
             let story = DiaryRowActionWindowStory()
@@ -733,8 +737,8 @@ final class WindowRootTests: XCTestCase {
             let move = await story.move(0)
             let copy = await story.copy(2)
             let deletion = await story.delete(6)
-            XCTAssertEqual(story.diary.deletions.records.map(\.id), [deletion.id])
-            XCTAssertEqual(story.diary.deletions.records.first?.phase, .committing)
+            #expect(story.diary.deletions.records.map(\.id) == [deletion.id])
+            #expect(story.diary.deletions.records.first?.phase == .committing)
 
             await story.store.send(.signOut)
             await story.receiveDay(.stopRowWork) {
@@ -751,12 +755,12 @@ final class WindowRootTests: XCTestCase {
             }
             await story.gate.waitForCancellations(2)
             await story.deleteGate.waitForCancellations(1)
-            XCTAssertTrue(story.diary.rowWorkStopped)
-            XCTAssertTrue(story.diary.deletions.isStopped)
-            XCTAssertTrue(story.diary.rowActions.isStopped)
+            #expect(story.diary.rowWorkStopped)
+            #expect(story.diary.deletions.isStopped)
+            #expect(story.diary.rowActions.isStopped)
             let deleteCallsBeforeLateWork = await story.deleteGate.calls
-            XCTAssertEqual(deleteCallsBeforeLateWork.count, 1)
-            XCTAssertEqual(deleteCallsBeforeLateWork.first?.context.ownerID, deletion.id)
+            #expect(deleteCallsBeforeLateWork.count == 1)
+            #expect(deleteCallsBeforeLateWork.first?.context.ownerID == deletion.id)
 
             await story.store.send(.diaryTab(.diary(.rowActions(.move(move)))))
             await story.store.send(.diaryTab(.diary(.rowActions(.copy(copy)))))
@@ -766,15 +770,15 @@ final class WindowRootTests: XCTestCase {
             await story.store.send(.diaryTab(.diary(.delegate(.logCopied(DiaryRowActionFixture.created())))))
             await story.store.send(.diaryTab(.diary(.deletions(.completed(deletion.id, .success(.deleted))))))
             await story.store.send(.diaryTab(.diary(.deletions(.settled(deletion.id)))))
-            XCTAssertNil(story.diary.rowFailure)
-            XCTAssertTrue(story.diary.rowActions.inFlight.isEmpty)
-            XCTAssertTrue(story.diary.deletions.records.isEmpty)
+            #expect(story.diary.rowFailure == nil)
+            #expect(story.diary.rowActions.inFlight.isEmpty)
+            #expect(story.diary.deletions.records.isEmpty)
             let calls = await story.gate.calls.count
-            XCTAssertEqual(calls, 2)
+            #expect(calls == 2)
             let deleteCalls = await story.deleteGate.calls
-            XCTAssertEqual(deleteCalls.count, 1)
+            #expect(deleteCalls.count == 1)
             await story.finish()
-            XCTAssertEqual(signOuts.value, 1)
+            #expect(signOuts.value == 1)
         }
     }
 

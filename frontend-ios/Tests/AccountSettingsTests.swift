@@ -1,10 +1,12 @@
 @testable import CalCo
 import ComposableArchitecture
 import Dependencies
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class AccountSettingsTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class AccountSettingsTests {
     private let generation: UInt64 = 55
     private let accountID = "acct-5"
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -76,7 +78,7 @@ final class AccountSettingsTests: XCTestCase {
         )
     }
 
-    func testUncertainCreateMetadataFailureKeepsFormAndRetriesOnlyMetadata() async {
+    @Test func uncertainCreateMetadataFailureKeepsFormAndRetriesOnlyMetadata() async {
         let createCalls = LockIsolated(0)
         var initial = state
         initial.listPhase = .loaded([key])
@@ -122,13 +124,13 @@ final class AccountSettingsTests: XCTestCase {
             $0.uncertainMetadataRefreshFailed = true
             $0.isUncertainRefresh = false
         }
-        XCTAssertEqual(createCalls.value, 1)
+        #expect(createCalls.value == 1)
         if case .uncertain = store.state.createState {} else {
-            XCTFail("An uncertain create must keep its message until explicit dismissal")
+            Issue.record("An uncertain create must keep its message until explicit dismissal")
         }
     }
 
-    func testCreateValidationTrimsNameAndDefinitiveFailureAllowsRetry() async {
+    @Test func createValidationTrimsNameAndDefinitiveFailureAllowsRetry() async {
         let createCalls = LockIsolated(0)
         let names = LockIsolated<[String]>([])
         let shouldFail = LockedBool(true)
@@ -161,7 +163,7 @@ final class AccountSettingsTests: XCTestCase {
         await store.send(.submitCreate) {
             $0.hasAttemptedCreate = true
         }
-        XCTAssertEqual(createCalls.value, 0)
+        #expect(createCalls.value == 0)
         await store.send(.draftNameChanged(" CI ")) { $0.draftName = " CI " }
         await store.send(.submitCreate) {
             $0.createState = .submitting
@@ -175,7 +177,7 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeCreateRequestID = nil
             $0.createState = .failed("busy")
         }
-        XCTAssertEqual(createCalls.value, 1)
+        #expect(createCalls.value == 1)
 
         shouldFail.current = false
         await store.send(.submitCreate) {
@@ -194,12 +196,12 @@ final class AccountSettingsTests: XCTestCase {
             $0.listPhase = .loaded([self.created.key])
             $0.listNotice = nil
         }
-        XCTAssertEqual(names.value, ["CI", "CI"])
-        XCTAssertTrue(store.state.isSecretRevealed)
-        XCTAssertNil(store.state.clipboardReceipt)
+        #expect(names.value == ["CI", "CI"])
+        #expect(store.state.isSecretRevealed)
+        #expect(store.state.clipboardReceipt == nil)
     }
 
-    func testDoubleTapCreateSendsOneRequest() async {
+    @Test func doubleTapCreateSendsOneRequest() async {
         let createCalls = LockIsolated(0)
         let gate = AsyncGate()
         var initial = state
@@ -232,10 +234,10 @@ final class AccountSettingsTests: XCTestCase {
             $0.listPhase = .loaded([self.created.key, self.key])
             $0.listNotice = nil
         }
-        XCTAssertEqual(createCalls.value, 1)
+        #expect(createCalls.value == 1)
     }
 
-    func testCreateCompletingInactiveStartsObscuredUntilRevealed() async {
+    @Test func createCompletingInactiveStartsObscuredUntilRevealed() async {
         var initial = state
         initial.listPhase = .loaded([])
         initial.isCreatePresented = true
@@ -266,8 +268,8 @@ final class AccountSettingsTests: XCTestCase {
             $0.listNotice = nil
         }
         await store.send(.revealSecret)
-        XCTAssertTrue(store.state.isSecretObscured)
-        XCTAssertFalse(store.state.canCopySecret)
+        #expect(store.state.isSecretObscured)
+        #expect(!store.state.canCopySecret)
 
         await store.send(.scenePhaseChanged(isActive: true)) {
             $0.isSceneActive = true
@@ -276,10 +278,10 @@ final class AccountSettingsTests: XCTestCase {
             $0.isSecretObscured = false
             $0.copyState = .idle
         }
-        XCTAssertTrue(store.state.isSecretRevealed)
+        #expect(store.state.isSecretRevealed)
     }
 
-    func testCopySecretCarriesFullSecretAndCurrentSession() async {
+    @Test func copySecretCarriesFullSecretAndCurrentSession() async {
         let receipt = APIKeyClipboardReceipt(changeCount: 11)
         let copyCalls = LockIsolated<[(String, String, UInt64)]>([])
         var initial = state
@@ -296,13 +298,13 @@ final class AccountSettingsTests: XCTestCase {
             $0.copyState = .copied
         }
         let recorded = copyCalls.value
-        XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.0, created.secret.value)
-        XCTAssertEqual(recorded.first?.1, accountID)
-        XCTAssertEqual(recorded.first?.2, generation)
+        #expect(recorded.count == 1)
+        #expect(recorded.first?.0 == created.secret.value)
+        #expect(recorded.first?.1 == accountID)
+        #expect(recorded.first?.2 == generation)
     }
 
-    func testStaleAndFormerSessionSecretsAreDropped() async {
+    @Test func staleAndFormerSessionSecretsAreDropped() async {
         let gate = AsyncGate()
         var initial = state
         initial.listPhase = .loaded([])
@@ -323,8 +325,8 @@ final class AccountSettingsTests: XCTestCase {
             accountID: "acct-6", generation: generation, requestID: UUID(0),
         )
         await staleStore.send(.createReceived(context: oldAccountContext, created: created))
-        XCTAssertNil(staleStore.state.createdKey)
-        XCTAssertEqual(staleStore.state.createState, .submitting)
+        #expect(staleStore.state.createdKey == nil)
+        #expect(staleStore.state.createState == .submitting)
 
         await gate.open()
         await staleStore.receive { action in
@@ -358,11 +360,11 @@ final class AccountSettingsTests: XCTestCase {
         current.current = false
         await formerGate.open()
         await formerStore.finish()
-        XCTAssertNil(formerStore.state.createdKey)
-        XCTAssertEqual(formerStore.state.createState, .submitting)
+        #expect(formerStore.state.createdKey == nil)
+        #expect(formerStore.state.createState == .submitting)
     }
 
-    func testRevokeRequiresConfirmationAndFailureKeepsKey() async {
+    @Test func revokeRequiresConfirmationAndFailureKeepsKey() async {
         let revokeCalls = LockIsolated<[String]>([])
         let shouldFail = LockedBool(true)
         var initial = state
@@ -391,7 +393,7 @@ final class AccountSettingsTests: XCTestCase {
             $0.revokeTarget = nil
             $0.revokeState = .idle
         }
-        XCTAssertTrue(revokeCalls.value.isEmpty)
+        #expect(revokeCalls.value.isEmpty)
 
         await store.send(.requestRevoke(key)) { $0.revokeTarget = self.key }
         await store.send(.confirmRevoke) {
@@ -408,7 +410,7 @@ final class AccountSettingsTests: XCTestCase {
             $0.revokingKeyID = nil
             $0.revokeState = .failed(String(localized: "apiKeys.error.server"))
         }
-        XCTAssertEqual(store.state.keys, [key])
+        #expect(store.state.keys == [key])
 
         shouldFail.current = false
         await store.send(.requestRevoke(key)) {
@@ -431,10 +433,10 @@ final class AccountSettingsTests: XCTestCase {
             $0.revokeState = .idle
             $0.activeRevokeRequestID = nil
         }
-        XCTAssertEqual(revokeCalls.value, ["key-1", "key-1"])
+        #expect(revokeCalls.value == ["key-1", "key-1"])
     }
 
-    func testSignOutClearsReceiptAndSessionScopedState() async {
+    @Test func signOutClearsReceiptAndSessionScopedState() async {
         let receipt = APIKeyClipboardReceipt(changeCount: 9)
         let cleared = LockIsolated<[APIKeyClipboardReceipt]>([])
         var initial = state
@@ -450,10 +452,10 @@ final class AccountSettingsTests: XCTestCase {
         }
 
         await store.send(.signOut) { $0 = self.state }
-        XCTAssertEqual(cleared.value, [receipt])
+        #expect(cleared.value == [receipt])
     }
 
-    func testLoadRefreshAndStaleListResultsRespectSession() async {
+    @Test func loadRefreshAndStaleListResultsRespectSession() async {
         let gate = AsyncGate()
         let current = LockedBool(true)
         let calls = LockIsolated(0)
@@ -489,7 +491,7 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeListRequestID = UUID(0)
         }
         await store.send(.keysReceived(context: request(UUID(9)), keys: []))
-        XCTAssertEqual(store.state.revokeTarget, missing, "A stale list result must not touch state")
+        #expect(store.state.revokeTarget == missing, "A stale list result must not touch state")
 
         await gate.open()
         await store.receive { action in
@@ -503,7 +505,7 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeListRequestID = nil
             $0.revokeTarget = nil
         }
-        XCTAssertNil(store.state.revokeTarget, "A key missing from the authoritative list clears its revoke target")
+        #expect(store.state.revokeTarget == nil, "A key missing from the authoritative list clears its revoke target")
 
         await store.send(.refresh) {
             $0.listPhase = .refreshing(previous: [self.key])
@@ -516,7 +518,7 @@ final class AccountSettingsTests: XCTestCase {
             $0.listPhase = .loaded([self.key])
             $0.activeListRequestID = nil
         }
-        XCTAssertEqual(calls.value, 2)
+        #expect(calls.value == 2)
 
         current.current = false
         await store.send(.load) {
@@ -524,8 +526,8 @@ final class AccountSettingsTests: XCTestCase {
             $0.activeListRequestID = UUID(2)
         }
         await store.finish()
-        XCTAssertEqual(calls.value, 3)
-        XCTAssertEqual(store.state.listPhase, .refreshing(previous: [key]))
+        #expect(calls.value == 3)
+        #expect(store.state.listPhase == .refreshing(previous: [key]))
     }
 }
 

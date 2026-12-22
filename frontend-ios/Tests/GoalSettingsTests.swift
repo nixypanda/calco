@@ -1,9 +1,11 @@
 @testable import CalCo
 import ComposableArchitecture
-import XCTest
+import Foundation
+import Testing
 
 @MainActor
-final class GoalSettingsTests: XCTestCase {
+@Suite(.isolatedDependencies)
+final class GoalSettingsTests {
     private let today = LocalDiaryDate(year: 2026, month: 11, day: 24)
     private let nextDay = LocalDiaryDate(year: 2026, month: 11, day: 25)
     private let generation = UInt64(42)
@@ -98,12 +100,12 @@ final class GoalSettingsTests: XCTestCase {
         state: GoalSettings.State,
         fetchGoal: @escaping @Sendable (DiarySettings.RequestContext, LocalDiaryDate) async throws
             -> GoalSnapshot = { _, _ in
-                XCTFail("unexpected fetchGoal")
+                Issue.record("unexpected fetchGoal")
                 throw DiarySettingsServiceError.unknown
             },
         saveGoal: @escaping @Sendable (DiarySettings.RequestContext, SaveGoalRequest) async throws
             -> GoalSnapshot = { _, _ in
-                XCTFail("unexpected saveGoal")
+                Issue.record("unexpected saveGoal")
                 throw DiarySettingsServiceError.unknown
             },
     ) -> TestStore<GoalSettings.State, GoalSettings.Action> {
@@ -114,18 +116,18 @@ final class GoalSettingsTests: XCTestCase {
                 fetchGoal: fetchGoal,
                 saveGoal: saveGoal,
                 fetchPreferences: { _ in
-                    XCTFail("unexpected fetchPreferences")
+                    Issue.record("unexpected fetchPreferences")
                     throw DiarySettingsServiceError.unknown
                 },
                 updatePreferences: { _, _ in
-                    XCTFail("unexpected updatePreferences")
+                    Issue.record("unexpected updatePreferences")
                     throw DiarySettingsServiceError.unknown
                 },
             )
         }
     }
 
-    func testTaskLoadsOnceAndIgnoresStaleCompletions() async {
+    @Test func taskLoadsOnceAndIgnoresStaleCompletions() async {
         let goal = goalSnapshot()
         let calls = LockIsolated(0)
         let loadGate = Gate()
@@ -150,19 +152,19 @@ final class GoalSettingsTests: XCTestCase {
             $0.loadedGoalTexts = self.loadedBaseline(goal)
         }
         await store.send(.task)
-        XCTAssertEqual(calls.value, 1)
+        #expect(calls.value == 1)
 
         await store.send(.load) {
             $0.goalLoadToken = 3
             $0.goalPhase = .loading
         }
         await store.send(.goalReceived(context: context, token: 2, date: today, result: .success(goal)))
-        XCTAssertEqual(store.state.goalPhase, .loading)
+        #expect(store.state.goalPhase == .loading)
         await loadGate.release()
         await store.receive(.goalReceived(context: context, token: 3, date: today, result: .success(goal))) {
             $0.goalPhase = .loaded(goal)
         }
-        XCTAssertEqual(calls.value, 2)
+        #expect(calls.value == 2)
 
         let baseline = goalSnapshot()
         let authoritative = goalSnapshot(calories: 2075, protein: 150, carbs: 200, fat: 75)
@@ -185,8 +187,8 @@ final class GoalSettingsTests: XCTestCase {
         }
         let staleSnapshot = goalSnapshot(calories: 1, protein: 1, carbs: 1, fat: 1)
         await saveStore.send(.goalSaveReceived(context: foreign, token: 1, result: .success(staleSnapshot)))
-        XCTAssertEqual(saveStore.state.goalSave, .saving)
-        XCTAssertEqual(saveStore.state.goalPhase, .loaded(baseline))
+        #expect(saveStore.state.goalSave == .saving)
+        #expect(saveStore.state.goalPhase == .loaded(baseline))
 
         await gate.release()
         await saveStore.receive(.goalSaveReceived(context: context, token: 1, result: .success(authoritative))) {
@@ -204,7 +206,7 @@ final class GoalSettingsTests: XCTestCase {
         )))
     }
 
-    func testGoalSaveUsesExactTargetsThenReconcilesAmbiguousFailure() async {
+    @Test func goalSaveUsesExactTargetsThenReconcilesAmbiguousFailure() async {
         let baseline = goalSnapshot()
         let authoritative = goalSnapshot(calories: 2075, protein: 150, carbs: 200, fat: 75)
         let captured = LockIsolated<SaveGoalRequest?>(nil)
@@ -217,7 +219,7 @@ final class GoalSettingsTests: XCTestCase {
                 return authoritative
             },
         )
-        XCTAssertTrue(store.state.canSaveGoals)
+        #expect(store.state.canSaveGoals)
 
         await store.send(.saveGoals) {
             $0.goalSave = .saving
@@ -235,17 +237,17 @@ final class GoalSettingsTests: XCTestCase {
             targets: CalCoStoreMapping.diaryGoal(from: authoritative),
             effectiveDate: today,
         )))
-        XCTAssertTrue(store.state.isAwaitingSavedDelivery)
-        XCTAssertTrue(store.state.isLeaveGuarded)
-        XCTAssertFalse(store.state.hasUnsavedGoalChanges)
-        XCTAssertFalse(store.state.canEditForm)
+        #expect(store.state.isAwaitingSavedDelivery)
+        #expect(store.state.isLeaveGuarded)
+        #expect(!store.state.hasUnsavedGoalChanges)
+        #expect(!store.state.canEditForm)
         let savedRequest = captured.value
-        XCTAssertEqual(savedRequest?.localDate, today)
-        XCTAssertEqual(savedRequest?.deviceTimeZone, "America/New_York")
-        XCTAssertEqual(savedRequest?.exactTargets?.calorieTarget, Decimal(2075))
-        XCTAssertEqual(savedRequest?.exactTargets?.proteinTargetG, Decimal(150))
-        XCTAssertEqual(savedRequest?.exactTargets?.carbsTargetG, Decimal(200))
-        XCTAssertEqual(savedRequest?.exactTargets?.fatTargetG, Decimal(75))
+        #expect(savedRequest?.localDate == today)
+        #expect(savedRequest?.deviceTimeZone == "America/New_York")
+        #expect(savedRequest?.exactTargets?.calorieTarget == Decimal(2075))
+        #expect(savedRequest?.exactTargets?.proteinTargetG == Decimal(150))
+        #expect(savedRequest?.exactTargets?.carbsTargetG == Decimal(200))
+        #expect(savedRequest?.exactTargets?.fatTargetG == Decimal(75))
         await store.send(.closeTapped)
         await store.send(.load)
         await store.send(.retryGoals)
@@ -305,7 +307,7 @@ final class GoalSettingsTests: XCTestCase {
             $0.goalPhase = .loaded(baseline)
             $0.goalSave = .failed(String(localized: "settings.goals.error.reconciled"))
         }
-        XCTAssertEqual(retryStore.state.goalTexts, edited, "A loser reconcile keeps the user's draft")
+        #expect(retryStore.state.goalTexts == edited, "A loser reconcile keeps the user's draft")
 
         let changedBaseline = goalSnapshot(calories: 2100, protein: 160, carbs: 210, fat: 80)
         var changedState = loadedGoalState(snapshot: baseline, texts: edited)
@@ -326,7 +328,7 @@ final class GoalSettingsTests: XCTestCase {
         await closeStore.receive(.delegate(.close(settingsID: settingsID)))
     }
 
-    func testValidationMessagesGateSaveAndClearOnEdit() async {
+    @Test func validationMessagesGateSaveAndClearOnEdit() async {
         let validation = DiaryGoalForm.validate(
             calories: "",
             protein: "150",
@@ -335,9 +337,10 @@ final class GoalSettingsTests: XCTestCase {
             locale: locale,
         )
         guard case let .failure(invalid) = validation else {
-            return XCTFail("Blank input must be rejected")
+            Issue.record("Blank input must be rejected")
+            return
         }
-        XCTAssertEqual(invalid.message, String(localized: "settings.goals.error.invalidNumbers"))
+        #expect(invalid.message == String(localized: "settings.goals.error.invalidNumbers"))
         let cases: [(String, String, String, String, String)] = [
             ("0", "0", "0", "0", String(localized: "settings.goals.error.caloriesPositive")),
             ("4", "-1", "0", "0", String(localized: "settings.goals.error.macrosNonNegative")),
@@ -347,40 +350,37 @@ final class GoalSettingsTests: XCTestCase {
             guard case let .failure(error) = DiaryGoalForm.validate(
                 calories: calories, protein: protein, carbs: carbs, fat: fat, locale: locale,
             ) else {
-                return XCTFail("Expected a validation failure for \(calories)/\(protein)/\(carbs)/\(fat)")
+                Issue.record("Expected a validation failure for \(calories)/\(protein)/\(carbs)/\(fat)")
+                return
             }
-            XCTAssertEqual(error.message, message)
+            #expect(error.message == message)
         }
 
         let formula = String(localized: "settings.goals.formula")
         let store = makeStore(state: loadedGoalState(texts: texts(calories: "1")))
-        XCTAssertEqual(store.state.goalValidationMessage, formula)
-        XCTAssertTrue(store.state.hasUnsavedGoalChanges)
+        #expect(store.state.goalValidationMessage == formula)
+        #expect(store.state.hasUnsavedGoalChanges)
 
         await store.send(.saveGoals) {
             $0.goalSave = .failed(formula)
         }
-        XCTAssertEqual(store.state.goalValidationMessage, formula)
-        XCTAssertNil(store.state.goalSaveErrorMessage, "The same message must not render twice")
+        #expect(store.state.goalValidationMessage == formula)
+        #expect(store.state.goalSaveErrorMessage == nil, "The same message must not render twice")
 
         await store.send(.goalFieldChanged(.calories, "2030")) {
             $0.goalTexts.calories = "2030"
             $0.goalSave = .idle
         }
-        XCTAssertNil(store.state.goalValidationMessage)
-        XCTAssertNil(store.state.goalSave.errorMessage)
+        #expect(store.state.goalValidationMessage == nil)
+        #expect(store.state.goalSave.errorMessage == nil)
     }
 
-    func testSixDecimalGoalTargetsAreSupportedAndSevenRejected() throws {
-        XCTAssertEqual(DiaryGoalForm.maximumFractionDigits, 6)
-        XCTAssertNotNil(DiaryGoalForm.decimal("10.123456", locale: locale))
-        XCTAssertNil(DiaryGoalForm.decimal("10.1234567", locale: locale))
-        XCTAssertTrue(
-            try DiaryGoalForm.isSupportedDecimal(XCTUnwrap(Decimal(string: "1.123456", locale: locale))),
-        )
-        XCTAssertFalse(
-            try DiaryGoalForm.isSupportedDecimal(XCTUnwrap(Decimal(string: "1.1234567", locale: locale))),
-        )
+    @Test func sixDecimalGoalTargetsAreSupportedAndSevenRejected() throws {
+        #expect(DiaryGoalForm.maximumFractionDigits == 6)
+        #expect(DiaryGoalForm.decimal("10.123456", locale: locale) != nil)
+        #expect(DiaryGoalForm.decimal("10.1234567", locale: locale) == nil)
+        #expect(try DiaryGoalForm.isSupportedDecimal(#require(Decimal(string: "1.123456", locale: locale))))
+        #expect(try !DiaryGoalForm.isSupportedDecimal(#require(Decimal(string: "1.1234567", locale: locale))))
 
         let result = DiaryGoalForm.validate(
             calories: "40.493824",
@@ -391,14 +391,11 @@ final class GoalSettingsTests: XCTestCase {
         )
         switch result {
         case let .success(targets):
-            XCTAssertEqual(targets.calorieTarget, Decimal(string: "40.493824", locale: locale))
-            XCTAssertEqual(targets.proteinTargetG, Decimal(string: "10.123456", locale: locale))
-            XCTAssertEqual(
-                DiaryGoalForm.text(forDecimal: targets.proteinTargetG, locale: locale),
-                "10.123456",
-            )
+            #expect(targets.calorieTarget == Decimal(string: "40.493824", locale: locale))
+            #expect(targets.proteinTargetG == Decimal(string: "10.123456", locale: locale))
+            #expect(DiaryGoalForm.text(forDecimal: targets.proteinTargetG, locale: locale) == "10.123456")
         case let .failure(error):
-            XCTFail("Six-decimal targets must validate, got \(error)")
+            Issue.record("Six-decimal targets must validate, got \(error)")
         }
 
         let rejected = DiaryGoalForm.validate(
@@ -409,11 +406,12 @@ final class GoalSettingsTests: XCTestCase {
             locale: locale,
         )
         guard case .failure(.invalidNumbers) = rejected else {
-            return XCTFail("Seven-decimal input must be rejected as invalid numbers")
+            Issue.record("Seven-decimal input must be rejected as invalid numbers")
+            return
         }
     }
 
-    func testDayChangePreservesDraftAndGatesSaveUntilReview() async {
+    @Test func dayChangePreservesDraftAndGatesSaveUntilReview() async {
         let baseline = goalSnapshot()
         let changedDay = nextDay
         let newDay = goalSnapshot(date: changedDay)
@@ -441,17 +439,17 @@ final class GoalSettingsTests: XCTestCase {
             $0.goalDayReview = .required(String(localized: "settings.goals.error.dayChanged"))
             $0.goalSave = .failed(String(localized: "settings.goals.error.dayChanged"))
         }
-        XCTAssertEqual(store.state.goalTexts, edited)
-        XCTAssertFalse(store.state.canSaveGoals)
+        #expect(store.state.goalTexts == edited)
+        #expect(!store.state.canSaveGoals)
 
         await store.send(.reviewNewDayGoal) {
             $0.goalDayReview = .none
             $0.goalSave = .idle
         }
-        XCTAssertTrue(store.state.canSaveGoals)
+        #expect(store.state.canSaveGoals)
     }
 
-    func testLiveClientRejectsStaleGenerationBeforeTransport() async throws {
+    @Test func liveClientRejectsStaleGenerationBeforeTransport() async throws {
         let flag = Flag()
         let acceptedGeneration = generation + 1
         let service = ProbeService { await flag.mark() }
@@ -478,10 +476,10 @@ final class GoalSettingsTests: XCTestCase {
         }
         await store.receive(.delegate(.sessionExpired(settingsID: settingsID, generation: generation)))
         let reachedTransport = await flag.value
-        XCTAssertFalse(reachedTransport, "Stale generation must be rejected before PUT")
+        #expect(!reachedTransport, "Stale generation must be rejected before PUT")
         let date = today
         let request = try SaveGoalRequest(localDate: date, deviceTimeZone: "UTC",
-                                          exactTargets: XCTUnwrap(goalSnapshot().exactTargets))
+                                          exactTargets: #require(goalSnapshot().exactTargets))
         let prefs = DiaryPreferences(enabledSlots: [.breakfast])
         for operation in 0 ..< 4 {
             do {
@@ -491,13 +489,13 @@ final class GoalSettingsTests: XCTestCase {
                 case 2: _ = try await live.fetchPreferences(context)
                 default: _ = try await live.updatePreferences(context, prefs)
                 }
-                XCTFail("Stale request accepted")
+                Issue.record("Stale request accepted")
             } catch {
-                XCTAssertTrue(isUnauthorizedDiarySettingsError(error))
+                #expect(isUnauthorizedDiarySettingsError(error))
             }
         }
         let staleReachedTransport = await flag.value
-        XCTAssertFalse(staleReachedTransport)
+        #expect(!staleReachedTransport)
         let valid = DiarySettings.RequestContext(
             accountID: accountID,
             generation: acceptedGeneration,
@@ -505,7 +503,7 @@ final class GoalSettingsTests: XCTestCase {
         )
         _ = try? await live.fetchGoal(valid, date)
         let validReachedTransport = await flag.value
-        XCTAssertTrue(validReachedTransport, "The probe must be reachable for a current context")
+        #expect(validReachedTransport, "The probe must be reachable for a current context")
     }
 
     private actor Flag {

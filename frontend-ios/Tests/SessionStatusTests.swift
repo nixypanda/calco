@@ -1,17 +1,18 @@
 @testable import CalCo
-import XCTest
+import Foundation
+import Testing
 
-final class SessionStatusTests: XCTestCase {
-    func testSessionStatusPoses() {
-        XCTAssertEqual(AuthSessionStatus.restoring.ringoPose, .loading)
+final class SessionStatusTests {
+    @Test func sessionStatusPoses() {
+        #expect(AuthSessionStatus.restoring.ringoPose == .loading)
         for reason in [SessionUnavailableReason.expired, .signedOut, .notFound] {
-            XCTAssertEqual(AuthSessionStatus.unavailable(reason).ringoPose, .signedOut)
+            #expect(AuthSessionStatus.unavailable(reason).ringoPose == .signedOut)
         }
     }
 
-    func testRestoreFailurePoses() {
+    @Test func restoreFailurePoses() {
         for failure in [SessionCoordinator.Failure.networkUnavailable, .timedOut] {
-            XCTAssertEqual(failure.restorePose, .unreachable, "failure \(failure)")
+            #expect(failure.restorePose == .unreachable, "failure \(failure)")
         }
         let serverErrors: [SessionCoordinator.Failure] = [
             .server(message: "Boom"),
@@ -22,7 +23,7 @@ final class SessionStatusTests: XCTestCase {
             .unknown,
         ]
         for failure in serverErrors {
-            XCTAssertEqual(failure.restorePose, .serverError, "failure \(failure)")
+            #expect(failure.restorePose == .serverError, "failure \(failure)")
         }
     }
 }
